@@ -9,6 +9,9 @@ test("desktop model status carries bounded durable-install progress", async () =
     totalBytes: -1, error: "x".repeat(201), managed: "yes" }))).toEqual({ available: true, model: "pinned" });
 });
 import type { AgentOptions } from "@earendil-works/pi-agent-core";
+import { attachmentText } from "../keating/attachment-text";
+import { serializeLearnerResponse } from "../keating/learner-response";
+import { serializeQuotedTurn } from "../keating/passage-quote";
 import { withTeachingAdjustment, type TeachingAdjustmentController } from "../keating/judgement/teaching-adjustment";
 
 function fixture() {
@@ -51,6 +54,28 @@ describe("desktop Needle recall at the provider boundary", () => {
     expect(prompt).not.toContain("private bytes");
     expect(prompt).not.toContain("The current question");
     expect(prompt).not.toContain("account-a");
+    f.recall.dispose();
+  });
+  test("only what the learner wrote is recalled: no attached file, quoted passage, card answer or imported context", async () => {
+    const f = fixture();
+    const quoted = serializeQuotedTurn({ quotes: [{ source: { kind: "message", id: "reply" }, exact: "Tutor's sentence.", comment: "Why is that?" }], question: "I like maps." });
+    f.replace([{ id: "past", messages: [
+      { role: "user", timestamp: 1, content: "Another learner's words", keatingPrivateFork: { version: 1, kind: "imported-context", source: null } },
+      { role: "user", timestamp: 2, content: [{ type: "text", text: "Here is my essay." }, { type: "text", text: attachmentText("essay.md", "text/markdown", "I grew up in Kenya.") }, { type: "text", text: "[file: data.csv]\nI enjoy rowing." }] },
+      { role: "user", timestamp: 3, content: `Before the file. ${attachmentText("a.txt", "text/plain", "Copied words.")} After the file.` },
+      { role: "user", timestamp: 4, content: quoted },
+      { role: "user", timestamp: 5, content: quoted.replace('"quotes":[', '"quotes":[broken') },
+      { role: "user", timestamp: 6, content: serializeLearnerResponse({ version: 1, kind: "question", review: { title: "Tutor's question", items: [] } } as never) },
+    ] }]);
+    const session = await f.store.loadSession("past") as { messages: { content: string | { text: string }[] }[] };
+    const sources = await desktopNeedleSources(f.store, 10);
+    expect(sources.map(source => source.text.trim()).sort()).toEqual(["After the file.", "Before the file.", "Here is my essay.", "I like maps.", "Why is that?"]);
+    for (const source of sources) {
+      const [, index, , block] = JSON.parse(source.id.slice(0, source.id.lastIndexOf(":"))) as [string, number, number, number];
+      const content = session.messages[index]!.content, text = typeof content === "string" ? content : content[block]!.text;
+      expect(text.slice(source.start, source.end)).toBe(source.text);
+      expect(source.id.endsWith(`:${source.start}`)).toBe(true);
+    }
     f.recall.dispose();
   });
   test("browser-only, disabled and stale agent paths do not call native services", async () => {

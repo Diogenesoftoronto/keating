@@ -27,7 +27,6 @@ export function heldMotion(previousAngle: number, phase: number, velocity: Point
 		angle,
 		phase: nextPhase,
 		frame: speed < 30 ? 0 : Math.floor(nextPhase),
-		stretch: 1 + clamp(-velocity.y / 9500, -0.11, 0.11),
 		settled: speed < 30 && Math.abs(angle) < 0.2,
 	};
 }

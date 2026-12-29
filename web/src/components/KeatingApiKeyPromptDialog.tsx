@@ -184,7 +184,7 @@ export function KeatingApiKeyPromptDialog() {
 							onClick={save}
 							disabled={saving}
 						>
-							{saving ? "Saving..." : "Save key"}
+							{saving ? "Saving…" : "Save key"}
 						</button>
 					</div>
 					{error && <div className={css({ fontSize: "0.75rem", color: "var(--destructive)" })}>{error}</div>}

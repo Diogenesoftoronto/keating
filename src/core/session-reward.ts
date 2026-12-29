@@ -4,15 +4,13 @@
  *
  * This is the pure join consumed by CLI export. Durable, source-bound events
  * live in learner-events.ts; this module itself performs no persistence. It
- * deliberately
- * mirroring the web join (same `joinedBy` provenance vocabulary, same
- * `FEEDBACK_WINDOW_MS`, same signal weights) without importing or changing
- * web code.
+ * follows the web join (same `joinedBy` provenance vocabulary, same
+ * `FEEDBACK_WINDOW_MS`, same signal weights) without importing web code.
  *
- * Two honest narrowings, both structural:
- *
- * - Legacy state-only feedback and quiz records can use window joins when
- *   explicitly supplied. Production export supplies only source-bound events.
+ * - A rating or quiz bound to a reply counts for that reply however late it
+ *   came, and the last rating of a reply stands.
+ * - The window only guesses which reply an unbound record is about. Production
+ *   export supplies source-bound events, so it never guesses.
  * - Missing durable message identity or timing cannot establish a join.
  *
  * §0.1 evidence taxonomy: every row this module produces is a training-row
@@ -22,7 +20,8 @@
  */
 import { summarizeQuizTimingMs, type QuizTimingSummary } from "../../packages/learner-contracts/src/judgement/assessment.js";
 import { feedbackToOutcomeScore } from "./benchmark-real.js";
-import { inferLearnerTurnSignal } from "./learner-turn-analysis.js";
+import { learnerWords } from "../../shared/learner-words.js";
+import { classifyLearnerTurnSignal } from "../../shared/pedagogy/learner-turn-signal.js";
 import { resolveTopic } from "./topics.js";
 import type { LearnerState, QuizResultRecord } from "./types.js";
 
@@ -114,8 +113,8 @@ function quizTime(quiz: QuizResultRecord): number | null {
 
 /**
  * Join one CLI session's messages, feedback, and quiz results into rewarded
- * turns. Messages come from the session JSON file; feedback and quizzes come
- * from `LearnerState`. Pure: no disk, no clock, no network.
+ * turns. The export supplies them from the saved chat and the learner events
+ * bound to its replies. Pure: no disk, no clock, no network.
  */
 export function computeCliRewardedTurns({
   sessionId,
@@ -159,7 +158,7 @@ export function computeCliRewardedTurns({
     const explicit = findExplicitSignal(turn, messages, feedback, usedFeedback);
     if (explicit) turn.signals.explicit = explicit;
     if (!explicit) {
-      const inferred = findInferredSignal(turn, messages, topicFallback);
+      const inferred = findInferredSignal(turn, messages);
       if (inferred) turn.signals.inferred = inferred;
     }
     const quiz = findQuizSignal(turn, messages, quizResults, topicFallback);
@@ -199,16 +198,19 @@ function findExplicitSignal(
       message.timestamp > turn.messageTimestamp!,
   );
   const end = Math.min(nextUser?.timestamp ?? Infinity, turn.messageTimestamp + CLI_FEEDBACK_WINDOW_MS);
-  let winner: { index: number; distance: number } | null = null;
+  let winner: { index: number; bound: boolean; createdAt: number } | null = null;
   for (let index = 0; index < feedback.length; index += 1) {
     const entry = feedback[index];
     if (usedFeedback.has(index)) continue;
     if (entry.sessionId !== undefined && entry.sessionId !== turn.sessionId) continue;
-    if (entry.messageId !== undefined && entry.messageId !== turn.messageId) continue;
+    const bound = entry.messageId !== undefined;
+    if (bound && entry.messageId !== turn.messageId) continue;
     const createdAt = feedbackTime(entry);
-    if (createdAt === null || createdAt < turn.messageTimestamp! || createdAt >= end) continue;
-    const distance = Math.abs(createdAt - turn.messageTimestamp!);
-    if (!winner || distance < winner.distance) winner = { index, distance };
+    if (createdAt === null || createdAt < turn.messageTimestamp! || (!bound && createdAt >= end)) continue;
+    const better = !winner || (bound === winner.bound
+      ? bound ? createdAt >= winner.createdAt : createdAt < winner.createdAt
+      : bound);
+    if (better) winner = { index, bound, createdAt };
   }
   if (!winner) return null;
   usedFeedback.add(winner.index);
@@ -224,7 +226,6 @@ function findExplicitSignal(
 function findInferredSignal(
   turn: CliRewardedTurn,
   messages: CliRewardMessage[],
-  topicFallback: string,
 ): CliRewardSourceSignal | null {
   if (typeof turn.messageTimestamp !== "number") return null;
   const nextUser = turn.messageId !== undefined
@@ -237,12 +238,12 @@ function findInferredSignal(
   );
   if (!nextUser || nextUser.role !== "user" || typeof nextUser.timestamp !== "number"
     || nextUser.timestamp <= turn.messageTimestamp || nextUser.timestamp >= turn.messageTimestamp + CLI_FEEDBACK_WINDOW_MS) return null;
-  const inferred = inferLearnerTurnSignal(nextUser.content, topicFallback);
-  if (!inferred) return null;
+  const signal = classifyLearnerTurnSignal(learnerWords(nextUser));
+  if (!signal) return null;
   return {
-    score: feedbackToOutcomeScore(inferred.signal),
+    score: feedbackToOutcomeScore(signal),
     joinedBy: "nextTurn",
-    signal: inferred.signal,
+    signal,
     sourceMessageId: nextUser.id,
   };
 }
@@ -257,11 +258,11 @@ function findQuizSignal(
   const fallbackSlug = resolveTopic(topicFallback).slug;
   const candidates = quizResults.filter((record) => {
     if (record.sessionId !== undefined && record.sessionId !== turn.sessionId) return false;
-    if (record.messageId !== undefined && record.messageId !== turn.messageId) return false;
+    const bound = record.messageId !== undefined;
+    if (bound && record.messageId !== turn.messageId) return false;
     const createdAt = quizTime(record);
     if (createdAt === null || createdAt < turn.messageTimestamp!) return false;
-    if (createdAt >= turn.messageTimestamp! + CLI_FEEDBACK_WINDOW_MS) return false;
-    if (!record.messageId && resolveTopic(record.topic).slug !== fallbackSlug) return false;
+    if (!bound && (createdAt >= turn.messageTimestamp! + CLI_FEEDBACK_WINDOW_MS || resolveTopic(record.topic).slug !== fallbackSlug)) return false;
     const laterAssistant = messages.find(
       (message) =>
         message.role === "assistant" &&

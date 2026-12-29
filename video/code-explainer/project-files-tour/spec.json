@@ -1,0 +1,574 @@
+{
+  "version": 1,
+  "title": "From a flag to a file",
+  "subtitle": "How keating web --root lets a tutor in the browser read one project, and nothing outside it",
+  "repo": {
+    "name": "keating",
+    "commit": "2efb5a1c"
+  },
+  "files": [
+    {
+      "path": "src/cli/main.ts",
+      "language": "typescript",
+      "startLine": 502,
+      "source": "  return {\n    port,\n    options: {\n      agentRuntimeMode,\n      projectRoot: optionValue(args, \"--root\"),\n      noIgnore: args.includes(\"--no-ignore\"),\n      allowLocalExec: args.includes(\"--allow-local-exec\"),\n      remoteProvider: agentRuntimeMode === \"remote\" ? remoteProvider : undefined,\n      remoteEndpoint: optionValue(args, \"--remote-endpoint\"),\n      remoteRegion: optionValue(args, \"--remote-region\"),\n      remoteSnapshot: optionValue(args, \"--remote-snapshot\"),\n"
+    },
+    {
+      "path": "src/cli/web.ts",
+      "language": "typescript",
+      "startLine": 129,
+      "source": "  const env = {\n    ...process.env,\n    PORT: port.toString(),\n    NITRO_PORT: port.toString(),\n    KEATING_WEB_AGENT_MODE: mode,\n    KEATING_WEB_PROJECT_ROOT: projectRoot,\n    KEATING_WEB_PROJECT_NO_IGNORE: noIgnore ? \"1\" : \"\",\n    KEATING_WEB_LOCAL_EXEC: allowLocalExec ? \"1\" : \"\",\n"
+    },
+    {
+      "path": "web/server/api/agent-runtime/config.ts",
+      "language": "typescript",
+      "startLine": 19,
+      "source": "export default defineEventHandler(() => {\n  const mode = modeFromEnv();\n  const projectRoot = env(\"KEATING_WEB_PROJECT_ROOT\");\n  const localExecEnabled =\n    !!projectRoot &&\n    (process.env.KEATING_WEB_LOCAL_EXEC === \"1\" || process.env.KEATING_WEB_LOCAL_EXEC === \"true\");\n\n  return buildAgentRuntimeConfig({\n    // Managed cloud execution is not launched until its allowance is enforced.\n    // Preserve local project access and execution in the meantime.\n    mode: mode === \"cloud\" ? \"browser-only\" : mode,\n    projectRoot,\n    localExecEnabled,\n"
+    },
+    {
+      "path": "web/src/keating/agent-runtime-config.ts",
+      "language": "typescript",
+      "startLine": 52,
+      "source": "function projectFields(projectRoot: string | null, localExecEnabled: boolean) {\n  return {\n    projectRoot,\n    projectFilesEndpoint: projectRoot ? \"/api/project-files\" : null,\n    localExecEndpoint: projectRoot && localExecEnabled ? \"/api/local-exec\" : null,\n  };\n}\n"
+    },
+    {
+      "path": "web/src/keating/browser-tools/workspace.ts",
+      "language": "typescript",
+      "startLine": 467,
+      "source": "\t\t\tasync (params) => {\n\t\t\t\tconst runtime = options.agentRuntime;\n\t\t\t\tif (!runtime?.projectFilesEndpoint) {\n\t\t\t\t\treturn \"Project files endpoint is not available. Launch `keating web` from a project directory or pass --root=PATH to enable host project access.\";\n\t\t\t\t}\n\t\t\t\tconst relPath = String(params.path ?? \"\").replace(/^\\/+/, \"\");\n\t\t\t\tif (!relPath) return \"Error: path is required.\";\n\t\t\t\tconst url = `${runtime.projectFilesEndpoint}/${relPath}`;\n\t\t\t\ttry {\n\t\t\t\t\tconst res = isDesktopNativeRuntime(runtime)\n\t\t\t\t\t\t? await desktopNativeResponse(\"fs.read\", { path: relPath })\n\t\t\t\t\t\t: await fetch(url, { headers: { accept: \"application/json\" } });\n\t\t\t\t\tif (!res.ok) {\n\t\t\t\t\t\tconst text = await res.text().catch(() => \"\");\n\t\t\t\t\t\treturn `# Read Failed\\n\\n- status: ${res.status}\\n- error: ${text || res.statusText}`;\n\t\t\t\t\t}\n"
+    },
+    {
+      "path": "web/server/api/project-files/[...path].ts",
+      "language": "typescript",
+      "startLine": 84,
+      "source": "export async function resolveProjectPath(\n    root: string,\n    relPath: string\n): Promise<{ lexicalRel: string; resolvedRel: string; realTarget: string }> {\n    const target = resolve(root, relPath);\n    const lexicalRel = relative(root, target);\n    if (pathEscapesRoot(lexicalRel)) {\n        throw createError({ statusCode: 400, statusMessage: \"Path escapes project root\" });\n    }\n\n    let realRoot: string;\n    let realTarget: string;\n    try {\n        [realRoot, realTarget] = await Promise.all([realpath(root), realpath(target)]);\n    } catch {\n        throw createError({ statusCode: 404, statusMessage: `File not found: ${relPath}` });\n    }\n\n    const resolvedRel = relative(realRoot, realTarget);\n    if (pathEscapesRoot(resolvedRel)) {\n        throw createError({ statusCode: 400, statusMessage: \"Path escapes project root\" });\n    }\n\n    return { lexicalRel, resolvedRel, realTarget };\n}\n"
+    },
+    {
+      "path": "web/server/api/project-files/[...path].ts",
+      "language": "typescript",
+      "startLine": 120,
+      "source": "function enforcePathFilters(relPath: string, ig: ignore.Ignore | null, isDir = false): void {\n    const relPosix = toPosix(relPath);\n\n    if (isHardBlocked(relPath)) {\n        throw createError({\n            statusCode: 403,\n            statusMessage: `Access to \"${relPosix}\" is blocked for safety`,\n        });\n    }\n\n    if (ig && pathIsIgnored(relPosix, ig, isDir)) {\n        throw createError({\n            statusCode: 403,\n            statusMessage: `\"${relPosix}\" is ignored by .gitignore/.ignore. Use --no-ignore to access ignored paths.`,\n        });\n    }\n}\n"
+    },
+    {
+      "path": "web/src/test/project-files.test.ts",
+      "language": "typescript",
+      "startLine": 11,
+      "source": "  it(\"rejects symlinks that resolve outside the project root\", async () => {\n    const temp = await mkdtemp(join(tmpdir(), \"keating-project-files-\"));\n    const root = join(temp, \"project\");\n    const outside = join(temp, \"outside.txt\");\n\n    try {\n      await mkdir(root);\n      await writeFile(outside, \"secret\");\n      await symlink(outside, join(root, \"secret\"));\n      await expect(resolveProjectPath(root, \"secret\")).rejects.toMatchObject({\n        statusCode: 400,\n        statusMessage: \"Path escapes project root\",\n      });\n    } finally {\n      await rm(temp, { recursive: true, force: true });\n    }\n  });\n"
+    }
+  ],
+  "paths": [
+    "src/cli/ui.ts",
+    "src/cli/speech.ts",
+    "src/core/commands.ts",
+    "src/core/paths.ts",
+    "src/core/config.ts",
+    "web/server/api/agent-runtime/host.ts",
+    "web/server/api/local-exec/exec.ts",
+    "web/server/api/local-exec/write.ts",
+    "web/src/keating/browser-tools/media.ts",
+    "web/src/keating/browser-tools/index.ts",
+    "web/src/keating/agent-runtime.ts",
+    "web/src/keating/storage.ts"
+  ],
+  "scenes": [
+    {
+      "id": "intro",
+      "title": "Where we are going",
+      "narration": "When you start keating web with the root flag, a tutor in your browser can open files in your project. Let's follow one request from the terminal to the disk, and see where it has to stop.",
+      "layout": {
+        "type": "title",
+        "kicker": "Guided tour"
+      }
+    },
+    {
+      "id": "map",
+      "title": "Six files, three jobs",
+      "narration": "Six files take part. Two start the server from the command line. Three sit in the middle: one route says what this server can do, one module shapes that answer, and one holds the tool the tutor calls. The last file is the only one that touches your disk.",
+      "layout": {
+        "type": "tree",
+        "steps": [
+          {
+            "paths": []
+          },
+          {
+            "cue": "Two start the server",
+            "paths": [
+              "src/cli/main.ts",
+              "src/cli/web.ts"
+            ],
+            "note": "the command line"
+          },
+          {
+            "cue": "Three sit in the middle",
+            "paths": [
+              "web/server/api/agent-runtime/config.ts",
+              "web/src/keating/agent-runtime-config.ts",
+              "web/src/keating/browser-tools/workspace.ts"
+            ],
+            "note": "what the browser knows and asks"
+          },
+          {
+            "cue": "The last file",
+            "paths": [
+              "web/server/api/project-files/[...path].ts"
+            ],
+            "note": "the gate"
+          }
+        ]
+      }
+    },
+    {
+      "id": "route",
+      "title": "The whole route",
+      "narration": "The command line hands the folder to a server process. The browser asks that server what it can do. If there is a project, the tutor gets a tool that asks for one file at a time, and a single route decides what may be read from disk.",
+      "layout": {
+        "type": "flow",
+        "nodes": [
+          {
+            "id": "cli",
+            "label": "keating web --root",
+            "path": "src/cli/main.ts"
+          },
+          {
+            "id": "serve",
+            "label": "serveWeb",
+            "path": "src/cli/web.ts"
+          },
+          {
+            "id": "config",
+            "label": "agent-runtime/config",
+            "path": "web/server/api/agent-runtime/config.ts"
+          },
+          {
+            "id": "tool",
+            "label": "read_project_file",
+            "path": "web/src/keating/browser-tools/workspace.ts"
+          },
+          {
+            "id": "files",
+            "label": "project-files",
+            "path": "web/server/api/project-files/[...path].ts"
+          },
+          {
+            "id": "disk",
+            "label": "your project"
+          }
+        ],
+        "edges": [
+          {
+            "id": "folder",
+            "from": "cli",
+            "to": "serve",
+            "label": "projectRoot"
+          },
+          {
+            "id": "env",
+            "from": "serve",
+            "to": "config",
+            "label": "environment"
+          },
+          {
+            "id": "endpoint",
+            "from": "config",
+            "to": "tool",
+            "label": "endpoint"
+          },
+          {
+            "id": "fetch",
+            "from": "tool",
+            "to": "files",
+            "label": "fetch"
+          },
+          {
+            "id": "read",
+            "from": "files",
+            "to": "disk",
+            "label": "readFile"
+          }
+        ],
+        "steps": [
+          {
+            "cue": "The command line hands",
+            "edges": [
+              "folder"
+            ]
+          },
+          {
+            "cue": "The browser asks",
+            "edges": [
+              "env",
+              "endpoint"
+            ]
+          },
+          {
+            "cue": "the tutor gets a tool",
+            "edges": [
+              "fetch"
+            ]
+          },
+          {
+            "cue": "a single route decides",
+            "edges": [
+              "read"
+            ],
+            "note": "every read passes through here"
+          }
+        ]
+      }
+    },
+    {
+      "id": "flag",
+      "title": "The flag becomes a setting",
+      "narration": "It starts in the command line parser. The value after the flag becomes projectRoot. Right below it, noIgnore records whether you want ignored files shown too. Nothing has been opened yet. These are only settings.",
+      "layout": {
+        "type": "code",
+        "path": "src/cli/main.ts",
+        "startLine": 502,
+        "endLine": 512,
+        "steps": [
+          {
+            "highlight": []
+          },
+          {
+            "cue": "becomes projectRoot",
+            "highlight": [
+              {
+                "startLine": 506,
+                "endLine": 506
+              }
+            ],
+            "note": "the folder you named"
+          },
+          {
+            "cue": "Right below it",
+            "highlight": [
+              {
+                "startLine": 507,
+                "endLine": 507
+              }
+            ],
+            "note": "off unless you ask"
+          },
+          {
+            "cue": "Nothing has been opened",
+            "highlight": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "server",
+      "title": "Settings cross into the server",
+      "narration": "The web server runs as its own process, so the settings travel as environment variables. KEATING_WEB_PROJECT_ROOT carries the folder, and the next line carries the ignore choice. When the server starts, this is all it knows about your project.",
+      "layout": {
+        "type": "code",
+        "path": "src/cli/web.ts",
+        "startLine": 129,
+        "endLine": 136,
+        "steps": [
+          {
+            "highlight": []
+          },
+          {
+            "cue": "KEATING_WEB_PROJECT_ROOT carries",
+            "highlight": [
+              {
+                "startLine": 134,
+                "endLine": 134
+              }
+            ],
+            "note": "the folder"
+          },
+          {
+            "cue": "the next line carries",
+            "highlight": [
+              {
+                "startLine": 135,
+                "endLine": 135
+              }
+            ],
+            "note": "the ignore choice"
+          },
+          {
+            "cue": "this is all it knows",
+            "highlight": [
+              {
+                "startLine": 134,
+                "endLine": 135
+              }
+            ],
+            "note": "two words of context"
+          }
+        ]
+      }
+    },
+    {
+      "id": "advertise",
+      "title": "The browser learns what it can ask",
+      "narration": "The browser can't see those variables, so it asks the server. This function shapes the answer. With a folder, it returns an address for project files. Without one it returns null, and the tutor's tools say that project access is off.",
+      "layout": {
+        "type": "split",
+        "code": {
+          "path": "web/src/keating/agent-runtime-config.ts",
+          "startLine": 52,
+          "endLine": 58
+        },
+        "flow": {
+          "nodes": [
+            {
+              "id": "browser",
+              "label": "browser"
+            },
+            {
+              "id": "config",
+              "label": "agent-runtime/config",
+              "path": "web/server/api/agent-runtime/config.ts"
+            },
+            {
+              "id": "fields",
+              "label": "projectFields",
+              "path": "web/src/keating/agent-runtime-config.ts",
+              "symbol": "projectFields"
+            }
+          ],
+          "edges": [
+            {
+              "id": "ask",
+              "from": "browser",
+              "to": "config",
+              "label": "GET"
+            },
+            {
+              "id": "build",
+              "from": "config",
+              "to": "fields",
+              "label": "projectRoot"
+            }
+          ]
+        },
+        "steps": [
+          {
+            "highlight": [],
+            "edges": [
+              "ask"
+            ]
+          },
+          {
+            "cue": "This function shapes",
+            "highlight": [
+              {
+                "startLine": 52,
+                "endLine": 58
+              }
+            ],
+            "edges": [
+              "build"
+            ]
+          },
+          {
+            "cue": "With a folder",
+            "highlight": [
+              {
+                "startLine": 55,
+                "endLine": 55
+              }
+            ],
+            "nodes": [
+              "fields"
+            ],
+            "note": "an address, or null"
+          }
+        ]
+      }
+    },
+    {
+      "id": "tool",
+      "title": "The tutor asks for a file",
+      "narration": "This is the tool the tutor calls. With no endpoint, it stops and explains how to turn access on. Otherwise it cleans up the path, adds it to the endpoint, and fetches. The browser never reads your disk. It can only ask.",
+      "layout": {
+        "type": "code",
+        "path": "web/src/keating/browser-tools/workspace.ts",
+        "startLine": 467,
+        "endLine": 482,
+        "steps": [
+          {
+            "highlight": []
+          },
+          {
+            "cue": "With no endpoint",
+            "highlight": [
+              {
+                "startLine": 469,
+                "endLine": 471
+              }
+            ],
+            "note": "no project, no reading"
+          },
+          {
+            "cue": "Otherwise it cleans up",
+            "highlight": [
+              {
+                "startLine": 472,
+                "endLine": 474
+              }
+            ],
+            "note": "a path becomes an address"
+          },
+          {
+            "cue": "and fetches",
+            "highlight": [
+              {
+                "startLine": 476,
+                "endLine": 478
+              }
+            ],
+            "note": "a request, not a read"
+          }
+        ]
+      }
+    },
+    {
+      "id": "gate",
+      "title": "The path is checked twice",
+      "narration": "This is the gate. First the path is resolved as text, and anything that climbs out of the project with two dots is refused. But a symlink can look harmless and still point outside. So the server finds the real location on disk, and runs the same check again.",
+      "layout": {
+        "type": "code",
+        "path": "web/server/api/project-files/[...path].ts",
+        "startLine": 84,
+        "endLine": 108,
+        "steps": [
+          {
+            "highlight": []
+          },
+          {
+            "cue": "First the path is resolved",
+            "highlight": [
+              {
+                "startLine": 88,
+                "endLine": 92
+              }
+            ],
+            "note": "stops ../../secrets"
+          },
+          {
+            "cue": "the real location",
+            "highlight": [
+              {
+                "startLine": 97,
+                "endLine": 97
+              }
+            ],
+            "note": "follows every link"
+          },
+          {
+            "cue": "the same check again",
+            "highlight": [
+              {
+                "startLine": 102,
+                "endLine": 105
+              }
+            ],
+            "note": "stops a link that leaves"
+          }
+        ]
+      }
+    },
+    {
+      "id": "filters",
+      "title": "Some folders stay closed",
+      "narration": "Being inside the project is not enough. The git folder and node modules are always blocked. Anything your gitignore hides is refused as well, unless you started with the no-ignore flag.",
+      "layout": {
+        "type": "code",
+        "path": "web/server/api/project-files/[...path].ts",
+        "startLine": 120,
+        "endLine": 136,
+        "steps": [
+          {
+            "highlight": []
+          },
+          {
+            "cue": "The git folder",
+            "highlight": [
+              {
+                "startLine": 123,
+                "endLine": 128
+              }
+            ],
+            "note": "always, whatever the flags"
+          },
+          {
+            "cue": "Anything your gitignore hides",
+            "highlight": [
+              {
+                "startLine": 130,
+                "endLine": 135
+              }
+            ],
+            "note": "unless --no-ignore"
+          }
+        ]
+      }
+    },
+    {
+      "id": "proof",
+      "title": "A test holds the gate shut",
+      "narration": "A test keeps this honest. It writes a secret outside the project and links to it from inside. Then it asks for the link. The only acceptable answer is a refusal: path escapes project root.",
+      "layout": {
+        "type": "code",
+        "path": "web/src/test/project-files.test.ts",
+        "startLine": 11,
+        "endLine": 27,
+        "steps": [
+          {
+            "highlight": []
+          },
+          {
+            "cue": "It writes a secret",
+            "highlight": [
+              {
+                "startLine": 18,
+                "endLine": 19
+              }
+            ],
+            "note": "a trap, set on purpose"
+          },
+          {
+            "cue": "it asks for the link",
+            "highlight": [
+              {
+                "startLine": 20,
+                "endLine": 23
+              }
+            ],
+            "note": "must be refused"
+          }
+        ]
+      }
+    },
+    {
+      "id": "recap",
+      "title": "What to remember",
+      "narration": "So: the flag travels as a setting, and only the server reads the disk. The browser has to ask for each file. And every path is checked twice, as text and as a real location. Now one for you. Why isn't the first check enough to stop a symlink?",
+      "layout": {
+        "type": "recap",
+        "points": [
+          {
+            "text": "--root travels as a setting. Only the server reads the disk."
+          },
+          {
+            "cue": "The browser has to ask",
+            "text": "The browser learns what it can ask for, then asks one file at a time."
+          },
+          {
+            "cue": "every path is checked twice",
+            "text": "Every path is checked as text, then again at its real location."
+          }
+        ],
+        "check": {
+          "question": "Why isn't the first check enough to stop a symlink?",
+          "answer": "The first check only reads the path as text. A symlink's own path is inside the project; only realpath shows where it leads."
+        }
+      }
+    }
+  ]
+}

@@ -1,7 +1,7 @@
 import { wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import { randomUUID } from "node:crypto";
 import { relative } from "node:path";
-import { mathQuestionCredit } from "../../../../packages/learner-contracts/src/index.js";
+import { mathQuestionCredit, objectiveCredit, verdictCredit, type UiAction, type UiDocument } from "../../../../packages/learner-contracts/src/index.js";
 import {
   animateTopicArtifact,
   mapTopicArtifact,
@@ -9,19 +9,35 @@ import {
   verifyTopicArtifact
 } from "../../../core/project.js";
 import { cliGradingEnabled, reviewCliOpenResponses, type CliGradingReceipt } from "../../../judgement/cli-grading.js";
-import { cliQuizRecordPath, saveCliQuizSubmission, saveCliQuizProposal, loadCliQuizRecord, finalizeCliQuizReview } from "../../../core/quiz-grading.js";
+import { cliQuizRecordPath, saveCliQuizSubmission, saveCliQuizProposal, loadCliQuizRecord, finalizeCliQuizReview, type CliQuizFinalReview } from "../../../core/quiz-grading.js";
 import { generateQuiz, quizToMarkdown, quizAnswerKeyToMarkdown, type Quiz, type AuthoredQuestion } from "../../../core/quiz.js";
 import { learnerStatePath } from "../../../core/paths.js";
-import { loadLearnerState, recordQuizResult, saveLearnerState } from "../../../core/learner-state.js";
+import { recordQuizResult, updateLearnerState } from "../../../core/learner-state.js";
+import { resolveTopic } from "../../../core/topics.js";
 import { renderQuizCard, AnswerFormComponent, type AnswerFormQuestion } from "../tui-components.js";
 import { keatingToolMaker, artifactPreviewRenderer, getCwd, pendingQuizResults } from "./shared.js";
 
-async function persistQuizResult(topicSlug: string, correct: number, total: number): Promise<void> {
+async function persistQuizResult(topicSlug: string, correct: number, total: number, resultId?: string): Promise<void> {
   if (total <= 0) return;
-  const statePath = learnerStatePath(getCwd());
-  const state = await loadLearnerState(statePath);
-  recordQuizResult(state, topicSlug, correct, total);
-  await saveLearnerState(statePath, state);
+  await updateLearnerState(learnerStatePath(getCwd()), (state) => recordQuizResult(state, topicSlug, correct, total, resultId));
+}
+
+/**
+ * A quiz the tutor drew in the terminal interface is finished there, without the
+ * `quiz` tool. Answers only the tutor can judge stay out of the score.
+ */
+export async function recordTerminalQuiz(cwd: string, action: UiAction, document: UiDocument): Promise<void> {
+  if (action.type !== "complete-quiz") return;
+  const quiz = document.nodes.find((node) => node.id === action.nodeId);
+  if (quiz?.type !== "quiz") return;
+  const credits = action.answers.flatMap((response) => {
+    const question = quiz.questions.find((candidate) => candidate.id === response.questionId);
+    return (question && objectiveCredit(question, response.answer)) ?? [];
+  });
+  if (!credits.length) return;
+  const points = credits.reduce((sum, credit) => sum + credit, 0);
+  await updateLearnerState(learnerStatePath(cwd), (state) =>
+    recordQuizResult(state, resolveTopic(quiz.title).slug, points, credits.length, action.resultId));
 }
 
 function withGradingNotice(card: ReturnType<typeof renderQuizCard>, details: { grading?: CliGradingReceipt; review?: unknown; pendingIds?: readonly string[] }) {
@@ -254,7 +270,20 @@ export const teachingTools = [
         for (const grade of saved.proposal?.grades ?? []) if (grade.grading === "auto") objectiveResults[grade.id] = grade.credit === 1;
         const sharedDetails = { quiz, answers: saved.submission.answers, objectiveResults, grading: saved.proposal, resultId, pendingIds: quiz.questions.filter((q) => !Object.hasOwn(objectiveResults, q.id)).map((q) => q.id),
           gradingRecordPath: cliQuizRecordPath(getCwd(), resultId) };
-        if (saved.review) return { content: [{ type: "text", text: `Reviewed quiz score: ${saved.review.score.correct}/${saved.review.score.total}. Existing review retained.` }], details: { ...sharedDetails, openEndedGrades: saved.review.grades, review: saved.review } };
+        const reviewed = (review: CliQuizFinalReview, note: string) => ({ content: [{ type: "text", text: `Reviewed quiz score: ${review.score.correct}/${review.score.total}. ${note}` }],
+          details: { ...sharedDetails, openEndedGrades: review.grades, review } });
+        // A saved review is final. When its score cannot be recorded, the quiz stays pending so that the next call can add it.
+        const record = async (review: CliQuizFinalReview): Promise<string> => {
+          try {
+            await persistQuizResult(quiz.slug, review.score.correct, review.score.total, resultId);
+            pendingQuizResults.delete(resultId);
+            return "";
+          } catch {
+            pendingQuizResults.set(resultId, { quiz, answers: saved.submission.answers, objectiveResults, gradingRecordPath: sharedDetails.gradingRecordPath });
+            return ` The score was not added to the learner record. Call grade_quiz with result_id "${resultId}" again to add it.`;
+          }
+        };
+        if (saved.review) return reviewed(saved.review, `Existing review retained.${pendingQuizResults.has(resultId) ? await record(saved.review) : ""}`);
         const gradesInput = Array.isArray(params.grades) ? params.grades : [];
         if (!gradesInput.length) return { content: [{ type: "text", text: "Final open-response grades remain pending. Saved model proposals are uncalibrated review suggestions; submit explicit reviewer grades to finalize." }], details: sharedDetails };
         const grades: Record<string, { verdict: "correct" | "incorrect" | "partial"; note?: string }> = {};
@@ -266,9 +295,7 @@ export const teachingTools = [
         }
         try {
           const review = await finalizeCliQuizReview(getCwd(), resultId, grades);
-          await persistQuizResult(quiz.slug, review.score.correct, review.score.total);
-          pendingQuizResults.delete(resultId);
-          return { content: [{ type: "text", text: `Reviewed quiz score: ${review.score.correct}/${review.score.total}. Model proposals remain separate from this explicit review.` }], details: { ...sharedDetails, openEndedGrades: review.grades, review } };
+          return reviewed(review, `Model proposals remain separate from this explicit review.${await record(review)}`);
         } catch {
           return { isError: true, content: [{ type: "text", text: "Review was not applied. Include every pending question exactly once; exact results cannot be overridden. A saved review is never overwritten." }] };
         }
@@ -292,20 +319,19 @@ export const teachingTools = [
         openEndedGrades[questionId] = { verdict, note: question.mathProblem ? `Not independently checked. ${typeof note === "string" ? note : "Model-generated verdict."}` : typeof note === "string" ? note : undefined };
       }
 
-      const objectiveCorrect = Object.values(pending.objectiveResults).filter(Boolean).length;
-      const objectiveTotal = Object.keys(pending.objectiveResults).length;
-      const openEndedCorrect = Object.values(openEndedGrades).filter((g) => g.verdict === "correct").length;
-      const openEndedTotal = Object.keys(openEndedGrades).length;
-
-      const openEndedPoints = Object.values(openEndedGrades).reduce(
-        (sum, g) => sum + (g.verdict === "correct" ? 1 : g.verdict === "partial" ? 0.5 : 0),
-        0
-      );
-      await persistQuizResult(pending.quiz.slug, objectiveCorrect + openEndedPoints, objectiveTotal + openEndedTotal);
+      const total = pending.quiz.questions.length;
+      const ungraded = pending.quiz.questions.map((question) => question.id)
+        .filter((id) => !Object.hasOwn(pending.objectiveResults, id) && !Object.hasOwn(openEndedGrades, id));
+      if (ungraded.length) {
+        return { isError: true, content: [{ type: "text", text: `Nothing was graded yet. Give every open question a verdict in one call; still missing: ${ungraded.join(", ")}.` }] };
+      }
+      const correct = Object.values(pending.objectiveResults).filter(Boolean).length
+        + Object.values(openEndedGrades).reduce((sum, grade) => sum + verdictCredit(grade.verdict), 0);
+      await persistQuizResult(pending.quiz.slug, correct, total, resultId);
       pendingQuizResults.delete(resultId);
 
       return {
-        content: [{ type: "text", text: `Final quiz score: ${objectiveCorrect + openEndedCorrect}/${objectiveTotal + openEndedTotal}.` }],
+        content: [{ type: "text", text: `Final quiz score: ${correct}/${total}.` }],
         details: { quiz: pending.quiz, answers: pending.answers, objectiveResults: pending.objectiveResults, openEndedGrades }
       };
     },

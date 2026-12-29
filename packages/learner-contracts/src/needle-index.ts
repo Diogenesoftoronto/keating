@@ -69,6 +69,8 @@ export function createNeedleRetrieval(embed: NeedleEmbed) {
             if (previous?.text === source.text) next.set(source.id, previous);
           }
           const missing = sources.filter(source => !next.has(source.id));
+          // Kept from here on: a search that runs out of time leaves less for the next one.
+          cache = next;
           // Eight 500-code-unit spans fit the native 16 KiB UTF-8 request budget.
           for (let offset = 0; offset < missing.length; offset += 8) {
             if (!current()) return null;
@@ -78,7 +80,6 @@ export function createNeedleRetrieval(embed: NeedleEmbed) {
             batch.forEach((source, index) => next.set(source.id, { text: source.text, vector: [...result.vectors[index]] }));
           }
           if (!current()) return null;
-          cache = next;
           const limit = Math.max(1, Math.min(Number.isInteger(options.limit) ? options.limit! : 4, 16));
           const ranked = rankBySimilarity(queryResult.vectors[0], sources.map(source => ({ item: source, embedding: next.get(source.id)!.vector })), { limit });
           return { model: queryResult.model, considered: sources.length, matches: ranked.map(row => ({
@@ -106,6 +107,28 @@ export function needleSourceWindows(source: Omit<NeedleSource, "start" | "end">,
     start = end;
   }
   return windows;
+}
+
+const SENTENCE_STOP = /[.!?…]+["'”’)\]]*(?=\s|$)|[。！？]+["”’」』）]*/gu;
+const ABBREVIATION = /(?:^|[\s(])(?:(?:\p{L}\.)+\p{L}|etc|vs|Dr|Mr|Mrs|Ms|Prof)\.$/u;
+
+/** Whole sentences with exact UTF-16 offsets. The stop in "1.5" or "e.g. this" does not end one; a new line does. */
+export function completeSentences(text: string): { text: string; start: number; end: number }[] {
+  const sentences: { text: string; start: number; end: number }[] = [];
+  for (const line of text.matchAll(/[^\r\n]+/gu)) {
+    let from = 0;
+    const add = (to: number) => {
+      const raw = line[0].slice(from, to), sentence = raw.trim(), start = line.index + from + raw.indexOf(sentence);
+      if (sentence) sentences.push({ text: sentence, start, end: start + sentence.length });
+      from = to;
+    };
+    for (const stop of line[0].matchAll(SENTENCE_STOP)) {
+      const end = stop.index + stop[0].length;
+      if (!ABBREVIATION.test(line[0].slice(from, end))) add(end);
+    }
+    add(line[0].length);
+  }
+  return sentences;
 }
 
 export function needleQueryText(text: string): string {

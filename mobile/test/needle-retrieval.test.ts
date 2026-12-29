@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { createMobileNeedleRecall, mobileNeedleArtifactSources, mobileNeedleSources } from "../src/lib/needle-retrieval";
+import { buildQuizReport } from "../src/lib/quiz-grading";
 import type { ChatSession } from "../src/lib/types";
 
 const sessions: ChatSession[] = [{ id: "s", title: "Lesson", createdAt: 1, updatedAt: 4, messages: [
@@ -19,6 +20,17 @@ test("mobile recall uses only exact earlier learner text", async () => {
   expect(prompt).not.toContain("Fabricated learner fact");
   expect(prompt).not.toContain("Later fact");
   expect(prompt).toContain('"messageId":"prior"');
+});
+test("mobile recall leaves out reports the app wrote and files saved in a web chat", () => {
+  const report = buildQuizReport("Tides", [{ id: "q1", type: "short_answer", question: "Why twice a day?", correctAnswer: "Two bulges", explanation: "One on each side." }], { q1: "The moon" });
+  const beside = '<attachment name="diary.txt" type="text/plain">\nI am afraid of the sea.\n</attachment>\n\nI sail on weekends.';
+  const chat: ChatSession[] = [{ id: "sea", title: "Tides", createdAt: 0, updatedAt: 2, messages: [
+    { id: "quiz", role: "user", content: report, createdAt: 1 },
+    { id: "file", role: "user", content: beside, createdAt: 2 },
+  ] }];
+  const sources = mobileNeedleSources(chat, turn);
+  expect(sources.map(row => [row.messageId, row.text.trim()])).toEqual([["file", "I sail on weekends."]]);
+  expect(beside.slice(sources[0].start, sources[0].end)).toBe(sources[0].text);
 });
 test("source edits during inference and account invalidation discard recalled text", async () => {
   let current = true;

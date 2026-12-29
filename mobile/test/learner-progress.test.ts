@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { validateCardReviewRecord, validateFlashcardDeck, validatePortableLearnerData, type PortableLearnerData } from "@keating/learner-contracts";
+import { applyReview, validateCardReviewRecord, validateFlashcardDeck, validatePortableLearnerData, type PortableLearnerData } from "@keating/learner-contracts";
 import { buildLearnerProgress } from "../src/lib/learner-progress";
 
 const T0 = "2026-08-10T00:00:00.000Z";
@@ -41,6 +41,18 @@ function session(id: string, title: string) {
 }
 
 describe("learner progress projection", () => {
+  test("a topic saved as a slug by a quiz and by name in a check is one row", () => {
+    const { topics } = buildLearnerProgress(baseData({
+      quizResults: [{ id: "quiz-1", topic: "bayes-rule", createdAt: T0, score: 1, totalQuestions: 4, answers: {} }],
+      questionChecks: [
+        { id: "check-1", topic: "Bayes' Rule", question: "What is a prior?", answer: "Belief before the evidence", grading: "auto", score: 1, createdAt: T1 },
+        { id: "check-2", topic: "微积分", question: "什么是导数?", answer: "瞬时变化率", grading: "auto", score: 1, createdAt: T1 },
+        { id: "check-3", topic: "物理学", question: "什么是力?", answer: "质量乘以加速度", grading: "auto", score: 0, createdAt: T1 },
+      ],
+    }), NOW);
+    expect(topics.map(({ topic, evidenceCount }) => [topic, evidenceCount]).sort()).toEqual([["Bayes' Rule", 2], ["微积分", 1], ["物理学", 1]]);
+  });
+
   test("activity, a lesson title, feedback, and learner-recorded context never fabricate mastery", () => {
     const data = baseData({
       sessions: [session("session-title", "Title that must not become a score")],
@@ -171,12 +183,46 @@ describe("learner progress projection", () => {
     expect(geometry).toMatchObject({
       topic: "Geometry",
       mastery: null,
-      retention: 1,
+      retention: expect.closeTo(0.9, 10),
       scoredEvidenceCount: 0,
       reviewCount: 1,
       evidenceCount: 1,
       status: "insufficient",
     });
+  });
+
+  /** One reviewed card per rating, each rated after `gapDays` since its previous review. */
+  function reviewedTopic(reviews: Array<{ rating: 0 | 1 | 2 | 3; gapDays: number }>): PortableLearnerData {
+    const cards: PortableLearnerData["decks"][number]["cards"] = [];
+    const cardReviews: PortableLearnerData["cardReviews"] = [];
+    reviews.forEach(({ rating, gapDays }, index) => {
+      const cardId = `card-${index}`;
+      const before = { ease: 2.5, intervalDays: gapDays, repetitions: 3, lapses: 0, dueAt: T0, lastReviewedAt: T0, lastRating: 2 as const };
+      const { next, appliedIntervalDays, isLapse } = applyReview(before, rating, T1);
+      cards.push({ id: cardId, front: "Angle", back: "Turn", tags: [], srs: next });
+      cardReviews.push({
+        id: `review-${index}`, deckId: "deck", cardId, rating, createdAt: T1, appliedIntervalDays, easeAfter: next.ease,
+        previousIntervalDays: gapDays, nextDueAt: next.dueAt, repetitionsAfter: next.repetitions, lapsesAfter: next.lapses, isLapse,
+      });
+    });
+    return baseData({
+      decks: [{ id: "deck", title: "Geometry deck", topic: "Geometry", createdAt: T0, updatedAt: T1, cards }],
+      cardReviews,
+      quizResults: [{ id: "quiz", topic: "Geometry", createdAt: T1, score: 9, totalQuestions: 10, answers: {} }],
+    });
+  }
+
+  test("a card forgotten after a month counts for more than one remembered after six days", () => {
+    const data = reviewedTopic([{ rating: 0, gapDays: 30 }, { rating: 2, gapDays: 6 }]);
+    expect(validatePortableLearnerData(data)).toBe(true);
+    const [geometry] = buildLearnerProgress(data, NOW).topics;
+    expect(geometry!.retention!).toBeLessThan(0.45);
+    expect(geometry!.status).toBe("needs-review");
+  });
+
+  test("cards recalled with difficulty were still recalled", () => {
+    const [geometry] = buildLearnerProgress(reviewedTopic([{ rating: 1, gapDays: 6 }, { rating: 1, gapDays: 15 }]), NOW).topics;
+    expect(geometry!.status).toBe("developing");
   });
 
   test("excludes pending open-ended credit from mixed quiz mastery", () => {

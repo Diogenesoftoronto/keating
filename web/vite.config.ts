@@ -549,12 +549,22 @@ export default defineConfig({
           },
           {
             urlPattern: ({ url, sameOrigin }) => sameOrigin &&
-              /^\/(?:brand|tutorial|avatars|posters|downloads|tapes|textures|landing)\/.*\.(?:avif|webp|png|jpe?g|svg)$/i.test(url.pathname),
+              /^\/(?:brand|tutorial|avatars|posters|downloads|tapes|textures|landing|games)\/.*\.(?:avif|webp|png|jpe?g|svg)$/i.test(url.pathname),
             handler: "StaleWhileRevalidate",
             options: {
               cacheName: "image-cache",
               cacheableResponse: { statuses: [200] },
               expiration: { maxEntries: 120, maxAgeSeconds: 60 * 60 * 24 * 30 },
+            },
+          },
+          {
+            // A sound that has played once still plays when a card is graded offline.
+            urlPattern: ({ url, sameOrigin }) => sameOrigin && /^\/sounds\/.*\.mp3$/i.test(url.pathname),
+            handler: "StaleWhileRevalidate",
+            options: {
+              cacheName: "sound-cache",
+              cacheableResponse: { statuses: [200] },
+              expiration: { maxEntries: 60, maxAgeSeconds: 60 * 60 * 24 * 30 },
             },
           },
           {

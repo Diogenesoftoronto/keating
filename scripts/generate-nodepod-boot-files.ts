@@ -117,6 +117,17 @@ const EXCLUDE_PATTERNS = [
   // Chat attachments: pdf.js and a canvas in the page draw a PDF's first page, and
   // only the chat and share views read the attachment wrapper. The sandbox does neither.
   /^web\/src\/keating\/(?:pdf-attachment|attachment-text)\.ts$/,
+  // Sound plays in the page. The sandbox needs only the choices that ui-settings.ts stores.
+  /^web\/src\/keating\/sound\/(?!settings\.ts$)/,
+  // Films about code are compiled and played in the page, and written to disk by the terminal
+  // command. The sandbox does neither, and the fonts and animation library inside them would
+  // add most of a megabyte to the same budget.
+  /^shared\/code-explainer\//,
+  /^src\/core\/code-explainer(?:-\w+)?\.ts$/,
+  // A repository is indexed in the page's own worker or by the terminal command, never in
+  // the sandbox, and the analysers of its languages are too large for the same budget.
+  /^shared\/codebase\//,
+  /^src\/core\/codebase(?:-\w+)?\.ts$/,
 ];
 
 async function* walkDir(dir: string): AsyncGenerator<string> {

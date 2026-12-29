@@ -1,0 +1,716 @@
+/**
+ * Turning the pages of a PDF into something that can be read, quoted and asked about.
+ *
+ * A PDF says where each run of text sits, not what it is. This works out the
+ * lines, the columns, the order they are read in, and which blocks are headings,
+ * paragraphs, captions, references or small print. Figures, tables and displayed
+ * equations are kept as areas of the page, because their text means nothing out
+ * of place: the reader shows a picture of them.
+ *
+ * Everything here is arithmetic on positions, so the same file always gives the
+ * same blocks, in the browser and in the script that builds the open index.
+ */
+import type { Block, BlockKind, Bookmark, Box, PageText, PaperPage, TextRun } from "./types.js";
+
+interface Line {
+  text: string;
+  x: number;
+  right: number;
+  /** The baseline. */
+  y: number;
+  size: number;
+  font: string;
+  /** Every word of it is in one font. */
+  uniform: boolean;
+  raised: Array<[number, number]>;
+  lowered: Array<[number, number]>;
+}
+
+interface Column { left: number; right: number }
+interface Style { size: number; font: string }
+/** A block while it is being worked out. */
+interface Draft { lines: Line[]; column: number; kind?: BlockKind; level?: 1 | 2 | 3; label?: string }
+interface Sheet { page: PageText; drafts: Draft[]; columns: Column[] }
+interface Picture { caption: Draft; kind: "figure" | "table"; label: string; box: Box }
+
+interface Setting {
+  body: Style;
+  /** Usual distance between baselines, in letter heights. */
+  pitch: number;
+  /** Lines are set to the same right edge, so a short one ends a paragraph. */
+  justified: boolean;
+}
+
+/** A gap wider than this many letter heights is a new column or cell, not a space. */
+const CELL_GAP = 1.2;
+const SPACE_GAP = 0.13;
+/** The `column` of a block that crosses all of them, and of one in the margin. */
+const ACROSS = -1;
+const MARGIN = -2;
+
+const MAIN = /^(?:abstract|summary|significance(?: statement)?|author summary|elife digest|introduction|background|related work|methods?|materials? and methods|patients and methods|methods and materials|experimental (?:procedures|setup)|experiments?|results?|results and discussion|findings|discussion|general discussion|limitations|conclusions?|concluding remarks|references(?: and notes)?|bibliography|literature cited|works cited|acknowledge?ments?|appendix|appendices|supporting information|supplementary (?:information|materials?)|data (?:and code )?availability(?: statement)?|code availability|author contributions|competing interests|ethics statement|funding)$/i;
+const REFERENCES = /^(?:references(?: and notes)?|bibliography|literature cited|works cited)$/i;
+const NUMBERED = /^(?:(\d{1,2}|[A-Z])((?:\.\d{1,2}){0,3})\.?|([IVX]{1,5})\.)\s+(?=[A-Z“"(])/;
+const ROMAN = /^[IVX]{2,5}\.\s/;
+/** A number no label in a drawing has. */
+const FIRMLY_NUMBERED = /^(?:\d{1,2}(?:\.\d{1,2}){0,3}\.?|[IVX]{1,5}\.|[A-Z](?:\.\d{1,2})*\.)\s+[A-Z][\p{L}-]{2}/u;
+const CAPTION = /^((?:Supplementary |Extended Data )?(?:Figure|FIGURE|Fig\.?|FIG\.?|Table|TABLE|Box|BOX|Algorithm|Scheme|Chart|Listing|Exhibit|Plate))\s*([A-Z]?\d{1,3}[A-Z]?|[IVX]{1,4})(?:\s*[.:|]|\s*$|(?=\s+(?:[A-Z“"(]|[a-h][,.)]?\s+[A-Z(])))/;
+const BULLET = /^[•▪■◦‣∙●]\s*/;
+const NUMBERED_ITEM = /^\(?(?:\d{1,2}|[a-z]|[ivx]{1,4})[.)]\s/;
+const ENDS_SENTENCE = /[.?!:;]["”’')\]\d,–-]*$/;
+const JUST_AN_ADDRESS = /^(?:doi:?\s*)?(?:https?:\/\/\S+|10\.\d{4,9}\/\S+)$/i;
+/** Some publishers' fonts give their signs the codes of other letters. */
+const MISCODED = new Map([["þ", "+"], ["¼", "="], ["ð", "("], ["Þ", ")"], ["=", "/"]]);
+const MATHS = /[=≤≥<>∑∫∏√∂∞≈∝∼→←×÷±−∈∀∃·⋅∇λσμθαβγδεφψω]/;
+
+const letters = (text: string) => text.toLowerCase().replace(/[^\p{L}]+/gu, "");
+const round = (value: number, step: number) => Math.round(value / step) * step;
+const near = (left: number, right: number, tolerance: number) => Math.abs(left - right) <= tolerance;
+/** The name in a heading, without its number or a closing point. */
+const named = (heading: string) => heading.replace(NUMBERED, "").replace(/[.:]$/, "").trim();
+
+/** The value with the most weight. Ties go to the one met first. */
+function commonest<T>(items: Iterable<readonly [T, number]>): T | undefined {
+  const weights = new Map<T, number>();
+  for (const [item, weight] of items) weights.set(item, (weights.get(item) ?? 0) + weight);
+  let best: T | undefined;
+  let most = -Infinity;
+  for (const [item, weight] of weights) if (weight > most) [best, most] = [item, weight];
+  return best;
+}
+
+function quantile(values: number[], at: number): number | undefined {
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.min(sorted.length - 1, Math.max(0, Math.floor(at * sorted.length)))];
+}
+
+function grouped<K, V>(items: Iterable<V>, key: (item: V) => K): Map<K, V[]> {
+  const groups = new Map<K, V[]>();
+  for (const item of items) {
+    const group = groups.get(key(item));
+    if (group) group.push(item);
+    else groups.set(key(item), [item]);
+  }
+  return groups;
+}
+
+// ── Lines ───────────────────────────────────────────────────────────────────
+
+/** Signs as they look on the page, in files where a plus is stored as a thorn and an equals sign as a quarter. */
+function decoded(pages: readonly PageText[]): readonly PageText[] {
+  const all = pages.flatMap((page) => page.runs);
+  if (all.reduce((sum, run) => sum + (run.text.match(/[¼þ]/g)?.length ?? 0), 0) < 6) return pages;
+  const body = commonest(all.map((run) => [run.font, run.text.length] as const));
+  const plain = (run: TextRun): TextRun => run.font === body ? run : { ...run, text: run.text.replace(/[þ¼ðÞ=]/g, (sign) => MISCODED.get(sign)!) };
+  return pages.map((page) => ({ ...page, runs: page.runs.map(plain) }));
+}
+
+/** Runs that follow each other on one baseline, with the small letters above and below it. */
+function linesOf(runs: readonly TextRun[]): Line[] {
+  const groups: Array<{ runs: TextRun[]; y: number; size: number; right: number }> = [];
+  let space = false;
+  for (const run of runs) {
+    if (!run.text.trim()) { space ||= run.text !== ""; continue; }
+    if (run.size < 1) continue;
+    const spaced = space && !run.text.startsWith(" ") ? { ...run, text: ` ${run.text}` } : run;
+    space = false;
+    const group = groups.at(-1);
+    const right = run.x + run.width;
+    if (group) {
+      const height = Math.max(group.size, run.size);
+      const gap = run.x - group.right;
+      const alike = near(run.size, group.size, height * 0.14);
+      const rise = group.y - run.y;
+      // Small letters may sit above or below, one over the other; the rest share a baseline.
+      const level = alike ? Math.abs(rise) <= 0.2 * height
+        : run.size < group.size ? rise < 0.8 * height && rise > -0.5 * height
+          : -rise < 0.8 * height && -rise > -0.5 * height;
+      if (level && gap < CELL_GAP * height && gap > (alike ? -0.8 : -4) * height) {
+        group.runs.push(spaced);
+        group.right = Math.max(group.right, right);
+        if (run.size > group.size) { group.size = run.size; group.y = run.y; }
+        continue;
+      }
+    }
+    groups.push({ runs: [spaced], y: run.y, size: run.size, right });
+  }
+  return groups.map((group) => lineOf(group.runs));
+}
+
+function lineOf(runs: TextRun[]): Line {
+  const size = commonest(runs.map((run) => [run.size, run.text.trim().length] as const))!;
+  const main = runs.filter((run) => run.size >= size * 0.86);
+  const y = commonest(main.map((run) => [run.y, run.text.length] as const))!;
+  const line: Line = { text: "", x: Math.min(...runs.map((run) => run.x)), right: Math.max(...runs.map((run) => run.x + run.width)), y, size, font: "", uniform: true, raised: [], lowered: [] };
+  let end: number | undefined;
+  for (const run of runs) {
+    if (end !== undefined && !line.text.endsWith(" ") && (run.x - end > SPACE_GAP * run.size || run.text.startsWith(" "))) line.text += " ";
+    const from = line.text.length;
+    line.text += run.text.trim().replace(/\s+/g, " ");
+    const small = run.size < size * 0.86;
+    if (small && run.y < y - 0.12 * size) line.raised.push([from, line.text.length]);
+    else if (small && run.y > y + 0.06 * size) line.lowered.push([from, line.text.length]);
+    end = run.text.endsWith(" ") ? -Infinity : run.x + run.width;
+  }
+  const worded = main.filter((run) => /\p{L}{2}/u.test(run.text));
+  line.font = commonest((worded.length ? worded : main).map((run) => [run.font, run.text.length] as const))!;
+  line.uniform = worded.every((run) => run.font === line.font);
+  return line;
+}
+
+// ── The document as a whole ─────────────────────────────────────────────────
+
+/**
+ * Takes out running heads, page numbers and stamps: whatever stands outside the
+ * area the text fills on the other pages, or says the same thing in the same
+ * place on several of them.
+ */
+function withoutFurniture(pages: Array<{ page: PageText; lines: Line[] }>, body: Style): void {
+  const zone = ({ height }: PageText, line: Line) => line.y < height * 0.1 ? "top" : line.y > height * 0.9 ? "foot" : undefined;
+  const key = (page: PageText, line: Line) => `${zone(page, line)} ${letters(line.text).slice(0, 60)}`;
+  const seen = new Map<string, Set<number>>();
+  for (const { page, lines } of pages) {
+    for (const line of lines) if (zone(page, line)) seen.set(key(page, line), (seen.get(key(page, line)) ?? new Set()).add(page.number));
+  }
+  const enough = Math.max(2, Math.min(3, Math.ceil(pages.length * 0.25)));
+  const text = pages.map(({ lines }) => lines.filter((line) => line.text.length > 24 && near(line.size, body.size, body.size * 0.07) && /\p{Ll}{3}/u.test(line.text)))
+    .filter((lines) => lines.length > 12);
+  // The first page has a title above its text, so it says nothing about where text starts.
+  const first = quantile(text.slice(1).map((lines) => Math.min(...lines.map((line) => line.y))), 0.2);
+  const last = quantile(text.map((lines) => Math.max(...lines.map((line) => line.y))), 0.8);
+  for (const entry of pages) {
+    entry.lines = entry.lines.filter((line) => {
+      if (!zone(entry.page, line)) return true;
+      const repeated = (seen.get(key(entry.page, line))?.size ?? 0) >= enough;
+      const heading = !repeated && (line.size > body.size * 1.1 || MAIN.test(named(line.text)));
+      if (last !== undefined && line.y > last + 1.6 * body.size && !heading) return false;
+      if (first !== undefined && entry.page.number > 1 && line.y < first - 1.6 * body.size && !heading) return false;
+      const words = letters(line.text);
+      if (!words || /^(?:page|of|pageof|[ivxl]+)$/.test(words)) return line.text.length > 24;
+      return !repeated;
+    });
+  }
+}
+
+/** Where the columns of text stand on one page. */
+function columnsOf(lines: readonly Line[], body: Style): Column[] {
+  const text = lines.filter((line) => near(line.size, body.size, body.size * 0.08) && line.text.length > 24);
+  if (text.length < 6) return [];
+  const groups: Line[][] = [];
+  for (const line of [...text].sort((a, b) => a.x - b.x)) {
+    const group = groups.at(-1);
+    if (group && line.x - group.at(-1)!.x < 4 * body.size) group.push(line);
+    else groups.push([line]);
+  }
+  const columns: Array<Column & { lines: number }> = [];
+  for (const group of groups) {
+    if (group.length < Math.max(3, text.length * 0.12)) continue;
+    // Captions and headings that run across every column say nothing about where this one ends.
+    const usual = quantile(group.map((line) => line.right - line.x), 0.5)!;
+    const own = group.filter((line) => line.right - line.x < 1.4 * usual);
+    const left = Math.min(commonest(group.map((line) => [round(line.x, 1), 1] as const))!, quantile(group.map((line) => line.x), 0.05)!);
+    const column = { left, right: quantile(own.map((line) => line.right), 0.9)!, lines: group.length };
+    const before = columns.at(-1);
+    // Indented text is not a column of its own.
+    if (before && column.left < before.right - body.size) before.right = column.lines > before.lines ? Math.max(before.right, column.right) : before.right;
+    else columns.push(column);
+  }
+  return columns.map(({ left, right }) => ({ left, right }));
+}
+
+function columnOf(line: Line, columns: readonly Column[]): number {
+  const covers = columns.map((column) => Math.max(0, Math.min(line.right, column.right) - Math.max(line.x, column.left)));
+  if (covers.filter((cover, at) => cover > 0.12 * (columns[at]!.right - columns[at]!.left)).length > 1) return ACROSS;
+  const best = covers.indexOf(Math.max(...covers));
+  if (covers[best]! > 0) return best;
+  return columns.length ? MARGIN : 0;
+}
+
+// ── Blocks ──────────────────────────────────────────────────────────────────
+
+/** Whether `line` begins a new block after `last`, in the same column. */
+function breaks(block: readonly Line[], line: Line, column: Column | undefined, { body, pitch, justified }: Setting): boolean {
+  const last = block.at(-1)!;
+  const step = line.y - last.y;
+  const size = Math.max(line.size, last.size);
+  // A row of cells, or a formula drawn in pieces.
+  if (step < 0.45 * size) return false;
+  if (step > Math.max(pitch * 1.32, 1.5) * size || !near(line.size, last.size, size * 0.07)) return true;
+  const ended = ENDS_SENTENCE.test(last.text);
+  if ((ended && CAPTION.test(line.text)) || BULLET.test(line.text)) return true;
+  if (!column) return false;
+  // A line in its own font above ordinary text is a heading. One inside a paragraph is only emphasis.
+  const apart = (one: Line) => one.uniform && one.font !== body.font;
+  if (apart(last) !== apart(line) || (apart(last) && last.font !== line.font)) {
+    if (block.every((one) => apart(one) === apart(last)) && (step > 1.12 * pitch * size || last.right < column.right - 1.5 * size)) return true;
+  }
+  const left = Math.min(...block.map((one) => one.x), column.left + 4 * size);
+  const indent = line.x - left;
+  if (ended && indent > 0.7 * size && indent < 4.5 * size && near(last.x, left, 0.5 * size)) return true;
+  const short = last.right < column.right - (justified ? 1.2 * size : 0.22 * (column.right - column.left));
+  return ended && short && near(line.x, left, 0.5 * size) && block.length > 1 && /^[\p{Lu}\d“"(]/u.test(line.text);
+}
+
+function draftsOf(lines: readonly Line[], columns: readonly Column[], setting: Setting): Draft[] {
+  let wide: Line | undefined;
+  const placed = [...lines].sort((a, b) => a.y - b.y).map((line) => {
+    let column = columnOf(line, columns);
+    // The last line of a block that crosses the columns is often short enough to fit in the first.
+    const step = wide ? (line.y - wide.y) / line.size : 0;
+    if (column === 0 && wide && step > 0.8 && step < setting.pitch * 1.2 && near(line.size, wide.size, 0.07 * line.size) && Math.abs(line.x - wide.x) < 2 * line.size
+      && !lines.some((other) => near(other.y, line.y, 0.3 * line.size) && other.x > columns[0]!.right)) column = ACROSS;
+    if (column === ACROSS) wide = line;
+    return { line, column };
+  });
+  const drafts: Draft[] = [];
+  for (const [column, stream] of grouped(placed, (entry) => entry.column)) {
+    const place = column >= 0 ? columns[column] : column === ACROSS ? { left: columns[0]!.left, right: columns.at(-1)!.right } : undefined;
+    let open: Draft | undefined;
+    for (const { line } of stream.sort((a, b) => near(a.line.y, b.line.y, 0.3 * Math.min(a.line.size, b.line.size)) ? a.line.x - b.line.x : a.line.y - b.line.y)) {
+      if (open && !breaks(open.lines, line, place, setting)) open.lines.push(line);
+      else drafts.push(open = { lines: [line], column });
+    }
+  }
+  return drafts;
+}
+
+const top = (draft: Draft) => Math.min(...draft.lines.map((line) => line.y - line.size * 0.85));
+const foot = (draft: Draft) => Math.max(...draft.lines.map((line) => line.y + line.size * 0.25));
+const words = (draft: Draft) => draft.lines.map((line) => line.text).join(" ");
+const alive = (draft: Draft) => draft.lines.length > 0;
+
+/** Down each column in turn, with whatever crosses all of them between. */
+function inReadingOrder(drafts: Draft[]): Draft[] {
+  const across = drafts.filter((draft) => draft.column === ACROSS).sort((a, b) => top(a) - top(b));
+  const band = (draft: Draft) => across.filter((wide) => top(wide) < top(draft)).length;
+  const bands = grouped(drafts.filter((draft) => draft.column >= 0), band);
+  const out: Draft[] = [];
+  for (let at = 0; at <= across.length; at += 1) {
+    out.push(...(bands.get(at) ?? []).sort((a, b) => a.column - b.column || top(a) - top(b)));
+    if (across[at]) out.push(across[at]!);
+  }
+  return [...out, ...drafts.filter((draft) => draft.column === MARGIN).sort((a, b) => top(a) - top(b))];
+}
+
+// ── What a block is ─────────────────────────────────────────────────────────
+
+/** The size most of a block is set in: a drawing may begin with one large letter. */
+const sizeOf = (draft: Draft) => draft.lines.length === 1 ? draft.lines[0]!.size : commonest(draft.lines.map((line) => [line.size, line.text.length] as const))!;
+const isBody = (draft: Draft, body: Style) => near(sizeOf(draft), body.size, body.size * 0.07);
+
+/** Lines side by side, as in the rows of a table or the labels of a drawing. Lines of a paragraph never are. */
+function isGrid(draft: Draft): boolean {
+  const beside = draft.lines.filter((line, at) => at > 0 && Math.abs(line.y - draft.lines[at - 1]!.y) < 0.75 * line.size).length;
+  return beside > 0 && beside >= draft.lines.length * 0.25;
+}
+
+/** How much of a text is ordinary words. */
+function wording(text: string): { count: number; share: number } {
+  const tokens = text.split(/\s+/).filter(Boolean);
+  const count = tokens.filter((token) => /^[(“"‘[]*\p{L}[\p{Ll}’'-]{2,}[.,;:?!)”"’\]]*$/u.test(token)).length;
+  return { count, share: tokens.length ? count / tokens.length : 0 };
+}
+
+/** Running text, as opposed to labels and cells. */
+function isProse(draft: Draft, body: Style): boolean {
+  if (!isBody(draft, body) || isGrid(draft)) return false;
+  const text = words(draft);
+  const { count, share } = wording(text);
+  return text.length > 70 && count > 7 && share > 0.36;
+}
+
+/** A displayed formula, or a piece of one: signs and single letters, hardly a word. */
+function isEquation(draft: Draft): boolean {
+  const text = words(draft);
+  if (draft.lines.length > 9 || text.length > 260) return false;
+  const { count, share } = wording(text);
+  return MATHS.test(text) ? share < 0.34 && count < 9 : count === 0 && text.length < 24 && !/\p{L}{3}|\d{4}/u.test(text);
+}
+
+function looksLikeHeading(draft: Draft, body: Style): boolean {
+  const text = words(draft);
+  if (draft.lines.length > 4 || text.length > 170 || text.length < 3 || !/\p{L}{2}/u.test(text) || isGrid(draft)) return false;
+  if (MAIN.test(named(text))) return true;
+  if (isEquation(draft) || (text.length > 40 && !/\s/.test(text)) || /@|https?:/.test(text) || (text !== text.toUpperCase() && wording(text).share < 0.25)) return false;
+  if (/[,;]$/.test(text) || (/\.$/.test(text) && !NUMBERED.test(text)) || /^[a-z(]/.test(text)) return false;
+  const size = sizeOf(draft);
+  return size > body.size * 1.07 || (size > body.size * 0.94 && draft.lines.every((line) => line.uniform && line.font !== body.font));
+}
+
+const styleOf = (line: Line) => `${round(line.size, 0.5)} ${line.font} ${line.text === line.text.toUpperCase() ? "capitals" : ""}`;
+
+/** What the main headings of this paper look like, judged by the ones every paper has. */
+interface HeadingStyle { style?: string; size: number; roman: boolean }
+
+function headingLevel(draft: Draft, main: HeadingStyle): 1 | 2 | 3 {
+  const text = words(draft);
+  const number = NUMBERED.exec(text);
+  const { size } = draft.lines[0]!;
+  // Where sections are I, II and III, their parts are A, B and C.
+  if (number && !number[3]) return Math.min(3, (number[2]?.split(".").length ?? 1) + (main.roman && /^[A-HJ-UWYZ]$/.test(number[1]!) ? 1 : 0)) as 1 | 2 | 3;
+  if (number || styleOf(draft.lines[0]!) === main.style || size > main.size * 1.04) return 1;
+  return MAIN.test(named(text)) && size > main.size * 0.9 ? 1 : 2;
+}
+
+function captionLabel(text: string): string | undefined {
+  const match = CAPTION.exec(text);
+  if (!match) return undefined;
+  const name = match[1]!.replace(/\.$/, "").toLowerCase().replace(/^fig$/, "figure").replace(/ fig$/, " figure");
+  return `${name.charAt(0).toUpperCase()}${name.slice(1)} ${match[2]}`;
+}
+
+// ── The first page ──────────────────────────────────────────────────────────
+
+/** Finds the title, and gives what stands between it and the first section to the byline. */
+function readFront(sheet: Sheet, body: Style, marked: ReadonlySet<string>): void {
+  const flow = sheet.drafts.filter((draft) => draft.column !== MARGIN);
+  const begins = (draft: Draft) => {
+    const text = words(draft);
+    return MAIN.test(named(text)) || marked.has(letters(text)) || /^(?:abstract|summary)\b/i.test(text)
+      || (isProse(draft, body) && text.length > 260) || (text.length > 420 && !isGrid(draft));
+  };
+  const start = Math.min(...flow.filter(begins).map(top), sheet.page.height * 0.6);
+  const above = flow.filter((draft) => foot(draft) <= start + 2 && words(draft).length > 8);
+  const largest = Math.max(0, ...above.map((draft) => draft.lines[0]!.size));
+  if (largest < body.size * 1.12) return;
+  const title = above.find((draft) => near(draft.lines[0]!.size, largest, 0.4))!;
+  title.kind = "title";
+  for (const draft of above) {
+    if (draft === title || !near(draft.lines[0]!.size, largest, 0.4) || top(draft) - foot(title) > 1.5 * largest) continue;
+    title.lines.push(...draft.lines);
+    draft.lines = [];
+  }
+  // Above the title stand the name of the journal and what kind of article this is.
+  sheet.drafts = [title, ...sheet.drafts.filter((draft) => alive(draft) && draft !== title && (draft.column === MARGIN || foot(draft) > top(title)))];
+  for (const draft of sheet.drafts) if (!draft.kind && draft.column !== MARGIN && foot(draft) <= start + 2) draft.kind = "byline";
+  const order = (draft: Draft) => draft.kind === "title" ? 0 : draft.kind === "byline" ? 1 : 2;
+  sheet.drafts.sort((a, b) => order(a) - order(b) || (a.kind === "byline" ? a.column - b.column || top(a) - top(b) : 0));
+}
+
+// ── Pictures ────────────────────────────────────────────────────────────────
+
+/** Marks captions, with the lines that belong to them wherever the page put those. */
+function readCaptions(sheet: Sheet, body: Style): void {
+  for (const [at, draft] of [...sheet.drafts].entries()) {
+    const label = draft.kind || !alive(draft) ? undefined : captionLabel(words(draft));
+    if (!label) continue;
+    draft.kind = "caption";
+    draft.label = label;
+    // The first row of a table may follow its caption as closely as the next line would.
+    const row = draft.lines.findIndex((line, at) => at > 0 && draft.lines[at + 1] && Math.abs(draft.lines[at + 1]!.y - line.y) < 0.75 * line.size);
+    if (row > 0) sheet.drafts.splice(at + 1, 0, { lines: draft.lines.splice(row), column: draft.column });
+    if (/table/i.test(label) || isBody(draft, body)) continue;
+    const { size } = draft.lines[0]!;
+    const follows = (next: Draft) => alive(next) && !next.kind && near(next.lines[0]!.size, size, 0.07 * size) && !captionLabel(words(next)) && !isGrid(next);
+    // Its first sentence may be set apart from the rest, and the rest may go on in the next column.
+    for (const next of sheet.drafts.slice(at + 1)) {
+      if (next.column !== draft.column || top(next) - foot(draft) > 0.9 * body.size || !follows(next)) break;
+      draft.lines.push(...next.lines);
+      next.lines = [];
+    }
+    const start = top(draft);
+    const beside = sheet.drafts.find((next) => next.column === draft.column + 1 && draft.column >= 0 && follows(next) && near(top(next), start, 1.2 * size) && wording(words(next)).count > 3);
+    if (beside) { draft.lines.push(...beside.lines); beside.lines = []; }
+  }
+  sheet.drafts = sheet.drafts.filter(alive);
+}
+
+/** Gives each caption the area it describes, and takes the labels and cells inside that area out of the text. */
+function readPictures(sheet: Sheet, body: Style): Picture[] {
+  const { page, columns } = sheet;
+  const pictures: Picture[] = [];
+  const all: Column = { left: Math.min(page.width, ...columns.map((column) => column.left)), right: Math.max(0, ...columns.map((column) => column.right)) };
+  const solid = (draft: Draft) => draft.kind === "caption" || draft.kind === "title" || draft.kind === "byline" || isProse(draft, body)
+    || (looksLikeHeading(draft, body) && sizeOf(draft) > body.size * 0.97 && (MAIN.test(named(words(draft))) || FIRMLY_NUMBERED.test(words(draft))));
+  for (const caption of sheet.drafts.filter((draft) => draft.kind === "caption")) {
+    const kind = /figure|scheme|chart|plate/i.test(caption.label!) ? "figure" as const : "table" as const;
+    const [first] = caption.lines;
+    const own = { left: Math.min(...caption.lines.map((line) => line.x)), right: Math.max(...caption.lines.map((line) => line.right)) };
+    const others = sheet.drafts.filter((draft) => draft !== caption);
+    const firm = others.filter(solid).flatMap((draft) => draft.lines);
+    const meets = (line: { x: number; right: number }, span: Column) => line.right > span.left + 2 && line.x < span.right - 2;
+    const wide = caption.column < 0 || columns.length < 2 ? { left: Math.min(own.left, all.left), right: Math.max(own.right, all.right) } : columns[caption.column]!;
+    // Text that runs down beside a caption goes round its picture too.
+    const wrapped = own.right - own.left < 0.62 * (wide.right - wide.left)
+      && firm.some((line) => line.y > first!.y - first!.size && line.y < foot(caption) && meets(line, wide) && !meets(line, own));
+
+    const measure = (span: Column) => {
+      const walls = [...firm.filter((line) => meets(line, span)).map((line) => ({ top: line.y - 0.85 * line.size, foot: line.y + 0.25 * line.size })),
+        ...pictures.filter(({ box }) => meets({ x: box.x + 7, right: box.x + box.width - 7 }, span)).map(({ box }) => ({ top: box.y, foot: box.y + box.height }))];
+      const above = Math.max(page.height * 0.045, ...walls.filter((wall) => wall.foot <= top(caption) + 2).map((wall) => wall.foot));
+      const below = Math.min(page.height * 0.955, ...walls.filter((wall) => wall.top >= foot(caption) - 2).map((wall) => wall.top));
+      const inside = (from: number, to: number) => others.filter((draft) => alive(draft) && !solid(draft) && top(draft) >= from - 3 && foot(draft) <= to + 3 && draft.lines.some((line) => meets(line, span)));
+      return [{ from: above, to: top(caption), held: inside(above, top(caption)) }, { from: foot(caption), to: below, held: inside(foot(caption), below) }] as const;
+    };
+    const count = (drafts: readonly Draft[]) => drafts.reduce((sum, draft) => sum + draft.lines.length, 0);
+    const choose = ([over, under]: ReturnType<typeof measure>) => {
+      const deep = (side: { from: number; to: number }) => side.to - side.from > 2.4 * body.size;
+      // A figure stands above its caption and need not hold any text. A table stands on the side where its cells are.
+      if (kind === "figure") return deep(over) ? over : deep(under) && count(under.held) > 1 ? under : undefined;
+      const [up, down] = [deep(over) ? count(over.held) : 0, deep(under) ? count(under.held) : 0];
+      return up + down === 0 ? undefined : down >= up ? under : over;
+    };
+    let span = wrapped ? { left: own.left - 4, right: own.right + 4 } : wide;
+    let area = choose(measure(span));
+    if (area && !wrapped && caption.column >= 0 && columns.length > 1) {
+      // A drawing may cross every column while its caption keeps to one.
+      const { from, to } = area;
+      const outside = others.filter((draft) => !draft.lines.some((line) => meets(line, span)) && top(draft) < to - 2 && foot(draft) > from + 2);
+      if (outside.length > 0 && !outside.some((draft) => solid(draft))) {
+        span = all;
+        area = choose(measure(span)) ?? area;
+      }
+    }
+    if (!area) continue;
+    for (const draft of area.held) draft.lines = [];
+    sheet.drafts = sheet.drafts.filter(alive);
+    const x = Math.max(0, span.left - 6);
+    pictures.push({ caption, label: caption.label!, kind, box: { x, y: area.from + 2, width: Math.min(page.width, span.right + 6) - x, height: area.to - area.from - 4 } });
+  }
+  return pictures;
+}
+
+/** One displayed formula is drawn in many pieces: fractions, limits and accents each stand on a line of their own. */
+function joinEquations(sheet: Sheet, body: Style): void {
+  let open: Draft | undefined;
+  for (const draft of sheet.drafts) {
+    const piece = !draft.kind && draft.column !== MARGIN && isEquation(draft) && !looksLikeHeading(draft, body);
+    if (piece && open && open.column === draft.column && top(draft) - foot(open) < 1.1 * body.size) {
+      open.lines.push(...draft.lines);
+      draft.lines = [];
+    } else if (piece) {
+      draft.kind = "equation";
+      open = draft;
+    } else open = undefined;
+  }
+  // A lone sign that belongs to no formula is a stray mark on the page.
+  sheet.drafts = sheet.drafts.filter((draft) => alive(draft) && (draft.kind !== "equation" || MATHS.test(words(draft)) || words(draft).length > 5));
+}
+
+/** Splits a column of references into its entries, which hang from the margin or begin with a number. */
+function entriesOf(drafts: readonly Draft[]): Draft[] {
+  const lines = drafts.flatMap((draft) => draft.lines);
+  const left = Math.min(...lines.map((line) => line.x));
+  const hanging = lines.filter((line) => line.x > left + 0.6 * line.size).length > lines.length * 0.15;
+  const numbered = lines.filter((line) => /^\[?\d{1,3}[\].]?(?:\s|$)/.test(line.text)).length > lines.length * 0.15;
+  // Without either, the space between them has already told them apart.
+  if (!hanging && !numbered) return drafts.map((draft) => ({ ...draft, kind: "reference" }));
+  const entries: Draft[] = [];
+  for (const line of lines) {
+    const atMargin = near(line.x, left, 0.35 * line.size);
+    const starts = numbered ? /^\[?\d{1,3}[\].]?(?:\s+\D|$)/.test(line.text) && line.x < left + 1.6 * line.size : atMargin;
+    // Without a number at the margin of a numbered list stands something else: a publisher's note, a licence.
+    const kind = numbered && hanging && !starts && atMargin ? "note" : "reference";
+    if (starts || !entries.length || (kind === "note" && entries.at(-1)!.kind !== "note")) entries.push({ lines: [line], column: drafts[0]!.column, kind });
+    else entries.at(-1)!.lines.push(line);
+  }
+  return entries;
+}
+
+/** The number an entry of a list of references begins with. */
+const entryNumber = (line: Line | undefined) => Number(/^\[?(\d{1,3})[\].](?:\s+\S|$)/.exec(line?.text ?? "")?.[1]);
+
+/** Where a numbered list of references begins that has no heading, as in Nature and Physical Review: small type that counts up from 1 and names years. */
+function bareReferences(sheets: readonly Sheet[], body: Style): Draft | undefined {
+  const lines = sheets.flatMap(({ drafts }) => drafts.filter((draft) => !draft.kind && draft.column !== MARGIN).flatMap((draft) => draft.lines.map((line) => ({ draft, line }))));
+  return lines.find(({ draft, line }, at) => {
+    if (entryNumber(line) !== 1 || draft.lines[0] !== line || line.size > body.size * 0.97) return false;
+    let [next, since, years] = [2, 0, 0];
+    for (const { line: following } of lines.slice(at + 1)) {
+      if (/\((?:19|20)\d\d\)|\b(?:19|20)\d\d\./.test(following.text)) years += 1;
+      if (entryNumber(following) === next) [next, since] = [next + 1, 0];
+      else if ((since += 1) > 14) break;
+      if (next > 8 && years > 3) return true;
+    }
+    return false;
+  })?.draft;
+}
+
+// ── Text ────────────────────────────────────────────────────────────────────
+
+const KEPT_HYPHEN = /(?:^|[^\p{L}])(?:self|non|well|high|low|semi|cross|long|short|large|small|two|three|four|five|half|full|quasi|[a-z])$/iu;
+
+interface Vocabulary { whole: Set<string>; hyphenated: Set<string> }
+
+/** Every word written inside a line, with and without a hyphen: they settle what a hyphen at the end of a line was. */
+function vocabularyOf(lines: readonly Line[]): Vocabulary {
+  const whole = new Set<string>();
+  const hyphenated = new Set<string>();
+  for (const line of lines) {
+    for (const [word] of line.text.replace(/[\p{L}-]+-$/u, "").matchAll(/\p{L}+(?:-\p{L}+)+|\p{L}{4,}/gu)) (word.includes("-") ? hyphenated : whole).add(word.toLowerCase());
+  }
+  return { whole, hyphenated };
+}
+
+/** What stands between two lines of one paragraph: a space, nothing, or the hyphen that was there. */
+function joint(before: string, after: string, { whole, hyphenated }: Vocabulary): { drop: number; add: string } {
+  if (/\u00ad$/.test(before)) return { drop: 1, add: "" };
+  const chain = /((?:\p{L}+[-‐])*)(\p{L}+)[-‐]$/u.exec(before);
+  const right = /^\p{Ll}+/u.exec(after)?.[0];
+  if (!chain || !right) return { drop: 0, add: /[-‐–/]$/.test(before) && /^\p{L}/u.test(after) ? "" : " " };
+  const [, earlier, left] = chain;
+  if (whole.has((left + right).toLowerCase())) return { drop: 1, add: "" };
+  const kept = earlier !== "" || hyphenated.has(`${left}-${right}`.toLowerCase()) || (right.length > 3 && KEPT_HYPHEN.test(before.slice(0, -1)));
+  return { drop: kept ? 0 : 1, add: "" };
+}
+
+type Written = Pick<Block, "text" | "raised" | "lowered">;
+
+/** Adds one stretch of text to another, keeping track of which letters are raised or lowered. */
+function append(first: Written, next: Written, vocabulary: Vocabulary): void {
+  const { drop, add } = joint(first.text, next.text, vocabulary);
+  first.text = first.text.slice(0, first.text.length - drop) + add;
+  const from = first.text.length;
+  first.text += next.text;
+  for (const side of ["raised", "lowered"] as const) {
+    if (next[side]?.length) first[side] = [...(first[side] ?? []), ...next[side].map(([start, end]): [number, number] => [from + start, from + end])];
+  }
+}
+
+function written(lines: readonly Line[], vocabulary: Vocabulary): Written {
+  const [first, ...rest] = lines;
+  const out: Written = { text: first!.text, ...(first!.raised.length ? { raised: [...first!.raised] } : {}), ...(first!.lowered.length ? { lowered: [...first!.lowered] } : {}) };
+  for (const line of rest) append(out, line, vocabulary);
+  return out;
+}
+
+function boxOf(draft: Draft): Box {
+  const tidy = (value: number) => Math.round(value * 10) / 10;
+  const x = Math.min(...draft.lines.map((line) => line.x));
+  const y = top(draft);
+  return { x: tidy(x), y: tidy(y), width: tidy(Math.max(...draft.lines.map((line) => line.right)) - x), height: tidy(foot(draft) - y) };
+}
+
+/** Joins what a column or a figure split, and marks what a page did. */
+function joinParagraphs(pages: PaperPage[], vocabulary: Vocabulary): void {
+  let open: { block: Block; page: number } | undefined;
+  for (const page of pages) {
+    page.blocks = page.blocks.filter((block) => {
+      if (block.kind !== "paragraph" && block.kind !== "reference") {
+        if (block.kind === "heading" || block.kind === "equation" || block.kind === "item") open = undefined;
+        return true;
+      }
+      const last = open?.block;
+      // A numbered entry is a new one, whatever the entry before it ended with.
+      const running = last?.kind === block.kind && !/[.?!:]["”’')\]\d]*$/.test(last.text) && !(block.kind === "reference" && /^\[?\d{1,3}[\].]/.test(block.text))
+        && (/^[\p{Ll}\d(,–]/u.test(block.text) || /[-‐,]$/.test(last.text) || /\b(?:the|of|and|a|in|to|for|with|by|that|is|are|as|from|et)$/i.test(last.text));
+      if (running && open!.page === page.number) {
+        append(last, block, vocabulary);
+        return false;
+      }
+      if (running) block.continues = true;
+      open = { block, page: page.number };
+      return true;
+    });
+  }
+}
+
+// ── All of it ───────────────────────────────────────────────────────────────
+
+/** A file whose contents list is one title with everything under it has its main sections one level down. */
+function levelled(bookmarks: readonly Bookmark[]): readonly Bookmark[] {
+  const roots = bookmarks.filter((bookmark) => bookmark.depth === 1);
+  return roots.length === 1 && bookmarks.length > 2 ? bookmarks.filter((bookmark) => bookmark !== roots[0]).map((bookmark) => ({ ...bookmark, depth: bookmark.depth - 1 })) : bookmarks;
+}
+
+/** Reads a whole document: what is a heading on one page depends on what ordinary text looks like on the others. */
+export function readLayout(pages: readonly PageText[], contents: readonly Bookmark[] = []): PaperPage[] {
+  const read = decoded(pages).map((page) => ({ page, lines: linesOf(page.runs) }));
+  const every = read.flatMap(({ lines }) => lines);
+  if (every.length === 0) return pages.map(({ number, width, height }) => ({ number, width, height, blocks: [] }));
+
+  const long = every.filter((line) => line.text.length > 24);
+  const size = commonest((long.length ? long : every).map((line) => [round(line.size, 0.25), line.text.length] as const))!;
+  const body: Style = { size, font: commonest(every.filter((line) => near(line.size, size, size * 0.07)).map((line) => [line.font, line.text.length] as const)) ?? every[0]!.font };
+  withoutFurniture(read, body);
+  const all = read.flatMap(({ lines }) => lines);
+  const vocabulary = vocabularyOf(all);
+
+  const usual = columnsOf(all, body);
+  const laid = read.map(({ page, lines }) => {
+    const own = columnsOf(lines, body);
+    // A page can fill a column with small print alone. It is a column all the same.
+    const missed = lines.filter((line) => line.text.length > 24 && columnOf(line, own) === MARGIN && columnOf(line, usual) >= 0).length;
+    return { page, lines, columns: own.length && (own.length >= usual.length || missed < 6) ? own : usual };
+  });
+  const steps: Array<readonly [number, number]> = [];
+  let flush = 0;
+  let measured = 0;
+  for (const { lines, columns } of laid) {
+    const ordinary = lines.filter((line) => near(line.size, body.size, body.size * 0.07));
+    for (const [at, line] of ordinary.entries()) {
+      const column = columns[columnOf(line, columns)];
+      if (column && line.text.length > 30) { measured += 1; if (near(line.right, column.right, 2.5)) flush += 1; }
+      const step = (line.y - (ordinary[at - 1]?.y ?? line.y)) / body.size;
+      if (step > 0.9 && step < 2.4) steps.push([round(step, 0.02), 1]);
+    }
+  }
+  const setting: Setting = { body, pitch: commonest(steps) ?? 1.2, justified: measured > 0 && flush / measured > 0.55 };
+
+  const bookmarks = levelled(contents);
+  const marks = new Map([...grouped(bookmarks, (bookmark) => bookmark.page)].map(([page, own]) => [page, new Map(own.map((bookmark) => [letters(bookmark.title), bookmark]))]));
+  const sheets: Sheet[] = laid.map(({ page, lines, columns }) => ({ page, columns, drafts: inReadingOrder(draftsOf(lines, columns, setting)) }));
+  if (sheets[0]) readFront(sheets[0], body, new Set(bookmarks.map((bookmark) => letters(bookmark.title))));
+
+  const known = sheets.flatMap(({ drafts }) => drafts.filter((draft) => !draft.kind && draft.lines.length < 3 && /^(?:introduction|background|methods?|materials? and methods|results?|results and discussion|discussion|conclusions?|references|bibliography)$/i.test(named(words(draft)))));
+  const main: HeadingStyle = {
+    style: commonest(known.map((draft) => [styleOf(draft.lines[0]!), 1] as const)),
+    size: commonest(known.map((draft) => [draft.lines[0]!.size, 1] as const)) ?? body.size,
+    roman: known.some((draft) => ROMAN.test(words(draft))),
+  };
+
+  const bare = known.some((draft) => REFERENCES.test(named(words(draft)))) ? undefined : bareReferences(sheets, body);
+  let inReferences = false;
+  /** The last entry of such a list. Some papers go on with it after their methods. */
+  let counted = 0;
+  const out = sheets.map((sheet): PaperPage => {
+    const { page } = sheet;
+    readCaptions(sheet, body);
+    const pictures = readPictures(sheet, body);
+    joinEquations(sheet, body);
+    const lowest = Math.max(0, ...sheet.drafts.filter((draft) => isProse(draft, body)).map(foot));
+    const blocks: Block[] = [];
+    const queue = [...sheet.drafts];
+    while (queue.length) {
+      const draft = queue.shift()!;
+      // A list without a heading has no other end than its last number.
+      if (bare && !draft.kind) inReferences = counted > 0 ? [draft, ...queue].flatMap((next) => next.lines).slice(0, 16).some((line) => entryNumber(line) === counted + 1) : draft === bare;
+      const listed = (next: Draft | undefined) => next !== undefined && !next.kind && next.column === draft.column && draft.column !== MARGIN && !looksLikeHeading(next, body);
+      if (inReferences && listed(draft)) {
+        const column = [draft];
+        while (listed(queue[0])) column.push(queue.shift()!);
+        if (bare) {
+          // What stands apart below its last number is something else: who the authors are, a licence.
+          let end = column.length;
+          while (end > 1 && !column[end - 1]!.lines.some((line) => entryNumber(line))) end -= 1;
+          while (end < column.length && top(column[end]!) - foot(column[end - 1]!) < 0.9 * sizeOf(column[end]!)) end += 1;
+          queue.unshift(...column.splice(end));
+        }
+        const entries = entriesOf(column);
+        if (bare) counted = Math.max(counted, ...entries.map((entry) => entryNumber(entry.lines[0]) || 0));
+        queue.unshift(...entries);
+        continue;
+      }
+      const text = words(draft);
+      const mark = marks.get(page.number)?.get(letters(text));
+      if (!draft.kind) {
+        const small = sizeOf(draft) < body.size * 0.93 && (top(draft) > lowest || top(draft) > page.height * 0.75) && !isGrid(draft);
+        if (draft.column === MARGIN || JUST_AN_ADDRESS.test(text)) draft.kind = "note";
+        else if (mark || (looksLikeHeading(draft, body) && (!inReferences || MAIN.test(named(text)) || styleOf(draft.lines[0]!) === main.style))) {
+          draft.kind = "heading";
+          draft.level = mark ? Math.min(3, Math.max(1, mark.depth)) as 1 | 2 | 3 : headingLevel(draft, main);
+          inReferences = REFERENCES.test(named(text));
+        } else if (inReferences) draft.kind = "reference";
+        else if (small) draft.kind = "note";
+        else draft.kind = BULLET.test(text) || NUMBERED_ITEM.test(text) ? "item" : "paragraph";
+      }
+      const block: Block = { kind: draft.kind, ...written(draft.lines, vocabulary), box: boxOf(draft), ...(draft.level ? { level: draft.level } : {}), ...(draft.label ? { label: draft.label } : {}) };
+      const picture = pictures.find((entry) => entry.caption === draft);
+      const shown: Block[] = picture ? [{ kind: picture.kind, text: "", box: picture.box, label: picture.label }] : [];
+      blocks.push(...(picture && picture.box.y < block.box.y ? [...shown, block] : [block, ...shown]));
+    }
+    return { number: page.number, width: page.width, height: page.height, blocks };
+  });
+  joinParagraphs(out, vocabulary);
+  return out;
+}

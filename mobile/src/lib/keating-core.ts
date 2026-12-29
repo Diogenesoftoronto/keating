@@ -15,3 +15,4 @@ export {
   quizToMarkdown,
   resolveTopic,
 } from "../../../web/src/keating/core";
+export { learnerWordRanges, learnerWords } from "../../../shared/learner-words";

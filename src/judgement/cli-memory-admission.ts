@@ -6,7 +6,8 @@ import { dirname, join, relative, resolve, sep } from "node:path";
 import { reviewMemoryCandidates, type MemoryAdmissionCandidate } from "../../packages/learner-contracts/src/judgement/memory-admission.js";
 import type { CalibrationTable } from "../../packages/learner-contracts/src/judgement/projections.js";
 import type { JudgementCaller } from "../../packages/learner-contracts/src/judgement/contracts.js";
-import { admitJudgedLearnerMemory, learnerMemoryDigest, loadLearnerMemory, type LearnerMemorySession } from "../core/learner-memory.js";
+import { completeSentences } from "../../packages/learner-contracts/src/needle-index.js";
+import { admitJudgedLearnerMemory, learnerBranchMessage, learnerMemoryDigest, loadLearnerMemory, type LearnerMemorySession } from "../core/learner-memory.js";
 import { configDir, learnerMemoryPath, stateDir } from "../core/paths.js";
 import type { NeedleMemoryResult } from "../retrieval/needle-memory.js";
 import { loadNeedleConfig, needleModelIdentity } from "../retrieval/needle-runtime.js";
@@ -38,18 +39,12 @@ export interface CliMemoryAdmissionOptions {
   needleCurrent?: (model: string) => Promise<boolean>;
 }
 
-function sessionSource(session: LearnerMemorySession) {
+function sessionSource(session: LearnerMemorySession, limit = Infinity) {
   const id = session.getSessionId();
   if (typeof id !== "string" || !id || id.length > 200) throw new Error("source-invalid");
-  const messages = (session.getBranch() as readonly { type?: string; id?: unknown; message?: { role?: string; content?: unknown } }[])
-    .filter(entry => entry.type === "message" && entry.message?.role === "user").slice(-64).map(entry => {
-      const content = entry.message!.content;
-      const text = typeof content === "string" ? content : Array.isArray(content)
-        ? content.filter(part => part?.type === "text" && typeof part.text === "string").map(part => part.text).join("\n") : "";
-      if (typeof entry.id !== "string" || !entry.id || entry.id.length > 200 || text.length > 1_000_000) throw new Error("source-invalid");
-      return { id: entry.id, text };
-    });
-  if (new Set(messages.map(message => message.id)).size !== messages.length) throw new Error("source-invalid");
+  const messages = session.getBranch().flatMap(entry => learnerBranchMessage(entry) ?? []).slice(-limit);
+  if (messages.some(({ id, text }) => !id || id.length > 200 || text.length > 1_000_000)
+    || new Set(messages.map(message => message.id)).size !== messages.length) throw new Error("source-invalid");
   return { id, messages };
 }
 
@@ -96,10 +91,14 @@ export function createCliMemoryAdmissionController(workspace: string, options: C
   async function run(result: NeedleMemoryResult, session: LearnerMemorySession, epoch: number, abort: AbortController): Promise<void> {
     const memoryPath = learnerMemoryPath(cwd), directory = join(stateDir(cwd), "memory-admission-reviews");
     const config = configuration();
-    const source = sessionSource(session), sourceIdentity = hash(JSON.stringify(source));
+    const source = sessionSource(session, 64), quoted = new Map<string, string>();
+    // The learner's new message and the reply join the session while this runs. Only the quoted messages must stay as they were.
+    const sourceCurrent = () => {
+      const { id, messages } = sessionSource(session), texts = new Map(messages.map(message => [message.id, message.text]));
+      return id === source.id && [...quoted].every(([messageId, text]) => texts.get(messageId) === text);
+    };
     const basicCurrent = () => !disposed && generation === epoch && !abort.signal.aborted && configuration() === config
-      && learnerMemoryPath(cwd) === memoryPath && join(stateDir(cwd), "memory-admission-reviews") === directory
-      && hash(JSON.stringify(sessionSource(session))) === sourceIdentity;
+      && learnerMemoryPath(cwd) === memoryPath && join(stateDir(cwd), "memory-admission-reviews") === directory && sourceCurrent();
     let backendCurrent: () => boolean = () => false;
     let calibrationCurrent: () => boolean = () => true;
     let needleUnchanged: () => boolean = () => true;
@@ -115,9 +114,17 @@ export function createCliMemoryAdmissionController(workspace: string, options: C
           || !Number.isSafeInteger(p.start) || !Number.isSafeInteger(p.end) || p.start < 0
           || p.end - p.start !== proposal.evidence.length || message.text.slice(p.start, p.end) !== proposal.evidence
           || proposal.evidence.length < 3 || proposal.evidence.length > 240) continue;
-        const id = hash(JSON.stringify([source.id, p.messageId, p.start, p.end, proposal.quoteSha256]));
-        if (!candidates.some(candidate => candidate.id === id)) candidates.push({ id, evidence: proposal.evidence,
-          sessionId: source.id, messageId: p.messageId, start: p.start, end: p.end, message: message.text });
+        const words = message.words.find(range => p.start >= range.start && p.end <= range.end);
+        if (!words) continue;
+        // A fragment can lose the "not" of its sentence, so review and save the whole of what it was taken from.
+        const sentences = completeSentences(message.text.slice(words.start, words.end)).filter(row => words.start + row.start < p.end && words.start + row.end > p.start);
+        if (!sentences.length) continue;
+        const start = words.start + sentences[0]!.start, end = words.start + sentences.at(-1)!.end, evidence = message.text.slice(start, end);
+        if (evidence.length > 240) continue;
+        quoted.set(p.messageId, message.text);
+        const id = hash(JSON.stringify([source.id, p.messageId, start, end, hash(evidence)]));
+        if (!candidates.some(candidate => candidate.id === id)) candidates.push({ id, evidence,
+          sessionId: source.id, messageId: p.messageId, start, end, message: message.text });
       }
       if (!candidates.length) { status = { phase: "unavailable", reason: "no-grounded-candidates" }; return; }
       const needlePath = join(configDir(cwd), "needle-runtime.json");
@@ -171,7 +178,7 @@ export function createCliMemoryAdmissionController(workspace: string, options: C
       if (!current() || !await needleCurrent(result.model) || !current()) return;
       if (file && pin && (await loadJudgementCalibrationArtifact(resolve(cwd, file), pin)).sha256 !== calibrationPin) return;
       const id = randomUUID();
-      const receipt = { schemaVersion: 1, source: "proxy", id, createdAt: now(), sourceSha256: sourceIdentity,
+      const receipt = { schemaVersion: 1, source: "proxy", id, createdAt: now(), sourceSha256: hash(JSON.stringify(source)),
         memorySha256: expectedMemorySha256, needleModel: result.model, calibrationFileSha256: calibrationPin, decisions };
       const receiptPath = await writeReceipt(cwd, directory, id, receipt, current);
       if (!current()) return;

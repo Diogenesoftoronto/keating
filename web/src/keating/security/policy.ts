@@ -65,10 +65,25 @@ export const KEATING_TOOL_RISKS: Readonly<Record<string, ToolRiskClass>> = {
   list_learner_goals: "sensitive-read",
   bench: "informational",
   deck: "informational",
+  // Data only, drawn by Keating in an opaque-origin frame that loads nothing.
+  code_explainer: "informational",
   prompt_eval: "informational",
   evaluate_teaching: "informational",
   "client-web-search": "informational",
   keating_voice: "informational",
+  // Reading one public repository, and moving the learner's own view of it.
+  current_view: "informational",
+  search_code: "informational",
+  read_code: "informational",
+  trace_code: "informational",
+  show_code: "informational",
+  start_practice: "informational",
+  learner_progress: "sensitive-read",
+  read_change: "informational",
+  why_code: "informational",
+  read_story: "informational",
+  // Keeps a film on the learner's own device, made of places in the code and words about them.
+  make_film: "informational",
 };
 
 export function classifyTool(name: string): ToolSecurityDescriptor {

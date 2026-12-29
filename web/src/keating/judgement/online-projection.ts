@@ -1,5 +1,6 @@
 import type { ComingUpQueue } from "../coming-up";
 import type { OnlineLearningResults } from "../../../../shared/online-learning-session";
+import { onlineEvidenceId } from "./online-evidence";
 
 /** The same stable control group as the retired policy, without loading its artifact runtime. */
 export function onlineDecisionControl(id: string): boolean {
@@ -13,9 +14,10 @@ export function projectOnlineLearningQueue(queue: ComingUpQueue, results: Online
   const urgency = results.urgency;
   if (urgency?.receipt.status !== "active") return queue;
   const scores = new Map(urgency.predictions.filter(row => row.deckId).map(row => [row.deckId!, row.value]));
+  const score = (item: ComingUpQueue["items"][number]) => scores.get(onlineEvidenceId(item.targetId));
   const rerank = (lane: ComingUpQueue["items"]) => {
-    const eligible = lane.filter(item => item.targetType === "deck" && item.dueCount > 0 && !onlineDecisionControl(item.id) && scores.has(item.targetId));
-    const ranked = [...eligible].sort((a, b) => scores.get(b.targetId)! - scores.get(a.targetId)!);
+    const eligible = lane.filter(item => item.targetType === "deck" && item.dueCount > 0 && !onlineDecisionControl(item.id) && score(item) !== undefined);
+    const ranked = [...eligible].sort((a, b) => score(b)! - score(a)!);
     const ids = new Set(eligible.map(item => item.id)); let next = 0;
     return lane.map(item => ids.has(item.id) ? ranked[next++]! : item);
   };

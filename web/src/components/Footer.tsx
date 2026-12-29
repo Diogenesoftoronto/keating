@@ -27,6 +27,12 @@ export function Footer() {
                 <Link to="/chat"><T>Open Keating</T></Link>
               </li>
               <li>
+                <Link to="/code"><T>Codebases</T></Link>
+              </li>
+              <li>
+                <Link to="/papers"><T>Papers</T></Link>
+              </li>
+              <li>
                 <Link to="/live"><T>Live sessions</T></Link>
               </li>
               <li>

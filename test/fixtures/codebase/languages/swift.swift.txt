@@ -1,0 +1,45 @@
+//
+//  Cart.swift
+//  Shop
+//
+
+import Foundation
+import struct Model.Item
+
+/// The most a cart may hold.
+public let maxItems = 100
+public typealias Items = [String: Item]
+
+/// Keeps the items a customer wants.
+@MainActor
+open class Cart<Element: Item>: Sequence, @unchecked Sendable where Element: Hashable {
+    public static let shared = Cart()
+    private(set) var items: [Element] = []
+    var count: Int { items.count }
+
+    /// Make an empty cart.
+    public required init?(_ items: [Element] = []) { self.items = items }
+
+    /// Add an item. Fails when full.
+    @discardableResult
+    public func add<R>(_ item: Element, then: (Element) throws -> R) rethrows -> R? {
+        guard items.count < maxItems, !items.contains(item) else { return nil }
+        let text = "func fake() { \(items.map { "}\($0)" }) }"
+        #if DEBUG
+        print(#"class Raw { "\#(text)" }"#)
+        #endif
+        return try then(item)
+    }
+
+    fileprivate func hidden() {}
+    override class func make() -> Cart { Cart()! }
+    subscript(at index: Int) -> Element { items[index] }
+    enum State { case open, paid(by: String); func next() -> State { .open } }
+}
+
+extension Cart: Equatable {
+    public static func == (left: Cart, right: Cart) -> Bool { left.count == right.count }
+}
+
+protocol Priced { associatedtype Money; func price() -> Money }
+func helper() -> Int { /* nested /* func commented() {} */ */ 1 }

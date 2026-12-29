@@ -20,7 +20,7 @@ export const generatedImageTagPattern = new RegExp(
   "g",
 );
 const interactiveTagPattern = new RegExp(
-  String.raw`<keating-(quiz|scene|question|goal|image|quiz-result|quiz-grade|animation|deck|plan-revision|interactive)\s+(json|markdown)=${TAG_PAYLOAD}\s*\/>`,
+  String.raw`<keating-(quiz|scene|question|goal|image|quiz-result|quiz-grade|animation|code-explainer|deck|plan-revision|interactive)\s+(json|markdown)=${TAG_PAYLOAD}\s*\/>`,
   "g",
 );
 export function parseInteractiveSegments(
@@ -35,6 +35,7 @@ export function parseInteractiveSegments(
   | { type: "quiz-result"; json: string }
   | { type: "quiz-grade"; json: string }
   | { type: "animation"; json: string }
+  | { type: "code-explainer"; json: string }
   | { type: "deck"; json: string }
   | { type: "plan-revision"; json: string }
   | { type: "interactive"; json: string }
@@ -69,6 +70,8 @@ export function parseInteractiveSegments(
     if (tag === "image") segments.push({ type: "image", json: payload });
     if (tag === "animation")
       segments.push({ type: "animation", json: payload });
+    if (tag === "code-explainer")
+      segments.push({ type: "code-explainer", json: payload });
     if (tag === "deck") segments.push({ type: "deck", json: payload });
     if (tag === "plan-revision")
       segments.push({ type: "plan-revision", json: payload });

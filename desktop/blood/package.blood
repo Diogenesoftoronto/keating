@@ -1,0 +1,15 @@
+Package {
+    name: "keating"
+    version: "0.1.0"
+    entry: "keating.main"
+    toolchain: "0.0.26"
+    caps: [.Stdio, .Env, .Fs, .Process, .Net, .Clock, .Random, .Scheduler]
+    ffi: Ffi {
+        symbols: ["kw_*"]
+        linux: Link {
+            // scripts/build.sh compiles native/ into build/ first: GTK's headers need more than `c_sources` allows.
+            libs: ["keatingnative", "webkit2gtk-4.1", "gtk-3", "gdk-3", "javascriptcoregtk-4.1", "gobject-2.0", "glib-2.0"]
+            lib_dirs: ["build"]
+        }
+    }
+}

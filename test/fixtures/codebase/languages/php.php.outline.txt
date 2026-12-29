@@ -1,0 +1,18 @@
+php: 53 lines, 34 code, 7 comment, complexity 7
+package: Example\Shop
+import 12 name Example\Model\Item { Item }
+import 12 name Example\Model\Price { Price as Cost }
+import 13 name Psr\Log\LoggerInterface { LoggerInterface }
+import 16 path helpers.php
+20-43 + class Cart | abstract class Cart extends Store implements \Countable // Keeps the items a customer wants.
+28-28 + method Cart.__construct | public function __construct(private readonly LoggerInterface $logger, Item ...$items)
+33-39 + method Cart.add | final public function add(Item $item, ?callable $then = null): static // Add an item.
+41-41 + method Cart.price | abstract protected function price(): Cost
+42-42 - method Cart.hidden | private function hidden()
+45-45 + interface Priced
+45-45 + method Priced.price | public function price(): int
+46-48 + trait Loggable
+46-48 + method Loggable.log | public function log(string $line)
+49-49 + enum State | enum State: string
+49-49 + method State.first | public static function first(): self
+52-52 + function cart | function cart(): Cart

@@ -1,6 +1,5 @@
 import { renderArtifactPreview } from "../tui-components.js";
 import type { Quiz } from "../../../core/quiz.js";
-import type { loadLearnerState } from "../../../core/learner-state.js";
 
 let activeCtx: any = null;
 
@@ -20,15 +19,6 @@ export interface PendingQuizResult {
   gradingRecordPath?: string;
 }
 export const pendingQuizResults = new Map<string, PendingQuizResult>();
-
-export function feedbackOnlyTopics(state: Awaited<ReturnType<typeof loadLearnerState>>): string[] {
-  const covered = new Set(state.coveredTopics.map((topic) => topic.slug));
-  return [...new Set(
-    state.feedback
-      .map((feedback) => feedback.topic.trim())
-      .filter((topic) => topic && topic !== "general" && !covered.has(topic))
-  )].slice(-10);
-}
 
 export const pick = (a: string) => a.toLowerCase().trim();
 export const up = "thumbs-up";

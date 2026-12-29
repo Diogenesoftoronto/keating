@@ -1,0 +1,76 @@
+/* A code explainer: the film, its controls, and its chapters. 1rem is 20.8px here, so .625rem is 13px. */
+
+.cx { display: flex; flex-wrap: wrap; gap: .58rem .77rem; min-width: 0; color: var(--ink); font: .625rem/1.5 var(--font-ui); }
+.cx:focus { outline: none; }
+/* Side by side when both fit, one above the other when they do not. */
+.cx-film { flex: 999 1 32rem; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: .38rem; }
+.cx-side { flex: 1 1 13.5rem; min-width: 0; display: flex; flex-direction: column; }
+.cx p { margin: 0; }
+.cx code { font-family: var(--font-code); font-feature-settings: var(--code-features); }
+
+/* ── Film ──────────────────────────────────────────────────────────────── */
+.cx-stage { position: relative; cursor: pointer; }
+.cx-stage iframe { border: 1px solid var(--line); pointer-events: none; }
+.cx-start { position: absolute; left: 5%; bottom: 8%; display: inline-flex; align-items: center; gap: .34rem; padding: .34rem .62rem .34rem .43rem; border-radius: .1923rem; background: var(--ink); color: var(--paper); box-shadow: 3px 3px 0 var(--green); font: 600 .673rem/1 var(--mono-body); pointer-events: none; }
+.cx-caption { min-height: 3lh; padding-inline: .38rem; font: .7212rem/1.45 var(--font-ui); text-align: center; text-wrap: balance; }
+.cx .cx-start time { color: inherit; font: inherit; font-weight: 400; }
+.cx-notice { padding: .29rem .48rem; border-inline-start: 2px solid var(--amber); background: var(--paper-deep); }
+.cx-waiting { aspect-ratio: 16 / 9; border: 1px solid var(--line); border-radius: .1923rem; }
+.cx-waiting > .k-busy { flex: 1; height: 100%; }
+
+/* ── Controls ──────────────────────────────────────────────────────────── */
+.cx-controls { display: flex; align-items: center; gap: .1923rem; }
+.cx-controls > .k-bordered { margin-inline-end: .1923rem; }
+.cx-cc { font: 700 .5048rem/1 var(--mono-body); }
+.cx-seek { position: relative; flex: 1; min-width: 0; margin-inline: .29rem .38rem; font: .57rem/1.4 var(--font-mono, monospace); }
+.cx-seek .specialist-seek { grid-template-columns: minmax(0, 1fr) 13ch; column-gap: 1ch; min-height: 1.3462rem; font: inherit; }
+/* The slider lies exactly over the bar, so a click lands on the moment under the pointer. Half its thumb hangs over at each end. */
+.cx-seek .kc-meter-row { display: contents; }
+.cx-seek .specialist-seek input { position: static; grid-area: 1 / 1; width: calc(100% + 16px); margin-inline: -8px; }
+.cx-seek .kc-meter { grid-area: 1 / 1; background: color-mix(in srgb, var(--ink) 24%, var(--paper)); }
+.cx-seek .kc-meter-row > span { justify-self: end; font: inherit; font-variant-numeric: tabular-nums; }
+.cx-ticks { position: absolute; inset: 0 14ch 0 0; pointer-events: none; }
+/* Gaps, so the bar reads as one piece for each chapter. */
+.cx-ticks i { position: absolute; top: calc(50% - .1923rem); width: 3px; height: .3846rem; margin-inline-start: -1.5px; background: var(--paper); }
+
+/* ── Chapters and transcript ───────────────────────────────────────────── */
+.cx-side .k-tabs { flex: none; padding-inline: 0; }
+/* The foot of the panel fades for as long as there is more below it. */
+@property --cx-more { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@keyframes cx-more { 0%, 85% { --cx-more: 1.2rem; } }
+.cx-panel { flex: 1 1 0; min-height: 11rem; overflow: auto; overscroll-behavior: contain; -webkit-mask: linear-gradient(#000 calc(100% - var(--cx-more)), transparent); mask: linear-gradient(#000 calc(100% - var(--cx-more)), transparent); animation: cx-more linear both; animation-timeline: scroll(self); }
+.cx-panel:focus-visible { outline-offset: -2px; }
+.cx-chapters { margin: 0; padding: .1923rem 0; list-style: none; }
+.cx-chapters button { display: grid; grid-template-columns: 1rem minmax(0, 1fr) auto; align-content: center; align-items: baseline; gap: .38rem; width: 100%; padding: .29rem .38rem .29rem .29rem; border: 0; border-inline-start: 3px solid transparent; background: transparent; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.cx-chapters button:hover { background: color-mix(in srgb, var(--k-wash) 50%, transparent); }
+.cx-chapters [aria-current] { border-inline-start-color: var(--green-deep); background: var(--k-wash); }
+.cx-n { color: var(--k-ink-faint); font: 600 .5048rem/1.4 var(--mono-body); text-align: end; font-variant-numeric: tabular-nums; }
+.cx-name { min-width: 0; display: grid; }
+.cx-name b { font: 500 .601rem/1.4 var(--font-ui); overflow-wrap: anywhere; }
+.cx [aria-current] .cx-name b { font-weight: 700; }
+.cx-name small { color: var(--ink-soft); font: .5288rem/1.45 var(--font-ui); overflow-wrap: anywhere; }
+.cx time { color: var(--ink-soft); font: .5048rem/1.4 var(--mono-body); font-variant-numeric: tabular-nums; }
+.cx-keys { padding: .38rem .38rem .58rem; border-top: 1px solid var(--line-soft); color: var(--ink-soft); font-size: .5288rem; line-height: 1.8; }
+@media (pointer: coarse) { .cx-keys { display: none; } }
+.cx-transcript { display: grid; gap: .1923rem; padding: .29rem 0 .58rem; }
+.cx-transcript section { padding: .29rem .48rem; border-inline-start: 3px solid transparent; }
+.cx-transcript [aria-current] { border-inline-start-color: var(--green-deep); background: var(--k-wash); }
+.cx-transcript h4 { margin: 0 0 .1rem; }
+.cx-transcript h4 button { padding: 0; border: 0; background: none; color: inherit; font: 600 .601rem/1.4 var(--font-ui); text-align: start; cursor: pointer; }
+.cx-transcript h4 button:hover { text-decoration: underline; text-underline-offset: .2em; }
+.cx-transcript h4 time { margin-inline-start: .24rem; font-weight: 400; }
+.cx-transcript p { max-width: 38em; font: .673rem/1.6 var(--k-reading); overflow-wrap: anywhere; }
+.cx-transcript p code { font-size: .86em; }
+.cx :is(.cx-chapters, .cx-transcript h4) button:focus-visible { outline: 2px solid var(--green-deep); outline-offset: -2px; }
+
+/* ── Full screen ───────────────────────────────────────────────────────── */
+.cx:fullscreen { align-content: center; padding: .58rem; background: var(--paper); }
+.cx:fullscreen .cx-side { display: none; }
+.cx:fullscreen .cx-film { flex-basis: 100%; }
+.cx:fullscreen .cx-stage { width: min(100%, (100dvh - 4.2rem) * 16 / 9); margin-inline: auto; }
+
+/* One row is too short for the bar and buttons a finger can hit: the bar takes its own. */
+.cx[data-narrow] .cx-controls { flex-wrap: wrap; }
+.cx[data-narrow] .cx-seek { order: -1; flex-basis: 100%; }
+.cx[data-narrow] .cx-seek + .cx-cc { margin-inline-start: auto; }
+@media (pointer: coarse) { .cx-seek .specialist-seek { min-height: 44px; } }

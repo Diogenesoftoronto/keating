@@ -17,6 +17,7 @@ function recordTurn(work: () => void) {
 }
 import { keatingLifecycle } from "../../keating/lifecycle";
 import { recordAgentEvent, type ConversationRuntime } from "../../keating/integration";
+import { observeChatSounds } from "../../keating/sound/chat-cues";
 import { toolExecutionSucceeded } from "../../keating/tool-result";
 import { subscribeAgentAnalytics } from "../../lib/agent-analytics";
 import { readAnalyticsPreferences } from "../../lib/analytics-preferences";
@@ -33,6 +34,7 @@ import type { TeachingConversation } from "./teaching-conversation";
 // plans/maps alongside media and self-improvement work.
 export const ARTIFACT_TOOL_NAMES = new Set([
   "animate",
+  "code_explainer",
   "quiz",
   "deck",
   "generate_image",
@@ -169,7 +171,9 @@ export function observeConversationPersistence({
       });
     },
   });
+  const chatSounds = observeChatSounds();
   const unsubscribePersistence = agent.observeExecution((ev) => {
+    chatSounds(ev);
     recordTurn(() => uiTurns.observe(ev));
     if (ev.type === "agent_start") {
       intelligence.cancel();

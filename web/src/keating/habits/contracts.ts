@@ -1,3 +1,5 @@
+import type { BotLook, LookPart, Temperament } from "./bot-look";
+
 export type HabitsMode = "lively" | "calm" | "off";
 export type AwayTone = "off" | "gentle" | "spirited" | "dramatic";
 export type CareNeed = "charge" | "tune" | "shine";
@@ -34,6 +36,14 @@ export interface HabitQuestProgress {
   completedAt: number | null;
 }
 
+/** An outfit saved under a name: the colours, the face and the fitted kit. His own name and manner stay as they are. */
+export interface HabitLoadout {
+  id: string;
+  name: string;
+  look: Pick<BotLook, LookPart>;
+  kit: Record<string, string>;
+}
+
 export interface HabitInventory {
   sparks: number;
   cogs: number;
@@ -68,9 +78,12 @@ export interface HabitsSnapshot {
   blueprints: Record<string, number>;
   ownedKit: string[];
   equippedKit: Record<string, string>;
-  collectedFinishes: string[];
-  collectedTints: string[];
-  collectedRelics: string[];
+  look: BotLook;
+  /** Ids of the paints, trims, screens, faces and relics earned so far. Standard issue is not listed. */
+  cosmetics: string[];
+  /** Ids of kit and cosmetics the learner has not looked at yet. */
+  fresh: string[];
+  loadouts: HabitLoadout[];
   workshopLP: number;
   overchargeUntil: number | null;
   shelfBonusUntil: number | null;
@@ -107,9 +120,22 @@ export type HabitsCommand =
   | { type: "topUp" }
   | { type: "claim"; crateId: string }
   | { type: "activateWorkshopBonus" }
+  | { type: "unlock"; id: string }
+  | { type: "unequip"; slot: string }
+  | { type: "style"; part: LookPart; id: string }
+  | { type: "rename"; name: string }
+  | { type: "temperament"; value: Temperament }
+  | { type: "seen"; ids: readonly string[] }
+  | { type: "saveLoadout"; name: string }
+  | { type: "applyLoadout"; id: string }
+  | { type: "deleteLoadout"; id: string }
   | { type: "acceptQuest"; questId: string }
   | { type: "craft"; kitId: string }
   | { type: "equip"; kitId: string }
-  | { type: "runEnd"; runId: string; scope?: string; result: { quit: boolean; score?: number; care: { used: number; cogs: number; sparks: number; chargeDelta?: number } } }
+  /** `game` names an arcade game other than Recess: it earns the same rewards under the same daily limit, and leaves the charge and the Recess best alone. */
+  | { type: "runEnd"; runId: string; scope?: string; game?: string; result: { quit: boolean; score?: number; care: { used: number; cogs: number; sparks: number; chargeDelta?: number } } }
   | { type: "rankedStudy"; scope: string; receipt: RankedHabitReceipt }
   | HabitsGrade;
+
+/** Dressing the bot. It costs nothing and risks nothing, so these commands work in every companion mode. */
+export type HabitLookCommand = Extract<HabitsCommand, { type: "equip" | "unequip" | "style" | "rename" | "temperament" | "seen" | "saveLoadout" | "applyLoadout" | "deleteLoadout" }>;

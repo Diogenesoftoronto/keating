@@ -5,7 +5,7 @@ import { KeatingStorage } from "../keating/storage";
 import { KEATING_SYSTEM_PROMPT, getActiveKeatingPrompt } from "../keating/browser-tools/prompt";
 import { TEACHING_CASES } from "../../../shared/evolution/cases";
 import { composeTeachingPrompt } from "../../../shared/evolution/benchmark";
-import { loadActiveTeachingRevision, runTeachingEvolution } from "../../../shared/evolution/loop";
+import { emptyEvolutionState, loadActiveTeachingRevision, runTeachingEvolution } from "../../../shared/evolution/loop";
 import { loadWiki, wikiAccess } from "../../../shared/evolution/wiki";
 
 beforeEach(() => { globalThis.indexedDB = new IDBFactory(); });
@@ -52,6 +52,15 @@ test("browser persistence activates only the exact revision with complete evalua
   expect(active).not.toContain("PRIVATE_WIKI_SENTINEL");
   expect(await getActiveKeatingPrompt(new KeatingStorage(), "learn", store, "A different chosen persona")).toBe("A different chosen persona");
   await expect(store.put(`experiments/${report.id}`, { ...report, status: "rejected" })).rejects.toThrow("immutable");
+});
+
+test("a chat starts on the standard teaching when the active revision cannot be verified", async () => {
+  const store = new BrowserEvolutionStore();
+  await store.writeState({ ...emptyEvolutionState(), active: {
+    revisionId: `sha256:${"a".repeat(64)}`, experimentId: crypto.randomUUID(), generation: 1, activatedAt: new Date().toISOString(),
+  } });
+  expect(await getActiveKeatingPrompt(new KeatingStorage(), "learn", store)).toBe(KEATING_SYSTEM_PROMPT);
+  await expect(loadActiveTeachingRevision(store)).rejects.toThrow("active_revision_missing");
 });
 
 test("prompt proposals cannot activate themselves", async () => {

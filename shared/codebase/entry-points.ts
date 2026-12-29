@@ -1,0 +1,219 @@
+/** Finds where a program starts, or what a library hands its users, from manifests, main functions and conventions. */
+import { baseName, directoryOf, isExamplePath } from "./classify.js";
+import { distancesFrom, type Graph } from "./graph.js";
+import { compareText } from "./hash.js";
+import type { LinkFile, Links } from "./link.js";
+import type { DeclaredEntry, Manifest } from "./manifest.js";
+import type { Resolver } from "./resolve.js";
+import type { EntryPoint, EntryPointKind } from "./types.js";
+
+export interface EntryInput {
+  files: readonly LinkFile[];
+  graph: Graph;
+  reaches: Links["reaches"];
+  resolver: Resolver;
+  manifests: readonly Manifest[];
+  repoName: string;
+}
+
+export const MAX_ENTRIES = 40;
+/** How sure each kind of evidence is to be where a reader should start. */
+const BASE: Readonly<Record<EntryPointKind, number>> = { bin: 44, "main-function": 40, exports: 38, convention: 26, script: 12 };
+
+const stem = (path: string) => baseName(path).replace(/\.[^.]+$/, "");
+/** Classes and files a web framework calls by itself, so that no import leads to them. */
+const CALLED_BY_FRAMEWORK: ReadonlyArray<readonly [languages: string, path: RegExp, code: RegExp, reason: string]> = [
+  ["java kotlin", /./, /@(?:Rest)?Controller\b/, "Spring calls the methods of this controller when a web request comes in."],
+  ["csharp", /./, /\[ApiController\]|:\s*Controller(?:Base)?\b/, "ASP.NET calls the methods of this controller when a web request comes in."],
+  ["typescript", /\.controller\.ts$/, /@Controller\b/, "Nest calls the methods of this controller when a web request comes in."],
+  ["python", /(?:^|\/)urls\.py$/, /./, "Django looks here to decide which view answers a web address."],
+  ["ruby", /(?:^|\/)config\/routes\.rb$/, /./, "Rails looks here to decide which controller answers a web address."],
+  ["php", /(?:^|\/)routes\/(?:web|api)\.php$/, /./, "Laravel looks here to decide which controller answers a web address."],
+];
+
+const sentence = (items: readonly string[]) => items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
+const code = (text: string) => `\`${text.replaceAll("`", "'")}\``;
+
+/** The line of the function or class an entry names. */
+function lineOf({ analysis }: LinkFile, name: string | undefined): number | undefined {
+  return name === undefined ? undefined : analysis.facts.symbols.find((symbol) => symbol.name === name && !symbol.parent)?.line;
+}
+
+/** Best first; at most 40, one per file. */
+export function findEntryPoints({ files, graph, reaches, resolver, manifests, repoName }: EntryInput): EntryPoint[] {
+  const position = new Map(files.map(({ path }, at) => [path, at]));
+  const found: EntryPoint[] = [];
+  const add = (path: string | null | undefined, kind: EntryPointKind, name: string, reason: string, line?: number) => {
+    const file = path ? position.get(path) : undefined;
+    if (file === undefined || !["source", "test", "build", "config"].includes(files[file]!.category)) return;
+    if (files[file]!.category !== "source" && kind !== "bin") return;
+    // Scripts of a documentation site show nothing about the project.
+    if (/^(?:docs?|website|site)\//.test(path!)) return;
+    const start = line ?? files[file]!.analysis.facts.mainLine;
+    found.push({ file, kind, name: name.slice(0, 200) || stem(path!), reason: reason.slice(0, 400), ...(start ? { line: start } : {}) });
+  };
+
+  for (const manifest of manifests) {
+    for (const entry of manifest.entries) declared(manifest, entry);
+    if (manifest.kind !== "npm" || !manifest.name) continue;
+    const main = resolver.packageFile(manifest);
+    if (manifest.exports !== undefined || manifest.entries.some(({ kind }) => kind === "exports") || (!manifest.isPrivate && !manifest.entries.length)) add(main, "exports", manifest.name, `Programs that depend on ${code(manifest.name)} import this file.`);
+    else if (!manifest.entries.some(({ kind }) => kind === "bin")) add(main, "convention", manifest.name, `The ${code(manifest.name)} app is put together in this file.`);
+  }
+
+  function declared(manifest: Manifest, { kind, name, target, symbol }: DeclaredEntry): void {
+    const from = baseName(manifest.path);
+    if (manifest.kind === "python") {
+      const { matches } = resolver.resolve(`${manifest.dir ? `${manifest.dir}/` : ""}${from}`, "python", { specifier: target, line: 1, form: "module", names: symbol ? [{ name: symbol, local: symbol }] : [] });
+      const file = matches[0] && position.get(matches[0].path);
+      if (file !== undefined) add(matches[0]!.path, kind, name, `${code(from)} declares the ${code(name)} command, which calls ${code(symbol ?? target)}.`, lineOf(files[file]!, symbol));
+      return;
+    }
+    const path = resolver.declaredFile(manifest, target) ?? (position.has(target) ? target : null);
+    if (kind === "bin") add(path, kind, name, `${code(from)} declares the ${code(name)} command.`);
+    else if (kind === "exports") add(path, kind, name, `Programs that depend on ${code(name)} import this file.`);
+    else add(path, kind, name, `${code(from)} runs this file with its ${code(name)} script.`);
+  }
+
+  const libraries = new Set<string>();
+  for (const { path, category, analysis } of files) {
+    const { facts, language } = analysis;
+    if (language === "html") for (const fact of facts.imports) add(resolver.resolve(path, language, fact).matches[0]?.path, "convention", baseName(path), `The page ${code(path)} loads this script.`);
+    if (category !== "source") continue;
+    const file = baseName(path);
+    const name = stem(path);
+    const called = CALLED_BY_FRAMEWORK.find(([languages, where, what]) => languages.split(" ").includes(language ?? "") && where.test(path) && what.test(analysis.masked));
+    if (called) add(path, "convention", name, called[3], facts.symbols.find(({ kind }) => kind === "class")?.line);
+    const directory = baseName(directoryOf(path));
+
+    if (facts.mainLine) {
+      if (language === "go") {
+        const module = manifests.find((manifest) => manifest.kind === "go" && manifest.dir === directoryOf(path));
+        const program = directory && directory !== "cmd" ? directory : module?.name?.split("/").filter((part) => !/^v\d+$/.test(part)).pop() ?? repoName;
+        add(path, "main-function", program, `${code("func main")} starts the ${code(program)} program here.`, facts.mainLine);
+      } else if (language === "rust") {
+        const manifest = manifests.filter((one) => one.kind === "cargo" && (!one.dir || path.startsWith(`${one.dir}/`))).sort((a, b) => b.dir.length - a.dir.length)[0];
+        const program = name === "main" ? /\/src\/bin\/|\/examples\//.test(`/${path}`) ? directory : manifest?.name ?? repoName : name;
+        if (name !== "build") add(path, "main-function", program, `${code("fn main")} starts the ${code(program)} program here.`, facts.mainLine);
+      } else if (language === "python" || language === "ruby" || language === "javascript" || language === "typescript") {
+        add(path, "main-function", name, "Running this file directly starts the program.", facts.mainLine);
+      } else add(path, "main-function", name === "main" || name === "Main" || name === "Program" ? (directory && directory !== "src" ? directory : repoName) : name, `${code("main")} starts the program here.`, facts.mainLine);
+      continue;
+    }
+
+    if (language === "python") {
+      if (file === "__main__.py") add(path, "convention", directory || repoName, `${code(`python -m ${directory || repoName}`)} runs this file.`);
+      else if (file === "manage.py") add(path, "convention", "manage.py", "Django runs every management command through this file.");
+      else if (/^(?:wsgi|asgi)\.py$/.test(file)) add(path, "convention", name, "Web servers load the application from this file.");
+      else if (/^(?:app|application|main|server|run)\.py$/.test(file) && !directoryOf(directoryOf(path)) && !files.some((other) => other.path === `${directoryOf(path)}/__init__.py`)) add(path, "convention", name, `By convention, ${code(file)} is where a Python application is put together.`);
+    } else if (language === "rust" && file === "lib.rs") {
+      const manifest = manifests.find((one) => one.kind === "cargo" && (one.dir ? `${one.dir}/src/lib.rs` : "src/lib.rs") === path);
+      const crate = manifest?.name ?? repoName;
+      add(path, "exports", crate, `Programs that depend on the ${code(crate)} crate see what this file makes public.`);
+    } else if (language === "ruby") {
+      if (file === "config.ru") add(path, "convention", "rackup", "Ruby web servers start the application from this file.");
+      else if (/(?:^|\/)(?:bin|exe)\/[^/]+$/.test(path)) add(path, "bin", name, `This file is the ${code(name)} command.`);
+    } else if (language === "php") {
+      if (file === "index.php" && /^(?:public|web|www|html)?$/.test(directory)) add(path, "convention", "index.php", "The web server sends every request to this file.");
+    } else if (language === "shell") {
+      if (/(?:^|\/)(?:bin|sbin)\/[^/]+$/.test(path)) add(path, "bin", name, `This file is the ${code(name)} command.`);
+      else if (/^(?:install|setup|bootstrap|entrypoint|docker-entrypoint)(?:\.sh|\.bash)?$/.test(file)) add(path, "convention", name, `${code(file)} is run by hand or by a container to set things up.`);
+    } else if (language === "swift" && file === "main.swift") add(path, "main-function", directory || repoName, "Swift runs this file from top to bottom when the program starts.");
+    else if (language === "c" || language === "cpp") {
+      // The public headers are what a C library hands out.
+      const root = /^(?:.*\/)?include\//.exec(path)?.[0];
+      if (root && /\.(?:h|hh|hpp|hxx)$/.test(file)) libraries.add(path);
+    } else if (language === "typescript" || language === "javascript") {
+      if (/(?:^|\/)(?:pages\/_app|app\/layout|src\/routes\/\+layout|app\/root|src\/hooks\.server)\.[cm]?[jt]sx?$/.test(path)) add(path, "convention", name, "The web framework wraps every page in this file.");
+    }
+  }
+
+  const lines = (languages: readonly string[]) => files.reduce((sum, { category, analysis }) => sum + (category === "source" && (!languages.length || languages.includes(analysis.language ?? "")) ? analysis.code : 0), 0);
+  const headers = lines(["c", "cpp"]) * 2 > lines([]) ? [...libraries].map((path) => position.get(path)!) : [];
+  if (headers.length) {
+    const using = new Map(headers.map((at) => [at, 0]));
+    graph.forEach((edges, from) => { if (files[from]!.category === "test" || isExamplePath(files[from]!.path)) for (const { to } of edges) if (using.has(to)) using.set(to, using.get(to)! + 1); });
+    const [first] = headers.sort((a, b) => using.get(b)! - using.get(a)! || graph[b]!.length - graph[a]!.length || a - b);
+    const { path } = files[first!]!;
+    const written = path.replace(/^(?:.*\/)?include\//, "");
+    add(path, "exports", written, `Programs that use this library write ${code(`#include "${written}"`)}.`);
+    // A header only declares. The file with the bodies of what it declares is where its work is done.
+    const offered = new Set(files[first!]!.analysis.facts.symbols.filter(({ kind }) => kind === "function" || kind === "class").map((symbol) => symbol.name));
+    const bodies = files.map(({ path: other, category, analysis }, at) => {
+      const own = category === "source" && /\.(?:c|cc|cpp|cxx|m|mm)$/i.test(other) ? analysis.facts.symbols.filter((symbol) => symbol.kind !== "class" && (symbol.parent ? offered.has(symbol.parent) : offered.has(symbol.name))) : [];
+      return { at, own };
+    }).filter(({ own }) => own.length).sort((a, b) => b.own.length - a.own.length || graph[b.at]!.length - graph[a.at]!.length || a.at - b.at)[0];
+    if (bodies) add(files[bodies.at]!.path, "exports", written, `${sentence(bodies.own.slice(0, 3).map((symbol) => code(symbol.parent ? `${symbol.parent}::${symbol.name}` : symbol.name)))}, which ${code(written)} declares, ${bodies.own.length === 1 ? "is" : "are"} written here.`, bodies.own[0]!.line);
+  }
+
+  // A library in Python, Go, Ruby or Java need not say anywhere which file its users meet first.
+  if (!found.some(({ file, kind }) => !isExamplePath(files[file]!.path) && kind !== "script")) {
+    const top = libraryFile(files, graph, manifests, repoName);
+    if (top) add(files[top.file]!.path, "exports", top.name, top.reason, top.line);
+  } else if (!found.some(({ kind }) => kind === "exports")) {
+    const top = libraryFile(files, graph, manifests, repoName, true);
+    if (top) add(files[top.file]!.path, "exports", top.name, top.reason, top.line);
+  }
+
+  const users = files.map(({ path, category, analysis }, at) => analysis.masked && (category === "test" || isExamplePath(path)) ? at : -1).filter((at) => at >= 0);
+  const sources = Math.max(1, files.filter(({ path, category }) => category === "source" && !isExamplePath(path)).length);
+  const scores = new Map<EntryPoint, number>();
+  const measured = new Map<number, number>();
+  const connection = (file: number): number => {
+    const known = measured.get(file);
+    if (known !== undefined) return known;
+    const reached = [...distancesFrom(graph, file).keys()].filter((at) => files[at]!.category === "source").length;
+    const used = users.filter((user) => graph[user]!.some(({ to }) => to === file) || reaches[user]!.has(file)).length;
+    const value = 40 * Math.sqrt(Math.min(1, reached / sources)) + 24 * used / Math.max(1, users.length);
+    measured.set(file, value);
+    return value;
+  };
+  for (const entry of found) {
+    const { path, category } = files[entry.file]!;
+    const depth = path.split("/").length - 1;
+    // A Rust crate's `lib.rs` often exists to serve the programs beside it, and those are where things happen.
+    const servesPrograms = entry.kind === "exports" && baseName(path) === "lib.rs" && found.some((other) => other.kind === "bin" && directoryOf(files[other.file]!.path).startsWith(directoryOf(path)));
+    scores.set(entry, BASE[entry.kind] - (servesPrograms ? 25 : 0) + (/^(?:server|app|daemon)$/i.test(stem(path)) ? 4 : 0) - 2 * Math.min(depth, 8) + connection(entry.file) - (category !== "source" || isExamplePath(path) ? 60 : 0) - (/(?:^|\/)(?:scripts?|tools?|hack|ci|bench\w*|dev)\//i.test(path) ? 20 : 0));
+  }
+  const best = new Map<number, EntryPoint>();
+  for (const entry of [...found].sort((a, b) => scores.get(b)! - scores.get(a)! || compareText(files[a.file]!.path, files[b.file]!.path) || compareText(a.name, b.name))) {
+    const same = best.get(entry.file);
+    if (!same) best.set(entry.file, entry);
+    else if (same.line === undefined && entry.line !== undefined) same.line = entry.line;
+  }
+  // Twenty small tools in one directory are one place to look, so the third and later ones make room for the rest.
+  const beside = new Map<string, number>();
+  for (const entry of best.values()) {
+    const place = `${entry.kind} ${directoryOf(files[entry.file]!.path)}`;
+    const count = beside.get(place) ?? 0;
+    beside.set(place, count + 1);
+    if (count > 1) scores.set(entry, scores.get(entry)! - 5 * (count - 1));
+  }
+  return [...best.values()].sort((a, b) => scores.get(b)! - scores.get(a)!).slice(0, MAX_ENTRIES);
+}
+
+/** The file a library's users meet first, where no manifest names it. */
+function libraryFile(files: readonly LinkFile[], graph: Graph, manifests: readonly Manifest[], repoName: string, onlyCertain = false): { file: number; name: string; reason: string; line?: number } | null {
+  const plain = (text: string) => text.toLowerCase().replace(/[^a-z\d]/g, "");
+  const candidates = files.map((file, at) => ({ ...file, at })).filter(({ path, category, analysis }) => category === "source" && !isExamplePath(path) && analysis.masked !== "");
+  const python = candidates.filter(({ path }) => baseName(path) === "__init__.py" && !files.some((other) => other.path === `${directoryOf(directoryOf(path))}/__init__.py`) && !/(?:^|\/)(?:docs?|scripts?)\//.test(path))
+    .sort((a, b) => b.analysis.facts.imports.length - a.analysis.facts.imports.length || compareText(a.path, b.path))[0];
+  if (python && (python.analysis.facts.imports.length || python.analysis.facts.symbols.length)) {
+    const name = baseName(directoryOf(python.path));
+    return { file: python.at, name, reason: `${code(`import ${name}`)} runs this file, so it holds what users of the package can reach.` };
+  }
+  const module = manifests.filter((manifest) => manifest.kind === "go" && manifest.name).sort((a, b) => a.dir.length - b.dir.length)[0];
+  if (module) {
+    const here = candidates.filter(({ path, analysis }) => directoryOf(path) === module.dir && analysis.facts.package !== "main");
+    const name = here[0]?.analysis.facts.package ?? "";
+    const [first] = here.sort((a, b) => Number(Boolean(b.analysis.facts.summary)) - Number(Boolean(a.analysis.facts.summary)) || Number(plain(stem(b.path)) === plain(name)) - Number(plain(stem(a.path)) === plain(name)) || graph[b.at]!.length - graph[a.at]!.length || a.at - b.at);
+    if (first) return { file: first.at, name, reason: `Programs that import ${code(module.name!)} use the ${code(name)} package, which this file introduces.` };
+  }
+  if (onlyCertain) return null;
+  // Failing all else: a file named after the project, or the one that draws on the most of the rest.
+  const reach = new Map(candidates.map(({ at }) => [at, distancesFrom(graph, at).size]));
+  const named = candidates.filter(({ path }) => plain(stem(path)) === plain(repoName));
+  const [first] = (named.length ? named : candidates).sort((a, b) => reach.get(b.at)! - reach.get(a.at)! || graph[b.at]!.length - graph[a.at]!.length || a.path.length - b.path.length || a.at - b.at);
+  if (!first) return null;
+  return { file: first.at, name: stem(first.path), reason: named.length ? "The file named after the project is where its users start." : "No file declares a start; this one draws on more of the rest than any other." };
+}

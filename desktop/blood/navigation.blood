@@ -1,0 +1,79 @@
+/// Which addresses the window may show, which the system's browser gets, and what a page may use.
+namespace keating
+
+const WEBSITE: str = "https://keating.help"
+/// Pages of the public website. The app's own server has them too, but they belong in a browser.
+const WEBSITE_PATHS: [str; 8] = ["/", "/download", "/pricing", "/coming-up", "/blog", "/paper", "/terms", "/privacy"]
+
+/// Where an address goes.
+@derive(Eq, Show)
+pub enum Destination {
+    /// Into this window.
+    App,
+    /// To the system's browser.
+    Browser { address: str },
+    Nowhere,
+}
+
+/// Whether the system's browser may be given this address.
+priv fn is_safe_outside(url: std.url.Url) -> bool {
+    match url.scheme {
+        "https" => !url.host.is_empty() && url.userinfo.is_empty(),
+        "mailto" => !url.path.is_empty(),
+        _ => false,
+    }
+}
+
+/// The page of the public website that an address of the app stands for.
+priv fn website_page(url: std.url.Url) -> Option<str> {
+    let path: str = if url.path.len() > 1 && url.path.ends_with("/") { url.path[..url.path.len() - 1].clone() } else { url.path.clone() }
+    if path.starts_with("//") || !(one_of(path, WEBSITE_PATHS) || path.starts_with("/blog/")) { return .None }
+    let address = "$WEBSITE${url.path}"
+    if url.query is .Some(query) { address.push("?$query") }
+    if url.fragment is .Some(fragment) { address.push("#$fragment") }
+    .Some(address)
+}
+
+priv fn parse_address(address: str) -> Option<std.url.Url> {
+    // A browser drops line breaks from an address. Nothing honest has them, and a letter could gain a header.
+    if address.contains("\r") || address.contains("\n") { return .None }
+    (try std.url.parse(address)).ok()
+}
+
+/// The window is asked to leave its page for `address`, by a link, a script or a redirect.
+pub fn destination(address: str, app_origin: str) -> Destination {
+    let .Some(url) = parse_address(address) else { return .Nowhere }
+    if url.userinfo.is_empty() && url.scheme == "http" && url.origin() == app_origin {
+        return if website_page(url) is .Some(page) { .Browser { address: page } } else { .App }
+    }
+    if is_safe_outside(url) { .Browser { address: url.href() } } else { .Nowhere }
+}
+
+/// A page asks for another window. None ever opens; what belongs in a browser goes there.
+pub fn popup_destination(address: str, app_origin: str) -> Destination {
+    match destination(address, app_origin) {
+        .App => .Nowhere,
+        elsewhere => elsewhere,
+    }
+}
+
+/// What a page may ask for, as bits of the window layer.
+const WANTS_MICROPHONE: u32 = 1
+const WANTS_CAMERA: u32 = 2
+
+/// Whether the page at `page` may have what it wants. Only the camera and the microphone are ever given, and
+/// only to the app's own page. The window layer asks for no frame but the main one: WebKit refuses the
+/// others itself, because no frame in Keating is allowed to pass the permission on.
+pub fn may_use(page: str, wants: u32, app_origin: str) -> bool {
+    let .Some(url) = parse_address(page) else { return false }
+    let known = WANTS_MICROPHONE | WANTS_CAMERA
+    wants != 0 && (wants & known) == wants && url.origin() == app_origin
+}
+
+/// Rules for WebKit's content blocker: no frame may load a document from anywhere but the app's own server.
+/// They hold before a request leaves the machine, also for a frame that sends itself elsewhere.
+pub fn document_rules(app_origin: str) -> str {
+    let own = app_origin.replace(".", "\\\\.")
+    r#"[{"trigger":{"url-filter":"^https?://","resource-type":["document"]},"action":{"type":"block"}},"#
+        .concat("{\"trigger\":{\"url-filter\":\"^$own/\",\"resource-type\":[\"document\"]},\"action\":{\"type\":\"ignore-previous-rules\"}}]")
+}

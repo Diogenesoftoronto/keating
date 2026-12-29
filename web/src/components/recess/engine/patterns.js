@@ -564,6 +564,7 @@ export function install(G) {
           if (i === 0 && G.pack.gates?.[0]) G.foes = [];
           G.startGates(i); wait = () => !G.gates;
         },
+        again() { if (G.askAgain()) wait = () => !G.gates; },
         miniboss() {
           if (!miniId && !G.res.gates.length) return;
           spawnMiniboss(G, miniId); wait = () => !G.miniboss;
@@ -572,20 +573,21 @@ export function install(G) {
         boss() { spawnBoss(); wait = () => !G.boss; },
         end() { G.finish(true); },
       };
-      // Tension, then rest: the gates are the rest. The first twenty seconds teach moving (gentle
-      // drifters from the left, the right, then above) and that he aims by himself.
-      const all = [["say", "Recess · " + G.pack.label], ["wait", 0.6], ["drift", { n: 4, from: "L" }], ["wait", 3], ["drift", { n: 4, from: "R" }], ["wait", 2.8], ["drift", { n: 5, from: "T" }], ["wait", 3.4],
-        ["dart", 2], ["wait", 1.4], ["spin"], ["wait", 3.6], ["drift", { n: 4, from: "far" }], ["drift", { n: 3, from: "T" }], ["clear", 11],
-        ["mark", "gates"], ["wait", 0.5], ["gates", 0], ["wait", 0.75],
-        ["mark", "miniboss"], ["miniboss"], ["wait", 0.35],
-        ["say", "Wave 2"], ["split"], ["wait", 3], ["dart", 3], ["wait", 2.6], ["worm"], ["wait", 4.5], ["loop"], ["wait", 3], ["drift", { n: 4, from: "far" }], ["clear", 14],
+      // One wave of gentle drifters teaches moving, and that he aims by himself; then the first question,
+      // because the lesson is what the run is for. After that tension and rest take turns: the gates are the rest.
+      const all = [["say", "Recess · " + G.pack.label], ["wait", 0.6], ["drift", { n: 4, from: "L" }], ["wait", 3], ["drift", { n: 4, from: "R" }], ["clear", 5],
+        ["mark", "gates"], ["wait", 0.4], ["gates", 0], ["wait", 0.75],
+        ["drift", { n: 5, from: "T" }], ["wait", 3], ["dart", 2], ["wait", 1.4], ["spin"], ["wait", 3.6], ["drift", { n: 4, from: "far" }], ["drift", { n: 3, from: "T" }], ["clear", 11],
+        ["mark", "miniboss"], ["miniboss"], ["wait", 0.5],
         // A pack may carry up to four gate questions; a slot with no question skips itself at once.
-        ["wait", 0.5], ["gates", 1], ["wait", 0.4],
-        ["mark", "myth"], ["myth", 0], ["wait", 5], ["drift", { n: 4, from: "far" }], ["clear", 18],
+        ["gates", 1], ["wait", 0.35],
+        ["say", "Wave 2"], ["split"], ["wait", 3], ["dart", 3], ["wait", 2.6], ["worm"], ["wait", 4.5], ["loop"], ["wait", 3], ["drift", { n: 4, from: "far" }], ["clear", 14],
         ["wait", 0.5], ["gates", 2], ["wait", 0.4],
+        ["mark", "myth"], ["myth", 0], ["wait", 5], ["drift", { n: 4, from: "far" }], ["clear", 18],
+        ["wait", 0.5], ["gates", 3], ["wait", 0.4],
         // The one open question, when the pack has one: a breather before the last stretch.
         ["mark", "explain"], ["explain"], ["wait", 0.4], ["drift", { n: 4, from: "T" }], ["clear", 8],
-        ["wait", 0.5], ["gates", 3], ["wait", 0.5],
+        ["wait", 0.5], ["again"], ["wait", 0.5],
         ["mark", "boss"], ["wait", 1.1], ["boss"], ["wait", 2.8], ["end"]];
       // scenes let the mockup page jump straight to one part of the run
       const at = all.findIndex((s) => s[0] === "mark" && s[1] === scene), steps = at < 0 ? all : all.slice(at);

@@ -1,5 +1,6 @@
 import type {
   BenchmarkMeasurement,
+  BenchmarkResult,
   LearnerProfile,
   SimulationWeights,
   TeacherPolicy,
@@ -66,6 +67,11 @@ export function feedbackToOutcomeScore(signal: OutcomeSignal): number {
 export function hasEnoughRealData(outcomes: ScoreableLearnerOutcome[]): boolean {
   // Compatibility threshold for corpus size only; never a validation or promotion gate.
   return outcomes.length >= MIN_REAL_OUTCOMES;
+}
+
+/** What a benchmark over learner evidence scored, or null when it had none to score: that is unknown, not zero. */
+export function recordedBenchmarkScore(result: BenchmarkResult): number | null {
+  return result.topicBenchmarks.some((entry) => entry.evidence?.score.value != null) ? result.overallScore : null;
 }
 
 export function blendRealSyntheticScore(realScore: number, syntheticMean: number, realOutcomeCount: number): number {

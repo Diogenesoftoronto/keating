@@ -8,7 +8,7 @@ import { FlashcardRenderer } from "./FlashcardRenderer";
 import { MarkdownBlock } from "./MarkdownBlock";
 import { sanitizeSvg } from "../lib/sanitize-svg";
 import { downloadTextFile } from "../lib/browser-download";
-import { KeatingStorage, type LessonPlan, type LessonMap, type Animation, type BenchmarkResult, type EvolutionResult, type Verification, type PromptEvolutionResult, type ImprovementAttemptRecord, type FlashcardDeck } from "../keating/storage";
+import { benchmarkScoreText, KeatingStorage, type LessonPlan, type LessonMap, type Animation, type BenchmarkResult, type EvolutionResult, type Verification, type PromptEvolutionResult, type ImprovementAttemptRecord, type FlashcardDeck } from "../keating/storage";
 import { sessions, getInitPromise } from "../hooks/keating-storage";
 import type { SessionMetadata } from "../types/session";
 import "./selection-library.css";
@@ -109,8 +109,10 @@ function artifactPreviewText(artifact: Artifact): string {
 			return "Storyboard + scene";
 		case "deck":
 			return `${(data as unknown as FlashcardDeck).cards.length} cards`;
-		case "benchmark":
-			return `Score: ${(data as unknown as BenchmarkResult).score.toFixed(1)}/100`;
+		case "benchmark": {
+			const { score } = data as unknown as BenchmarkResult;
+			return `Score: ${benchmarkScoreText(score, 1)}${score === null ? "" : "/100"}`;
+		}
 		case "evolution":
 			return `Best: ${(data as unknown as EvolutionResult).bestScore.toFixed(1)}/100`;
 		case "verification":
@@ -148,13 +150,18 @@ function artifactDownload(artifact: Artifact): { filename: string; content: stri
 		}
 		case "animation": {
 			const animation = artifact.data as Animation;
+			const manifest = safeJsonParse(animation.manifest);
+			// A film is given as its own data, which `keating explain` turns into a video.
+			if ((manifest as { kind?: unknown } | null)?.kind === "code-explainer") {
+				return { filename: `keating-film-${slugPart(artifact.label)}.json`, content: animation.scene, type: "application/json;charset=utf-8" };
+			}
 			return {
 				filename: `${stem}.json`,
 				content: `${JSON.stringify({
 					topic: animation.topic,
 					storyboard: animation.storyboard,
 					scene: animation.scene,
-					manifest: safeJsonParse(animation.manifest),
+					manifest,
 					renderer: animation.renderer,
 					createdAt: animation.createdAt,
 				}, null, 2)}\n`,
@@ -350,7 +357,7 @@ export function ArtifactViewer({ storage, artifactId, onClose }: ArtifactViewerP
 		);
 	};
 
-	if (loading) return <Loading label="Loading artifacts..." />;
+	if (loading) return <Loading label="Loading artifacts…" />;
 
 	if (selected) {
 		return (
@@ -537,7 +544,9 @@ function ScoreOutOf100({ label, score }: { label: string; score: number }) {
 function BenchmarkViewer({ benchmark }: { benchmark: BenchmarkResult }) {
 	return (
 		<div className={css({ "& > * + *": { marginTop: "1rem" } })}>
-			<ScoreOutOf100 label="Score" score={benchmark.score} />
+			{benchmark.score === null
+				? <Stat label="Score" value={benchmarkScoreText(null, 1)} />
+				: <ScoreOutOf100 label="Score" score={benchmark.score} />}
 			<ArtifactMarkdownViewer content={benchmark.report} />
 			{benchmark.trace && (
 				<details>

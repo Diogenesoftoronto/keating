@@ -1,6 +1,6 @@
 import { test, expect } from "bun:test";
 import * as fc from "fast-check";
-import { mkdtemp, access, mkdir, writeFile, readFile } from "node:fs/promises";
+import { mkdtemp, access, mkdir, writeFile, readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
@@ -12,7 +12,8 @@ import {
   type PromptEvaluation,
   type PromptObjectiveVector
 } from "../src/core/prompt-evolution.js";
-import { ensureProjectScaffold } from "../src/core/project.js";
+import { ensureProjectScaffold, evolvePromptArtifact } from "../src/core/project.js";
+import { createCliPromptEvolutionEvaluator } from "../src/judgement/cli-prompt-evolution.js";
 
 // ─── Mock LLM boundary (Antithesis: controlled entropy at I/O boundary) ────
 
@@ -220,4 +221,76 @@ test("prompt artifact writer does not apply a regressive winner", async () => {
   expect(evolved).toBe(appliedPrompt);
   expect(report.includes("- Accepted: no")).toBe(true);
   expect(report.includes("Applied prompt: unchanged")).toBe(true);
+});
+
+// ─── Revising without a model ──────────────────────────────────────────────
+
+async function workdirWithPrompt(prompt: string): Promise<string> {
+  const workdir = await mkdtemp(join(tmpdir(), "keating-prompt-evolution-keywords-"));
+  await ensureProjectScaffold(workdir);
+  await mkdir(join(workdir, "pi", "prompts"), { recursive: true });
+  await writeFile(join(workdir, "pi", "prompts", "learn.md"), prompt);
+  return workdir;
+}
+
+/** An empty package folder has no provider extension, so completions fail before any process starts. */
+async function withoutModel<T>(run: () => Promise<T>): Promise<T> {
+  const previous = process.env.KEATING_PACKAGE_ROOT_OVERRIDE;
+  process.env.KEATING_PACKAGE_ROOT_OVERRIDE = await mkdtemp(join(tmpdir(), "keating-no-package-"));
+  try { return await run(); }
+  finally {
+    if (previous === undefined) delete process.env.KEATING_PACKAGE_ROOT_OVERRIDE;
+    else process.env.KEATING_PACKAGE_ROOT_OVERRIDE = previous;
+  }
+}
+
+test("without a model, the revisions of one run differ and later runs repeat no instruction", async () => {
+  const workdir = await workdirWithPrompt("---\ndescription: Teach.\n---\nTeach the topic.\n");
+  const evaluator = createCliPromptEvolutionEvaluator(workdir, { env: {} }).evaluator;
+  await withoutModel(async () => {
+    const run = await evolvePrompt(workdir, "learn", 4, evaluator);
+    expect(new Set(run.exploredCandidates.map((candidate) => candidate.prompt)).size).toBe(4);
+    for (const candidate of run.exploredCandidates) expect(candidate.prompt).toStartWith(run.baselinePrompt.trimEnd());
+
+    const accepted: boolean[] = [];
+    for (let repeat = 0; repeat < 3; repeat += 1) {
+      accepted.push((await writePromptEvolutionArtifacts(workdir, "learn", { evaluator })).accepted);
+    }
+    expect(accepted).toEqual([true, false, false]);
+  });
+  const evolved = await readFile(join(workdir, ".keating", "outputs", "prompt-evolution", "learn.evolved.md"), "utf8");
+  const lines = evolved.split("\n").filter((line) => line.trim() && line !== "---");
+  expect(new Set(lines).size).toBe(lines.length);
+});
+
+test("a revision that scores no higher than the prompt it started from is not accepted", async () => {
+  const workdir = await workdirWithPrompt("Teach the topic.");
+  const run = await evolvePrompt(workdir, "learn", 2, async (cwd, promptPath) => mockEvaluator(cwd, promptPath, ""), mockGenerator);
+  expect(run.best.evaluation.score).toBe(run.baseline.score);
+  expect(run.acceptedCandidates).toEqual([]);
+  const archive = JSON.parse(await readFile(join(workdir, ".keating", "state", "prompt-evolution-archive.json"), "utf8"));
+  expect(archive.winners.at(-1).accepted).toBe(false);
+});
+
+test("the model that revises a prompt is told which objectives its wording leaves out", async () => {
+  const workdir = await workdirWithPrompt("Start with a diagnostic of each prerequisite and misconception.");
+  let told = "";
+  await evolvePromptArtifact(workdir, "learn", "cli", {
+    env: {},
+    iterations: 1,
+    generator: async (_cwd, prompt, evaluation) => { told = evaluation.feedback.join("\n"); return prompt; }
+  });
+  expect(told).toContain("in their own words");
+  expect(told).toContain("retrieval checkpoint");
+  expect(told).not.toContain("Strengthen diagnosis");
+});
+
+test("a record of earlier winners that cannot be read is set aside, not erased", async () => {
+  const workdir = await workdirWithPrompt("Teach the topic.");
+  const state = join(workdir, ".keating", "state");
+  await writeFile(join(state, "prompt-evolution-archive.json"), '{"winners": [{"label": "learn-candidate-2"');
+  await evolvePrompt(workdir, "learn", 1, mockEvaluator, mockGenerator);
+  const kept = (await readdir(state)).find((name) => name.startsWith("prompt-evolution-archive.json.unreadable-"))!;
+  expect(await readFile(join(state, kept), "utf8")).toContain("learn-candidate-2");
+  expect(JSON.parse(await readFile(join(state, "prompt-evolution-archive.json"), "utf8")).winners).toHaveLength(1);
 });

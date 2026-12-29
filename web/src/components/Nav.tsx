@@ -16,6 +16,8 @@ const PUBLIC_NAV_MIN_WIDTH = 960;
 
 export const appNavLinks = {
   chat: (href: string) => [href, "Chat"] as const,
+  codebases: ["/code", "Codebases"],
+  papers: ["/papers", "Papers"],
   courses: ["/courses", "Courses"],
   rooms: ["/rooms", "Rooms"],
   activity: ["/usage", "Usage"],
@@ -64,11 +66,11 @@ export function Nav({ primaryAction = "chat", publication = false }: NavProps) {
   const appNavigation = appOnly || hostname === "chat.keating.help" || isDesktopShell();
   const chatHref = applicationRootHref(hostname, appOnly);
   const primaryLinks = appNavigation
-    ? [appNavLinks.chat(chatHref), appNavLinks.courses, appNavLinks.rooms, appNavLinks.activity, ["/bench", "Bench"], ["/coming-up", "Coming up"], ["/live", "Live"]]
-    : [["/download", "Download"], ["/pricing", "Pricing"], [DOCUMENTATION_URL, "Documentation"], [BLOG_URL, "Blog"], ["/paper", "Paper"]].filter(([to]) => primaryAction !== "download" || to !== "/download");
+    ? [appNavLinks.chat(chatHref), appNavLinks.codebases, appNavLinks.papers, appNavLinks.courses, appNavLinks.rooms, appNavLinks.activity, ["/bench", "Bench"], ["/coming-up", "Coming up"], ["/live", "Live"]]
+    : [appNavLinks.codebases, ["/download", "Download"], ["/pricing", "Pricing"], [DOCUMENTATION_URL, "Documentation"], [BLOG_URL, "Blog"], ["/paper", "Paper"]].filter(([to]) => primaryAction !== "download" || to !== "/download");
   const secondaryLinks = appNavigation
     ? [["https://keating.help/", "Keating website"], ["/download", "Download"], ["/pricing", "Pricing"], [DOCUMENTATION_URL, "Documentation"], [BLOG_URL, "Blog"], ["/paper", "Paper"], ["/learn", "Self-paced courses"], appNavLinks.reviews, ["/review/learning-profile", "Your public profile"], ["/training-data", "Training data"]]
-    : [appNavLinks.courses, ["/learn", "Self-paced courses"], appNavLinks.rooms, ["/coming-up", "Coming up"], ["/live", "Live"], appNavLinks.activity, ["/bench", "Bench"], ["/training-data", "Training data"]];
+    : [appNavLinks.papers, appNavLinks.courses, ["/learn", "Self-paced courses"], appNavLinks.rooms, ["/coming-up", "Coming up"], ["/live", "Live"], appNavLinks.activity, ["/bench", "Bench"], ["/training-data", "Training data"]];
   const openPrimaryAction = () => {
     closeMenus();
     const path = primaryAction === "download" ? "/download" : chatHref;

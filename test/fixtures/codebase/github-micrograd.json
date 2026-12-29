@@ -1,0 +1,265 @@
+{
+ "note": "Trimmed replies from api.github.com and raw.githubusercontent.com for karpathy/micrograd (MIT; its LICENSE is in `raw`).",
+ "sha": "7bc720e951fe422b8f8814aa5aa1b64121d26b4c",
+ "api": {
+  "https://api.github.com/repos/karpathy/micrograd": {
+   "name": "micrograd",
+   "full_name": "karpathy/micrograd",
+   "private": false,
+   "description": "A tiny scalar-valued autograd engine and a neural net library on top of it with PyTorch-like API",
+   "homepage": "",
+   "default_branch": "master",
+   "owner": {
+    "login": "karpathy"
+   },
+   "license": {
+    "key": "mit",
+    "spdx_id": "MIT"
+   }
+  },
+  "https://api.github.com/repos/karpathy/micrograd/commits/HEAD": {
+   "sha": "7bc720e951fe422b8f8814aa5aa1b64121d26b4c",
+   "commit": {
+    "message": "link to microgpt",
+    "author": {
+     "name": "karpathy",
+     "date": "2026-08-03T04:04:01Z"
+    },
+    "committer": {
+     "name": "karpathy",
+     "date": "2026-08-03T04:04:01Z"
+    }
+   },
+   "parents": [
+    {
+     "sha": "c911406e5ace8742e5841a7e0df113ecb5d54685"
+    }
+   ],
+   "files": [
+    {
+     "filename": "README.md",
+     "status": "modified",
+     "additions": 4,
+     "deletions": 0,
+     "patch": "@@ -42,6 +42,10 @@ The notebook `demo.ipynb` provides a full demo of training an 2-layer neural net\n \n ![2d neuron](moon_mlp.png)\n \n+### Training a GPT\n+\n+For a more advanced example, see [microgpt](https://gist.github.com/karpathy/8627fe009c40f57531cb18360106ce95), which trains and samples from a full GPT-2-like transformer in pure, dependency-free Python. It builds on a more efficient and better version of the autograd engine here (storing local gradients at forward time instead of per-op backward closures), and is the complete algorithm in a single file — everything else is just efficiency. See also the accompanying [explainer post](https://karpathy.github.io/2026/02/12/microgpt/) for a detailed walkthrough.\n+\n ### Tracing / visualization\n \n For added convenience, the notebook `trace_graph.ipynb` produces graphviz visualizations. E.g. this one below is of a simple 2D neuron, arrived at by calling `draw_dot` on the code below, and it shows both the data (left number in each node) and the gradient (right number in each node)."
+    }
+   ]
+  },
+  "https://api.github.com/repos/karpathy/micrograd/git/trees/7bc720e951fe422b8f8814aa5aa1b64121d26b4c?recursive=1": {
+   "sha": "7bc720e951fe422b8f8814aa5aa1b64121d26b4c",
+   "truncated": false,
+   "tree": [
+    {
+     "path": ".gitignore",
+     "mode": "100644",
+     "type": "blob",
+     "sha": "87620ac7e74efee566c6ee9d2ed7281ebafb4788",
+     "size": 20
+    },
+    {
+     "path": "LICENSE",
+     "mode": "100644",
+     "type": "blob",
+     "sha": "3d89960112452062baf36bb13d43a92028fc0f0e",
+     "size": 1081
+    },
+    {
+     "path": "README.md",
+     "mode": "100644",
+     "type": "blob",
+     "sha": "64115dfc9709b9fbaeb8345af5321e8279f04908",
+     "size": 3009
+    },
+    {
+     "path": "demo.ipynb",
+     "mode": "100644",
+     "type": "blob",
+     "sha": "b8c1253167a27bdba9433136d76fe4c5d0503614",
+     "size": 57550
+    },
+    {
+     "path": "gout.svg",
+     "mode": "100644",
+     "type": "blob",
+     "sha": "866bb54c19af89964b637ad61b5ec485d9649cf9",
+     "size": 11360
+    },
+    {
+     "path": "micrograd",
+     "mode": "040000",
+     "type": "tree",
+     "sha": "ccedd6489c67d3919e2517b22cb72fc3b72ad54f"
+    },
+    {
+     "path": "micrograd/__init__.py",
+     "mode": "100644",
+     "type": "blob",
+     "sha": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+     "size": 0
+    },
+    {
+     "path": "micrograd/engine.py",
+     "mode": "100644",
+     "type": "blob",
+     "sha": "afd82cc573777421cfec2437a402539a82b70203",
+     "size": 2730
+    },
+    {
+     "path": "micrograd/nn.py",
+     "mode": "100644",
+     "type": "blob",
+     "sha": "30d5d777bd5d0ee7bc91e91bd9f38c9005969f43",
+     "size": 1613
+    },
+    {
+     "path": "moon_mlp.png",
+     "mode": "100644",
+     "type": "blob",
+     "sha": "e0e8e297e34f25f15cf9aa2d15c3975c34451317",
+     "size": 15806
+    },
+    {
+     "path": "puppy.jpg",
+     "mode": "100644",
+     "type": "blob",
+     "sha": "5a5e08179f6f9c2d932d8a4e6659ff685f3a2c69",
+     "size": 49269
+    },
+    {
+     "path": "setup.py",
+     "mode": "100644",
+     "type": "blob",
+     "sha": "fce0cac14f3852c9f407db771a90331452609d75",
+     "size": 717
+    },
+    {
+     "path": "test",
+     "mode": "040000",
+     "type": "tree",
+     "sha": "3d7b6effad20307132689f933e6d673d946929f6"
+    },
+    {
+     "path": "test/test_engine.py",
+     "mode": "100644",
+     "type": "blob",
+     "sha": "9a483acf981e884d13bf94c48b90d6ff6a80efa4",
+     "size": 1470
+    },
+    {
+     "path": "trace_graph.ipynb",
+     "mode": "100644",
+     "type": "blob",
+     "sha": "055cf3416090fde13d37ae4420e3286a7dc9652c",
+     "size": 2934
+    }
+   ]
+  },
+  "https://api.github.com/repos/karpathy/micrograd/commits?sha=7bc720e951fe422b8f8814aa5aa1b64121d26b4c&per_page=5": [
+   {
+    "sha": "7bc720e951fe422b8f8814aa5aa1b64121d26b4c",
+    "commit": {
+     "message": "link to microgpt",
+     "author": {
+      "name": "karpathy",
+      "date": "2026-08-03T04:04:01Z"
+     },
+     "committer": {
+      "name": "karpathy",
+      "date": "2026-08-03T04:04:01Z"
+     }
+    },
+    "parents": [
+     {
+      "sha": "c911406e5ace8742e5841a7e0df113ecb5d54685"
+     }
+    ]
+   },
+   {
+    "sha": "c911406e5ace8742e5841a7e0df113ecb5d54685",
+    "commit": {
+     "message": "add setup.py to allow registering micrograd as package under pypi",
+     "author": {
+      "name": "Andrej Karpathy",
+      "date": "2020-04-18T19:15:25Z"
+     },
+     "committer": {
+      "name": "Andrej Karpathy",
+      "date": "2020-04-18T19:15:25Z"
+     }
+    },
+    "parents": [
+     {
+      "sha": "c34adac4a6aaeec4e6ced003335829b0ebc636c9"
+     }
+    ]
+   },
+   {
+    "sha": "c34adac4a6aaeec4e6ced003335829b0ebc636c9",
+    "commit": {
+     "message": "license should not be markdown, fixing",
+     "author": {
+      "name": "Andrej Karpathy",
+      "date": "2020-04-18T18:11:47Z"
+     },
+     "committer": {
+      "name": "Andrej Karpathy",
+      "date": "2020-04-18T18:11:47Z"
+     }
+    },
+    "parents": [
+     {
+      "sha": "315dda3d695f7f717e5d77ef9b7d4aff35f5f83f"
+     }
+    ]
+   },
+   {
+    "sha": "315dda3d695f7f717e5d77ef9b7d4aff35f5f83f",
+    "commit": {
+     "message": "rename test file to agree better with standard naming schema",
+     "author": {
+      "name": "Andrej Karpathy",
+      "date": "2020-04-18T09:18:56Z"
+     },
+     "committer": {
+      "name": "Andrej Karpathy",
+      "date": "2020-04-18T09:18:56Z"
+     }
+    },
+    "parents": [
+     {
+      "sha": "39f95ad11fdf774d85f99e7b6376108b81e50932"
+     }
+    ]
+   },
+   {
+    "sha": "39f95ad11fdf774d85f99e7b6376108b81e50932",
+    "commit": {
+     "message": "fix typo in readme",
+     "author": {
+      "name": "Andrej Karpathy",
+      "date": "2020-04-18T09:12:20Z"
+     },
+     "committer": {
+      "name": "Andrej Karpathy",
+      "date": "2020-04-18T09:12:20Z"
+     }
+    },
+    "parents": [
+     {
+      "sha": "7b982bab1f02ce1a20578cc4b299730d1b4acb8a"
+     }
+    ]
+   }
+  ]
+ },
+ "raw": {
+  ".gitignore": ".ipynb_checkpoints/\n",
+  "LICENSE": "The MIT License (MIT) Copyright (c) 2020 Andrej Karpathy\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the \"Software\"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.\n",
+  "README.md": "\n# micrograd\n\n![awww](puppy.jpg)\n\nA tiny Autograd engine (with a bite! :)). Implements backpropagation (reverse-mode autodiff) over a dynamically built DAG and a small neural networks library on top of it with a PyTorch-like API. Both are tiny, with about 100 and 50 lines of code respectively. The DAG only operates over scalar values, so e.g. we chop up each neuron into all of its individual tiny adds and multiplies. However, this is enough to build up entire deep neural nets doing binary classification, as the demo notebook shows. Potentially useful for educational purposes.\n\n### Installation\n\n```bash\npip install micrograd\n```\n\n### Example usage\n\nBelow is a slightly contrived example showing a number of possible supported operations:\n\n```python\nfrom micrograd.engine import Value\n\na = Value(-4.0)\nb = Value(2.0)\nc = a + b\nd = a * b + b**3\nc += c + 1\nc += 1 + c + (-a)\nd += d * 2 + (b + a).relu()\nd += 3 * d + (b - a).relu()\ne = c - d\nf = e**2\ng = f / 2.0\ng += 10.0 / f\nprint(f'{g.data:.4f}') # prints 24.7041, the outcome of this forward pass\ng.backward()\nprint(f'{a.grad:.4f}') # prints 138.8338, i.e. the numerical value of dg/da\nprint(f'{b.grad:.4f}') # prints 645.5773, i.e. the numerical value of dg/db\n```\n\n### Training a neural net\n\nThe notebook `demo.ipynb` provides a full demo of training an 2-layer neural network (MLP) binary classifier. This is achieved by initializing a neural net from `micrograd.nn` module, implementing a simple svm \"max-margin\" binary classification loss and using SGD for optimization. As shown in the notebook, using a 2-layer neural net with two 16-node hidden layers we achieve the following decision boundary on the moon dataset:\n\n![2d neuron](moon_mlp.png)\n\n### Training a GPT\n\nFor a more advanced example, see [microgpt](https://gist.github.com/karpathy/8627fe009c40f57531cb18360106ce95), which trains and samples from a full GPT-2-like transformer in pure, dependency-free Python. It builds on a more efficient and better version of the autograd engine here (storing local gradients at forward time instead of per-op backward closures), and is the complete algorithm in a single file — everything else is just efficiency. See also the accompanying [explainer post](https://karpathy.github.io/2026/02/12/microgpt/) for a detailed walkthrough.\n\n### Tracing / visualization\n\nFor added convenience, the notebook `trace_graph.ipynb` produces graphviz visualizations. E.g. this one below is of a simple 2D neuron, arrived at by calling `draw_dot` on the code below, and it shows both the data (left number in each node) and the gradient (right number in each node).\n\n```python\nfrom micrograd import nn\nn = nn.Neuron(2)\nx = [Value(1.0), Value(-2.0)]\ny = n(x)\ndot = draw_dot(y)\n```\n\n![2d neuron](gout.svg)\n\n### Running tests\n\nTo run the unit tests you will have to install [PyTorch](https://pytorch.org/), which the tests use as a reference for verifying the correctness of the calculated gradients. Then simply:\n\n```bash\npython -m pytest\n```\n\n### License\n\nMIT\n",
+  "micrograd/__init__.py": "",
+  "micrograd/engine.py": "\nclass Value:\n    \"\"\" stores a single scalar value and its gradient \"\"\"\n\n    def __init__(self, data, _children=(), _op=''):\n        self.data = data\n        self.grad = 0\n        # internal variables used for autograd graph construction\n        self._backward = lambda: None\n        self._prev = set(_children)\n        self._op = _op # the op that produced this node, for graphviz / debugging / etc\n\n    def __add__(self, other):\n        other = other if isinstance(other, Value) else Value(other)\n        out = Value(self.data + other.data, (self, other), '+')\n\n        def _backward():\n            self.grad += out.grad\n            other.grad += out.grad\n        out._backward = _backward\n\n        return out\n\n    def __mul__(self, other):\n        other = other if isinstance(other, Value) else Value(other)\n        out = Value(self.data * other.data, (self, other), '*')\n\n        def _backward():\n            self.grad += other.data * out.grad\n            other.grad += self.data * out.grad\n        out._backward = _backward\n\n        return out\n\n    def __pow__(self, other):\n        assert isinstance(other, (int, float)), \"only supporting int/float powers for now\"\n        out = Value(self.data**other, (self,), f'**{other}')\n\n        def _backward():\n            self.grad += (other * self.data**(other-1)) * out.grad\n        out._backward = _backward\n\n        return out\n\n    def relu(self):\n        out = Value(0 if self.data < 0 else self.data, (self,), 'ReLU')\n\n        def _backward():\n            self.grad += (out.data > 0) * out.grad\n        out._backward = _backward\n\n        return out\n\n    def backward(self):\n\n        # topological order all of the children in the graph\n        topo = []\n        visited = set()\n        def build_topo(v):\n            if v not in visited:\n                visited.add(v)\n                for child in v._prev:\n                    build_topo(child)\n                topo.append(v)\n        build_topo(self)\n\n        # go one variable at a time and apply the chain rule to get its gradient\n        self.grad = 1\n        for v in reversed(topo):\n            v._backward()\n\n    def __neg__(self): # -self\n        return self * -1\n\n    def __radd__(self, other): # other + self\n        return self + other\n\n    def __sub__(self, other): # self - other\n        return self + (-other)\n\n    def __rsub__(self, other): # other - self\n        return other + (-self)\n\n    def __rmul__(self, other): # other * self\n        return self * other\n\n    def __truediv__(self, other): # self / other\n        return self * other**-1\n\n    def __rtruediv__(self, other): # other / self\n        return other * self**-1\n\n    def __repr__(self):\n        return f\"Value(data={self.data}, grad={self.grad})\"\n",
+  "micrograd/nn.py": "import random\nfrom micrograd.engine import Value\n\nclass Module:\n\n    def zero_grad(self):\n        for p in self.parameters():\n            p.grad = 0\n\n    def parameters(self):\n        return []\n\nclass Neuron(Module):\n\n    def __init__(self, nin, nonlin=True):\n        self.w = [Value(random.uniform(-1,1)) for _ in range(nin)]\n        self.b = Value(0)\n        self.nonlin = nonlin\n\n    def __call__(self, x):\n        act = sum((wi*xi for wi,xi in zip(self.w, x)), self.b)\n        return act.relu() if self.nonlin else act\n\n    def parameters(self):\n        return self.w + [self.b]\n\n    def __repr__(self):\n        return f\"{'ReLU' if self.nonlin else 'Linear'}Neuron({len(self.w)})\"\n\nclass Layer(Module):\n\n    def __init__(self, nin, nout, **kwargs):\n        self.neurons = [Neuron(nin, **kwargs) for _ in range(nout)]\n\n    def __call__(self, x):\n        out = [n(x) for n in self.neurons]\n        return out[0] if len(out) == 1 else out\n\n    def parameters(self):\n        return [p for n in self.neurons for p in n.parameters()]\n\n    def __repr__(self):\n        return f\"Layer of [{', '.join(str(n) for n in self.neurons)}]\"\n\nclass MLP(Module):\n\n    def __init__(self, nin, nouts):\n        sz = [nin] + nouts\n        self.layers = [Layer(sz[i], sz[i+1], nonlin=i!=len(nouts)-1) for i in range(len(nouts))]\n\n    def __call__(self, x):\n        for layer in self.layers:\n            x = layer(x)\n        return x\n\n    def parameters(self):\n        return [p for layer in self.layers for p in layer.parameters()]\n\n    def __repr__(self):\n        return f\"MLP of [{', '.join(str(layer) for layer in self.layers)}]\"\n",
+  "setup.py": "import setuptools\n\nwith open(\"README.md\", \"r\") as fh:\n    long_description = fh.read()\n\nsetuptools.setup(\n    name=\"micrograd\",\n    version=\"0.1.0\",\n    author=\"Andrej Karpathy\",\n    author_email=\"andrej.karpathy@gmail.com\",\n    description=\"A tiny scalar-valued autograd engine with a small PyTorch-like neural network library on top.\",\n    long_description=long_description,\n    long_description_content_type=\"text/markdown\",\n    url=\"https://github.com/karpathy/micrograd\",\n    packages=setuptools.find_packages(),\n    classifiers=[\n        \"Programming Language :: Python :: 3\",\n        \"License :: OSI Approved :: MIT License\",\n        \"Operating System :: OS Independent\",\n    ],\n    python_requires='>=3.6',\n)\n",
+  "test/test_engine.py": "import torch\nfrom micrograd.engine import Value\n\ndef test_sanity_check():\n\n    x = Value(-4.0)\n    z = 2 * x + 2 + x\n    q = z.relu() + z * x\n    h = (z * z).relu()\n    y = h + q + q * x\n    y.backward()\n    xmg, ymg = x, y\n\n    x = torch.Tensor([-4.0]).double()\n    x.requires_grad = True\n    z = 2 * x + 2 + x\n    q = z.relu() + z * x\n    h = (z * z).relu()\n    y = h + q + q * x\n    y.backward()\n    xpt, ypt = x, y\n\n    # forward pass went well\n    assert ymg.data == ypt.data.item()\n    # backward pass went well\n    assert xmg.grad == xpt.grad.item()\n\ndef test_more_ops():\n\n    a = Value(-4.0)\n    b = Value(2.0)\n    c = a + b\n    d = a * b + b**3\n    c += c + 1\n    c += 1 + c + (-a)\n    d += d * 2 + (b + a).relu()\n    d += 3 * d + (b - a).relu()\n    e = c - d\n    f = e**2\n    g = f / 2.0\n    g += 10.0 / f\n    g.backward()\n    amg, bmg, gmg = a, b, g\n\n    a = torch.Tensor([-4.0]).double()\n    b = torch.Tensor([2.0]).double()\n    a.requires_grad = True\n    b.requires_grad = True\n    c = a + b\n    d = a * b + b**3\n    c = c + c + 1\n    c = c + 1 + c + (-a)\n    d = d + d * 2 + (b + a).relu()\n    d = d + 3 * d + (b - a).relu()\n    e = c - d\n    f = e**2\n    g = f / 2.0\n    g = g + 10.0 / f\n    g.backward()\n    apt, bpt, gpt = a, b, g\n\n    tol = 1e-6\n    # forward pass went well\n    assert abs(gmg.data - gpt.data.item()) < tol\n    # backward pass went well\n    assert abs(amg.grad - apt.grad.item()) < tol\n    assert abs(bmg.grad - bpt.grad.item()) < tol\n"
+ }
+}

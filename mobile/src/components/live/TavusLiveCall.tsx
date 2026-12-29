@@ -156,7 +156,7 @@ export function TavusLiveCall({ conversationalContext, executeTool, onTranscript
         call.on("participant-updated", update);
         call.on("participant-left", update);
         call.on("joined-meeting", () => {
-          setStatus("Live with KeatingBot");
+          setStatus("Live with Keating Bot");
           syncParticipants();
         });
         call.on("left-meeting", () => {
@@ -168,7 +168,7 @@ export function TavusLiveCall({ conversationalContext, executeTool, onTranscript
         call.on("app-message", (message) => {
           const parsed = parseTavusAppMessage(message.data);
           if (parsed.kind === "speaking") {
-            setStatus(parsed.speaker === "keating" ? "KeatingBot is speaking" : "Listening to you");
+            setStatus(parsed.speaker === "keating" ? "Keating Bot is speaking" : "Listening to you");
             return;
           }
           if (parsed.kind === "utterance") {
@@ -201,7 +201,7 @@ export function TavusLiveCall({ conversationalContext, executeTool, onTranscript
         // Allocation may have succeeded before Daily creation or join failed.
         await finish(false);
         if (abort.signal.aborted) return;
-        setError(cause instanceof Error ? cause.message : "KeatingBot could not start.");
+        setError(cause instanceof Error ? cause.message : "Keating Bot could not start.");
         setStatus("Could not join Live");
       }
     };
@@ -246,7 +246,7 @@ export function TavusLiveCall({ conversationalContext, executeTool, onTranscript
 
   return (
     <View style={styles.root}>
-      <View style={styles.videoStage} accessibilityLabel="KeatingBot live video">
+      <View style={styles.videoStage} accessibilityLabel="Keating Bot live video">
         {remoteVideo || remoteAudio ? (
           <DailyMediaView
             videoTrack={remoteVideo}
@@ -296,7 +296,7 @@ export function TavusLiveCall({ conversationalContext, executeTool, onTranscript
         <ScrollView style={styles.transcriptScroll} contentContainerStyle={styles.transcriptContent}>
           {turns.length ? turns.map((turn, index) => (
             <View key={`${index}:${turn.role}:${turn.text}`} style={styles.turn}>
-              <Text style={styles.turnRole}>{turn.role === "assistant" ? "KeatingBot" : "You"}</Text>
+              <Text style={styles.turnRole}>{turn.role === "assistant" ? "Keating Bot" : "You"}</Text>
               <Text style={styles.turnText}>{turn.text}</Text>
             </View>
           )) : <Text style={styles.transcriptEmpty}>Captions and final utterances will appear here.</Text>}

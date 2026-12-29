@@ -57,6 +57,7 @@ const browserOnlyToolOrder = [
   "agent_runtime",
   "remote_execute",
   "animate",
+  "code_explainer",
   "interactive_page",
   "deck",
   "course_list",
@@ -277,6 +278,7 @@ describe("browser tool assembly contract", () => {
 
     for (const expected of [
       "animate",
+      "code_explainer",
       "interactive_page",
       "course_list",
       "course_inspect",
@@ -293,6 +295,34 @@ describe("browser tool assembly contract", () => {
       "keating_voice",
     ])
       expect(activeNames).toContain(expected);
+  });
+
+  test("stopping a reply reaches the teaching work it started", async () => {
+    const { createKeatingTools } = await import("../keating/browser-tools");
+    const received: Array<AbortSignal | undefined> = [];
+    const tools = await createKeatingTools({} as any, {
+      runTeachingExperiment: async ({ signal }) => {
+        received.push(signal);
+        return "Experiment finished.";
+      },
+    });
+    const improve = tools.find((tool) => tool.name === "request_teaching_improvement")!;
+    const stop = new AbortController();
+    for (const scope of ["policy", "both"])
+      await improve.execute("call", { scope, hypothesis: "A check before advancing reveals guesses." }, stop.signal);
+    expect(received).toEqual([stop.signal, stop.signal]);
+  });
+
+  test("the tutor is told what an improvement request really does", async () => {
+    const { createKeatingTools, KEATING_OPERATIONAL_PROTOCOL } = await import("../keating/browser-tools");
+    const improve = (await createKeatingTools({} as any)).find((tool) => tool.name === "request_teaching_improvement")!;
+    const protocol = KEATING_OPERATIONAL_PROTOCOL.split("\n").find((line) => line.startsWith("- `request_teaching_improvement`"))!;
+    // A request runs a teaching experiment or saves a prompt proposal. It searches no policies and has nothing to roll back.
+    expect(protocol).not.toMatch(/MAP-Elites|rollback/i);
+    for (const text of [protocol, JSON.stringify(improve.parameters)]) {
+      expect(text).toContain("two independent gates");
+      expect(text).toMatch(/saves? a proposed prompt/);
+    }
   });
 
   test("posts remote execution to the configured external relay", async () => {

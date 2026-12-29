@@ -30,6 +30,9 @@ export interface Flashcard {
 	updatedAt: number;
 }
 
+/** A card from an Anki deck is plain text. Any other card is Markdown, and so is one of Keating's own that comes back. */
+export const isPlainText = ({ anki }: Pick<Flashcard, "anki">): boolean => anki !== undefined && !anki.noteGuid.startsWith("keating-");
+
 export interface FlashcardDeck {
 	id: string;
 	topic: string;

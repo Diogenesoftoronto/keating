@@ -49,10 +49,22 @@ export const BASELINE_TEACHING_TOOLS = new Set([
   "knowledge_sources",
   "knowledge_read_resource",
   "knowledge_call_tool",
+  // Created only for a conversation about a repository.
+  "current_view",
+  "search_code",
+  "read_code",
+  "trace_code",
+  "show_code",
+  "start_practice",
+  "learner_progress",
+  "read_change",
+  "why_code",
+  "read_story",
+  "make_film",
 ]);
 
 const TOOL_NAMES: Record<KeatingCapabilityId, string[]> = {
-  media: ["animate", "interactive_page", "generate_image"],
+  media: ["animate", "code_explainer", "interactive_page", "generate_image"],
   workspace: ["workspace_inspect", "workspace_change", "workspace_exec"],
   improvement: ["evaluate_teaching", "request_teaching_improvement"],
   voice: ["keating_voice"],
@@ -161,7 +173,7 @@ export function buildCapabilityCatalog(
       id: "media",
       title: "Media",
       description:
-        "Generate images and render authored Hyperframes animations.",
+        "Generate images, render authored Hyperframes animations, and make films that walk through code.",
       availability: "available",
       tools: [...TOOL_NAMES.media],
     },

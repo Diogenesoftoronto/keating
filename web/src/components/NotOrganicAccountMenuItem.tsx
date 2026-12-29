@@ -36,7 +36,7 @@ export function NotOrganicAccountMenuItem({ className, onSignIn }: { className?:
       notifyProviderCredentialsChanged(NOTORGANIC_PROVIDER_ID);
       await completion;
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Log out could not finish. Please try again.");
+      setError(cause instanceof Error ? cause.message : "Keating could not sign you out. Please try again.");
     } finally {
       setConnected(readConnected());
       setBusy(false);
@@ -53,7 +53,7 @@ export function NotOrganicAccountMenuItem({ className, onSignIn }: { className?:
       }
     }}>
       {connected || busy ? <KeatingGlyph name="signout" size={16} /> : <KeatingGlyph name="signin" size={16} />}
-      {busy ? "Logging out…" : connected ? "Log out" : "Sign in"}
+      {busy ? "Signing out…" : connected ? "Sign out" : "Sign in"}
     </button>
     {error && <p role="alert" className={css({ padding: "0.5rem 0.75rem", fontSize: "0.75rem", color: "var(--destructive)", overflowWrap: "anywhere" })}>{error}</p>}
   </>;

@@ -1,10 +1,10 @@
 import { test, expect } from "bun:test";
 import * as fc from "fast-check";
 
-import { policySignature, clampPolicy, DEFAULT_POLICY, loadPolicy } from "../src/core/policy.js";
+import { policySignature, clampPolicy, DEFAULT_POLICY, loadPolicy, savePolicy } from "../src/core/policy.js";
 import type { TeacherPolicy } from "../src/core/types.js";
 import { arbPolicy } from "./helpers.js";
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
@@ -125,6 +125,23 @@ test("ALWAYS: loadPolicy clamps out-of-range values", async () => {
     interdisciplinaryBias: 0.5,
     challengeRate: 0.6,
   });
+});
+
+test("loadPolicy uses the default for a setting that is missing or not a number", async () => {
+  const path = join(await mkdtemp(join(tmpdir(), "keating-policy-")), "policy.json");
+  await writeFile(path, JSON.stringify({ name: "mine", formalism: 0.9, socraticRatio: "often", exerciseCount: "four", diagramBias: null }), "utf8");
+  expect(await loadPolicy(path)).toEqual({ ...DEFAULT_POLICY, name: "mine", formalism: 0.9 });
+});
+
+test("savePolicy keeps a policy file it cannot read", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "keating-policy-"));
+  const path = join(dir, "policy.json");
+  const damaged = '{"name":"mine","formalism":0.9,';
+  await writeFile(path, damaged, "utf8");
+  await savePolicy(path, await loadPolicy(path));
+  expect(await loadPolicy(path)).toEqual(DEFAULT_POLICY);
+  const files = await Promise.all((await readdir(dir)).map((name) => readFile(join(dir, name), "utf8")));
+  expect(files).toContain(damaged);
 });
 
 test("clampPolicy rounds exercise counts at fractional boundaries while preserving in-range values", () => {

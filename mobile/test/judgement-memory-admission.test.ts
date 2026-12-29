@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { memoryAdmissionQuestions, questionDigest, thresholdKey, type JudgementCaller, type NeedleSearchResult } from "@keating/learner-contracts";
-import { createAsyncStorageMobileMemoryStore, createMobileMemoryAdmission, mobileMemoryCandidates } from "../src/lib/judgement/memory-admission";
+import { admitMemoryBank, memoryAdmissionQuestions, questionDigest, reviewMemoryCandidates, thresholdKey, type JudgementCaller, type MemoryBank, type NeedleSearchResult } from "@keating/learner-contracts";
+import { clearMobileMemoryBanks, createAsyncStorageMobileMemoryStore, createMobileMemoryAdmission, forgetMobileMemories, mobileMemoryCandidates } from "../src/lib/judgement/memory-admission";
 import { mobileNeedleSources } from "../src/lib/needle-retrieval";
 import type { ChatSession } from "../src/lib/types";
 import type { MobileJudgementRuntime } from "../src/lib/judgement/runtime";
@@ -60,6 +60,51 @@ test("mid-sentence shortlist boundaries never become fabricated standalone memor
   sessions[0].messages[0].content = "Someone else says I enjoy astronomy."; f.replace(sessions);
   const result = f.result(); result.matches[0].source.start = 18; result.matches[0].source.text = sessions[0].messages[0].content.slice(18);
   expect(await mobileMemoryCandidates(result, sessions, hash)).toEqual([]); f.controller.dispose();
+});
+
+test("whole sentences are reviewed: decimals stay together and a greeting does not take the only place", async () => {
+  const f = fixture(), sessions = structuredClone(f.sessions());
+  sessions[0].messages[0].content = "Hi! Can you help me with algebra? I have 1.5 hours a week for maths."; f.replace(sessions);
+  expect((await mobileMemoryCandidates(f.result(), sessions, hash))[0].evidence).toBe("I have 1.5 hours a week for maths."); f.controller.dispose();
+});
+
+test("memories of deleted chats make room for new ones", async () => {
+  let bank: MemoryBank = [];
+  for (let index = 0; index < 128; index += 1) {
+    const evidence = `I enjoy subject number ${index}.`;
+    bank = admitMemoryBank(bank, await reviewMemoryCandidates([{ id: `memory-${index}`, evidence, message: evidence, sessionId: `deleted-${index}`,
+      messageId: "learner", start: 0, end: evidence.length }], answer, calibration), calibration);
+  }
+  const f = fixture();
+  await f.store.commit("account-a", 0, bank, { needleModel: "needle-pinned", decisions: [] }, () => true);
+  await f.review();
+  expect((await f.store.read("account-a")).bank).toHaveLength(128);
+  expect(await f.controller.prompt()).toContain("I enjoy astronomy."); f.controller.dispose();
+});
+
+test("clearing learning data removes the memories of every account and nothing else", async () => {
+  const f = fixture(); await f.review(); f.setScope("account-b"); await f.review();
+  expect(f.items.size).toBe(2); f.items.set("keating.mobile.other", "keep");
+  await clearMobileMemoryBanks({ getAllKeys: async () => [...f.items.keys()], multiRemove: async keys => { for (const key of keys) f.items.delete(key); } });
+  expect([...f.items.keys()]).toEqual(["keating.mobile.other"]);
+  expect((await f.store.read("account-a")).bank).toEqual([]); f.controller.dispose();
+});
+
+test("a deleted lesson leaves every account's bank and recent reviews, and a review under way cannot put it back", async () => {
+  const f = fixture(); await f.review(); f.setScope("account-b"); await f.review();
+  f.items.set("keating.mobile.other", "astronomy notes"); f.items.set("keating:proxy-memory:v1:unreadable", "{");
+  const storage = { ...f.rawStorage, getAllKeys: async () => [...f.items.keys()] };
+  const before = await f.store.read("account-a"), stored = [...f.items];
+  await forgetMobileMemories([], storage); await forgetMobileMemories(["another"], storage);
+  expect([...f.items]).toEqual(stored);
+  await forgetMobileMemories(["past"], storage);
+  for (const scope of ["account-a", "account-b"]) {
+    const saved = await f.store.read(scope);
+    expect(saved.bank).toEqual([]); expect(JSON.stringify(saved)).not.toContain("astronomy");
+  }
+  expect(f.items.get("keating.mobile.other")).toBe("astronomy notes");
+  expect(await f.store.commit("account-a", before.revision, before.bank, before.reviews[0], () => true)).toBe(false);
+  expect((await f.store.read("account-a")).bank).toEqual([]); f.controller.dispose();
 });
 
 test("durable bank is account scoped, retains raw receipts, and reloads source before prompting", async () => {
@@ -126,4 +171,16 @@ test("corrupt storage and write failures cannot produce prompt memory", async ()
   await f.review(); expect(await f.controller.prompt()).toBe("");
   f.items.set(`keating:proxy-memory:v1:${await hash("account-a")}`, '{"revision":1,"bank":[{}],"reviews":[]}');
   expect(await f.controller.prompt()).toBe(""); f.controller.dispose();
+});
+
+test("a memory saved from a report the app wrote is no longer used", async () => {
+  const f = fixture();
+  await f.review();
+  expect(await f.controller.prompt()).toContain("I enjoy astronomy.");
+  const report = "I finished the Astronomy quiz: 1/1 correct (100% with partial credit).\n\nI enjoy astronomy.";
+  const row = (await f.store.read("account-a")).bank[0];
+  const start = report.indexOf("I enjoy astronomy.");
+  f.replace([{ ...f.sessions()[0], messages: [{ id: "learner", role: "user", content: report, createdAt: 1 }] }]);
+  await f.store.commit("account-a", 1, [{ ...row, candidate: { ...row.candidate, message: report, start, end: start + row.candidate.evidence.length } }], { needleModel: "needle-pinned", decisions: [] }, () => true);
+  expect(await f.controller.prompt()).toBe("");
 });

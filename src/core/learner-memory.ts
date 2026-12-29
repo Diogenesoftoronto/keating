@@ -3,8 +3,10 @@ import { constants } from "node:fs";
 import { chmod, lstat, mkdir, open, rename, rm } from "node:fs/promises";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { learnerMemoryPath } from "./paths.js";
+import { withLock } from "./state-file.js";
 import { isAcceptedMemoryAdmissionDecision, isConsistentMemoryAdmissionDecision, type MemoryAdmissionDecision } from "../../packages/learner-contracts/src/judgement/memory-admission.js";
 import type { CalibrationTable } from "../../packages/learner-contracts/src/judgement/projections.js";
+import { learnerMessage, type TextRange } from "../../shared/learner-words.js";
 
 // Matches the browser's existing four categories, with a narrow category for current study context.
 export const LEARNER_MEMORY_CATEGORIES = ["motivation", "communication-preference", "learning-preference", "interest", "study-context"] as const;
@@ -61,16 +63,21 @@ function boundedText(value: unknown, max: number, label: string): string {
   return value.trim();
 }
 
-/** Ground a quoted span in actual user text, never in assistant replies, tool results or a supplied session ID. */
+/** One learner message of a chat branch, and the ranges of it the learner wrote themselves. */
+export function learnerBranchMessage(entry: unknown): { id: string; text: string; words: TextRange[] } | undefined {
+  const { type, id, message } = (entry ?? {}) as { type?: unknown; id?: unknown; message?: { role?: unknown; content?: unknown } };
+  return type === "message" && message?.role === "user" && typeof id === "string" ? { id, ...learnerMessage(message) } : undefined;
+}
+
+/** Ground a quoted span in the learner's own words, never in a file or passage they sent, a reply, a tool result or a supplied session ID. */
 export function groundLearnerMemoryEvidence(session: LearnerMemorySession, evidence: string): LearnerMemoryFact["provenance"] {
   if (!session || typeof session.getSessionId !== "function" || typeof session.getBranch !== "function") throw new Error("learner_memory_session_required");
   const sessionId = boundedText(session.getSessionId(), 200, "session");
-  for (const entry of [...session.getBranch()].reverse() as any[]) {
-    if (entry?.type !== "message" || entry.message?.role !== "user" || typeof entry.id !== "string") continue;
-    const content = entry.message.content;
-    const text = typeof content === "string" ? content : Array.isArray(content)
-      ? content.filter((part: any) => part?.type === "text" && typeof part.text === "string").map((part: any) => part.text).join("\n") : "";
-    if (text.includes(evidence)) return { sessionId, messageId: entry.id, quoteSha256: createHash("sha256").update(evidence).digest("hex") };
+  for (const entry of [...session.getBranch()].reverse()) {
+    const message = learnerBranchMessage(entry);
+    if (message?.words.some(({ start, end }) => message.text.slice(start, end).includes(evidence))) {
+      return { sessionId, messageId: message.id, quoteSha256: createHash("sha256").update(evidence).digest("hex") };
+    }
   }
   throw new Error("learner_memory_evidence_not_in_learner_message");
 }
@@ -96,11 +103,19 @@ async function memoryDirectory(cwd: string, target: string, create: boolean): Pr
   if (create && process.platform !== "win32") await chmod(dirname(target), 0o700);
   return true;
 }
-async function loadMemoryFile(target: string): Promise<LearnerMemoryFact[]> {
+interface SavedMemory {
+  facts: LearnerMemoryFact[];
+  /** Where forgotten and corrected facts came from, never what they said. An automatic review must not save them again. */
+  forgotten: LearnerMemoryFact["provenance"][];
+}
+const FORGOTTEN_LIMIT = 256;
+const provenanceValid = (value: any): value is LearnerMemoryFact["provenance"] => typeof value?.sessionId === "string"
+  && typeof value.messageId === "string" && /^[a-f0-9]{64}$/.test(value.quoteSha256);
+async function loadMemoryFile(target: string): Promise<SavedMemory> {
   const file = await open(target, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0)).catch(error => {
     if (error.code === "ENOENT") return null; throw error;
   });
-  if (!file) return [];
+  if (!file) return { facts: [], forgotten: [] };
   let raw: unknown;
   try {
     const metadata = await file.stat(); assertOwned(metadata);
@@ -110,7 +125,7 @@ async function loadMemoryFile(target: string): Promise<LearnerMemoryFact[]> {
     if (Buffer.byteLength(text) > MAX_MEMORY_BYTES) throw new Error("learner_memory_invalid_file");
     raw = JSON.parse(text);
   } finally { await file.close(); }
-  const record = raw as { schemaVersion?: unknown; facts?: unknown } | null;
+  const record = raw as { schemaVersion?: unknown; facts?: unknown; forgotten?: unknown } | null;
   if (!record || record.schemaVersion !== 1 || !Array.isArray(record.facts) || record.facts.length > 128) throw new Error("learner_memory_invalid_file");
   for (const fact of record.facts) {
     if (!fact || typeof fact !== "object" || !/^lm-[a-f0-9-]{36}$/.test(fact.id)
@@ -119,12 +134,11 @@ async function loadMemoryFile(target: string): Promise<LearnerMemoryFact[]> {
       || typeof fact.evidence !== "string" || !fact.evidence.trim() || fact.evidence.length > 500
       || !Number.isFinite(fact.confidence) || fact.confidence < 0 || fact.confidence > (fact.source === "observed" ? 0.65 : 1)
       || !Number.isFinite(fact.createdAt) || !Number.isFinite(fact.updatedAt)
-      || typeof fact.provenance?.sessionId !== "string" || typeof fact.provenance?.messageId !== "string"
-      || !/^[a-f0-9]{64}$/.test(fact.provenance?.quoteSha256)) throw new Error("learner_memory_invalid_file");
+      || !provenanceValid(fact.provenance)) throw new Error("learner_memory_invalid_file");
     if (!savedJudgementValid(fact)) throw new Error("learner_memory_invalid_judgement");
   }
   if (new Set(record.facts.map((fact) => fact.id)).size !== record.facts.length) throw new Error("learner_memory_duplicate_ids");
-  return record.facts;
+  return { facts: record.facts, forgotten: Array.isArray(record.forgotten) ? record.forgotten.filter(provenanceValid) : [] };
 }
 
 export interface LearnerMemoryAdmissionOptions {
@@ -138,13 +152,10 @@ export interface LearnerMemoryAdmissionOptions {
 function exactAdmissionSource(decision: MemoryAdmissionDecision, session: LearnerMemorySession): void {
   const source = decision.candidate;
   if (session.getSessionId() !== source.sessionId) throw new Error("learner_memory_source_changed");
-  const entries = session.getBranch().filter((entry: any) => entry?.id === source.messageId) as any[];
-  const entry = entries[0];
-  if (entries.length !== 1 || entry?.type !== "message" || entry.message?.role !== "user") throw new Error("learner_memory_source_changed");
-  const content = entry.message.content;
-  const text = typeof content === "string" ? content : Array.isArray(content)
-    ? content.filter((part: any) => part?.type === "text" && typeof part.text === "string").map((part: any) => part.text).join("\n") : "";
-  if (text !== source.message || text.slice(source.start, source.end) !== source.evidence) throw new Error("learner_memory_source_changed");
+  const entries = session.getBranch().filter((entry: any) => entry?.id === source.messageId);
+  const message = entries.length === 1 ? learnerBranchMessage(entries[0]) : undefined;
+  if (!message || message.text !== source.message || message.text.slice(source.start, source.end) !== source.evidence
+    || !message.words.some(({ start, end }) => source.start >= start && source.end <= end)) throw new Error("learner_memory_source_changed");
 }
 function comparable(left: MemoryAdmissionDecision, right: MemoryAdmissionDecision): boolean {
   return canonical(left.backend) === canonical(right.backend) && canonical(left.questions) === canonical(right.questions);
@@ -167,14 +178,16 @@ export async function admitJudgedLearnerMemory(cwd: string, decisions: readonly 
     for (const decision of accepted) exactAdmissionSource(decision, session);
   };
   guard();
-  return mutate(cwd, facts => {
+  return mutate(cwd, ({ facts, forgotten }) => {
     if (expectedMemorySha256 !== undefined && expectedMemorySha256 !== learnerMemoryDigest(facts)) throw new Error("learner_memory_source_changed");
     const now = clock();
     if (!Number.isSafeInteger(now) || now < 0) throw new Error("learner_memory_invalid_timestamp");
     const result = { saved: [] as LearnerMemoryFact[], evictedIds: [] as string[], skipped: snapshot.length - accepted.length };
     for (const decision of [...accepted].sort((a, b) => b.probability! - a.probability! || a.candidate.id.localeCompare(b.candidate.id))) {
       const category = decision.category as LearnerMemoryCategory;
-      const value = decision.candidate.evidence;
+      const { evidence: value, sessionId, messageId } = decision.candidate;
+      const quoteSha256 = createHash("sha256").update(value).digest("hex");
+      if (forgotten.some(source => source.quoteSha256 === quoteSha256 || (source.sessionId === sessionId && source.messageId === messageId))) { result.skipped++; continue; }
       const existing = facts.find(fact => fact.category === category && fact.value.toLocaleLowerCase() === value.toLocaleLowerCase());
       if (existing && (existing.source === "explicit" || !existing.judgement || !comparable(existing.judgement, decision)
         || existing.judgement.probability! >= decision.probability!)) { result.skipped++; continue; }
@@ -189,8 +202,7 @@ export async function admitJudgedLearnerMemory(cwd: string, decisions: readonly 
       }
       const fact: LearnerMemoryFact = { id: existing?.id ?? `lm-${randomUUID()}`, category, value, source: "observed", evidence: value,
         confidence: Math.min(0.65, decision.probability!), createdAt: existing?.createdAt ?? now, updatedAt: now,
-        provenance: { sessionId: decision.candidate.sessionId, messageId: decision.candidate.messageId,
-          quoteSha256: createHash("sha256").update(value).digest("hex") }, judgement: structuredClone(decision),
+        provenance: { sessionId, messageId, quoteSha256 }, judgement: structuredClone(decision),
         ...(existing?.supersedesId ? { supersedesId: existing.supersedesId } : {}) };
       if (existing) facts.splice(facts.indexOf(existing), 1, fact); else facts.push(fact);
       result.saved.push(structuredClone(fact));
@@ -202,40 +214,38 @@ export async function admitJudgedLearnerMemory(cwd: string, decisions: readonly 
 export async function loadLearnerMemory(cwd: string): Promise<LearnerMemoryFact[]> {
   const target = resolve(learnerMemoryPath(cwd));
   if (!await memoryDirectory(cwd, target, false)) return [];
-  const facts = await loadMemoryFile(target);
+  const { facts } = await loadMemoryFile(target);
   if (resolve(learnerMemoryPath(cwd)) !== target) throw new Error("learner_memory_source_changed");
   return facts;
 }
 
-async function mutate<T>(cwd: string, operation: (facts: LearnerMemoryFact[]) => T, guard?: () => void): Promise<T> {
+async function mutate<T>(cwd: string, operation: (memory: SavedMemory) => T, guard?: () => void): Promise<T> {
   const target = resolve(learnerMemoryPath(cwd));
   const current = () => {
     if (resolve(learnerMemoryPath(cwd)) !== target) throw new Error("learner_memory_source_changed");
     guard?.();
   };
   current(); await memoryDirectory(cwd, target, true); current();
-  const lock = await open(`${target}.lock`, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0), 0o600).catch((error) => {
-    if ((error as NodeJS.ErrnoException).code === "EEXIST") throw new Error("learner_memory_busy_retry_later");
-    throw error;
-  });
-  const temporary = `${target}.${randomUUID()}.tmp`;
-  try {
-    const facts = await loadMemoryFile(target); current();
-    const before = JSON.stringify(facts);
-    const result = operation(facts);
-    current();
-    if (before === JSON.stringify(facts)) return result;
-    const payload = `${JSON.stringify({ schemaVersion: 1, facts }, null, 2)}\n`;
-    if (Buffer.byteLength(payload) > MAX_MEMORY_BYTES || facts.length > 128) throw new Error("learner_memory_capacity_reached");
-    const file = await open(temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0), 0o600);
-    try { await file.writeFile(payload); await file.sync(); }
-    finally { await file.close(); }
-    await memoryDirectory(cwd, target, false); current();
-    await rename(temporary, target);
-    const directory = await open(dirname(target), constants.O_RDONLY);
-    try { await directory.sync(); } finally { await directory.close(); }
-    return result;
-  } finally { await lock.close(); await rm(`${target}.lock`, { force: true }); await rm(temporary, { force: true }); }
+  return withLock(`${target}.lock`, "learner_memory_busy_retry_later", async () => {
+    const temporary = `${target}.${randomUUID()}.tmp`;
+    try {
+      const memory = await loadMemoryFile(target), { facts, forgotten } = memory; current();
+      const before = JSON.stringify(memory);
+      const result = operation(memory);
+      current();
+      if (before === JSON.stringify(memory)) return result;
+      const payload = `${JSON.stringify({ schemaVersion: 1, facts, ...(forgotten.length ? { forgotten: forgotten.slice(-FORGOTTEN_LIMIT) } : {}) }, null, 2)}\n`;
+      if (Buffer.byteLength(payload) > MAX_MEMORY_BYTES || facts.length > 128) throw new Error("learner_memory_capacity_reached");
+      const file = await open(temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0), 0o600);
+      try { await file.writeFile(payload); await file.sync(); }
+      finally { await file.close(); }
+      await memoryDirectory(cwd, target, false); current();
+      await rename(temporary, target);
+      const directory = await open(dirname(target), constants.O_RDONLY);
+      try { await directory.sync(); } finally { await directory.close(); }
+      return result;
+    } finally { await rm(temporary, { force: true }); }
+  }, 5_000);
 }
 
 export async function rememberLearnerMemory(cwd: string, input: LearnerMemoryInput, session: LearnerMemorySession): Promise<LearnerMemoryFact> {
@@ -245,7 +255,7 @@ export async function rememberLearnerMemory(cwd: string, input: LearnerMemoryInp
   const evidence = boundedText(input.evidence, 500, "evidence");
   if (input.confidence !== undefined && (!Number.isFinite(input.confidence) || input.confidence < 0 || input.confidence > 1)) throw new Error("learner_memory_invalid_confidence");
   const provenance = groundLearnerMemoryEvidence(session, evidence);
-  return mutate(cwd, (facts) => {
+  return mutate(cwd, ({ facts, forgotten }) => {
     const previous = input.supersedes_id === undefined ? undefined : facts.find((fact) => fact.id === input.supersedes_id);
     if (input.supersedes_id !== undefined && !previous) throw new Error("learner_memory_unknown_superseded_id");
     if (previous?.source === "explicit" && input.source !== "explicit") throw new Error("learner_memory_explicit_correction_required");
@@ -266,7 +276,10 @@ export async function rememberLearnerMemory(cwd: string, input: LearnerMemoryInp
     const fact: LearnerMemoryFact = { id: `lm-${randomUUID()}`, category: input.category, value, source: input.source, evidence,
       confidence: input.source === "explicit" ? 1 : Math.min(0.65, input.confidence ?? 0.45), createdAt: now, updatedAt: now, provenance,
       ...(previous ? { supersedesId: previous.id } : {}) };
-    if (previous) facts.splice(facts.indexOf(previous), 1);
+    if (previous) {
+      facts.splice(facts.indexOf(previous), 1);
+      forgotten.push(previous.provenance);
+    }
     facts.push(fact);
     return fact;
   }, () => {
@@ -276,9 +289,10 @@ export async function rememberLearnerMemory(cwd: string, input: LearnerMemoryInp
 
 /** Remove the active fact and its evidence, without promising erasure of historical chat transcripts. */
 export async function forgetLearnerMemory(cwd: string, id: string): Promise<{ forgottenId: string }> {
-  return mutate(cwd, (facts) => {
+  return mutate(cwd, ({ facts, forgotten }) => {
     const index = facts.findIndex((fact) => fact.id === id);
     if (index < 0) throw new Error("learner_memory_unknown_id");
+    forgotten.push(facts[index]!.provenance);
     facts.splice(index, 1);
     return { forgottenId: id };
   });

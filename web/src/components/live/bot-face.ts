@@ -1,4 +1,6 @@
 import type { LiveCharacterState, LiveFace } from "../../keating/live-character";
+import { TALL, WIDE, type Drawn, type Redraw } from "../companion/faces";
+import { drawStroke } from "../companion/live-face";
 
 // Blend the display independently of the skeletal mixer. The eyes arrive
 // before the head, while the mouth releases quickly enough for speech.
@@ -24,7 +26,21 @@ type ScreenPose = LiveFace & { arc: number; lift: number; widen: number };
 /** The face canvas. Four by three, like the screen it is painted onto. */
 export const BOT_FACE_SIZE = { width: 256, height: 192 } as const;
 
+/** The lit screen as the model ships, from the middle out. */
+export const BOT_SCREEN = ["#55e663", "#25c944", "#08672c"] as const;
+
 const INK = "#0d1b14";
+
+/** This face in the terms a face set works from: where the eyes and the mouth are now, and what they say. */
+export function drawnFace({ gazeX, gazeY, eyeOpen, arc, widen, smile, mouthOpen }: ScreenPose): Drawn {
+	const shift = gazeX * 0.105, eye = { y: 0.46 + gazeY * 0.09, width: 0.142, height: 0.19 };
+	return {
+		expression: arc > 0.5 ? "a" : eyeOpen < 0.4 ? "d" : widen > 0.5 ? "r" : "o",
+		eyes: [{ ...eye, x: 0.3 + shift }, { ...eye, x: 0.7 + shift }],
+		mouth: { x: 0.5 + shift * 0.6, y: 0.7, width: 0.21 + Math.abs(smile) * 0.12, height: 0.05 + (mouthOpen < 0.1 ? 0 : mouthOpen * 0.245) },
+		sad: smile < 0,
+	};
+}
 
 /**
  * Paint Keating Bot's face: the green screen, two eyes and a mouth.
@@ -32,13 +48,14 @@ const INK = "#0d1b14";
  * The bot's face is a screen, so nothing about it is sculpted. The rigged model
  * leaves its screen blank and the stage paints this onto it every frame, which
  * is why the mouth can follow the voice exactly and the eyes can look at the
- * card that just went up.
+ * card that just went up. A learner may have tinted the screen, or chosen a face
+ * set, which stands in for the eyes or for the whole face.
  */
-export function drawBotFace(c: CanvasRenderingContext2D, width: number, height: number, face: ScreenPose): void {
+export function drawBotFace(c: CanvasRenderingContext2D, width: number, height: number, face: ScreenPose, light: readonly string[] = BOT_SCREEN, set: Redraw | null = null): void {
 	const screen = c.createRadialGradient(width * 0.5, height * 0.4, height * 0.08, width * 0.5, height * 0.5, width * 0.78);
-	screen.addColorStop(0, "#55e663");
-	screen.addColorStop(0.55, "#25c944");
-	screen.addColorStop(1, "#08672c");
+	screen.addColorStop(0, light[0]!);
+	screen.addColorStop(0.55, light[1]!);
+	screen.addColorStop(1, light[2]!);
 	c.fillStyle = screen;
 	c.fillRect(0, 0, width, height);
 
@@ -53,7 +70,7 @@ export function drawBotFace(c: CanvasRenderingContext2D, width: number, height: 
 
 	const shift = face.gazeX * width * 0.105;
 	const eyeY = height * (0.46 + face.gazeY * 0.09);
-	for (const side of [-1, 1]) {
+	for (const side of set && set.wipe !== "none" ? [] : [-1, 1]) {
 		const x = width * 0.5 + side * width * 0.2 + shift;
 		const raise = side * face.lift;
 		const y = eyeY - height * 0.022 * raise;
@@ -89,6 +106,14 @@ export function drawBotFace(c: CanvasRenderingContext2D, width: number, height: 
 			c.arc(x + radius * 0.32, y + ry * 0.28 - bow * 0.35, radius * 0.14 * open, 0, Math.PI * 2);
 			c.fill();
 		}
+	}
+
+	if (set) {
+		c.save();
+		c.scale(width / WIDE, height / TALL);
+		for (const stroke of set.strokes) drawStroke(c, stroke);
+		c.restore();
+		if (set.wipe === "all") return;
 	}
 
 	const mouthX = width * 0.5 + shift * 0.6;

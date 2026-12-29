@@ -1,9 +1,11 @@
 import {
+  cardReviewEvidence,
   validatePortableLearnerData,
   type LearnerQuestionCheck,
   type LearnerQuizResult,
   type PortableLearnerData,
 } from "@keating/learner-contracts";
+import { topicKey } from "../../../shared/pedagogy/topic-slug";
 
 /** Matches the web learner-profile thresholds while keeping activity separate from performance. */
 export const LEARNER_PROGRESS_THRESHOLDS = {
@@ -14,9 +16,6 @@ export const LEARNER_PROGRESS_THRESHOLDS = {
   confidenceWeightForFullScale: 5,
   quizWeight: 1.2,
   questionCheckWeight: 0.8,
-  reviewBaseWeight: 0.3,
-  reviewIntervalWeightCap: 0.7,
-  reviewIntervalWeightDays: 21,
 } as const;
 
 export type LearnerTopicStatus = "insufficient" | "needs-review" | "developing" | "strong";
@@ -108,10 +107,6 @@ function weightedMean(evidence: ReadonlyArray<{ score: number; weight: number }>
   return clamp01(evidence.reduce((total, item) => total + item.score * item.weight, 0) / weight);
 }
 
-function topicKey(topic: string): string {
-  return topic.trim().replace(/\s+/g, " ").toLocaleLowerCase();
-}
-
 function compareTopics(left: LearnerTopicProgress, right: LearnerTopicProgress): number {
   const leftLatest = Math.max(
     left.lastActivityAt ?? Number.NEGATIVE_INFINITY,
@@ -176,11 +171,16 @@ export function buildLearnerProgress(data: PortableLearnerData, now: number): Le
 
   const byTopic = new Map<string, TopicAccumulator>();
   const getTopic = (label: string): TopicAccumulator => {
-    const normalized = topicKey(label);
-    const existing = byTopic.get(normalized);
-    if (existing) return existing;
+    const key = topicKey(label);
+    const name = label.trim().replace(/\s+/g, " ");
+    const existing = byTopic.get(key);
+    if (existing) {
+      // Quizzes save a topic as its slug. Show the name as soon as a record has one.
+      if (existing.topic === key) existing.topic = name;
+      return existing;
+    }
     const next: TopicAccumulator = {
-      topic: label.trim().replace(/\s+/g, " "),
+      topic: name,
       activityCount: 0,
       feedbackCount: 0,
       lastActivityAt: null,
@@ -188,7 +188,7 @@ export function buildLearnerProgress(data: PortableLearnerData, now: number): Le
       reviewEvidence: [],
       pendingAssessmentCount: 0,
     };
-    byTopic.set(normalized, next);
+    byTopic.set(key, next);
     return next;
   };
 
@@ -225,15 +225,7 @@ export function buildLearnerProgress(data: PortableLearnerData, now: number): Le
     // The contract validator already guarantees deck/card references. Keep this
     // guard so a future loosened import cannot manufacture an unknown topic.
     if (!deckTopic) continue;
-    const intervalWeight = Math.min(
-      LEARNER_PROGRESS_THRESHOLDS.reviewIntervalWeightCap,
-      Math.max(0, review.appliedIntervalDays) / LEARNER_PROGRESS_THRESHOLDS.reviewIntervalWeightDays,
-    );
-    getTopic(deckTopic).reviewEvidence.push({
-      score: review.rating / 3,
-      weight: LEARNER_PROGRESS_THRESHOLDS.reviewBaseWeight + intervalWeight,
-      createdAt: timestamp(review.createdAt),
-    });
+    getTopic(deckTopic).reviewEvidence.push({ ...cardReviewEvidence(review), createdAt: timestamp(review.createdAt) });
   }
 
   // Reactions are explicitly visible, but lack a portable topic field and are

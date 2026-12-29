@@ -128,6 +128,7 @@ const TOOL_LABELS: Record<string, string> = {
 	generate_image: "Made an image",
 	interactive_page: "Built an interactive page",
 	animate: "Made an animation",
+	code_explainer: "Made a film about some code",
 };
 
 export function toolActivityLabel(name: string): string {

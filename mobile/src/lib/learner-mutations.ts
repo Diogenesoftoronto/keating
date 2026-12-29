@@ -15,6 +15,7 @@ import {
   type StudyPriorityRecord,
   type StudyPriorityTargetType,
 } from "@keating/learner-contracts";
+import { studyPriorityKey } from "../../../shared/pedagogy/topic-slug";
 import { applyPortableCardReview, createStudyPriority } from "./learner-study";
 
 export interface CardReviewMutationResult {
@@ -192,8 +193,8 @@ export function setStudyPriority(
   nowIso: string,
 ): StudyPriorityMutationResult {
   requireValidSource(data);
-  const current = data.studyPriorities.find((candidate) =>
-    candidate.targetType === targetType && candidate.targetId === targetId);
+  const target = studyPriorityKey({ targetType, targetId });
+  const current = data.studyPriorities.find((candidate) => studyPriorityKey(candidate) === target);
   const record = createStudyPriority({
     id: current?.id ?? recordId,
     targetType,

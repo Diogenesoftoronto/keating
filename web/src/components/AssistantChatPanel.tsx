@@ -134,6 +134,7 @@ import { Spinner } from "./Spinner";
 import { ImageGenerationRetryButton } from "./ImageGenerationRetryButton";
 import { SceneRenderer } from "./SceneRenderer";
 import { AnimatedScene, parseAnimationPayload } from "./AnimatedScene";
+import { CodeExplainerCard } from "./code-explainer/CodeExplainerCard";
 import { TutorInteractivePage } from "./interactive/TutorInteractivePage";
 import { QuestionRenderer, normalizeQuestionForm } from "./QuestionRenderer";
 import type { QuestionFormData } from "./QuestionRenderer";
@@ -284,14 +285,14 @@ const messageActionButtonClass = cx(
 
 /**
  * Renders nothing visible beyond a small confirmation; its job is to push the
- * model's grade payload into QuizGradesContext when the grade tag mounts.
+ * model's grade payload into QuizGradesContext when the grade tag mounts. The
+ * `grade_quiz` tool has already saved these grades to the learner's record.
  */
 function QuizGradeApplier({ payload }: { payload: QuizGradePayload }) {
   const { applyGrades } = useContext(QuizGradesContext);
   useEffect(() => {
     if (payload.resultId && payload.grades.length > 0) {
       applyGrades(payload.resultId, payload.grades);
-      void quizGradeStorage.saveQuizGrades(payload.resultId, payload.grades);
     }
   }, [payload, applyGrades]);
   return (
@@ -312,11 +313,11 @@ const ERROR_TEXT_PREFIX = "\x00__KEATING_ERROR__\x00";
 
 
 const PREFILL_STATUS_LINES = [
-  "Reading the board before answering...",
-  "Finding the bridge from what you know...",
-  "Sketching the lesson path...",
-  "Checking the example that will do the most work...",
-  "Setting up the next question...",
+  "Reading the board before answering…",
+  "Finding the bridge from what you know…",
+  "Sketching the lesson path…",
+  "Checking the example that will do the most work…",
+  "Setting up the next question…",
 ];
 
 const TEXT_ATTACHMENT_ACCEPT = [
@@ -1388,6 +1389,13 @@ function renderInteractiveSegment(
       const parsed = parseAnimationPayload(payloadStr);
       if (!parsed) return null;
       return <AnimatedScene key={key} payload={parsed} />;
+    } catch {
+      return null;
+    }
+  }
+  if (seg.type === "code-explainer") {
+    try {
+      return <CodeExplainerCard key={key} source={JSON.parse(seg.json) as string} />;
     } catch {
       return null;
     }
@@ -4441,7 +4449,7 @@ function FeedbackModal({
             _placeholder: { color: "var(--muted-foreground)" },
           })}
           rows={4}
-          placeholder="Optional comment..."
+          placeholder="Optional comment…"
           value={comment}
           onChange={(e) => setComment(e.target.value)}
           autoFocus

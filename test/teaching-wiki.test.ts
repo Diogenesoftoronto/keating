@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FileEvolutionStore } from "../src/core/teaching-evolution-store.js";
 import { TEACHING_CASES } from "../shared/evolution/cases.js";
-import { readEvolutionState, runTeachingEvolution } from "../shared/evolution/loop.js";
+import { loadActiveTeachingRevision, readEvolutionState, runTeachingEvolution, teachingExperimentMarkdown } from "../shared/evolution/loop.js";
 import { applyWikiMaintenance, emptyWiki, loadWiki, registerTrainingTrace, wikiAccess, type WikiMaintainer } from "../shared/evolution/wiki.js";
 import { createSkillProposer, createWikiMaintainer } from "../shared/evolution/model-adapters.js";
 import { createTeachingRevision, runEpisodeBenchmark } from "../shared/evolution/benchmark.js";
@@ -71,6 +71,54 @@ test("a failed proposer cannot erase committed wiki work or activate a procedure
   const state = await readEvolutionState(store);
   expect(state.active).toBeNull();
   expect((await loadWiki(store, state.wikiRevisionId, "Tutor")).patterns).toHaveLength(1);
+}));
+
+test("an accepted experiment keeps its report and activation when its outcome cannot join the wiki", () => project(async store => {
+  // The run saves its maintained pages, spends the holdout, and only then fails to add the outcome.
+  const put = store.put.bind(store);
+  let snapshots = 0;
+  store.put = async (key, value) => {
+    if (key.startsWith("wiki/") && ++snapshots === 2) throw new Error("ENOSPC");
+    return put(key, value);
+  };
+  const report = await runTeachingEvolution({ store, cases: TEACHING_CASES, basePrompt: "Tutor", maintainer, proposer,
+    runner: async (input) => ({ ...await runner(input),
+      messages: [{ role: "assistant", content: input.systemPrompt.includes("Ask one diagnostic") ? "improved" : "baseline" }] }),
+    judge: async ({ testCase, execution }) => testCase.rubric.map((criterion, index) => ({ criterionId: criterion.id,
+      passed: execution.messages[0].content === "improved" || index !== testCase.rubric.length - 1, rationale: "fixture" })),
+  });
+  expect(snapshots).toBe(2);
+  expect(report.status).toBe("accepted");
+  expect(await store.read(`experiments/${report.id}`)).toEqual(report);
+  expect((await loadActiveTeachingRevision(store))?.id).toBe(report.candidateRevisionId!);
+  // The maintained pages stay current, and the report says what is missing from them.
+  expect((await readEvolutionState(store)).wikiRevisionId).toBe(report.wikiRevisionId);
+  expect((await loadWiki(store, report.wikiRevisionId, "Tutor")).impacts).toEqual([]);
+  expect(teachingExperimentMarkdown(report)).toContain("the outcome of this experiment could not be added");
+}));
+
+test("a page refined by many experiments keeps all of its evidence", async () => {
+  const revision = await createTeachingRevision("Tutor");
+  let wiki = await emptyWiki("Tutor");
+  for (let run = 1; run <= 30; run++) {
+    const training = await runEpisodeBenchmark({ cases: TEACHING_CASES, split: "train", revision, runner, judge });
+    wiki = await registerTrainingTrace(wiki, `raw/${run}-train-incumbent`, training);
+    wiki = applyWikiMaintenance(wiki, { summary: "Refined.", patches: [{ id: "check-reasoning", title: "Check reasoning",
+      summary: "A diagnostic distinguishes recall from understanding.", markdown: "## Conditions", evidenceIds: training.results.map(row => row.id),
+      expectedRevision: run - 1 }] }, training, `run-${run}`, new Date().toISOString());
+  }
+  expect(wiki.patterns[0].evidenceIds).toHaveLength(30 * TEACHING_CASES.filter(item => item.split === "train").length);
+});
+
+test("a run stopped by a wiki limit says which limit", () => project(async store => {
+  const page = async (training: Parameters<WikiMaintainer>[0]["training"], id: string, markdown = "Page") => ({ id, title: "Page", summary: "Page",
+    markdown, evidenceIds: [training.results[0].id], expectedRevision: 0 });
+  const attempt = async (patches: (training: Parameters<WikiMaintainer>[0]["training"]) => Promise<Awaited<ReturnType<typeof page>>[]>) =>
+    (await runTeachingEvolution({ store, cases: TEACHING_CASES, basePrompt: "Tutor", runner, judge, proposer, force: true,
+      maintainer: async ({ training }) => ({ summary: "Too much.", patches: await patches(training) }) })).reasons;
+  expect(await attempt(training => Promise.all(Array.from({ length: 17 }, (_, index) => page(training, `page-${index}`))))).toEqual(["wiki_patch_budget"]);
+  expect(await attempt(async training => [await page(training, "page", "x".repeat(12_001))])).toEqual(["invalid_wiki_text"]);
+  expect(await attempt(async () => { throw new Error("provider said: private text"); })).toEqual(["experiment_execution_failed"]);
 }));
 
 test("maintenance rejects stale revisions, invented evidence and held-out trace registration", () => project(async store => {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { ankiHtmlToText, buildAnkiPackage, buildAnkiTsv, mergeAnkiDeck, parseAnkiPackage, parseAnkiText } from "../keating/anki-package";
+import { applyReview, MS_PER_DAY as DAY } from "../keating/srs";
 import type { FlashcardDeck } from "../keating/storage";
 
 const NOW = Date.UTC(2026, 7, 3, 12);
@@ -61,5 +62,38 @@ describe("Anki package portability", () => {
 		const merged = mergeAnkiDeck(existing, incoming);
 		expect(merged).toMatchObject({ added: 1, updated: 0, unchanged: 2 });
 		expect(merged.deck.cards.find((card) => card.id === "c1")?.back).toBe("An instantaneous rate of change.");
+	});
+
+	it("keeps the learner's schedule when the same text file is imported again", () => {
+		const file = "Front\tBack\tTags\nWhat is a derivative?\tA rate of change.\nState the power rule.\tnx^(n-1)";
+		const { deck } = mergeAnkiDeck(null, parseAnkiText(file, "calculus.tsv", NOW).decks[0]);
+		const learned = applyReview(applyReview(deck.cards[0].srs, 2, NOW).next, 2, NOW + DAY).next;
+		deck.cards[0] = { ...deck.cards[0], srs: learned, updatedAt: NOW + DAY };
+
+		const again = mergeAnkiDeck(deck, parseAnkiText(file, "calculus.tsv", NOW + 2 * DAY).decks[0]);
+		expect(again).toMatchObject({ added: 0, updated: 0, unchanged: 2 });
+		expect(again.deck.cards[0].srs).toEqual(learned);
+
+		const tagged = mergeAnkiDeck(deck, parseAnkiText(file.replace("change.", "change.\tcore"), "calculus.tsv", NOW + 2 * DAY).decks[0]);
+		expect(tagged).toMatchObject({ added: 0, updated: 1, unchanged: 1 });
+		expect(tagged.deck.cards[0]).toMatchObject({ tags: ["core"], srs: learned });
+	});
+
+	it("takes the newer wording and the later review, whichever side each comes from", () => {
+		const existing = sampleDeck();
+		const reviewedHere = applyReview(existing.cards[0].srs, 2, NOW).next;
+		existing.cards[0] = { ...existing.cards[0], srs: reviewedHere, updatedAt: NOW };
+
+		// Anki's file says when a card is due again, never when it was reviewed.
+		const inAnki = (reviewedAt: number, intervalDays: number) => ({ ease: 2.5, intervalDays, reps: 9, lapses: 0, dueAt: reviewedAt + intervalDays * DAY, lastReviewedAt: 0, lastRating: null });
+		const incoming = sampleDeck();
+		incoming.cards[0] = { ...incoming.cards[0], back: "Clearer answer", updatedAt: NOW + 1, srs: inAnki(NOW - 30 * DAY, 20) };
+		expect(mergeAnkiDeck(existing, incoming).deck.cards[0]).toMatchObject({ back: "Clearer answer", srs: reviewedHere });
+
+		const reviewedThere = inAnki(NOW + DAY, 20);
+		incoming.cards[0] = { ...incoming.cards[0], back: "Older answer", updatedAt: NOW - 100, srs: reviewedThere };
+		const merged = mergeAnkiDeck(existing, incoming);
+		expect(merged).toMatchObject({ updated: 1, unchanged: 1 });
+		expect(merged.deck.cards[0]).toMatchObject({ back: "An instantaneous rate of change.", srs: reviewedThere });
 	});
 });

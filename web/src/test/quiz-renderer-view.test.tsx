@@ -45,9 +45,17 @@ describe("QuestionCard", () => {
 		expect(html).toContain('aria-label="Your answer"');
 	});
 
+	test("a graded choice says why, and a right answer left out does not read as one that was picked", () => {
+		for (const q of [base({}), base({ type: "true_false", options: undefined, correctAnswer: "True" })]) expect(card(q, "A", true)).toContain("Because B.");
+		expect(card(base({}), "A", false)).not.toContain("Because B.");
+		expect(card(base({}), "A", true)).toContain("Right answer");
+		const several = card(base({ type: "multi_select", correctAnswers: ["A", "B"], options: ["A", "B", "C"], correctAnswer: "A,B" }), "A,C", true);
+		expect(several.match(/<\/svg>(Correct|You missed this|Your answer)<\/span>/g)?.map((label) => label.replace(/<[^>]+>/g, ""))).toEqual(["Correct", "You missed this", "Your answer"]);
+	});
+
 	test("slider and dropdown use the question as their label", () => {
 		expect(card(base({ type: "slider", correctAnswer: "5", min: 0, max: 10, options: undefined }), "5", false)).toContain('type="range"');
-		expect(card(base({ type: "dropdown" }), "", false)).toContain("Select an answer...");
+		expect(card(base({ type: "dropdown" }), "", false)).toContain("Select an answer…");
 	});
 });
 
@@ -106,6 +114,56 @@ describe("QuizResultsView", () => {
 		expect(html).toContain("1 timed out");
 		expect(html).toContain("1 flagged");
 		expect(html).toContain("Retake");
+	});
+});
+
+describe("missed questions", () => {
+	function results(questions: QuizQuestion[], answers: Record<string, string>, timedOut: string[] = []) {
+		return renderToStaticMarkup(
+			<QuizResultsView
+				normalizedQuiz={{ topic: "T", slug: "t", questions } as unknown as Quiz}
+				visibleQuestions={questions}
+				answers={answers}
+				totalScored={questions.length}
+				rawScore={0}
+				percent={0}
+				partialCreditPoints={0}
+				pendingReviewCount={0}
+				finalTotalMs={undefined}
+				finalPerQuestionMs={undefined}
+				timedOutIds={new Set(timedOut)}
+				bookmarkIds={[]}
+				reframeModes={{}}
+				fetchedStats={null}
+				onChangeAnswer={noop}
+				onToggleBookmark={noop}
+				onSpeak={noop}
+				onRequestRemediation={noop}
+				onRetake={noop}
+			/>,
+		);
+	}
+	/** What is on screen before anything is opened, as text. */
+	const open = (html: string) => html.slice(0, html.indexOf("<details class=\"activity-review\"")).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+
+	test("stand open with what was picked, what was right and why", () => {
+		const questions = [
+			base({ id: "right", question: "Kept back?" }),
+			base({ id: "wrong", question: "Which gate?", options: ["a || b", "B"] }),
+			base({ id: "some", question: "Which two?", type: "multi_select", options: ["A", "B", "C"], correctAnswer: "A,B", correctAnswers: ["A", "B"], explanation: "Both hold." }),
+			base({ id: "late", question: "Too slow?" }),
+		];
+		const text = open(results(questions, { right: "B", wrong: "a || b", some: "A,C" }, ["late"]));
+		expect(text).toContain("Go over these 3");
+		expect(text).toContain("2. Which gate? You: a || b Answer: B Because B.");
+		expect(text).toContain("3. Which two? You: A, C (partly right) Answer: A, B Both hold.");
+		expect(text).toContain("4. Too slow? You: ran out of time Answer: B");
+		expect(text).not.toContain("Kept back?");
+	});
+
+	test("an answer waiting for the teacher is not called a miss, and a clean round has nothing to go over", () => {
+		const questions = [base({ id: "q1" }), base({ id: "q2", type: "short_answer", question: "In your words?", options: undefined })];
+		expect(open(results(questions, { q1: "B", q2: "not much" }))).not.toContain("Go over");
 	});
 });
 

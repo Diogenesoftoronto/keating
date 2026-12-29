@@ -1,17 +1,25 @@
 import { createNeedleRetrieval, needleRecallPrompt, needleSourceWindows, needleQueryText, type NeedleEmbed, type NeedleSource, type NeedleSearchResult } from "@keating/learner-contracts";
+import { learnerWordRanges } from "./keating-core";
 import type { ChatSession, StudyArtifact } from "./types";
 
 export interface MobileRecallTurn { sessionId: string; messageId: string; createdAt: number; query: string }
 
-/** Recall historical learner text only. Assistant prose, attachments and the current turn never become learner evidence. */
+/** The learner's own words in one saved message, with offsets into the whole message. */
+function learnerWindows(sessionId: string, message: ChatSession["messages"][number]): NeedleSource[] {
+  const id = JSON.stringify([sessionId, message.id]);
+  return learnerWordRanges(message.content).flatMap(range => needleSourceWindows({ id, kind: "learner-message",
+    text: message.content.slice(range.start, range.end), sessionId, messageId: message.id })
+    .map(window => ({ ...window, id: `${id}:${range.start + window.start}`, start: range.start + window.start, end: range.start + window.end })));
+}
+
+/** Recall historical learner text only. Assistant prose, attachments, app-written reports and the current turn never become learner evidence. */
 export function mobileNeedleSources(sessions: readonly ChatSession[], turn: MobileRecallTurn): NeedleSource[] {
   return [...sessions].sort((a, b) => a.updatedAt - b.updatedAt).slice(-32).flatMap(session => {
     const cutoff = session.id === turn.sessionId ? session.messages.findIndex(message => message.id === turn.messageId) : -1;
     const previous = session.id === turn.sessionId ? (cutoff < 0 ? [] : session.messages.slice(0, cutoff)) : session.messages;
     return previous.slice(-64).filter(message => message.role === "user" && Number.isFinite(message.createdAt)
       && (session.id === turn.sessionId ? message.createdAt <= turn.createdAt : message.createdAt < turn.createdAt))
-      .flatMap(message => needleSourceWindows({ id: JSON.stringify([session.id, message.id]), kind: "learner-message",
-        text: message.content, sessionId: session.id, messageId: message.id }));
+      .flatMap(message => learnerWindows(session.id, message));
   }).slice(-128);
 }
 

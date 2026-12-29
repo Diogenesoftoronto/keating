@@ -1,9 +1,17 @@
 import { createContext, type ReactNode } from "react";
 import { MarkdownBlock, MarkdownLinkOverride } from "../MarkdownBlock";
-import { pageReferences } from "../../keating/paper-reader";
+import { pageReferences } from "../../keating/papers/reading";
+
+/** How a tutor's references to its source become links that open it. */
+export interface Citations {
+  /** Rewrites the references in a reply as Markdown links. */
+  link: (markdown: string) => string;
+  /** Draws one of those links, or nothing for any other link. */
+  render: (href: string, children: ReactNode) => ReactNode | undefined;
+}
 
 export interface ReaderPanel {
-  pageCount: number;
+  cite: Citations;
   controls?: ReactNode;
   footer?: (turn: {
     session?: string;
@@ -14,20 +22,24 @@ export interface ReaderPanel {
     send: (text: string) => Promise<void>;
     retry?: () => void | Promise<void>;
   }) => ReactNode;
-  onPage: (page: number) => void;
 }
 export const ReaderContext = createContext<ReaderPanel | undefined>(undefined);
 
 export function ReaderReply({ reader, content, streaming }: {
   reader: ReaderPanel; content: string; streaming?: boolean;
 }) {
-  function renderCitation(href: string, children: ReactNode) {
-    const page = Number(/^#paper-page-([1-9]\d*)$/.exec(href)?.[1]);
-    if (page <= reader.pageCount) {
-      return <button type="button" className="rd-cite" onClick={() => reader.onPage(page)}>{children}</button>;
-    }
-  }
-  return <MarkdownLinkOverride.Provider value={renderCitation}>
-    <MarkdownBlock content={pageReferences(content, reader.pageCount)} streaming={streaming} />
+  return <MarkdownLinkOverride.Provider value={reader.cite.render}>
+    <MarkdownBlock content={reader.cite.link(content)} streaming={streaming} />
   </MarkdownLinkOverride.Provider>;
+}
+
+/** `[p. 4]` opens page 4 of a paged document. */
+export function pageCitations(count: number, open: (page: number) => void): Citations {
+  return {
+    link: (markdown) => pageReferences(markdown, count),
+    render(href, children) {
+      const page = Number(/^#paper-page-([1-9]\d*)$/.exec(href)?.[1]);
+      return page <= count ? <button type="button" className="rd-cite" onClick={() => open(page)}>{children}</button> : undefined;
+    },
+  };
 }

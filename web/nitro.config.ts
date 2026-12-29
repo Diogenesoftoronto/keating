@@ -31,7 +31,7 @@ export function teachingReportRouteRules(target: "site" | "app") {
   };
 }
 
-const publicAssetDirectories = ["brand", "models", "tutorial", "avatars", "posters", "downloads", "tapes", "textures", "landing", "audio", "vendor", "reports"];
+const publicAssetDirectories = ["brand", "models", "tutorial", "avatars", "posters", "downloads", "tapes", "textures", "landing", "audio", "sounds", "games", "vendor", "reports"];
 const publicAssetFiles = readdirSync(new URL("./public/", import.meta.url), { withFileTypes: true })
   .filter((entry) => entry.isFile() && !entry.name.endsWith(".js"))
   .map((entry) => entry.name);
@@ -98,6 +98,8 @@ export default defineNitroConfig({
     "/__sw__.js": staticAssetRule({ ...crossOriginIsolationHeaders, "Cache-Control": "no-cache, no-transform" }),
     // APIs must never resolve to the SPA shell, including unknown/stale routes.
     "/api/**": { static: false, headers: { "Cache-Control": "no-store" } },
+    // A published version of a paper does not change, so a browser may keep it for a day.
+    "/api/papers/**": { static: false, headers: { "Cache-Control": "private, max-age=86400" } },
     // Assets under /assets/** are content-hashed, so they can be cached
     // immutably for a year — a new build emits new filenames.
     "/assets/**": {
@@ -270,6 +272,7 @@ export default defineNitroConfig({
       route: "/api/profiles/moderation",
       handler: "server/api/profiles/moderation.ts",
     },
+    { route: "/api/papers/pdf", method: "GET" as const, handler: "server/api/papers/pdf.get.ts" },
     {
       route: "/api/profiles/:did",
       method: "GET" as const,

@@ -1,4 +1,5 @@
-import { objectiveCredit, type PortableLearnerData, type UiAction, type UiDocument, type UiQuestion,
+import { gradeQuestionResponse, objectiveCredit, quizResponseForAnswer, responseForQuestionAction, responseHasAnswer,
+  type PortableLearnerData, type UiAction, type UiDocument, type UiQuestion,
   type UiQuestionGroupResponse, type UiActionJournal } from "@keating/learner-contracts";
 import type { ActivityBoundary, ActivityObjectiveOutcome } from "../../../../packages/learner-contracts/src/judgement/activity-learning";
 import type { ChatSession } from "../types";
@@ -38,15 +39,6 @@ export async function mobileUnansweredActivityDocument(session: ChatSession | un
   return structuredClone(document);
 }
 
-function groupAnswer(response: UiQuestionGroupResponse): string | null {
-  switch (response.type) {
-    case "text": return response.answer;
-    case "choice": return response.text?.trim() ? null : response.optionIds.join(",");
-    case "blanks": return response.answers.join(",");
-    case "order": return response.items.join(",");
-    case "rows": return null; // Matrix semantics are not the shared objective quiz scorer.
-  }
-}
 const hash = async (value: string) => {
   const crypto = await import("expo-crypto");
   return crypto.digestStringAsync(crypto.CryptoDigestAlgorithm.SHA256, value);
@@ -56,32 +48,33 @@ export async function mobileActivityOutcomes(action: UiAction, document: UiDocum
   prior: Pick<PortableLearnerData, "questionChecks" | "quizResults">,
   sha256: (value: string) => Promise<string> = hash): Promise<ActivityObjectiveOutcome[]> {
   if (!("nodeId" in action)) return [];
-  const entries: { question: UiQuestion; answer: string | null; nodeId: string; skipped?: boolean }[] = [];
+  const entries: { question: UiQuestion; response: UiQuestionGroupResponse; nodeId: string; skipped?: boolean }[] = [];
   const node = document.nodes.find(candidate => candidate.id === action.nodeId);
   if (action.type === "complete-quiz" && node?.type === "quiz") {
     for (const question of node.questions) {
       const answer = action.answers.find(row => row.questionId === question.id);
-      if (answer) entries.push({ question, answer: answer.answer, nodeId: node.id,
+      if (answer) entries.push({ question, response: quizResponseForAnswer(question, answer.answer), nodeId: node.id,
         skipped: action.skippedQuestionIds.includes(question.id) || action.pendingGradeQuestionIds.includes(question.id) });
     }
   } else if (action.type === "submit-question-group" && node?.type === "question-group") {
     for (const question of node.questions) {
       const response = action.responses.find(row => row.questionId === question.id);
-      if (response) entries.push({ question, answer: groupAnswer(response), nodeId: node.id });
+      if (response) entries.push({ question, response, nodeId: node.id });
     }
   } else if (action.type === "submit-answer" || action.type === "choose-option") {
     const owner = node ?? document.nodes.find(candidate => (candidate.type === "quiz" || candidate.type === "question-group") && candidate.questions.some(question => question.id === action.nodeId));
     const question = owner?.type === "question" ? owner : owner?.type === "quiz" || owner?.type === "question-group" ? owner.questions.find(question => question.id === action.nodeId) : undefined;
-    if (owner && question) entries.push({ question, nodeId: owner.id, answer: action.type === "choose-option" ? action.optionIds.join(",")
-      : typeof action.answer === "string" ? action.answer : action.answer.every(value => typeof value === "string") ? action.answer.join(",") : null });
+    if (owner && question) entries.push({ question, response: responseForQuestionAction(action, question), nodeId: owner.id });
   }
-  return Promise.all(entries.map(async ({ question, answer, nodeId, skipped }) => {
+  return Promise.all(entries.map(async ({ question, response, nodeId, skipped }) => {
     const normalized = question.prompt.trim().toLocaleLowerCase();
     // Prompt identity catches retries even when a generated document gives the same item a new node ID.
     const questionKey = await sha256(normalized);
     const repeat = prior.questionChecks.some(check => check.question.trim().toLocaleLowerCase() === normalized)
       || prior.quizResults.some(quiz => Object.hasOwn(quiz.answers, question.id));
-    const score = skipped || !answer?.trim() ? undefined : objectiveCredit(question, answer);
+    // Words added to a choice may change what it means, so only a plain choice is an objective outcome.
+    const plain = responseHasAnswer(response) && !(response.type === "choice" && response.text?.trim());
+    const score = skipped || !plain ? undefined : gradeQuestionResponse(question, response);
     return { id: `${document.id}:${action.idempotencyKey}:${question.id}`, sessionId, createdAt, questionKey,
       grading: score === undefined ? "pending" as const : "auto" as const, ...(score === undefined ? {} : { score }),
       attemptStatus: repeat ? "repeat" as const : "first-recorded" as const,

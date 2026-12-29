@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, open, readFile, readdir, rename, rm } from "node:fs/promises";
+import { mkdir, readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { stateDir } from "./paths.js";
-import { setTimeout as pause } from "node:timers/promises";
+import { replaceFile, withLock } from "./state-file.js";
 import {
   createLearningCheck, parseLearningCheckRecord, presentLearningCheck, submitLearningCheckResponse,
   type LearningCheckRecord, type LearningCheckSubmission, type LearningCheckTopic, type LearningCheckView,
@@ -26,33 +26,11 @@ async function readRecord(cwd: string, id: string): Promise<LearningCheckRecord>
   return record;
 }
 async function persist(cwd: string, record: LearningCheckRecord): Promise<void> {
-  const target = recordPath(cwd, record.id);
-  const temporary = `${target}.${randomUUID()}.tmp`;
-  const file = await open(temporary, "wx", 0o600);
-  try {
-    await file.writeFile(`${JSON.stringify(record, null, 2)}\n`, "utf8");
-    await file.sync();
-    await file.close();
-    await rename(temporary, target);
-  } finally {
-    await file.close().catch(() => {});
-    await rm(temporary, { force: true });
-  }
+  await replaceFile(recordPath(cwd, record.id), `${JSON.stringify(record, null, 2)}\n`, 0o600);
 }
 async function locked<T>(cwd: string, id: string, action: () => Promise<T>): Promise<T> {
-  const lockPath = `${recordPath(cwd, id)}.lock`;
   await mkdir(root(cwd), { recursive: true, mode: 0o700 });
-  let lock;
-  for (let attempt = 0; attempt < 80; attempt += 1) {
-    try { lock = await open(lockPath, "wx", 0o600); break; }
-    catch (error) {
-      if (!isCode(error, "EEXIST")) throw error;
-      await pause(25);
-    }
-  }
-  if (!lock) throw new Error("Learning check is locked by another update; retry later.");
-  try { return await action(); }
-  finally { await lock.close(); await rm(lockPath, { force: true }); }
+  return withLock(`${recordPath(cwd, id)}.lock`, "Learning check is locked by another update; retry later.", action, 2_000);
 }
 
 export async function startLearningCheck(

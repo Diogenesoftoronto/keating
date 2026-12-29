@@ -3,14 +3,14 @@ import { groundLearningExtractions, LEARNING_EXTRACTION_KINDS, learningSourceHas
   type GroundedLearningExtraction, type LearningExtractionKind, type RankedImportantLearningQuestion, type LearningEvidenceAnchor, type MemoryAdmissionCandidate } from "@keating/learner-contracts";
 import type { AgentOptions } from "@earendil-works/pi-agent-core";
 import type { NeedleSessionStore } from "../needle-retrieval";
-import { forgetLearningReferences, learningReferenceId, rememberLearningReferences, type LearningReference } from "./references";
+import { forgetLearningPassages, learningEvidenceKey, learningReferenceId, rememberLearningReferences, type LearningReference } from "./references";
 import { clearLearningOutlook, LEARNING_PASSAGES_CHANGED_EVENT, saveLearningOutlook } from "./outlook";
 import { LEARNING_EVIDENCE_CHANGED_EVENT, LEARNING_HISTORY_REPLACEMENT_EVENT, QUESTION_JUDGEMENT_CHANGED_EVENT } from "../storage";
 import { learningIntelligenceAccount, learningIntelligenceEnabled, subscribeLearningIntelligence } from "./account";
 import { requestLearningExtraction, type ExtractionRequest, type ExtractionOutcome } from "./provider";
 import { recordLearningDiagnostic, type LearningDiagnosticInput } from "./diagnostics";
 import { learningMessageId, learningMessageSource, resolveLearningSource } from "./source-navigation";
-import { buildLearningForecastBatch, learningHistoryId, readLearningForecasts, type LearningForecastProposal, type LearningHistory } from "./forecasts";
+import { buildLearningForecastBatch, learningHistoryId, questionOutcomeHistory, readLearningForecasts, type LearningForecastProposal, type LearningHistory } from "./forecasts";
 
 interface SavedEvidence { scope: string; items: GroundedLearningExtraction[] }
 export interface LearningIntelligenceOptions {
@@ -55,7 +55,7 @@ export function createLearningIntelligence(options: LearningIntelligenceOptions)
   const account = options.account ?? learningIntelligenceAccount, enabled = options.enabled ?? learningIntelligenceEnabled;
   const request = options.request ?? requestLearningExtraction, diagnostic = options.diagnostic ?? recordLearningDiagnostic, now = options.now ?? Date.now;
   const storage = options.storage === undefined ? (() => { try { return localStorage; } catch { return null; } })() : options.storage;
-  const key = `keating:learning-evidence:v1:${options.sessionId}`;
+  const key = learningEvidenceKey(options.sessionId);
   let disposed = false, generation = 0, controller: AbortController | null = null, pending = Promise.resolve();
   let evidence: SavedEvidence = { scope: "", items: [] }, forecasts: LearningForecastProposal[] = [], forecastsAt = 0;
   let lastForecast = "", forecastHistoryId = "";
@@ -84,7 +84,7 @@ export function createLearningIntelligence(options: LearningIntelligenceOptions)
   const revision = () => JSON.stringify([options.messages().length, recentSources().map(item => [item.source.messageId, item.source.sourceHash])]);
   function clear() {
     generation++; controller?.abort(); controller = null; evidence = { scope: "", items: [] }; forecasts = []; forecastsAt = 0; seen.clear(); lastForecast = ""; offered = [];
-    try { storage?.removeItem(key); forgetLearningReferences(options.sessionId, storage ?? undefined); clearLearningOutlook(storage ?? undefined); } catch { /* In-memory state is still cleared. */ }
+    try { forgetLearningPassages(options.sessionId, storage ?? undefined); clearLearningOutlook(storage ?? undefined); } catch { /* In-memory state is still cleared. */ }
     if (typeof window !== "undefined") window.dispatchEvent(new Event(LEARNING_PASSAGES_CHANGED_EVENT));
   }
   let preferenceIdentity = JSON.stringify([enabled(), accountScope()]);
@@ -219,12 +219,11 @@ export function createLearningIntelligence(options: LearningIntelligenceOptions)
         }
         if (result?.ok || !batch.request) lastForecast = identity;
         forecasts = readLearningForecasts(batch.targets, result?.ok ? result.answers : undefined); forecastsAt = now(); forecastHistoryId = capturedHistory;
-        const questions = rankImportantLearningQuestions(evidence.items.filter(item => item.kind === "important-question")
-          .map(item => {
-            const topics = [...new Set(history.checks.filter(row => row.sessionId === item.evidence.sessionId && row.question === item.evidence.quote).map(row => row.topic))];
-            return { id: `${item.evidence.messageId}:${item.evidence.start}`, targetId: topics.length === 1 ? `topic:${topics[0]}` : "unknown", evidence: item.evidence };
-          }), batch.points, { now: new Date(now()).toISOString() });
-        priorityQuestions = questions.filter(item => item.reason === "observed-difficulty" && item.challengeCount > 0).slice(0, 3);
+        const important = evidence.items.filter(item => item.kind === "important-question")
+          .map(item => { const id = `${item.evidence.messageId}:${item.evidence.start}`; return { id, targetId: id, evidence: item.evidence }; });
+        const questions = rankImportantLearningQuestions(important, important.flatMap(item => questionOutcomeHistory(history, item, now())), { now: new Date(now()).toISOString() });
+        priorityQuestions = questions.filter((item, index) => item.reason === "observed-difficulty" && item.challengeCount > 0
+          && questions.findIndex(other => other.evidence.quote === item.evidence.quote) === index).slice(0, 3);
         // Shown to the learner on Coming up while their history is unchanged.
         saveLearningOutlook({ at: now(), historyId: capturedHistory, forecasts,
           revisit: priorityQuestions.map(item => ({ question: item.evidence.quote, missedCount: item.challengeCount, attempts: item.observedCount })) }, storage ?? undefined);

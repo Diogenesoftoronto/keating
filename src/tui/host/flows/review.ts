@@ -75,7 +75,7 @@ async function reviewFadingTopic(deps: ReviewDeps, topics: TuiReviewDashboard["d
     option: `${index + 1}. ${candidate.title}`,
     row: {
       label: candidate.title,
-      detail: `perhaps ${Math.round(candidate.estimatedRetention * 100)}% kept`,
+      detail: candidate.estimatedRetention === null ? "marked confusing" : `perhaps ${Math.round(candidate.estimatedRetention * 100)}% kept`,
       hint: `${Math.floor(candidate.daysSinceLastSeen)}d ago`,
     },
   }));

@@ -1,4 +1,7 @@
 import type { AgentTool } from "@earendil-works/pi-agent-core";
+import { verdictCredit } from "@keating/learner-contracts";
+import { recordedBenchmarkScore } from "../../../../shared/pedagogy/benchmark-real";
+import { answeredCards } from "../quiz-evidence";
 import type { KeatingStorage } from "../storage";
 import { submittedGradeCommitted, submittedGradeTarget } from "../judgement/submitted-grade-execution";
 import {
@@ -17,6 +20,7 @@ import {
 	quizToMarkdown,
 	quizAnswerKeyToMarkdown,
 	type AuthoredQuestion,
+	type QuizGradePayload,
 	type QuizGradeVerdict,
 	type QuizQuestionGrade,
 	type BenchSessionSample,
@@ -37,11 +41,17 @@ export function createOutcomeCollector(
 		const modelBySessionId = new Map(
 			samples.filter((sample) => sample.id).map((sample) => [sample.id, benchModelLabel(sample.model)]),
 		);
-		const quizRecords = await storage.getQuizResults().catch(() => []);
+		const [quizRecords, questionChecks] = await Promise.all([
+			storage.getQuizResults().catch(() => []),
+			storage.getQuestionChecks().catch(() => []),
+		]);
+		// Remarks are read from the chats when those are at hand; their saved copies would count them twice.
+		const reactions = learnerState.feedbackHistory.filter((entry) => entry.source !== "turn-analysis"
+			|| (entry.sessionId ? !modelBySessionId.has(entry.sessionId) : samples.length === 0));
 		return [
-			...extractBrowserOutcomes(learnerState.feedbackHistory, learnerState.topicsExplored),
+			...extractBrowserOutcomes(reactions, learnerState.topicsExplored),
 			...extractSessionTurnOutcomes(samples),
-			...quizRecordsToOutcomes(quizRecords, modelBySessionId),
+			...quizRecordsToOutcomes([...quizRecords, ...answeredCards(questionChecks)], modelBySessionId),
 		];
 	};
 }
@@ -66,18 +76,19 @@ export function createAssessmentTools(storage: KeatingStorage, collectRealOutcom
 					? `${benchmarkToMarkdown(result).trimEnd()}\n\n${perModelReport}\n`
 					: benchmarkToMarkdown(result);
 
+				const score = recordedBenchmarkScore(result);
 				const saved = await storage.saveBenchmark(
-					result.overallScore,
+					score,
 					report,
 					topic,
 					JSON.stringify({ ...result.trace, perModel }, null, 2)
 				);
 
-				return `[artifact://benchmark/${saved.id}]\n\n**Overall Score:** ${result.overallScore.toFixed(2)}/100\n\n${report}`;
+				return `[artifact://benchmark/${saved.id}]\n\n**Overall Score:** ${score === null ? "unknown" : `${score.toFixed(2)}/100`}\n\n${report}`;
 			}
 		),
 
-		// evolve - Evolve teaching policy via MAP-Elites
+		// quiz - Generate retrieval practice questions
 			createTool(
 				"quiz",
 				"Build a retrieval-practice quiz AFTER the learner has gone through the lesson — it is a separate artifact, never auto-paired with the plan. You MUST pass `questions` you author yourself, grounded in the specific material the learner covered — for EVERY topic. Each question needs a real prompt, the correct answer, an explanation, and (for multiple-choice) plausible distractors. There is no template: calling this without 2+ valid questions is rejected with an instruction to author them. Choose concise character limits before generating; the engine clamps unsafe values and records them in quiz.review. Pass adaptive=true for adaptive branching, or reframes=[\"eli5\",\"debug\"] to pre-generate reframes. After calling this tool, do NOT repeat the quiz questions in your response — the interactive quiz UI renders them directly. Simply say 'Quiz ready' and wait.",
@@ -241,7 +252,7 @@ export function createAssessmentTools(storage: KeatingStorage, collectRealOutcom
 					throw new Error("result_id is required — pass the `id` from the <keating-quiz-result> payload of the submission you are grading.");
 				}
 				const validVerdicts: QuizGradeVerdict[] = ["correct", "partial", "incorrect"];
-				const grades: QuizQuestionGrade[] = (Array.isArray(params.grades) ? params.grades : [])
+				const submitted: QuizQuestionGrade[] = (Array.isArray(params.grades) ? params.grades : [])
 					.filter((g): g is Record<string, unknown> => !!g && typeof g === "object")
 					.map((g) => ({
 						questionId: typeof g.question_id === "string" ? g.question_id : "",
@@ -249,11 +260,17 @@ export function createAssessmentTools(storage: KeatingStorage, collectRealOutcom
 						note: typeof g.note === "string" ? g.note : undefined,
 					}))
 					.filter((g) => g.questionId);
+				const grades = [...new Map(submitted.map((grade) => [grade.questionId, grade])).values()];
 				if (grades.length === 0) {
 					throw new Error("Pass a non-empty `grades` array — one entry per open-ended question, each with question_id and verdict (correct|partial|incorrect).");
 				}
-				const payload = { resultId, grades };
-				return `Recorded ${grades.length} open-ended grade(s).\n\n<keating-quiz-grade json=${JSON.stringify(JSON.stringify(payload))} />`;
+				const saved = await storage.gradeQuizSubmission(resultId, grades);
+				if (saved.length === 0) {
+					return `No submitted quiz has result_id "${resultId}" with an open-ended answer to these questions, so no grade was saved. Give the learner your feedback in your reply.`;
+				}
+				const missed = grades.filter((grade) => !saved.includes(grade)).map((grade) => grade.questionId);
+				const payload: QuizGradePayload = { resultId, grades: saved };
+				return `Recorded ${saved.length} open-ended grade(s).${missed.length ? ` Not recorded, because they are already scored or not in this quiz: ${missed.join(", ")}.` : ""}\n\n<keating-quiz-grade json=${JSON.stringify(JSON.stringify(payload))} />`;
 			},
 			["result_id", "grades"],
 		),
@@ -293,7 +310,7 @@ export function createAssessmentTools(storage: KeatingStorage, collectRealOutcom
 					if (!question || (verdict !== "correct" && verdict !== "partial" && verdict !== "incorrect")) continue;
 					const check = pending.find((candidate) => candidate.question === question);
 					if (!check) continue;
-					const score = verdict === "correct" ? 1 : verdict === "partial" ? 0.5 : 0;
+					const score = verdictCredit(verdict);
 					const updated = await storage.gradeQuestionCheck(check.id, {
 						score,
 						misconception: typeof item.misconception === "string" ? item.misconception : undefined,

@@ -1,6 +1,8 @@
 import { HYPERFRAMES_BRIDGE_SCRIPT } from "./hyperframes-frame-bridge";
 
 const GSAP_SRC = "https://cdn.jsdelivr.net/npm/gsap@3/dist/gsap.min.js";
+/** A document that carries its own copy needs neither the network nor a second one. */
+const INLINE_GSAP_PATTERN = /<script\b[^>]*\bdata-gsap\s*=\s*["']inline["']/i;
 const GSAP_SCRIPT_PATTERN = /<script\b[^>]*\bsrc\s*=\s*["'][^"']*gsap[^"']*["'][^>]*>\s*<\/script>/gi;
 
 // Guard against the closing-tag sequence appearing literally inside the script
@@ -16,6 +18,7 @@ function escapeForInlineScript(source: string): string {
  * authored GSAP tags first also prevents duplicate library instances.
  */
 function ensureGsapScript(html: string): string {
+	if (INLINE_GSAP_PATTERN.test(html)) return html;
 	const withoutGsapScripts = html.replace(GSAP_SCRIPT_PATTERN, "");
 	const script = `<script src="${GSAP_SRC}"></script>`;
 	const head = withoutGsapScripts.match(/<head\b[^>]*>/i);

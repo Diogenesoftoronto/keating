@@ -1,0 +1,94 @@
+/** The parts of a paper: its sections, its figures and tables, and how long it takes to read. */
+import type { Block, PaperPage, PaperSection } from "./types.js";
+
+const BACK = /^(?:references|bibliography|literature cited|works cited|notes(?: and references)?|endnotes|acknowledge?ments?|author(?:s’|s')? (?:contributions?|information|details)|(?:competing|conflicts? of|conflicting|declaration of(?: competing)?) interests?|funding|(?:data|code|software)(?: and (?:data|code|software))? availability|availability of|code and reproducibility|ethic(?:s|al)\b|consent for|supporting information|supplementa(?:l|ry)|additional (?:information|files)|publisher[’']s note|abbreviations|online content|reporting summary|disclosures?|credit author)/i;
+/** Capitals a heading keeps when it is set in ordinary letters again. */
+const SMALL = /^(?:a|an|and|as|at|by|for|from|in|of|on|or|the|to|vs|with)$/;
+
+/** Whether a section only names its sources, thanks and declarations. */
+export const isBackMatter = (title: string): boolean => BACK.test(title);
+
+/** "II. RESULTS AND DISCUSSION" becomes number II and "Results and discussion". Names the text itself writes in capitals keep them. */
+export function readHeading(text: string, capitals: ReadonlySet<string> = new Set()): { title: string; number?: string } {
+  const match = /^((?:\d{1,2}|[A-Z])(?:\.\d{1,2}){0,3}|[IVX]{1,5})[.)]?\s+(?=[\p{Lu}\d“"(])/u.exec(text);
+  // "A new approach" starts with a word, not with the letter of an appendix.
+  const number = match && !(match[1] === "A" && !/^[A-Z][.)]/.test(text) && /^A\s+\p{Ll}/u.test(text)) ? match[1] : undefined;
+  let title = (number ? text.slice(match![0].length) : text).replace(/[.:]$/, "").trim();
+  if (/\p{Lu}{2}/u.test(title) && title === title.toUpperCase()) {
+    title = title.split(" ").map((word, at) => {
+      const bare = word.replace(/[^\p{L}\p{N}-]/gu, "");
+      if (capitals.has(bare)) return word;
+      const lower = word.toLowerCase();
+      return at === 0 && !SMALL.test(bare) ? lower.replace(/\p{L}/u, (letter) => letter.toUpperCase()) : at === 0 ? `${lower.charAt(0).toUpperCase()}${lower.slice(1)}` : lower;
+    }).join(" ");
+  }
+  return { title, ...(number ? { number } : {}) };
+}
+
+const isText = (block: Block) => block.kind === "paragraph" || block.kind === "item";
+
+/**
+ * Where a paper divides. The main headings decide; without any, each page is a
+ * part. References and declarations that follow each other count as one.
+ */
+export function readSections(pages: readonly PaperPage[]): PaperSection[] {
+  const capitals = new Set(pages.flatMap((page) => page.blocks.filter(isText).flatMap((block) => block.text.match(/\b[\p{Lu}\p{N}-]{2,}\b/gu) ?? [])));
+  const headings = pages.flatMap((page) => page.blocks.flatMap((block, at) => block.kind === "heading" ? [{ block, at, page: page.number }] : []));
+  const main = headings.filter(({ block }) => block.level === 1);
+  const chosen = main.length > 1 ? main : headings;
+  if (chosen.length < 2) return byPage(pages);
+
+  const sections: PaperSection[] = [];
+  const [first] = chosen;
+  const before = pages.flatMap((page) => page.blocks.flatMap((block, at) => isText(block) && (page.number < first!.page || (page.number === first!.page && at < first!.at)) ? [{ block, at, page: page.number }] : []));
+  const opening = before.reduce((sum, { block }) => sum + block.text.length, 0);
+  if (opening > 200) sections.push({ title: opening < 3500 && before[0]!.page === 1 ? "Abstract" : "Opening", page: before[0]!.page, block: before[0]!.at });
+  for (const { block, at, page } of chosen) {
+    const { title, number } = readHeading(block.text, capitals);
+    const back = isBackMatter(title);
+    const last = sections.at(-1);
+    if (back && last?.back) { if (/^references|^bibliography/i.test(title) && !/reference/i.test(last.title)) last.title = "Notes and references"; continue; }
+    sections.push({ title, ...(number ? { number } : {}), page, block: at, ...(back ? { back: true as const } : {}) });
+  }
+  return sections;
+}
+
+function byPage(pages: readonly PaperPage[]): PaperSection[] {
+  return pages.map(({ number }) => ({ title: `Page ${number}`, page: number, block: 0 }));
+}
+
+/** The section a place in the paper belongs to. */
+export function sectionAt(sections: readonly PaperSection[], page: number, block = Infinity): number {
+  const later = sections.findIndex((section) => section.page > page || (section.page === page && section.block > block));
+  return Math.max(0, (later < 0 ? sections.length : later) - 1);
+}
+
+/** The blocks of one section, with the page each is on. */
+export function sectionBlocks(pages: readonly PaperPage[], sections: readonly PaperSection[], index: number): Array<{ page: number; at: number; block: Block }> {
+  const from = sections[index];
+  const to = sections[index + 1];
+  if (!from) return [];
+  return pages.slice(from.page - 1, to ? to.page : undefined).flatMap((page) => page.blocks.flatMap((block, at) =>
+    (page.number > from.page || at >= from.block) && (!to || page.number < to.page || at < to.block) ? [{ page: page.number, at, block }] : []));
+}
+
+export interface PaperFigure { label: string; page: number; block: number; caption: string }
+
+/** Figures and tables with a caption, in the order they appear. */
+export function readFigures(pages: readonly PaperPage[]): PaperFigure[] {
+  return pages.flatMap((page) => page.blocks.flatMap((block, at) => block.kind === "caption" && block.label
+    ? [{ label: block.label, page: page.number, block: at, caption: block.text.replace(/^(?:Supplementary |Extended Data )?\p{L}+\.?\s*(?:[A-Z]?\d{1,3}[A-Z]?|[IVX]{1,4})\s*[.:|]?\s*/u, "") }] : []));
+}
+
+/** How many words one section has to read, without its small print. */
+export function sectionWords(pages: readonly PaperPage[], sections: readonly PaperSection[], index: number): number {
+  return sectionBlocks(pages, sections, index).reduce((count, { block }) => count + (isText(block) || block.kind === "caption" ? block.text.split(/\s+/).length : 0), 0);
+}
+
+/** How many words there are to read, without references and small print. */
+export function countWords(pages: readonly PaperPage[], sections: readonly PaperSection[]): number {
+  return sections.reduce((sum, section, index) => section.back ? sum : sum + sectionWords(pages, sections, index), 0);
+}
+
+/** Minutes a careful first reading takes, at the pace people keep with technical prose. */
+export const readingMinutes = (words: number): number => Math.max(5, Math.round(words / 180 / 5) * 5);

@@ -1,0 +1,523 @@
+{
+  "version": 1,
+  "title": "Never reload over an answer",
+  "subtitle": "How a language exercise learned to say that you're still working on it",
+  "repo": {
+    "name": "keating",
+    "commit": "1e6378623f58e582f72e6086fa3f0f6b0e6f2c4b",
+    "baseCommit": "66e28dbdfb2dc1b5b497aa786849537fcdbe727f"
+  },
+  "files": [
+    {
+      "path": "web/src/lib/stale-build-recovery.ts",
+      "language": "typescript",
+      "startLine": 80,
+      "source": "export function hasOpenWork(): boolean {\n\t// A reply still arriving, unsent composer text or a pending attachment, or any\n\t// other field the learner has typed into that still holds text.\n\tif (cursorBusy()) return true;\n\t// Work held in component state rather than a field: Quick check answers\n\t// (choice tiles are buttons, and Next unmounts a typed answer) and edited code.\n\tif (document.querySelector(\"[data-open-work]\")) return true;\n\tconst composer = document.querySelector(\"[data-composer-field] textarea\");\n\tif (composer && fieldHasText(composer)) return true;\n\tif (document.querySelector('.composer-root [title=\"Remove attachment\"]')) return true;\n\t// The voice composer unmounts the textarea (and drops data-composer-field)\n\t// while it holds the typed draft, attachments and any recorded audio.\n\tif (document.querySelector(\".composer-root:not([data-composer-field])\")) return true;\n\tfor (const field of editedFields) {\n\t\tif (!field.isConnected) editedFields.delete(field);\n\t\telse if (fieldHasText(field)) return true;\n\t}\n\treturn false;\n}\n"
+    },
+    {
+      "path": "web/src/lib/stale-build-recovery.ts",
+      "language": "typescript",
+      "startLine": 117,
+      "source": "async function attemptRecovery(): Promise<boolean> {\n\tif (!navigator.onLine) {\n\t\tshowNotice(CONNECTION_NOTICE);\n\t\treturn false;\n\t}\n\tif (hasOpenWork()) {\n\t\tshowNotice(WORK_NOTICE);\n\t\treturn false;\n\t}\n"
+    },
+    {
+      "path": "web/src/components/LanguagePractice.tsx",
+      "language": "tsx",
+      "startLine": 97,
+      "revision": "before",
+      "source": "  const id = useId();\n  const [text, setText] = useState(\"\");\n  const [selected, setSelected] = useState<string[]>([]);\n  const [attempts, setAttempts] = useState(0);\n  const [feedback, setFeedback] = useState<\"correct\" | \"retry\">();\n  const [playing, setPlaying] = useState(false);\n"
+    },
+    {
+      "path": "web/src/components/LanguagePractice.tsx",
+      "language": "tsx",
+      "startLine": 142,
+      "revision": "before",
+      "source": "  const finish = (outcome: UiLanguageRoundResult[\"outcome\"]) => {\n    if (disabled || recordingBusy) return;\n    controller.current?.abort();\n    onFinish({ roundId: round.id, outcome, attempts, ...(round.kind !== \"pronunciation\" && answer ? { answer } : {}) });\n  };\n\n  return <section className=\"lesson-section language-round\" data-kind={round.kind} data-feedback={feedback}>\n"
+    },
+    {
+      "path": "web/src/components/LanguagePractice.tsx",
+      "language": "tsx",
+      "startLine": 142,
+      "source": "  const finish = (outcome: UiLanguageRoundResult[\"outcome\"]) => {\n    if (disabled || recordingBusy) return;\n    controller.current?.abort();\n    onFinish({ roundId: round.id, outcome, attempts, ...(round.kind !== \"pronunciation\" && answer ? { answer } : {}) });\n  };\n\n  // The outer frame is marked only once a round is finished; a first or only round holds its work here.\n  const openWork = languageRoundHasWork({ selected, text, attempts, recordingState: recording.state, recordingUrl: recording.url });\n  return <section className=\"lesson-section language-round\" data-kind={round.kind} data-feedback={feedback} data-open-work={openWork || undefined}>\n"
+    },
+    {
+      "path": "web/src/components/language/game.ts",
+      "language": "typescript",
+      "startLine": 7,
+      "revision": "before",
+      "source": "export function normalizeLanguageAnswer(value: string): string {\n  return normalizeLanguagePracticeAnswer(value);\n}\n"
+    },
+    {
+      "path": "web/src/components/language/game.ts",
+      "language": "typescript",
+      "startLine": 7,
+      "source": "/**\n * Whether the round in progress holds the learner's work: tapped words, typed\n * text, a checked attempt or a recording. These live only in state until the\n * round finishes, so stale-build recovery must not reload over them.\n */\nexport function languageRoundHasWork(round: { selected: readonly string[]; text: string; attempts: number; recordingState: string; recordingUrl?: string }): boolean {\n  return round.selected.length > 0 || round.text.trim() !== \"\" || round.attempts > 0 || round.recordingState !== \"idle\" || Boolean(round.recordingUrl);\n}\n\nexport function normalizeLanguageAnswer(value: string): string {\n  return normalizeLanguagePracticeAnswer(value);\n}\n"
+    },
+    {
+      "path": "web/src/test/open-work-markers.test.tsx",
+      "language": "tsx",
+      "startLine": 49,
+      "source": "describe(\"a language round in progress\", () => {\n\t// The practice frame is marked only after a finished round, so a first or only\n\t// round must mark itself: tapped words are buttons, not fields.\n\tconst untouched = { selected: [], text: \"\", attempts: 0, recordingState: \"idle\" };\n\ttest(\"an untouched round holds no work\", () => {\n\t\texpect(languageRoundHasWork(untouched)).toBe(false);\n\t\texpect(languageRoundHasWork({ ...untouched, text: \"   \" })).toBe(false);\n\t});\n\ttest(\"tapped words, typed text, a checked attempt or a recording are work\", () => {\n\t\texpect(languageRoundHasWork({ ...untouched, selected: [\"want\"] })).toBe(true);\n\t\texpect(languageRoundHasWork({ ...untouched, text: \"Buenos días\" })).toBe(true);\n\t\texpect(languageRoundHasWork({ ...untouched, attempts: 1 })).toBe(true);\n\t\texpect(languageRoundHasWork({ ...untouched, recordingState: \"recording\" })).toBe(true);\n\t\texpect(languageRoundHasWork({ ...untouched, recordingUrl: \"blob:recording\" })).toBe(true);\n\t});\n});\n"
+    }
+  ],
+  "paths": [
+    "web/src/components/language/speech.ts",
+    "web/src/components/language/usePronunciationRecording.ts",
+    "web/src/components/QuizRenderer.tsx",
+    "web/src/components/RunnableCodeBlock.tsx",
+    "web/src/lib/landing-draft.ts",
+    "web/src/test/stale-build-recovery.test.ts"
+  ],
+  "scenes": [
+    {
+      "id": "intro",
+      "title": "What this change is for",
+      "narration": "Sometimes Keating has to reload a page you have open, because a new version has replaced the one you're using. This change makes sure a reload never wipes out a language exercise you're still working on.",
+      "layout": {
+        "type": "title",
+        "kicker": "What changed"
+      }
+    },
+    {
+      "id": "decision",
+      "title": "When a page may reload itself",
+      "narration": "When part of a page can't load, attemptRecovery runs. Before it reloads anything, it asks hasOpenWork whether you're in the middle of something. If you are, the page stays put and shows a notice. It only reloads when there is nothing to lose.",
+      "layout": {
+        "type": "flow",
+        "nodes": [
+          {
+            "id": "fail",
+            "label": "a part can't load"
+          },
+          {
+            "id": "recover",
+            "label": "attemptRecovery",
+            "path": "web/src/lib/stale-build-recovery.ts",
+            "symbol": "attemptRecovery"
+          },
+          {
+            "id": "ask",
+            "label": "hasOpenWork",
+            "path": "web/src/lib/stale-build-recovery.ts",
+            "symbol": "hasOpenWork"
+          },
+          {
+            "id": "stay",
+            "label": "stay and say why"
+          },
+          {
+            "id": "reload",
+            "label": "reload the page"
+          }
+        ],
+        "edges": [
+          {
+            "id": "start",
+            "from": "fail",
+            "to": "recover"
+          },
+          {
+            "id": "check",
+            "from": "recover",
+            "to": "ask",
+            "label": "asks first"
+          },
+          {
+            "id": "yes",
+            "from": "ask",
+            "to": "stay",
+            "label": "work found"
+          },
+          {
+            "id": "no",
+            "from": "ask",
+            "to": "reload",
+            "label": "none"
+          }
+        ],
+        "steps": [
+          {
+            "cue": "attemptRecovery runs",
+            "edges": [
+              "start"
+            ]
+          },
+          {
+            "cue": "it asks hasOpenWork",
+            "edges": [
+              "check"
+            ]
+          },
+          {
+            "cue": "the page stays put",
+            "edges": [
+              "yes"
+            ]
+          },
+          {
+            "cue": "It only reloads",
+            "edges": [
+              "no"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "signs",
+      "title": "How it spots open work",
+      "narration": "hasOpenWork looks for signs on the page. A reply may still be arriving. A part of the page may carry an attribute called data-open-work. Or there may be text in a field you typed into. Anything that keeps your answer elsewhere has to put that attribute on itself.",
+      "layout": {
+        "type": "code",
+        "path": "web/src/lib/stale-build-recovery.ts",
+        "startLine": 80,
+        "endLine": 98,
+        "steps": [
+          {
+            "highlight": []
+          },
+          {
+            "cue": "A reply may still be arriving",
+            "highlight": [
+              {
+                "startLine": 83,
+                "endLine": 83
+              }
+            ],
+            "note": "a tutor is answering"
+          },
+          {
+            "cue": "A part of the page may",
+            "highlight": [
+              {
+                "startLine": 84,
+                "endLine": 86
+              }
+            ],
+            "note": "work kept out of sight"
+          },
+          {
+            "cue": "there may be text",
+            "highlight": [
+              {
+                "startLine": 93,
+                "endLine": 96
+              }
+            ],
+            "note": "work in plain sight"
+          },
+          {
+            "cue": "Anything that keeps",
+            "highlight": [
+              {
+                "startLine": 84,
+                "endLine": 86
+              }
+            ],
+            "note": "a promise each part must keep"
+          }
+        ]
+      }
+    },
+    {
+      "id": "gap",
+      "title": "The gap",
+      "narration": "A language round keeps its answer in component state. Tapped words are buttons, not text fields, so nothing on the page showed that you had begun. A mark did appear, but only after you finished a round. Your first one looked empty, however much you had done.",
+      "layout": {
+        "type": "split",
+        "code": {
+          "path": "web/src/components/LanguagePractice.tsx",
+          "startLine": 97,
+          "endLine": 102,
+          "revision": "before"
+        },
+        "flow": {
+          "nodes": [
+            {
+              "id": "tap",
+              "label": "you tap a word"
+            },
+            {
+              "id": "state",
+              "label": "selected"
+            },
+            {
+              "id": "ask",
+              "label": "hasOpenWork",
+              "path": "web/src/lib/stale-build-recovery.ts",
+              "symbol": "hasOpenWork"
+            }
+          ],
+          "edges": [
+            {
+              "id": "keep",
+              "from": "tap",
+              "to": "state",
+              "label": "kept in state"
+            },
+            {
+              "id": "miss",
+              "from": "state",
+              "to": "ask",
+              "label": "no mark"
+            }
+          ]
+        },
+        "steps": [
+          {
+            "highlight": [
+              {
+                "startLine": 98,
+                "endLine": 100
+              }
+            ],
+            "nodes": [
+              "state"
+            ]
+          },
+          {
+            "cue": "Tapped words are buttons",
+            "highlight": [
+              {
+                "startLine": 99,
+                "endLine": 99
+              }
+            ],
+            "edges": [
+              "keep"
+            ]
+          },
+          {
+            "cue": "A mark did appear",
+            "highlight": [
+              {
+                "startLine": 99,
+                "endLine": 99
+              }
+            ],
+            "edges": [
+              "miss"
+            ],
+            "note": "work it couldn't see"
+          }
+        ]
+      }
+    },
+    {
+      "id": "files",
+      "title": "Three files change",
+      "narration": "The fix touches three files. A small rule goes into game.ts. The practice component uses that rule. And a test holds both to it.",
+      "layout": {
+        "type": "tree",
+        "root": "web/src",
+        "marks": [
+          {
+            "path": "web/src/components/language/game.ts",
+            "change": "changed"
+          },
+          {
+            "path": "web/src/components/LanguagePractice.tsx",
+            "change": "changed"
+          },
+          {
+            "path": "web/src/test/open-work-markers.test.tsx",
+            "change": "changed"
+          }
+        ],
+        "steps": [
+          {
+            "paths": []
+          },
+          {
+            "cue": "A small rule",
+            "paths": [
+              "web/src/components/language/game.ts"
+            ],
+            "note": "decides what counts"
+          },
+          {
+            "cue": "The practice component",
+            "paths": [
+              "web/src/components/LanguagePractice.tsx"
+            ],
+            "note": "puts up the mark"
+          },
+          {
+            "cue": "a test holds both",
+            "paths": [
+              "web/src/test/open-work-markers.test.tsx"
+            ],
+            "note": "one check per kind of work"
+          }
+        ]
+      }
+    },
+    {
+      "id": "rule",
+      "title": "One question, one function",
+      "narration": "The new function answers one question: is there anything here worth keeping? One tapped word is enough. So is typed text, a checked attempt, or a recording. It only reads what the round already knows, so it can be tested on its own.",
+      "layout": {
+        "type": "diff",
+        "before": {
+          "path": "web/src/components/language/game.ts",
+          "startLine": 7,
+          "endLine": 9
+        },
+        "after": {
+          "path": "web/src/components/language/game.ts",
+          "startLine": 7,
+          "endLine": 18
+        },
+        "steps": [
+          {
+            "after": [
+              {
+                "startLine": 7,
+                "endLine": 11
+              }
+            ]
+          },
+          {
+            "cue": "One tapped word",
+            "after": [
+              {
+                "startLine": 13,
+                "endLine": 13
+              }
+            ],
+            "note": "any one of these will do"
+          },
+          {
+            "cue": "It only reads",
+            "after": [
+              {
+                "startLine": 12,
+                "endLine": 12
+              }
+            ],
+            "note": "values in, yes or no out"
+          }
+        ]
+      }
+    },
+    {
+      "id": "mark",
+      "title": "The round marks itself",
+      "narration": "Before, the round's section said nothing about work in progress. Now the round asks that question each time it draws itself, and puts the answer on its own section. When there is no work, undefined leaves the attribute off entirely.",
+      "layout": {
+        "type": "diff",
+        "before": {
+          "path": "web/src/components/LanguagePractice.tsx",
+          "startLine": 142,
+          "endLine": 148
+        },
+        "after": {
+          "path": "web/src/components/LanguagePractice.tsx",
+          "startLine": 142,
+          "endLine": 150
+        },
+        "steps": [
+          {
+            "before": [
+              {
+                "startLine": 148,
+                "endLine": 148
+              }
+            ],
+            "note": "no mark"
+          },
+          {
+            "cue": "the round asks",
+            "after": [
+              {
+                "startLine": 149,
+                "endLine": 149
+              }
+            ],
+            "note": "asked on every draw"
+          },
+          {
+            "cue": "puts the answer",
+            "after": [
+              {
+                "startLine": 150,
+                "endLine": 150
+              }
+            ],
+            "note": "the sign hasOpenWork looks for"
+          }
+        ]
+      }
+    },
+    {
+      "id": "proof",
+      "title": "A test for each kind of work",
+      "narration": "The test starts from an untouched round, which must not count. Even a few spaces don't. Then it adds one kind of work at a time: a word, some text, an attempt, a recording. Every one has to be noticed.",
+      "layout": {
+        "type": "diff",
+        "after": {
+          "path": "web/src/test/open-work-markers.test.tsx",
+          "startLine": 49,
+          "endLine": 64
+        },
+        "steps": [
+          {
+            "after": [
+              {
+                "startLine": 52,
+                "endLine": 52
+              }
+            ],
+            "note": "nothing done yet"
+          },
+          {
+            "cue": "which must not count",
+            "after": [
+              {
+                "startLine": 53,
+                "endLine": 56
+              }
+            ],
+            "note": "a reload is fine"
+          },
+          {
+            "cue": "Then it adds one kind",
+            "after": [
+              {
+                "startLine": 57,
+                "endLine": 63
+              }
+            ],
+            "note": "a reload would lose something"
+          }
+        ]
+      }
+    },
+    {
+      "id": "recap",
+      "title": "What to remember",
+      "narration": "Three things to keep. A page reloads itself only when it finds no open work. A language round now counts from the first tap. And one small function decides what counts. Now you. You type three spaces into a round, and nothing else. May the page reload?",
+      "layout": {
+        "type": "recap",
+        "points": [
+          {
+            "cue": "A page reloads itself",
+            "text": "A page reloads itself only when it finds no open work."
+          },
+          {
+            "cue": "A language round now",
+            "text": "A language round counts as open work from the first tap."
+          },
+          {
+            "cue": "one small function",
+            "text": "One small function decides what counts, and a test checks each case."
+          }
+        ],
+        "check": {
+          "question": "You type three spaces into a round, and nothing else. May the page reload?",
+          "answer": "Yes. The text is trimmed before it is compared, so spaces alone do not count as work."
+        }
+      }
+    }
+  ]
+}

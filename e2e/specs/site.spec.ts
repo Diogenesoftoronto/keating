@@ -24,9 +24,7 @@ const PAGES: Array<[string, RegExp]> = [
 	['/pricing', /Plans/i],
 	['/terms', /Terms of Service/i],
 	['/privacy', /Privacy Policy/i],
-	// This heading is the title of one commit (the `title` prop in web/src/pages/LatestCommitReview.tsx). It must change
-	// here whenever that page is moved to another commit.
-	['/review/latest-commit', /Fix web agent project file access/],
+	['/code', /Learn any codebase/i],
 ];
 
 for (const [route, heading] of PAGES) {

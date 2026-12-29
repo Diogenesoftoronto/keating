@@ -2,12 +2,16 @@ import { Plan } from "../../components/lesson/StudyPlan";
 import { LessonConceptMap, LessonImage } from "../../components/lesson/LessonProse";
 import { useCardBookmarks } from "../../components/flashcards/useCardBookmarks";
 import { useKeatingUiSettings } from "../../hooks/use-ui-settings";
-import { playReviewSound, ratingSound } from "../../components/flashcards/review-feedback";
+import { playCue } from "../sound/cue";
+import { answerCue, gradeCue } from "../sound/cue-ids";
 import { IconButton } from "../../design-system/kit";
 import { LessonFrame, LessonCallout, LessonScore } from "../../components/lesson/LessonFrame";
+import { CodeSpans, withoutCodeSpans } from "../../components/lesson/CodeSpans";
+import { SourceCitations } from "../../components/lesson/SourceCitations";
 import { LessonSlider } from "../../components/lesson/LessonSlider";
 import { Meter } from "../../design-system/charts";
-import { questionResponse as responseForQuestion } from "@keating/learner-contracts";
+import { answerForQuizResponse, questionResponse as responseForQuestion, quizResponseForAnswer } from "@keating/learner-contracts";
+export { answerForQuizResponse } from "@keating/learner-contracts";
 import { openUiDiagnosticComponentForNode } from "../../../../packages/learner-contracts/src/openui-diagnostic-turn";
 import { useQuizPerformance } from "../../components/QuizPerformanceEstimate";
 import { MAX_RECORDING_SECONDS, ResponseCapture } from "../../components/ResponseCapture";
@@ -25,6 +29,7 @@ import { CompletionMark, RoundProgress } from "../../components/quiz/ActivityGam
 import { QuizCountdown } from "../../components/quiz/QuizCountdown";
 import { QuizTimingTracker } from "../../components/quiz/timing";
 import { formatQuizDuration, isQuickQuizAnswer } from "../../components/quiz/game";
+import { CardText } from "../../components/flashcards/CardText";
 import { FlashcardTimer } from "../../components/flashcards/FlashcardTimer";
 import { useFlashcardAutoReveal } from "../../components/flashcards/useFlashcardAutoReveal";
 import "./activity.css";
@@ -42,7 +47,7 @@ import { MarkdownBlock } from "../../components/MarkdownBlock";
 import { parseQuestionTemplate } from "../../components/question-template";
 import { QuizGradesContext } from "../../components/quiz-grades-context";
 import { applyReview, formatInterval, initialSrsState } from "../srs";
-import { objectiveCredit, type QuizOutcome, quizOutcome, summarizeQuiz } from "./quiz-progress";
+import { objectiveCredit, type QuizGrade, type QuizOutcome, quizOutcome, quizResultId, summarizeQuiz } from "./quiz-progress";
 import type { SharedUiActionIntent } from "./shared-actions";
 import { planFrameRepeats } from "./plan-frame-copy";
 
@@ -138,26 +143,11 @@ export function questionResponseHasWork(question: UiQuestion, response: UiQuesti
 	return response.rows.some((row) => row.optionId !== "" || (row.reason ?? "").trim() !== "");
 }
 
-export function answerForQuizResponse(response: UiQuestionGroupResponse): string {
-	if (response.type === "text") return response.answer;
-	if (response.type === "choice") return response.optionIds.join(",") || (response.text ?? "");
-	if (response.type === "blanks") return response.answers.join(",");
-	if (response.type === "order") return response.items.join(",");
-	return response.rows.map((row) => `${row.item}:${row.optionId}${row.reason ? ` (${row.reason})` : ""}`).join("; ");
-}
-
-export function quizResponseForAnswer(question: UiQuestion, answer: string): UiQuestionGroupResponse {
-	if (question.kind === "ordering") return { questionId: question.id, type: "order", items: answer ? answer.split(",") : [...(question.items ?? [])] };
-	if (question.kind === "blanks" || question.kind === "fill_in") return { questionId: question.id, type: "blanks", answers: answer ? answer.split(",") : [] };
-	if (question.choices) return { questionId: question.id, type: "choice", optionIds: answer ? answer.split(",") : [] };
-	return { questionId: question.id, type: "text", answer };
-}
-
 export function Question({ node, receipt, disabled, onAction, groupResponse, hideSubmit = false, completed: completedOverride = false, onResponseChange, onHint, checked = false, onAdvance }: { node: UiQuestion; receipt?: UiActionReceipt; disabled: boolean; onAction?: (event: SharedUiActionEvent) => boolean; groupResponse?: UiQuestionGroupResponse; hideSubmit?: boolean; completed?: boolean; onResponseChange?: (response: UiQuestionGroupResponse, ready: boolean) => void; onHint?: () => void; checked?: boolean; onAdvance?: () => void }) {
 	const savedAction = receipt?.action;
 	const savedAnswer = savedAction?.type === "submit-answer" ? savedAction.answer : undefined;
 	const initialRows = groupResponse?.type === "rows" ? groupResponse.rows : undefined;
-	const initialOrder = groupResponse?.type === "order" ? groupResponse.items : undefined;
+	const initialOrder = groupResponse?.type === "order" && groupResponse.items.length ? groupResponse.items : undefined;
 	const initialBlanks = groupResponse?.type === "blanks" ? groupResponse.answers : undefined;
 	const initialSelected = groupResponse?.type === "choice" ? groupResponse.optionIds : undefined;
 	const initialText = groupResponse?.type === "text" ? groupResponse.answer : groupResponse?.type === "choice" ? groupResponse.text : undefined;
@@ -210,7 +200,7 @@ export function Question({ node, receipt, disabled, onAction, groupResponse, hid
 			if (input) { event.preventDefault(); input.focus(); input.click(); }
 		}
 	}}>
-		<legend>{inlineBlanks ? node.header ?? "Fill in the blanks" : node.prompt}</legend>
+		<legend>{inlineBlanks ? node.header ?? "Fill in the blanks" : <CodeSpans text={node.prompt} />}</legend>
 		{ordering ? <OrderingList
 			node={node}
 			order={order}
@@ -234,11 +224,12 @@ export function Question({ node, receipt, disabled, onAction, groupResponse, hid
 			: blanks ? inlineBlanks
 				? <InlineBlanks node={node} values={blankAnswers} disabled={disabled || completed} onChange={(index, value) => setBlankAnswers((current) => current.map((entry, entryIndex) => entryIndex === index ? value : entry))} />
 				: <ol className="shared-blanks">{blankAnswers.map((value, index) => <li key={`${node.id}-blank-${index}`}><span className="lesson-index" aria-hidden="true">{index + 1}</span><input disabled={disabled || completed} aria-label={`Blank ${index + 1}`} value={value} onChange={(event) => setBlankAnswers((current) => current.map((entry, entryIndex) => entryIndex === index ? event.currentTarget.value : entry))} placeholder={node.blanks?.[index]?.placeholder ?? `Blank ${index + 1}`} /></li>)}</ol>
-				: node.choices ? <div className="shared-activity__choices">{multiple ? <small className="shared-activity__meta">Choose all that fit</small> : null}{node.choices.map((choice, choiceIndex) => <label key={choice.id} className="shared-activity__choice" data-state={checked ? (node.correctAnswers ?? [node.correctAnswer]).includes(choice.id) ? "correct" : selected.includes(choice.id) ? "wrong" : undefined : undefined}><input disabled={disabled || completed} type={multiple ? "checkbox" : "radio"} name={node.id} checked={selected.includes(choice.id)} onChange={() => setSelected((current) => multiple ? current.includes(choice.id) ? current.filter((id) => id !== choice.id) : [...current, choice.id] : [choice.id])} /><span className="shared-activity__letter" aria-hidden="true">{String.fromCharCode(65 + choiceIndex)}</span><span>{choice.label}</span>{checked && ((node.correctAnswers ?? [node.correctAnswer]).includes(choice.id) || selected.includes(choice.id)) ? <span className="lesson-verdict"><KeatingGlyph name={(node.correctAnswers ?? [node.correctAnswer]).includes(choice.id) ? "check" : "x"} size={13}/>{(node.correctAnswers ?? [node.correctAnswer]).includes(choice.id) ? "Correct" : "Your answer"}</span> : null}</label>)}{node.allowText ? <textarea aria-label="Your own answer" disabled={disabled || completed} value={answer} onChange={(event) => setAnswer(event.currentTarget.value)} placeholder="Or explain your own answer" /> : null}</div>
+				: node.choices ? <div className="shared-activity__choices">{multiple ? <small className="shared-activity__meta">Choose all that fit</small> : null}{node.choices.map((choice, choiceIndex) => <label key={choice.id} className="shared-activity__choice" data-state={checked ? (node.correctAnswers ?? [node.correctAnswer]).includes(choice.id) ? "correct" : selected.includes(choice.id) ? "wrong" : undefined : undefined}><input disabled={disabled || completed} type={multiple ? "checkbox" : "radio"} name={node.id} checked={selected.includes(choice.id)} onChange={() => setSelected((current) => multiple ? current.includes(choice.id) ? current.filter((id) => id !== choice.id) : [...current, choice.id] : [choice.id])} /><span className="shared-activity__letter" aria-hidden="true">{String.fromCharCode(65 + choiceIndex)}</span><span><CodeSpans text={choice.label} /></span>{checked && ((node.correctAnswers ?? [node.correctAnswer]).includes(choice.id) || selected.includes(choice.id)) ? <span className="lesson-verdict"><KeatingGlyph name={(node.correctAnswers ?? [node.correctAnswer]).includes(choice.id) ? "check" : "x"} size={13}/>{(node.correctAnswers ?? [node.correctAnswer]).includes(choice.id) ? "Correct" : "Your answer"}</span> : null}</label>)}{node.allowText ? <textarea aria-label="Your own answer" disabled={disabled || completed} value={answer} onChange={(event) => setAnswer(event.currentTarget.value)} placeholder="Or explain your own answer" /> : null}</div>
 					: node.kind === "slider" ? <LessonSlider className="shared-activity__slider" label="Your answer" disabled={disabled || completed} min={node.min ?? 0} max={node.max ?? 100} step={node.step ?? 1} start={node.min ?? 0} value={Number(answer || node.min || 0)} format={formatSliderValue} onChange={(value) => setAnswer(String(value))} />
 						: <textarea aria-label="Your answer" disabled={disabled || completed} value={answer} onChange={(event) => setAnswer(event.currentTarget.value)} placeholder="Type your answer" />}
 		{node.hint ? <details className="shared-activity__hint" onToggle={(event) => { if (event.currentTarget.open) onHint?.(); }}><summary onClick={onHint}><KeatingGlyph name="bulb" size={15} />Hint</summary><p>{node.hint}</p></details> : null}
 		{completed ? !hideSubmit ? <p role="status" className="lesson-status" data-tone="ok">Answer saved.</p> : null : !hideSubmit ? <button className="shared-activity__primary" type="button" disabled={disabled || !ready} onClick={submit}>Send answer <KeatingGlyph name="send" size={17} /></button> : null}
+		{completed ? <SourceCitations citations={node.citations} /> : null}
 	</fieldset>;
 }
 
@@ -292,9 +283,9 @@ function OrderingList({ node, order, disabled, onReorder }: { node: UiQuestion; 
 		>
 			<KeatingGlyph name="grip" size={13} className="shared-order__grip" />
 			<span className="lesson-index">{index + 1}</span>
-			<span className="shared-order__text">{item}</span>
-			<IconButton size="sm" glyph="chevu" disabled={disabled || index === 0} label={`Move ${item} up`} onClick={() => move(index, index - 1)} />
-			<IconButton size="sm" glyph="down" disabled={disabled || index === order.length - 1} label={`Move ${item} down`} onClick={() => move(index, index + 1)} />
+			<span className="shared-order__text"><CodeSpans text={item} /></span>
+			<IconButton size="sm" glyph="chevu" disabled={disabled || index === 0} label={`Move ${withoutCodeSpans(item)} up`} onClick={() => move(index, index - 1)} />
+			<IconButton size="sm" glyph="down" disabled={disabled || index === order.length - 1} label={`Move ${withoutCodeSpans(item)} down`} onClick={() => move(index, index + 1)} />
 		</li>)}
 	</ol>;
 }
@@ -355,16 +346,16 @@ function RowAssignment({ node, selections, reasons, disabled, onAssign, onReason
 		onDragEnd={() => { setDragging(undefined); setOver(undefined); }}
 	>
 		<KeatingGlyph name="grip" size={13} className="shared-sort__grip" />
-		<span className="shared-sort__text">{item}</span>
+		<span className="shared-sort__text"><CodeSpans text={item} /></span>
 		<Select
 			disabled={disabled}
 			className="shared-sort__select"
-			aria-label={`${node.choiceLabel ?? "Choice"} for ${item}`}
+			aria-label={`${node.choiceLabel ?? "Choice"} for ${withoutCodeSpans(item)}`}
 			value={choiceOf(rowIndex)}
 			onValueChange={(value) => onAssign(rowIndex, value)}
 		>
 			<option value="">Unassigned</option>
-			{node.choices?.map((choice) => <option key={choice.id} value={choice.id}>{choice.label}</option>)}
+			{node.choices?.map((choice) => <option key={choice.id} value={choice.id}>{withoutCodeSpans(choice.label)}</option>)}
 		</Select>
 	</div>;
 
@@ -379,13 +370,13 @@ function RowAssignment({ node, selections, reasons, disabled, onAssign, onReason
 			{node.choices?.map((choice) => {
 				const assigned = items.map((item, index) => ({ item, index })).filter(({ index }) => choiceOf(index) === choice.id);
 				return <div key={choice.id} {...dropProps(choice.id)} className="shared-sort__column k-grid">
-					<span className="lesson-label">{choice.label}<span className="lesson-meta"> · {assigned.length}</span></span>
+					<span className="lesson-label"><CodeSpans text={choice.label} /><span className="lesson-meta"> · {assigned.length}</span></span>
 					{assigned.map(({ item, index }) => <div key={`${node.id}-assigned-${index}`} className="shared-sort__placed">
 						{itemChip(item, index)}
 						{node.requireReasons ? <input
 							disabled={disabled}
 							className="shared-sort__reason"
-							aria-label={`${node.reasonLabel ?? "Reason"} for ${item}`}
+							aria-label={`${node.reasonLabel ?? "Reason"} for ${withoutCodeSpans(item)}`}
 							value={reasons[index] ?? ""}
 							onChange={(event) => onReason(index, event.currentTarget.value)}
 							placeholder={node.reasonLabel ?? "Reason"}
@@ -462,6 +453,7 @@ function QuestionGroup({ node, receipt, disabled, onAction }: { node: Extract<Ui
 		const attempt = retryableAggregateAttempt(pendingSubmission, () => ({ type: "submit-question-group" as const, nodeId: node.id, responses: ordered }), (intent) => Boolean(onAction?.({ intent, humanFriendlyMessage: `Answered ${node.questions.length} questions${node.topic ? ` about ${node.topic}` : ""}` })));
 		setDelivered(attempt.delivered);
 		setPendingSubmission(attempt.pending);
+		if (attempt.delivered) playCue("question.complete");
 	};
 	const openWork = !finished && node.questions.some((question) => questionResponseHasWork(question, responses[question.id]));
 	return <LessonFrame glyph="help" title={node.title} kind="Quick check" data-question-group={node.id} data-open-work={openWork || undefined}>
@@ -493,7 +485,8 @@ function Quiz({ documentId, documentRevision, node, receipt, disabled, onAction 
 	const [index, setIndex] = useState(0);
 	const [showAll,setShowAll] = useState(false);
 	const [reviewMisses,setReviewMisses] = useState(false);
-	const grades = useContext(QuizGradesContext).grades[`${node.id}-result`] ?? [];
+	const resultId = saved?.resultId ?? quizResultId(documentId, node.id);
+	const grades = useContext(QuizGradesContext).grades[resultId] ?? [];
 	const [checkedAnswer,setCheckedAnswer] = useState<{id:string;answer:string}>();
 	const [reviewing, setReviewing] = useState(false);
 	const [skipped, setSkipped] = useState<string[]>(() => [...(saved?.skippedQuestionIds ?? [])]);
@@ -524,13 +517,13 @@ function Quiz({ documentId, documentRevision, node, receipt, disabled, onAction 
 		}));
 		const score = Object.values(credits).filter((credit) => credit === 1).length;
 		const partialCreditPoints = Object.values(credits).reduce((total, credit) => total + credit, 0);
-		return { type: "complete-quiz", nodeId: node.id, resultId: `${node.id}-result`, answers, score, partialCreditPoints, partialCredits: credits, timing: clock.current.finish(performance.now()), flaggedQuestionIds: flagged, pendingGradeQuestionIds: node.questions.filter((question) => !skipped.includes(question.id) && objectiveCredit(question, answerText[question.id] ?? "") === undefined).map((question) => question.id), skippedQuestionIds: skipped, ...(timedOut.length ? { timedOutQuestionIds: timedOut } : {}) };
+		return { type: "complete-quiz", nodeId: node.id, resultId, answers, score, partialCreditPoints, partialCredits: credits, timing: clock.current.finish(performance.now()), flaggedQuestionIds: flagged, pendingGradeQuestionIds: node.questions.filter((question) => !skipped.includes(question.id) && objectiveCredit(question, answerText[question.id] ?? "") === undefined).map((question) => question.id), skippedQuestionIds: skipped, ...(timedOut.length ? { timedOutQuestionIds: timedOut } : {}) };
 	};
 	const submit = () => {
 		const attempt = retryableAggregateAttempt(pendingCompletion, buildCompletion, (intent) => { prediction.prepareSubmission(intent); return Boolean(onAction?.({ intent, humanFriendlyMessage: `Completed ${node.title}` })); });
 		setFinalTiming(attempt.intent.timing);
 		if (attempt.pending !== pendingCompletion) setPendingCompletion(attempt.pending);
-		if (attempt.delivered) setDelivered(true);
+		if (attempt.delivered) { setDelivered(true); playCue("quiz.complete"); }
 	};
 	const terminal = completed || delivered;
 
@@ -580,8 +573,10 @@ function Quiz({ documentId, documentRevision, node, receipt, disabled, onAction 
 	const credit = current?.choices && ready[current.id] ? objectiveCredit(current,answerText[current.id] ?? "") : undefined;
 	const checked = Boolean(current && checkedAnswer?.id === current.id && checkedAnswer.answer === answerText[current.id]);
 	const checkOrAdvance = () => {
-		if (!locked && current && credit !== undefined && !checked) setCheckedAnswer({id:current.id, answer:answerText[current.id]!});
-		else advance();
+		if (!locked && current && credit !== undefined && !checked) {
+			setCheckedAnswer({id:current.id, answer:answerText[current.id]!});
+			playCue(answerCue(credit));
+		} else advance();
 	};
 	const advanceRef = useRef(advance);
 	advanceRef.current = advance;
@@ -623,7 +618,7 @@ function Quiz({ documentId, documentRevision, node, receipt, disabled, onAction 
 	</>}>
 		<CompletionMark>Round complete</CompletionMark>
 		{prediction.controls}
-		<QuizResults node={node} answers={answerText} skipped={skipped} flagged={flagged} timedOut={timedOut} timing={saved?.timing ?? finalTiming} showAll={showAll}/>
+		<QuizResults node={node} answers={answerText} skipped={skipped} flagged={flagged} timedOut={timedOut} timing={saved?.timing ?? finalTiming} grades={grades} showAll={showAll}/>
 		{(showAll || reviewMisses) && <div className="shared-activity__review">{(showAll ? node.questions : revisit).map(question => <Question key={question.id} node={question} disabled hideSubmit completed groupResponse={responses[question.id]}/>)}</div>}
 	</LessonFrame>;
 	const openWork = node.questions.some((question) => questionResponseHasWork(question, responses[question.id]));
@@ -671,7 +666,7 @@ function Quiz({ documentId, documentRevision, node, receipt, disabled, onAction 
 			{timedOut.includes(current.id) ? <p role="status" className="lesson-status" data-tone="bad">Time ran out here — you can still answer it.</p> : null}
 			{flagged.includes(current.id) ? <p role="status" className="lesson-status" data-tone="warn">Flagged for review.</p> : null}
 			<div className="shared-activity__round" key={current.id} onPointerDownCapture={prediction.touch} onKeyDownCapture={prediction.touch} onInputCapture={prediction.touch}><Question node={current} disabled={locked} hideSubmit groupResponse={responses[current.id]} onResponseChange={update} onHint={() => prediction.hint(current.id)} checked={checked} onAdvance={checkOrAdvance} /></div>
-			{checked && <div className="lesson-feedback" role="status" data-result={credit === 1 ? "correct" : "wrong"}><KeatingGlyph name={credit === 1 ? "check" : "x"} size={14}/><b>{credit === 1 ? "Correct" : "Not quite"}.</b> {current.explanation}</div>}
+			{checked && <div className="lesson-feedback" role="status" data-result={credit === 1 ? "correct" : "wrong"}><KeatingGlyph name={credit === 1 ? "check" : "x"} size={14}/><b>{credit === 1 ? "Correct" : "Not quite"}.</b> {current.explanation && <CodeSpans text={current.explanation} />}<SourceCitations citations={current.citations} /></div>}
 			<div className="shared-activity__nav">
 				<button className="shared-activity__quiet" data-icon type="button" disabled={locked || index === 0} onClick={() => goTo(index - 1)} aria-label="Previous question"><KeatingGlyph name="left" size={18} /></button>
 				<button className="shared-activity__quiet" data-icon type="button" disabled={locked} onClick={toggleFlag} aria-label={flagged.includes(current.id) ? "Unflag" : "Flag for review"} aria-pressed={flagged.includes(current.id)}><KeatingGlyph name="flag" size={18} /></button>
@@ -689,8 +684,7 @@ function Quiz({ documentId, documentRevision, node, receipt, disabled, onAction 
  * Reference answers are deliberately not shown — the teacher works the
  * misconception instead of handing over an answer key.
  */
-function QuizResults({ node, answers, skipped, flagged, timedOut = [], timing, showAll }: { showAll: boolean; node: Extract<UiDocumentNode, { type: "quiz" }>; answers: Record<string, string>; skipped: string[]; flagged: string[]; timedOut?: string[]; timing?: UiQuizTiming }) {
-	const grades = useContext(QuizGradesContext).grades[`${node.id}-result`] ?? [];
+function QuizResults({ node, answers, skipped, flagged, timedOut = [], timing, grades, showAll }: { showAll: boolean; node: Extract<UiDocumentNode, { type: "quiz" }>; answers: Record<string, string>; skipped: string[]; flagged: string[]; timedOut?: string[]; timing?: UiQuizTiming; grades: readonly QuizGrade[] }) {
 	const summary = summarizeQuiz(node.questions, answers, skipped, grades);
 	const partial = node.questions.filter(question => {
 		const outcome = quizOutcome(question, answers[question.id], {skipped: skipped.includes(question.id), grades});
@@ -1084,7 +1078,7 @@ function Deck({ node, receipts, disabled, onAction }: { node: Extract<UiDocument
 	const card = node.cards[index];
 	const [bookmarks,toggleBookmark] = useCardBookmarks();
 	const [settings,updateSettings] = useKeatingUiSettings();
-	const sound = settings.flashcardSoundEnabled;
+	const soundOn = !settings.sound.muted;
 	const cardButton = useRef<HTMLButtonElement>(null);
 	const [lastRating, setLastRating] = useState<number | undefined>();
 	const ratingLock = useRef(false);
@@ -1092,7 +1086,7 @@ function Deck({ node, receipts, disabled, onAction }: { node: Extract<UiDocument
 		cardKey: `${node.id}:${card?.id ?? "complete"}`,
 		revealed,
 		disabled: disabled || Boolean(pendingCompletion) || delivered || !card,
-		onReveal: () => setRevealed(true),
+		onReveal: () => { playCue("flashcard.flip"); setRevealed(true); },
 	});
 	const complete = (nextRatings: typeof ratings, pending = pendingCompletion) => {
 		if (sent.current) return false;
@@ -1103,6 +1097,7 @@ function Deck({ node, receipts, disabled, onAction }: { node: Extract<UiDocument
 			sent.current = true;
 			setDelivered(true);
 			setIndex(node.cards.length);
+			playCue("flashcard.complete");
 		}
 		return attempt.delivered;
 	};
@@ -1113,7 +1108,7 @@ function Deck({ node, receipts, disabled, onAction }: { node: Extract<UiDocument
 	const rate = (rating: 0 | 1 | 2 | 3) => {
 		if (!revealed || disabled || pendingCompletion || ratingLock.current) return;
 		ratingLock.current = true;
-		playReviewSound(ratingSound(rating), sound);
+		playCue(gradeCue(rating));
 		const outcome = applyReview(initialSrsState(Date.now()), rating, Date.now());
 		const nextRatings = [...ratings, { cardId: card.id, rating, appliedIntervalDays: outcome.appliedIntervalDays, easeAfter: outcome.next.ease }];
 		setRatings(nextRatings);
@@ -1125,7 +1120,7 @@ function Deck({ node, receipts, disabled, onAction }: { node: Extract<UiDocument
 	};
 	const ratingIcons: GlyphName[] = ["refresh", "bulb", "up", "spark"];
 	return <LessonFrame glyph="layers" title={node.title} kind="Flashcards" data-deck={node.id} footer={<>
-		<IconButton glyph={sound ? "speaker" : "mute"} label="Card sounds" pressed={sound} onClick={()=>updateSettings({flashcardSoundEnabled:!sound})}/>
+		<IconButton glyph={soundOn ? "speaker" : "mute"} label="Sounds" pressed={soundOn} onClick={()=>updateSettings({sound:{...settings.sound,muted:soundOn}})}/>
 		<IconButton glyph="bookmark" label="Keep this card" pressed={bookmarks.has(card.id)} onClick={()=>toggleBookmark(card.id)}/>
 		<small>{revealed ? "How easily did it come to you?" : "Think first, then reveal"}</small>
 	</>} onKeyDown={(event) => {
@@ -1136,11 +1131,11 @@ function Deck({ node, receipts, disabled, onAction }: { node: Extract<UiDocument
 	}}>
 		<Meter max={node.cards.length} value={index + 1} tone="ink" label="Card position" valueText={`${index + 1} of ${node.cards.length}`}/>
 		<FlashcardTimer timer={revealTimer} disabled={disabled || Boolean(pendingCompletion)} />
-		<span className="flashcard-timer-sr" aria-live="polite" aria-atomic="true">{revealed ? `Answer: ${card.back}` : ""}</span>
+		<span className="flashcard-timer-sr" aria-live="polite" aria-atomic="true">{revealed ? <>Answer: <CardText text={card.back} /></> : null}</span>
 		<div className="shared-activity__card-stack" key={card.id}>
-			<button ref={cardButton} disabled={disabled || Boolean(pendingCompletion)} className="shared-activity__card" data-revealed={revealed} type="button" aria-label={revealed ? "Hide answer" : "Reveal answer"} aria-describedby={`${node.id}-${card.id}-face`} aria-pressed={revealed} onClick={() => {if (!revealed) playReviewSound("flip", sound); setRevealed(!revealed);}}>
+			<button ref={cardButton} disabled={disabled || Boolean(pendingCompletion)} className="shared-activity__card" data-revealed={revealed} type="button" aria-label={revealed ? "Hide answer" : "Reveal answer"} aria-describedby={`${node.id}-${card.id}-face`} aria-pressed={revealed} onClick={() => { playCue("flashcard.flip"); setRevealed(!revealed); }}>
 				<small>{revealed ? "Answer" : "Recall the answer"}</small>
-				<span id={`${node.id}-${card.id}-face`} className="shared-activity__card-content" key={revealed ? "back" : "front"}>{revealed ? card.back : card.front}</span>
+				<span id={`${node.id}-${card.id}-face`} className="shared-activity__card-content" key={revealed ? "back" : "front"}><CardText text={revealed ? card.back : card.front} /></span>
 				<small><KeatingGlyph name="refresh" size={14} />{revealed ? "Tap to see the prompt" : "Reveal · Space"}</small>
 			</button>
 		</div>

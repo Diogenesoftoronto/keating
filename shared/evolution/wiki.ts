@@ -46,8 +46,8 @@ const TRACE = /^raw\/[a-f0-9-]+-train-incumbent$/;
 function text(value: unknown, limit: number): asserts value is string {
   if (typeof value !== "string" || !value.trim() || value.length > limit) throw new Error("invalid_wiki_text");
 }
-function evidence(value: unknown): asserts value is string[] {
-  if (!Array.isArray(value) || !value.length || value.length > 128 || value.some(v => typeof v !== "string" || !v || v.length > 180)
+function evidence(value: unknown, maximum = 128): asserts value is string[] {
+  if (!Array.isArray(value) || !value.length || value.length > maximum || value.some(v => typeof v !== "string" || !v || v.length > 180)
     || new Set(value).size !== value.length) throw new Error("invalid_wiki_evidence");
 }
 export function validateWiki(wiki: TeachingWiki): void {
@@ -64,7 +64,9 @@ export function validateWiki(wiki: TeachingWiki): void {
   }
   for (const p of wiki.patterns) {
     if (!SLUG.test(p.id) || ids.has(p.id) || !Number.isInteger(p.revision) || p.revision < 1 || !Number.isFinite(Date.parse(p.updatedAt))) throw new Error("invalid_wiki_pattern");
-    ids.add(p.id); text(p.title, 120); text(p.summary, 500); text(p.markdown, 12_000); evidence(p.evidenceIds);
+    ids.add(p.id); text(p.title, 120); text(p.summary, 500); text(p.markdown, 12_000);
+    // A page keeps every reference it was ever given, so only the traces behind them limit how many.
+    evidence(p.evidenceIds, known.size);
     if (p.evidenceIds.some(id => !known.has(id))) throw new Error("invalid_wiki_evidence");
   }
   for (const log of wiki.logs) {

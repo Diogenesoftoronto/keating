@@ -1,6 +1,6 @@
 import { Button, Loading } from "../design-system/kit";
 import { PlaybackPosition } from "./PlaybackPosition";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
 import { KeatingGlyph } from "../design-system/glyphs";
 import { css, cx } from "../../styled-system/css";
 import { withHyperframesBridge } from "./hyperframes-bridge";
@@ -10,18 +10,32 @@ interface HyperframesPlayerProps {
 	title: string;
 	className?: string;
 	duration?: number;
+	/** Off for a host that brings its own controls. The animation then neither shows any nor loops. */
+	controls?: boolean;
+	/** Called with every report from the frame, about twelve times a second. */
+	onState?(state: HyperframesStateMessage): void;
+	/** Called each time the frame has loaded a document. */
+	onLoad?(): void;
+	/** Sends messages to the frame. */
+	ref?: Ref<HyperframesHandle>;
 }
 
-type HyperframesCommand =
-	| { type: "keating-hyperframes-command"; action: "play" | "pause" | "replay" | "request-state" }
-	| { type: "keating-hyperframes-command"; action: "seek"; progress: number };
+export interface HyperframesHandle {
+	send(message: Record<string, unknown>): void;
+}
 
-type HyperframesStateMessage = {
+export type HyperframesCommand =
+	| { type: "keating-hyperframes-command"; action: "play" | "pause" | "replay" | "request-state"; id?: number }
+	| { type: "keating-hyperframes-command"; action: "seek"; progress: number; resume?: boolean; id?: number };
+
+export type HyperframesStateMessage = {
 	type: "keating-hyperframes-state";
 	progress: number;
 	playing: boolean;
 	hasTimeline: boolean;
 	seekable: boolean;
+	/** The `id` of the command this report answers. */
+	answers?: number;
 };
 
 type HyperframesErrorMessage = {
@@ -49,10 +63,10 @@ function isHyperframesErrorMessage(value: unknown): value is HyperframesErrorMes
 		&& message.message.trim().length > 0;
 }
 
-export function HyperframesPlayer({ html, title, className, duration }: HyperframesPlayerProps) {
+export function HyperframesPlayer({ html, title, className, duration, controls = true, onState, onLoad, ref }: HyperframesPlayerProps) {
 	const iframeRef = useRef<HTMLIFrameElement | null>(null);
 	const [playing, setPlaying] = useState(false);
-	const [looping, setLooping] = useState(true);
+	const [looping, setLooping] = useState(controls);
 	const [progress, setProgress] = useState(0);
 	const [bridgeReady, setBridgeReady] = useState(false);
 	const [hasTimeline, setHasTimeline] = useState(false);
@@ -65,6 +79,9 @@ export function HyperframesPlayer({ html, title, className, duration }: Hyperfra
 	const postCommand = (command: HyperframesCommand) => {
 		iframeRef.current?.contentWindow?.postMessage(command, "*");
 	};
+	useImperativeHandle(ref, () => ({ send: (message) => iframeRef.current?.contentWindow?.postMessage(message, "*") }), []);
+	const report = useRef(onState);
+	useEffect(() => { report.current = onState; });
 
 	useEffect(() => {
 		const handleMessage = (event: MessageEvent<unknown>) => {
@@ -81,6 +98,7 @@ export function HyperframesPlayer({ html, title, className, duration }: Hyperfra
 			setSeekable(event.data.seekable);
 			setProgress(next);
 			setPlaying(event.data.playing);
+			report.current?.(event.data);
 			if (event.data.hasTimeline && looping && event.data.playing && next >= 0.995) {
 				postCommand({ type: "keating-hyperframes-command", action: "replay" });
 			}
@@ -124,7 +142,10 @@ export function HyperframesPlayer({ html, title, className, duration }: Hyperfra
 				title={title}
 				src={src || undefined}
 				sandbox="allow-scripts"
-				onLoad={() => postCommand({ type: "keating-hyperframes-command", action: "request-state" })}
+				onLoad={() => {
+					postCommand({ type: "keating-hyperframes-command", action: "request-state" });
+					onLoad?.();
+				}}
 				className="specialist-animation-stage k-grid"
 			/>
 			{runtimeError && (
@@ -163,7 +184,7 @@ export function HyperframesPlayer({ html, title, className, duration }: Hyperfra
 					<span>The animation loaded without a controllable timeline. Its script may be blocked or still loading.</span>
 				</div>
 			)}
-			<div className="specialist-playback">
+			{controls && <div className="specialist-playback">
 				<Button variant="ghost" size="sm"
 					type="button"
 					disabled={!hasTimeline}
@@ -204,7 +225,7 @@ export function HyperframesPlayer({ html, title, className, duration }: Hyperfra
 					<KeatingGlyph name="refresh" size={14} />
 					Loop
 				</Button>
-			</div>
+			</div>}
 		</div>
 	);
 }

@@ -4,6 +4,9 @@ import type { Api, Model } from "@earendil-works/pi-ai";
 import { learningSourceHash } from "@keating/learner-contracts";
 import { createSessionId, sessionModelMetadata, sessionPreview, sessionSearchText, sessionUsage } from "../hooks/session-metadata";
 import type { SessionData, SessionMetadata } from "../types/session";
+import { isPrivateForkContextMessage } from "../../../shared/learner-words";
+
+export { isPrivateForkContextMessage };
 
 export const PRIVATE_FORK_QUOTE_MAX_CHARS = 8_000;
 export const PRIVATE_FORK_CONTEXT_MAX_CHARS = 24_000;
@@ -45,15 +48,6 @@ export interface PrivateForkProvenance {
 export type PrivateForkContextMessage = Extract<AgentMessage, { role: "user" }> & {
   keatingPrivateFork: PrivateForkProvenance;
 };
-
-/** Detect explicit metadata only. A damaged source must still stay out of assessment. */
-export function isPrivateForkContextMessage(message: unknown): boolean {
-  if (!message || typeof message !== "object") return false;
-  const marker = (message as { keatingPrivateFork?: unknown }).keatingPrivateFork;
-  return !!marker && typeof marker === "object"
-    && (marker as { version?: unknown }).version === 1
-    && (marker as { kind?: unknown }).kind === "imported-context";
-}
 
 export interface PrivateForkSessionOptions {
   /** Focus only; the composer remains responsible for sending the actual question. */

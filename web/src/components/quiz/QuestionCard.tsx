@@ -202,6 +202,11 @@ export function QuestionCard({
 				<DropdownAnswer q={q} answer={answer} revealed={revealed} correct={correct} label={displayQuestion} onChange={onChange} />
 			)}
 
+			{/* The tiles and blanks above already mark the right answer; this says why. Other types carry their own note. */}
+			{revealed && q.explanation && (q.type === "multiple_choice" || q.type === "multi_select" || q.type === "true_false" || isMultiBlankFillIn) && (
+				<div className="quiz-reveal"><KeatingGlyph name="bulb" size={13} /><p>{q.explanation}</p></div>
+			)}
+
 			{/* Partial credit badge */}
 			{revealed && credit < 1 && credit > 0 && (
 				<div className="lesson-verdict" data-result="partial"><KeatingGlyph name="minus" size={13}/>Partly · {Math.round(credit * 100)}%</div>

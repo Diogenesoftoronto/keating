@@ -1,0 +1,11 @@
+shell: 35 lines, 24 code, 4 comment, complexity 8
+summary: Build and publish the site.
+import 6 path lib/common.sh
+import 7 path ./lib/log.sh
+import 8 path .env
+10-10 + constant TARGET | readonly TARGET="dist"
+11-11 + constant MODE | MODE=release
+14-19 + function usage // Print how to use this script.
+21-26 + function build::assets
+28-28 - function _clean
+30-33 + function publish

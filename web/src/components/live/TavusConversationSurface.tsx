@@ -290,18 +290,18 @@ export default function TavusConversationSurface({
 	useEffect(() => onControlsChange?.(controls), [controls, onControlsChange]);
 
 	const status = callState === "paused"
-		? "KeatingBot is ready to join."
+		? "Keating Bot is ready to join."
 		: callState === "connecting"
 		? "Opening your camera and microphone…"
 		: callState === "waiting"
-			? "KeatingBot is joining…"
+			? "Keating Bot is joining…"
 			: error ?? notice;
 
 	return <section aria-label={title} className="lv-hosted">
 		<video ref={remoteVideoRef} autoPlay playsInline className="lv-remote"
 			style={{objectFit: playableTrack(primaryRemote, "screenVideo") ? "contain" : "cover"}}
-			aria-label={playableTrack(primaryRemote, "screenVideo") ? "KeatingBot shared activity" : "KeatingBot video"}/>
-		<audio ref={remoteAudioRef} autoPlay aria-label="KeatingBot audio"/>
+			aria-label={playableTrack(primaryRemote, "screenVideo") ? "Keating Bot shared activity" : "Keating Bot video"}/>
+		<audio ref={remoteAudioRef} autoPlay aria-label="Keating Bot audio"/>
 		<div className="lv-inset k-grid"><video ref={localVideoRef} muted autoPlay playsInline aria-label="Your camera preview"
 			hidden={!cameraOn || !localVideoTrack} style={{transform: "scaleX(-1)"}}/>
 			<span>{screenOn ? "Sharing your screen" : cameraOn && localVideoTrack ? "Your camera is on" : "Your camera is off"}</span></div>

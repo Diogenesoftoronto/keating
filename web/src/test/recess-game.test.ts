@@ -273,13 +273,13 @@ test("a gate about a picture hands the page that picture and comes down slower",
   const asked: unknown[] = [];
   const pack = { ...packs.maths, gates: [{ q: "Which labelled part holds the DNA?", a: ["Nucleus", "Ribosome", "Membrane"], image }, { q: "Plain?", a: ["Yes", "No", "Maybe"] }] };
   touchRun("follow", run => {
-    const G = run as unknown as { startGates(i: number): void; gates: { slow?: boolean } | null };
+    const G = run as unknown as { startGates(i: number): void; gates: { fall: number } | null };
     G.startGates(0);
     expect(asked.at(-1)).toMatchObject({ question: "Which labelled part holds the DNA?", image });
-    expect(G.gates?.slow).toBe(true);
+    const pictured = G.gates!.fall;
     G.gates = null;
     G.startGates(1);
     expect((asked.at(-1) as { image?: unknown }).image).toBeUndefined();
-    expect((G.gates as { slow?: boolean } | null)?.slow).toBe(false);
+    expect(pictured).toBeLessThan((G.gates as unknown as { fall: number }).fall);
   }, 0.75, { pack, ask: value => { if (value) asked.push(value); } });
 });

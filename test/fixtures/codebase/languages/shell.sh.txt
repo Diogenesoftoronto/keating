@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Build and publish the site.
+# Needs a clean checkout.
+
+set -euo pipefail
+. "$(dirname "$0")/lib/common.sh"
+source ./lib/log.sh || exit 1
+[ -f .env ] && source .env
+
+readonly TARGET="dist"
+export MODE=release
+
+# Print how to use this script.
+usage() {
+  cat <<EOF
+fake() {
+EOF
+  echo "function in_string() {"
+}
+
+function build::assets {
+  case "$1" in
+    css) echo css ;;
+    js) if [[ -n "$2" ]]; then echo js; fi ;;
+  esac
+}
+
+_clean() ( rm -rf "$TARGET" )
+
+function publish()
+{
+  for file in "$TARGET"/*; do build::assets "$file" && log "$file"; done # not code() {
+}
+
+publish "$@"

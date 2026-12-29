@@ -4,7 +4,7 @@ import { keatingStorage, sessions, updateSessionTitle } from "./keating-storage"
 import { sessionSearchText } from "./session-metadata";
 import type { SessionData, SessionMetadata } from "../types/session";
 import { buildSessionTree, type SessionTreeNode } from "../components/session-tree";
-import { StorageConversationEventStore } from "../keating/event-store/storage-adapter";
+import { clearDeletedChats } from "../keating/deleted-chats";
 import { deleteCheckpoint } from "../keating/flue/persistence";
 import {
 	type ArtifactHero,
@@ -42,23 +42,11 @@ export function notifySessionsChanged() {
 	window.dispatchEvent(new CustomEvent("keating:sessions-changed"));
 }
 
-/** Best-effort cleanup for event replay data associated with a deleted session. */
-export function clearSessionConversationEvents(id: string): void {
-	try {
-		new StorageConversationEventStore(window.localStorage).clearSession(id);
-	} catch {
-		// The durable session is already deleted; unavailable auxiliary storage
-		// must not turn that successful deletion into a user-visible failure.
-	}
-}
-
-/** Delete primary session data, then its auxiliary replay data, and notify UIs. */
+/** Delete primary session data, then what other stores kept from it, and notify UIs. */
 export async function deleteSavedSession(id: string): Promise<void> {
 	await sessions.deleteSession(id);
 	await deleteCheckpoint(id).catch(() => {});
-	// Auxiliary review data; its cleanup never turns a successful deletion into a failure.
-	await Promise.resolve().then(() => keatingStorage.deleteSessionJudgements(id)).catch(() => {});
-	clearSessionConversationEvents(id);
+	await clearDeletedChats([id]);
 	notifySessionsChanged();
 }
 

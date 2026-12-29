@@ -1,0 +1,26 @@
+rust: 56 lines, 38 code, 7 comment, complexity 3
+summary: A small parser.
+main: line 56
+import 3 name std { fmt, io }
+import 3 name std::io { Read as _ }
+import 4 name crate::lexer { Lexer, Token }
+import 5 name super::shared { * }
+import 6 name re-export self::error { Error }
+import 8 path error
+import 56 wildcard crate::inline { helper as crate::inline::helper }
+11-13 - module inline
+12-12 + function inline.helper | pub fn helper<'a>(input: &'a str) -> &'a str
+16-16 + constant MAX_DEPTH | pub const MAX_DEPTH: usize = 64 // The deepest nesting allowed.
+17-17 - variable NAME | static NAME: &str = r#"fn in_raw() { "quoted" }"#
+20-24 + trait Parse | pub trait Parse: Sized // Anything that can be parsed.
+22-22 + method Parse.parse | fn parse(tokens: &mut Lexer<'_>) -> Result<Self, Error> // Parse one value.
+23-23 + method Parse.boxed | fn boxed(self) -> Box<Self>
+27-27 + enum Value | pub enum Value<'a>
+29-29 + struct Unit
+30-30 - struct Pair | struct Pair(char, char)
+36-36 - method Wrapper.parse | fn parse(tokens: &mut Lexer<'_>) -> Result<Self, Error>
+41-41 + method Unit.new | pub const fn new() -> Self // Make one.
+42-42 - method Unit.poll | async unsafe fn poll(&self)
+46-52 + function parse | pub fn parse<T>(text: &str) -> Result<T, Error> where T: Parse // Parse a whole text.
+54-54 - macro token | macro_rules! token
+56-56 - function main | fn main()

@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
 import { createPortableLearnerEnvelope, projectActivityObservations, type JudgementCaller, type JudgementAnswer,
-  type PortableLearnerData, type TeachingPolicyTurn, type UiDocument, type UiAction } from "@keating/learner-contracts";
+  type PortableLearnerData, type TeachingPolicyTurn, type UiDocument, type UiQuestion, type UiAction } from "@keating/learner-contracts";
 import { activitySourcesFromDocuments, descriptor, selectActivityCandidate, type ActivityExposure } from "../../packages/learner-contracts/src/judgement/activity-learning";
 import { MobileActivityLearningStore } from "../src/lib/learner-repository/activity-learning";
 import { initializeRepositorySchema, LearnerRecordStore, UiActionStore, type AsyncSqlDatabase, type AsyncSqlExecutor, type SqlBindValue } from "../src/lib/learner-repository";
@@ -446,6 +446,23 @@ test("repeat work and semantic answers never become first objective labels; boun
         { type: "completed", id: "end", turnId: "turn", sequence: 1, occurredAt: new Date(time + 200).toISOString() }] }] }] as ChatSession[];
   expect(mobileActivityBoundaries(sessions)).toEqual([{ sessionId: "session", createdAt: time + 50 }]);
   await f.db.closeAsync();
+});
+
+test("arrangements and matched rows are objective outcomes, and added words are not", async () => {
+  const choices = [{ id: "solid", label: "Solid" }, { id: "gas", label: "Gas" }];
+  const questions: UiQuestion[] = [
+    { id: "steps", kind: "ordering", prompt: "Order the steps.", items: ["hit, or miss", "ask"], correctAnswers: ["ask", "hit, or miss"] },
+    { id: "states", kind: "matching", prompt: "Match the states.", items: ["ice", "steam"], choices, correctMatches: ["solid", "gas"] },
+    { id: "pick", kind: "choice", prompt: "Which is ice?", choices, correctAnswer: "solid", allowText: true },
+  ];
+  const document: UiDocument = { schemaVersion: 1, id: "document", revision: 0, lifecycle: "ready", supportedSurfaces: ["mobile"],
+    createdAt: new Date(time).toISOString(), updatedAt: new Date(time).toISOString(), nodes: [{ type: "question-group", id: "group", questions }] };
+  const outcomes = await mobileActivityOutcomes({ schemaVersion: 1, type: "submit-question-group", documentId: "document", documentRevision: 0, nodeId: "group", idempotencyKey: "group", responses: [
+    { questionId: "steps", type: "order", items: ["ask", "hit, or miss"] },
+    { questionId: "states", type: "rows", rows: [{ item: "ice", optionId: "gas" }, { item: "steam", optionId: "solid" }] },
+    { questionId: "pick", type: "choice", optionIds: ["solid"], text: "Only below zero." },
+  ] }, document, "session", time, empty(), hash);
+  expect(outcomes.map(({ grading, score }) => [grading, score])).toEqual([["auto", 1], ["auto", 0], ["pending", undefined]]);
 });
 
 test("invalid or obsolete local policies are ignored without quarantining valid activity history", async () => {

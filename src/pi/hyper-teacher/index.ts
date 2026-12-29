@@ -9,16 +9,19 @@ import {
   ensureProjectScaffold,
   evolvePolicyArtifact,
   evolvePromptArtifact,
+  improveAccept,
   improveArtifact,
   improveHistory,
+  improveReject,
   listArtifacts,
   mapTopicArtifact,
   planTopicArtifact,
   timelineArtifact,
   verifyTopicArtifact
 } from "../../core/project.js";
+import { promptEvolutionSummary } from "../../core/prompt-evolution.js";
 import { learnerStatePath } from "../../core/paths.js";
-import { loadLearnerState, recordFeedback, recordSessionStart, saveLearnerState } from "../../core/learner-state.js";
+import { feedbackOnlyTopics, loadLearnerState, recordFeedback, recordSessionStart, updateLearnerState } from "../../core/learner-state.js";
 import { DEFAULT_PI_PROVIDER, loadKeatingConfig } from "../../core/config.js";
 import {
   envWithProviderAliases,
@@ -37,10 +40,10 @@ import { runKeatingSetupInTui } from "./setup-wizard.js";
 import { runPiPackagesCommand } from "./commands/packages.js";
 import { registerKeatingTools, setActiveCtx } from "./tools/index.js";
 import { registerSpeechTool } from "./tools/speech.js";
-import { feedbackOnlyTopics } from "./tools/shared.js";
+import { recordTerminalQuiz } from "./tools/teaching.js";
 import { registerPiUiActionCommand } from "../../tui/ui/rpc-action-transport.js";
 import registerKeatingProviders from "../providers-extension.js";
-import { activeTeachingPrompt, teachingBasePrompt } from "../../core/teaching-evolution.js";
+import { activeTeachingPrompt, standardTeachingPrompt, teachingBasePrompt, type SessionTeaching } from "../../core/teaching-evolution.js";
 import { appendLearnerContext, loadLearnerContext, stripLearnerContext } from "../../core/learner-context.js";
 import { createCliMemoryAdmissionController } from "../../judgement/cli-memory-admission.js";
 import { captureCliFeedback, captureCliLearnerMessages, captureCliQuiz } from "../../core/learner-events.js";
@@ -52,8 +55,16 @@ function topicFromArgs(args: string | string[]): string {
 let greetingShown = false;
 
 export default function hyperteacher(pi: any): void {
-  let pinnedTeaching: Awaited<ReturnType<typeof activeTeachingPrompt>> | null = null;
+  let pinnedTeaching: SessionTeaching | null = null;
   let hostTeachingBase = "";
+  /** A damaged or missing record must not cost the session its tools and learner context. */
+  const sessionTeaching = async (ctx: any, pinned?: { revisionId: string; experimentId?: string }): Promise<SessionTeaching> => {
+    try { return await activeTeachingPrompt(ctx.cwd, pinned); }
+    catch {
+      info(ctx, "The saved teaching revision could not be verified, so this session uses Keating's standard teaching.");
+      return standardTeachingPrompt();
+    }
+  };
   let memoryAdmission: ReturnType<typeof createCliMemoryAdmissionController> | undefined;
   let memoryAdmissionCwd: string | undefined;
   let memoryRetrievalEpoch = 0;
@@ -74,7 +85,10 @@ export default function hyperteacher(pi: any): void {
     memoryAdmissionCwd = undefined;
   });
   if (typeof pi.registerProvider === "function") registerKeatingProviders(pi);
-  registerPiUiActionCommand(pi);
+  registerPiUiActionCommand(pi, async (action, document, ctx) => {
+    try { await recordTerminalQuiz(ctx.cwd, action, document); }
+    catch { info(ctx, "Your answers are saved, but this quiz could not be added to your learner record."); }
+  });
 
   pi.registerCommand("plan", {
     description: "Generate a deterministic lesson plan artifact for a topic.",
@@ -130,7 +144,7 @@ export default function hyperteacher(pi: any): void {
       ctx.ui.setEditorText(`read ${relative(ctx.cwd, artifact.reportPath)}`);
       info(
         ctx,
-        `Benchmark score ${artifact.overallScore.toFixed(2)} saved to ${relative(ctx.cwd, artifact.reportPath)}${artifact.tracePath ? ` with trace ${relative(ctx.cwd, artifact.tracePath)}` : ""}`
+        `Benchmark score ${artifact.overallScore === null ? "unknown: no learner evidence yet. Report" : artifact.overallScore.toFixed(2)} saved to ${relative(ctx.cwd, artifact.reportPath)}${artifact.tracePath ? ` with trace ${relative(ctx.cwd, artifact.tracePath)}` : ""}`
       );
     }
   });
@@ -143,21 +157,18 @@ export default function hyperteacher(pi: any): void {
       ctx.ui.setEditorText(`read ${relative(ctx.cwd, artifact.reportPath)}`);
       info(
         ctx,
-        `Policy evolved to ${artifact.bestScore.toFixed(2)} and saved to ${relative(ctx.cwd, artifact.policyPath)}${artifact.tracePath ? ` with trace ${relative(ctx.cwd, artifact.tracePath)}` : ""}`
+        `Unvalidated proposals saved to ${relative(ctx.cwd, artifact.proposalPath)}${artifact.tracePath ? ` with trace ${relative(ctx.cwd, artifact.tracePath)}` : ""}. The active policy is unchanged.`
       );
     }
   });
 
   pi.registerCommand("prompt-evolve", {
-    description: "Evolve a prompt template using prompt-learning feedback and PROSPER-style selection.",
+    description: "Propose a revised prompt template from prompt-learning feedback and PROSPER-style selection. The source prompt stays as it is.",
     handler: async (args: string[], ctx: any) => {
       const promptName = topicFromArgs(args) || "learn";
       const artifact = await evolvePromptArtifact(ctx.cwd, promptName, "pi");
       ctx.ui.setEditorText(`read ${relative(ctx.cwd, artifact.reportPath)}`);
-      info(
-        ctx,
-        `Prompt ${promptName} evolved to ${artifact.bestScore.toFixed(2)} and saved to ${relative(ctx.cwd, artifact.evolvedPromptPath)}`
-      );
+      info(ctx, promptEvolutionSummary(ctx.cwd, promptName, artifact));
     }
   });
 
@@ -274,10 +285,7 @@ export default function hyperteacher(pi: any): void {
         return true;
       });
       const topic = filtered.slice(1).join(" ") || "general";
-      const statePath = learnerStatePath(ctx.cwd);
-      const state = await loadLearnerState(statePath);
-      recordFeedback(state, topic, signal, comment);
-      await saveLearnerState(statePath, state);
+      const state = await updateLearnerState(learnerStatePath(ctx.cwd), (saved) => recordFeedback(saved, topic, signal, comment));
       await captureCliFeedback(ctx.cwd, ctx.sessionManager, state.feedback.at(-1)!).catch(() => {
         info(ctx, "Feedback saved; its training-event reference could not be recorded.");
       });
@@ -289,19 +297,24 @@ export default function hyperteacher(pi: any): void {
   pi.registerCommand("improve", {
     description: "Generate a self-improvement proposal by diagnosing benchmark weaknesses.",
     handler: async (args: string[], ctx: any) => {
-      const sub = topicFromArgs(args).toLowerCase();
+      const [sub = "", proposalId = ""] = topicFromArgs(args).toLowerCase().split(/\s+/);
       if (sub === "history") {
         const md = await improveHistory(ctx.cwd);
         ctx.ui.setEditorText(md);
         info(ctx, "Loaded improvement history into the editor.");
         return;
       }
-      info(ctx, "Running benchmark and diagnosing weaknesses...");
+      if (sub === "accept" || sub === "reject") {
+        if (!proposalId) info(ctx, `Usage: /improve ${sub} <proposal id>`);
+        else info(ctx, sub === "accept" ? await improveAccept(ctx.cwd, proposalId) : (await improveReject(ctx.cwd, proposalId)).message);
+        return;
+      }
+      info(ctx, "Running benchmark and diagnosing weaknesses…");
       const artifact = await improveArtifact(ctx.cwd);
       ctx.ui.setEditorText(`read ${relative(ctx.cwd, artifact.proposalPath)}`);
       info(
         ctx,
-        `Improvement proposal ${artifact.proposal.id} targets ${artifact.proposal.targets.map(t => t.file).join(", ")}`
+        `Improvement proposal ${artifact.proposal.id} targets ${artifact.files.join(", ")}`
       );
     }
   });
@@ -350,7 +363,7 @@ export default function hyperteacher(pi: any): void {
         `Topics covered: ${state.coveredTopics.length}`,
         ...state.coveredTopics.slice(-10).map((t) => ` - ${t.slug} (${t.domain})`),
         ...(feedbackTopics.length > 0
-          ? [`Feedback-only topics: ${feedbackTopics.length}`, ...feedbackTopics.map((topic) => ` - ${topic}`)]
+          ? [`Feedback-only topics: ${feedbackTopics.length}`, ...feedbackTopics.slice(-10).map((topic) => ` - ${topic.slug} (${topic.domain})`)]
           : []),
         `Feedback: 👍${upCount} 👎${downCount} 🤔${confusedCount}`,
         `Misconceptions identified: ${state.identifiedMisconceptions.length}`,
@@ -391,16 +404,14 @@ export default function hyperteacher(pi: any): void {
     const priorRevision = ctx.sessionManager?.getBranch?.().find((entry: any) =>
       entry.type === "custom" && entry.customType === "keating-teaching-revision"
       && typeof entry.data?.revisionId === "string")?.data;
-    pinnedTeaching = await activeTeachingPrompt(ctx.cwd, priorRevision);
+    pinnedTeaching = await sessionTeaching(ctx, priorRevision);
     hostTeachingBase = await teachingBasePrompt();
     if (!priorRevision && typeof pi.appendEntry === "function") {
       pi.appendEntry("keating-teaching-revision", { revisionId: pinnedTeaching.revisionId, experimentId: pinnedTeaching.experimentId });
     }
-    // Record session start in learner state
-    const statePath = learnerStatePath(ctx.cwd);
-    const state = await loadLearnerState(statePath);
-    recordSessionStart(state);
-    await saveLearnerState(statePath, state);
+    await updateLearnerState(learnerStatePath(ctx.cwd), recordSessionStart).catch(() => {
+      info(ctx, "This session could not be added to the learner profile.");
+    });
     const config = await loadKeatingConfig(ctx.cwd);
     setActiveCtx(ctx);
     registerKeatingTools(pi);
@@ -450,7 +461,7 @@ export default function hyperteacher(pi: any): void {
   pi.on("before_agent_start", async (event: { systemPrompt: string; prompt?: string }, ctx: { cwd: string; sessionManager?: import("../../core/learner-memory.js").LearnerMemorySession }) => {
     const admission = resetMemoryAdmission(ctx.cwd);
     const session = ctx.sessionManager;
-    pinnedTeaching ??= await activeTeachingPrompt(ctx.cwd);
+    pinnedTeaching ??= await sessionTeaching(ctx);
     // Preserve Pi's host/user context while applying the exact evaluated teaching supplement.
     const supplement = pinnedTeaching.prompt.slice(pinnedTeaching.basePrompt.length);
     const withoutLearner = stripLearnerContext(event.systemPrompt);

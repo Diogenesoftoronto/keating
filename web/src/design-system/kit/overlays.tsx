@@ -62,7 +62,7 @@ export function AppMenu(props: Native<"div">) {
   const appOnly = import.meta.env?.KEATING_WEB_BUILD_TARGET === "app";
   const chat = appNavLinks.chat(applicationRootHref(hostname, appOnly));
   const destinations = [
-    chat, appNavLinks.courses, appNavLinks.rooms,
+    chat, appNavLinks.codebases, appNavLinks.papers, appNavLinks.courses, appNavLinks.rooms,
     [appNavLinks.activity[0], "Learning activity"],
     [appNavLinks.reviews[0], "Reviews"],
     [chat[0] + "?settings=start", "Settings"],

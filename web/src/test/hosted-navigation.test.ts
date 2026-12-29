@@ -23,7 +23,7 @@ describe("hosted site and application navigation", () => {
     expect(hostedNavigationHref("/", "keating.help", false)).toBe("/");
     expect(applicationRootHref("keating.help", false)).toBe("https://chat.keating.help/");
   });
-  it.each(["/chat", "/usage", "/bench", "/courses/example", "/coming-up", "/live", "/review/sessions/id", "/join/code"])("opens site application link %s on the app origin", path => {
+  it.each(["/chat", "/usage", "/bench", "/courses/example", "/coming-up", "/live", "/review/sessions/id", "/papers/doi/10.1371/journal.pone.0120644?view=read", "/join/code"])("opens site application link %s on the app origin", path => {
     expect(isApplicationPath(path)).toBe(true);
     expect(hostedNavigationHref(path, "keating.help", false)).toBe(`https://chat.keating.help${path === "/chat" ? "/" : path}`);
   });
@@ -52,7 +52,7 @@ describe("hosted site and application navigation", () => {
     expect(hostedNavigationHref("/chat?session=abc#turn", "chat.keating.help", true)).toBe("/?session=abc#turn");
     expect(hostedNavigationHref("/courses/example", "chat.keating.help", true)).toBe("/courses/example");
   });
-  it.each(["/pricing", "/download", "/paper", "/terms", "/privacy"])("opens app public link %s on the apex", path => {
+  it.each(["/pricing", "/download", "/paper", "/paper/read?page=4", "/terms", "/privacy"])("opens app public link %s on the apex", path => {
     expect(hostedNavigationHref(path, "chat.keating.help", true)).toBe(`https://keating.help${path}`);
   });
   it("keeps development routes local and external URLs untouched", () => {

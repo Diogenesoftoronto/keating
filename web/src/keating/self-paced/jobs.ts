@@ -34,6 +34,8 @@ export interface PrepJob {
 	error?: string;
 	/** Why a job was cancelled: the learner stopped preparation, or the plan no longer needs it. */
 	cancelledBy?: "learner" | "plan";
+	/** The learner asked for other questions: the material that is there is replaced, not kept. */
+	again?: true;
 	/** While running: when the claim lapses if its tab disappears. */
 	leaseUntil?: number;
 	createdAt: number;
@@ -46,13 +48,8 @@ export const JOB_LIMITS = {
 	leaseMs: 120_000,
 } as const;
 
-export interface PreparedMaterial {
-	explanation: string;
-	questions: ActivityMaterial["questions"];
-	groundedIn: ActivityMaterial["groundedIn"];
-	model: string;
-	tokens: number;
-}
+/** What preparing one activity gives. The queue adds where it belongs. */
+export type PreparedMaterial = Omit<ActivityMaterial, "id" | "courseId" | "activityId" | "fingerprint" | "preparedAt">;
 
 export type PrepareActivity = (course: SelfPacedCourse, activity: CourseActivity, signal: AbortSignal) => Promise<PreparedMaterial>;
 
@@ -179,7 +176,7 @@ export async function runCoursePreparation(options: RunOptions): Promise<RunOutc
 
 			// A material that already matches means an earlier run finished the work but not the bookkeeping.
 			const materials = await store.listMaterials(courseId);
-			if (materials.some((material) => material.activityId === activity.id && material.fingerprint === job.fingerprint)) {
+			if (!job.again && materials.some((material) => material.activityId === activity.id && material.fingerprint === job.fingerprint)) {
 				await store.putJob({ ...job, status: "succeeded", updatedAt: now(), leaseUntil: undefined });
 				continue;
 			}
@@ -193,14 +190,10 @@ export async function runCoursePreparation(options: RunOptions): Promise<RunOutc
 				const prepared = await prepare(course, activity, options.signal ?? new AbortController().signal);
 				const tokens = Math.max(0, Math.round(prepared.tokens));
 				// Material first, then the spend and the job: a crash between them re-checks the material and stops.
-				await store.putMaterial({
-					id: materialId(course.id, activity.id), courseId: course.id, activityId: activity.id, fingerprint: job.fingerprint,
-					explanation: prepared.explanation, questions: prepared.questions, groundedIn: prepared.groundedIn,
-					model: prepared.model, tokens, preparedAt: now(),
-				});
+				await store.putMaterial({ ...prepared, id: materialId(course.id, activity.id), courseId: course.id, activityId: activity.id, fingerprint: job.fingerprint, tokens, preparedAt: now() });
 				const latest = await store.getCourse(courseId);
 				if (latest) await store.putCourse({ ...latest, budget: { ...latest.budget, usedTokens: latest.budget.usedTokens + tokens } });
-				await store.putJob({ ...running, status: "succeeded", tokens: job.tokens + tokens, leaseUntil: undefined, updatedAt: now() });
+				await store.putJob({ ...running, status: "succeeded", again: undefined, tokens: job.tokens + tokens, leaseUntil: undefined, updatedAt: now() });
 			} catch (error) {
 				if (options.signal?.aborted) {
 					// Stopping is not a failed attempt: put the job back as it was.
@@ -219,6 +212,19 @@ export async function runCoursePreparation(options: RunOptions): Promise<RunOutc
 		}
 	});
 	return result ?? "busy";
+}
+
+/** Queues other questions for one activity. What is there stays until they have come. */
+export async function prepareAgain(store: SelfPacedStore, course: SelfPacedCourse, activityId: string, now: number): Promise<void> {
+	const activity = course.activities.find((candidate) => candidate.id === activityId);
+	if (!activity || course.status === "draft") return;
+	const id = jobId(course, activity);
+	const prior = (await store.listJobs(course.id)).find((job) => job.id === id);
+	if (prior?.status === "running") return;
+	await store.putJob({
+		...(prior ?? { id, courseId: course.id, activityId, fingerprint: activityFingerprint(course, activity), tokens: 0, createdAt: now }),
+		status: "queued", attempts: 0, again: true, error: undefined, cancelledBy: undefined, updatedAt: now,
+	});
 }
 
 /** Lets the learner try again after fixing whatever blocked preparation. */

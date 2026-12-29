@@ -10,9 +10,13 @@ import {
 	type LiveLevels,
 } from "../../keating/live-character";
 import type { LiveBoardKind } from "../../keating/live-board";
+import { STANDARD_LOOK, type CurrentBotLook } from "../../keating/habits/bot-look";
+import { dressModel } from "../companion/bot-model";
+import { redrawFace } from "../companion/faces";
+import { useBotLook } from "../companion/use-bot-look";
 import { attachBotTools } from "./bot-tools";
 import { drawSurprise, surpriseFrame, type Surprise } from "./bot-surprises";
-import { BOT_FACE_SIZE, drawBotFace, screenPose } from "./bot-face";
+import { BOT_FACE_SIZE, BOT_SCREEN, drawBotFace, drawnFace, screenPose } from "./bot-face";
 
 /**
  * The rigged Keating Bot, in WebGL.
@@ -40,7 +44,7 @@ export interface LiveBotRigProps {
 }
 
 type Three = typeof import("three");
-type Live = RefObject<LiveBotRigProps>;
+type Live = RefObject<LiveBotRigProps & { look: CurrentBotLook }>;
 
 /** How far the head turns towards the board or the learner's shared view, in radians. */
 const LOOK = { board: { yaw: 0.44, pitch: 0.04 }, shared: { yaw: -0.34, pitch: 0.2 }, learner: { yaw: 0, pitch: 0 } } as const;
@@ -149,6 +153,8 @@ async function startRig(THREE: Three, canvas: HTMLCanvasElement, live: Live, can
 	camera.lookAt(0, frame * 0.42, 0);
 
 	const updateTools = attachBotTools(model, faceTexture);
+	const outfit = dressModel(model, BOT_SCREEN);
+	scene.add(...outfit.pieces);
 	const mixer = new THREE.AnimationMixer(model);
 	// Walk is optional and owns separate joints, so a lap can run under
 	// speech, gaze and gestures without becoming a conversation state.
@@ -197,8 +203,9 @@ async function startRig(THREE: Three, canvas: HTMLCanvasElement, live: Live, can
 	let display: ReturnType<typeof screenPose> | undefined;
 	let seconds = 0;
 	const paint = (delta: number, moving: boolean) => {
-		const { state, attention, readLevels } = live.current;
+		const { state, attention, readLevels, look: worn } = live.current;
 		if (state !== shown) show(state, moving);
+		if (outfit.wear(worn)) faceKey = "";
 		const effect = surpriseFrame(active, performance.now(), moving);
 		if (!effect) active = undefined;
 		for (const { node, z } of keys) {
@@ -228,13 +235,16 @@ async function startRig(THREE: Three, canvas: HTMLCanvasElement, live: Live, can
 
 		display = screenPose(liveFace(state, attention, seconds, levels, !moving), state, display, moving ? delta : 0);
 		const face = display;
-		const nextKey = `${effect?.name}:${effect?.time}:${face.arc.toFixed(2)}:${face.lift.toFixed(2)}:${face.widen.toFixed(2)}:${face.eyeOpen.toFixed(1)}:${face.gazeX.toFixed(2)}:${face.gazeY.toFixed(2)}:${face.mouthOpen.toFixed(2)}:${face.smile.toFixed(1)}`;
+		// A face set may have a movement of its own, which the classic face has no need to redraw for.
+		const beat = worn.face === STANDARD_LOOK.face ? 0 : Math.floor(seconds * 12) / 3;
+		const nextKey = `${beat}:${effect?.name}:${effect?.time}:${face.arc.toFixed(2)}:${face.lift.toFixed(2)}:${face.widen.toFixed(2)}:${face.eyeOpen.toFixed(1)}:${face.gazeX.toFixed(2)}:${face.gazeY.toFixed(2)}:${face.mouthOpen.toFixed(2)}:${face.smile.toFixed(1)}`;
 		if (nextKey !== faceKey) {
 			faceKey = nextKey;
-			drawBotFace(faceContext, BOT_FACE_SIZE.width, BOT_FACE_SIZE.height, face);
+			drawBotFace(faceContext, BOT_FACE_SIZE.width, BOT_FACE_SIZE.height, face, outfit.light, redrawFace(worn.face, drawnFace(face), beat));
 			if (effect) drawSurprise(faceContext, effect.name, effect.time);
 			faceTexture.needsUpdate = true;
 		}
+		outfit.follow(camera);
 		renderer.render(scene, camera);
 		if (controls && aquarium && disco) {
 			centreKey.setFromMatrixPosition(aquarium.matrixWorld).lerp(edge.setFromMatrixPosition(disco.matrixWorld), 0.5).project(camera);
@@ -309,6 +319,7 @@ async function startRig(THREE: Three, canvas: HTMLCanvasElement, live: Live, can
 			mesh.geometry.dispose();
 			for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) material.dispose();
 		});
+		outfit.dispose();
 		faceTexture.dispose();
 		environment.dispose();
 		pmrem.dispose();
@@ -320,8 +331,9 @@ export default function LiveBotRig(props: LiveBotRigProps) {
 	const boots = useRef<HTMLButtonElement>(null);
 	const controls = useRef<HTMLDivElement>(null);
 	const canvasRef = useRef<HTMLCanvasElement>(null);
-	const live = useRef(props);
-	live.current = props;
+	const look = useBotLook();
+	const live = useRef({ ...props, look });
+	live.current = { ...props, look };
 	const { manifest, baseUrl } = props;
 
 	useEffect(() => {

@@ -1,8 +1,9 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
-import { LearnerProfile, LearnerState, TopicDefinition } from "./types.js";
+import { readFile } from "node:fs/promises";
+import { LearnerProfile, LearnerState, QuizResultRecord, TopicDefinition } from "./types.js";
 import { clamp } from "./util.js";
 import { learnerProfileNameFromPath } from "./learner-profile-selection.js";
+import { createFile, saveJsonState, withLock } from "./state-file.js";
+import { resolveTopic } from "./topics.js";
 
 const DEFAULT_LEARNER_STATE: Omit<LearnerState, "id"> = {
   coveredTopics: [],
@@ -23,31 +24,26 @@ const DEFAULT_LEARNER_STATE: Omit<LearnerState, "id"> = {
   }
 };
 
-function defaultLearnerState(): LearnerState {
-  return JSON.parse(JSON.stringify({ id: "learner-1", ...DEFAULT_LEARNER_STATE })) as LearnerState;
+function defaultLearnerState(name?: string): LearnerState {
+  const state = JSON.parse(JSON.stringify({ id: "learner-1", ...DEFAULT_LEARNER_STATE })) as LearnerState;
+  if (name !== undefined) state.id = state.profile.id = name;
+  return state;
 }
 
-export async function loadLearnerState(filePath: string): Promise<LearnerState> {
-  const name = learnerProfileNameFromPath(filePath);
+/** Fill in what an older or hand-written file leaves out. People write named profiles themselves, so those are checked in full. */
+function parseLearnerState(parsed: unknown, name: string | undefined): LearnerState {
+  const label = name ?? "learner.json";
+  const defaults = defaultLearnerState(name);
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error(`Invalid learner profile ${label}: expected an object.`);
+  const value = parsed as Record<string, unknown>;
+  if (value.profile !== undefined && (!value.profile || typeof value.profile !== "object" || Array.isArray(value.profile))) {
+    throw new Error(`Invalid learner profile ${label}: profile must be an object.`);
+  }
+  for (const key of ["coveredTopics", "identifiedMisconceptions", "feedback", "quizResults", "sessions"] as const) {
+    if (value[key] !== undefined && !Array.isArray(value[key])) throw new Error(`Invalid learner profile ${label}: ${key} must be an array.`);
+  }
+  const profile = value.profile as Record<string, unknown> | undefined;
   if (name !== undefined) {
-    const defaults = defaultLearnerState();
-    defaults.id = name;
-    defaults.profile.id = name;
-    let parsed: unknown;
-    try { parsed = JSON.parse(await readFile(filePath, "utf8")); }
-    catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return defaults;
-      throw new Error(`Cannot load learner profile ${name}: expected a valid JSON learner-state object.`, { cause: error });
-    }
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error(`Invalid learner profile ${name}: expected an object.`);
-    const value = parsed as Record<string, unknown>;
-    if (value.profile !== undefined && (!value.profile || typeof value.profile !== "object" || Array.isArray(value.profile))) {
-      throw new Error(`Invalid learner profile ${name}: profile must be an object.`);
-    }
-    for (const key of ["coveredTopics", "identifiedMisconceptions", "feedback", "quizResults", "sessions"] as const) {
-      if (value[key] !== undefined && !Array.isArray(value[key])) throw new Error(`Invalid learner profile ${name}: ${key} must be an array.`);
-    }
-    const profile = value.profile as Record<string, unknown> | undefined;
     if (profile?.background !== undefined && typeof profile.background !== "string") throw new Error(`Invalid learner profile ${name}: background must be text.`);
     for (const key of Object.keys(defaults.profile).filter((key) => key !== "id")) {
       if (profile?.[key] !== undefined && (typeof profile[key] !== "number" || !Number.isFinite(profile[key]) || Number(profile[key]) < 0 || Number(profile[key]) > 1)) {
@@ -56,53 +52,115 @@ export async function loadLearnerState(filePath: string): Promise<LearnerState> 
     }
     if ((value.id !== undefined && (typeof value.id !== "string" || !value.id.trim())) ||
       (profile?.id !== undefined && (typeof profile.id !== "string" || !profile.id.trim()))) throw new Error(`Invalid learner profile ${name}: ids must be nonempty text.`);
-    return { ...defaults, ...value, profile: { ...defaults.profile, ...profile } } as LearnerState;
   }
-  // Read JSON from filePath. If file doesn't exist or is invalid, return default with id "learner-1"
-  try {
-    const raw = await readFile(filePath, "utf8");
-    const state = JSON.parse(raw) as LearnerState;
-    if (!Array.isArray(state.quizResults)) state.quizResults = [];
-    return state;
-  } catch {
-    return defaultLearnerState();
+  const state = { ...defaults, ...value, profile: { ...defaults.profile, ...profile } } as LearnerState;
+  state.coveredTopics = state.coveredTopics.filter(Boolean);
+  coverSavedQuizzes(state);
+  return state;
+}
+
+/** Quizzes saved before a quiz counted as coverage still cover their topics. */
+function coverSavedQuizzes(state: LearnerState): void {
+  const known = new Set(state.coveredTopics.map((topic) => topic.slug));
+  const missing = (state.quizResults ?? [])
+    .filter((quiz) => typeof quiz?.topic === "string" && Number.isFinite(quiz.score) && Number.isFinite(Date.parse(quiz.timestamp)))
+    .filter((quiz) => !known.has(resolveTopic(quiz.topic).slug))
+    .sort((left, right) => Date.parse(left.timestamp) - Date.parse(right.timestamp));
+  for (const quiz of missing) coverQuizzedTopic(state, quiz);
+}
+
+/**
+ * A named profile that cannot be read is an error to repair. The unnamed one
+ * starts afresh instead, and `saveLearnerState` keeps the unreadable file.
+ */
+export async function loadLearnerState(filePath: string): Promise<LearnerState> {
+  const name = learnerProfileNameFromPath(filePath);
+  let parsed: unknown;
+  try { parsed = JSON.parse(await readFile(filePath, "utf8")); }
+  catch (error) {
+    if (name === undefined || (error as NodeJS.ErrnoException).code === "ENOENT") return defaultLearnerState(name);
+    throw new Error(`Cannot load learner profile ${name}: expected a valid JSON learner-state object.`, { cause: error });
+  }
+  try { return parseLearnerState(parsed, name); }
+  catch (error) {
+    if (name === undefined) return defaultLearnerState();
+    throw error;
   }
 }
 
 export async function saveLearnerState(filePath: string, state: LearnerState): Promise<void> {
-  await mkdir(dirname(filePath), { recursive: true });
-  await writeFile(filePath, JSON.stringify(state, null, 2), "utf8");
+  const name = learnerProfileNameFromPath(filePath);
+  await saveJsonState(filePath, state, (saved) => parseLearnerState(saved, name));
+}
+
+/** Change the saved state one writer at a time, so tools and terminals that finish together all keep their change. */
+export async function updateLearnerState(filePath: string, change: (state: LearnerState) => void): Promise<LearnerState> {
+  return withLock(`${filePath}.lock`, "The learner profile is being saved elsewhere. Try again in a moment.", async () => {
+    const state = await loadLearnerState(filePath);
+    change(state);
+    await saveLearnerState(filePath, state);
+    return state;
+  }, 5_000);
 }
 
 /** Create a selected profile once; validate existing user-edited files without rewriting them. */
 export async function ensureNamedLearnerState(filePath: string): Promise<void> {
   if (learnerProfileNameFromPath(filePath) === undefined) return;
   const state = await loadLearnerState(filePath);
-  await mkdir(dirname(filePath), { recursive: true });
-  try { await writeFile(filePath, `${JSON.stringify(state, null, 2)}\n`, { encoding: "utf8", flag: "wx", mode: 0o600 }); }
-  catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; }
+  await createFile(filePath, `${JSON.stringify(state, null, 2)}\n`, 0o600);
 }
 
 export function recordTopicCoverage(
   state: LearnerState,
   topic: TopicDefinition,
-  masteryEstimate: number
+  masteryEstimate: number,
+  seenAt: string = new Date().toISOString()
 ): LearnerState {
   const existing = state.coveredTopics.find(t => t.slug === topic.slug);
   if (existing) {
-    existing.lastSeen = new Date().toISOString();
+    existing.lastSeen = seenAt;
     existing.masteryEstimate = clamp(masteryEstimate);
     existing.sessionCount += 1;
   } else {
     state.coveredTopics.push({
       slug: topic.slug,
       domain: topic.domain,
-      lastSeen: new Date().toISOString(),
+      lastSeen: seenAt,
       masteryEstimate: clamp(masteryEstimate),
       sessionCount: 1
     });
   }
   return state;
+}
+
+/** A quiz is also a visit to its topic, and the only thing here that says how well the topic is known. */
+function coverQuizzedTopic(state: LearnerState, quiz: QuizResultRecord): void {
+  const topic = resolveTopic(quiz.topic);
+  const before = state.coveredTopics.find((covered) => covered.slug === topic.slug)?.masteryEstimate;
+  const mastery = typeof before === "number" && Number.isFinite(before) ? before * 0.6 + quiz.score * 0.4 : quiz.score;
+  recordTopicCoverage(state, topic, mastery, quiz.timestamp);
+}
+
+/**
+ * Topics the learner has reacted to and never been quizzed on, the latest
+ * last. A reaction is about a reply, so it leaves mastery unknown; confusion
+ * the learner has not taken back is still a reason to return to the topic.
+ */
+export function feedbackOnlyTopics(
+  state: LearnerState
+): Array<Omit<LearnerState["coveredTopics"][number], "masteryEstimate"> & { masteryEstimate: null; confused: boolean }> {
+  const covered = new Set(state.coveredTopics.map((topic) => topic.slug));
+  const topics = new Map<string, ReturnType<typeof feedbackOnlyTopics>[number]>();
+  for (const feedback of state.feedback) {
+    const label = typeof feedback?.topic === "string" ? feedback.topic.trim() : "";
+    if (!label || label === "general") continue;
+    const { slug, domain } = resolveTopic(label);
+    if (covered.has(slug)) continue;
+    const sessionCount = (topics.get(slug)?.sessionCount ?? 0) + 1;
+    topics.delete(slug);
+    topics.set(slug, { slug, domain, lastSeen: feedback.timestamp, masteryEstimate: null, sessionCount, confused: feedback.signal === "confused" });
+  }
+  return [...topics.values()];
 }
 
 export function recordMisconception(
@@ -138,22 +196,22 @@ export function recordQuizResult(
   state: LearnerState,
   topicSlug: string,
   correct: number,
-  total: number
+  total: number,
+  id?: string
 ): LearnerState {
   if (total <= 0) return state;
   if (!state.quizResults) state.quizResults = [];
-  const score = clamp(correct / total);
-  state.quizResults.push({
+  if (id !== undefined && state.quizResults.some((saved) => saved?.id === id)) return state;
+  const quiz: QuizResultRecord = {
+    ...(id !== undefined ? { id } : {}),
     topic: topicSlug,
     timestamp: new Date().toISOString(),
     correct,
     total,
-    score
-  });
-  const covered = state.coveredTopics.find((t) => t.slug === topicSlug);
-  if (covered) {
-    covered.masteryEstimate = clamp(covered.masteryEstimate * 0.6 + score * 0.4);
-  }
+    score: clamp(correct / total)
+  };
+  state.quizResults.push(quiz);
+  coverQuizzedTopic(state, quiz);
   return state;
 }
 

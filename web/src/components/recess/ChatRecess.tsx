@@ -1,8 +1,12 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Link } from "@tanstack/react-router";
 import type { Api, Model } from "@earendil-works/pi-ai/compat";
 import { useMotionAllowed } from "../../design-system/motion";
 import { useKeatingUiSettings } from "../../hooks/use-ui-settings";
-import { sessions } from "../../hooks/keating-storage";
+import { keatingStorage, sessions } from "../../hooks/keating-storage";
+import { quoted } from "../../keating/arcade/content";
+import { recessPlay, type RecessPlay } from "../../keating/arcade/recess-play";
+import { saveGame, saveMissCards } from "../../keating/arcade/record";
 import type { HabitsCommand, HabitsMode, HabitsSnapshot } from "../../keating/habits/contracts";
 import { compileLessonPack } from "../../keating/habits/director";
 import { habitLesson, lessonForPrompt, type HabitLesson } from "../../keating/habits/lesson";
@@ -15,11 +19,14 @@ import { readRecessMastery, recordRecessKinds } from "../../keating/habits/reces
 import { judgeRecessReadiness, recessContinuePrompt, recessReadinessRules, type RecessNextMove, type RecessReadiness } from "../../keating/habits/recess-readiness";
 import { recessReviewDraft } from "../../keating/habits/recess-review";
 import { currentHabitsScope, dispatchHabits, readHabits, subscribeHabits } from "../../keating/habits/store";
+import { useBotLook } from "../companion/use-bot-look";
+import { KeatingBot } from "../KeatingBot";
 import { RecessFlight, RecessIcon, type RecessFlightSettings } from "./RecessFlight";
 import { RecessInlineMarkdown } from "./RecessLessonMarkdown";
 import { KeatingGlyph } from "../../design-system/glyphs";
 import { Select } from "../Select";
 import { loadRecessArt } from "./assets";
+import { citeInChat } from "./cite";
 import { RECESS_BOMBS, resolveBombKind } from "./engine/bombs.js";
 import { RECESS_OPEN_SESSION_EVENT, RECESS_PENDING_KEY } from "./recess-events";
 import { packs } from "./engine/packs.js";
@@ -78,6 +85,14 @@ interface Run {
   id: string; pack: RecessPack; lesson?: HabitLesson; assets: RecessBotArt; condition: typeof standard;
   loadout: RecessLoadout; scope: string; host: HTMLElement; column: { left: number; width: number } | null;
 }
+/** What became of a flight's answers. Cards are made only when the learner asks for them. */
+interface Recorded {
+  play: RecessPlay;
+  /** Answers added to the learner record; null while they are being saved. */
+  written: number | null;
+  failed: boolean;
+  cards: { state: "offer" | "saving" | "failed" } | { state: "saved"; title: string };
+}
 /** What the flight log says about charge: only what Care actually accepted. */
 type Settlement =
   | { status: "saving"; before: number }
@@ -95,13 +110,15 @@ interface Props {
   host: HTMLElement | null;
   onDraft(draft: string): void;
   onClose(): void;
+  /** Opens the list of every game, when there is one to open. */
+  onArcade?: () => void;
 }
 
 /**
  * Recess as part of the chat: the strip takes the composer's place, the flight
  * covers the thread with the same lesson, and the flight log lands back here.
  */
-export default function ChatRecess({ lesson, sessionId, model, mode, host, onDraft, onClose }: Props) {
+export default function ChatRecess({ lesson, sessionId, model, mode, host, onDraft, onClose, onArcade }: Props) {
   const [ui] = useKeatingUiSettings();
   const motionAllowed = useMotionAllowed();
   const [settings, setSettings] = useState(loadSettings);
@@ -214,6 +231,7 @@ export default function ChatRecess({ lesson, sessionId, model, mode, host, onDra
   /** The run the flight log describes: its pack holds each question's source in the chat. */
   const [landed, setLanded] = useState<Run | null>(null);
   const [citeNote, setCiteNote] = useState("");
+  const [recorded, setRecorded] = useState<Recorded | null>(null);
   const [settlement, setSettlement] = useState<Settlement | null>(null);
 
   // ── Keating's condition and the run's settlement ──
@@ -283,6 +301,8 @@ export default function ChatRecess({ lesson, sessionId, model, mode, host, onDra
   const [artAttempt, setArtAttempt] = useState(0);
   const artKey = `${settings.skin}/${casting}/${kit.join(",")}/${artAttempt}`;
   const [art, setArt] = useState<{ key: string; assets: RecessBotArt | null } | null>(null);
+  // The workshop can open beside this panel. A run in progress keeps the art it took off with.
+  const look = useBotLook();
   useEffect(() => {
     let active = true;
     loadRecessArt(casting, settings.skin === "toy", artKey.split("/")[2].split(",").filter(Boolean)).then(
@@ -290,7 +310,7 @@ export default function ChatRecess({ lesson, sessionId, model, mode, host, onDra
       () => { if (active) setArt({ key: artKey, assets: null }); },
     );
     return () => { active = false; };
-  }, [artKey, casting, settings.skin]);
+  }, [artKey, casting, settings.skin, look]);
   const assets = art?.key === artKey ? art.assets : undefined;
   const artFailed = art?.key === artKey && art.assets === null;
 
@@ -320,6 +340,8 @@ export default function ChatRecess({ lesson, sessionId, model, mode, host, onDra
     setFailure("");
     setResult(null);
     setSettlement(null);
+    setRecorded(null);
+    setCiteNote("");
     const fromChat = choice.kind === "chat";
     const explain = fromChat ? recessExplainPrompt(pack, pool) ?? undefined : undefined;
     setRun({
@@ -332,8 +354,17 @@ export default function ChatRecess({ lesson, sessionId, model, mode, host, onDra
 
   function land(flight: Run, end: RecessResult) {
     settle(flight, end, true);
-    // The next run leans toward the kinds missed here. Chat runs only: demos say nothing about this learner's lessons.
-    if (flight.lesson && currentHabitsScope() === flight.scope) recordRecessKinds(flight.scope, [...end.gates, ...(end.wind ? [end.wind] : [])]);
+    // Chat runs only: demos say nothing about this learner's lessons, and another account's run is not this one's evidence.
+    if (flight.lesson && currentHabitsScope() === flight.scope) {
+      // The next run leans toward the kinds missed here.
+      recordRecessKinds(flight.scope, [...end.gates, ...(end.wind ? [end.wind] : [])]);
+      const play = recessPlay(flight.lesson, flight.pack, end);
+      if (play.checks.length) {
+        setRecorded({ play, written: null, failed: false, cards: { state: "offer" } });
+        const saved = (written: number, failed: boolean) => setRecorded(now => now?.play === play ? { ...now, written, failed } : now);
+        void saveGame(keatingStorage, play, play.content, { sessionId, now: Date.now() }).then(written => saved(written, false), () => saved(0, true));
+      }
+    }
     setLanded(flight);
     // The engine drew a plain copy of the takeaway; the log shows the lesson's own Markdown.
     setResult(end.tldr ? { ...end, tldr: flight.pack.tldr } : end);
@@ -357,28 +388,25 @@ export default function ChatRecess({ lesson, sessionId, model, mode, host, onDra
     window.dispatchEvent(new CustomEvent(RECESS_OPEN_SESSION_EVENT, { detail: { sessionId: chat.id } }));
   }
 
-  /** Scroll the real chat to the tutor's words behind a question and mark them for a moment. */
+  async function saveCards({ play, cards: { state } }: Recorded) {
+    if (state === "saving" || state === "saved") return;
+    const show = (cards: Recorded["cards"]) => setRecorded(now => now?.play === play ? { ...now, cards } : now);
+    show({ state: "saving" });
+    try {
+      const deck = await saveMissCards(keatingStorage, play.cards, play.topic, { now: Date.now(), sessionId });
+      show({ state: "saved", title: deck.title });
+    } catch { show({ state: "failed" }); }
+  }
+
+  /** Show the tutor's words behind a question in the real chat. */
   function showSource(check: RecessCheckResult) {
-    setCiteNote("");
     const item = landed && [...landed.pack.gates, ...(landed.pack.revive ?? [])].find(question => question.id && question.id === check.id);
     const quote = item?.source?.quote;
-    if (!quote || !host) { setCiteNote("Keating can’t point to one place in the chat for that one."); return; }
-    // Probe with the longest run of plain words: maths renders differently on the page than in the quote.
-    const runs = quote.split(/[^\p{L}\p{N}'’ -]+/u).map(part => part.trim().replace(/\s+/g, " ")).filter(part => part.split(" ").length >= 2);
-    const probe = (runs.sort((a, b) => b.length - a.length)[0] ?? quote).toLowerCase().slice(0, 60);
-    const bubble = [...host.querySelectorAll<HTMLElement>(".keating-bubble")].reverse()
-      .find(node => (node.textContent ?? "").replace(/\s+/g, " ").toLowerCase().includes(probe));
-    if (!bubble) { setCiteNote("That part of the chat isn’t loaded any more."); return; }
-    // Top of the view: the Recess strip covers the bottom of the thread.
-    bubble.scrollIntoView({ block: "start", behavior: effective.calm ? "auto" : "smooth" });
-    bubble.classList.remove("recess-cited");
-    void bubble.offsetWidth;
-    bubble.classList.add("recess-cited");
-    window.setTimeout(() => bubble.classList.remove("recess-cited"), 2600);
+    setCiteNote(!quote || !host ? "Keating can’t point to one place in the chat for that one." : citeInChat(host, quote, effective.calm) ? "" : "That part of the chat isn’t loaded any more.");
   }
   const askDraft = (check: RecessCheckResult) => check.picked
-    ? `In Recess I picked “${check.picked}” for “${check.q}”, but the answer was “${check.right}”. Can you help me see why?`
-    : `In Recess I didn’t get to answer “${check.q}” (the answer was “${check.right}”). Can you walk me through it?`;
+    ? `In Recess I picked ${quoted(check.picked)} for ${quoted(check.q)}, but the answer was ${quoted(check.right)}. Can you help me see why?`
+    : `In Recess I didn’t get to answer ${quoted(check.q)} (the answer was ${quoted(check.right)}). Can you walk me through it?`;
 
   const moveLabels: Record<RecessNextMove, string> = {
     continue: "Keep learning here",
@@ -393,7 +421,9 @@ export default function ChatRecess({ lesson, sessionId, model, mode, host, onDra
   const wornNames = kit.flatMap(id => HABIT_KIT.find(item => item.id === id)?.name ?? []);
   const showGuidance = stage !== "flight" && choice.kind === "chat" && !chatReady;
   const review = result && recessReviewDraft(result);
-  const missed = result ? result.gates.some(check => !check.ok) || Boolean(result.wind && !result.wind.ok) : false;
+  /** What was missed comes first: it is what the log is for. */
+  const checks = result ? [...result.gates, ...(result.wind ? [result.wind] : [])].sort((a, b) => Number(a.ok) - Number(b.ok)) : [];
+  const missed = checks.some(check => !check.ok);
   const winLabel = result?.bossName ? `Defeated ${result.bossName}` : "Flight complete";
   const reviewIsPrimary = stage === "log" && Boolean(review) && missed;
   const title = choice.kind === "demo" ? pack?.title : chatPlayable ? chatPack?.title : readiness.topic ?? "Nothing to fly through yet";
@@ -466,7 +496,7 @@ export default function ChatRecess({ lesson, sessionId, model, mode, host, onDra
           </label>)}
         </div>
         <p className="recess-fine" aria-live="polite">{CONTROL_MODES.find(option => option.id === settings.control)?.help} Auto-aim is tighter up close. Hold Shift to steady a distant shot.</p>
-        <p className="recess-fine">On touch, hold still to focus, then drag to weave. Drag a second finger to aim or tap with two fingers to use your bomb. Space also uses your bomb. Escape lands.</p>
+        <p className="recess-fine">On touch, hold still to focus, then drag to weave. Drag a second finger to aim or tap with two fingers to use your bomb. Space also uses your bomb, P pauses and Escape lands.</p>
       </div>
 
       <div className="recess-panel-group" data-section="look" role="group" aria-labelledby={`${settingsId}-look`}>
@@ -498,8 +528,8 @@ export default function ChatRecess({ lesson, sessionId, model, mode, host, onDra
             onChange={event => setSettings(s => ({ ...s, bossScenes: event.target.checked }))} />
         </label>
         <label className="recess-row">
-          <span className="recess-row-label">Sound</span>
-          <input type="checkbox" role="switch" className="recess-switch" checked={settings.sound}
+          <span className="recess-row-label">Sound{ui.sound.muted && <small>Off, because sound is off in Settings</small>}</span>
+          <input type="checkbox" role="switch" className="recess-switch" checked={settings.sound && !ui.sound.muted} disabled={ui.sound.muted}
             onChange={event => setSettings(s => ({ ...s, sound: event.target.checked }))} />
         </label>
       </div>
@@ -521,13 +551,14 @@ export default function ChatRecess({ lesson, sessionId, model, mode, host, onDra
 
     {stage === "log" && result && <div className="recess-log" aria-label="Flight log" data-outcome={result.won ? "won" : result.quit ? "quit" : "lost"}>
       <div className="recess-log-head">
+        <KeatingBot variant="body" state={result.won ? "trophy" : result.quit ? "landing" : "dizzy"} size={76} frame={motionAllowed ? undefined : 7} label="" />
         <strong>{result.won ? winLabel : result.quit ? "Landed early" : "Out of hearts"}</strong>
         <span className="recess-log-stats">
           <span>{result.score.toLocaleString()} points</span>
           <span aria-hidden="true">·</span>
           <span>{result.kills} cleared</span>
           <span aria-hidden="true">·</span>
-          <span>{result.grazes} close calls</span>
+          <span>{result.grazes} close {result.grazes === 1 ? "call" : "calls"}</span>
           {!!result.minibosses?.length && <>
             <span aria-hidden="true">·</span>
             <span>Miniboss cleared · {result.minibosses.join(", ")}</span>
@@ -544,13 +575,7 @@ export default function ChatRecess({ lesson, sessionId, model, mode, host, onDra
         </span>
       </div>
       {(result.myths.length > 0 || result.gates.length > 0 || result.wind || result.explain) && <ul className="recess-log-list">
-        {result.myths.map((myth, index) => <li key={`m-${index}`} data-correct="true" data-kind="myth">
-          <span className="recess-log-mark" data-state="ok" role="img" aria-label="Misconception corrected"><RecessIcon name="replay" size={12}/></span>
-          <div className="recess-log-q">
-            <span className="recess-log-prompt">Not <s>{myth.wrong}</s>, but <strong>{myth.right}</strong></span>
-          </div>
-        </li>)}
-        {[...result.gates, ...(result.wind ? [result.wind] : [])].map((check, index) => <li key={`q-${index}`} data-correct={check.ok}>
+        {checks.map((check, index) => <li key={`q-${index}`} data-correct={check.ok}>
           <span className="recess-log-mark" data-state={check.ok ? "ok" : "miss"} role="img" aria-label={check.ok ? "Right" : "Missed"}>
             <RecessIcon name={check.ok ? "check" : "miss"} size={12}/>
           </span>
@@ -558,6 +583,7 @@ export default function ChatRecess({ lesson, sessionId, model, mode, host, onDra
             <span className="recess-log-prompt"><RecessInlineMarkdown text={check.q} /></span>
             {!check.ok && <span className="recess-log-picked">{check.picked ? <>You picked <RecessInlineMarkdown text={check.picked} /></> : "Time ran out"}</span>}
             <strong className="recess-log-a"><RecessInlineMarkdown text={check.right} /></strong>
+            {check.again !== undefined && <span className="recess-log-again">{check.again ? "Right when it came back before the boss" : "Missed again when it came back before the boss"}</span>}
             {!check.ok && landed?.lesson && <div className="recess-log-actions">
               <button type="button" className="recess-chip" data-glyph-host onClick={() => showSource(check)}><RecessIcon name="cite" size={13}/>Show me in chat</button>
               <button type="button" className="recess-chip" data-glyph-host onClick={() => onDraft(askDraft(check))}><RecessIcon name="chat" size={13}/>Ask Keating</button>
@@ -575,10 +601,24 @@ export default function ChatRecess({ lesson, sessionId, model, mode, host, onDra
             <strong className="recess-log-a">{result.explain.level === "sound" ? "In your own words" : <RecessInlineMarkdown text={result.explain.reference} />}</strong>
           </div>
         </li>}
+        {result.myths.map((myth, index) => <li key={`m-${index}`} data-correct="true" data-kind="myth">
+          <span className="recess-log-mark" data-state="ok" role="img" aria-label="Misconception corrected"><RecessIcon name="replay" size={12}/></span>
+          <div className="recess-log-q">
+            <span className="recess-log-prompt">Not <s>{myth.wrong}</s>, but <strong>{myth.right}</strong></span>
+          </div>
+        </li>)}
       </ul>}
-      {citeNote && <p className="recess-fine" role="status">{citeNote}</p>}
       {result.tldr && <p className="recess-takeaway"><RecessInlineMarkdown text={result.tldr} /></p>}
     </div>}
+    {stage === "log" && citeNote && <p className="recess-fine" role="status">{citeNote}</p>}
+    {stage === "log" && recorded && <p className="recess-fine" role="status">
+      {recorded.failed ? "These answers could not be saved to your learner record."
+        : recorded.written === null ? "Saving to your learner record…"
+        : recorded.written === 0 ? "Your learner record already has today’s answers to these."
+        : `${recorded.written} ${recorded.written === 1 ? "answer" : "answers"} added to your learner record.`}
+      {recorded.cards.state === "saved" && <> {recorded.play.cards.length === 1 ? "Flashcard" : "Flashcards"} saved to “{recorded.cards.title}”, due now in <Link to="/coming-up" className="recess-link">Coming up</Link>.</>}
+      {recorded.cards.state === "failed" && " The flashcards could not be saved. Try again."}
+    </p>}
 
     {showGuidance ? <div className="recess-guide" role="status">
       <p className="recess-guide-reason">
@@ -604,6 +644,12 @@ export default function ChatRecess({ lesson, sessionId, model, mode, host, onDra
           onClick={() => onDraft(review)}>
           <RecessIcon name="quiz" size={14}/>{missed ? "Quiz me on what I missed" : "Quiz me on these"}
         </button>}
+        {stage === "log" && recorded && recorded.play.cards.length > 0 && <button type="button" className="recess-key" data-glyph-host
+          aria-disabled={recorded.cards.state === "saving" || recorded.cards.state === "saved" || undefined} onClick={() => void saveCards(recorded)}>
+          <RecessIcon name="lessons" size={14}/>{recorded.cards.state === "saving" ? "Saving…"
+            : recorded.cards.state === "saved" ? `${recorded.play.cards.length === 1 ? "Flashcard" : "Flashcards"} saved`
+            : `Make ${recorded.play.cards.length === 1 ? "a flashcard" : `${recorded.play.cards.length} flashcards`}`}
+        </button>}
       </div>
       <span className="recess-source-note">
         {artFailed ? "Artwork didn’t load. Check your connection and retry."
@@ -614,6 +660,7 @@ export default function ChatRecess({ lesson, sessionId, model, mode, host, onDra
               <button type="button" className="recess-link recess-disclosure" data-glyph-host aria-expanded={picker === "demo"} onClick={() => setPicker(p => p === "demo" ? null : "demo")}>
                 Other lessons<RecessIcon name="chev" size={12}/>
               </button></>}
+        {onArcade && !artFailed && <><span className="recess-dot" aria-hidden="true"> · </span><button type="button" className="recess-link" onClick={onArcade}>More games</button></>}
       </span>
     </div>}
 
@@ -632,7 +679,7 @@ export default function ChatRecess({ lesson, sessionId, model, mode, host, onDra
     </div>}
 
     {failure && <p className="recess-fine" role="status">{failure}</p>}
-    {stage === "flight" && <p className="recess-fine" role="status">Keating is flying over {run?.lesson ? "this chat" : "the demo lesson"}. Escape lands him.</p>}
+    {stage === "flight" && <p className="recess-fine" role="status">Keating is flying over {run?.lesson ? "this chat" : "the demo lesson"}. P pauses, Escape lands.</p>}
     {/* Keyed by run id: nothing that changes after takeoff can remount or restart this flight. */}
     {stage === "flight" && run && <RecessFlight key={run.id}
       pack={run.pack} lesson={run.lesson} assets={run.assets} condition={run.condition} loadout={run.loadout} settings={effective}

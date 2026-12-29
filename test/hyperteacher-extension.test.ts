@@ -4,10 +4,16 @@ import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
+import { emptyEvolutionState } from "../shared/evolution/loop.js";
 import { configPath } from "../src/core/config.js";
+import { stripLearnerContext } from "../src/core/learner-context.js";
+import { recordQuizResult, updateLearnerState } from "../src/core/learner-state.js";
+import { currentPolicyPath, learnerStatePath } from "../src/core/paths.js";
 import { ensureProjectScaffold } from "../src/core/project.js";
+import { FileEvolutionStore } from "../src/core/teaching-evolution-store.js";
+import { teachingBasePrompt } from "../src/core/teaching-evolution.js";
 import hyperteacher, { createKeatingHeaderComponent } from "../src/pi/hyper-teacher/index.js";
-import { registerKeatingTools } from "../src/pi/hyper-teacher/tools/index.js";
+import { registerKeatingTools, setActiveCtx } from "../src/pi/hyper-teacher/tools/index.js";
 
 const ANSI_RE = /\x1b\[[0-9;]*[a-zA-Z]/g;
 
@@ -186,6 +192,44 @@ test("/bench with empty args runs suite", async () => {
   assert.ok(ctx.notifications.some((n) => n.message.includes("Benchmark score")));
 });
 
+test("/improve accept and reject decide the named proposal instead of writing another", async () => {
+  const { pi, ctx } = await setup();
+  const improve = async (args: string) => {
+    ctx.notifications.length = 0;
+    await pi.commands.get("improve")!.handler(args, ctx);
+    return ctx.notifications.map((n) => n.message).join("\n");
+  };
+  await updateLearnerState(learnerStatePath(ctx.cwd), (state) => recordQuizResult(state, "derivative", 1, 5));
+  const first = (await improve("")).match(/improve-\S+/)![0];
+  const second = (await improve("")).match(/improve-\S+/)![0];
+  assert.equal(await improve(`accept ${first}`), `Accepted ${first}.`);
+  assert.equal(await improve(`reject ${second}`), `Rejected ${second}. Its files had not changed.`);
+  assert.match(await improve("accept"), /Usage: \/improve accept/);
+  await improve("history");
+  assert.match(ctx.editorText, /Proposals: 2 \(0 pending, 1 accepted, 1 rejected\)/);
+});
+
+test("/evolve and the evolve tool name the saved proposals and claim no change of policy", async () => {
+  const { pi, ctx } = await setup();
+  await updateLearnerState(learnerStatePath(ctx.cwd), (state) => {
+    for (let index = 0; index < 5; index += 1) recordQuizResult(state, "derivative", 3, 5);
+  });
+  const policy = await readFile(currentPolicyPath(ctx.cwd), "utf8");
+  await pi.commands.get("evolve")!.handler("derivative", ctx);
+  const told = ctx.notifications.map((n) => n.message).join("\n");
+  assert.match(told, /active policy is unchanged/);
+  assert.match(told, /outputs\/evolution\/derivative\.proposals\.json/);
+  assert.doesNotMatch(told, /evolved|current-policy/);
+
+  registerKeatingTools(pi);
+  setActiveCtx(ctx);
+  try {
+    const result = await pi.tools.get("evolve")!.execute("evolve", { topic: "derivative" });
+    assert.match(result.content[0].text, /Proposals: \S*outputs\/evolution\/derivative\.proposals\.json/);
+  } finally { setActiveCtx(null); }
+  assert.equal(await readFile(currentPolicyPath(ctx.cwd), "utf8"), policy);
+});
+
 test("/policy shows current policy", async () => {
   const { pi, ctx } = await setup();
   await pi.commands.get("policy")!.handler("" as any, ctx);
@@ -260,6 +304,27 @@ test("session_start event fires notification", async () => {
   assert.ok(ctx.headerSet, "setHeader should be called for the startup card");
   assert.equal(ctx.widgetKeys.size, 0, "startup card should not occupy persistent widgets");
   assert.equal(pi.tools.has("keating_voice"), false);
+});
+
+test("teaching that cannot be verified leaves the session its tools, its memory and the standard teaching", async () => {
+  const gone = { revisionId: `sha256:${"a".repeat(64)}`, experimentId: "00000000-0000-4000-8000-000000000001" };
+  const base = await teachingBasePrompt();
+  for (const saved of ["project", "session"] as const) {
+    const { cwd, pi, ctx } = await setup();
+    if (saved === "project") {
+      await new FileEvolutionStore(cwd).writeState({
+        ...emptyEvolutionState(), active: { ...gone, generation: 1, activatedAt: "2026-01-01T00:00:00.000Z" },
+      });
+    }
+    const branch = saved === "session" ? [{ type: "custom", customType: "keating-teaching-revision", data: gone }] : [];
+    const session = { ...ctx, sessionManager: { getSessionId: () => "session-1", getBranch: () => branch } };
+    await pi.events.get("session_start")!({}, session);
+    assert.ok(pi.tools.has("quiz"), `${saved}: the tutor keeps its tools`);
+    assert.ok(ctx.notifications.some((n) => n.message.includes("standard teaching")), `${saved}: the learner is told`);
+    const turn = await pi.events.get("before_agent_start")!({ systemPrompt: base, prompt: "Hello" }, session) as unknown as { systemPrompt: string };
+    assert.equal(stripLearnerContext(turn.systemPrompt).trim(), base.trim());
+    assert.ok(turn.systemPrompt.includes("<keating-learner-context>"));
+  }
 });
 
 test("session_start surfaces missing credentials inside the TUI when shell preflight detected them", async () => {

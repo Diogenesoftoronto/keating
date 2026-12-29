@@ -1,0 +1,53 @@
+<html><?php if (true) { /* class InMarkup {} */ } ?>
+<?php
+
+/**
+ * Shop example.
+ */
+
+declare(strict_types=1);
+
+namespace Example\Shop;
+
+use Example\Model\{Item, Price as Cost};
+use Psr\Log\LoggerInterface;
+use function strlen;
+
+require_once __DIR__ . '/helpers.php';
+
+/** Keeps the items a customer wants. */
+#[Attribute(flags: 'class Fake {')]
+abstract class Cart extends Store implements \Countable
+{
+    use Loggable;
+
+    public const MAX = 100;
+    private const SECRET = 'x';
+    protected array $items = [];
+
+    public function __construct(private readonly LoggerInterface $logger, Item ...$items) { $this->items = $items; }
+
+    /**
+     * Add an item.
+     */
+    final public function add(Item $item, ?callable $then = null): static
+    {
+        $text = "function fake() { {$item->name('}')} }";
+        $done = function () use ($item) { return $item; };
+        if ($then && count($this->items) < self::MAX) { $then($item); }
+        return $this;
+    }
+
+    abstract protected function price(): Cost;
+    private function hidden() {}
+}
+
+interface Priced { public function price(): int; }
+trait Loggable { public function log(string $line) { echo <<<TEXT
+function in_heredoc() {
+TEXT; } }
+enum State: string { case Open = 'open'; public static function first(): self { return self::Open; } }
+
+if (!function_exists('cart')) {
+    function cart(): Cart { return new class extends Cart { protected function price(): Cost {} }; }
+}

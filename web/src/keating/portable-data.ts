@@ -36,6 +36,7 @@ export interface KeatingPortableImportResult extends KeatingStorageImportResult 
 function metadataForSession(data: SessionData, existing?: Partial<SessionMetadata>): SessionMetadata {
 	return {
 		id: data.id,
+		...(data.documentId ? { documentId: data.documentId } : {}),
 		title: data.title,
 		parentSessionId: data.parentSessionId,
 		forkedAt: data.forkedAt,

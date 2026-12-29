@@ -5,6 +5,8 @@
 
 import { checkedMathQuestion } from "@keating/learner-contracts";
 import { classifyLearnerTurnSignal } from "../../../shared/pedagogy/learner-turn-signal";
+import { learnerWords } from "../../../shared/learner-words";
+import { quizEvidenceScore, type QuizEvidence } from "./quiz-evidence";
 import {
 	MIN_REAL_OUTCOMES,
 	blendRealSyntheticScore,
@@ -14,25 +16,20 @@ import {
 	hasEnoughRealData,
 	simulateDeterministicTeaching,
 } from "../../../shared/pedagogy/benchmark-real";
-import { DEFAULT_ENGAGEMENT_POLICY, formatDaysAgo } from "../../../shared/pedagogy/engagement";
-import { formatMapElitesRun, placeInMapElitesGrid } from "../../../shared/pedagogy/map-elites";
+import { DEFAULT_WEIGHTS } from "../../../shared/pedagogy/policy";
 import { familyOf, guessField } from "../../../shared/pedagogy/domains";
+import { decidePromptWinner, promptHeuristicBaseline, promptRevisions, type PromptDiagnostic } from "../../../shared/pedagogy/prompt-proposals";
+import { slugIdStem, topicSlug, topicTitle } from "../../../shared/pedagogy/topic-slug";
 import type { ScoreableLearnerOutcome } from "../../../shared/pedagogy/benchmark-real";
 import type {
 	BenchmarkMeasurement,
 	BenchmarkResult,
 	BenchmarkTopicTrace,
 	Domain,
-	EngagementPolicy,
-	EvolutionCandidate,
 	LearnerProfile,
 	LearnerTurnSignal,
 	LessonPhase,
 	LessonPlan,
-	MapElitesCell,
-	MapElitesGrid,
-	MapElitesRun,
-	PolicyJudgementCandidate,
 	PromptObjectiveVector,
 	QuizLimits,
 	QuizReview,
@@ -52,6 +49,7 @@ export {
 	hasEnoughRealData,
 	simulateDeterministicTeaching,
 };
+export { clampPolicy, clampWeights, DEFAULT_POLICY, DEFAULT_WEIGHTS, parsePolicy } from "../../../shared/pedagogy/policy";
 export type { ScoreableLearnerOutcome } from "../../../shared/pedagogy/benchmark-real";
 export type {
 	BenchmarkResult,
@@ -59,14 +57,10 @@ export type {
 	BenchmarkTrace,
 	Domain,
 	EngagementPolicy,
-	EvolutionCandidate,
 	LearnerProfile,
 	LearnerTurnSignal,
 	LessonPhase,
 	LessonPlan,
-	MapElitesCell,
-	MapElitesGrid,
-	MapElitesRun,
 	PromptObjectiveVector,
 	QuizLimits,
 	QuizReview,
@@ -76,35 +70,15 @@ export type {
 	TopicBenchmark,
 	TopicDefinition,
 } from "../../../shared/pedagogy/types";
-export { DEFAULT_ENGAGEMENT_POLICY } from "../../../shared/pedagogy/engagement";
 
 // ============================================================================
 // Utilities
 // ============================================================================
 
-function clamp(value: number, min = 0, max = 1): number {
-	return Math.max(min, Math.min(max, value));
-}
-
 function mean(values: number[]): number {
 	if (values.length === 0) return 0;
 	return values.reduce((sum, v) => sum + v, 0) / values.length;
 }
-
-function slugify(text: string): string {
-	return text
-		.toLowerCase()
-		.replace(/[^a-z0-9]+/g, "-")
-		.replace(/^-|-$/g, "");
-}
-
-function titleCase(text: string): string {
-	return text
-		.split(/\s+/)
-		.map((word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
-		.join(" ");
-}
-
 
 // ============================================================================
 // Prng (from src/core/random.ts)
@@ -273,8 +247,8 @@ const TOPICS: Record<string, TopicDefinition> = {
 };
 
 function buildFallbackTopic(rawTopic: string): TopicDefinition {
-	const title = titleCase(rawTopic.trim());
-	const slug = slugify(rawTopic);
+	const title = topicTitle(rawTopic);
+	const slug = topicSlug(rawTopic);
 	const field = guessField(slug);
 	const domain = field ? familyOf(field) : "general";
 	return {
@@ -309,77 +283,14 @@ function buildFallbackTopic(rawTopic: string): TopicDefinition {
 }
 
 export function resolveTopic(query: string): TopicDefinition {
-	const normalized = slugify(query);
-	return TOPICS[normalized] ?? TOPICS[normalized.replace(/-rule$/, "")] ?? buildFallbackTopic(query);
+	const slug = topicSlug(query);
+	const known = [slug, slug.replace(/-rule$/, "")].find((key) => Object.hasOwn(TOPICS, key));
+	return known ? TOPICS[known] : buildFallbackTopic(query);
 }
 
 export function benchmarkTopics(focusTopic?: string): TopicDefinition[] {
 	if (focusTopic?.trim()) return [resolveTopic(focusTopic)];
 	return Object.values(TOPICS);
-}
-
-// ============================================================================
-// Policy
-// ============================================================================
-
-export const DEFAULT_POLICY: TeacherPolicy = {
-	name: "keating-default",
-	analogyDensity: 0.72,
-	socraticRatio: 0.66,
-	formalism: 0.64,
-	retrievalPractice: 0.74,
-	exerciseCount: 3,
-	diagramBias: 0.7,
-	reflectionBias: 0.68,
-	interdisciplinaryBias: 0.62,
-	challengeRate: 0.58,
-};
-
-export const DEFAULT_WEIGHTS: SimulationWeights = {
-	masteryGain: 0.34,
-	retention: 0.20,
-	engagement: 0.16,
-	transfer: 0.18,
-	confusion: 0.18,
-};
-
-export function clampWeights(weights: SimulationWeights): SimulationWeights {
-	const clamped: SimulationWeights = {
-		masteryGain: clamp(weights.masteryGain, 0.01, 1),
-		retention: clamp(weights.retention, 0.01, 1),
-		engagement: clamp(weights.engagement, 0.01, 1),
-		transfer: clamp(weights.transfer, 0.01, 1),
-		confusion: clamp(weights.confusion, 0.01, 1),
-	};
-	const sum =
-		clamped.masteryGain +
-		clamped.retention +
-		clamped.engagement +
-		clamped.transfer +
-		clamped.confusion;
-	if (sum === 0) return DEFAULT_WEIGHTS;
-	return {
-		masteryGain: clamped.masteryGain / sum,
-		retention: clamped.retention / sum,
-		engagement: clamped.engagement / sum,
-		transfer: clamped.transfer / sum,
-		confusion: clamped.confusion / sum,
-	};
-}
-
-export function clampPolicy(policy: TeacherPolicy): TeacherPolicy {
-	return {
-		...policy,
-		analogyDensity: clamp(policy.analogyDensity),
-		socraticRatio: clamp(policy.socraticRatio),
-		formalism: clamp(policy.formalism),
-		retrievalPractice: clamp(policy.retrievalPractice),
-		exerciseCount: Math.min(5, Math.max(1, Math.round(policy.exerciseCount))),
-		diagramBias: clamp(policy.diagramBias),
-		reflectionBias: clamp(policy.reflectionBias),
-		interdisciplinaryBias: clamp(policy.interdisciplinaryBias),
-		challengeRate: clamp(policy.challengeRate),
-	};
 }
 
 // ============================================================================
@@ -466,7 +377,7 @@ export function buildLessonPlan(topicName: string, policy: TeacherPolicy): Lesso
 
 	if (policy.socraticRatio >= 0.6) {
 		phases[0]!.bullets.unshift(`Open with a diagnostic question instead of a lecture on ${topic.title}.`);
-		phases[5]!.bullets.unshift(`Pause after each practice step and ask the learner to predict the next move.`);
+		phases.find((phase) => phase.id === "practice")!.bullets.unshift(`Pause after each practice step and ask the learner to predict the next move.`);
 	}
 
 	if (topic.domain === "code") {
@@ -615,13 +526,13 @@ export function inferBrowserLearnerTurnSignal(text: string, fallbackTopic = "gen
 	};
 }
 
-export function extractBrowserOutcomes(feedbackHistory: Array<{ topic: string; signal: "thumbs-up" | "thumbs-down" | "confused" }>, topicsExplored: string[]): BrowserLearnerOutcome[] {
+export function extractBrowserOutcomes(feedbackHistory: Array<{ topic: string; signal: "thumbs-up" | "thumbs-down" | "confused"; source?: "explicit" | "turn-analysis" }>, topicsExplored: string[]): BrowserLearnerOutcome[] {
 	return feedbackHistory.map((fb) => ({
 		topic: resolveTopic(fb.topic).slug,
 		feedbackSignal: fb.signal,
 		masteryEstimate: topicsExplored.includes(fb.topic) ? 0.6 : 0.4,
 		outcomeScore: feedbackToOutcomeScore(fb.signal),
-		evidenceKind: "explicit-feedback",
+		evidenceKind: fb.source === "turn-analysis" ? "inferred-feedback" : "explicit-feedback",
 	}));
 }
 
@@ -639,23 +550,6 @@ export function benchModelLabel(model?: BenchSessionSample["model"]): string {
 	return model.provider ? `${model.provider}/${name}` : name;
 }
 
-function benchMessageText(message: unknown): string {
-	const content = (message as { content?: unknown }).content;
-	if (typeof content === "string") return content.trim();
-	if (!Array.isArray(content)) return "";
-	return content
-		.map((item) => {
-			if (typeof item === "string") return item;
-			if (item && typeof item === "object" && typeof (item as { text?: unknown }).text === "string") {
-				return (item as { text: string }).text;
-			}
-			return "";
-		})
-		.filter(Boolean)
-		.join(" ")
-		.trim();
-}
-
 export function extractSessionTurnOutcomes(samples: BenchSessionSample[]): BrowserLearnerOutcome[] {
 	const outcomes: BrowserLearnerOutcome[] = [];
 	for (const sample of samples) {
@@ -664,9 +558,7 @@ export function extractSessionTurnOutcomes(samples: BenchSessionSample[]): Brows
 			if (!message || typeof message !== "object") continue;
 			const role = (message as { role?: unknown }).role;
 			if (role !== "user" && role !== "user-with-attachments") continue;
-			const text = benchMessageText(message);
-			if (!text) continue;
-			const inferred = inferBrowserLearnerTurnSignal(text, sample.title);
+			const inferred = inferBrowserLearnerTurnSignal(learnerWords(message), sample.title);
 			if (!inferred || inferred.topic === "general") continue;
 			outcomes.push({
 				topic: inferred.topic,
@@ -682,14 +574,13 @@ export function extractSessionTurnOutcomes(samples: BenchSessionSample[]): Brows
 }
 
 export function quizRecordsToOutcomes(
-	records: Array<{ topic: string; score: number; totalQuestions: number; sessionId?: string }>,
+	records: Array<QuizEvidence & { topic: string; sessionId?: string }>,
 	modelBySessionId?: Map<string, string>
 ): BrowserLearnerOutcome[] {
 	const outcomes: BrowserLearnerOutcome[] = [];
 	for (const record of records) {
-		if (!Number.isFinite(record.totalQuestions) || !(record.totalQuestions > 0)
-			|| !Number.isFinite(record.score) || record.score < 0 || record.score > record.totalQuestions) continue;
-		const score = clamp(record.score / record.totalQuestions);
+		const score = quizEvidenceScore(record);
+		if (score === undefined) continue;
 		outcomes.push({
 			topic: resolveTopic(record.topic).slug,
 			feedbackSignal: score >= 0.75 ? "thumbs-up" : score < 0.4 ? "thumbs-down" : "confused",
@@ -922,468 +813,6 @@ export function benchmarkToMarkdown(result: BenchmarkResult): string {
 }
 
 // ============================================================================
-// Policy Evolution (from src/core/evolution.ts)
-// ============================================================================
-
-function mutateScalar(prng: Prng, value: number, amplitude = 0.18): number {
-	return clamp(value + (prng.next() * 2 - 1) * amplitude);
-}
-
-function mutateWeights(parent: SimulationWeights, prng: Prng, amplitude = 0.12): SimulationWeights {
-	return clampWeights({
-		masteryGain: mutateScalar(prng, parent.masteryGain, amplitude),
-		retention: mutateScalar(prng, parent.retention, amplitude),
-		engagement: mutateScalar(prng, parent.engagement, amplitude),
-		transfer: mutateScalar(prng, parent.transfer, amplitude),
-		confusion: mutateScalar(prng, parent.confusion, amplitude),
-	});
-}
-
-function mutatePolicy(parent: TeacherPolicy, prng: Prng, iteration: number): TeacherPolicy {
-	return clampPolicy({
-		...parent,
-		name: `keating-candidate-${iteration}`,
-		analogyDensity: mutateScalar(prng, parent.analogyDensity),
-		socraticRatio: mutateScalar(prng, parent.socraticRatio),
-		formalism: mutateScalar(prng, parent.formalism),
-		retrievalPractice: mutateScalar(prng, parent.retrievalPractice),
-		exerciseCount: parent.exerciseCount + prng.int(-1, 1),
-		diagramBias: mutateScalar(prng, parent.diagramBias),
-		reflectionBias: mutateScalar(prng, parent.reflectionBias),
-		interdisciplinaryBias: mutateScalar(prng, parent.interdisciplinaryBias),
-		challengeRate: mutateScalar(prng, parent.challengeRate),
-	});
-}
-
-function policyVector(policy: TeacherPolicy): number[] {
-	return [
-		policy.analogyDensity,
-		policy.socraticRatio,
-		policy.formalism,
-		policy.retrievalPractice,
-		policy.exerciseCount / 5,
-		policy.diagramBias,
-		policy.reflectionBias,
-		policy.interdisciplinaryBias,
-		policy.challengeRate,
-	];
-}
-
-function euclideanDistance(a: number[], b: number[]): number {
-	let sum = 0;
-	for (let i = 0; i < a.length; i++) {
-		sum += (a[i] - b[i]) ** 2;
-	}
-	return Math.sqrt(sum / a.length);
-}
-
-function noveltyScore(existingPolicies: TeacherPolicy[], candidate: TeacherPolicy): number {
-	if (existingPolicies.length === 0) return 1;
-	const candidateVec = policyVector(candidate);
-	let minDist = Infinity;
-	for (const existing of existingPolicies) {
-		const dist = euclideanDistance(candidateVec, policyVector(existing));
-		minDist = Math.min(minDist, dist);
-	}
-	return minDist;
-}
-
-function diffPolicy(before: TeacherPolicy, after: TeacherPolicy) {
-	const keys: Array<keyof TeacherPolicy> = [
-		"analogyDensity",
-		"socraticRatio",
-		"formalism",
-		"retrievalPractice",
-		"exerciseCount",
-		"diagramBias",
-		"reflectionBias",
-		"interdisciplinaryBias",
-		"challengeRate",
-	];
-	return keys
-		.map((field) => {
-			const previous = before[field];
-			const next = after[field];
-			const delta = typeof previous === "number" && typeof next === "number" ? next - previous : 0;
-			return { field, before: previous, after: next, delta };
-		})
-		.filter((entry) => entry.delta !== 0);
-}
-
-export interface EvolutionRun {
-	baseline: BenchmarkResult;
-	best: BenchmarkResult;
-	acceptedCandidates: EvolutionCandidate[];
-	exploredCandidates: EvolutionCandidate[];
-	bestPolicy: TeacherPolicy;
-}
-
-export function evolvePolicy(
-	basePolicy: TeacherPolicy,
-	focusTopic?: string,
-	iterations = 12,
-	seed = 20260401,
-	baseWeights: SimulationWeights = DEFAULT_WEIGHTS
-): EvolutionRun {
-	const baseline = runBenchmarkSuite(basePolicy, focusTopic, seed, 3, baseWeights);
-	let best = baseline;
-	let bestWeights = baseWeights;
-	const acceptedCandidates: EvolutionCandidate[] = [];
-	const exploredCandidates: EvolutionCandidate[] = [];
-	const prng = new Prng(seed + 17);
-	const seen: TeacherPolicy[] = [basePolicy];
-
-	for (let iteration = 1; iteration <= iterations; iteration += 1) {
-		const candidatePolicy = mutatePolicy(best.policy, prng, iteration);
-		const candidateWeights = mutateWeights(bestWeights, prng);
-		const novelty = noveltyScore(seen, candidatePolicy);
-		const candidateBenchmark = runBenchmarkSuite(candidatePolicy, focusTopic, seed + iteration * 11, 3, candidateWeights);
-		const parameterDelta = diffPolicy(best.policy, candidatePolicy);
-
-		const bestWeakest = Math.min(...best.topicBenchmarks.map((entry) => entry.meanScore));
-		const candidateWeakest = Math.min(...candidateBenchmark.topicBenchmarks.map((entry) => entry.meanScore));
-		const improves = candidateBenchmark.overallScore > best.overallScore;
-		const safe = candidateWeakest >= bestWeakest - 1.5;
-		const novelEnough = novelty >= 0.05;
-
-		const candidate: EvolutionCandidate = {
-			policy: candidatePolicy,
-			benchmark: candidateBenchmark,
-			parentName: best.policy.name,
-			iteration,
-			novelty,
-			accepted: false,
-			decision: {
-				improves,
-				safe,
-				novelEnough,
-				scoreDelta: candidateBenchmark.overallScore - best.overallScore,
-				weakestTopicDelta: candidateWeakest - bestWeakest,
-				reasons: [],
-			},
-			parameterDelta,
-		};
-
-		if (improves) {
-			candidate.decision.reasons.push(`overall score improved by ${candidate.decision.scoreDelta.toFixed(2)}`);
-		} else {
-			candidate.decision.reasons.push(`overall score regressed by ${Math.abs(candidate.decision.scoreDelta).toFixed(2)}`);
-		}
-		if (safe) {
-			candidate.decision.reasons.push(`weakest-topic score stayed within tolerance (${candidate.decision.weakestTopicDelta.toFixed(2)})`);
-		} else {
-			candidate.decision.reasons.push(`weakest-topic score fell too far (${candidate.decision.weakestTopicDelta.toFixed(2)})`);
-		}
-		if (novelEnough) {
-			candidate.decision.reasons.push(`novelty ${novelty.toFixed(3)} cleared the 0.05 threshold`);
-		} else {
-			candidate.decision.reasons.push(`novelty ${novelty.toFixed(3)} was too close to archived policies`);
-		}
-
-		if (improves && safe && novelEnough) {
-			candidate.accepted = true;
-			best = candidateBenchmark;
-			bestWeights = candidateWeights;
-			acceptedCandidates.push(candidate);
-		}
-		exploredCandidates.push(candidate);
-		seen.push(candidate.policy);
-	}
-
-	return {
-		baseline,
-		best,
-		acceptedCandidates,
-		exploredCandidates,
-		bestPolicy: best.policy,
-	};
-}
-
-const DEFAULT_DESCRIPTORS = ["formalism", "socraticRatio"];
-const DEFAULT_RESOLUTION = 10;
-
-function meSelectParent(grid: MapElitesGrid, prng: Prng): { policy: TeacherPolicy; weights: SimulationWeights } {
-	const filled = Array.from(grid.cells.values()).filter((c): c is MapElitesCell => c !== null);
-	if (filled.length === 0) return { policy: DEFAULT_POLICY, weights: DEFAULT_WEIGHTS };
-	const idx = Math.floor(prng.next() * filled.length);
-	return { policy: filled[idx].policy, weights: filled[idx].weights };
-}
-
-function meRandomPolicy(prng: Prng, iteration: number): TeacherPolicy {
-	return clampPolicy({
-		name: `me-random-${iteration}`,
-		analogyDensity: prng.next(),
-		socraticRatio: prng.next(),
-		formalism: prng.next(),
-		retrievalPractice: prng.next(),
-		exerciseCount: Math.round(1 + prng.next() * 4),
-		diagramBias: prng.next(),
-		reflectionBias: prng.next(),
-		interdisciplinaryBias: prng.next(),
-		challengeRate: prng.next(),
-	});
-}
-
-function meRandomWeights(prng: Prng): SimulationWeights {
-	return clampWeights({
-		masteryGain: 0.1 + prng.next() * 0.9,
-		retention: 0.1 + prng.next() * 0.9,
-		engagement: 0.1 + prng.next() * 0.9,
-		transfer: 0.1 + prng.next() * 0.9,
-		confusion: 0.1 + prng.next() * 0.9,
-	});
-}
-
-function browserCounterfactualOutcomes(outcomes: BrowserLearnerOutcome[]): BrowserLearnerOutcome[] {
-	return outcomes.flatMap((outcome) => {
-		const variants: Array<"thumbs-up" | "thumbs-down" | "confused"> =
-			outcome.feedbackSignal === "thumbs-up"
-				? ["thumbs-up", "confused"]
-				: outcome.feedbackSignal === "confused"
-					? ["confused", "thumbs-down"]
-					: ["thumbs-down", "confused"];
-		return variants.map((signal) => ({
-			topic: outcome.topic,
-			feedbackSignal: signal,
-			masteryEstimate: signal === "thumbs-up" ? 0.75 : signal === "confused" ? 0.35 : 0.2,
-			outcomeScore: feedbackToOutcomeScore(signal),
-		}));
-	});
-}
-
-function policyJudgementVector(candidate: PolicyJudgementCandidate): number[] {
-	const mean = (values: number[]) => values.length === 0 ? 0 : values.reduce((sum, value) => sum + value, 0) / values.length;
-	const topics = candidate.benchmark.topicBenchmarks;
-	return [
-		clamp(candidate.benchmark.overallScore / 100),
-		clamp((candidate.counterfactualBenchmark?.overallScore ?? candidate.benchmark.overallScore) / 100),
-		clamp(mean(topics.map((topic) => topic.meanMasteryGain))),
-		clamp(mean(topics.map((topic) => topic.meanTransfer))),
-		clamp(1 - mean(topics.map((topic) => topic.meanConfusion))),
-		candidate.benchmark.trace.dataSource === "learner-feedback" ? 1 : candidate.benchmark.trace.dataSource === "learner-feedback-sparse" ? 0.35 : 0,
-	];
-}
-
-function prosperPolicyWinner<T extends PolicyJudgementCandidate>(candidates: T[]): T {
-	let best = candidates[0];
-	let bestScore = -Infinity;
-	for (const candidate of candidates) {
-		const left = policyJudgementVector(candidate);
-		const score = candidates.reduce((sum, opponent) => {
-			if (candidate === opponent) return sum;
-			const right = policyJudgementVector(opponent);
-			let wins = 0;
-			let losses = 0;
-			for (let index = 0; index < left.length; index++) {
-				if (left[index] > right[index]) wins += 1;
-				if (left[index] < right[index]) losses += 1;
-			}
-			const aggregateDelta = left.reduce((s, v) => s + v, 0) / left.length - right.reduce((s, v) => s + v, 0) / right.length;
-			return sum + wins - losses + aggregateDelta * 2;
-		}, 0);
-		candidate.preferenceScore = score;
-		if (score > bestScore) {
-			best = candidate;
-			bestScore = score;
-		}
-	}
-	return best;
-}
-
-export function mapElitesEvolve(
-	basePolicy: TeacherPolicy,
-	focusTopic?: string,
-	iterations = 24,
-	seed = 20260401,
-	descriptors = DEFAULT_DESCRIPTORS,
-	resolution = DEFAULT_RESOLUTION,
-	realOutcomes?: BrowserLearnerOutcome[]
-): MapElitesRun {
-	if (realOutcomes !== undefined) {
-		throw new Error("Retrospective learner records cannot validate policy evolution. Run fresh teaching episodes with independent evaluation.");
-	}
-	const prng = new Prng(seed);
-	const grid: MapElitesGrid = { descriptors, resolution, cells: new Map() };
-	const totalCells = resolution ** descriptors.length;
-	const initRandom = Math.floor(iterations * 0.25);
-
-	const baseline = runBenchmarkSuite(basePolicy, focusTopic, seed, 3, DEFAULT_WEIGHTS, realOutcomes);
-	const cfOutcomes = realOutcomes ? browserCounterfactualOutcomes(realOutcomes) : undefined;
-	const baselineCounterfactual = cfOutcomes
-		? runBenchmarkSuite(basePolicy, focusTopic, seed + 7, 3, DEFAULT_WEIGHTS, cfOutcomes)
-		: undefined;
-	placeInMapElitesGrid(grid, basePolicy, DEFAULT_WEIGHTS, baseline.overallScore, baseline, 0);
-
-	const exploredCandidates: EvolutionCandidate[] = [];
-	const judgementCandidates: PolicyJudgementCandidate[] = [{
-		label: basePolicy.name,
-		policy: basePolicy,
-		benchmark: baseline,
-		counterfactualBenchmark: baselineCounterfactual,
-		preferenceScore: 0,
-	}];
-
-	for (let i = 1; i <= iterations; i++) {
-		let candidatePolicy: TeacherPolicy;
-		let candidateWeights: SimulationWeights;
-
-		if (i <= initRandom) {
-			candidatePolicy = meRandomPolicy(prng, i);
-			candidateWeights = meRandomWeights(prng);
-		} else {
-			const parent = meSelectParent(grid, prng);
-			candidatePolicy = mutatePolicy(parent.policy, prng, i);
-			candidateWeights = mutateWeights(parent.weights, prng);
-		}
-
-		const candidateBenchmark = runBenchmarkSuite(candidatePolicy, focusTopic, seed + i * 11, 3, candidateWeights, realOutcomes);
-		const candidateCounterfactual = cfOutcomes
-			? runBenchmarkSuite(candidatePolicy, focusTopic, seed + i * 11 + 7, 3, candidateWeights, cfOutcomes)
-			: undefined;
-		const isNewCell = placeInMapElitesGrid(grid, candidatePolicy, candidateWeights, candidateBenchmark.overallScore, candidateBenchmark, i);
-
-		exploredCandidates.push({
-			policy: candidatePolicy,
-			benchmark: candidateBenchmark,
-			counterfactualBenchmark: candidateCounterfactual,
-			parentName: null,
-			iteration: i,
-			novelty: isNewCell ? 1 : 0,
-			accepted: isNewCell,
-			decision: {
-				improves: isNewCell,
-				safe: true,
-				novelEnough: isNewCell,
-				scoreDelta: 0,
-				weakestTopicDelta: 0,
-				reasons: isNewCell
-					? [`placed in new cell or improved existing cell (score ${candidateBenchmark.overallScore.toFixed(2)})`]
-					: ["discarded — cell already held a better elite"],
-			},
-			parameterDelta: [],
-		});
-		judgementCandidates.push({
-			label: candidatePolicy.name,
-			policy: candidatePolicy,
-			benchmark: candidateBenchmark,
-			counterfactualBenchmark: candidateCounterfactual,
-			preferenceScore: 0,
-		});
-	}
-
-	const prosperBest = prosperPolicyWinner(judgementCandidates);
-	for (const candidate of exploredCandidates) {
-		const judgement = judgementCandidates.find((entry) => entry.label === candidate.policy.name);
-		candidate.preferenceScore = judgement?.preferenceScore ?? 0;
-		candidate.accepted = candidate.policy.name === prosperBest.policy.name;
-	}
-	const best = prosperBest.benchmark;
-
-	return {
-		baseline,
-		best,
-		grid,
-		filledCellCount: grid.cells.size,
-		totalCells,
-		exploredCandidates,
-	};
-}
-
-export function mapElitesToEvolutionRun(run: MapElitesRun): EvolutionRun {
-	return {
-		baseline: run.baseline,
-		best: run.best,
-		acceptedCandidates: run.exploredCandidates.filter((c) => c.accepted),
-		exploredCandidates: run.exploredCandidates,
-		bestPolicy: run.best.policy,
-	};
-}
-
-export function mapElitesToMarkdown(run: MapElitesRun): string {
-	return formatMapElitesRun(run, benchmarkToMarkdown);
-}
-
-export function evolutionToMarkdown(run: EvolutionRun): string {
-	const lines = [
-		`# Evolution Report: ${run.best.policy.name}`,
-		"",
-		`- Baseline score: ${run.baseline.overallScore.toFixed(2)}`,
-		`- Best score: ${run.best.overallScore.toFixed(2)}`,
-		`- Accepted candidates: ${run.acceptedCandidates.length}`,
-		`- Explored candidates: ${run.exploredCandidates.length}`,
-		"",
-		"## Accepted Candidates",
-		"",
-	];
-
-	if (run.acceptedCandidates.length === 0) {
-		lines.push("- No candidate cleared both the novelty and safety gates in this run.");
-	} else {
-		for (const candidate of run.acceptedCandidates) {
-			lines.push(
-				`- Iteration ${candidate.iteration}: ${candidate.policy.name} scored ${candidate.benchmark.overallScore.toFixed(2)} with novelty ${candidate.novelty.toFixed(3)}.`
-			);
-		}
-	}
-
-	lines.push("");
-	lines.push("## Best Policy Parameters");
-	lines.push("");
-	lines.push(`- analogyDensity: ${run.bestPolicy.analogyDensity.toFixed(3)}`);
-	lines.push(`- socraticRatio: ${run.bestPolicy.socraticRatio.toFixed(3)}`);
-	lines.push(`- formalism: ${run.bestPolicy.formalism.toFixed(3)}`);
-	lines.push(`- exerciseCount: ${run.bestPolicy.exerciseCount}`);
-	lines.push(`- diagramBias: ${run.bestPolicy.diagramBias.toFixed(3)}`);
-	lines.push("");
-
-	return `${lines.join("\n")}\n`;
-}
-
-// ============================================================================
-// Prompt Evolution (simplified for browser)
-// ============================================================================
-
-export interface PromptEvaluationResult {
-	score: number;
-	objectives: PromptObjectiveVector;
-	feedback: string[];
-}
-
-function heuristicPromptEvaluation(promptContent: string): PromptEvaluationResult {
-	const body = promptContent.toLowerCase();
-
-	const objectives: PromptObjectiveVector = {
-		voice_divergence: clamp(0.35 + (body.includes("own words") ? 0.18 : 0) + (body.includes("personal") ? 0.15 : 0)),
-		diagnosis: clamp(0.4 + (body.includes("prerequisite") ? 0.16 : 0) + (body.includes("misconception") ? 0.12 : 0)),
-		verification: clamp(0.2 + (body.includes("verify") ? 0.18 : 0) + (body.includes("source") ? 0.15 : 0)),
-		retrieval: clamp(0.35 + (body.includes("retrieval") ? 0.18 : 0) + (body.includes("recall") ? 0.12 : 0)),
-		transfer: clamp(0.3 + (body.includes("transfer") ? 0.18 : 0) + (body.includes("bridge") ? 0.12 : 0)),
-		structure: clamp(0.45 + (body.includes("diagnose") ? 0.09 : 0) + (body.includes("reflect") ? 0.09 : 0)),
-	};
-
-	const feedback: string[] = [];
-	if (objectives.voice_divergence < 0.7) feedback.push("Add an explicit requirement that the learner restate the idea in their own words.");
-	if (objectives.diagnosis < 0.7) feedback.push("Strengthen diagnosis of prerequisite gaps and misconceptions before teaching.");
-	if (objectives.verification < 0.7) feedback.push("Include a step that distinguishes verified claims from claims that still need checking.");
-	if (objectives.retrieval < 0.7) feedback.push("Add a retrieval checkpoint that requires reconstruction rather than agreement.");
-	if (objectives.transfer < 0.7) feedback.push("Bridge the concept into a different domain or practical context before ending.");
-
-	const score =
-		objectives.voice_divergence * 14 +
-		objectives.diagnosis * 20 +
-		objectives.verification * 18 +
-		objectives.retrieval * 18 +
-		objectives.transfer * 16 +
-		objectives.structure * 14;
-
-	return { score, objectives, feedback };
-}
-
-export function evaluatePrompt(promptContent: string): PromptEvaluationResult {
-	return heuristicPromptEvaluation(promptContent);
-}
-
-// ============================================================================
 // Prompt Evolution (iterative, PROSPER-style — browser-compatible)
 // ============================================================================
 
@@ -1408,75 +837,29 @@ export interface PromptEvolutionRun {
 	acceptedCandidates: PromptEvolutionCandidate[];
 }
 
-function heuristicEvolvePrompt(basePrompt: string, evaluation: PromptEvaluationResult): string {
-	const body = basePrompt.trimEnd();
-	const additions = [
-		'4a. If the learner echoes your phrasing, stop and ask them to explain the idea again in their own words.',
-		'4b. Separate missing prerequisite, misconception, and partial intuition before choosing the next teaching move.',
-		'5a. Add one short retrieval checkpoint that the learner must answer without relying on your wording.',
-		'6a. Bridge the idea into a new domain, personal example, or practical consequence before ending.',
-		'6b. Mark any factual claim that still needs verification instead of presenting it as settled.',
-	].filter((line) => !body.includes(line));
-
-	if (additions.length === 0) {
-		return `${body}\n7a. Keep the learner cognitively active at every step. Challenge them to predict before you reveal.`;
-	}
-
-	const weakAreas: string[] = [];
-	if (evaluation.objectives.voice_divergence < 0.7) weakAreas.push("Force the learner to re-explain in their own words after each major concept.");
-	if (evaluation.objectives.diagnosis < 0.7) weakAreas.push("Before teaching, explicitly assess what the learner already knows and where gaps lie.");
-	if (evaluation.objectives.verification < 0.7) weakAreas.push("Flag unverified claims explicitly. Never present speculation as settled fact.");
-	if (evaluation.objectives.retrieval < 0.7) weakAreas.push("After each explanation, ask the learner to reconstruct the idea without looking at your words.");
-	if (evaluation.objectives.transfer < 0.7) weakAreas.push("Before concluding, bridge the concept into a different domain or practical setting.");
-
-	const targeted = weakAreas.length > 0 ? weakAreas : additions;
-	return `${body}\n${targeted.join("\n")}`;
-}
-
-function pairwisePreference(left: PromptEvolutionCandidate, right: PromptEvolutionCandidate): number {
-	const leftVector = [
-		left.objectives.voice_divergence,
-		left.objectives.diagnosis,
-		left.objectives.verification,
-		left.objectives.retrieval,
-		left.objectives.transfer,
-		left.objectives.structure,
-	];
-	const rightVector = [
-		right.objectives.voice_divergence,
-		right.objectives.diagnosis,
-		right.objectives.verification,
-		right.objectives.retrieval,
-		right.objectives.transfer,
-		right.objectives.structure,
-	];
-	let wins = 0;
-	let losses = 0;
-	for (let index = 0; index < leftVector.length; index += 1) {
-		if (leftVector[index] > rightVector[index]) wins += 1;
-		if (leftVector[index] < rightVector[index]) losses += 1;
-	}
-	const aggregateDelta = left.score - right.score;
-	return wins - losses + aggregateDelta / 25;
-}
-
-function prosperStyleWinner(candidates: PromptEvolutionCandidate[]): PromptEvolutionCandidate {
-	let best = candidates[0];
-	let bestScore = -Infinity;
-
-	for (const candidate of candidates) {
-		const score = candidates.reduce((sum, opponent) => {
-			if (candidate === opponent) return sum;
-			return sum + pairwisePreference(candidate, opponent);
-		}, 0);
-		candidate.preferenceScore = score;
-		if (score > bestScore) {
-			best = candidate;
-			bestScore = score;
-		}
-	}
-
-	return best;
+function promptEvolutionRun(
+	promptName: string,
+	baseline: PromptDiagnostic,
+	revisions: Array<{ prompt: string; evaluation: PromptDiagnostic }>,
+): PromptEvolutionRun {
+	const candidates = revisions.map(({ prompt, evaluation }, index): PromptEvolutionCandidate => ({
+		iteration: index + 1,
+		label: `${promptName}-candidate-${index + 1}`,
+		prompt,
+		...evaluation,
+		parentLabel: promptName,
+		accepted: false,
+		preferenceScore: 0,
+	}));
+	const best = decidePromptWinner(candidates, baseline.score, (candidate) => candidate);
+	return {
+		promptName,
+		baselineScore: baseline.score,
+		baselineObjectives: baseline.objectives,
+		best,
+		exploredCandidates: candidates,
+		acceptedCandidates: candidates.filter((candidate) => candidate.accepted),
+	};
 }
 
 export function evolvePromptTemplate(
@@ -1484,68 +867,28 @@ export function evolvePromptTemplate(
 	promptName = "learn",
 	iterations = 4
 ): PromptEvolutionRun {
-	const baseline = heuristicPromptEvaluation(basePrompt);
-	const candidates: PromptEvolutionCandidate[] = [];
-
-	let currentPrompt = basePrompt;
-	for (let iteration = 1; iteration <= iterations; iteration += 1) {
-		const currentEval = heuristicPromptEvaluation(currentPrompt);
-		const candidatePrompt = heuristicEvolvePrompt(currentPrompt, currentEval);
-		const evaluation = heuristicPromptEvaluation(candidatePrompt);
-		candidates.push({
-			iteration,
-			label: `${promptName}-candidate-${iteration}`,
-			prompt: candidatePrompt,
-			score: evaluation.score,
-			objectives: evaluation.objectives,
-			feedback: evaluation.feedback,
-			parentLabel: promptName,
-			accepted: false,
-			preferenceScore: 0,
-		});
-		currentPrompt = candidatePrompt;
-	}
-
-	const best = prosperStyleWinner(candidates);
-	for (const candidate of candidates) {
-		candidate.accepted = candidate.label === best.label && candidate.score >= baseline.score;
-	}
-
-	return {
-		promptName,
-		baselineScore: baseline.score,
-		baselineObjectives: baseline.objectives,
-		best,
-		exploredCandidates: candidates,
-		acceptedCandidates: candidates.filter((c) => c.accepted),
-	};
+	const baseline = promptHeuristicBaseline(basePrompt);
+	return promptEvolutionRun(promptName, baseline, promptRevisions(basePrompt, baseline.objectives, iterations)
+		.map((prompt) => ({ prompt, evaluation: promptHeuristicBaseline(prompt) })));
 }
 
 /** Async scoring companion; retains the synchronous API's proposals and preference/acceptance rules. */
 export async function evolvePromptTemplateWithEvaluator(
 	basePrompt: string,
 	promptName: string,
-	evaluate: (prompt: string) => Promise<PromptEvaluationResult>,
+	evaluate: (prompt: string) => Promise<PromptDiagnostic>,
 	signal?: AbortSignal,
 ): Promise<PromptEvolutionRun> {
 	signal?.throwIfAborted();
 	const baseline = await evaluate(basePrompt);
-	const candidates: PromptEvolutionCandidate[] = [];
-	let currentPrompt = basePrompt;
-	for (let iteration = 1; iteration <= 4; iteration += 1) {
+	const revisions: Array<{ prompt: string; evaluation: PromptDiagnostic }> = [];
+	// Proposal generation stays deterministic and independent of model feedback prose.
+	for (const prompt of promptRevisions(basePrompt, promptHeuristicBaseline(basePrompt).objectives, 4)) {
 		signal?.throwIfAborted();
-		// Proposal generation stays deterministic and independent of model feedback prose.
-		const prompt = heuristicEvolvePrompt(currentPrompt, heuristicPromptEvaluation(currentPrompt));
-		const evaluation = await evaluate(prompt);
-		candidates.push({ iteration, label: `${promptName}-candidate-${iteration}`, prompt,
-			...evaluation, parentLabel: promptName, accepted: false, preferenceScore: 0 });
-		currentPrompt = prompt;
+		revisions.push({ prompt, evaluation: await evaluate(prompt) });
 	}
 	signal?.throwIfAborted();
-	const best = prosperStyleWinner(candidates);
-	for (const candidate of candidates) candidate.accepted = candidate.label === best.label && candidate.score >= baseline.score;
-	return { promptName, baselineScore: baseline.score, baselineObjectives: baseline.objectives,
-		best, exploredCandidates: candidates, acceptedCandidates: candidates.filter(candidate => candidate.accepted) };
+	return promptEvolutionRun(promptName, baseline, revisions);
 }
 
 export function promptEvolutionToMarkdown(run: PromptEvolutionRun): string {
@@ -1565,6 +908,7 @@ export function promptEvolutionToMarkdown(run: PromptEvolutionRun): string {
 		`- Best candidate: ${run.best.label}`,
 		`- Best candidate score: ${run.best.score.toFixed(2)}`,
 		`- PROSPER-style preference score: ${run.best.preferenceScore.toFixed(2)}`,
+		`- Accepted: ${run.best.accepted ? "yes" : "no, because no candidate scored above the baseline"}`,
 		"",
 		"## Candidates",
 		"",
@@ -1579,7 +923,7 @@ export function promptEvolutionToMarkdown(run: PromptEvolutionRun): string {
 		lines.push("");
 	}
 
-	lines.push("## Evolved Prompt");
+	lines.push(run.best.accepted ? "## Proposed Prompt" : "## Best Candidate Prompt (Not Proposed)");
 	lines.push("```md");
 	lines.push(run.best.prompt.trimEnd());
 	lines.push("```");
@@ -1779,212 +1123,14 @@ export function diagnoseBenchmark(benchmark: BenchmarkResult): ImprovementSugges
 // Engagement Timeline (spaced revisit system)
 // ============================================================================
 
-export type UrgencyLabel = "critical" | "high" | "moderate" | "low" | "fresh";
-
-export interface TopicEngagement {
-	slug: string;
-	title: string;
-	domain: string;
-	lastSeenAt: number;
-	daysSinceLastSeen: number;
-	masteryEstimate: number;
-	estimatedRetention: number;
-	isDue: boolean;
-	urgency: number;
-	urgencyLabel: UrgencyLabel;
-	sessionCount: number;
-	nextReviewAt: number;
-}
-
-export interface EngagementTimeline {
-	generatedAt: number;
-	policy: EngagementPolicy;
-	topics: TopicEngagement[];
-	summary: {
-		totalTopics: number;
-		dueCount: number;
-		criticalCount: number;
-		averageRetention: number;
-		oldestUnreviewedDays: number;
-	};
-}
-
-const MS_PER_DAY = 86_400_000;
-
-function estimateRetention(mastery: number, daysSince: number, halfLifeDays: number): number {
-	const masteryFactor = 0.5 + mastery * 1.5;
-	const effectiveHalfLife = halfLifeDays * masteryFactor;
-	const decay = Math.exp((-daysSince * Math.LN2) / effectiveHalfLife);
-	return Math.max(0, Math.min(1, mastery * decay));
-}
-
-function computeUrgencyLabel(
-	retention: number,
-	dueThreshold: number,
-	daysSince: number,
-	tiers: [number, number, number, number]
-): { urgency: number; label: UrgencyLabel } {
-	if (daysSince < 1) return { urgency: 0, label: "fresh" };
-	if (retention >= dueThreshold) {
-		return { urgency: Math.max(0, 1 - retention / dueThreshold) * 0.3, label: "low" };
-	}
-	const deficit = dueThreshold - retention;
-	const rawUrgency = Math.min(1, deficit / dueThreshold + 0.3);
-	let label: UrgencyLabel;
-	if (daysSince >= tiers[0]) label = "critical";
-	else if (daysSince >= tiers[1]) label = "high";
-	else if (daysSince >= tiers[2]) label = "moderate";
-	else label = "low";
-	return { urgency: rawUrgency, label };
-}
-
-function estimateNextReviewMs(lastSeenAt: number, mastery: number, halfLifeDays: number, dueThreshold: number): number {
-	if (mastery <= dueThreshold) return Date.now();
-	const masteryFactor = 0.5 + mastery * 1.5;
-	const effectiveHalfLife = halfLifeDays * masteryFactor;
-	const daysUntilDue = (-effectiveHalfLife * Math.log(dueThreshold / mastery)) / Math.LN2;
-	return lastSeenAt + daysUntilDue * MS_PER_DAY;
-}
-
-export interface CoveredTopic {
-	slug: string;
-	domain: string;
-	lastSeenAt: number;
-	masteryEstimate: number;
-	sessionCount: number;
-}
-
-export function computeTopicEngagement(
-	topic: CoveredTopic,
-	policy: EngagementPolicy,
-	now: number = Date.now()
-): TopicEngagement {
-	const daysSince = (now - topic.lastSeenAt) / MS_PER_DAY;
-	const retention = estimateRetention(topic.masteryEstimate, daysSince, policy.retentionHalfLifeDays);
-	const isDue = retention < policy.dueThreshold && daysSince >= policy.minReviewIntervalDays;
-	const { urgency, label } = computeUrgencyLabel(retention, policy.dueThreshold, daysSince, policy.urgencyTiers);
-	const nextReview = estimateNextReviewMs(topic.lastSeenAt, topic.masteryEstimate, policy.retentionHalfLifeDays, policy.dueThreshold);
-	return {
-		slug: topic.slug,
-		title: titleCase(topic.slug.replace(/-/g, " ")),
-		domain: topic.domain,
-		lastSeenAt: topic.lastSeenAt,
-		daysSinceLastSeen: daysSince,
-		masteryEstimate: topic.masteryEstimate,
-		estimatedRetention: retention,
-		isDue,
-		urgency,
-		urgencyLabel: label,
-		sessionCount: topic.sessionCount,
-		nextReviewAt: nextReview,
-	};
-}
-
-export function buildEngagementTimeline(
-	coveredTopics: CoveredTopic[],
-	policy: EngagementPolicy = DEFAULT_ENGAGEMENT_POLICY,
-	now: number = Date.now()
-): EngagementTimeline {
-	const topics = coveredTopics.map((t) => computeTopicEngagement(t, policy, now));
-	topics.sort((a, b) => b.urgency - a.urgency);
-	const dueCount = topics.filter((t) => t.isDue).length;
-	const criticalCount = topics.filter((t) => t.urgencyLabel === "critical").length;
-	const averageRetention = topics.length > 0 ? mean(topics.map((t) => t.estimatedRetention)) : 1;
-	const oldestDays = topics.length > 0 ? Math.max(...topics.map((t) => t.daysSinceLastSeen)) : 0;
-	return {
-		generatedAt: now,
-		policy,
-		topics,
-		summary: { totalTopics: topics.length, dueCount, criticalCount, averageRetention, oldestUnreviewedDays: oldestDays },
-	};
-}
-
-export function getDueTopics(
-	coveredTopics: CoveredTopic[],
-	policy: EngagementPolicy = DEFAULT_ENGAGEMENT_POLICY,
-	now: number = Date.now()
-): TopicEngagement[] {
-	return buildEngagementTimeline(coveredTopics, policy, now).topics.filter((t) => t.isDue);
-}
-
-function urgencyEmoji(label: UrgencyLabel): string {
-	switch (label) {
-		case "critical": return "🔴";
-		case "high": return "🟠";
-		case "moderate": return "🟡";
-		case "low": return "🟢";
-		case "fresh": return "✨";
-	}
-}
-
-function retentionBar(retention: number): string {
-	const filled = Math.round(retention * 10);
-	return "█".repeat(filled) + "░".repeat(10 - filled);
-}
-
-export function engagementTimelineToMarkdown(timeline: EngagementTimeline): string {
-	const lines = [
-		"# 📅 Engagement Timeline",
-		"",
-		`Generated: ${new Date(timeline.generatedAt).toLocaleString()}`,
-		"",
-		"## Summary",
-		"",
-		`- **Topics tracked:** ${timeline.summary.totalTopics}`,
-		`- **Due for review:** ${timeline.summary.dueCount}`,
-		`- **Critical:** ${timeline.summary.criticalCount}`,
-		`- **Average retention:** ${(timeline.summary.averageRetention * 100).toFixed(1)}%`,
-		`- **Oldest unreviewed:** ${formatDaysAgo(timeline.summary.oldestUnreviewedDays)}`,
-		"",
-	];
-
-	if (timeline.topics.length === 0) {
-		lines.push("No topics covered yet. Start a lesson to begin tracking.");
-		return lines.join("\n") + "\n";
-	}
-
-	lines.push("## Topics");
-	lines.push("");
-	lines.push("| Status | Topic | Last Seen | Retention | Mastery | Sessions | Next Review |");
-	lines.push("| :---: | --- | --- | --- | ---: | ---: | --- |");
-	for (const topic of timeline.topics) {
-		const nextReview = topic.isDue ? "**NOW**" : new Date(topic.nextReviewAt).toLocaleDateString();
-		lines.push(
-			`| ${urgencyEmoji(topic.urgencyLabel)} | **${topic.title}** (${topic.domain}) | ${formatDaysAgo(topic.daysSinceLastSeen)} | ${retentionBar(topic.estimatedRetention)} ${(topic.estimatedRetention * 100).toFixed(0)}% | ${(topic.masteryEstimate * 100).toFixed(0)}% | ${topic.sessionCount} | ${nextReview} |`
-		);
-	}
-	lines.push("");
-	lines.push("### Legend");
-	lines.push("- 🔴 Critical — severely overdue");
-	lines.push("- 🟠 High — significantly overdue");
-	lines.push("- 🟡 Moderate — approaching review threshold");
-	lines.push("- 🟢 Low — retention adequate");
-	lines.push("- ✨ Fresh — recently covered");
-	lines.push("");
-	return lines.join("\n") + "\n";
-}
-
-export function dueTopicsToMarkdown(topics: TopicEngagement[]): string {
-	if (topics.length === 0) {
-		return "# Due Topics\n\n✅ All topics are up to date! No reviews needed right now.\n";
-	}
-	const lines = [
-		"# 📋 Due Topics",
-		"",
-		`${topics.length} topic${topics.length === 1 ? "" : "s"} due for review:`,
-		"",
-	];
-	for (const topic of topics) {
-		lines.push(`### ${urgencyEmoji(topic.urgencyLabel)} ${topic.title}`);
-		lines.push(`- Domain: ${topic.domain}`);
-		lines.push(`- Last seen: ${formatDaysAgo(topic.daysSinceLastSeen)}`);
-		lines.push(`- Retention: ${retentionBar(topic.estimatedRetention)} ${(topic.estimatedRetention * 100).toFixed(0)}%`);
-		lines.push(`- Mastery at last review: ${(topic.masteryEstimate * 100).toFixed(0)}%`);
-		lines.push(`- Sessions: ${topic.sessionCount}`);
-		lines.push("");
-	}
-	return lines.join("\n") + "\n";
-}
+export {
+	DEFAULT_ENGAGEMENT_POLICY,
+	buildEngagementTimeline,
+	dueTopicsToMarkdown,
+	engagementTimelineToMarkdown,
+	getDueTopics,
+	type CoveredTopic,
+} from "../../../shared/pedagogy/engagement";
 
 // ============================================================================
 // Quiz Engine (from src/core/quiz.ts)
@@ -2158,7 +1304,7 @@ function refineQuizQuestions(questions: QuizQuestion[], limits: QuizLimits): { q
 
 function makeRecallQ(topic: TopicDefinition, prng: Prng, idx: number): QuizQuestion {
 	return {
-		id: `${topic.slug}-r${idx}`,
+		id: `${slugIdStem(topic.slug)}-r${idx}`,
 		type: "short_answer",
 		level: "recall",
 		question: idx === 1
@@ -2172,7 +1318,7 @@ function makeRecallQ(topic: TopicDefinition, prng: Prng, idx: number): QuizQuest
 
 function makeFillInQ(topic: TopicDefinition, _prng: Prng, idx: number): QuizQuestion {
 	return {
-		id: `${topic.slug}-f${idx}`,
+		id: `${slugIdStem(topic.slug)}-f${idx}`,
 		type: "fill_in",
 		level: "recall",
 		question: `Complete the sentence: "${topic.title} is a concept that _____."`,
@@ -2186,7 +1332,7 @@ function makeTrueFalseQ(topic: TopicDefinition, prng: Prng, idx: number): QuizQu
 	const isTrue = prng.bool();
 	const mis = topic.misconceptions[prng.int(0, topic.misconceptions.length - 1)] ?? "a common misconception";
 	return {
-		id: `${topic.slug}-tf${idx}`,
+		id: `${slugIdStem(topic.slug)}-tf${idx}`,
 		type: "true_false",
 		level: "comprehension",
 		question: isTrue
@@ -2203,7 +1349,7 @@ function makeTrueFalseQ(topic: TopicDefinition, prng: Prng, idx: number): QuizQu
 function makeComprehensionQ(topic: TopicDefinition, prng: Prng, idx: number): QuizQuestion {
 	const hook = pickDistinctQuizItem(topic.intuition, prng, idx, "the concept");
 	return {
-		id: `${topic.slug}-c${idx}`,
+		id: `${slugIdStem(topic.slug)}-c${idx}`,
 		type: "short_answer",
 		level: "comprehension",
 		question: `Explain the intuition: "${hook}". Why is this a helpful way to think about ${topic.title}?`,
@@ -2216,7 +1362,7 @@ function makeComprehensionQ(topic: TopicDefinition, prng: Prng, idx: number): Qu
 function makeApplicationQ(topic: TopicDefinition, prng: Prng, idx: number): QuizQuestion {
 	const ex = pickDistinctQuizItem(topic.examples, prng, idx, `an example involving ${topic.title}`);
 	return {
-		id: `${topic.slug}-a${idx}`,
+		id: `${slugIdStem(topic.slug)}-a${idx}`,
 		type: "short_answer",
 		level: "application",
 		question: idx === 1
@@ -2232,7 +1378,7 @@ function makeMisconceptionQ(topic: TopicDefinition, prng: Prng, idx: number): Qu
 	const mis = topic.misconceptions;
 	const m = mis[prng.int(0, mis.length - 1)] ?? "a common misconception";
 	return {
-		id: `${topic.slug}-m${idx}`,
+		id: `${slugIdStem(topic.slug)}-m${idx}`,
 		type: "multiple_choice",
 		level: "comprehension",
 		question: `Which of the following statements about ${topic.title} is FALSE?`,
@@ -2250,7 +1396,7 @@ function makeMisconceptionQ(topic: TopicDefinition, prng: Prng, idx: number): Qu
 function makeTransferQ(topic: TopicDefinition, prng: Prng, idx: number): QuizQuestion {
 	const domain = pickDistinctQuizItem(topic.interdisciplinaryHooks, prng, idx, "a new domain");
 	return {
-		id: `${topic.slug}-t${idx}`,
+		id: `${slugIdStem(topic.slug)}-t${idx}`,
 		type: "short_answer",
 		level: "transfer",
 		question: idx === 1
@@ -2359,7 +1505,7 @@ export function buildAuthoredQuestions(
 
 		out.push({
 			...(math ? { mathProblem: math.mathProblem } : {}),
-			id: `${topic.slug}-q${out.length + 1}`,
+			id: `${slugIdStem(topic.slug)}-q${out.length + 1}`,
 			type,
 			level,
 			question,

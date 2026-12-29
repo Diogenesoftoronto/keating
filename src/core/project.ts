@@ -6,14 +6,13 @@ import { join, relative } from "node:path";
 import { loadKeatingConfig } from "./config.js";
 import { writeLessonAnimation } from "./animation.js";
 import { applyFeedbackBias, benchmarkToMarkdown, extractHarnessOutcomes, runBenchmarkSuite, type FeedbackSummary } from "./benchmark.js";
-import { MIN_REAL_OUTCOMES, hasEnoughRealData } from "./benchmark-real.js";
+import { MIN_REAL_OUTCOMES, hasEnoughRealData, recordedBenchmarkScore } from "./benchmark-real.js";
 import {
   buildEngagementTimeline,
   dueTopics,
   dueTopicsToMarkdown,
   engagementTimelineToMarkdown,
-  loadEngagementPolicy,
-  DEFAULT_ENGAGEMENT_POLICY
+  loadEngagement
 } from "./engagement.js";
 import { evolutionToMarkdown, evolvePolicy } from "./evolution.js";
 import { mapElitesEvolve, mapElitesToMarkdown, mapElitesToEvolutionRun } from "./map-elites.js";
@@ -23,9 +22,9 @@ import { writePromptEvolutionArtifacts } from "./prompt-evolution.js";
 import {
   animationsDir,
   benchmarksDir,
+  codebasesDir,
   currentPolicyPath,
   ensureKeatingDirs,
-  engagementPolicyPath,
   evolutionDir,
   exportsDir,
   improvementsDir,
@@ -64,7 +63,6 @@ import {
   generateImprovementArtifact,
   loadImprovementArchive,
   improvementHistoryToMarkdown,
-  evaluateImprovement,
   acceptImprovement,
   rejectImprovement,
   type ImprovementArtifact
@@ -224,7 +222,7 @@ export async function benchPolicyArtifact(
   cwd: string,
   focusTopic?: string,
   surface: EvaluationObservationV1["surface"] = "cli",
-): Promise<{ reportPath: string; tracePath: string | null; overallScore: number }> {
+): Promise<{ reportPath: string; tracePath: string | null; overallScore: number | null }> {
   const startedAt = Date.now();
   await ensureProjectScaffold(cwd);
   const policy = await loadPolicy(currentPolicyPath(cwd));
@@ -236,11 +234,12 @@ export async function benchPolicyArtifact(
   const { reportPath, tracePath } = await writeArtifactWithTrace(
     cwd, benchmarksDir(cwd), slug, benchmarkToMarkdown(result), "benchmark", result
   );
+  const overallScore = recordedBenchmarkScore(result);
   await observeEvaluation("benchmark", "deterministic", focusTopic ? "focused" : "core", startedAt, surface, {
-    score: result.overallScore,
+    score: overallScore ?? undefined,
     outcome_count: result.trace.realOutcomeCount,
   });
-  return { reportPath, tracePath, overallScore: result.overallScore };
+  return { reportPath, tracePath, overallScore };
 }
 
 function summarizeFeedback(feedback: Array<{ signal: "thumbs-up" | "thumbs-down" | "confused" }>): FeedbackSummary {
@@ -261,11 +260,10 @@ export async function evolvePolicyArtifact(
   cwd: string,
   focusTopic?: string,
   surface: EvaluationObservationV1["surface"] = "cli",
-): Promise<{ reportPath: string; tracePath: string | null; bestScore: number; policyPath: string }> {
+): Promise<{ reportPath: string; tracePath: string | null; baselineScore: number; proposalPath: string }> {
   const startedAt = Date.now();
   await ensureProjectScaffold(cwd);
-  const policyPath = currentPolicyPath(cwd);
-  const basePolicy = await loadPolicy(policyPath);
+  const basePolicy = await loadPolicy(currentPolicyPath(cwd));
   const learnerState = await loadLearnerState(learnerStatePath(cwd));
   const gathered = await extractHarnessOutcomes(cwd, learnerState);
   const realOutcomes = focusTopic ? gathered.filter((outcome) => outcome.topic === resolveTopic(focusTopic).slug) : gathered;
@@ -309,7 +307,7 @@ export async function evolvePolicyArtifact(
     candidate_count: proposals.length,
     error_category: "unvalidated_proposals",
   });
-  return { reportPath, tracePath, bestScore: baseline.overallScore, policyPath };
+  return { reportPath, tracePath, baselineScore: baseline.overallScore, proposalPath };
 }
 
 export async function evolvePromptArtifact(
@@ -399,24 +397,15 @@ export async function improveArtifact(cwd: string): Promise<ImprovementArtifact>
   return generateImprovementArtifact(cwd);
 }
 
-export async function improveAccept(cwd: string, proposalId: string): Promise<{ afterScore: number; delta: number }> {
-  await ensureProjectScaffold(cwd);
-  const archive = await loadImprovementArchive(cwd);
-  const attempt = archive.attempts.find((entry) => entry.proposal.id === proposalId);
-  const evaluation = await evaluateImprovement(cwd, attempt?.baselineScore ?? 0);
-  await acceptImprovement(cwd, proposalId, evaluation.afterScore);
-  return { afterScore: evaluation.afterScore, delta: evaluation.delta };
+export async function improveAccept(cwd: string, proposalId: string): Promise<string> {
+  await acceptImprovement(cwd, proposalId);
+  return `Accepted ${proposalId}.`;
 }
 
-export async function improveReject(cwd: string, proposalId: string, snapshots?: any[]): Promise<void> {
-  await ensureProjectScaffold(cwd);
-  if (snapshots) {
-    await rejectImprovement(cwd, proposalId, snapshots);
-    return;
-  }
-  const archive = await loadImprovementArchive(cwd);
-  const attempt = archive.attempts.find((entry) => entry.proposal.id === proposalId);
-  await rejectImprovement(cwd, proposalId, attempt?.snapshots ?? []);
+export async function improveReject(cwd: string, proposalId: string): Promise<{ restored: string[]; keptIn: string | null; message: string }> {
+  const { restored, keptIn } = await rejectImprovement(cwd, proposalId);
+  const message = restored.length === 0 ? "Its files had not changed." : `Restored ${restored.join(", ")}.`;
+  return { restored, keptIn, message: `Rejected ${proposalId}. ${message}${keptIn ? ` The replaced versions are in ${relative(cwd, keptIn)}.` : ""}` };
 }
 
 export async function improveHistory(cwd: string): Promise<string> {
@@ -469,57 +458,11 @@ export async function promptEvalArtifact(
   return { ...result, reportPath, receiptPath };
 }
 
-async function loadEngagementContext(cwd: string) {
-  await ensureProjectScaffold(cwd);
-  const state = await loadLearnerState(learnerStatePath(cwd));
-  const policy = await loadEngagementPolicy(engagementPolicyPath(cwd));
-  return { state: learnerStateWithFeedbackCoverage(state), policy };
-}
-
-function learnerStateWithFeedbackCoverage(state: Awaited<ReturnType<typeof loadLearnerState>>) {
-  const covered = new Set((state.coveredTopics ?? []).map((topic) => topic.slug));
-  const feedbackByTopic = new Map<string, typeof state.feedback>();
-  for (const feedback of state.feedback ?? []) {
-    const topic = feedback.topic.trim();
-    if (!topic || topic === "general") continue;
-    const existing = feedbackByTopic.get(topic) ?? [];
-    existing.push(feedback);
-    feedbackByTopic.set(topic, existing);
-  }
-
-  const inferredTopics = [...feedbackByTopic.entries()]
-    .filter(([topic]) => !covered.has(resolveTopic(topic).slug))
-    .map(([topic, feedback]) => {
-      const resolved = resolveTopic(topic);
-      const latest = feedback
-        .map((entry) => entry.timestamp)
-        .sort((left, right) => Date.parse(right) - Date.parse(left))[0] ?? new Date().toISOString();
-      const signalScore = feedback.reduce((sum, entry) => {
-        if (entry.signal === "thumbs-up") return sum + 0.75;
-        if (entry.signal === "confused") return sum + 0.35;
-        return sum + 0.2;
-      }, 0) / Math.max(1, feedback.length);
-
-      return {
-        slug: resolved.slug,
-        domain: resolved.domain,
-        lastSeen: latest,
-        masteryEstimate: signalScore,
-        sessionCount: feedback.length
-      };
-    });
-
-  if (inferredTopics.length === 0) return state;
-  return {
-    ...state,
-    coveredTopics: [...state.coveredTopics, ...inferredTopics]
-  };
-}
-
 export async function timelineArtifact(
   cwd: string
 ): Promise<{ reportPath: string; markdown: string }> {
-  const { state, policy } = await loadEngagementContext(cwd);
+  await ensureProjectScaffold(cwd);
+  const { state, policy } = await loadEngagement(cwd);
   const timeline = buildEngagementTimeline(state, policy);
   const markdown = engagementTimelineToMarkdown(timeline);
   const reportPath = join(timelineDir(cwd), "latest.md");
@@ -531,7 +474,8 @@ export async function dueTopicsArtifact(
   cwd: string,
   options: { readiness?: boolean; judgement?: CliReadinessOptions } = {},
 ): Promise<{ reportPath: string; markdown: string; count: number; readiness?: CliReadinessReceipt }> {
-  const { state, policy } = await loadEngagementContext(cwd);
+  await ensureProjectScaffold(cwd);
+  const { state, policy } = await loadEngagement(cwd);
   const due = dueTopics(state, policy);
   let markdown = dueTopicsToMarkdown(due);
   const reportPath = join(timelineDir(cwd), "due.md");
@@ -631,7 +575,7 @@ export async function masteryTopicArtifact(cwd: string, topicName: string) {
   const lines = [
     `# Diagnostic Questions: ${topic.title}`,
     "",
-    `> Answer each question in your own words. Self-score using the rubric, or run \`keating assess ${topicName}\` after answering.`,
+    "> Answer each question in your own words, then score yourself with the rubric.",
     "",
   ];
   for (const q of questions) {
@@ -667,7 +611,8 @@ export async function listArtifacts(cwd: string): Promise<Array<{ label: string;
     projectsDir(cwd),
     workbooksDir(cwd),
     masteryDir(cwd),
-    exportsDir(cwd)
+    exportsDir(cwd),
+    codebasesDir(cwd)
   ];
   const artifacts: Array<{ label: string; path: string; mtime: number }> = [];
 

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { admitMemoryBank, memoryBankPrompt } from "../src/judgement/memory-bank.js";
+import { admitMemoryBank, forgetChats, memoryBankPrompt, roomInMemoryBank } from "../src/judgement/memory-bank.js";
 import { memoryAdmissionQuestions, reviewMemoryCandidates, type MemoryAdmissionDecision } from "../src/judgement/memory-admission.js";
 import { questionDigest, type JudgementBackendKey } from "../src/judgement/contracts.js";
 import { thresholdKey, type CalibrationTable } from "../src/judgement/projections.js";
@@ -45,6 +45,16 @@ test("source and id deduplication cannot replace incomparable evidence or create
   expect(() => admitMemoryBank([first, first], [], calibration())).toThrow("memory_bank_invalid");
 });
 
+test("forgetting chats takes their quotes out of the bank and the reviews, and reports when there was nothing to take", async () => {
+  const kept = await decision("kept"), gone = structuredClone(await decision("gone"));
+  (gone.candidate as { sessionId: string }).sessionId = "deleted";
+  const saved = { revision: 4, bank: [gone, kept], reviews: [{ needleModel: "needle", decisions: [gone] }, { needleModel: "needle", decisions: [kept, gone] }] };
+  expect(forgetChats(saved, ["deleted", "other"])).toEqual({ revision: 5, bank: [kept],
+    reviews: [{ needleModel: "needle", decisions: [] }, { needleModel: "needle", decisions: [kept] }] });
+  expect(forgetChats(saved, ["other"])).toBe(saved);
+  expect(saved.bank).toHaveLength(2);
+});
+
 test("capacity evicts only strictly lower worth with the identical full comparison identity", async () => {
   const bank = await Promise.all(Array.from({ length: 128 }, (_, i) => decision(String(i), i === 17 ? 0.5 : 0.8)));
   const better = await decision("better", 0.9);
@@ -58,6 +68,22 @@ test("capacity evicts only strictly lower worth with the identical full comparis
   }
   const historic = bank.map(row => ({ ...row, questions: { ...row.questions, worth: { ...row.questions.worth, instructions: "Earlier worth rubric." } } }));
   expect(admitMemoryBank(historic, [better], calibration())).toEqual(historic);
+});
+
+test("a full bank gives up only as many memories as needed, and only ones whose message is gone", async () => {
+  const bank = await Promise.all(Array.from({ length: 128 }, (_, i) => decision(String(i))));
+  const gone = new Set(["3", "40", "90"]);
+  const asked: string[] = [];
+  const current = async (candidate: MemoryAdmissionDecision["candidate"]) => { asked.push(candidate.id); return !gone.has(candidate.id); };
+  expect(ids(await roomInMemoryBank(bank, 2, current))).toEqual(ids(bank).filter(id => id !== "3" && id !== "40"));
+  expect(asked).toHaveLength(41);
+  expect(await roomInMemoryBank(bank, 4, current)).toHaveLength(125);
+  expect(await roomInMemoryBank(bank, 0, () => false)).toEqual(bank);
+  expect(await roomInMemoryBank(bank.slice(0, 100), 4, () => false)).toHaveLength(100);
+});
+
+test("the prompt counts memories its caller left out", async () => {
+  expect(memoryBankPrompt([await decision("a")], 4000, [], 12)).toContain("Omitted memories: 12.");
 });
 
 test("prompt ordering compares only like identities in their original slots", async () => {

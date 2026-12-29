@@ -44,7 +44,7 @@ const root = import.meta.dir;
 const origin = "https://docs.keating.help";
 const app = "https://chat.keating.help/";
 const developerDocs = "https://dev.keating.help";
-const contentFiles = ["getting-started.json", "learning.json"];
+const contentFiles = ["getting-started.json", "codebases.json", "learning.json"];
 const reserved = new Set(["assets", "index", "404", "search", "robots", "sitemap", "favicon"]);
 const escape = (value: string) => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;")
   .replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
@@ -235,7 +235,7 @@ function shell(title: string, description: string, body: string, slug: string, h
 ${notFound ? '<meta name="robots" content="noindex, follow">' : `<link rel="canonical" href="${url}"><meta property="og:url" content="${url}">`}
 <meta property="og:title" content="${escape(title)} · Keating docs"><meta property="og:description" content="${escape(description)}">
 <meta property="og:type" content="website"><meta property="og:site_name" content="Keating docs">
-<meta property="og:image" content="${origin}/assets/keatingbot.png"><meta property="og:image:alt" content="Keatingbot, Keating’s green-screen robot mascot">
+<meta property="og:image" content="${origin}/assets/keatingbot.png"><meta property="og:image:alt" content="Keating Bot, Keating’s green-screen robot mascot">
 <meta name="theme-color" content="#f1ece0"><link rel="icon" href="/assets/keatingbot.png">
 <link rel="preload" href="/assets/space-mono-regular.ttf" as="font" type="font/ttf" crossorigin>
 <link rel="stylesheet" href="/assets/site.css"><script defer src="/assets/site.js"></script>
@@ -297,7 +297,7 @@ function adjacent(page: Article | undefined, direction: "Previous" | "Next"): st
 const first = ordered.find(page => page.slug === "start-here");
 if (!first) throw Error("The homepage requires a start-here guide");
 const homeHeadings = [{ id: "find-a-guide", heading: "Find a guide" }, ...groups.map((heading, index) => ({ id: `guide-group-${index + 1}`, heading })), { id: "more-help", heading: "Looking for developer docs?" }];
-const home = `<section class="home-intro"><div><p class="eyebrow">The Keating learner’s guide</p><h1>Make room for<br><em>understanding.</em></h1><p class="lead">Get started with Keating, find your way around, and make the most of your next learning session.</p><div class="intro-actions"><a class="button" href="${route(first.slug)}">${escape(first.title)} <span aria-hidden="true">→</span></a><a href="${app}">Open Keating <span aria-hidden="true">↗</span></a></div></div><img class="hero-mascot" src="/assets/keatingbot.png" alt="Keatingbot, a friendly green-screen robot" width="240" height="240"></section>
+const home = `<section class="home-intro"><div><p class="eyebrow">The Keating learner’s guide</p><h1>Make room for<br><em>understanding.</em></h1><p class="lead">Get started with Keating, find your way around, and make the most of your next learning session.</p><div class="intro-actions"><a class="button" href="${route(first.slug)}">${escape(first.title)} <span aria-hidden="true">→</span></a><a href="${app}">Open Keating <span aria-hidden="true">↗</span></a></div></div><img class="hero-mascot" src="/assets/keatingbot.png" alt="Keating Bot, a friendly green-screen robot" width="240" height="240"></section>
 <section class="guide-directory" id="find-a-guide"><div class="directory-title"><h2>Find a guide.</h2><p>Start at the beginning, or go straight to what you need.</p></div>${groups.map((group, index) => `<section class="directory-group" id="guide-group-${index + 1}"><h3>${escape(group)}</h3><ul>${ordered.filter(page => page.group === group).map(page => `<li><a href="${route(page.slug)}"><span><strong>${escape(page.title)}</strong><span class="guide-description">${escape(page.description)}</span></span><span class="guide-arrow" aria-hidden="true">↗</span></a></li>`).join("")}</ul></section>`).join("")}</section>
 <section class="developer-note" id="more-help"><h2>Looking for developer docs?</h2><p>For the CLI, architecture, and building with Keating, visit the developer handbook.</p><a href="${developerDocs}">Read the developer handbook <span aria-hidden="true">↗</span></a></section>`;
 

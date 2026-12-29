@@ -1,0 +1,327 @@
+/* The course of a repository: its contents, lessons, boards and checkpoints. Like the map, it is in pencil until something was shown. 1rem is 20.8px here. */
+
+/* ── Panes ─────────────────────────────────────────────────────────────── */
+.cb-panes[data-view=course] > .cb-main { overflow: auto; overscroll-behavior: contain; }
+.cb-panes[data-view=course][data-margin] { grid-template-columns: minmax(18rem, 5fr) minmax(0, 6fr); }
+.cb-panes[data-view=course][data-side][data-margin] { grid-template-columns: clamp(10.5rem, 17vw, 13.5rem) minmax(18rem, 5fr) minmax(0, 5fr); }
+.cb-panes[data-view=course] > .cb-margin { overflow: hidden; display: flex; flex-direction: column; }
+.cc-page, .cc-stage { width: 100%; max-width: 35rem; margin: 0 auto; padding: 1.1rem 1.2rem 3.5rem; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 1.15rem; }
+.cc-stage { gap: .82rem; }
+:is(.cc-page, .cc-stage, .cc-compare, .cc-note > h3):focus { outline: none; }
+.cb-side-open ~ .cb-main > :is(.cc-page, .cc-stage) { padding-top: 2.4rem; }
+.cc-page > header:not(.cc-head) { display: grid; gap: .34rem; }
+.cc-page h2 { font: 600 1.202rem/1.25 var(--k-reading); overflow-wrap: anywhere; text-wrap: balance; }
+.cc-page h2 code, .cc-intro h2 code, .cc-next h3 code { font-size: .9em; }
+.cc-page > header p { max-width: 38em; }
+.cc-page > header > p:not(.cb-lede) { color: var(--ink-soft); }
+.cc-page h3 { font: 600 .7692rem/1.35 var(--font-ui); }
+.cc-page > section { display: grid; grid-template-columns: minmax(0, 1fr); gap: .48rem; }
+.cb :is(.cc-up, .cc-unit-title, .cc-lessons button, .cc-film-open, .cc-ended button, .cc-grip, .cc-cards li > button, .cc-wire-stage button):focus-visible { outline: 2px solid var(--green-deep); outline-offset: 2px; border-radius: 2px; }
+
+/* ── Where the learner is ──────────────────────────────────────────────── */
+.cc-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .24rem 1rem; }
+.cc-head > div { display: flex; align-items: center; gap: .48rem; margin-inline-start: auto; }
+.cc-note > .cc-head > div { margin-inline-start: 0; }
+.cc-up { display: inline-flex; align-items: center; gap: .24rem; padding: .14rem 0; border: 0; background: none; color: var(--ink-soft); font: 500 .5769rem/1.4 var(--font-ui); letter-spacing: 0; text-align: start; text-transform: none; cursor: pointer; }
+.cc-up:hover { color: var(--green-deep); text-decoration: underline; text-underline-offset: .2em; }
+.cc-up svg { flex: none; }
+:is(.cc-page, .cc-stage, .cc-note) .k-eyebrow code { font: inherit; letter-spacing: 0; text-transform: none; }
+.cc-steps { display: flex; align-items: center; gap: .1923rem; }
+.cc-steps li { width: .72rem; height: .1923rem; border-radius: 1px; background: var(--line); }
+.cc-steps [data-result=read] { background: var(--k-ink-faint); }
+.cc-steps [data-result=help] { background: linear-gradient(90deg, var(--green-deep) 50%, var(--line) 50%); }
+.cc-steps [data-result=alone] { background: var(--green-deep); }
+.cc-steps [data-result=missed] { background: repeating-linear-gradient(90deg, var(--destructive) 0 3px, transparent 3px 5px); }
+.cc-steps li[data-now] { height: .3846rem; outline: 1.5px solid var(--ink); outline-offset: 1px; }
+/* Hollow: not done. Grey: seen. Half: with help. Full: alone. Struck through: missed. */
+.cc-step-mark { flex: none; display: inline-block; width: .5529rem; height: .5529rem; border: 1.5px solid var(--k-ink-faint); border-radius: 50%; background: transparent; }
+.cc-step-mark[data-result=read] { background: var(--k-ink-faint); }
+.cc-step-mark[data-result=help] { border-color: var(--green-deep); background: linear-gradient(90deg, var(--green-deep) 50%, transparent 50%); }
+.cc-step-mark[data-result=alone] { border-color: var(--green-deep); background: var(--green-deep); }
+.cc-step-mark[data-result=missed] { border-color: var(--destructive); background: linear-gradient(135deg, transparent 42%, var(--destructive) 42% 58%, transparent 58%); }
+
+/* ── Contents ──────────────────────────────────────────────────────────── */
+.cc-rail.cb-rail ol ol { padding: 0; }
+.cc-rail.cb-rail > ol > li[data-open] { background: linear-gradient(var(--paper-deep), var(--paper-deep)) 0 0 / 100% 100%; }
+.cc-rail.cb-rail > ol > li[data-open] > button b { font-weight: 700; }
+.cc-rail.cb-rail > ol > li[data-open]:not(:last-child)::before { bottom: -.36rem; }
+.cc-rail.cb-rail .cc-rail-lessons { padding-bottom: .29rem; }
+.cc-rail.cb-rail .cc-rail-lessons li::before { content: none; }
+.cc-rail.cb-rail .cc-rail-lessons li > button { display: block; padding: .24rem .58rem .24rem 2.01rem; }
+.cc-rail.cb-rail .cc-rail-lessons > li > button b { font-size: .5769rem; font-weight: 500; }
+.cc-rail.cb-rail .cc-rail-lessons > li[data-open] > button b, .cc-rail.cb-rail .cc-rail-lessons > li > [aria-current] b { font-weight: 700; }
+.cc-rail.cb-rail .cc-rail-lessons > li > button[data-done] small { color: var(--green-deep); }
+.cc-rail.cb-rail .cc-rail-steps { margin: 0 0 .24rem 2.01rem; border-inline-start: 1px solid var(--line); }
+.cc-rail.cb-rail .cc-rail-steps li > button { display: grid; grid-template-columns: .5529rem minmax(0, 1fr); align-items: baseline; gap: .38rem; padding: .17rem .48rem .17rem .43rem; font: .5529rem/1.4 var(--font-ui); }
+.cc-rail.cb-rail .cc-rail-steps .cc-step-mark { align-self: start; margin-top: .1rem; }
+.cc-rail.cb-rail .cc-rail-steps small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cc-rail.cb-rail .cc-rail-steps [aria-current] { font-weight: 600; }
+
+/* ── The whole course and one unit ─────────────────────────────────────── */
+.k-card.cc-next, .k-card.cc-check-panel { gap: .43rem; padding: .82rem .96rem .96rem; }
+.cc-next h3 { font: 600 .9615rem/1.3 var(--k-reading); overflow-wrap: anywhere; }
+.cc-next p, .cc-check-panel p { max-width: 38em; color: var(--ink-soft); }
+:is(.cc-next, .cc-check-panel) .cb-actions { margin-top: .24rem; }
+.cc-units { display: grid; }
+.cc-units li { position: relative; display: grid; grid-template-columns: 1.2019rem minmax(0, 1fr); gap: .62rem; padding-bottom: .96rem; }
+.cc-units li:not(:last-child)::before { content: ""; position: absolute; top: 1.35rem; bottom: .12rem; left: .5769rem; border-inline-start: 1.5px dashed var(--line); }
+.cc-units li[data-done]:not(:last-child)::before { border-inline-start: 1.5px solid var(--green-deep); }
+.cc-units .cb-stop-n { width: 1.2019rem; height: 1.2019rem; font-size: .5288rem; }
+.cc-units [data-done] > .cb-stop-n { border-color: var(--green-deep); background: var(--k-wash); color: var(--green-deep); }
+.cc-units li > div { display: grid; gap: .14rem; }
+.cc-unit-title { justify-self: start; padding: 0; border: 0; background: none; color: var(--ink); font: 600 .7692rem/1.4 var(--k-reading); text-align: start; text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: .2em; cursor: pointer; overflow-wrap: anywhere; }
+.cc-unit-title:hover { color: var(--green-deep); text-decoration-color: currentColor; }
+.cc-units p { max-width: 40em; color: var(--ink-soft); }
+.cc-units p code, .cc-lessons code, .cc-next p code, .cc-left code { font-size: .94em; overflow-wrap: anywhere; }
+.cc-units small { color: var(--k-ink-faint); font-size: .5769rem; }
+.cc-units small .cb-link { color: var(--ink-soft); }
+.cc-how ul { display: grid; gap: .29rem; max-width: 40em; color: var(--ink-soft); }
+.cc-how li { position: relative; padding-inline-start: .82rem; }
+.cc-how li::before { content: ""; position: absolute; top: .62em; left: .1rem; width: .34rem; border-top: 1.5px solid var(--green-deep); }
+.cc-page .cc-left button { justify-content: space-between; padding-block: .24rem; }
+.cc-left small { font-family: var(--font-code); overflow-wrap: anywhere; }
+
+.cc-lessons { display: grid; border-top: 1px solid var(--line-soft); }
+.cc-lessons li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .2rem .82rem; border-bottom: 1px solid var(--line-soft); }
+.cc-lessons li:hover { background: color-mix(in srgb, var(--k-wash) 50%, transparent); }
+.cc-lessons button { display: grid; gap: .1rem; width: 100%; padding: .53rem .24rem; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.cc-lessons b { font: 600 .7212rem/1.4 var(--k-reading); overflow-wrap: anywhere; }
+.cc-lessons button > span { color: var(--ink-soft); }
+.cc-lessons .cc-row-reason { padding-inline-start: .43rem; border-inline-start: 2px solid var(--green); font: .625rem/1.5 var(--k-reading); }
+.cc-lessons small { color: var(--k-ink-faint); font-size: .5769rem; }
+.cc-lessons .cc-steps { flex-wrap: wrap; justify-content: flex-end; max-width: 4.6rem; padding-inline-end: .24rem; }
+
+.cc-film-open { display: grid; grid-template-columns: 4.8rem minmax(0, 1fr); align-items: center; gap: .82rem; width: 100%; padding: .48rem; border: 1px solid var(--line); border-radius: .1923rem; background: var(--card); color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.cc-film-open:hover { border-color: var(--ink); }
+.cc-film-open > span:first-child { display: grid; place-items: center; aspect-ratio: 16 / 9; border-radius: .14rem; background: #13201a; color: #f3f7ee; }
+.cc-film-open:hover > span:first-child svg { transform: scale(1.12); }
+.cc-film-open b { display: block; font: 600 .7212rem/1.4 var(--font-ui); }
+.cc-film-open small { display: block; color: var(--ink-soft); font-size: .5769rem; line-height: 1.5; }
+
+/* ── A step ────────────────────────────────────────────────────────────── */
+.cc-step { display: grid; grid-template-columns: minmax(0, 1fr); gap: .72rem; }
+.cc-intro { display: grid; gap: .34rem; padding-bottom: .72rem; border-bottom: 1px solid var(--line-soft); }
+.cc-intro h2 { font: 600 1.0096rem/1.28 var(--k-reading); overflow-wrap: anywhere; text-wrap: balance; }
+.cc-intro > p { max-width: 38em; color: var(--ink-soft); }
+.cc-reason h4 { font: 600 .5048rem/1.5 var(--mono-body); color: var(--ink-soft); }
+.cc-reason { display: grid; gap: .24rem; margin-top: .24rem; }
+.cc-reason summary, .cc-patch summary, .cc-results summary { cursor: pointer; }
+.cc-reason summary { width: max-content; max-width: 100%; color: var(--green-deep); font-size: .5769rem; }
+.cc-reason details > .cb-words { margin-top: .43rem; }
+.cc-brief { padding: .43rem .58rem; border: 1px dashed var(--line); border-radius: .1923rem; color: var(--ink-soft); font-size: .625rem; }
+.cc-hint { padding-inline-start: .53rem; border-inline-start: 2px solid var(--amber); }
+.cc-snippet { display: block; min-width: 0; font: .625rem/1rem var(--font-code); font-variant-ligatures: none; tab-size: 4; }
+.cc-snippet code { display: block; padding-inline-start: 2ch; text-indent: -2ch; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
+.cc-plain { padding: .34rem .62rem; }
+.cc-mark { flex: none; display: grid; place-items: center; width: 1rem; min-height: 1rem; }
+/* Only the mark of a wrong answer is red. Its words stay as readable as the rest. */
+.cb :is(.cc-arrange li, .cc-files li, .cc-told li, .cc-predict > div, .cc-results > li)[data-result] { color: var(--ink); }
+[data-result=right] > * > .cc-mark, [data-result=right] > .cc-mark { color: var(--green-deep); }
+[data-result=wrong] > * > .cc-mark, [data-result=wrong] > .cc-mark { color: var(--destructive); }
+
+/* Statements to put in order. */
+.cc-arrange { display: grid; grid-template-columns: minmax(0, 1fr); gap: .29rem; }
+.cc-arrange > .cc-snippet { padding: .1rem .48rem .1rem 1.3rem; color: var(--ink-soft); }
+.cc-arrange ol { display: grid; grid-template-columns: minmax(0, 1fr); gap: .24rem; }
+.cc-arrange li { position: relative; display: grid; grid-template-columns: 1.3rem minmax(0, 1fr) auto; align-items: stretch; border: 1px solid var(--line); border-radius: .1923rem; background: var(--card); }
+.cc-arrange li:hover:not([data-result]) { border-color: var(--k-ink-faint); }
+.cc-arrange li[data-lifted] { z-index: 1; border-color: var(--ink); box-shadow: var(--k-hard-shadow); }
+.cc-arrange li > .cc-snippet { padding: .34rem .24rem .34rem 0; }
+.cc-arrange li > .cc-mark { width: 1.3rem; padding-top: .34rem; place-items: start center; }
+.cc-arrange [data-result=right] { border-color: var(--green-deep); }
+.cc-arrange [data-result=wrong] { border: 1px dashed var(--destructive); }
+.cc-grip { display: grid; place-items: center; padding: 0; border: 0; background: none; color: var(--k-ink-faint); cursor: grab; touch-action: none; }
+.cc-grip:hover { color: var(--ink); }
+[data-lifted] > .cc-grip { cursor: grabbing; }
+.cc-moves { display: flex; align-items: center; padding-inline: .14rem; }
+
+/* Files to choose from. */
+.cc-files { display: grid; border-top: 1px solid var(--line-soft); }
+.cc-files li { display: flex; align-items: baseline; gap: .58rem; padding: .38rem .24rem; border-bottom: 1px solid var(--line-soft); }
+.cc-files label { flex: 1; min-width: 0; display: grid; grid-template-columns: 1rem minmax(0, 1fr); gap: .43rem; cursor: pointer; }
+.cc-files li[data-result] label { cursor: default; }
+.cc-files input { width: .7692rem; height: .7692rem; margin: .1rem 0 0; accent-color: var(--green-deep); }
+.cc-files code { font: .625rem/1.45 var(--font-code); overflow-wrap: anywhere; }
+.cc-files label > span > code > span { color: var(--k-ink-faint); }
+.cc-files label > span > code > b { font-weight: 600; }
+.cc-files small { display: block; color: var(--ink-soft); font-size: .5769rem; line-height: 1.5; }
+.cc-files small code { font-size: .94em; }
+.cc-files em { display: block; color: var(--destructive); font-size: .5769rem; font-style: normal; font-weight: 600; }
+.cc-files li:not([data-result]):has(input:checked) { background: var(--k-wash); }
+.cb .cc-files li[data-result=left] { color: var(--ink-soft); }
+.cc-files .cb-link, .cc-counts { flex: none; font: .5529rem/1.5 var(--font-code); }
+
+/* Arrows to draw. */
+.cc-wire { display: grid; grid-template-columns: minmax(0, 1fr); gap: .53rem; }
+.cc-wire-stage { position: relative; height: 19rem; border: 1px solid var(--line); border-radius: .1923rem; background: radial-gradient(circle, color-mix(in srgb, var(--ink) 15%, transparent) 0 .6px, transparent 1px) 0 0 / 20px 20px var(--paper); overflow: hidden; }
+.cc-wire-stage:is([data-count="3"], [data-count="4"]) { height: 15rem; }
+.cc-wire-stage svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.cc-wire-stage path { fill: none; stroke: var(--k-ink-faint); stroke-width: 1.5px; }
+.cc-wire-stage marker path { fill: var(--k-ink-faint); stroke: none; }
+.cc-wire-stage path[data-look=drawn] { stroke: var(--ink); stroke-width: 2px; }
+.cc-wire-stage path[data-look=right] { stroke: var(--green-deep); stroke-width: 2.5px; }
+.cc-wire-stage path[data-look=wrong] { stroke: var(--destructive); stroke-width: 2px; stroke-dasharray: 2 4; }
+.cc-wire-stage path[data-look=missed] { stroke: var(--green-deep); stroke-width: 2px; stroke-dasharray: 7 4; }
+.cc-wire-stage marker path[data-look=drawn] { fill: var(--ink); stroke: none; }
+.cc-wire-stage marker path:is([data-look=right], [data-look=missed]) { fill: var(--green-deep); stroke: none; }
+.cc-wire-stage marker path[data-look=wrong] { fill: var(--destructive); stroke: none; }
+.cc-wire-stage button { position: absolute; width: min(10.4rem, 31%); padding: .34rem .43rem; transform: translate(-50%, -50%); border: 1.5px solid var(--k-strong-line); border-radius: .1923rem; background: var(--card); color: var(--ink); font: inherit; text-align: start; cursor: pointer; }
+.cc-wire-stage:is([data-count="3"], [data-count="4"]) button { width: min(12rem, 42%); }
+.cc-wire-stage button:disabled { opacity: 1; cursor: default; }
+.cc-wire-stage button:not(:disabled):hover { box-shadow: 2px 2px 0 var(--k-strong-line); }
+.cc-wire-stage button[aria-pressed=true] { border-color: var(--green-deep); background: var(--k-wash); box-shadow: 0 0 0 2px var(--green-deep); }
+.cc-wire-stage b { display: block; font: 600 .5769rem/1.35 var(--font-code); overflow-wrap: anywhere; }
+.cc-wire-stage small { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; margin-top: .1rem; color: var(--ink-soft); font: .5048rem/1.4 var(--font-ui); overflow-wrap: anywhere; }
+/* Room for two lines, so that choosing a box moves nothing below it. */
+.cc-wire-say { min-height: 3.1em; color: var(--ink-soft); }
+.cc-wire-say small { display: block; }
+.cc-arrows { display: grid; gap: .1rem; }
+.cc-arrows li { display: flex; flex-wrap: wrap; align-items: baseline; gap: .1rem .58rem; padding: .17rem 0; }
+.cc-arrows li > svg { flex: none; align-self: center; }
+.cc-arrows li > span { min-width: 0; overflow-wrap: anywhere; }
+.cc-arrows b { font: 600 .601rem/1.45 var(--font-code); }
+.cc-arrows small { margin-inline-start: .43rem; color: var(--ink-soft); font-size: .5769rem; }
+.cc-arrows [data-look=right] > svg { color: var(--green-deep); }
+.cc-arrows :is([data-look=wrong], [data-look=missed]) > svg { color: var(--destructive); }
+
+/* Calls to follow. */
+.cc-trail { display: flex; flex-wrap: wrap; align-items: baseline; gap: .24rem 0; }
+.cc-trail li { overflow-wrap: anywhere; }
+.cc-trail li + li::before { content: "→"; margin-inline: .38rem; color: var(--k-ink-faint); font-family: var(--font-code); }
+.cc-trail code { font: .625rem/1.4 var(--font-code); }
+.cc-trail [aria-current] code { padding: .1rem .29rem; border-radius: .1923rem; background: var(--ink); color: var(--paper); }
+.cc-trail-next { color: var(--k-ink-faint); font: 600 .625rem/1.4 var(--font-code); }
+.cc-told { display: grid; gap: .43rem; counter-reset: told; }
+.cc-told li { position: relative; padding-inline-start: 1.35rem; counter-increment: told; }
+.cc-told li::before { content: counter(told); position: absolute; top: .1rem; left: 0; display: grid; place-items: center; width: .9rem; height: .9rem; border: 1px solid var(--line); border-radius: 50%; color: var(--ink-soft); font: 600 .4808rem/1 var(--mono-body); }
+.cc-told li[data-result=right]::before { border-color: var(--green-deep); color: var(--green-deep); }
+.cc-told li[data-result=wrong]::before { border: 1.5px dashed var(--destructive); color: var(--destructive); }
+.cc-told small { display: block; color: var(--ink-soft); font-size: .5769rem; }
+
+/* Words of one's own, held against the code. */
+.cc-said { margin: 0; padding: .43rem .58rem; border-radius: .1923rem; background: var(--paper-deep); font: .673rem/1.55 var(--k-reading); white-space: pre-line; overflow-wrap: anywhere; }
+.cc-compare { display: grid; gap: .43rem; }
+.cc-compare h4 { font: 600 .673rem/1.45 var(--font-ui); }
+.cc-points { display: grid; gap: .43rem; }
+.cc-points li { display: grid; gap: .34rem; }
+.cc-points label { display: grid; grid-template-columns: .9rem minmax(0, 1fr); gap: .43rem; cursor: pointer; }
+.cc-points input { width: .7692rem; height: .7692rem; margin: .17rem 0 0; accent-color: var(--green-deep); }
+.cc-points li:not(:has(label)) { padding-inline-start: .53rem; border-inline-start: 2px solid var(--green); }
+.cc-points .cb-link { font: .5529rem/1.5 var(--font-code); }
+
+/* Cards to keep. */
+.cc-cards ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 12.5rem), 1fr)); gap: .53rem; }
+.cc-cards li { display: flex; flex-direction: column; min-height: 5rem; border: 1px solid var(--line); border-radius: .1923rem; background: var(--card); }
+.cc-cards li > button { flex: 1; display: flex; flex-direction: column; justify-content: space-between; gap: .43rem; padding: .48rem .58rem; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.cc-cards li:hover:not([data-turned]) { border-color: var(--ink); }
+.cc-cards li[data-turned] { background: var(--paper-deep); }
+.cc-cards li[data-turned] > button { flex: none; padding-bottom: 0; cursor: default; }
+.cc-cards b { font-weight: 600; overflow-wrap: anywhere; }
+.cc-cards li > button > span { display: inline-flex; align-items: center; gap: .29rem; color: var(--green-deep); font-size: .5769rem; }
+.cc-cards li > div { display: grid; gap: .43rem; padding: .24rem .58rem .53rem; color: var(--ink-soft); overflow-wrap: anywhere; }
+
+/* People and what happened. */
+.cc-account { display: grid; grid-template-columns: minmax(0, 1fr); gap: .72rem; }
+.cc-account h3 { font: 600 .9135rem/1.3 var(--k-reading); overflow-wrap: anywhere; }
+.cc-people { display: grid; gap: .1rem; border-top: 1px solid var(--line-soft); }
+.cc-people li { display: grid; gap: .05rem; padding: .34rem 0; border-bottom: 1px solid var(--line-soft); }
+.cc-people small { color: var(--ink-soft); font-size: .5769rem; overflow-wrap: anywhere; }
+
+/* Code to run and changes to foresee. */
+.cc-repaired { display: grid; grid-template-columns: minmax(0, 1fr); gap: .43rem; }
+.cc-predict { display: grid; grid-template-columns: minmax(0, 1fr); gap: .43rem; min-width: 0; margin: 0; padding: 0; border: 0; }
+.cc-predict > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(6rem, 40%); align-items: center; gap: .24rem .58rem; padding: .34rem 0; border-top: 1px solid var(--line-soft); }
+.cc-predict label code { font: .625rem/1.5 var(--font-code); overflow-wrap: anywhere; }
+.cc-predict input { font-family: var(--font-code); }
+.cc-predict div > span { grid-column: 1 / -1; overflow-wrap: anywhere; }
+.cc-predict span svg { display: inline-block; vertical-align: -.12em; }
+.cc-predict [data-result=right] > span { color: var(--green-deep); }
+.cc-predict [data-result=wrong] > span > svg { color: var(--destructive); }
+.cc-why { display: grid; gap: .24rem; }
+.cc-why label { color: var(--ink-soft); }
+.cc-patch { min-width: 0; }
+.cc-patch summary { padding: .24rem 0; font: .625rem/1.5 var(--font-code); overflow-wrap: anywhere; }
+.cc-patch summary code { font: inherit; }
+
+/* ── What it came to ───────────────────────────────────────────────────── */
+.cc-ended { display: grid; border-top: 1px solid var(--line-soft); }
+.cc-ended button { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: .58rem; width: 100%; padding: .38rem .24rem; border: 0; border-bottom: 1px solid var(--line-soft); background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.cc-ended button:hover { background: color-mix(in srgb, var(--k-wash) 50%, transparent); }
+.cc-ended b { display: block; font-weight: 500; }
+.cc-ended small { display: block; color: var(--ink-soft); font-size: .5769rem; overflow-wrap: anywhere; }
+.cc-ended em { color: var(--ink-soft); font: .5769rem/1.4 var(--font-ui); }
+.cc-page > .cc-after { gap: .34rem; }
+.cc-after > p { max-width: 38em; font: .7692rem/1.5 var(--k-reading); overflow-wrap: anywhere; }
+.cc-after .k-button { max-width: 100%; }
+.cc-results { display: grid; border-top: 1px solid var(--line-soft); }
+.cc-results > li { border-bottom: 1px solid var(--line-soft); }
+.cc-results summary { display: flex; gap: .48rem; padding: .43rem .1rem; list-style: none; overflow-wrap: anywhere; }
+.cc-results summary::-webkit-details-marker { display: none; }
+.cc-results summary > span { flex: 1; min-width: 0; }
+.cc-results summary::after { content: ""; flex: none; align-self: center; width: .34rem; height: .34rem; margin-inline: .34rem; border: solid var(--k-ink-faint); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+.cc-results details[open] > summary::after { transform: rotate(-135deg); }
+.cc-results summary:hover { background: color-mix(in srgb, var(--k-wash) 50%, transparent); }
+.cc-results summary svg { flex: none; margin-top: .17rem; }
+.cc-results [data-result=correct] summary svg { color: var(--green-deep); }
+.cc-results [data-result=wrong] summary svg { color: var(--destructive); }
+.cc-results details > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: .43rem; padding: 0 0 .82rem 1.25rem; }
+.cc-right { display: grid; gap: .14rem; }
+.cc-right li { padding-inline-start: .53rem; border-inline-start: 2px solid var(--green); overflow-wrap: anywhere; }
+
+/* ── Movement ──────────────────────────────────────────────────────────── */
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-reduce-motion=true]) :is(.cc-step > *, .cc-cards li > div, .cc-page > *) { animation: cc-appear .16s ease-out both; }
+  :root:not([data-reduce-motion=true]) .cc-film-open svg { transition: transform .13s ease-out; }
+}
+@keyframes cc-appear { from { opacity: 0; transform: translateY(3px); } }
+
+/* ── Smaller screens ───────────────────────────────────────────────────── */
+@media (max-width: 1099px) {
+  .cb-panes[data-view=course][data-margin] { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+}
+@media (max-width: 760px) {
+  .cb-panes[data-view=course][data-margin] { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) 44dvh; }
+  .cc-page, .cc-stage { padding-inline: .82rem; }
+  .cc-page h2 { font-size: 1.0577rem; }
+  .cc-head > div { margin-inline-start: 0; }
+  .cc-lessons li { grid-template-columns: minmax(0, 1fr); padding-bottom: .43rem; }
+  .cc-lessons button { padding-bottom: 0; }
+  .cc-lessons .cc-steps { justify-content: flex-start; max-width: none; padding-inline-start: .24rem; }
+  .cc-film-open { grid-template-columns: 3.4rem minmax(0, 1fr); gap: .58rem; }
+  .cc-wire-stage { height: 23rem; }
+  .cc-wire-stage button { padding: .24rem .29rem; }
+  .cc-wire-stage b { font-size: .5288rem; }
+}
+@media (pointer: coarse) {
+  .cb-side-open ~ .cb-main > :is(.cc-page, .cc-stage) { padding-top: 3rem; }
+  .cc-rail.cb-rail .cc-rail-lessons li > button { display: grid; align-content: center; }
+  .cc-rail.cb-rail .cc-rail-steps li > button { align-items: center; }
+  .cc-rail.cb-rail .cc-rail-steps .cc-step-mark { align-self: center; margin-top: 0; }
+  .cc-grip, .cc-arrange li > .cc-mark { min-width: 44px; }
+  .cc-arrange li { grid-template-columns: 44px minmax(0, 1fr) auto; min-height: 44px; align-items: center; }
+  .cc-grip { align-self: stretch; }
+  .cc-moves { flex-direction: column; }
+  .cc-files label, .cc-points label { min-height: 44px; align-items: center; }
+  .cc-files :is(input, .cc-mark), .cc-points input { margin-top: 0; }
+  .cc-results summary { min-height: 44px; align-items: center; }
+  .cc-results summary svg { margin-top: 0; }
+  .cc-ended button, .cc-wire-stage button { min-height: 44px; }
+  :is(.cc-reason, .cc-patch) summary { padding-block: .48rem; }
+  .cc-up, .cc-unit-title { min-height: 44px; }
+}
+
+/* ── Learner settings ──────────────────────────────────────────────────── */
+html[data-dyslexia-font=true] :is(.cc-page h2, .cc-intro h2, .cc-next h3, .cc-unit-title, .cc-lessons b, .cc-lessons .cc-row-reason, .cc-said, .cc-account h3, .cc-after > p) { font-family: "Atkinson Hyperlegible", sans-serif; }
+html[data-high-contrast=true] .cc-wire-stage path[data-look=given] { stroke: var(--ink); }
+@media (forced-colors: active) {
+  .cc-steps li, .cc-step-mark { border: 1px solid CanvasText; }
+  .cc-steps [data-result], .cc-step-mark[data-result] { forced-color-adjust: none; background: CanvasText; }
+  .cc-steps [data-result=help], .cc-step-mark[data-result=help] { background: linear-gradient(90deg, CanvasText 50%, Canvas 50%); }
+  .cc-steps [data-result=missed], .cc-step-mark[data-result=missed] { background: linear-gradient(135deg, Canvas 42%, CanvasText 42% 58%, Canvas 58%); }
+  .cc-wire-stage path { stroke: CanvasText; }
+  .cc-wire-stage marker path { fill: CanvasText; }
+  .cc-wire-stage button[aria-pressed=true], .cc-arrange li[data-lifted] { outline: 2px solid Highlight; }
+}
+@media print {
+  .cc-wire-stage, .cc-arrange li, .cc-cards li { break-inside: avoid; }
+}

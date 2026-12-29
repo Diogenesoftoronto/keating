@@ -155,6 +155,7 @@ export function projectTeachingPolicyDecision(turn: TeachingPolicyTurn, outcome:
   };
   const gated: Record<string, boolean> = {
     animate: permits("motion_requested"),
+    code_explainer: permits("motion_requested"),
     feedback: permits("explicit_feedback"),
     remember_learner_profile: permits("explicit_profile_preference") || permits("observed_profile_pattern"),
     set_learner_goal: goalInScope && permits("project_goal_requested"),

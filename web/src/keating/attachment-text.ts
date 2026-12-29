@@ -4,7 +4,7 @@
  * `<pdf>`/`<page>` tags). That wrapper is for the model. A reader should see
  * the attachment, not the markup; the saved text stays the raw source.
  */
-import { decodeAttachmentMarkup } from "../../../shared/attachment-markup.js";
+import { ATTACHMENT_BLOCK, decodeAttachmentMarkup } from "../../../shared/attachment-markup.js";
 
 /** The model text for one attached file; `attachmentMarkdown` reads it back for display. */
 export function attachmentText(name: string, type: string, body: string, encoding?: "xml"): string {
@@ -66,8 +66,6 @@ export function attachmentPreviewOf(part: unknown): string | undefined {
 	const value = part && typeof part === "object" ? (part as Record<string, unknown>)[ATTACHMENT_PREVIEW_FIELD] : undefined;
 	return typeof value === "string" && /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/.test(value) && value.length <= 400_000 ? value : undefined;
 }
-
-const ATTACHMENT_BLOCK = /<attachment name="([^"]*)" type="([^"]*)"(?: encoding="(xml|attributes)")?>([\s\S]*?)(?:<\/attachment>|$)/g;
 
 function kindLabel(type: string, name: string): string {
 	if (type === "application/pdf" || /\.pdf$/i.test(name)) return "PDF";

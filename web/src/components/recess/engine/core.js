@@ -1,3 +1,5 @@
+import { spotlight, wear } from "./spotlight.js";
+import { drawRails } from "./rails.js";
 import { install as installAudio } from "./audio.js";
 import { autoAimSpread } from "./aim.js";
 import { install as installFeedback } from "./feedback.js";
@@ -230,6 +232,7 @@ export const Recess = (function () {
       for (let i = idx.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [idx[i], idx[j]] = [idx[j], idx[i]]; }
       return idx;
     }
+    const readTime = (q) => (o.readSeconds ? o.readSeconds(q) : 0);
     function secondWind() {
       if (usedWind || !o.revive || G.quit) return false;
       const src = G.pack.revive?.length ? G.pack.revive : G.pack.myths.slice(1).map((m, i, all) => ({ q: "Which one is true?", a: [m.right, m.wrong, (all[(i + 1) % all.length] || G.pack.myths[0]).wrong] }));
@@ -237,7 +240,8 @@ export const Recess = (function () {
       usedWind = true; G.state = "down"; inp.keys = {}; inp.held = false;
       const order = choiceOrder(pick.a), answers = order.map((j) => ({ t: pick.a[j], ok: j === 0 }));
       G.emit("downed", { q: pick.q, x: P.x, y: P.y });
-      o.revive({ q: pick.q, image: pick.image, answers, seconds: G.calm ? 0 : pick.image ? 22 : 15 }, (i) => {
+      const seconds = G.calm ? 0 : Math.max(pick.image ? 22 : 15, Math.ceil(readTime(pick) + 8)); // a long question gets its reading time and still leaves eight seconds to think
+      o.revive({ q: pick.q, image: pick.image, answers, seconds }, (i) => {
         if (G.state !== "down") return; const a = answers[i], ok = !!(a && a.ok);
         G.res.wind = { q: pick.q, right: pick.a[0], picked: a ? a.t : null, ok, kind: pick.kind, id: pick.id }; G.state = "play"; lastTs = performance.now();
         if (ok) { P.hearts = 2; P.inv = 3; P.anim = "cheer"; P.animT = 0; G.cancelBullets(true); G.emit("revive", { x: P.x, y: P.y }); }
@@ -254,10 +258,31 @@ export const Recess = (function () {
 
     // ── gates: three answers to a question from the lesson ──
     G.startGates = function (i) {
-      const q = G.pack.gates?.[i]; if (!q) return; // a short chat may have fewer questions: skip, never repeat one
-      const order = choiceOrder(q.a); // two to four lanes, or floating targets for oddone
-      G.gates = q.kind === "oddone" ? startTargetGate(G, q, order) : { q: q.q, kind: q.kind, id: q.id, a: order.map((j) => ({ t: q.a[j], ok: j === 0 })), y: -30, st: 0, t: 0, pick: -1, slow: !!q.image };
-      G.cancelBullets(true); if (o.ask) o.ask({ question: q.q, options: G.gates.a.map(a => a.t), kind: q.kind, image: q.image }); G.emit("gateStart", { q: q.q });
+      const q = G.pack.gates?.[i]; if (q) openGate(q); // a short chat may have fewer questions: skip, never repeat one
+    };
+    // The first question he missed comes back once, for less. It is the only one a run ever repeats.
+    G.askAgain = function () {
+      const first = G.res.gates.find((r) => !r.ok && r.again === undefined), q = first && G.pack.gates.find((item) => (first.id ? item.id === first.id : item.q === first.q));
+      if (q) openGate(q, first); return !!q;
+    };
+    function openGate(q, first) {
+      const order = choiceOrder(q.a), read = readTime(q); // two to four lanes, or floating targets for oddone
+      G.gates = q.kind === "oddone" ? startTargetGate(G, q, order, read) : { q: q.q, kind: q.kind, id: q.id, a: order.map((j) => ({ t: q.a[j], ok: j === 0 })), y: -30, st: 0, t: 0, pick: -1, fall: q.image ? 56 : 84, read, hold: 0, side: 0 };
+      G.gates.first = first;
+      G.cancelBullets(true); if (o.ask) o.ask({ question: q.q, options: G.gates.a.map(a => a.t), kind: q.kind, image: q.image, again: !!first }); G.emit("gateStart", { q: q.q });
+    }
+    /**
+     * The page says where the question ends, and the answers hang there while there is still something to read. He can
+     * fly up into one at any time, so only a learner who needs the wait has it. Unplaced, a gate falls in from the top.
+     */
+    G.placeGate = function (y) {
+      const Gt = G.gates; if (!Gt || Gt.mode === "targets" || Gt.st !== 0 || Gt.y >= 0) return;
+      Gt.y = clamp(y, 40, G.H * 0.6); Gt.hold = Math.max(0.6, Gt.read - Math.max(0, P.y - Gt.y) / Gt.fall);
+    };
+    // One answer in the results. A question asked again keeps its first answer, and notes how the second look went.
+    G.recordGate = function (Gt, entry) {
+      if (Gt.first) Gt.first.again = entry.ok; else G.res.gates.push(entry);
+      if (o.answered) o.answered({ ok: entry.ok, right: entry.right });
     };
     // "Explain it": play pauses (world frozen, nothing can hit him), the page asks for a sentence, and the
     // caller grades it, by Jev while paused or by words. The prompt was chosen before the run. A miss costs nothing.
@@ -273,11 +298,14 @@ export const Recess = (function () {
       });
       return true;
     };
+    const gatePoints = G.gatePoints = (Gt) => (Gt.first ? 500 : 1000) * G.mult;
+    /** A right answer clears quickly. A miss stays up until the right one has been read. */
+    G.gateHold = (ok) => (ok ? 1.25 : 2.8);
     // One way to settle a lane gate, whether he flew through it or the learner pressed its number.
     function resolveLane(Gt, i) {
       const n = Gt.a.length, a = Gt.a[i], right = Gt.a.find((q) => q.ok).t; Gt.st = 1; Gt.t = 0; Gt.pick = i;
-      G.res.gates.push({ q: Gt.q, right, picked: a.t, ok: a.ok, kind: Gt.kind, id: Gt.id });
-      if (a.ok) { const pts = 1000 * G.mult; G.score += pts; P.pw += 22; for (let k = 0; k < 14; k++) G.addPick("s", (i + 0.5) * (G.W / n) + rnd(-60, 60), Gt.y, true); G.emit("gateResolve", { ok: true, x: P.x, y: Gt.y, right, picked: a.t, pts }); }
+      G.recordGate(Gt, { q: Gt.q, right, picked: a.t, ok: a.ok, kind: Gt.kind, id: Gt.id });
+      if (a.ok) { const pts = gatePoints(Gt); G.score += pts; P.pw += 22; for (let k = 0; k < 14; k++) G.addPick("s", (i + 0.5) * (G.W / n) + rnd(-60, 60), Gt.y, true); G.emit("gateResolve", { ok: true, x: P.x, y: Gt.y, right, picked: a.t, pts }); }
       else G.emit("gateResolve", { ok: false, x: P.x, y: Gt.y, right, picked: a.t, pts: 0 }); // a wrong answer costs nothing: the right one pays
     }
     /** Answer the open gate by its displayed position (number keys, buttons). Works at zero charge. */
@@ -289,10 +317,30 @@ export const Recess = (function () {
     function gatesUpdate(dt) {
       const Gt = G.gates; if (!Gt) return;
       if (Gt.mode === "targets") { updateTargetGate(G, dt); return; }
+      Gt.t += dt;
       if (Gt.st === 0) {
-        Gt.y += (Gt.slow ? 56 : 84) * dt; // a picture takes longer to read than a line
-        if (Gt.y >= P.y - 8 && G.state === "play") resolveLane(Gt, clamp(Math.floor(P.x / (G.W / Gt.a.length)), 0, Gt.a.length - 1));
-      } else { Gt.t += dt; Gt.y += 20 * dt; if (Gt.t > 1.25) { G.gates = null; if (o.ask) o.ask(null); } }
+        if (Gt.hold > 0) Gt.hold -= dt; else Gt.y += Gt.fall * dt;
+        // Crossing it answers, from whichever side he was on once he was clear of it: a gate that opens on top of him is not an answer.
+        if (!Gt.side && (Gt.hold <= 0 || (Gt.t > 0.6 && Math.abs(P.y - Gt.y) > 40))) Gt.side = P.y > Gt.y ? 1 : -1;
+        const crossed = Gt.side > 0 ? Gt.y >= P.y - 8 : Gt.side < 0 && (P.y >= Gt.y - 8 || Gt.y > G.floorY - 24);
+        if (crossed && G.state === "play") resolveLane(Gt, clamp(Math.floor(P.x / (G.W / Gt.a.length)), 0, Gt.a.length - 1));
+      } else if (Gt.t > G.gateHold(Gt.a[Gt.pick].ok)) {
+        G.gates = null; if (o.ask) o.ask(null);
+      }
+    }
+
+    // ── a pause the learner asked for, or that the window losing focus asks for them ──
+    // It waits for play: an entrance, a question or a landing is never interrupted. The world and every timer in it stand still.
+    let pauseWanted = false, held = false;
+    function pause() { if (G.state !== "idle" && G.state !== "outro" && !held) { pauseWanted = true; pauseIfWanted(); } }
+    function resume() {
+      pauseWanted = false; if (!held) return; held = false; G.state = "play"; lastTs = performance.now();
+      P.inv = Math.max(P.inv, 1.2); // a moment to find him again
+      if (o.paused) o.paused(false);
+    }
+    function pauseIfWanted() {
+      if (!pauseWanted || G.state !== "play") return;
+      pauseWanted = false; held = true; G.state = "pause"; resetFlightInput(); if (o.paused) o.paused(true);
     }
 
     // ── player ──
@@ -554,46 +602,84 @@ export const Recess = (function () {
         // Frame the actual opponent. Frozen pickups, shots and wave announcements return with play.
         const boss = G.boss;
         c.save();
+        spotlight(c, G, boss);
         c.fillStyle = G.dark ? "rgba(168, 218, 168, 0.15)" : "rgba(65, 57, 33, 0.13)";
         c.beginPath();
         c.ellipse(boss.x, boss.y + boss.h * 0.49, boss.w * 0.34, 5, 0, 0, TAU);
         c.fill();
-        c.restore();
         // Let the idle poses breathe while the combat clock is stopped.
         A.drawFoe(c, boss, { ...env, T: G.calm ? G.T : G.RT });
+        c.restore();
         return;
       }
       // loose words
       c.textAlign = "center"; c.textBaseline = "middle";
       for (const w of G.words) {
         if (w.st === 0 || (w.st === 1 && w.taken)) continue;
-        c.save(); c.translate(w.x, w.y); c.rotate(w.rot); c.globalAlpha = w.st === 2 ? 0.9 : 0.42; c.font = w.font; c.fillStyle = w.col; c.fillText(w.text, 0, 0); c.restore(); // loose words sit at a midtone so they never compete with a bullet
+        // When the heap fills, let the ink soak away rather than printing dozens
+        // of words on top of one another. In calm mode keep the type in place.
+        if (w.rest) w.landedAt ??= G.T;
+        else w.landedAt = undefined;
+        const settled = w.rest ? Math.min(1, (G.T - w.landedAt) / .55) : 0;
+        c.save();
+        c.font = w.font; c.fillStyle = w.col;
+        if (G.calm) {
+          c.globalAlpha = o.thread.style?.opacity ? Number(o.thread.style.opacity) : .36;
+          c.fillText(w.text, w.hx, w.hy);
+        } else {
+          c.translate(w.x, w.y); c.rotate(w.rot);
+          c.globalAlpha = w.st === 2 ? .65 : .36 * (1 - settled);
+          if (c.globalAlpha > 0) c.fillText(w.text, 0, 0);
+        }
+        c.restore();
       }
       // gates
       if (G.gates && G.gates.mode === "targets") {
         drawTargetGate(G, c, em, pal);
       } else if (G.gates) {
         const Gt = G.gates, n = Gt.a.length, sw = W / n, layer = o.gateLayer;
-        // With a DOM label layer (Markdown and maths), the canvas draws only the lane lines; the layer follows the gate.
+        // Keep the hinge below the tallest answer. The ticket itself lives outside
+        // the shaken canvas and stays put for the whole outcome reading time.
+        let rails = false;
         if (layer) {
           layer.style.setProperty("--gate-y", Gt.y + "px"); layer.dataset.st = String(Gt.st); layer.dataset.pick = String(Gt.pick);
           layer.dataset.ok = String(Gt.a.findIndex((a) => a.ok));
+          if (!Gt.ticketHeight) Gt.ticketHeight = layer.offsetHeight;
+          if (Gt.ticketHeight) rails = drawRails(c, G, Gt, Gt.ticketHeight);
         }
-        for (let i = 0; i < n; i++) {
-          if (layer) { const a = Gt.a[i], x0 = i * sw; c.globalAlpha = Gt.st === 1 && !a.ok && i !== Gt.pick ? 0.3 : 1; c.strokeStyle = Gt.st === 1 ? (a.ok ? pal.deep : i === Gt.pick ? pal.red : pal.ink) : pal.ink; c.lineWidth = 2; c.setLineDash([6, 5]); c.beginPath(); c.moveTo(x0 + 10, Gt.y); c.lineTo(x0 + sw - 10, Gt.y); c.stroke(); c.setLineDash([]); c.globalAlpha = 1; continue; }
-          const a = Gt.a[i], x0 = i * sw, cx = x0 + sw / 2; let col = pal.ink, fill = pal.card;
-          if (Gt.st === 1) { if (a.ok) { col = pal.deep; fill = pal.wash; } else if (i === Gt.pick) { col = pal.red; fill = pal.blush; } else c.globalAlpha = 0.3; }
-          c.strokeStyle = col; c.lineWidth = 2; c.setLineDash([6, 5]); c.beginPath(); c.moveTo(x0 + 10, Gt.y); c.lineTo(x0 + sw - 10, Gt.y); c.stroke(); c.setLineDash([]);
-          c.font = "700 13px " + MONO; const tw = Math.min(sw - 22, c.measureText(a.t).width + 24);
-          rr(cx - tw / 2, c, Gt.y - 14, tw, 28, 5); c.fillStyle = fill; c.fill(); c.stroke();
-          c.fillStyle = col; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText(a.t, cx, Gt.y + 0.5, tw - 12); c.globalAlpha = 1;
+        if (!rails) {
+          for (let i = 0; i < n; i++) {
+            if (layer) { const a = Gt.a[i], x0 = i * sw; c.globalAlpha = Gt.st === 1 && !a.ok && i !== Gt.pick ? 0.3 : 1; c.strokeStyle = Gt.st === 1 ? (a.ok ? pal.deep : i === Gt.pick ? pal.red : pal.ink) : pal.ink; c.lineWidth = 2; c.setLineDash([6, 5]); c.beginPath(); c.moveTo(x0 + 10, Gt.y); c.lineTo(x0 + sw - 10, Gt.y); c.stroke(); c.setLineDash([]); c.globalAlpha = 1; continue; }
+            const a = Gt.a[i], x0 = i * sw, cx = x0 + sw / 2; let col = pal.ink, fill = pal.card;
+            if (Gt.st === 1) { if (a.ok) { col = pal.deep; fill = pal.wash; } else if (i === Gt.pick) { col = pal.red; fill = pal.blush; } else c.globalAlpha = 0.3; }
+            c.strokeStyle = col; c.lineWidth = 2; c.setLineDash([6, 5]); c.beginPath(); c.moveTo(x0 + 10, Gt.y); c.lineTo(x0 + sw - 10, Gt.y); c.stroke(); c.setLineDash([]);
+            c.font = "700 13px " + MONO; const tw = Math.min(sw - 22, c.measureText(a.t).width + 24);
+            rr(cx - tw / 2, c, Gt.y - 14, tw, 28, 5); c.fillStyle = fill; c.fill(); c.stroke();
+            c.fillStyle = col; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText(a.t, cx, Gt.y + 0.5, tw - 12); c.globalAlpha = 1;
+          }
+          c.fillStyle = pal.ink; for (let i = 0; i <= n; i++) { const x = clamp(i * sw, 5, W - 5); c.beginPath(); c.moveTo(x, Gt.y - 6); c.lineTo(x + 6, Gt.y); c.lineTo(x, Gt.y + 6); c.lineTo(x - 6, Gt.y); c.closePath(); c.fill(); }
         }
-        c.fillStyle = pal.ink; for (let i = 0; i <= n; i++) { const x = clamp(i * sw, 5, W - 5); c.beginPath(); c.moveTo(x, Gt.y - 6); c.lineTo(x + 6, Gt.y); c.lineTo(x, Gt.y + 6); c.lineTo(x - 6, Gt.y); c.closePath(); c.fill(); }
       }
       run("draw.back", env);
       drawBombFields(G);
+      if (G.toy && !G.gates) {
+        c.save();
+        c.fillStyle = G.dark ? "#0006" : "#422b121f";
+        c.beginPath();
+        for (const e of G.foes) {
+          const r = e.r * .92;
+          c.moveTo(e.x + r + 3, e.y + e.r + 6);
+          c.ellipse(e.x + 3, e.y + e.r + 6, r, r * .23, 0, 0, TAU);
+        }
+        c.moveTo(P.x + 36, P.y + 54);
+        c.ellipse(P.x + 6, P.y + 54, 30, 7, 0, 0, TAU);
+        c.fill(); c.restore();
+      }
       for (const p of G.picks) A.drawPickup(c, p, env);
-      for (const e of G.foes) A.drawFoe(c, e, env);
+      for (const e of G.foes) {
+        A.drawFoe(c, e, env);
+        if (e === G.boss || e.k === "mini") wear(c, G, e);
+      }
       drawShots(c, em, G, pal);
       run("draw.flames", env);
       drawHelpers(c, em, G, pal);
@@ -628,11 +714,13 @@ export const Recess = (function () {
       step(rdt);
     }
     function step(rdt) {
+      pauseIfWanted();
+      if (G.state === "pause") return;
       G.RT += rdt; fx.shake = G.calm ? 0 : Math.max(0, fx.shake - rdt * 40); fx.flash = Math.max(0, fx.flash - rdt * 3.2); fx.hit = Math.max(0, fx.hit - rdt * 1.6);
       fx.on = clamp(fx.on + (G.state === "outro" && G.T - outT > 1.1 ? -rdt * 1.6 : rdt * 2.2), 0, 1);
       fx.focus += ((P.focus && G.state === "play" ? 1 : 0) - fx.focus) * (1 - Math.exp(-rdt * 12));
       for (const s of fx.shocks) s.t += rdt; while (fx.shocks.length && fx.shocks[0].t > 1.3) fx.shocks.shift();
-      let dt = G.state === "down" || G.state === "pause" ? 0 : rdt;
+      let dt = G.state === "down" ? 0 : rdt;
       if (G.state === "cutscene") {
         dt = 0;
         bossScenes.tick(rdt);
@@ -733,13 +821,14 @@ export const Recess = (function () {
     }
     function stop() {
       if (G.state !== "play" && G.state !== "intro" && G.state !== "down" && G.state !== "pause" && G.state !== "cutscene") return;
-      bossScenes.cancel();
+      bossScenes.cancel(); pauseWanted = held = false;
       G.state = "play"; G.quit = true; o.revive?.(null); o.explain?.(null); G.finish(false);
     }
     function key(e) {
       if (e.target !== arena || e.altKey || e.ctrlKey || e.metaKey || e.defaultPrevented) return;
       const dn = e.type === "keydown", k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
       if (dn && k === "Escape" && G.state !== "idle") { e.preventDefault(); stop(); return; }
+      if (dn && k === "p" && !e.repeat) { e.preventDefault(); pause(); return; }
       if (G.state !== "play" && G.state !== "intro") return;
       // Number keys answer an open gate directly: the choice never depends on aim, charge or flying skill.
       if (dn && /^[1-4]$/.test(k) && G.gates && G.gates.st === 0) { e.preventDefault(); G.answerGate(Number(k) - 1); return; }
@@ -784,7 +873,7 @@ export const Recess = (function () {
       G.tempWeapon = null; G.tempWeaponT = 0;
       G.score = 0; G.mult = 1; G.chain = 0; G.comboT = 0; G.kills = 0; G.grazes = 0; G.meter = 0; G.rattled = 0; G.won = false; G.quit = false; returned = false; G.res = { gates: [], myths: [] };
       G.energy = G.energy0 = G.care.charge; G.cellT = 0;
-      hitT = 0; lastHit = -99; calmT = 0; usedWind = false; G.mercy = 0; G.sparks = 0; G.T = 0; fx.slow = 1; fx.slowT = 0; fx.stop = 0; fx.shake = 0; fx.kx = 0; fx.ky = 0; fx.flash = 0; fx.hit = 0; fx.on = 0; fx.speed = 0.3; G.label = "";
+      hitT = 0; lastHit = -99; calmT = 0; usedWind = pauseWanted = held = false; G.mercy = 0; G.sparks = 0; G.T = 0; fx.slow = 1; fx.slowT = 0; fx.stop = 0; fx.shake = 0; fx.kx = 0; fx.ky = 0; fx.flash = 0; fx.hit = 0; fx.on = 0; fx.speed = 0.3; G.label = "";
       Object.assign(P, { scale: 0.62, x: G.home.x, y: G.home.y, vx: 0, vy: 0, tilt: 0, inv: 0, hearts: 4, bombs: G.care.shine >= 0.9 ? 3 : 2, power: scene === "boss" ? 3 : scene === "myth" ? 2 : 1, shotT: 0.5, vol: 0, anim: o.rows.launch === undefined ? "hover" : "launch", animT: 0, focus: false, left: false, thrust: 0, aim: -Math.PI / 2, lock: null, fireT: 9, mire: 0, manual: false, flick: 0, seed: Math.random() * TAU });
       P.pw = PW[P.power - 1] + (G.loadout.perks.headStart || 0); inp.keys = {}; inp.held = false; inp.pid = null; inp.aid = null; inp.touch = false; inp.usingKeys = false; inp.tx = G.W / 2; inp.ty = G.H * 0.7; inp.ax = G.W / 2; inp.ay = 0;
       G.state = "intro";
@@ -814,7 +903,7 @@ export const Recess = (function () {
     G.on("start", () => { bombT = 0; });
     for (const install of [A.install, installAudio, installFeedback, installBullets, installPatterns]) install(G);
     return {
-      start, stop, bomb: G.bomb, answerGate: (i) => G.answerGate(i),
+      start, stop, pause, resume, bomb: G.bomb, answerGate: (i) => G.answerGate(i), placeGate: (y) => G.placeGate(y),
       advanceBossScene: bossScenes.advance, skipBossScene: bossScenes.skip,
       get state() { return G.state; },
       /** Remaining firing charge minus the charge this run started with, in [-1, 1]. */
