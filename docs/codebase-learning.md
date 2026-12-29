@@ -107,7 +107,7 @@ Keating finds functions, types and imports in TypeScript, JavaScript, Vue, Svelt
 | Changes | A pull request, a patch, a commit or an update, in the order that explains it, with questions about it | [`changes.ts`](../shared/codebase/changes.ts), [`change-questions.ts`](../shared/codebase/change-questions.ts) |
 | Search | Names, comments and file text, best match first | [`search.ts`](../shared/codebase/search.ts) |
 
-Whatever claims something about the code points at it. A citation is a path, a range of lines, a commit and a hash of the text, and `checkCitation` in [`cite.ts`](../shared/codebase/cite.ts) says whether it still holds. The tutor's citations go through the same check, and a wrong one is marked in its answer.
+Whatever claims something about the code points at it. A citation is a path, a range of lines, a commit and a hash of the text, and `checkCitation` in [`cite.ts`](../shared/codebase/cite.ts) says whether it still holds. The tutor's citations go through the same check, and a wrong one is marked in its answer. In a conversation that goes on after an update, the citations of earlier answers open the lines as they were then, on the forge.
 
 ### What counts as shown
 
