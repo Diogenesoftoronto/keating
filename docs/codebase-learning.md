@@ -40,7 +40,7 @@ const { questions } = buildQuestions(index, files, { tour, seed: "monday" });
 | `QuestionBank` about a change | `buildChangeQuestions(older, newer, walkthrough, { seed, count })` | What someone has to know who works with the change |
 | `SearchResult[]` | `searchCodebase(index, query, { files, limit })` | Places that answer a few words, best first |
 
-`buildCodebaseIndex` returns `{ index, files, blobs, repository }`. `files` holds the text of every file it read, and the other functions take it from there. A partial map will do: what has no text gets no stop and no question. `blobs` holds the git id of each file. Hand it back with the texts as `known`, and the next index asks only for the files that are new. `repository` is what the forge says today, such as the default branch. It is not part of the index, because it can change without a new commit.
+`buildCodebaseIndex` returns `{ index, files, blobs, repository }`. `files` holds the text of every file it read, and the other functions take it from there. A partial map will do: what has no text gets no stop and no question. `blobs` holds the git id of each file. Give the next call `known`, a map from such ids to the texts you have, and it reads only the files that are new. `repository` is what the forge says today, such as the default branch. It is not part of the index, because it can change without a new commit.
 
 `onProgress` hears of five phases in this order: `resolving`, `listing`, `fetching`, `analysing` and `linking`. Each report has the files and bytes done and expected, and the counts never go down within a phase. `signal` stops the work. Everything that can fail while reading rejects with a `RepoSourceError`, whose `detail.code` says what happened.
 
@@ -324,7 +324,7 @@ These have symbols, imports and calls today: TypeScript, JavaScript, Vue, Svelte
 
 1. **Its name.** In [`classify.ts`](../shared/codebase/classify.ts): its extensions, file names and `#!` lines, a place in `ANALYSED_LANGUAGES`, and how its test files are called (`TEST_FILE`).
 2. **Comments and strings.** A row of `RULES` in [`lex.ts`](../shared/codebase/lex.ts). Everything after this works on text in which they are blank, so a bracket in a string cannot mislead it.
-3. **What a file declares.** A function `(source: SourceText) => FileFacts` in [`analyse/`](../shared/codebase/analyse), and its row in `ANALYSERS`. It finds the symbols, the imports, the package and the line where a program starts. [`source-text.ts`](../shared/codebase/analyse/source-text.ts) has the tools, and `go.ts` is a short example. `BRANCHES` beside it says what counts as a branch, unless that is as in C.
+3. **What a file declares.** A function `(source: SourceText) => FileFacts` in [`analyse/`](../shared/codebase/analyse), and its row in `ANALYSERS` in the `index.ts` there. It finds the symbols, the imports, the package and the line where a program starts. [`source-text.ts`](../shared/codebase/analyse/source-text.ts) has the tools, and `go.ts` is a short example. `BRANCHES`, below `ANALYSERS`, says what counts as a branch, unless that is as in C.
 4. **What an import means.** In [`resolve.ts`](../shared/codebase/resolve.ts): a case in `resolve`, which leads from the words of an import to files, and one in `isStandardLibrary`. If its files see each other without an import, also a rule in `linkByReference` ([`link.ts`](../shared/codebase/link.ts)).
 5. **Its manifest,** if it has one of its own: a kind in `MANIFEST_KINDS`, a case in [`manifest.ts`](../shared/codebase/manifest.ts), and its name in `MANIFEST` in [`select.ts`](../shared/codebase/select.ts), so that it is read before anything else.
 6. **Calls.** [`project.ts`](../shared/codebase/project.ts) finds them for tours, questions and changes. Look at every place there that names a language: how a method is called on the object itself, how a full name is written, where the names of parameters stand.
@@ -335,30 +335,34 @@ Then try it on two or three real projects. Something will be wrong that no fixtu
 
 ## When the rules change
 
-The same input has to give the same index, everywhere. So nothing in the package reads a clock, a language setting or an order that a machine could choose: texts are compared by their characters (`compareText`), and what looks like chance comes from a seed.
+The same input has to give the same index, everywhere. So what a document says never depends on a clock, on a language setting or on an order that a machine could choose: texts are compared by their characters (`compareText`), and what looks like chance comes from a seed.
 
 When a change makes another index of an unchanged repository, raise `CODEBASE_ANALYSER_VERSION` in `types.ts` and build the gallery again. Stored copies made by older rules are then known for what they are. It is still 1 because nothing has been released yet. `CODEBASE_SCHEMA_VERSION` is for a change of the shape itself.
 
 ## What does not work
 
-- **There is no compiler behind it.** A call is shown only when it is certain whose function it is, so some are missing. Tours and questions about a project that is written mostly in these ways are thinner than they could be. The next table says which calls are followed.
+- **There is no compiler behind it.** A call is shown only when it is certain whose function it is, so some are missing. [Which calls are followed](#which-calls-are-followed) depends on the language and on how a project is written. Where many are missing, the tour has shorter paths and there are fewer questions about calls.
 - **One commit needs two indexes.** The older commit is read as well, and on GitHub that is another set of requests. Undoing the patch would do.
 - **Code that a tool wrote and does not say so** is taken for the work of people.
 - **Old encodings.** Text is read as UTF-8, so a file in another encoding has wrong letters in it.
 - **Notebooks** (`.ipynb`) are not read.
-- **Large functions of a small project** are not always in the tour. It follows one path, and what is beside it has to be important to get a stop.
+- **Large functions of a small project** are not always in the tour. It follows the main path, and what lies beside that has to be important to get a stop.
 - **A line longer than 140 characters** that was changed is mentioned in a change, but not quoted.
+
+### Which calls are followed
 
 | A method that is called on | Is followed in | And not in |
 | --- | --- | --- |
 | the object itself, or a class or module by its name | every language that has them | |
 | a variable made from a class, or a parameter with a type | all of them but Ruby | Ruby |
-| a field, written `this.store` or `self.store` | TypeScript, Python, Go, Rust, Java, C#, Swift | PHP, Ruby |
+| a field, written `this.store` or `self.store` | TypeScript, Python, Go, Rust, Java, Kotlin, C#, Swift, C++ | PHP, Ruby |
 | a field, written without `this` | | Java, Kotlin, C#, Swift, C++ |
 | a parameter whose type is an interface or a trait | Java, Kotlin, C#, PHP, Swift, and `<T: Trait>` in Rust. A tour goes on from there to a class that keeps the promise. | TypeScript, Go, and `dyn` and `impl` in Rust |
+
+The rules are in `readType` in [`project.ts`](../shared/codebase/project.ts).
 
 ## Tests
 
 The tests are `test/codebase-*.test.ts`. None of them uses the network. Most work on a small made repository ([`notes-repository.ts`](../test/fixtures/codebase/notes-repository.ts)) or on random ones ([`random-repository.ts`](../test/fixtures/codebase/random-repository.ts)).
 
-Two of them read the code a second time, in another way than the package does. [`question-oracle.ts`](../test/fixtures/codebase/question-oracle.ts) looks for reasons why the answer to a question could be wrong or a second choice right, and [`change-oracle.ts`](../test/fixtures/codebase/change-oracle.ts) does so for changes. When you add a way to ask, add what would prove it wrong there first.
+Two helpers read the code a second time, in another way than the package does. [`question-oracle.ts`](../test/fixtures/codebase/question-oracle.ts) looks for reasons why the answer to a question could be wrong or a second choice right, and [`change-oracle.ts`](../test/fixtures/codebase/change-oracle.ts) does so for changes. When you add a way to ask, add what would prove it wrong there first.
