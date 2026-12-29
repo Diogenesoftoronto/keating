@@ -183,7 +183,9 @@ class Planner {
     this.#code = new CourseCode(index, files);
     this.#maker = { code: this.#code, seed: seed || "keating" };
     this.#tour = tour?.stops ?? [];
-    this.#bank = (questions?.questions ?? []).map((question) => ({ id: question.id, kind: "question", question }));
+    // A question can only call an export without a name "default", which here goes by the name of its file.
+    const unnamed = index.files.some((_, file) => this.#code.namelessOf(file)) ? /`default[`.]/ : null;
+    this.#bank = (questions?.questions ?? []).filter(({ question }) => !unnamed?.test(JSON.stringify(question))).map((question) => ({ id: question.id, kind: "question", question }));
     this.#sources = index.files.flatMap((file, at) => file.category === "source" && file.code > 0 && this.#isMain(file.module) ? [at] : []).sort((a, b) => this.#weight(b) - this.#weight(a) || a - b);
   }
 
@@ -399,7 +401,10 @@ class Planner {
     const about = stop.kind === "tests" ? /`([^`]+)`/.exec(stop.title)?.[1]?.split(/[.#]|::/).pop() : undefined;
     const file = this.#code.file(stop.path);
     const code = about === undefined || file === undefined ? null : this.#code.lines(file)?.slice(stop.startLine - 1, stop.endLine).join("\n");
-    return code && !wordOf(about!).test(code) ? null : readingOfStop(stop);
+    if (code && !wordOf(about!).test(code)) return null;
+    const name = file === undefined ? undefined : this.#code.namelessOf(file);
+    const called = (words: string) => name ? words.replace(/`default(?=[`.])/g, `\`${name}`) : words;
+    return readingOfStop({ ...stop, title: called(stop.title), why: called(stop.why), symbols: stop.symbols.map((symbol) => name && symbol === "default" ? name : symbol) });
   }
   #stops(...kinds: Array<TourStop["kind"]>): CodeActivity[] { return this.#tour.filter((stop) => kinds.includes(stop.kind)).flatMap((stop) => this.#readingOf(stop) ?? []); }
 
@@ -454,13 +459,13 @@ class Planner {
     };
   }
 
-  /** Where one run, one request or one call can begin, the best first: what a web framework calls, a program's own start, or what users of a library call that sets off the most work. */
-  #starts(): Start[] {
+  /** Where one run, one request or one call can begin, the best first: what a web framework calls, a program's own start, or what users of a library call that sets off the most work. A way worth less than `least` is none. */
+  #starts(least: number): Start[] {
     const { entryPoints, hotPaths, files } = this.#index;
     const aside = (file: number) => !this.#sources.includes(file) || ASIDE.test(files[file]!.path);
     const ranked = (sites: readonly Site[], of: Start["of"], fit: (site: Site) => number): Start[] => {
       const heaviest = Math.max(1, ...sites.map((site) => this.#code.work(site)));
-      return sites.map((site) => ({ site, of, chain: longestChain(this.#maker, site)?.worth ?? 0 })).filter(({ chain }) => chain > 0.9)
+      return sites.map((site) => ({ site, of, chain: longestChain(this.#maker, site)?.worth ?? 0 })).filter(({ chain }) => chain > least)
         .map((one) => ({ ...one, score: one.chain * (0.25 + 0.75 * Math.sqrt(this.#code.work(one.site) / heaviest)) * fit(one.site) }))
         .sort((a, b) => b.score - a.score || a.site.file - b.site.file || a.site.symbol.line - b.site.symbol.line).slice(0, 12).map(({ site }) => ({ site, of }));
     };
@@ -483,18 +488,27 @@ class Planner {
     return [...(serves ? [...request, ...run] : [...run, ...request]), ...call];
   }
 
+  /** The best start from where every step can be asked for. */
+  #start(least: number): Start & { followed: TraceActivity } | null {
+    for (const start of this.#starts(least)) { const followed = trace(this.#maker, start.site); if (followed) return { ...start, followed }; }
+    return null;
+  }
+
   /** The unit that follows the code, and the file it starts in. */
   #path(): { draft: Draft; from: number } | null {
     const maker = this.#maker;
-    let found: Start & { followed: TraceActivity } | null = null;
-    for (const start of this.#starts()) { const followed = trace(maker, start.site); if (followed) { found = { ...start, followed }; break; } }
+    // Code that is small all over has no long way, but the one it has is worth following.
+    const found = this.#start(0.9) ?? this.#start(0.4);
     const chain = found && askableChain(maker, found.site)?.chain;
     if (!found || !chain) return null;
     const { site: start, of, followed } = found;
     const way = [...chain.hops.map((hop) => hop.site), chain.end];
-    const stops = this.#stops("entry", "spine");
-    const files = [...new Set([...way.map((site) => site.file), ...this.#tour.filter((stop) => stop.kind === "entry" || stop.kind === "spine").flatMap((stop) => this.#code.file(stop.path) ?? [])])];
     const others = way.slice(1).flatMap((site) => this.#code.calls(site).map((call) => call.target)).filter((target) => isFunction(target.symbol) && !way.some((site) => same(site, target)));
+    const files = [...new Set([...way, ...others].map((site) => site.file))];
+    // The tour may go another way than this one. What is read here lies on it.
+    const passed = new Set(way.map((site) => this.#index.files[site.file]!.path));
+    const stops = this.#stops("entry", "spine").filter((read) => shows(read).some(({ path }) => passed.has(path)));
+    const read = [...stops, ...way.map((site) => reading(maker, site))];
     const more = [...way.slice(1), ...others, ...this.#sites(files, ({ symbol }) => isFunction(symbol)).slice(0, 20)].filter((site, at, all) => all.findIndex((one) => same(one, site)) === at && !same(site, start));
     const pool = this.#poolFor(files, [...way, ...more], {
       order: () => way.map((site) => callOrder(maker, site)),
@@ -507,7 +521,7 @@ class Planner {
       modules: [...new Set(files.map((file) => this.#modulePath(file)))], files: new Set(files.map((file) => this.#index.files[file]!.path)), pool, keep: [followed],
       asks: [["order", "next", "impact", "arrange", "callers", "read", "bug"], ["callers", "bug", "arrange", "next", "find", "impact"], ["read", "next", "impact", "find", "bug"]],
       lessons: [
-        { title: `From ${code(followed.steps[0]!.symbol)} to ${code(followed.end.symbol)}`, steps: [() => [followed], () => stops, () => [explainChain(maker, start, followed)]] },
+        { title: `From ${code(followed.steps[0]!.symbol)} to ${code(followed.end.symbol)}`, steps: [() => [followed], () => read, () => [explainChain(maker, start, followed)]] },
         {
           title: titled(`Inside ${code(nameOf(longest[0]!))}`),
           steps: [
@@ -515,7 +529,7 @@ class Planner {
             (done) => this.#following(done, [...way, ...more]).map((site) => impact(maker, site)), (done) => this.#dwelt(done, [...way, ...more]).map((site) => explain(maker, site)),
           ],
         },
-        { title: titled("Another way through"), steps: [() => pool("trace"), () => stops, () => pool("read"), () => pool("callers"), () => pool("next")] },
+        { title: titled("Another way through"), steps: [() => pool("trace"), () => read, () => pool("read"), () => pool("callers"), () => pool("next")] },
       ],
     };
     return { draft, from: start.file };
@@ -557,7 +571,7 @@ class Planner {
     return {
       kind: "part", id, title: `Inside ${named}`, modules: [module], files: paths, pool,
       outcome: (done) => {
-        const taught = [...new Set(done.flatMap((one) => one.kind === "arrange" || one.kind === "try" ? [code(one.symbol)] : one.kind === "read" && one.stopId === null ? [one.title.split(" in ")[0]!] : one.kind === "read" ? one.symbols.slice(0, 1).map(code) : []))].slice(0, 2);
+        const taught = [...new Set(done.flatMap((one) => one.kind === "arrange" || one.kind === "try" ? [code(one.symbol)] : one.kind === "read" && one.stopId === null ? [one.title.startsWith("`") ? one.title.split(" in ")[0]! : code(one.symbols[0]!)] : one.kind === "read" ? one.symbols.slice(0, 1).map(code) : []))].slice(0, 2);
         return `say what ${named} is for, ${taught.length ? `explain ${listed(taught)}, ` : ""}and tell what a change to ${whole ? "it" : "that file"} would touch`;
       },
       asks: [["bug", "next", "impact", "arrange", "names", "callers", "read", "find"], ["read", "arrange", "callers", "find", "impact", "bug", "shape", "next"], ["bug", "names", "next", "impact", "read", "callers"]],

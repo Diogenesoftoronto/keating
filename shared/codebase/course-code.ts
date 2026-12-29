@@ -61,8 +61,9 @@ const HANDLERS: ReadonlyArray<{ languages: string; path?: RegExp; name?: RegExp;
   { languages: "csharp", above: /^\s*\[Http(?:Get|Post|Put|Patch|Delete)\b/ },
   { languages: "rust", above: /^\s*#\[(?:\w+::)?(?:get|post|put|patch|delete)\(/ },
 ];
-/** What the index calls an export that has no name of its own. */
+/** What the index calls an export that has no name of its own. Elsewhere, and inside a class, "default" is a name like any other. */
 const NAMELESS = "default";
+const SCRIPTS = new Set(["typescript", "javascript", "vue", "svelte", "astro"]);
 /** Files called the same in every folder: the folder says which one is meant. */
 const EVERYWHERE = /^(?:index|main|mod|init|default)$/;
 const TOP_FOLDERS = /^(?:|src|lib|dist|source|app)$/;
@@ -99,6 +100,7 @@ export class CourseCode {
   /** The symbols as a course names them, by the ones the project knows, and back. */
   readonly #shown = new WeakMap<IndexedSymbol, IndexedSymbol>();
   readonly #written = new WeakMap<IndexedSymbol, IndexedSymbol>();
+  readonly #nameless = new Map<number, string>();
   readonly #taken = new Map<number, Map<string, Site>>();
   readonly #calls = new WeakMap<IndexedSymbol, Call[]>();
   readonly #work = new WeakMap<IndexedSymbol, number>();
@@ -158,10 +160,12 @@ export class CourseCode {
     let symbols = this.#symbols.get(file);
     if (!symbols) {
       const written = this.#project.symbols(file);
-      const name = this.#nameFor(file, written);
+      const unnamed = SCRIPTS.has(this.files[file]!.language ?? "") ? written.find((symbol) => symbol.name === NAMELESS && !symbol.parent) : undefined;
+      const name = unnamed && this.#nameFor(file, written);
+      if (name) this.#nameless.set(file, name);
       symbols = written.map((symbol) => {
         const uses = this.#project.uses(file, symbol);
-        const shown = { ...symbol, ...(uses ? { uses } : {}), ...(symbol.name === NAMELESS ? { name } : {}), ...(symbol.parent === NAMELESS ? { parent: name } : {}) };
+        const shown = { ...symbol, ...(uses ? { uses } : {}), ...(name && symbol === unnamed ? { name } : {}), ...(name && symbol.parent === NAMELESS ? { parent: name } : {}) };
         this.#shown.set(symbol, shown);
         this.#written.set(shown, symbol);
         return shown;
@@ -194,7 +198,10 @@ export class CourseCode {
   }
 
   /** Whether a declaration has no name of its own and goes by that of its file. */
-  isNameless({ symbol }: Site): boolean { return this.#written.get(symbol)?.name === NAMELESS; }
+  isNameless({ file, symbol }: Site): boolean { return !symbol.parent && this.#written.get(symbol)?.name === NAMELESS && this.#nameless.has(file); }
+
+  /** What the export without a name of a file is called here, if it has one. */
+  namelessOf(file: number): string | undefined { this.symbols(file); return this.#nameless.get(file); }
 
   #site({ file, symbol }: Declared): Site | null {
     this.symbols(file);
@@ -245,7 +252,7 @@ export class CourseCode {
     const facts = this.#project.analysis(file)?.facts.imports ?? [];
     return this.files[file]!.imports.flatMap((edge) => {
       const local = edge.names?.length ? undefined : facts.find((fact) => fact.line === edge.line)?.names.find(({ name }) => name === NAMELESS)?.local;
-      const symbol = local && local !== NAMELESS ? this.symbols(edge.to).find((one) => !one.parent && this.#written.get(one)!.name === NAMELESS) : undefined;
+      const symbol = local && local !== NAMELESS ? this.symbols(edge.to).find((one) => this.isNameless({ file: edge.to, symbol: one })) : undefined;
       return symbol ? [[local!, { file: edge.to, symbol }] as [string, Site]] : [];
     });
   }

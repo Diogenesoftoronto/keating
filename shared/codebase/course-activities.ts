@@ -666,7 +666,7 @@ export function reading(maker: Maker, site: Site): ReadActivity | null {
   const calls = new Set(reader.calls(site).map(({ name }) => name).filter((name) => !DULL.test(name)));
   const ends = reader.exits(site).length;
   return {
-    id: idOf("read", keyOf(maker, site)), kind: "read", stopId: null, title: `${code(nameOf(site))} in ${code(baseName(pathOf(maker, site.file)))}`, symbols: [site.symbol.name], citation,
+    id: idOf("read", keyOf(maker, site)), kind: "read", stopId: null, title: reader.isNameless(site) ? `What ${code(baseName(pathOf(maker, site.file)))} exports` : `${code(nameOf(site))} in ${code(baseName(pathOf(maker, site.file)))}`, symbols: [site.symbol.name], citation,
     why: `${users > 1 ? `${NUMBERS[users] ?? users} other files rely on ${code(nameOf(site))}. ` : ""}As you read, look for ${calls.size ? `what it hands to ${listed([...calls].slice(0, 3).map(code))}` : "what goes in and what comes back"}.${ends ? " Then find where it gives up with an error, and why." : ""}`,
   };
 }
