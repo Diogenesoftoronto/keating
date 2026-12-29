@@ -277,7 +277,7 @@ keating codebase diff   <repository> [<old> [<new>]]
 keating codebase why    <file>[:<name>|:<lines>]
 ```
 
-A repository is a folder on this computer or an address on GitHub, Tangled or Radicle. `--ref` reads another branch, tag or commit.
+A repository is a folder on this computer or an address on GitHub, Tangled or Radicle. `--ref` reads another branch, tag or commit. `keating codebase --help` has every command and every option.
 
 `diff` compares two branches, tags or commits. With one of them it shows what that commit did. It also takes a link to a pull request or a patch, or its number. In a folder, and with none of these, it shows what is not committed yet.
 
