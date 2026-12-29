@@ -4,8 +4,8 @@ import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { join, relative, resolve } from "node:path";
 
 import {
-  buildChangeQuestions, buildChangeWalkthrough, buildCodebaseIndex, buildCourse, buildQuestions, buildStory, buildStoryQuestions, buildTour, changeName, courseLessons, createHistoryReader, createRepoSource, findCourseChange, FORGES, forgeLink, isCommitName,
-  isForge, isStoryOf, parseRepoRef, plainText, QUESTION_DIFFICULTIES, repoAddress, RepoSourceError, searchCodebase, studyTime, titleOf, validateCodebaseIndex, validateCodebaseStory, withChange,
+  buildChangeQuestions, buildChangeWalkthrough, buildCodebaseIndex, buildCourse, buildQuestions, buildStory, buildStoryQuestions, buildStoryUnits, buildTour, changeName, courseLessons, createHistoryReader, createRepoSource, findCourseChange, FORGES, forgeLink, isCommitName,
+  isForge, isStoryOf, parseRepoRef, plainText, QUESTION_DIFFICULTIES, repoAddress, RepoSourceError, searchCodebase, studyTime, titleOf, validateCodebaseIndex, validateCodebaseStory, withChange, withUnits,
   type BuiltIndex, type ChangeFacts, type ChangeSource, type ChangeWalkthrough, type CodebaseCourse, type CodebaseIndex, type CodebaseStory, type CodebaseTour, type FetchLike, type IndexProgress, type QuestionBank, type QuestionKind, type RepoChange, type RepoChangeRequest, type RepoDescription, type RepoRef,
   type RepoSource, type SearchResult, type SkipReason, type StoryChange,
 } from "../../shared/codebase/index.js";
@@ -385,10 +385,20 @@ async function withRealChange(course: CodebaseCourse, { index, repository }: Bui
 
 /* How it came to be */
 
+/** What git keeps about the past of a folder. */
+const pastOf = (folder: string, { ref }: Options, { now, progress }: CodebaseTools) =>
+  readFolderHistory(folder, { ref, now, onCommits: (count) => progress(`Reading its history, ${counted(count, "commit")}`) }).finally(() => progress(null));
+
+/** The story that was told of this very commit before, when there is one. */
+async function keptStory(folder: string, index: CodebaseIndex): Promise<CodebaseStory | null> {
+  const kept = await readFile(join(folder, "story.json"), "utf8").then((text): unknown => JSON.parse(text)).catch(() => null);
+  return validateCodebaseStory(kept) && isStoryOf(index, kept) ? kept : null;
+}
+
 /** The story of a repository on a forge, which is asked for it once an hour at most, and only when it has enough answers left. */
-async function storyOnForge({ index, files, repository }: BuiltIndex, told: string, { fetch, token, now, progress }: CodebaseTools): Promise<CodebaseStory> {
-  const kept = await readFile(told, "utf8").then((text): unknown => JSON.parse(text)).catch(() => null);
-  if (validateCodebaseStory(kept) && isStoryOf(index, kept) && now() - Date.parse(kept.readAt) < HOUR) return kept;
+async function storyOnForge({ index, files, repository }: BuiltIndex, out: string, { fetch, token, now, progress }: CodebaseTools): Promise<CodebaseStory> {
+  const kept = await keptStory(out, index);
+  if (kept && now() - Date.parse(kept.readAt) < HOUR) return kept;
   const reader = createHistoryReader({ ...index.repo, host: repository.host }, { fetch, token, now })!;
   progress("Reading how it came to be");
   try {
@@ -396,6 +406,17 @@ async function storyOnForge({ index, files, repository }: BuiltIndex, told: stri
     if (left < reader.cost) throw new RepoSourceError({ code: "rate_limited", resetAt, authenticated: token !== undefined }, `${reader.name} answers ${left ? `only ${counted(left, "more question")}` : "no more questions"} this hour, and a story takes ${reader.cost}.`);
     return buildStory(index, files, await reader.read());
   } finally { progress(null); }
+}
+
+/**
+ * A course that also teaches why the repository exists and how it got here. A
+ * folder has its past with it. A forge is not asked for one, because that takes
+ * many questions, so there the story has to have been told before.
+ */
+async function withStory(course: CodebaseCourse, { index, files }: BuiltIndex, { folder }: Place, out: string, options: Options, tools: CodebaseTools): Promise<CodebaseCourse> {
+  const past = folder === null ? null : await pastOf(folder, options, tools).catch(() => null);
+  const story = past ? buildStory(index, files, past.history) : folder === null ? await keptStory(out, index) : null;
+  return story ? withUnits(course, buildStoryUnits(story, index, buildStoryQuestions(story, index, { seed: options.seed }), files)) : course;
 }
 
 /* The commands */
@@ -437,22 +458,25 @@ const RUN: Readonly<Record<Command, Run>> = {
     const built = await read(cwd, place, { ref: options.ref }, tools);
     const { index, files } = built;
     const tour = buildTour(index, files);
-    const { course, history, trouble } = await withRealChange(buildCourse(index, files, { tour, seed, questions: buildQuestions(index, files, { tour, seed }) }), built, place, options, tools);
+    const { course: about, history, trouble } = await withRealChange(buildCourse(index, files, { tour, seed, questions: buildQuestions(index, files, { tour, seed }) }), built, place, options, tools);
+    if (!about.units.length && !options.json) throw new Error(`There is too little code in ${place.name} for a course. ${again("tour", place.name)} shows what there is.`);
+    const out = folderFor(cwd, index, options.out);
+    const course = await withStory(about, built, place, out, options, tools);
     if (options.json) return tools.say(JSON.stringify(course));
-    if (!course.units.length) throw new Error(`There is too little code in ${place.name} for a course. ${again("tour", place.name)} shows what there is.`);
     const commit = (sha: string) => { const page = place.link && forgeLink(built.repository, { commit: sha }); return page ? `[commit \`${shortId(sha)}\`](${page})` : `\`git show ${shortId(sha)}\``; };
-    const [page, data] = await save(folderFor(cwd, index, options.out), { "course.md": courseToMarkdown(course, built, { ...pageOptions(built), commit, history }), "course.json": `${JSON.stringify(course, null, 2)}\n` });
+    const [page, data] = await save(out, { "course.md": courseToMarkdown(course, built, { ...pageOptions(built), commit, history }), "course.json": `${JSON.stringify(course, null, 2)}\n` });
     for (const line of tellCourse(course, index, voice)) tools.say(line);
     if (trouble) tools.say(["", ...voice.wrap(`${trouble} So the last unit asks you to look for a change yourself.`)].join("\n"));
     tools.say(`\nThe whole course, with all answers at the end: ${shown(cwd, page!)}\nThe same as data: ${shown(cwd, data!)}`);
+    if (place.link && !await keptStory(out, index)) tools.say(`Once its story was told, a course also teaches why it exists and how it got here: ${again("story", place.name)}`);
     if (place.link) tools.say(`In the browser it checks your answers and shows what you still know later. Run keating web, and open /code/${repoAddress(place.link)}?view=course there.`);
   },
   async story({ cwd, place, options, tools, voice }) {
     const built = await read(cwd, place, { ref: options.ref }, tools);
     const { index, files } = built;
     const out = folderFor(cwd, index, options.out);
-    const past = place.folder === null ? null : await readFolderHistory(place.folder, { ref: options.ref, now: tools.now, onCommits: (count) => tools.progress(`Reading its history, ${counted(count, "commit")}`) }).finally(() => tools.progress(null));
-    const story = past ? buildStory(index, files, past.history) : await storyOnForge(built, join(out, "story.json"), tools);
+    const past = place.folder === null ? null : await pastOf(place.folder, options, tools);
+    const story = past ? buildStory(index, files, past.history) : await storyOnForge(built, out, tools);
     if (options.json) return tools.say(JSON.stringify(story));
     const questions = buildStoryQuestions(story, index, { seed: options.seed });
     const home = past?.home;

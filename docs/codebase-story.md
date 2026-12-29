@@ -68,7 +68,7 @@ A name and an account become one person only on clear evidence, such as an addre
 
 A word that the answer shares with the title of its change would give it away, so it is replaced by `[…]`, in the wrong answers too. To see whether that is enough, three simple ways to guess were tried on 384 questions. Choosing the answer that shares most words with the question is right 14 times in 100, the shortest answer 19 times and the longest 21 times. Chance is 25.
 
-`buildStoryUnits` makes the two units of the course. A repository with little on record gets one of them, or none.
+`buildStoryUnits` makes the two units of the course. A repository with little on record gets one of them, or none. `keating codebase course` has them for a folder. For a repository on a forge it has them once its story was told, because asking for one takes many questions.
 
 ## On the command line
 
@@ -122,7 +122,7 @@ A clone that was made with `--depth` has only its latest commits, and one that w
 ## What does not work
 
 - **Small projects have few turning points.** One with a few dozen commits gets at most eight, and often too few reasons for questions or a unit.
-- **One person can appear as two,** when a file spells their name in another way than their commits do. python-tuf lists "Lukas Puehringer", who commits as "Lukas Pühringer".
+- **One person can appear as two,** when a file gives their name in another way than their commits do. Keating knows that Pühringer is also Puehringer, but python-tuf's "Kairo de Araujo" and "Kairo Araujo" stay two.
 - **Reasons in other words, and in other languages.** Keating knows the usual ways of giving a reason in English. That is why it says that it found no reason, and not that there is none.
 - **Long messages that an AI agent wrote** often list many details, and a detail can be taken for the reason.
 - **Comments in the code** that say why something is there are read for what the code rests on, and not for the reasons of a change.
