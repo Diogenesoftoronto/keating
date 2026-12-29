@@ -1,5 +1,5 @@
 import {
-	buildChangeQuestions, buildChangeWalkthrough, buildCodebaseIndex, buildQuestions, buildTour, createRepoSource, diffIndexes, RepoSourceError,
+	askOnce, buildChangeQuestions, buildChangeWalkthrough, buildCodebaseIndex, buildQuestions, buildTour, createRepoSource, diffIndexes, RepoSourceError,
 	type ChangeWalkthrough, type CodebaseIndex, type CodebaseTour, type FetchLike, type IndexProgress, type LocatedRepo, type QuestionBank, type RepoChange, type RepoChangeRequest,
 	type RepoSource, type RepoSourceErrorDetail, type RepoTarget,
 } from "../../../../shared/codebase/index.js";
@@ -73,6 +73,9 @@ const FEW_FILES = 6;
 
 const reply = (message: IndexerReply) => (self as unknown as Worker).postMessage(message);
 
+/** A worker does one job, so what a forge said when it began still holds when it ends. */
+const ask = askOnce((url, init) => fetch(url, init));
+
 function knownTexts(...copies: Array<CodebaseCopy | undefined>): Map<string, string> {
 	const known = new Map<string, string>();
 	for (const copy of copies) for (const [path, text] of copy?.texts ?? []) {
@@ -96,7 +99,7 @@ function open(target: RepoTarget, side?: "before" | "after"): Reading {
 		reply({ kind: "progress", progress: { ...progress, ...more, ...(side ? { side } : {}) } });
 	};
 	const counted: FetchLike = async (url, init) => {
-		const response = await fetch(url, init);
+		const response = await ask(url, init);
 		if (!response.body) return response;
 		const counting = new TransformStream<Uint8Array, Uint8Array>({
 			transform(part, stream) {
@@ -134,7 +137,7 @@ async function beforeTexts(older: CodebaseCopy, newer: CodebaseIndex, target: Re
 	const texts = new Map(older.texts);
 	const { files } = diffIndexes(older.index, newer);
 	const missing = [...files.modified, ...files.removed, ...files.moved.map((move) => move.from)].filter((path) => !texts.has(path)).slice(0, MAX_BEFORE_FILES);
-	const source = createRepoSource({ ...target, ref: older.index.repo.sha, refPath: null });
+	const source = createRepoSource({ ...target, ref: older.index.repo.sha, refPath: null }, { fetch: ask });
 	if (source.bringsText && missing.length > FEW_FILES && !await source.listFiles().then(() => true, () => false)) return texts;
 	const next = async (): Promise<void> => {
 		for (let path = missing.pop(); path !== undefined; path = missing.pop()) {
@@ -157,7 +160,7 @@ async function run(request: IndexerRequest): Promise<IndexerResults[keyof Indexe
 		const older = { index: request.older.index, files: await beforeTexts(request.older, codebase.index, target) };
 		return { codebase, walkthrough: buildChangeWalkthrough(older, { index: codebase.index, files }, { tour: request.tour, questions: request.questions }) };
 	}
-	const change = await createRepoSource(target).readChange!(request.change);
+	const change = await createRepoSource(target, { fetch: ask }).readChange!(request.change);
 	const newer = await read(open({ ...target, ref: change.to }, "after"), knownTexts(request.nearby));
 	const older = change.from ? await read(open({ ...target, ref: change.from }, "before"), knownTexts(request.nearby, newer.copy)) : undefined;
 	const walkthrough = buildChangeWalkthrough(older, newer, { tour: request.tour, questions: request.questions });

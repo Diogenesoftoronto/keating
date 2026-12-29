@@ -4,6 +4,7 @@ import fc from "fast-check";
 import { buildCodebaseIndex } from "../shared/codebase/build.js";
 import { changedFiles, MAX_CHANGED_FILES, newFile, readUnifiedDiff } from "../shared/codebase/diff.js";
 import { changeName, createRepoSource, FORGES, forgeLink, isForge, targetOf } from "../shared/codebase/forge.js";
+import { askOnce } from "../shared/codebase/http.js";
 import { parseRepoRef, type RepoRef } from "../shared/codebase/ref.js";
 import { atMost, inTurn } from "../shared/codebase/servers.js";
 import { RepoSourceError, type RepoChange, type RepoSourceErrorDetail } from "../shared/codebase/source.js";
@@ -85,6 +86,29 @@ describe("the table of forges", () => {
       expect(asked.filter((url) => /tar\.gz/.test(url))).toHaveLength(1);
       expect(asked.length).toBeLessThanOrEqual(4);
     }
+  });
+
+  test("work that opens one repository several times asks each question once, and for each file every time", async () => {
+    for (const [repo, recording, questions] of [[tangled, "tangled-args", 3], [{ ...radicle, sha: "513d03ec351ef2d028c7a99b66bdd34409b030ce" }, "radicle-rad-ci", 2]] as const) {
+      const { fetch, asked } = replay(recorded(recording));
+      const shared = askOnce(fetch);
+      const work = async () => { const source = createRepoSource(targetOf(repo, { ref: null })!, { fetch: shared }); return [await source.describe(), await source.listFiles()]; };
+      const first = await work();
+      expect(await work()).toEqual(first);
+      expect(asked.filter((url) => !url.includes(".gz"))).toHaveLength(questions);
+      expect(asked.filter((url) => url.includes(".gz"))).toHaveLength(2);
+    }
+  });
+
+  test("asks again after a failure, and with other headers", async () => {
+    const json = { "content-type": "application/json; charset=utf-8" };
+    const replies = [new TypeError("offline"), new Response("{}", { status: 404, headers: json }), new Response("[1]", { headers: json }), new Response("[2]", { headers: json })];
+    let sent = 0;
+    const shared = askOnce(async () => { const reply = replies[sent++]!; if (reply instanceof Error) throw reply; return reply; });
+    const text = async (Accept?: string) => (await shared("https://a.example/x", Accept ? { headers: { Accept } } : undefined)).text();
+    await expect(text()).rejects.toThrow("offline");
+    expect([await text(), await text(), await text(), await text("text/plain"), await text(), await text("text/plain")]).toEqual(["{}", "[1]", "[1]", "[2]", "[1]", "[2]"]);
+    expect(sent).toBe(4);
   });
 
   test("a token goes to GitHub and nowhere else", async () => {

@@ -236,6 +236,7 @@ export function createRadicleSource(target: RadicleTarget, options: RadicleSourc
 
   return createArchiveSource({
     sha: commitId(wantedRef),
+    subpath: wantedSubpath,
     describe: (signal) => turn(async (seed): Promise<RepoDescription> => {
       const about = await project(seed, signal);
       const { sha, ref, subpath, file: linked } = await resolve(seed, about, signal);

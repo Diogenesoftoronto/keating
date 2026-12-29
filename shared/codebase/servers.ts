@@ -83,8 +83,10 @@ export function isMissing(error: unknown, what: "repository" | "ref" | "path"): 
 export interface ArchiveSourceParts {
   /** Finds the commit. Runs once; a failure is forgotten. */
   describe(signal?: AbortSignal): Promise<RepoDescription>;
-  /** The commit, when the caller named it in full: one file can then be read without finding anything out first. */
+  /** The commit, when the caller named it in full: its files and its history can then be read without finding anything out first. */
   sha: string | null;
+  /** The folder that goes with `sha`. Next to the name of a branch only `describe` can tell, because both can contain slashes. */
+  subpath: string;
   archive(sha: string, subpath: string, signal?: AbortSignal): Promise<RepoArchive>;
   file(sha: string, path: string, signal?: AbortSignal): Promise<Uint8Array>;
   listCommits(sha: string, subpath: string, limit: number, signal?: AbortSignal): Promise<RepoCommit[]>;
@@ -116,7 +118,7 @@ export function createArchiveSource(parts: ArchiveSourceParts): RepoSource {
       return decoder.decode(held ?? await parts.file(parts.sha ?? (await describe(signal)).sha, path, signal));
     },
     async listCommits(limit, signal) {
-      const { sha, subpath } = await describe(signal);
+      const { sha, subpath } = parts.sha ? { sha: parts.sha, subpath: parts.subpath } : await describe(signal);
       return parts.listCommits(sha, subpath, Math.min(100, Math.max(1, Math.floor(limit))), signal);
     },
     readChange: (change, signal) => parts.readChange(change, signal),
