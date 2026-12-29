@@ -18,10 +18,11 @@
  * change was made), the sessions recorded behind its commits (`readCheckpoint`,
  * `readSessions`), why one place is the way it is (`createWhyReader` reads the
  * changes to a file and what was said about one, `traceLines` finds the changes
- * that wrote some lines, `whyChange` and `whatWasSaid` tell it), the atlas: the
- * repository as nested levels of boxes (`buildAtlas`, `atlasPlate`) and where each
- * one is drawn (`layoutPlate`), and the course: units, lessons, activities and
- * checkpoints (`buildCourse`).
+ * that wrote some lines, and with `declaredAt` the one a function came with,
+ * `whyChange` and `whatWasSaid` tell it), the atlas: the repository as nested
+ * levels of boxes (`buildAtlas`, `atlasPlate`) and where each one is drawn
+ * (`layoutPlate`), and the course: units, lessons, activities and checkpoints
+ * (`buildCourse`).
  *
  * Landing on this branch, with this signature:
  *
@@ -76,5 +77,6 @@ export { searchCodebase, type SearchOptions } from "./search.js";
 export { buildTour, type BuildTourOptions } from "./tour.js";
 export { validateChangeWalkthrough, validateCodebaseIndex, validateCodebaseTour, validateQuestionBank } from "./validate.js";
 export { asShown, authorsWords, isSilent, isTold, saysMore, tellApart, tellOnce, whatWasSaid, whyChange, whyReview, type CutQuote, type Evidence, type Said, type SaidOptions, type ToldChange, type WhyChange } from "./why/changes.js";
+export { declaredAt, type Declared } from "./why/declaration.js";
 export { traceLines, type LineRange, type LineTrace, type TracedChange, type TraceOptions } from "./why/lines.js";
 export { createWhyReader, type Discussion, type FileCommits, type WhyCommit, type WhyReader, type WhyReaderOptions } from "./why/reader.js";

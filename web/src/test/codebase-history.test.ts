@@ -185,20 +185,62 @@ describe("the changes that wrote some lines", () => {
 		const history = createHistory(REPO, reader(commits, { text }).reader);
 		expect(history.lines(FILE, { startLine: 1, endLine: 3 })).toBeUndefined();
 		await history.readLines(FILE, { startLine: 1, endLine: 3 }, versions[2]!);
-		const { changes, older, unsure } = history.lines(FILE, { startLine: 1, endLine: 3 })!;
-		expect(changes.map(({ change, lines, began }) => [change.commit.sha, lines, began])).toEqual([
+		const known = history.lines(FILE, { startLine: 1, endLine: 3 })!;
+		expect(known.since.map(({ change, lines, began }) => [change.commit.sha, lines, began])).toEqual([
 			[id(3), [{ startLine: 3, endLine: 3 }], false], [id(2), [{ startLine: 2, endLine: 2 }], false], [id(1), [{ startLine: 1, endLine: 1 }], true],
 		]);
-		expect(isTold(changes[0]!.change)).toBe(true);
-		expect([...older, ...unsure]).toEqual([]);
+		expect(isTold(known.since[0]!.change)).toBe(true);
+		expect(known).toMatchObject({ before: [], older: [], unsure: [] });
+		// Three lines that declare nothing did not come with anything either.
+		expect(known).not.toContainAnyKeys(["name", "first"]);
+	});
+
+	describe("that are a function", () => {
+		const area = { startLine: 1, endLine: 3 };
+		const past = ["const first = 1;", "function area(size) {\n\tconst sides = 2;\n}\nconst first = 1;", "function area(size) {\n\treturn size * size;\n}\nconst first = 1;", "export function area(size) {\n\treturn size * size;\n}\nconst first = 1;"];
+		const seen = async (_: string, sha: string) => past[Number.parseInt(sha, 16) - 1] ?? null;
+		const changed = [commit(4, `Let others use it\n\n${RECORD}`), commit(3), commit(2, `Say how large it is\n\n${RECORD}`), commit(1)];
+
+		test("begin with the change it came with, although none of its words are left", async () => {
+			const { asked, reader: source } = reader(changed, { text: seen });
+			const history = createHistory(REPO, source);
+			await history.readLines(FILE, area, past[3]!);
+			const { name, first, since, before } = history.lines(FILE, area)!;
+			expect([name, first!.change.title, first!.lines, first!.began]).toEqual(["area", "Say how large it is", [], false]);
+			expect(since.map(({ change, lines }) => [change.title, lines])).toEqual([["Let others use it", [{ startLine: 1, endLine: 1 }]], ["Change 3", [{ startLine: 2, endLine: 2 }]]]);
+			expect(before).toEqual([]);
+			// The request behind two of them stays with the one it came with.
+			expect([first!.change.asked[0]?.text, since[0]!.askedWith]).toEqual([REQUEST, "Say how large it is"]);
+			expect(asked).toEqual([`commits ${FILE}@${SHA.slice(0, 4)} 1`, "sessions 2"]);
+		});
+
+		test("tell what some of its lines were part of before", async () => {
+			const taken = ["function draw() {\n\tconst size = find();\n\treturn size * size;\n}", "function area(size) {\n\treturn size * size;\n}\nfunction draw() {\n\tconst size = find();\n\treturn area(size);\n}"];
+			const history = createHistory(REPO, reader([commit(2), commit(1)], { text: async (_, sha) => taken[Number.parseInt(sha, 16) - 1] ?? null }).reader);
+			await history.readLines(FILE, area, taken[1]!);
+			const { first, since, before } = history.lines(FILE, area)!;
+			expect([first!.change.title, since, before.map(({ change, lines, began }) => [change.title, lines, began])]).toEqual(["Change 2", [], [["Change 1", [{ startLine: 2, endLine: 2 }], true]]]);
+		});
+
+		test("say so when it is older than what was read, and are looked for again after more was read", async () => {
+			const long = newestFirst(150);
+			const history = createHistory(REPO, reader(long, { text: async (_, sha) => Number.parseInt(sha, 16) < 20 ? past[0]! : past[3]! }).reader);
+			await history.readLines(FILE, area, past[3]!);
+			expect(history.lines(FILE, area)).toMatchObject({ name: "area", first: null, since: [], before: [] });
+			await history.readOlder(FILE);
+			// The page that asked for more keeps what it has until the answer is there.
+			expect(history.lines(FILE, area)).toMatchObject({ name: "area", first: null });
+			await history.readLines(FILE, area, past[3]!);
+			expect(history.lines(FILE, area)!.first!.change.commit.sha).toBe(id(20));
+		});
 	});
 
 	test("a request behind two of them is told with the earlier one, and named with the other", async () => {
 		const asked = [commit(3, `Add three\n\n${RECORD}`), commit(2, `Add two\n\n${RECORD}`), commit(1)];
 		const history = createHistory(REPO, reader(asked, { text }).reader);
 		await history.readLines(FILE, { startLine: 2, endLine: 3 }, versions[2]!);
-		const { changes } = history.lines(FILE, { startLine: 2, endLine: 3 })!;
-		expect(changes.map(({ change, askedWith }) => [change.title, change.asked.length, askedWith])).toEqual([["Add three", 0, "Add two"], ["Add two", 1, undefined]]);
+		const { since } = history.lines(FILE, { startLine: 2, endLine: 3 })!;
+		expect(since.map(({ change, askedWith }) => [change.title, change.asked.length, askedWith])).toEqual([["Add three", 0, "Add two"], ["Add two", 1, undefined]]);
 	});
 
 	test("reading them stops when the learner leaves", async () => {
