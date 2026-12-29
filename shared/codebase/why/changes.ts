@@ -44,7 +44,9 @@ const MOST_REQUESTS = 2;
  * requests were put to: the record does not say who typed them.
  */
 export function whyChange(commit: HistoryCommit, { sessions = [], discussion, commits = [] }: Evidence = {}, path?: string): WhyChange {
-  const sources = createSources({ personOf: (name, handle) => name || handle });
+  // A forge names whoever opened a discussion by account alone. Whoever also made one of the commits has a name there.
+  const names = new Map([commit, ...commits].map(({ handle, author }) => [handle, author]));
+  const sources = createSources({ personOf: (name, handle) => name || (handle && names.get(handle)) || handle });
   const made = new Set([commit, ...commits].map(({ sha }) => sha));
   const own = sessions.filter((session) => made.has(session.commit) && (!path || !session.files.length || session.files.includes(path)));
   const requests = new Map(own.map((session) => [session.prompts[0]!, session]));
@@ -83,26 +85,23 @@ export function isTold({ asked, problem, reasons }: Pick<WhyChange, "asked" | "p
 }
 
 /**
- * The same changes in the same order, except that a request which led to several
- * of them is told once, with the first. The others are named in its `also`,
- * unless they have words of their own.
+ * The same changes, newest first, except that a request which led to several of
+ * them is told once, with the earliest: that is the one it was made for. The
+ * others are named in its `also`, unless they have words of their own.
  */
 export function tellOnce(changes: readonly WhyChange[]): WhyChange[] {
-  const byRequest = new Map<string, number>();
-  const told: WhyChange[] = [];
-  for (const change of changes) {
-    const request = change.asked[0]?.text;
-    const earlier = request === undefined ? undefined : byRequest.get(request);
-    if (earlier === undefined) {
-      if (request !== undefined) byRequest.set(request, told.length);
-      told.push(change);
-      continue;
-    }
+  const earliest = new Map<string, WhyChange>();
+  for (const change of changes) if (change.asked[0]) earliest.set(change.asked[0].text, change);
+  const also = new Map<WhyChange, HistoryCommit[]>();
+  const told = changes.flatMap((change) => {
+    const teller = change.asked[0] ? earliest.get(change.asked[0].text)! : change;
+    if (teller === change) return [change];
     const rest = { ...change, asked: change.asked.slice(1) };
-    if (isTold(rest)) told.push(rest);
-    else told[earlier] = { ...told[earlier]!, also: [...told[earlier]!.also, change.commit] };
-  }
-  return told;
+    if (isTold(rest)) return [rest];
+    also.set(teller, [...(also.get(teller) ?? []), change.commit]);
+    return [];
+  });
+  return told.map((change) => also.has(change) ? { ...change, also: also.get(change)! } : change);
 }
 
 /** Words about a change from one source, ready to be shown. */

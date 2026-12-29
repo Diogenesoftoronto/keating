@@ -31,8 +31,11 @@ export interface FileHistory {
 }
 
 export interface LineHistory {
-	/** The changes that wrote the lines, newest first. `began`: the file came with this one, so the lines can be older than it says. */
-	changes: Array<{ change: WhyChange; lines: Lines[]; began: boolean }>;
+	/**
+	 * The changes that wrote the lines, newest first. `began`: the file came with this one, so the lines can be older than it says.
+	 * `askedWith`: the title of the earlier one among them that tells what was asked for behind both.
+	 */
+	changes: Array<{ change: WhyChange; lines: Lines[]; began: boolean; askedWith?: string }>;
 	/** Lines that were there before the oldest change that was read. */
 	older: Lines[];
 	/** Lines nobody could tell about. */
@@ -52,8 +55,8 @@ export interface CodeHistory {
 
 	/** What is known about a file; undefined before its changes were read. */
 	file(path: string): FileHistory | undefined;
-	/** Reads the latest hundred changes to a file, and what was asked for behind the newest of them. One question. */
-	readFile(path: string): Promise<void>;
+	/** Reads the latest hundred changes to a file, and what was asked for behind the newest of them. One question. `toFirst` also finds the one it came with, which takes a second question when there are more. */
+	readFile(path: string, options?: { toFirst?: boolean }): Promise<void>;
 	/** Reads the hundred changes before those. One question. */
 	readOlder(path: string): Promise<void>;
 	/** Reads the oldest changes, to find the one the file came with. One question. */
@@ -84,7 +87,7 @@ interface FileRecord {
 	/** How many hundreds of them were read, and how many there are. */
 	read: number;
 	pages: number;
-	/** The last of those hundreds, when it was read on its own. */
+	/** The last of those hundreds, while others between it and `commits` were not read. */
 	oldest?: WhyCommit[];
 }
 /** What was read about one change. Both stay out until somebody has looked. */
@@ -146,6 +149,13 @@ export function createHistory(repo: LocatedRepo, reader: WhyReader): CodeHistory
 
 	/** The oldest change in a list that is not a merge. */
 	const beginning = ({ commits, read, pages, oldest }: FileRecord): WhyCommit | undefined => oldest?.findLast(isPlain) ?? (read >= pages ? commits.findLast(isPlain) ?? commits.at(-1) : undefined);
+	/** Keeps more of the changes to a file. The oldest join the others once there is no gap between them. */
+	const keep = (path: string, { oldest, ...record }: FileRecord) => {
+		const { commits, read, pages } = record;
+		files.set(path, oldest && read + 1 === pages ? { commits: [...commits, ...oldest], read: pages, pages } : oldest ? { ...record, oldest } : record);
+		// Lines that were older than all of them can be told about now.
+		for (const [name, { older }] of [...traces]) if (name.startsWith(`${path}#`) && older.length) traces.delete(name);
+	};
 	const unasked = (commits: readonly WhyCommit[]) => commits.filter((commit) => namesRecord(commit) && !changes.get(commit.sha)?.sessions);
 	/** Looks at the records some commits name. That nothing was found is kept too, so nobody asks twice. */
 	const ask = async (commits: readonly WhyCommit[]) => {
@@ -176,9 +186,12 @@ export function createHistory(repo: LocatedRepo, reader: WhyReader): CodeHistory
 	}).catch(() => { /* Nothing was kept, or nothing can be. */ }).then(() => { isRecalled = true; changed(); });
 
 	const nameOf = ({ kind, number, to }: RepoChange) => kind === "commit" ? to : `pull:${number}`;
-	const readFile = (path: string) => once(`file:${path}`, async () => {
+	const readFile = (path: string, { toFirst = false } = {}) => once(`file:${path}`, async () => {
 		if (files.has(path)) return;
-		files.set(path, { ...await reader.commits(path, repo.sha), read: 1 });
+		const { commits, pages } = await reader.commits(path, repo.sha);
+		// The rest is worth showing without it, and it can be asked for again.
+		const oldest = toFirst && pages > 1 ? await reader.commits(path, repo.sha, { page: pages }).catch(() => undefined) : undefined;
+		keep(path, { commits, pages, read: 1, ...(oldest ? { oldest: oldest.commits } : {}) });
 		await askAboutFile(path);
 		changed(fileRow(path));
 	});
@@ -194,9 +207,10 @@ export function createHistory(repo: LocatedRepo, reader: WhyReader): CodeHistory
 			const record = files.get(path);
 			if (!record) return undefined;
 			const first = beginning(record);
+			const told = tellOnce([...record.commits.filter((commit) => isPlain(commit) && commit.sha !== first?.sha), ...(first ? [first] : [])].map((commit) => why(commit, path)));
 			return {
-				first: first ? why(first, path) : null,
-				since: tellOnce(record.commits.filter((commit) => isPlain(commit) && commit.sha !== first?.sha).map((commit) => why(commit, path))),
+				first: first ? told.pop()! : null,
+				since: told,
 				unread: Math.max(0, record.pages - record.read - (record.oldest ? 1 : 0)),
 				unasked: hasRecords ? unasked(record.commits).length : 0,
 			};
@@ -206,16 +220,15 @@ export function createHistory(repo: LocatedRepo, reader: WhyReader): CodeHistory
 			const record = files.get(path);
 			if (!record || record.read >= record.pages) return;
 			const page = record.read + 1;
-			const { commits, pages } = record.oldest && page === record.pages ? { commits: record.oldest, pages: page } : await reader.commits(path, repo.sha, { page });
-			files.set(path, { ...record, commits: [...record.commits, ...commits], read: page, pages });
-			for (const name of [...traces.keys()]) if (name.startsWith(`${path}#`) && traces.get(name)!.older.length) traces.delete(name);
+			const { commits, pages } = await reader.commits(path, repo.sha, { page });
+			keep(path, { ...record, commits: [...record.commits, ...commits], read: page, pages });
 			await askAboutFile(path);
 			changed(fileRow(path));
 		}),
 		readFirst: (path) => once(`first:${path}`, async () => {
 			const record = files.get(path);
 			if (!record || beginning(record)) return;
-			files.set(path, { ...record, oldest: (await reader.commits(path, repo.sha, { page: record.pages })).commits });
+			keep(path, { ...record, oldest: (await reader.commits(path, repo.sha, { page: record.pages })).commits });
 			await askAboutFile(path);
 			changed(fileRow(path));
 		}),
@@ -226,7 +239,13 @@ export function createHistory(repo: LocatedRepo, reader: WhyReader): CodeHistory
 			const record = files.get(path);
 			if (!trace || !record) return undefined;
 			const commits = new Map(record.commits.map((commit) => [commit.sha, commit]));
-			return { ...trace, changes: trace.changes.map(({ commit, lines, began = false }) => ({ change: why(commits.get(commit)!, path), lines, began })) };
+			const changes = trace.changes.map(({ commit, lines, began = false }) => ({ change: why(commits.get(commit)!, path), lines, began }));
+			const tellers = new Map(changes.map(({ change }) => [change.asked[0]?.text, change]));
+			return { ...trace, changes: changes.map(({ change, ...rest }) => {
+				const [request, ...others] = change.asked;
+				const teller = request && tellers.get(request.text)!;
+				return teller && teller !== change ? { change: { ...change, asked: others }, ...rest, askedWith: teller.title } : { change, ...rest };
+			}) };
 		}),
 		async readLines(path, lines, text, signal) {
 			const name = `${path}#${lines.startLine}-${lines.endLine}`;

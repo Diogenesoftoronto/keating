@@ -11,7 +11,7 @@ import { ago, plural } from "../components/codebase/labels";
 import { FailurePage, OpeningPage } from "../components/codebase/Opening";
 import { Panes } from "../components/codebase/Panes";
 import { PracticeRoundView, type PracticeRound } from "../components/codebase/PracticeView";
-import { prepareReview, restOfWords, ReviewWhy, useReview } from "../components/codebase/WhyNote";
+import { AuthorsWords, prepareReview, ReviewWhy, useReview } from "../components/codebase/WhyNote";
 import { AppBar, Button, Chip } from "../design-system/kit";
 import { useMediaQuery } from "../hooks/use-media-query";
 import { useSeo } from "../hooks/useSeo";
@@ -31,7 +31,6 @@ function About({ reviewed, begin, watch }: { reviewed: ReviewedChange; begin(): 
 	const { repo, change, walkthrough } = reviewed;
 	const { revision } = change;
 	const why = useReview(repo, change);
-	const words = restOfWords(change, why);
 	const added = change.files.reduce((sum, file) => sum + file.additions, 0);
 	const removed = change.files.reduce((sum, file) => sum + file.deletions, 0);
 	return <div className="cb-about">
@@ -44,7 +43,7 @@ function About({ reviewed, begin, watch }: { reviewed: ReviewedChange; begin(): 
 			<p className="cb-lede">{walkthrough.summary}</p>
 			<div className="cb-actions">{walkthrough.steps.length > 0 && <><Button variant="primary" glyph="right" onClick={begin}>Walk through it</Button><Button glyph="play" onClick={watch}>Watch it</Button></>}<span className="cb-faint">{plural(walkthrough.steps.length, "step")} · {plural(change.files.length, "file")} · <span className="cb-added">+{added.toLocaleString()}</span> <span className="cb-removed">−{removed.toLocaleString()}</span></span></div>
 		</header>
-		{words && <section><h3>Everything the author wrote</h3><p className="cb-author-words">{words}</p></section>}
+		<AuthorsWords change={change} why={why} />
 		{walkthrough.affected.modules.length > 0 && <section><h3>Parts of the code it touches</h3><p className="cb-packages">{walkthrough.affected.modules.map((module) => <code key={module}>{module === "." ? "top folder" : module}</code>)}</p></section>}
 		{!walkthrough.steps.length && <p className="cb-problem">Nothing in it changes code that Keating reads, so there is nothing to walk through.</p>}
 		{change.incomplete && <p className="cb-faint">Only some of the changed files are listed, because there are so many.</p>}

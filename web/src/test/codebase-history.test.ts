@@ -125,14 +125,31 @@ describe("the past of one file", () => {
 		await history.readFirst(FILE);
 		expect(history.file(FILE)).toMatchObject({ first: { commit: { sha: id(1) } }, unread: 1 });
 		await history.readFirst(FILE);
-		await history.readOlder(FILE);
-		// The last hundred was read already.
+		// The last hundred was read already, so nothing is missing after this one.
 		await history.readOlder(FILE);
 		await history.readOlder(FILE);
 		expect(asked.map((question) => question.at(-1))).toEqual(["1", "3", "2"]);
 		const { since, unread } = history.file(FILE)!;
 		expect(unread).toBe(0);
 		expect(since.map(({ commit: { sha } }) => sha)).toEqual(newestFirst(250).slice(0, -1).map(({ sha }) => sha));
+	});
+
+	test("asking why it is there finds its first change too, and what lies between when that was read as well", async () => {
+		const { asked, reader: source } = reader(newestFirst(150));
+		const history = createHistory(REPO, source);
+		await history.readFile(FILE, { toFirst: true });
+		expect(asked).toHaveLength(2);
+		expect(history.file(FILE)).toMatchObject({ first: { commit: { sha: id(1) } }, unread: 0 });
+		expect(history.file(FILE)!.since).toHaveLength(149);
+
+		const short = reader(newestFirst(2));
+		await createHistory(REPO, short.reader).readFile(FILE, { toFirst: true });
+		expect(short.asked).toHaveLength(1);
+
+		const limited = createHistory(REPO, { ...source, commits: async (path, sha, options) => { if (options?.page) throw new Error("The limit is used up."); return source.commits(path, sha, options); } });
+		await limited.readFile(FILE, { toFirst: true });
+		expect(limited.file(FILE)).toMatchObject({ first: null, unread: 1 });
+		expect(limited.file(FILE)!.since).toHaveLength(100);
 	});
 
 	test("what cannot be read can be tried again", async () => {
@@ -154,10 +171,10 @@ describe("what was asked for", () => {
 		await history.readFile(FILE);
 		expect(asked).toEqual([`commits ${FILE}@${SHA.slice(0, 4)} 1`, "sessions 12"]);
 		const known = history.file(FILE)!;
+		// One request led to them all, so it is told once, with the first of them.
 		expect(known.first?.asked[0]?.text).toBe(REQUEST);
-		// One request led to them all, so it is told once.
-		const told = known.since.filter(({ asked }) => asked.length);
-		expect(told.map(({ title, also }) => [title, also.length])).toEqual([["Change 29", 10]]);
+		expect(known.first?.also).toHaveLength(11);
+		expect(known.since.filter(({ asked }) => asked.length)).toEqual([]);
 		expect(known.unasked).toBe(3);
 		await history.readRequests(FILE);
 		await history.readRequests(FILE);
@@ -199,6 +216,14 @@ describe("the changes that wrote some lines", () => {
 		]);
 		expect(isTold(changes[0]!.change)).toBe(true);
 		expect([...older, ...unsure]).toEqual([]);
+	});
+
+	test("a request behind two of them is told with the earlier one, and named with the other", async () => {
+		const asked = [commit(3, `Add three\n\n${RECORD}`), commit(2, `Add two\n\n${RECORD}`), commit(1)];
+		const history = createHistory(REPO, reader(asked, { text }).reader);
+		await history.readLines(FILE, { startLine: 2, endLine: 3 }, versions[2]!);
+		const { changes } = history.lines(FILE, { startLine: 2, endLine: 3 })!;
+		expect(changes.map(({ change, askedWith }) => [change.title, change.asked.length, askedWith])).toEqual([["Add three", 0, "Add two"], ["Add two", 1, undefined]]);
 	});
 
 	test("reading them stops when the learner leaves", async () => {
