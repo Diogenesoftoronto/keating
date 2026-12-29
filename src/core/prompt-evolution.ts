@@ -1,15 +1,14 @@
 import { readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 
+import { decidePromptWinner, preferredPrompt, promptHeuristicBaseline, promptRevisions, promptScore } from "../../shared/pedagogy/prompt-proposals.js";
 import type { PromptObjectiveVector } from "../../shared/pedagogy/types.js";
 import { loadEnv } from "./env.js";
 import { promptEvolutionArchivePath, promptEvolutionDir } from "./paths.js";
 import { piComplete, piCompleteJson } from "./pi-agent.js";
+import { saveJsonState } from "./state-file.js";
 
 loadEnv();
-
-const KEATING_QUOTE =
-  "Boys, you must strive to find your own voice. Because the longer you wait to begin, the less likely you are to find it at all.";
 
 let piAvailabilityCache: boolean | null = null;
 
@@ -52,6 +51,8 @@ interface PromptEvolutionArchive {
 
 export interface PromptEvolutionRun {
   promptPath: string;
+  /** The prompt the revisions start from: the evolved copy of an earlier run when there is one, else the source. */
+  basePath: string;
   promptName: string;
   baselinePrompt: string;
   baseline: PromptEvaluation;
@@ -74,72 +75,14 @@ function parseFrontMatter(raw: string): string {
   return `${parts[0]}\n---`.trim();
 }
 
-function clamp01(value: number): number {
-  return Math.max(0, Math.min(1, value));
-}
-
-function keywordScore(body: string, keywords: string[], base: number, bonus: number): number {
-  const hits = keywords.filter((keyword) => body.includes(keyword)).length;
-  return clamp01(base + hits * bonus);
-}
-
 function heuristicPromptEvaluation(promptPath: string, prompt: string): PromptEvaluation {
-  const body = parsePromptBody(prompt).toLowerCase();
-
-  const objectives: PromptObjectiveVector = {
-    voice_divergence: keywordScore(body, ["own words", "own language", "personal context", "say it again"], 0.35, 0.18),
-    diagnosis: keywordScore(body, ["diagnostic", "prerequisite", "misconception", "assumption check"], 0.4, 0.16),
-    verification: keywordScore(body, ["verify", "verification", "source", "unverified", "check claim"], 0.2, 0.18),
-    retrieval: keywordScore(body, ["retrieval", "reconstruct", "without looking", "recall", "practice"], 0.35, 0.18),
-    transfer: keywordScore(body, ["transfer", "bridge", "other domain", "practical consequence", "new setting"], 0.3, 0.18),
-    structure: keywordScore(
-      body,
-      ["diagnose", "intuition", "formal", "misconception", "example", "retrieval", "reflection"],
-      0.45,
-      0.09
-    )
-  };
-
-  const feedback: string[] = [];
-  if (objectives.voice_divergence < 0.7) feedback.push("Add an explicit requirement that the learner restate the idea in their own words.");
-  if (objectives.diagnosis < 0.7) feedback.push("Strengthen diagnosis of prerequisite gaps and misconceptions before teaching.");
-  if (objectives.verification < 0.7) feedback.push("Include a step that distinguishes verified claims from claims that still need checking.");
-  if (objectives.retrieval < 0.7) feedback.push("Add a retrieval checkpoint that requires reconstruction rather than agreement.");
-  if (objectives.transfer < 0.7) feedback.push("Bridge the concept into a different domain or practical context before ending.");
-  if (objectives.structure < 0.7) feedback.push("Make the lesson loop explicit so the workflow is easy to follow and evaluate.");
-
-  const score =
-    objectives.voice_divergence * 14 +
-    objectives.diagnosis * 20 +
-    objectives.verification * 18 +
-    objectives.retrieval * 18 +
-    objectives.transfer * 16 +
-    objectives.structure * 14;
-
-  return {
-    promptPath,
-    promptName: promptNameFromPath(promptPath),
-    score,
-    objectives,
-    feedback
-  };
+  return { promptPath, promptName: promptNameFromPath(promptPath), ...promptHeuristicBaseline(parsePromptBody(prompt)) };
 }
 
-function heuristicCandidatePrompt(basePrompt: string): string {
-  const frontMatter = parseFrontMatter(basePrompt);
-  const body = parsePromptBody(basePrompt).trimEnd();
-  const additions = [
-    '4a. If the learner echoes your phrasing, stop and ask them to explain the idea again in their own words.',
-    '4b. Separate missing prerequisite, misconception, and partial intuition before choosing the next teaching move.',
-    '5a. Add one short retrieval checkpoint that the learner must answer without relying on your wording.',
-    '6a. Bridge the idea into a new domain, personal example, or practical consequence before ending.',
-    '6b. Mark any factual claim that still needs verification instead of presenting it as settled.'
-  ].filter((line) => !body.includes(line));
-
-  const evolvedBody =
-    additions.length === 0 ? `${body}\n7a. Keep the learner cognitively active at every step.` : `${body}\n${additions.join("\n")}`;
-
-  return frontMatter ? `${frontMatter}\n${evolvedBody}\n` : `${evolvedBody}\n`;
+/** Without a model, each round adds more of the instructions the prompt lacks. */
+function heuristicCandidatePrompt(basePrompt: string, evaluation: PromptEvaluation, iteration: number, iterations: number): string {
+  const revisions = promptRevisions(basePrompt, evaluation.objectives, iterations);
+  return revisions[Math.min(iteration, revisions.length) - 1]!;
 }
 
 export async function evaluatePromptContent(cwd: string, promptPath: string, prompt: string): Promise<PromptEvaluation> {
@@ -195,8 +138,7 @@ ${body}
     piAvailabilityCache = true;
   } catch {
     piAvailabilityCache = false;
-    const heuristic = heuristicPromptEvaluation(promptPath, prompt);
-    return heuristic;
+    return heuristicPromptEvaluation(promptPath, prompt);
   }
 
   // Guard against missing objectives in response
@@ -204,20 +146,11 @@ ${body}
     return heuristicPromptEvaluation(promptPath, prompt);
   }
 
-  const objectives = data.objectives;
-  const score =
-    objectives.voice_divergence * 14 +
-    objectives.diagnosis * 20 +
-    objectives.verification * 18 +
-    objectives.retrieval * 18 +
-    objectives.transfer * 16 +
-    objectives.structure * 14;
-
   return {
     promptPath,
     promptName: promptNameFromPath(promptPath),
-    score,
-    objectives,
+    score: promptScore(data.objectives),
+    objectives: data.objectives,
     feedback: data.feedback
   };
 }
@@ -226,7 +159,8 @@ async function generateCandidatePrompt(
   cwd: string,
   basePrompt: string,
   evaluation: PromptEvaluation,
-  iteration: number
+  iteration: number,
+  iterations: number
 ): Promise<string> {
   const frontMatter = parseFrontMatter(basePrompt);
   const body = parsePromptBody(basePrompt);
@@ -249,7 +183,7 @@ Mandate:
 Evolved Prompt Body (no code blocks, no frontmatter):`;
 
   if (piAvailabilityCache === false) {
-    return heuristicCandidatePrompt(basePrompt);
+    return heuristicCandidatePrompt(basePrompt, evaluation, iteration, iterations);
   }
 
   let evolvedBody: string;
@@ -258,66 +192,27 @@ Evolved Prompt Body (no code blocks, no frontmatter):`;
     piAvailabilityCache = true;
   } catch {
     piAvailabilityCache = false;
-    return heuristicCandidatePrompt(basePrompt);
+    return heuristicCandidatePrompt(basePrompt, evaluation, iteration, iterations);
   }
   return frontMatter ? `${frontMatter}\n${evolvedBody}\n` : `${evolvedBody}\n`;
 }
 
-function objectiveVector(candidate: PromptEvolutionCandidate): number[] {
-  const { objectives } = candidate.evaluation;
-  return [
-    objectives.voice_divergence,
-    objectives.diagnosis,
-    objectives.verification,
-    objectives.retrieval,
-    objectives.transfer,
-    objectives.structure
-  ];
-}
-
-function pairwisePreference(left: PromptEvolutionCandidate, right: PromptEvolutionCandidate): number {
-  const leftVector = objectiveVector(left);
-  const rightVector = objectiveVector(right);
-  let wins = 0;
-  let losses = 0;
-  for (let index = 0; index < leftVector.length; index += 1) {
-    if (leftVector[index] > rightVector[index]) wins += 1;
-    if (leftVector[index] < rightVector[index]) losses += 1;
-  }
-  const aggregateDelta = left.evaluation.score - right.evaluation.score;
-  return wins - losses + aggregateDelta / 25;
-}
-
 export function prosperStyleWinner(candidates: PromptEvolutionCandidate[]): PromptEvolutionCandidate {
-  let best = candidates[0];
-  let bestScore = -Infinity;
+  return preferredPrompt(candidates, (candidate) => candidate.evaluation);
+}
 
-  for (const candidate of candidates) {
-    const score = candidates.reduce((sum, opponent) => {
-      if (candidate === opponent) return sum;
-      return sum + pairwisePreference(candidate, opponent);
-    }, 0);
-    candidate.preferenceScore = score;
-    if (score > bestScore) {
-      best = candidate;
-      bestScore = score;
-    }
-  }
-
-  return best;
+function parseArchive(saved: unknown): PromptEvolutionArchive {
+  const archive = saved as PromptEvolutionArchive | null;
+  if (!Array.isArray(archive?.winners)) throw new Error("Saved prompt winners must be a list.");
+  return archive;
 }
 
 async function loadArchive(archivePath: string): Promise<PromptEvolutionArchive> {
   try {
-    const raw = await readFile(archivePath, "utf8");
-    return JSON.parse(raw) as PromptEvolutionArchive;
+    return parseArchive(JSON.parse(await readFile(archivePath, "utf8")));
   } catch {
     return { winners: [] };
   }
-}
-
-async function saveArchive(archivePath: string, archive: PromptEvolutionArchive): Promise<void> {
-  await writeFile(archivePath, `${JSON.stringify(archive, null, 2)}\n`, "utf8");
 }
 
 export interface PromptEvaluator {
@@ -325,7 +220,7 @@ export interface PromptEvaluator {
 }
 
 export interface PromptGenerator {
-  (cwd: string, basePrompt: string, evaluation: PromptEvaluation, iteration: number): Promise<string>;
+  (cwd: string, basePrompt: string, evaluation: PromptEvaluation, iteration: number, iterations: number): Promise<string>;
 }
 
 export async function evolvePrompt(
@@ -337,12 +232,13 @@ export async function evolvePrompt(
 ): Promise<PromptEvolutionRun> {
   const promptPath = join(cwd, "pi", "prompts", `${promptName}.md`);
   const evolvedPromptPath = join(promptEvolutionDir(cwd), `${promptName}.evolved.md`);
-  const prompt = await readFile(evolvedPromptPath, "utf8").catch(() => readFile(promptPath, "utf8"));
+  const evolved = await readFile(evolvedPromptPath, "utf8").catch(() => null);
+  const prompt = evolved ?? await readFile(promptPath, "utf8");
   const baseline = await evaluator(cwd, promptPath, prompt);
   const candidates: PromptEvolutionCandidate[] = [];
 
   for (let iteration = 1; iteration <= iterations; iteration += 1) {
-    const candidatePrompt = await generator(cwd, prompt, baseline, iteration);
+    const candidatePrompt = await generator(cwd, prompt, baseline, iteration, iterations);
     const evaluation = await evaluator(cwd, promptPath, candidatePrompt);
     candidates.push({
       iteration,
@@ -355,10 +251,7 @@ export async function evolvePrompt(
     });
   }
 
-  const best = prosperStyleWinner(candidates);
-  for (const candidate of candidates) {
-    candidate.accepted = candidate.label === best.label && candidate.evaluation.score >= baseline.score;
-  }
+  const best = decidePromptWinner(candidates, baseline.score, (candidate) => candidate.evaluation);
 
   const archivePath = promptEvolutionArchivePath(cwd);
   const archive = await loadArchive(archivePath);
@@ -367,14 +260,15 @@ export async function evolvePrompt(
     label: best.label,
     score: best.evaluation.score,
     baselineScore: baseline.score,
-    accepted: best.evaluation.score >= baseline.score,
+    accepted: best.accepted,
     objectives: best.evaluation.objectives,
     updatedAt: new Date().toISOString()
   });
-  await saveArchive(archivePath, archive);
+  await saveJsonState(archivePath, archive, parseArchive);
 
   return {
     promptPath,
+    basePath: evolved === null ? promptPath : evolvedPromptPath,
     promptName,
     baselinePrompt: prompt,
     baseline,
@@ -382,6 +276,23 @@ export async function evolvePrompt(
     exploredCandidates: candidates,
     acceptedCandidates: candidates.filter((candidate) => candidate.accepted)
   };
+}
+
+export interface PromptEvolutionArtifact {
+  reportPath: string;
+  evolvedPromptPath: string;
+  baselineScore: number;
+  bestScore: number;
+  promptPath: string;
+  accepted: boolean;
+}
+
+/** What to tell the person who asked. The source prompt never changes, whatever the scores say. */
+export function promptEvolutionSummary(cwd: string, promptName: string, result: PromptEvolutionArtifact): string {
+  const scores = `${result.bestScore.toFixed(2)} against ${result.baselineScore.toFixed(2)}`;
+  return result.accepted
+    ? `Prompt ${promptName}: a revision scored ${scores} and is saved in ${relative(cwd, result.evolvedPromptPath)}. The source prompt is unchanged.`
+    : `Prompt ${promptName}: no revision scored higher (best ${scores}). The prompt is unchanged.`;
 }
 
 export async function writePromptEvolutionArtifacts(
@@ -392,7 +303,7 @@ export async function writePromptEvolutionArtifacts(
     evaluator?: PromptEvaluator;
     generator?: PromptGenerator;
   } = {}
-): Promise<{ reportPath: string; evolvedPromptPath: string; bestScore: number; promptPath: string; accepted: boolean }> {
+): Promise<PromptEvolutionArtifact> {
   const run = await evolvePrompt(
     cwd,
     promptName,
@@ -408,6 +319,7 @@ export async function writePromptEvolutionArtifacts(
   return {
     reportPath,
     evolvedPromptPath,
+    baselineScore: run.baseline.score,
     bestScore: run.best.evaluation.score,
     promptPath: run.promptPath,
     accepted: acceptedPrompt !== undefined
@@ -428,13 +340,14 @@ export function promptEvolutionToMarkdown(run: PromptEvolutionRun): string {
     `# Prompt Evolution Report: ${run.promptName}`,
     "",
     `- Source prompt: ${run.promptPath}`,
+    `- Started from: ${run.basePath}`,
     `- Baseline score: ${run.baseline.score.toFixed(2)}`,
     `- Best candidate: ${run.best.label}`,
     `- Best candidate score: ${run.best.evaluation.score.toFixed(2)}`,
     `- PROSPER-style preference score: ${run.best.preferenceScore.toFixed(2)}`,
     `- Accepted: ${run.acceptedCandidates.length > 0 ? "yes" : "no"}`,
     ...(run.acceptedCandidates.length === 0
-      ? ["- Applied prompt: unchanged because no candidate cleared the baseline score."]
+      ? ["- Applied prompt: unchanged because no candidate scored above the baseline."]
       : [`- Applied prompt: ${run.acceptedCandidates[0].label}`]),
     "",
     "## Baseline Feedback",

@@ -31,6 +31,7 @@ import {
   exportKeatingData,
   importKeatingData
 } from "../core/project.js";
+import { promptEvolutionSummary } from "../core/prompt-evolution.js";
 import type { ExportSource, FineTuneFormat } from "../core/export.js";
 import type { FineTuneImportFormat } from "../core/import.js";
 import { activeTeachingPrompt, teachingBenchmarkArtifact } from "../core/teaching-evolution.js";
@@ -1019,8 +1020,8 @@ async function runSelectedCommand(rawArgs: string[]): Promise<void> {
     case "prompt-evolve": {
       const promptName = args.join(" ").trim() || "learn";
       const result = await evolvePromptArtifact(cwd, promptName);
-      console.log(`${result.bestScore.toFixed(2)} ${relative(cwd, result.reportPath)}`);
-      console.log(relative(cwd, result.evolvedPromptPath));
+      console.log(promptEvolutionSummary(cwd, promptName, result));
+      console.log(relative(cwd, result.reportPath));
       return;
     }
     case "prompt-eval": {

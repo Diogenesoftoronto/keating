@@ -359,20 +359,20 @@ export function createKeatingMcpServer(cwd: string): McpServer {
   registerTool(
     "keating_evolve_policy",
     {
-      title: "Evolve policy",
-      description: "Run MAP-Elites policy evolution and save the best policy as the active policy.",
+      title: "Propose policy changes",
+      description: "Save unvalidated policy proposals from recorded learner signals. The active policy is unchanged.",
       inputSchema: { topic: z.string().min(1).optional() },
-      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false }
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false }
     },
     async ({ topic }) => {
       try {
         const result = await evolvePolicyArtifact(cwd, topic, "mcp");
         return asToolResult({
           topic,
-          bestScore: result.bestScore,
+          baselineScore: result.baselineScore,
           artifacts: [
             artifactRef(result.reportPath.replace(`${cwd}/`, "")),
-            artifactRef(result.policyPath.replace(`${cwd}/`, "")),
+            artifactRef(result.proposalPath.replace(`${cwd}/`, "")),
             ...(result.tracePath ? [artifactRef(result.tracePath.replace(`${cwd}/`, ""))] : [])
           ]
         });
