@@ -475,12 +475,12 @@
   line-height: 1.5;
   color: var(--ink-soft);
 }
-/* What is asked again the next day: three examples side by side. */
-.lp-keeps > ul { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.1rem; margin-top: 1.1rem; }
-.lp-keeps > ul > li { display: grid; grid-row: span 4; grid-template-rows: subgrid; row-gap: 0; min-width: 0; }
-.lp-keeps h3 { margin-top: .6rem; font-size: .92rem; line-height: 1.2; }
-.lp-keeps li > p { margin-top: .2rem; color: var(--ink-soft); font-size: max(14px, .6rem); }
-.lp-keeps li > :is(a, .lp-keeps-links) { justify-self: start; align-self: start; margin-top: .3rem; }
+/* Cards in a row, each a picture with its name and a line. `LandingCards` draws them. */
+.lp-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.1rem; margin-top: 1.4rem; }
+.lp-cards > li { display: grid; grid-row: span 4; grid-template-rows: subgrid; row-gap: 0; min-width: 0; }
+.lp-cards > li > h3 { margin-top: .6rem; font-size: .92rem; line-height: 1.2; }
+.lp-cards > li > p { margin-top: .2rem; color: var(--ink-soft); font-size: max(14px, .6rem); }
+.lp-cards > li > :is(a, .lp-keeps-links) { justify-self: start; align-self: start; margin-top: .3rem; }
 .lp-keeps-links { display: flex; flex-wrap: wrap; gap: .1rem .8rem; }
 .lp-lesson-check { display: flex; gap: .4rem; padding-top: .8rem; border-top: 1px solid var(--line); color: var(--ink-soft); }
 .lp-lesson-check svg { flex: none; margin-top: .1rem; color: var(--green-deep); }
@@ -562,19 +562,22 @@
 .lp-vig button { font: .53rem/1.4 var(--mono-body); padding: .28rem; cursor: pointer; }
 .lp :is(.lp-keeps,.lp-own) a { color: var(--green-deep); display: inline-flex; align-items: center; gap: .15rem; text-decoration: underline; text-underline-offset: .14em; }
 @media (max-width: 800px) {
+  .lp { --lp-edge: 1.15rem; }
   .lp .lp-hero,.lp .lp-proof,.lp .lp-lesson { grid-template-columns: minmax(0,1fr); gap: 1.5rem; }
   .lp-hero h2 { max-width: 16ch; }
   .lp .lp-stack { max-width: 24rem; margin-inline: auto; }
   .lp .lp-hero,.lp > section { padding-block: 1.6rem; }
   .lp-chart { max-width: 27rem; }
-  .lp-keeps > ul { grid-template-columns: minmax(0, 1fr); gap: 1.3rem; }
-  .lp-keeps > ul > li { grid-row: auto; grid-template-rows: auto; }
+  /* One card and the edge of the next, up to the sides of the screen. */
+  .lp-cards { grid-template: repeat(4, auto) / none; grid-auto-flow: column; grid-auto-columns: min(84%, 18rem); gap: 0 .8rem; margin: 1.1rem calc(-1 * var(--lp-edge)) 0; padding: .2rem var(--lp-edge) .3rem; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scroll-padding-inline: var(--lp-edge); }
+  .lp-cards > li { scroll-snap-align: start; }
   .lp-clips { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem .7rem; }
   .lp-lesson > .lp-chat { grid-area: auto; }
   .lp .lp-lesson { grid-template-rows: auto; }
 }
 @media (max-width: 600px) {
-  .lp > section { padding-inline: .77rem; }
+  .lp { --lp-edge: .77rem; }
+  .lp > section { padding-inline: var(--lp-edge); }
   .lp .lp-hero { padding-top: .87rem; }
   .lp-hero h2 { font-size: 1.54rem; }
   .lp h2 { font-size: 1.25rem; }
