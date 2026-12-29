@@ -148,13 +148,18 @@ function artifactDownload(artifact: Artifact): { filename: string; content: stri
 		}
 		case "animation": {
 			const animation = artifact.data as Animation;
+			const manifest = safeJsonParse(animation.manifest);
+			// A film is given as its own data, which `keating explain` turns into a video.
+			if ((manifest as { kind?: unknown } | null)?.kind === "code-explainer") {
+				return { filename: `keating-film-${slugPart(artifact.label)}.json`, content: animation.scene, type: "application/json;charset=utf-8" };
+			}
 			return {
 				filename: `${stem}.json`,
 				content: `${JSON.stringify({
 					topic: animation.topic,
 					storyboard: animation.storyboard,
 					scene: animation.scene,
-					manifest: safeJsonParse(animation.manifest),
+					manifest,
 					renderer: animation.renderer,
 					createdAt: animation.createdAt,
 				}, null, 2)}\n`,

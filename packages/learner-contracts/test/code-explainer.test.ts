@@ -14,6 +14,7 @@ import {
   type CodeExplainerOutline,
   type CodeExplainerSpec,
 } from "../src/index.js";
+import { projectTeachingPolicyDecision, teachingPolicyDecisionRequest, type TeachingPolicyTurn } from "../src/judgement/teaching-policy.js";
 
 const numbered = (count: number, text = "const value") => Array.from({ length: count }, (_, index) => `${text}${index + 1} = ${index + 1};`).join("\n");
 
@@ -88,6 +89,7 @@ describe("code explainer spec", () => {
     ["a binary file", (value) => { value.files[1].source = "PNG\u0000"; }, "files[1].source is not a text file."],
     ["text with hidden direction controls", (value) => { value.scenes[0].title = "gate\u202eetag"; }, "scenes[0].title contains characters that cannot be shown."],
     ["repeated scene ids", (value) => { value.scenes[1].id = "scene-0"; }, 'scenes[1].id repeats "scene-0".'],
+    ["an id that is not text", (value) => { value.scenes[1].id = 1; }, "scenes[1].id must be text."],
     ["an unknown layout", (value) => { value.scenes[0].layout = { type: "iframe", src: "https://example.com" }; }, "scenes[0].layout needs a type: title, tree, code, diff, flow, split, recap."],
     ["no scenes", (value) => { value.scenes = []; }, "scenes needs at least 1 entry."],
     ["narration without words", (value) => { value.scenes[0].narration = "… — !"; }, "scenes[0].narration has no words to say."],
@@ -133,7 +135,7 @@ describe("code explainer outline", () => {
   const outline = (): CodeExplainerOutline => ({
     title: "How a request gets in", kind: "tour", repo: { name: "example", url: "https://example.com/repo", commit: "abc1234" },
     steps: [
-      { title: "The gate", why: "Every path is checked here.", path: "src/gate.ts", startLine: 1, endLine: 41, symbols: ["allow"], focus: [{ startLine: 41, endLine: 41, note: "Runs first." }], edges: [{ to: "src/server.ts", label: "allowed" }] },
+      { title: "The gate", why: "Every path is checked here.", path: "src/gate.ts", startLine: 1, endLine: 41, symbols: ["allow"], focus: [{ startLine: 41, endLine: 41, note: "Runs first." }], edges: [{ to: "src/server.ts", label: "allowed", line: 41 }] },
       { id: "answer", title: "The answer", why: "Only then does it read.", path: "src/server.ts", startLine: 101, endLine: 110, before: { path: "src/gate.ts", startLine: 1, endLine: 10 } },
     ],
     check: { question: "What runs first?" },
@@ -146,7 +148,7 @@ describe("code explainer outline", () => {
 
   test("accepts excerpts that overlap, and ids minted from paths", () => {
     const value = outline();
-    value.steps[1]!.id = "entry:src/server.ts#listen";
+    value.steps[1]!.id = "entry:docs/Première étape/[...path].ts#listen";
     const overlapping = [...files(), { path: "src/server.ts", language: "typescript", source: numbered(20).split("\n").slice(15).join("\n"), startLine: 116 }];
     expect(codeExplainerOutlineIssues(value, overlapping)).toEqual([]);
   });
@@ -165,11 +167,19 @@ describe("code explainer outline", () => {
     value.paths = ["src/old.ts"];
     value.marks = [{ path: "src/gate.ts", change: "changed" }, { path: "src/old.ts", change: "removed" }];
     expect(codeExplainerOutlineIssues(value, files())).toEqual([]);
-    value.marks = [{ path: "src/ghost.ts", change: "added" }, { path: "src/old.ts", change: "renamed" as "removed" }];
+    value.marks = [{ path: "src/ghost.ts", change: "added" }, { path: "src/old.ts", change: "renamed" as "removed" }, { path: "src/old.ts", change: "added" }];
     expect(codeExplainerOutlineIssues(value, files())).toEqual([
       'marks[0].path names "src/ghost.ts", which is not in files or paths.',
       "marks[1].change must be added, changed, removed.",
+      'marks[2] marks "src/old.ts" twice.',
     ]);
+  });
+
+  test("takes an opening and a length worth watching", () => {
+    const value = outline();
+    expect(codeExplainerOutlineIssues({ ...value, opening: "We are in `src`.", seconds: 90 }, files())).toEqual([]);
+    expect(codeExplainerOutlineIssues({ ...value, opening: " ", seconds: 5 }, files())).toEqual(["opening must be text.", "seconds must be a number of seconds from 30 to 600."]);
+    expect(codeExplainerOutlineIssues({ ...value, seconds: Number.NaN }, files())).toEqual(["seconds must be a number of seconds from 30 to 600."]);
   });
 
   test("rejects steps that point outside the sources", () => {
@@ -177,12 +187,26 @@ describe("code explainer outline", () => {
     value.steps[0].endLine = 60;
     value.steps[1].focus = [{ startLine: 90, endLine: 95 }];
     value.steps[1].symbols = [""];
+    value.steps[1].edges = [{ to: "x".repeat(CODE_EXPLAINER_LIMITS.id + 1), line: 0 }];
     expect(codeExplainerOutlineIssues(value, files())).toEqual([
       'steps[0] asks for lines 1-60 of "src/gate.ts", but files only has lines 1-41.',
       "steps[1].focus[0] is lines 90-95, outside the step (lines 101-110).",
       "steps[1].symbols[0] must be text.",
+      "steps[1].edges[0].to has 401 characters; the limit is 400.",
+      "steps[1].edges[0].line must be a whole number, counted from 1.",
     ]);
   });
+});
+
+test("a tutor may make a film only when the learner asks to see motion", () => {
+  const turn = { learnerMessage: "Make me a video of how this file works.", conversation: [], learnerEvidence: [], availableTools: ["code_explainer"], toolResults: [], sources: [], assessment: "none", improvementRuns: 0, domain: "coding" } as const satisfies TeachingPolicyTurn;
+  const { questions } = teachingPolicyDecisionRequest(turn);
+  const allowed = (motion: number) => projectTeachingPolicyDecision(turn, { ok: true, response: {
+    backend: { backend: "fixture", model: "fixture-v1", calibrationSha256: null },
+    answers: Object.fromEntries(Object.keys(questions).map((id) => [id, { type: "noul", noul: id === "motion_requested" ? motion : 0.01 }])),
+  } }).allowedTools;
+  expect(allowed(0.95)).toEqual(["code_explainer"]);
+  expect(allowed(0.3)).toEqual([]);
 });
 
 describe("narration words and source lines", () => {

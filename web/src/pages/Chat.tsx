@@ -701,6 +701,7 @@ async function resolveInlineArtifact(
     map: "map",
     animate: "animation",
     animation: "animation",
+    code_explainer: "animation",
     verify: "verification",
     bench: "benchmark",
     benchmark: "benchmark",

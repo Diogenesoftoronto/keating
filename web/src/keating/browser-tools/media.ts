@@ -28,6 +28,7 @@ import {
 	pngDataUrl,
 	readImageStream,
 } from "../image-stream";
+import { createCodeExplainerTool } from "./code-explainer";
 import { createTool } from "./shared";
 
 type ResolvedTopic = ReturnType<typeof resolveTopic>;
@@ -440,6 +441,8 @@ export function createMediaTools(storage: KeatingStorage): AgentTool[] {
 			},
 			["topic", "body"],
 		),
+
+		createCodeExplainerTool(storage),
 
 		createTool(
 			"interactive_page",
