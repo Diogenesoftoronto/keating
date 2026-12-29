@@ -54,7 +54,7 @@ async function loadToy(key: string): Promise<RecessBotArt["toy"]> {
 type Pilot = Pick<RecessBotArt, "sheet" | "margin">;
 /**
  * Keating Bot as the learner has dressed him, made ready while they are still choosing how to fly. On a slow device he may
- * still be as he was drawn when this settles. He changes here once his clothes are ready, in time for the next take-off.
+ * still be as he was drawn when this settles. He changes here once his clothes are ready, even if he is in the air by then.
  */
 async function loadPilot(): Promise<Pilot> {
   const src = url(manifest.sheet), pilot: Partial<Pilot> = {};
@@ -114,11 +114,11 @@ export async function loadRecessArt(cast: string, toy: boolean, kit: readonly st
   if (toy) void loadToy(cast).then(value => { selectedToy = value; });
   void loadImage(url(manifest.fx.src)).then(img => { flip = { img, rows: manifest.fx.rows, cell: manifest.fx.cell }; }, () => {});
   const [pilot, equipment] = await Promise.all([loadPilot(), loadEquipment(kit), seat()]);
+  const hatless = { ...equipment, topper: undefined }; // A sheet with a margin has his hat on already.
   return {
     get sheet() { return pilot.sheet; },
     get margin() { return pilot.margin; },
-    // A sheet with a margin has his hat on already.
-    get equipment() { return pilot.margin ? { ...equipment, topper: undefined } : equipment; },
+    get equipment() { return pilot.margin ? hatless : equipment; },
     parts, rivalSheets: toy ? loadRivalSheets() : undefined,
     get flip() { return flip; },
     get toy() { return selectedToy; },
