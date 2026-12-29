@@ -12,16 +12,13 @@ import { cliGradingEnabled, reviewCliOpenResponses, type CliGradingReceipt } fro
 import { cliQuizRecordPath, saveCliQuizSubmission, saveCliQuizProposal, loadCliQuizRecord, finalizeCliQuizReview } from "../../../core/quiz-grading.js";
 import { generateQuiz, quizToMarkdown, quizAnswerKeyToMarkdown, type Quiz, type AuthoredQuestion } from "../../../core/quiz.js";
 import { learnerStatePath } from "../../../core/paths.js";
-import { loadLearnerState, recordQuizResult, saveLearnerState } from "../../../core/learner-state.js";
+import { recordQuizResult, updateLearnerState } from "../../../core/learner-state.js";
 import { renderQuizCard, AnswerFormComponent, type AnswerFormQuestion } from "../tui-components.js";
 import { keatingToolMaker, artifactPreviewRenderer, getCwd, pendingQuizResults } from "./shared.js";
 
 async function persistQuizResult(topicSlug: string, correct: number, total: number): Promise<void> {
   if (total <= 0) return;
-  const statePath = learnerStatePath(getCwd());
-  const state = await loadLearnerState(statePath);
-  recordQuizResult(state, topicSlug, correct, total);
-  await saveLearnerState(statePath, state);
+  await updateLearnerState(learnerStatePath(getCwd()), (state) => recordQuizResult(state, topicSlug, correct, total));
 }
 
 function withGradingNotice(card: ReturnType<typeof renderQuizCard>, details: { grading?: CliGradingReceipt; review?: unknown; pendingIds?: readonly string[] }) {

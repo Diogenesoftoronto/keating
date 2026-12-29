@@ -1,8 +1,8 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
+import { readFile } from "node:fs/promises";
 import { LearnerProfile, LearnerState, TopicDefinition } from "./types.js";
 import { clamp } from "./util.js";
 import { learnerProfileNameFromPath } from "./learner-profile-selection.js";
+import { createFile, saveJsonState, withLock } from "./state-file.js";
 
 const DEFAULT_LEARNER_STATE: Omit<LearnerState, "id"> = {
   coveredTopics: [],
@@ -23,31 +23,26 @@ const DEFAULT_LEARNER_STATE: Omit<LearnerState, "id"> = {
   }
 };
 
-function defaultLearnerState(): LearnerState {
-  return JSON.parse(JSON.stringify({ id: "learner-1", ...DEFAULT_LEARNER_STATE })) as LearnerState;
+function defaultLearnerState(name?: string): LearnerState {
+  const state = JSON.parse(JSON.stringify({ id: "learner-1", ...DEFAULT_LEARNER_STATE })) as LearnerState;
+  if (name !== undefined) state.id = state.profile.id = name;
+  return state;
 }
 
-export async function loadLearnerState(filePath: string): Promise<LearnerState> {
-  const name = learnerProfileNameFromPath(filePath);
+/** Fill in what an older or hand-written file leaves out. People write named profiles themselves, so those are checked in full. */
+function parseLearnerState(parsed: unknown, name: string | undefined): LearnerState {
+  const label = name ?? "learner.json";
+  const defaults = defaultLearnerState(name);
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error(`Invalid learner profile ${label}: expected an object.`);
+  const value = parsed as Record<string, unknown>;
+  if (value.profile !== undefined && (!value.profile || typeof value.profile !== "object" || Array.isArray(value.profile))) {
+    throw new Error(`Invalid learner profile ${label}: profile must be an object.`);
+  }
+  for (const key of ["coveredTopics", "identifiedMisconceptions", "feedback", "quizResults", "sessions"] as const) {
+    if (value[key] !== undefined && !Array.isArray(value[key])) throw new Error(`Invalid learner profile ${label}: ${key} must be an array.`);
+  }
+  const profile = value.profile as Record<string, unknown> | undefined;
   if (name !== undefined) {
-    const defaults = defaultLearnerState();
-    defaults.id = name;
-    defaults.profile.id = name;
-    let parsed: unknown;
-    try { parsed = JSON.parse(await readFile(filePath, "utf8")); }
-    catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return defaults;
-      throw new Error(`Cannot load learner profile ${name}: expected a valid JSON learner-state object.`, { cause: error });
-    }
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error(`Invalid learner profile ${name}: expected an object.`);
-    const value = parsed as Record<string, unknown>;
-    if (value.profile !== undefined && (!value.profile || typeof value.profile !== "object" || Array.isArray(value.profile))) {
-      throw new Error(`Invalid learner profile ${name}: profile must be an object.`);
-    }
-    for (const key of ["coveredTopics", "identifiedMisconceptions", "feedback", "quizResults", "sessions"] as const) {
-      if (value[key] !== undefined && !Array.isArray(value[key])) throw new Error(`Invalid learner profile ${name}: ${key} must be an array.`);
-    }
-    const profile = value.profile as Record<string, unknown> | undefined;
     if (profile?.background !== undefined && typeof profile.background !== "string") throw new Error(`Invalid learner profile ${name}: background must be text.`);
     for (const key of Object.keys(defaults.profile).filter((key) => key !== "id")) {
       if (profile?.[key] !== undefined && (typeof profile[key] !== "number" || !Number.isFinite(profile[key]) || Number(profile[key]) < 0 || Number(profile[key]) > 1)) {
@@ -56,31 +51,49 @@ export async function loadLearnerState(filePath: string): Promise<LearnerState> 
     }
     if ((value.id !== undefined && (typeof value.id !== "string" || !value.id.trim())) ||
       (profile?.id !== undefined && (typeof profile.id !== "string" || !profile.id.trim()))) throw new Error(`Invalid learner profile ${name}: ids must be nonempty text.`);
-    return { ...defaults, ...value, profile: { ...defaults.profile, ...profile } } as LearnerState;
   }
-  // Read JSON from filePath. If file doesn't exist or is invalid, return default with id "learner-1"
-  try {
-    const raw = await readFile(filePath, "utf8");
-    const state = JSON.parse(raw) as LearnerState;
-    if (!Array.isArray(state.quizResults)) state.quizResults = [];
-    return state;
-  } catch {
-    return defaultLearnerState();
+  return { ...defaults, ...value, profile: { ...defaults.profile, ...profile } } as LearnerState;
+}
+
+/**
+ * A named profile that cannot be read is an error to repair. The unnamed one
+ * starts afresh instead, and `saveLearnerState` keeps the unreadable file.
+ */
+export async function loadLearnerState(filePath: string): Promise<LearnerState> {
+  const name = learnerProfileNameFromPath(filePath);
+  let parsed: unknown;
+  try { parsed = JSON.parse(await readFile(filePath, "utf8")); }
+  catch (error) {
+    if (name === undefined || (error as NodeJS.ErrnoException).code === "ENOENT") return defaultLearnerState(name);
+    throw new Error(`Cannot load learner profile ${name}: expected a valid JSON learner-state object.`, { cause: error });
+  }
+  try { return parseLearnerState(parsed, name); }
+  catch (error) {
+    if (name === undefined) return defaultLearnerState();
+    throw error;
   }
 }
 
 export async function saveLearnerState(filePath: string, state: LearnerState): Promise<void> {
-  await mkdir(dirname(filePath), { recursive: true });
-  await writeFile(filePath, JSON.stringify(state, null, 2), "utf8");
+  const name = learnerProfileNameFromPath(filePath);
+  await saveJsonState(filePath, state, (saved) => parseLearnerState(saved, name));
+}
+
+/** Change the saved state one writer at a time, so tools and terminals that finish together all keep their change. */
+export async function updateLearnerState(filePath: string, change: (state: LearnerState) => void): Promise<LearnerState> {
+  return withLock(`${filePath}.lock`, "The learner profile is being saved elsewhere. Try again in a moment.", async () => {
+    const state = await loadLearnerState(filePath);
+    change(state);
+    await saveLearnerState(filePath, state);
+    return state;
+  }, 5_000);
 }
 
 /** Create a selected profile once; validate existing user-edited files without rewriting them. */
 export async function ensureNamedLearnerState(filePath: string): Promise<void> {
   if (learnerProfileNameFromPath(filePath) === undefined) return;
   const state = await loadLearnerState(filePath);
-  await mkdir(dirname(filePath), { recursive: true });
-  try { await writeFile(filePath, `${JSON.stringify(state, null, 2)}\n`, { encoding: "utf8", flag: "wx", mode: 0o600 }); }
-  catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; }
+  await createFile(filePath, `${JSON.stringify(state, null, 2)}\n`, 0o600);
 }
 
 export function recordTopicCoverage(

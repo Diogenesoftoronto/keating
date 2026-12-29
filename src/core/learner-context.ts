@@ -12,7 +12,10 @@ const MAX_JSON_CHARS = 14_000;
 
 /** Read the same durable files used by CLI tools, without recording another session or inventing evidence. */
 export async function loadLearnerContext(cwd: string, retrieval: NeedleMemoryOptions = {}): Promise<string> {
-  const [state, goals, memory] = await Promise.all([loadLearnerState(learnerStatePath(cwd)), loadGoals(goalsStatePath(cwd)), loadLearnerMemory(cwd)]);
+  const [state, goals, savedFacts] = await Promise.all([loadLearnerState(learnerStatePath(cwd)), loadGoals(goalsStatePath(cwd)),
+    // An unreadable or unsafe memory file is left alone; the tutor still gets everything else.
+    loadLearnerMemory(cwd).catch(() => null)]);
+  const memory = savedFacts ?? [];
   const recalled = await retrieveNeedleMemory(cwd, memory, retrieval);
   if (recalled && retrieval.onRetrieved) {
     try {
@@ -88,6 +91,7 @@ export async function loadLearnerContext(cwd: string, retrieval: NeedleMemoryOpt
     schemaVersion: 1,
     learnerStatedBackground: text(state.profile?.background, 1500),
     activeProfileFacts,
+    ...(savedFacts ? {} : { savedFactsUnavailable: true }),
     recordedPedagogicalEstimates: Object.fromEntries(traits.flatMap((key) => {
       const value = number((state.profile as unknown as Record<string, unknown> | undefined)?.[key]);
       return value === undefined ? [] : [[key, value]];

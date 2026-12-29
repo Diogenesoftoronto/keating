@@ -3,6 +3,7 @@ import { constants } from "node:fs";
 import { chmod, lstat, mkdir, open, rename, rm } from "node:fs/promises";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { learnerMemoryPath } from "./paths.js";
+import { withLock } from "./state-file.js";
 import { isAcceptedMemoryAdmissionDecision, isConsistentMemoryAdmissionDecision, type MemoryAdmissionDecision } from "../../packages/learner-contracts/src/judgement/memory-admission.js";
 import type { CalibrationTable } from "../../packages/learner-contracts/src/judgement/projections.js";
 
@@ -214,28 +215,26 @@ async function mutate<T>(cwd: string, operation: (facts: LearnerMemoryFact[]) =>
     guard?.();
   };
   current(); await memoryDirectory(cwd, target, true); current();
-  const lock = await open(`${target}.lock`, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0), 0o600).catch((error) => {
-    if ((error as NodeJS.ErrnoException).code === "EEXIST") throw new Error("learner_memory_busy_retry_later");
-    throw error;
-  });
-  const temporary = `${target}.${randomUUID()}.tmp`;
-  try {
-    const facts = await loadMemoryFile(target); current();
-    const before = JSON.stringify(facts);
-    const result = operation(facts);
-    current();
-    if (before === JSON.stringify(facts)) return result;
-    const payload = `${JSON.stringify({ schemaVersion: 1, facts }, null, 2)}\n`;
-    if (Buffer.byteLength(payload) > MAX_MEMORY_BYTES || facts.length > 128) throw new Error("learner_memory_capacity_reached");
-    const file = await open(temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0), 0o600);
-    try { await file.writeFile(payload); await file.sync(); }
-    finally { await file.close(); }
-    await memoryDirectory(cwd, target, false); current();
-    await rename(temporary, target);
-    const directory = await open(dirname(target), constants.O_RDONLY);
-    try { await directory.sync(); } finally { await directory.close(); }
-    return result;
-  } finally { await lock.close(); await rm(`${target}.lock`, { force: true }); await rm(temporary, { force: true }); }
+  return withLock(`${target}.lock`, "learner_memory_busy_retry_later", async () => {
+    const temporary = `${target}.${randomUUID()}.tmp`;
+    try {
+      const facts = await loadMemoryFile(target); current();
+      const before = JSON.stringify(facts);
+      const result = operation(facts);
+      current();
+      if (before === JSON.stringify(facts)) return result;
+      const payload = `${JSON.stringify({ schemaVersion: 1, facts }, null, 2)}\n`;
+      if (Buffer.byteLength(payload) > MAX_MEMORY_BYTES || facts.length > 128) throw new Error("learner_memory_capacity_reached");
+      const file = await open(temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0), 0o600);
+      try { await file.writeFile(payload); await file.sync(); }
+      finally { await file.close(); }
+      await memoryDirectory(cwd, target, false); current();
+      await rename(temporary, target);
+      const directory = await open(dirname(target), constants.O_RDONLY);
+      try { await directory.sync(); } finally { await directory.close(); }
+      return result;
+    } finally { await rm(temporary, { force: true }); }
+  }, 5_000);
 }
 
 export async function rememberLearnerMemory(cwd: string, input: LearnerMemoryInput, session: LearnerMemorySession): Promise<LearnerMemoryFact> {

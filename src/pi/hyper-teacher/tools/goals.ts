@@ -1,7 +1,7 @@
 import { ensureProjectScaffold } from "../../../core/project.js";
 import { buildGoal, advanceGoalStep, type GoalStepInput } from "../../../core/goals.js";
 import { goalsStatePath } from "../../../core/paths.js";
-import { loadGoals, upsertGoal } from "../../../core/goal-state.js";
+import { loadGoals, updateGoal, upsertGoal } from "../../../core/goal-state.js";
 import { renderGoalCard, renderGoalListCard } from "../tui-components.js";
 import { keatingToolMaker, getCwd } from "./shared.js";
 
@@ -104,8 +104,7 @@ export const goalTools = [
       if (!goal.steps.some((step) => step.id === stepId)) {
         return { content: [{ type: "text", text: `No step found with id "${stepId}" in goal "${goal.title}".` }] };
       }
-      const updated = advanceGoalStep(goal, stepId, status);
-      await upsertGoal(path, updated);
+      const updated = await updateGoal(path, goalId, (saved) => advanceGoalStep(saved, stepId, status)) ?? goal;
       return {
         content: [{ type: "text", text: `Updated step to "${status}" in goal "${updated.title}".` }],
         details: { goal: updated }
