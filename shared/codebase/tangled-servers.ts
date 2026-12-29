@@ -100,7 +100,7 @@ export function createTangledServers(label: string, send: FetchLike = (url, init
   const nothing: Readonly<Record<Missing, string>> = { repository: noRepository, ref: `${label} has no such branch, tag or commit.`, path: `${label} has no such file or folder at this commit.` };
 
   const request = async (server: Server, url: string, body: string | undefined, missing: Missing, said: string, signal?: AbortSignal): Promise<FetchResponse> => {
-    const response = await ask(send, url, { ...server, signal, ...(body === undefined ? {} : { body }) });
+    const response = await ask(send, url, { ...server, signal, ...(server.host === TANGLED.host ? {} : { redirect: "error" }), ...(body === undefined ? {} : { body }) });
     if (response.ok) return response;
     const { status } = response;
     const why = await readRefusal(response, { ...server, signal });

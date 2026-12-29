@@ -12,7 +12,7 @@ export interface FetchResponse {
 }
 
 /** The part of `fetch` a source uses. Any runtime's own `fetch` fits. */
-export type FetchLike = (url: string, init?: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal }) => Promise<FetchResponse>;
+export type FetchLike = (url: string, init?: { method?: string; headers?: Record<string, string>; body?: string; redirect?: "error"; signal?: AbortSignal }) => Promise<FetchResponse>;
 
 /**
  * A `fetch` that asks for the same thing once. Reading both sides of a change
@@ -87,11 +87,13 @@ export interface AskOptions {
   retries?: readonly number[];
   /** A question in JSON, for a server that takes long ones only this way. It is sent as a POST. */
   body?: string;
+  /** For a server that anyone can run: it must not send the question on, to a machine in the network of whoever asks. */
+  redirect?: "error";
 }
 
 /** One question to a server that may be slow, busy or gone, asked again only where a failure came quickly. Resolves with any answer that is not the server's own failure. */
 export async function ask(send: FetchLike, url: string, options: AskOptions): Promise<FetchResponse> {
-  const { who, host, signal, patience = PATIENCE_MS, retries = [], body } = options;
+  const { who, host, signal, patience = PATIENCE_MS, retries = [], body, redirect } = options;
   for (let attempt = 0; ; attempt += 1) {
     signal?.throwIfAborted();
     let failure: RepoSourceError;
@@ -100,7 +102,7 @@ export async function ask(send: FetchLike, url: string, options: AskOptions): Pr
     signal?.addEventListener("abort", () => request.abort(signal.reason), { once: true });
     const timer = setTimeout(() => request.abort(new Error("No answer in time.")), patience);
     try {
-      const response = await send(url, { signal: request.signal, ...(body === undefined ? {} : { method: "POST", body, headers: { "Content-Type": "application/json" } }) });
+      const response = await send(url, { signal: request.signal, ...(redirect ? { redirect } : {}), ...(body === undefined ? {} : { method: "POST", body, headers: { "Content-Type": "application/json" } }) });
       if (response.status === 429) throw rateLimited(response, who, host);
       if (response.status < 500) return response;
       failure = new RepoSourceError({ code: "network", status: response.status, host }, `${who} answered with an error (${response.status}).`);

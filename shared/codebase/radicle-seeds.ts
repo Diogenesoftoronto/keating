@@ -94,7 +94,7 @@ export function createSeeds(id: string, host: string | undefined, send: FetchLik
   let label = name;
 
   const get: Seeds["get"] = async (seed, path, what, said, signal) => {
-    const response = await ask(send, `https://${seed.host}${path}`, { ...seed, signal });
+    const response = await ask(send, `https://${seed.host}${path}`, { ...seed, signal, redirect: "error" });
     if (response.ok) return response;
     const { status } = response;
     if (status === 404 || status === 400) throw new RepoSourceError({ code: "not_found", what }, said);

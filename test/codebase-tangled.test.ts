@@ -129,6 +129,14 @@ describe("Tangled source", () => {
     }
   });
 
+  test("lets no knot send a question on to another address", async () => {
+    const { fetch } = replay({ ...replies(), ...noGit(new TypeError("offline")) });
+    const sent = new Map<string, string | undefined>();
+    const source = createTangledSource({ owner: "bomb.sh", repo: "args" }, { fetch: (url, init) => { sent.set(new URL(url).host, init?.redirect); return fetch(url, init); } });
+    await source.listFiles();
+    expect([...sent]).toEqual([["api.tangled.org", undefined], ["knot1.tangled.sh", "error"]]);
+  });
+
   test("names the server that failed when neither can answer", async () => {
     const said = async (reply: Reply | Error) => { const { detail, message } = await failure(open({ ...noGit(reply), ...noKnot }).source.describe()); return [detail, message]; };
     expect(await said(refused("RepoNotFound"))).toEqual([{ code: "network", status: null, host: "knot1.tangled.sh" }, "The knot knot1.tangled.sh did not answer."]);

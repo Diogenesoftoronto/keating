@@ -102,6 +102,10 @@ describe("Radicle source", () => {
     expect(linked.asked.map((url) => new URL(url).host)).toEqual([mine, OAK, OTHER, OTHER]);
     await linked.source.listFiles();
     expect(linked.asked.slice(4)).toEqual([raw(OTHER, archive)]);
+    // A seed must not send the question on, for instance to a machine in the reader's own network.
+    const sent: Array<string | undefined> = [];
+    await createRadicleSource({ repo: RID, host: mine }, { fetch: (url, init) => { sent.push(init?.redirect); return replay(from(OTHER)).fetch(url, init); } }).describe();
+    expect(sent).toEqual(Array(4).fill("error"));
     // A link to a well-known seed is not a reason to ask it twice.
     const known = open({}, { host: OTHER.toUpperCase() }, () => ({ status: 404 }), {});
     await failure(known.source.describe());
