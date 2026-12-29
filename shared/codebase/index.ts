@@ -11,9 +11,10 @@
  * citations and quotes (`citeLines`, `checkCitation`, `verifyQuote`),
  * `buildTour`, `buildQuestions`, the gallery catalogue, the shape of a
  * repository's story (`story-types.ts`: its people, reasons and direction), the
- * sessions recorded behind its commits (`readCheckpoint`, `readSessions`), and
+ * sessions recorded behind its commits (`readCheckpoint`, `readSessions`),
  * the atlas: the repository as nested levels of boxes (`buildAtlas`,
- * `atlasPlate`) and where each one is drawn (`layoutPlate`).
+ * `atlasPlate`) and where each one is drawn (`layoutPlate`), and the course:
+ * units, lessons, activities and checkpoints (`buildCourse`).
  *
  * Landing on this branch, with these signatures:
  *
@@ -43,6 +44,7 @@ export {
   type Forge, type LocatedRepo, type RepoSourceOptions, type RepoTarget,
 } from "./forge.js";
 export { GALLERY_PICKS, galleryFolder, galleryRepo, isGalleryCatalogue, type GalleryCatalogue, type GalleryEntry, type GalleryPick } from "./gallery.js";
+export * from "./course.js";
 export { createGitHubSource, type FetchLike, type FetchResponse, type GitHubSourceOptions, type GitHubTarget } from "./github.js";
 export { RADICLE_SEEDS } from "./radicle.js";
 export { gitHubUrl, isCommitName, parseRepoRef, repoAddress, type ParsedRepoRef, type RepoPlace, type RepoRef, type RepoRefRejection } from "./ref.js";
