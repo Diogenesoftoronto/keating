@@ -4,7 +4,7 @@
  */
 import { basename, dirname } from "node:path";
 import { activeComposerFileReference, projectFileSuggestions } from "../../composer.js";
-import { searchTranscript } from "../../search.js";
+import { searchPhrases, searchTranscript } from "../../search.js";
 import { TUI_COMMANDS, type TranscriptEntry, commandOption, commandRow } from "../../view-model.js";
 import type { DialogChoice } from "../dialogs.js";
 import { type CommandDeps, runCommandAndRefocus } from "./commands.js";
@@ -28,15 +28,19 @@ export async function showTranscriptSearch(deps: PickerDeps): Promise<void> {
     option: `${index + 1}. ${title} · ${body.replace(/\s+/g, " ").slice(0, 100)}`,
     row: { lead: `${marks[kind]} `, label: title, ...(excerpt ? { detail: excerpt } : {}) },
   });
+  let phrases: readonly string[] = [];
   const entry = await chooseFrom(dialogs, "Search the transcript", entries, (candidate, index) => show(candidate, index), {
     initialFocus: "filter",
-    find: (query) => searchTranscript(entries, query, SEARCH_LIMIT).map((match) => show(match.entry, match.index, match.excerpt)),
+    find(query) {
+      phrases = searchPhrases(query);
+      return phrases.length > 0 ? searchTranscript(entries, query, SEARCH_LIMIT).map((match) => show(match.entry, match.index, match.excerpt)) : undefined;
+    },
   });
   if (!entry) return;
   const index = entries.indexOf(entry);
-  deps.view.revealEntry(index);
+  deps.view.revealEntry(index, phrases);
   setFocusArea("transcript");
-  status.content = `Entry ${index + 1} of ${entries.length} · ↑/↓ scroll · ^F search again`;
+  status.content = `Entry ${index + 1} of ${entries.length} · ↑/↓ scroll · End newest · ^F search again`;
 }
 
 export async function showCommandPalette(deps: PickerDeps): Promise<void> {
