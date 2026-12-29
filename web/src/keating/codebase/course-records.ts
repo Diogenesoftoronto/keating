@@ -45,7 +45,10 @@ export async function recordCheckpoint(repo: RepoIdentity, set: CheckpointSet, s
 	const answers: Record<string, string> = {};
 	const partialCredits: Record<string, number> = {};
 	for (const activity of set.activities) {
-		const question = promptOf(activity);
+		const prompt = promptOf(activity);
+		// Two questions can have the same words and differ in what they show.
+		let question = prompt;
+		for (let copy = 2; Object.hasOwn(partialCredits, question); copy += 1) question = `${prompt} (${copy})`;
 		if (words[activity.id] !== undefined) answers[question] = words[activity.id]!;
 		partialCredits[question] = sitting.credits[activity.id] ?? 0;
 	}
