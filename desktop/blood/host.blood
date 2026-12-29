@@ -7,12 +7,12 @@ const MAX_HOST_LINE: u64 = 64 * 1024 * 1024
 /// Time for the host to put the store away before it is killed.
 const HOST_CLOSE_NS: u64 = 6_000_000_000
 
-/// The child and its end of the conversation. It reads and writes one socket, so two tasks can
-/// read and write the other end at the same time.
-pub linear struct Host { priv pid: i32, priv line: std.os.Fd }
+/// The child. `Host.close` ends it.
+pub linear struct Host { priv pid: i32 }
 
-/// Starts `argv[0]` in a process group of its own. It sees only the variables in `env`.
-pub fn Host.start(argv: Vec<str>, env: Vec<str>) -> Host needs { std.sys.Unix, std.sys.ProcSys, std.os.Libc } fails { std.sys.IoError } {
+/// Starts `argv[0]` in a process group of its own. It sees only the variables in `env`. The second result is
+/// the line to it: one socket, so that two tasks can read and write at the same time.
+pub fn Host.start(argv: Vec<str>, env: Vec<str>) -> (Host, std.os.Fd) needs { std.sys.Unix, std.sys.ProcSys, std.os.Libc } fails { std.sys.IoError } {
     let (ours, theirs) = std.sys.Unix.pair()?
     errdefer std.os.close_quiet(move ours)
     defer std.os.close_quiet(move theirs)
@@ -35,7 +35,7 @@ pub fn Host.start(argv: Vec<str>, env: Vec<str>) -> Host needs { std.sys.Unix, s
     let pid = std.sys.SpawnPid { value: 0 }
     let code = try { std.sys.ProcSys.spawn_attrs(mut pid, argv[0], .Some(actions), .Some(attrs), argv, env)? } catch { std.os.Errno { code } => code }
     if code != 0 { fail std.sys.io_of(code, argv[0]) }
-    Host { pid: pid.value, line: ours }
+    (Host { pid: pid.value }, ours)
 }
 
 priv fn spawn_actions_end(mut actions: std.sys.SpawnActions) needs { std.sys.ProcSys } {
@@ -46,41 +46,43 @@ priv fn spawn_attrs_end(mut attrs: std.sys.SpawnAttrs) needs { std.sys.ProcSys }
     let _ = std.sys.ProcSys.attrs_destroy(mut attrs)
 }
 
-/// Sends one line. A host that has gone away is noticed by the reader, so nothing is reported here.
-pub fn Host.say(host: Host, line: str) needs { std.sys.Net } {
-    try {
-        std.sys.Net.send(host.line, line)?
-        std.sys.Net.send(host.line, "\n")?
-    } catch { std.sys.IoError { .. } => {} }
+/// Sends the host every text that comes in, until `lines` is closed. A host that has gone away is noticed by
+/// `Host.listen`.
+pub fn Host.speak(line: std.os.Fd, lines: std.sync.Channel<str>) needs { std.sys.Net } {
+    while (try lines.recv()).ok() is .Some(text) {
+        let sent = try {
+            std.sys.Net.send(line, text)?
+            std.sys.Net.send(line, "\n")?
+            true
+        } catch { std.sys.IoError { .. } => false }
+        if !sent { return }
+    }
 }
 
-/// Gives every line of the host to `take`, until the host ends or sends more than a line can hold.
-pub fn Host.listen(host: Host, take: str -> () from { take }) needs { std.sys.Net } {
+/// Tells the main loop every line of the host, and at last that it ended.
+pub fn Host.listen(line: std.os.Fd, news: std.sync.Channel<News>) needs { std.sys.Net, Window } {
     let held = std.bytes.Bytes.with_capacity(65536)
     let scanned: u64 = 0
     while held.len() <= MAX_HOST_LINE {
-        let got = std.sys.Net.recv_upto(host.line, mut held, 1024 * 1024) ?? 0
-        if got == 0 { return }
+        let got = std.sys.Net.recv_upto(line, mut held, 1024 * 1024) ?? 0
+        if got == 0 { break }
         let start: u64 = 0
         let at = held.view_of().find_byte(scanned, held.len(), '\n')
         while at < held.len() {
-            if at > start { take(std.text.from_utf8_lossy(held.view_range(start, at))) }
+            if at > start { tell(news, .FromHost { line: std.text.from_utf8_lossy(held.view_range(start, at)) }) }
             start = at + 1
             at = held.view_of().find_byte(start, held.len(), '\n')
         }
         held.consume(start)
         scanned = held.len()
     }
+    tell(news, .HostGone)
 }
 
-/// Tells the host that nothing more comes. It saves what it holds and ends.
-pub fn Host.hang_up(host: Host) needs { std.sys.Net } {
-    std.sys.Net.shutdown_write(host.line) ?? ()
-}
-
-/// Waits for the host to end after `hang_up`, and kills it with everything it started when it does not.
-pub fn Host.close(move host: Host) needs { std.sys.ProcSys, std.sys.Clock, std.os.Libc } {
-    let Host { pid, line } = move host
+/// Waits for the host to end, and kills it with everything it started when it does not. It ends by itself once
+/// nothing more can come: shut the line down before.
+pub fn Host.close(move host: Host) needs { std.sys.ProcSys, std.sys.Clock } {
+    let Host { pid } = move host
     let status = std.sys.SpawnStatus { value: 0 }
     let deadline = std.sys.Clock.now() + HOST_CLOSE_NS
     let ended = false
@@ -90,5 +92,4 @@ pub fn Host.close(move host: Host) needs { std.sys.ProcSys, std.sys.Clock, std.o
     }
     let _ = std.sys.ProcSys.kill(0 - pid, std.sys.SIGKILL)
     if !ended { let _ = std.sys.ProcSys.wait(pid, mut status, 0) ?? pid }
-    std.os.close_quiet(move line)
 }

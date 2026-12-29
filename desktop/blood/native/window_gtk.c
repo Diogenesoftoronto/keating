@@ -1,5 +1,6 @@
 // window.h for Linux, on GTK 3 and WebKitGTK 4.1.
 #include "window.h"
+#include <glib-unix.h>
 #include <gtk/gtk.h>
 #include <string.h>
 #include <webkit2/webkit2.h>
@@ -24,6 +25,8 @@ static GBytes *current; // the text of the event fetched last
 static GHashTable *questions; // id to the object that waits for the answer
 static guint64 last_question;
 static gint woken;
+static const int endings[] = { SIGTERM, SIGINT, SIGHUP };
+static guint watched[G_N_ELEMENTS(endings)];
 
 static char *text_of(const uint8_t *bytes, size_t len) { return g_strndup((const char *)bytes, len); }
 
@@ -50,7 +53,8 @@ static void on_message(WebKitUserContentManager *manager, WebKitJavascriptResult
 
 static uint32_t cause(WebKitNavigationAction *action) {
 	gboolean clicked = webkit_navigation_action_get_navigation_type(action) == WEBKIT_NAVIGATION_TYPE_LINK_CLICKED;
-	return clicked || webkit_navigation_action_is_user_gesture(action) ? KW_BY_PERSON : 0;
+	return (clicked || webkit_navigation_action_is_user_gesture(action) ? KW_BY_PERSON : 0)
+		| (webkit_navigation_action_is_redirect(action) ? KW_REDIRECTED : 0);
 }
 
 static const char *destination(WebKitNavigationAction *action) {
@@ -157,7 +161,12 @@ static gboolean on_key(GtkWidget *from, GdkEventKey *event, gpointer data) {
 
 static gboolean on_close(GtkWidget *from, GdkEvent *event, gpointer data) {
 	tell_text(KW_CLOSE, 0, NULL);
-	return TRUE; // the program closes it
+	return TRUE; // it stays until the program says otherwise
+}
+
+static gboolean on_ending(gpointer data) {
+	tell_text(KW_CLOSE, 0, NULL);
+	return G_SOURCE_CONTINUE;
 }
 
 int32_t kw_open(const uint8_t *id, size_t id_len, const uint8_t *title, size_t title_len,
@@ -176,6 +185,7 @@ int32_t kw_open(const uint8_t *id, size_t id_len, const uint8_t *title, size_t t
 		"base-data-directory", data_folder, "base-cache-directory", cache_folder, NULL);
 	g_autoptr(WebKitWebContext) context = webkit_web_context_new_with_website_data_manager(storage);
 	webkit_web_context_set_cache_model(context, WEBKIT_CACHE_MODEL_DOCUMENT_BROWSER);
+	webkit_web_context_set_sandbox_enabled(context, TRUE); // the page's process sees no files of the person
 	webkit_web_context_set_spell_checking_enabled(context, TRUE);
 	g_signal_connect(context, "download-started", G_CALLBACK(on_download), NULL);
 
@@ -208,8 +218,11 @@ int32_t kw_open(const uint8_t *id, size_t id_len, const uint8_t *title, size_t t
 	gtk_container_add(GTK_CONTAINER(window), GTK_WIDGET(view));
 	gtk_widget_show_all(window);
 	gtk_widget_grab_focus(GTK_WIDGET(view));
+	for (guint i = 0; i < G_N_ELEMENTS(endings); i++) watched[i] = g_unix_signal_add(endings[i], on_ending, NULL);
 	return 0;
 }
+
+void kw_hide(void) { gtk_widget_hide(window); }
 
 static void drop(gpointer event) {
 	g_bytes_unref(((Event *)event)->text);
@@ -218,6 +231,7 @@ static void drop(gpointer event) {
 
 void kw_close(void) {
 	if (!window) return;
+	for (guint i = 0; i < G_N_ELEMENTS(watched); i++) g_source_remove(watched[i]);
 	g_hash_table_remove_all(questions);
 	gtk_widget_destroy(window);
 	window = NULL;

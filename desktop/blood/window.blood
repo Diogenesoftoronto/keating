@@ -4,6 +4,7 @@ namespace keating
 /// The native window layer.
 shareable extern service WindowApi {
     fn open(id: [u8], title: [u8], data: [u8], cache: [u8], width: i32, height: i32) -> i32 = "kw_open"
+    fn hide() -> () = "kw_hide"
     fn close() -> () = "kw_close"
     fn next(timeout_ms: i32, mut id: u64, mut flags: u32, mut len: u64) -> i32 = "kw_next"
     fn text(mut out: [u8]) -> u64 = "kw_text"
@@ -19,6 +20,8 @@ shareable extern service WindowApi {
     fn zoom(percent: i32) -> () = "kw_zoom"
     fn full_screen(on: i32) -> () = "kw_full_screen"
     fn raise() -> () = "kw_raise"
+    fn size(mut width: i32, mut height: i32) -> i32 = "kw_size"
+    fn fill() -> () = "kw_fill"
 }
 
 const KW_WOKEN: i32 = 1
@@ -33,6 +36,7 @@ const KW_KEY: i32 = 9
 const KW_CRASHED: i32 = 10
 const KW_CLOSE: i32 = 11
 const KW_BY_PERSON: u32 = 1
+const KW_REDIRECTED: u32 = 2
 const KW_STOPPED: u32 = 1
 
 /// What the window reports. An event with an `id` is a question, and waits for `Window.answer`.
@@ -41,8 +45,9 @@ pub enum Event {
     Quiet,
     /// The bridge script posted this.
     Message { text: str },
-    /// A frame wants to go somewhere. `by_person` tells a click from a script.
-    Visit { id: u64, address: str, by_person: bool },
+    /// A frame wants to go somewhere: `by_person` after a click or a key, `redirected` when a server sent it on,
+    /// and otherwise because a script wants it.
+    Visit { id: u64, address: str, by_person: bool, redirected: bool },
     /// The page asked for a new window. None was opened.
     Popup { address: str },
     /// This document is now in the window.
@@ -57,9 +62,13 @@ pub enum Event {
     Key { name: str },
     /// The process that draws the page is gone.
     Crashed,
-    /// The learner wants to close the window.
+    /// The learner closed the window, or the system wants the app to end.
     Close,
 }
+
+/// How large the window is. `filled` when it takes the whole screen.
+@derive(Copy, Eq, Show)
+pub struct Size { width: i32 = 1200, height: i32 = 800, filled: bool = false }
 
 /// How to open the window.
 pub struct WindowOptions {
@@ -69,8 +78,7 @@ pub struct WindowOptions {
     /// Where the page's own storage goes.
     data: str,
     cache: str,
-    width: i32 = 1200,
-    height: i32 = 800,
+    size: Size,
     /// Keys that reach the app instead of the page.
     shortcuts: Vec<str>,
 }
@@ -86,6 +94,8 @@ pub struct RulesRefused {}
 /// The one window. Only `wake` may be called from another task.
 pub shareable service Window {
     fn open(options: WindowOptions) -> () fails { NoScreen }
+    /// Takes the window off the screen while the app puts everything away.
+    fn hide()
     fn close()
     /// Waits at most `timeout_ms`, or for as long as it takes when that is negative.
     fn next(timeout_ms: i32) -> Event
@@ -106,6 +116,7 @@ pub shareable service Window {
     fn full_screen(on: bool)
     /// Brings the window to the front.
     fn raise()
+    fn size() -> Size
 }
 
 priv fn event_text(len: u64) -> str needs { WindowApi } {
@@ -117,10 +128,12 @@ priv fn event_text(len: u64) -> str needs { WindowApi } {
 /// The window of this system.
 pub layer Window.System: Window needs { WindowApi } {
     fn open(options: WindowOptions) -> () fails { NoScreen } {
-        let opened = WindowApi.open(options.id, options.title, options.data, options.cache, options.width, options.height)
+        let opened = WindowApi.open(options.id, options.title, options.data, options.cache, options.size.width, options.size.height)
         if opened != 0 { fail NoScreen {} }
+        if options.size.filled { WindowApi.fill() }
         WindowApi.keys(std.text.join(options.shortcuts, "\n"))
     }
+    fn hide() { WindowApi.hide() }
     fn close() { WindowApi.close() }
     fn next(timeout_ms: i32) -> Event {
         let id: u64 = 0
@@ -130,7 +143,7 @@ pub layer Window.System: Window needs { WindowApi } {
         let text = event_text(len)
         match kind {
             KW_MESSAGE => .Message { text },
-            KW_VISIT => .Visit { id, address: text, by_person: flags == KW_BY_PERSON },
+            KW_VISIT => .Visit { id, address: text, by_person: (flags & KW_BY_PERSON) != 0, redirected: (flags & KW_REDIRECTED) != 0 },
             KW_POPUP => .Popup { address: text },
             KW_ARRIVED => .Arrived { address: text },
             KW_FAILED => .Failed { address: text, stopped: flags == KW_STOPPED },
@@ -153,4 +166,10 @@ pub layer Window.System: Window needs { WindowApi } {
     fn zoom(percent: i32) { WindowApi.zoom(percent) }
     fn full_screen(on: bool) { WindowApi.full_screen(if on { 1 } else { 0 }) }
     fn raise() { WindowApi.raise() }
+    fn size() -> Size {
+        let width: i32 = 0
+        let height: i32 = 0
+        let filled = WindowApi.size(mut width, mut height) == 1
+        Size { width, height, filled }
+    }
 }

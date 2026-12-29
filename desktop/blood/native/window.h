@@ -15,7 +15,7 @@ enum {
 	KW_NOTHING = 0,    // the time was up before anything happened
 	KW_WOKEN = 1,      // kw_wake was called
 	KW_MESSAGE = 2,    // text: what the program's own script posted
-	KW_VISIT = 3,      // question: may a frame go to this address? flags: KW_BY_PERSON
+	KW_VISIT = 3,      // question: may a frame go to this address? flags: KW_BY_PERSON, KW_REDIRECTED
 	KW_POPUP = 4,      // text: an address the page wanted in a new window. None was opened.
 	KW_ARRIVED = 5,    // text: the address of the document that is now in the window
 	KW_FAILED = 6,     // text: an address the window did not get to. flags: KW_STOPPED
@@ -23,9 +23,9 @@ enum {
 	KW_SAVE = 8,       // question: text is a file name. "Yes" lets the person choose the place.
 	KW_KEY = 9,        // text: one of the keys named in kw_keys
 	KW_CRASHED = 10,   // the process that draws the page is gone
-	KW_CLOSE = 11,     // the person wants to close the window. It stays until kw_close.
+	KW_CLOSE = 11,     // the person or the system wants the program to end. The window stays until kw_hide.
 };
-enum { KW_BY_PERSON = 1 };
+enum { KW_BY_PERSON = 1, KW_REDIRECTED = 2 }; // a click or a key asked for it; a server sent the frame on
 enum { KW_STOPPED = 1 }; // the program itself refused this address, or something newer replaced it
 enum { KW_MICROPHONE = 1, KW_CAMERA = 2, KW_SCREEN = 4, KW_OTHER = 8 };
 
@@ -33,6 +33,8 @@ enum { KW_MICROPHONE = 1, KW_CAMERA = 2, KW_SCREEN = 4, KW_OTHER = 8 };
 // folders for what the page stores. Returns 0, or 1 when there is no screen to open it on.
 int32_t kw_open(const uint8_t *id, size_t id_len, const uint8_t *title, size_t title_len,
 	const uint8_t *data, size_t data_len, const uint8_t *cache, size_t cache_len, int32_t width, int32_t height);
+// Takes the window off the screen. Its page goes on.
+void kw_hide(void);
 void kw_close(void);
 
 // Waits at most `timeout_ms` for an event, or for as long as it takes when that is negative.
