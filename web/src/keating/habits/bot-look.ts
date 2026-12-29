@@ -116,6 +116,11 @@ export function subscribeBotLook(callback: () => void): () => void {
   };
 }
 
+/** True when his colours are the ones he was drawn in, whatever he has on. */
+export function isStockPaint(look: Pick<CurrentBotLook, "paint" | "trim" | "screen">): boolean {
+  return (["paint", "trim", "screen"] as const).every(part => look[part] === STANDARD_LOOK[part]);
+}
+
 /** True when the desk sprites can be shown exactly as drawn. Packs, blasters and helpers appear only in flight. */
 export function isStockLook(look: Pick<CurrentBotLook, LookPart | "kit">): boolean {
   return LOOK_PARTS.every(part => look[part] === STANDARD_LOOK[part]) && !look.kit.topper && !look.kit.antenna && !look.kit.boots;

@@ -46,8 +46,11 @@ function hueOf(r: number, g: number, b: number, max: number, delta: number): num
 	return 60 * (max === r ? ((g - b) / delta + 6) % 6 : max === g ? (b - r) / delta + 2 : (r - g) / delta + 4);
 }
 
-/** 1 for a green pixel of the trim or the screen, falling to 0 for anything else. */
-const greenness = (hue: number, saturation: number) => smooth(68, 92, hue) * (1 - smooth(165, 185, hue)) * smooth(0.18, 0.36, saturation);
+/** 1 for a green pixel of the trim or the screen, falling to 0 for anything else. A deep green leans to olive in the shade, where cream is never that strong. */
+const greenness = (hue: number, saturation: number) => {
+	const olive = smooth(0.42, 0.62, saturation);
+	return smooth(68 - 14 * olive, 92 - 24 * olive, hue) * (1 - smooth(165, 185, hue)) * smooth(0.18, 0.36, saturation);
+};
 /** 1 for a cream pixel. A dark grey one is a glint on a black joint, so the paler the colour, the lighter it has to be. */
 const creamness = (hue: number, saturation: number, value: number) => {
 	const least = 0.12 + 0.46 * (1 - clamp(saturation / 0.34));
@@ -63,44 +66,69 @@ function unmixer(first: RGB, second: RGB): [RGB, RGB] {
 }
 const amount = (reader: RGB, r: number, g: number, b: number) => Math.max(0, reader[0] * r + reader[1] * g + reader[2] * b);
 
+/** What a pixel could belong to, until the region round it has been measured. */
+const HINT = { green: 1, glow: 2 } as const;
+
 /**
  * Tells the screen from the trim in a sheet that has no part map: the screen is the large, bright, solid green region
- * of each frame. Everything else counts as body, props included.
+ * of each frame, with the face drawn on it. A lit bulb is left alone. Everything else counts as body, props included.
  */
 export function guessParts({ data, width, height }: Pixels, columns: number, rows: number): Uint8Array {
-	const count = width * height, cellWidth = width / columns, cellHeight = height / rows;
-	const parts = new Uint8Array(count).fill(PART.body);
-	const green = new Uint8Array(count);
+	const count = width * height, cellWidth = width / columns, cellHeight = height / rows, area = cellWidth * cellHeight;
+	const parts = new Uint8Array(count).fill(PART.body), hints = new Uint8Array(count);
 	for (let i = 0, p = 0; i < count; i++, p += 4) {
 		if (data[p + 3]! < 8) continue;
 		const r = data[p]!, g = data[p + 1]!, b = data[p + 2]!, max = Math.max(r, g, b), delta = max - Math.min(r, g, b);
-		if (max > 30 && delta / max >= 0.22 && greenness(hueOf(r, g, b, max, delta), delta / max) > 0.5) green[i] = 1;
+		if (max <= 30 || delta / max < 0.22) continue;
+		const hue = hueOf(r, g, b, max, delta);
+		if (greenness(hue, delta / max) > 0.5) hints[i] = HINT.green;
+		// More than a speck of his housing is never this yellow and this bright at once.
+		else if (max > 216 && delta / max > 0.27 && hue > 38 && hue < 62) hints[i] = HINT.glow;
 	}
-	const regions: Array<{ cell: number; pixels: number[]; brightness: number }> = [];
+	const regions: Array<{ cell: number; pixels: number[]; weight: number }> = [];
 	for (let start = 0; start < count; start++) {
-		if (green[start] !== 1) continue;
+		const hint = hints[start]!;
+		if (!hint) continue;
 		const cellX = Math.floor((start % width) / cellWidth), cellY = Math.floor(Math.floor(start / width) / cellHeight);
-		const left = cellX * cellWidth, top = cellY * cellHeight, pixels = [start];
+		const left = cellX * cellWidth, top = cellY * cellHeight, pixels: number[] = [];
 		let brightness = 0;
-		green[start] = 2;
+		const take = (i: number) => {
+			if (hints[i] !== hint) return;
+			hints[i] = 0;
+			pixels.push(i);
+			brightness += data[i * 4 + 1]!;
+		};
+		take(start);
 		for (let next = 0; next < pixels.length; next++) {
 			const i = pixels[next]!, x = i % width, y = (i - x) / width;
-			brightness += data[i * 4 + 1]!;
-			if (x > left && green[i - 1] === 1) { green[i - 1] = 2; pixels.push(i - 1); }
-			if (x < left + cellWidth - 1 && green[i + 1] === 1) { green[i + 1] = 2; pixels.push(i + 1); }
-			if (y > top && green[i - width] === 1) { green[i - width] = 2; pixels.push(i - width); }
-			if (y < top + cellHeight - 1 && green[i + width] === 1) { green[i + width] = 2; pixels.push(i + width); }
+			if (x > left) take(i - 1);
+			if (x < left + cellWidth - 1) take(i + 1);
+			if (y > top) take(i - width);
+			if (y < top + cellHeight - 1) take(i + width);
 		}
-		if (pixels.length >= cellWidth * cellHeight * 0.012) regions.push({ cell: cellY * columns + cellX, pixels, brightness: brightness / pixels.length });
+		if (hint === HINT.green && pixels.length >= area * 0.012) regions.push({ cell: cellY * columns + cellX, pixels, weight: brightness ** 2 / pixels.length });
+		// The halo at the edge of a bulb is paler, so take a little more than was found.
+		if (hint === HINT.glow && pixels.length >= area * 0.005) for (const i of pixels) for (let y = -2; y <= 2; y++) for (let x = -2; x <= 2; x++) {
+			const near = i + y * width + x;
+			if (near >= 0 && near < count) parts[near] = PART.other;
+		}
 	}
 	// Judging against the sheet's best screen keeps an ear cap from standing in for one when he has turned away.
-	const best = regions.reduce((most, region) => Math.max(most, region.pixels.length * region.brightness ** 2), 0);
-	const screens = new Map<number, (typeof regions)[number]>();
-	for (const region of regions) {
-		const current = screens.get(region.cell);
-		if (region.pixels.length * region.brightness ** 2 >= best * 0.25 && (!current || region.pixels.length > current.pixels.length)) screens.set(region.cell, region);
+	const best = Math.max(0, ...regions.map(region => region.weight)), screens = new Map<number, number[]>();
+	for (const { cell, pixels, weight } of regions) if (weight >= best * 0.2 && pixels.length > (screens.get(cell)?.length ?? 0)) screens.set(cell, pixels);
+	for (const [cell, pixels] of screens) {
+		for (const i of pixels) parts[i] = PART.glass;
+		// Eyes and mouth are drawn on the glass, and a wide mouth runs into the bezel. No edge of the glass turns inwards, so a short gap in it is the face.
+		const corner = Math.floor(cell / columns) * cellHeight * width + cell % columns * cellWidth, widest = Math.sqrt(pixels.length) * 0.4;
+		for (const [step, stride, length, lines] of [[1, width, cellWidth, cellHeight], [width, 1, cellHeight, cellWidth]] as const) {
+			for (let line = 0; line < lines; line++) for (let at = 0, last = Infinity; at < length; at++) {
+				const i = corner + line * stride + at * step;
+				if (parts[i] !== PART.glass) continue;
+				if (at - last <= widest) for (let gap = last + 1; gap < at; gap++) parts[i - (at - gap) * step] = PART.glass;
+				last = at;
+			}
+		}
 	}
-	for (const { pixels } of screens.values()) for (const i of pixels) parts[i] = PART.glass;
 	return parts;
 }
 
@@ -120,6 +148,7 @@ const PLAIN = { unsure: 0, cream: 1, green: 2, neither: 3 } as const;
 
 /** Repaints a sheet in place. */
 export function paintSheet({ data, width, height }: Pixels, parts: Uint8Array, colors: PaintColors) {
+	if (!colors.housing && !colors.boots && !colors.trim && !colors.screen) return;
 	const plain = new Uint8Array(parts.length);
 	// The part map is drawn at half size, so along the bezel a sliver of housing can land on the glass's side of the line.
 	const nearRim = (i: number) => parts[i - 4] !== PART.glass || parts[i + 4] !== PART.glass || parts[i - 4 * width] !== PART.glass || parts[i + 4 * width] !== PART.glass;
@@ -173,20 +202,26 @@ export function paintSheet({ data, width, height }: Pixels, parts: Uint8Array, c
 		const known = plain[i] === PLAIN.unsure && value > 0.2;
 		const byCream = known && beside(i, PLAIN.cream), byGreen = known && beside(i, PLAIN.green);
 		let green = greenness(hue, saturation), cream = plain[i] === PLAIN.cream ? 1 : creamness(hue, saturation, value), greenShade = value / 0.6, creamShade = value / 0.89, glint = 0;
-		if (byCream && byGreen) {
-			// The line between two paints: split the pixel into both, and paint each share.
-			const creamPart = amount(CREAM_IN, r, g, b), greenPart = amount(TRIM_IN, r, g, b), share = greenPart / Math.max(0.001, greenPart + creamPart);
+		if (byCream && (byGreen || saturation > 0.12 && hue > 72 && hue < 165)) {
+			// The line between two paints, or a stud too small to have a middle: split the pixel into both, and paint each share.
+			// The art lights some of these edges from both sides, which would show as a pale thread between two dark paints.
+			const creamPart = amount(CREAM_IN, r, g, b), greenPart = amount(TRIM_IN, r, g, b), share = smooth(0.12, 0.88, greenPart / Math.max(0.001, greenPart + creamPart));
 			const sure = smooth(0.2, 0.45, creamPart + greenPart);
 			green = share * sure; cream = (1 - share) * sure;
-			greenShade = creamShade = creamPart + greenPart;
+			greenShade = creamShade = Math.min(1, creamPart + greenPart);
 		} else if (byGreen && !byCream && green + cream < 1) {
 			green = smooth(0.3, 0.5, value); cream = 0;
 		} else if (byCream && saturation < 0.1) {
 			cream = smooth(0.5, 0.66, value);
+		} else if (byCream && saturation < 0.5 && hue > 40 && hue <= 72) {
+			// His housing with a little of the green thrown on it.
+			cream = Math.max(cream, smooth(0.34, 0.5, value)); green = 0;
 		}
 		if (green > 0 && value > 0.6 && !byCream) glint = clamp((0.58 - saturation) / 0.58) * 0.8;
 		mixed[0] = r; mixed[1] = g; mixed[2] = b;
-		const left = Math.max(0, 1 - green - cream);
+		const both = Math.max(1, green + cream);
+		green /= both; cream /= both;
+		const left = 1 - green - cream;
 		const coat = part === PART.boots ? colors.boots ?? colors.housing : colors.housing;
 		const keep = left + (colors.trim ? 0 : green) + (coat ? 0 : cream);
 		for (let c = 0; c < 3; c++) mixed[c]! *= keep;

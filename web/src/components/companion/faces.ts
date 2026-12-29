@@ -3,45 +3,34 @@
  * where its eyes and mouth are, so a new set follows the acting that is already there: it smiles, talks and blinks in
  * the same frames, turns with his head, and passes behind whatever he holds up in front of it.
  *
- * Shapes are laid out on a glass 64 units wide and 48 tall. `live-face.ts` draws the same sets on the blank screens.
+ * Marks are laid out on a glass 64 units wide and 48 tall. `live-face.ts` puts the same ones on the blank screens.
  */
-import { PART, type Pixels, type Point } from "./bot-paint";
+import { PART, type Pixels, type Point, type RGB } from "./bot-paint";
 import type { Mark, Quad, RigFrame } from "./rig";
 
-const WIDE = 64, TALL = 48;
+export const WIDE = 64, TALL = 48;
 /** The ink of the drawn faces, and the light an eye catches. */
-const INK = [24, 27, 19] as const, CATCH_LIGHT = [240, 255, 240] as const, TONGUE = [203, 41, 52] as const;
+const INK: RGB = [24, 27, 19], CATCH_LIGHT: RGB = [240, 255, 240], TONGUE: RGB = [203, 41, 52];
 
-/** How far a point is outside a shape, in glass units. Negative inside. */
-type Shape = (x: number, y: number) => number;
-interface Stroke { shape: Shape; color: readonly number[] }
+/** One mark of a face: a bar or a dot with rounded corners, a ring, or a line through points. */
+export type Stroke = { color: RGB } & (
+	| { kind: "block"; x: number; y: number; width: number; height: number; corner: number }
+	| { kind: "ring"; x: number; y: number; radius: number; thick: number }
+	| { kind: "line"; points: readonly Point[]; thick: number }
+);
 
-const clamp = (value: number, low = 0, high = 1) => (value < low ? low : value > high ? high : value);
-
-const block = (cx: number, cy: number, width: number, height: number, corner = Math.min(width, height) / 2): Shape => (x, y) => {
-	const dx = Math.abs(x - cx) - width / 2 + corner, dy = Math.abs(y - cy) - height / 2 + corner;
-	return Math.hypot(Math.max(dx, 0), Math.max(dy, 0)) + Math.min(Math.max(dx, dy), 0) - corner;
-};
-const ring = (cx: number, cy: number, radius: number, thick: number): Shape => (x, y) => Math.abs(Math.hypot(x - cx, y - cy) - radius) - thick / 2;
-const line = (points: readonly Point[], thick: number): Shape => (x, y) => {
-	let nearest = Infinity;
-	for (let i = 1; i < points.length; i++) {
-		const [ax, ay] = points[i - 1]!, dx = points[i]![0] - ax, dy = points[i]![1] - ay;
-		const along = clamp(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1));
-		nearest = Math.min(nearest, Math.hypot(x - ax - dx * along, y - ay - dy * along));
-	}
-	return nearest - thick / 2;
-};
-const ink = (...shapes: Shape[]): Stroke[] => shapes.map(shape => ({ shape, color: INK }));
+const block = (x: number, y: number, width: number, height: number, corner = Math.min(width, height) / 2, color = INK): Stroke => ({ kind: "block", x, y, width, height, corner, color });
+const ring = (x: number, y: number, radius: number, thick: number): Stroke => ({ kind: "ring", x, y, radius, thick, color: INK });
+const line = (points: readonly Point[], thick: number): Stroke => ({ kind: "line", points, thick, color: INK });
 
 /** Where his eyes are, level with each other. A covered face falls back on where they usually sit. */
-function eyesOf({ eyes }: RigFrame) {
+function eyesOf({ eyes }: Drawn) {
 	const [left, right] = eyes ?? [{ x: 0.27, y: 0.42 }, { x: 0.73, y: 0.42 }];
 	return { left: left.x * WIDE, right: right.x * WIDE, y: (left.y + right.y) / 2 * TALL };
 }
-const mouthOf = ({ mouth }: RigFrame): Mark => mouth ?? { x: 0.5, y: 0.72, width: 0.28, height: 0.1 };
+const mouthOf = ({ mouth }: Drawn): Mark => mouth ?? { x: 0.5, y: 0.72, width: 0.28, height: 0.1 };
 /** Eyes and mouth for a set that draws both afresh. When he looks down his own mouth is at the very edge, which leaves no room for another. */
-function features(frame: RigFrame) {
+function features(frame: Drawn) {
 	const { left, right, y } = eyesOf(frame), mouth = mouthOf(frame), eyeLine = Math.min(27, y);
 	return { left, right, y: eyeLine, mouth: { x: mouth.x * WIDE, y: Math.min(41, Math.max(eyeLine + 11.5, mouth.y * TALL)), width: mouth.width * WIDE, height: mouth.height * TALL } };
 }
@@ -58,13 +47,15 @@ const EYES: Record<string, readonly [string, string]> = {
 };
 function strike(glyph: string, cx: number, cy: number): Stroke[] {
 	const rows = GLYPHS[glyph]!, left = Math.round(cx / PIN - rows[0]!.length / 2), top = Math.round(cy / PIN - rows.length / 2);
-	return rows.flatMap((row, y) => [...row].flatMap((pin, x): Stroke[] => (pin === "." ? [] : [{ shape: block((left + x + 0.5) * PIN, (top + y + 0.5) * PIN, PIN * 0.92, PIN * 0.92), color: pin === "r" ? TONGUE : INK }])));
+	return rows.flatMap((row, y) => [...row].flatMap((pin, x) => (pin === "." ? [] : [block((left + x + 0.5) * PIN, (top + y + 0.5) * PIN, PIN * 0.92, PIN * 0.92, undefined, pin === "r" ? TONGUE : INK)])));
 }
 
-/** What a set does with one frame: how much of the drawn face goes, and what is drawn in its place. */
-interface Redraw { wipe: "all" | "eyes" | "none"; strokes: Stroke[] }
+/** The face a set starts from: the expression, as a letter from the rig, and where its eyes and mouth are. */
+export type Drawn = Pick<RigFrame, "expression" | "eyes" | "mouth">;
+/** What a set does with it: how much of the drawn face goes, and what is drawn in its place. */
+export interface Redraw { wipe: "all" | "eyes" | "none"; strokes: Stroke[] }
 
-const SETS: Record<string, (frame: RigFrame, index: number) => Redraw | null> = {
+const SETS: Record<string, (frame: Drawn, beat: number) => Redraw | null> = {
 	"face:dotmatrix": frame => {
 		const { left, right, y, mouth } = features(frame), [first, second] = EYES[frame.expression] ?? EYES.a!;
 		const says = mouth.width < 11 ? "gasp" : mouth.height > 7 ? "grin" : "smile";
@@ -74,28 +65,52 @@ const SETS: Record<string, (frame: RigFrame, index: number) => Redraw | null> = 
 	"face:brighteyed": frame => {
 		if (!"awo".includes(frame.expression) || !frame.eyes) return null;
 		const { left, right, y } = eyesOf(frame);
-		const strokes = [left, right].flatMap(x => [...ink(block(x, y, 9.5, 15.5)), { shape: block(x + 1.5, y - 3.6, 4.2, 4.8), color: CATCH_LIGHT }]);
-		return { wipe: "eyes", strokes };
+		return { wipe: "eyes", strokes: [left, right].flatMap(x => [block(x, y, 9.5, 15.5), block(x + 1.5, y - 3.6, 4.2, 4.8, undefined, CATCH_LIGHT)]) };
 	},
 	"face:deadpan": frame => {
 		const { left, right, y, mouth } = features(frame), shut = "dbx".includes(frame.expression), alarmed = "rs".includes(frame.expression);
-		return { wipe: "all", strokes: ink(...[left, right].map(x => block(x, y, 12, shut ? 2 : alarmed ? 6 : 4, 0.8)), block(mouth.x, mouth.y, 15, 2.8, 0.8)) };
+		return { wipe: "all", strokes: [...[left, right].map(x => block(x, y, 12, shut ? 2 : alarmed ? 6 : 4, 0.8)), block(mouth.x, mouth.y, 15, 2.8, 0.8)] };
 	},
 	"face:spectacles": frame => {
 		const { left, right, y } = eyesOf(frame), radius = Math.min(10.5, (right - left) / 2 - 2.2);
-		return { wipe: "none", strokes: ink(ring(left, y, radius, 2), ring(right, y, radius, 2), line([[left + radius, y - 1.5], [right - radius, y - 1.5]], 2),
-			line([[left - radius, y - 1.5], [0, y - 3.5]], 1.8), line([[right + radius, y - 1.5], [WIDE, y - 3.5]], 1.8)) };
+		return { wipe: "none", strokes: [ring(left, y, radius, 2), ring(right, y, radius, 2), line([[left + radius, y - 1.5], [right - radius, y - 1.5]], 2),
+			line([[left - radius, y - 1.5], [0, y - 3.5]], 1.8), line([[right + radius, y - 1.5], [WIDE, y - 3.5]], 1.8)] };
 	},
 	// The wider his mouth, the taller the wave. A blink flattens it.
-	"face:oscilloscope": (frame, index) => {
+	"face:oscilloscope": (frame, beat) => {
 		const open = "dbx".includes(frame.expression) ? 0 : mouthOf(frame).height * TALL, swing = Math.min(11, 1.5 + open * 0.75);
 		const points = Array.from({ length: 41 }, (_, step): Point => {
 			const along = step / 40, envelope = Math.sin(along * Math.PI) ** 1.4;
-			return [5 + along * (WIDE - 10), TALL / 2 + 1 - Math.sin(along * Math.PI * 6 + index * Math.PI / 2) * envelope * swing];
+			return [5 + along * (WIDE - 10), TALL / 2 + 1 - Math.sin(along * Math.PI * 6 + beat * Math.PI / 2) * envelope * swing];
 		});
-		return { wipe: "all", strokes: ink(line(points, 2.8)) };
+		return { wipe: "all", strokes: [line(points, 2.8)] };
 	},
 };
+/** How a set redraws a face, or null to leave it as it was drawn. `beat` counts frames, for a set that keeps moving. */
+export const redrawFace = (face: string, frame: Drawn, beat: number): Redraw | null => SETS[face]?.(frame, beat) ?? null;
+
+const clamp = (value: number, low = 0, high = 1) => (value < low ? low : value > high ? high : value);
+/** How far a point is outside a rounded box. Negative inside. */
+function outsideBox(x: number, y: number, cx: number, cy: number, width: number, height: number, corner: number): number {
+	const dx = Math.abs(x - cx) - width / 2 + corner, dy = Math.abs(y - cy) - height / 2 + corner;
+	return Math.hypot(Math.max(dx, 0), Math.max(dy, 0)) + Math.min(Math.max(dx, dy), 0) - corner;
+}
+/** How far a point is outside a stroke, in glass units. */
+function outside(stroke: Stroke, x: number, y: number): number {
+	switch (stroke.kind) {
+		case "block": return outsideBox(x, y, stroke.x, stroke.y, stroke.width, stroke.height, stroke.corner);
+		case "ring": return Math.abs(Math.hypot(x - stroke.x, y - stroke.y) - stroke.radius) - stroke.thick / 2;
+		case "line": {
+			let nearest = Infinity;
+			for (let i = 1; i < stroke.points.length; i++) {
+				const [ax, ay] = stroke.points[i - 1]!, dx = stroke.points[i]![0] - ax, dy = stroke.points[i]![1] - ay;
+				const along = clamp(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1));
+				nearest = Math.min(nearest, Math.hypot(x - ax - dx * along, y - ay - dy * along));
+			}
+			return nearest - stroke.thick / 2;
+		}
+	}
+}
 
 /** The part of one frame that is glass, each pixel with its place on the flat 64 by 48 screen. */
 interface Glass {
@@ -123,7 +138,7 @@ function readGlass(sheet: Pixels, parts: Uint8Array, cellX: number, cellY: numbe
 			u -= (dx * d - dy * b) / area; v -= (dy * a - dx * c) / area;
 		}
 		// The tube has round corners.
-		if (block(0.5, 0.5, 1, 1, 0.16)(u, v) > 0) continue;
+		if (outsideBox(u, v, 0.5, 0.5, 1, 1, 0.16) > 0) continue;
 		x[row * width + column] = u * WIDE; y[row * width + column] = v * TALL;
 	}
 	return { left: cellX + left, top: cellY + top, width, height, x, y, scale: Math.hypot(ex, ey) / WIDE };
@@ -158,12 +173,11 @@ function refill(light: Float32Array, hole: Uint8Array, source: Uint8Array, width
 
 /** Redraws the face in every frame of a stock sheet, in place, before it is painted. An unknown set leaves it as drawn. */
 export function drawFaces(sheet: Pixels, parts: Uint8Array, rig: readonly RigFrame[], face: string) {
-	const redraw = SETS[face];
-	if (!redraw) return;
+	if (!SETS[face]) return;
 	const { data } = sheet, cell = sheet.width / 4;
 	for (const [index, frame] of rig.entries()) {
 		if (!frame.glass || "-.".includes(frame.expression)) continue;
-		const next = redraw(frame, index);
+		const next = redrawFace(face, frame, index);
 		if (!next) continue;
 		const glass = readGlass(sheet, parts, index % 4 * cell, Math.floor(index / 4) * cell, cell, frame.glass), { width, height, x, y, scale } = glass, count = width * height;
 		const at = (i: number) => ((glass.top + Math.floor(i / width)) * sheet.width + glass.left + i % width) * 4;
@@ -171,7 +185,7 @@ export function drawFaces(sheet: Pixels, parts: Uint8Array, rig: readonly RigFra
 		for (let i = 0; i < count; i++) {
 			if (x[i]! < 0) continue;
 			for (let c = 0; c < 3; c++) light[i * 3 + c] = data[at(i) + c]!;
-			depth[i] = -block(WIDE / 2, TALL / 2, WIDE, TALL, 9)(x[i]!, y[i]!) * scale;
+			depth[i] = -outsideBox(x[i]!, y[i]!, WIDE / 2, TALL / 2, WIDE, TALL, 9) * scale;
 			if (light[i * 3 + 1]! > 90 && light[i * 3 + 1]! > light[i * 3]! * 1.2) greens.push(light[i * 3 + 1]!);
 		}
 		const lit = greens.sort((a, b) => a - b)[greens.length >> 1] ?? 200;
@@ -180,19 +194,23 @@ export function drawFaces(sheet: Pixels, parts: Uint8Array, rig: readonly RigFra
 		const { left, right, y: eyeLine } = eyesOf(frame), mouth = mouthOf(frame), wideEyed = "lr".includes(frame.expression);
 		const drawn = new Uint8Array(count), source = new Uint8Array(count), hole = new Uint8Array(count), bezel: number[] = [];
 		const beside = (i: number) => { const column = i % width; return [column > 0 ? i - 1 : -1, column < width - 1 ? i + 1 : -1, i - width, i + width < count ? i + width : -1]; };
+		const marks = [...(frame.eyes ?? []), mouth], marked = (i: number) => marks.some(mark => Math.abs(x[i]! / WIDE - mark.x) < mark.width / 2 + 0.03 && Math.abs(y[i]! / TALL - mark.y) < mark.height / 2 + 0.03);
+		// Side on, the glass runs out to the soft edge of his outline. That edge is his shape and stays as it is.
+		const sheer = (i: number) => data[at(i) + 3]! < 250, outline = new Uint8Array(count), rim: number[] = [];
+		for (let i = 0; i < count; i++) if (sheer(i) && (x[i]! < 0 || beside(i).includes(-1))) { outline[i] = 1; rim.push(i); }
+		for (let step = 0; step < rim.length; step++) for (const n of beside(rim[step]!)) if (n >= 0 && !outline[n] && sheer(n)) { outline[n] = 1; rim.push(n); }
 		for (let i = 0; i < count; i++) {
-			if (x[i]! < 0) continue;
+			if (x[i]! < 0 || outline[i]) continue;
 			const r = light[i * 3]!, g = light[i * 3 + 1]!, b = light[i * 3 + 2]!, tongue = r > 80 && r > g * 1.1, dark = g < lit * 0.56;
-			// The outermost ring blends into the bezel or into a hand in front of the glass.
-			if (depth[i]! < 1.6 || beside(i).some(n => n < 0 || x[n]! < 0)) { if (dark && !tongue) bezel.push(i); continue; }
+			// The outermost ring blends into the bezel or into a hand in front of the glass. A mouth drawn right at the edge still goes.
+			if ((depth[i]! < 1.6 || beside(i).some(n => n < 0 || x[n]! < 0)) && !(depth[i]! > 0.5 && marked(i))) { if (dark && !tongue) bezel.push(i); continue; }
 			source[i] = 1;
 			const onEye = wideEyed && Math.min(Math.abs(x[i]! - left), Math.abs(x[i]! - right)) < 14 && Math.abs(y[i]! - eyeLine) < 14;
 			const onMouth = Math.abs(x[i]! / WIDE - mouth.x) < mouth.width / 2 + 0.1 && Math.abs(y[i]! / TALL - mouth.y) < mouth.height / 2 + 0.1;
 			// A few mouths were cut out of the sheet with a pinhole in them.
-			if (dark || tongue || (onEye || onMouth) && Math.min(r, b) > g * 0.66 || data[at(i) + 3]! < 250) drawn[i] = 1;
+			if (dark || tongue || (onEye || onMouth) && Math.min(r, b) > g * 0.66 || sheer(i)) drawn[i] = 1;
 		}
 		// Dark pixels that run in from the edge belong to the bezel, not to the face, unless an eye or the mouth reaches that far.
-		const marks = [...(frame.eyes ?? []), mouth], marked = (i: number) => marks.some(mark => Math.abs(x[i]! / WIDE - mark.x) < mark.width / 2 + 0.03 && Math.abs(y[i]! / TALL - mark.y) < mark.height / 2 + 0.03);
 		for (let step = 0; step < bezel.length; step++) for (const n of beside(bezel[step]!)) {
 			if (n >= 0 && drawn[n] && depth[n]! < 5 && light[n * 3]! < 80 && !marked(n)) { drawn[n] = 0; source[n] = 0; bezel.push(n); }
 		}
@@ -212,9 +230,9 @@ export function drawFaces(sheet: Pixels, parts: Uint8Array, rig: readonly RigFra
 			if (x[i]! < 0) continue;
 			const p = at(i), edge = clamp(depth[i]! - 0.4);
 			if (hole[i]) { for (let c = 0; c < 3; c++) data[p + c] = light[i * 3 + c]!; data[p + 3] = 255; }
-			for (const { shape, color } of next.strokes) {
-				const cover = clamp(0.5 - shape(x[i]!, y[i]!) * scale / 1.2) * edge;
-				if (cover > 0) for (let c = 0; c < 3; c++) data[p + c] = data[p + c]! + (color[c]! - data[p + c]!) * cover;
+			for (const stroke of next.strokes) {
+				const cover = clamp(0.5 - outside(stroke, x[i]!, y[i]!) * scale / 1.2) * edge;
+				if (cover > 0) for (let c = 0; c < 3; c++) data[p + c] = data[p + c]! + (stroke.color[c]! - data[p + c]!) * cover;
 			}
 		}
 	}

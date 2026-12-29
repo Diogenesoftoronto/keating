@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { currentBotLook, isStockLook, type CurrentBotLook } from "../keating/habits/bot-look";
 import { companionTiming, type CompanionSprite } from "./companion/timing";
 import { PixelScreen, type FaceProgram } from "./companion/PixelScreen";
+import { loadSprite, openWardrobe, readySprite, type Sprite } from "./companion/sprites";
+import { useBotLook } from "./companion/use-bot-look";
 import "./keating-bot.css";
 
 export const KEATING_BOT_CHAT_STATES = ["idle", "listening", "thinking", "speaking", "success", "waving", "loading"] as const;
@@ -31,6 +34,8 @@ export interface KeatingBotProps {
 	/** Zero-based frame for inspection. Supplying it freezes both sprite and motion. */
 	frame?: number;
 	screen?: FaceProgram;
+	/** What he wears. The learner's own look, unless a surface has a reason to show another. */
+	look?: CurrentBotLook;
 }
 
 /** Eight row-major authored poses in a four-column, two-row atlas. */
@@ -39,40 +44,31 @@ export function keatingBotFramePosition(frame: number): { x: string; y: string }
 	return { x: `${selected % 4 / 3 * 100}%`, y: `${Math.floor(selected / 4) * 100}%` };
 }
 const FALLBACK_URL = "/brand/mascot-head-v2.avif";
-const spriteReady = new Map<string, Promise<boolean>>();
-
-function loadSprite(url: string): Promise<boolean> {
-	const cached = spriteReady.get(url);
-	if (cached) return cached;
-	const promise = new Promise<boolean>(resolve => {
-		const image = new Image();
-		image.onload = () => resolve(image.naturalWidth > 0 && image.naturalHeight > 0);
-		image.onerror = () => resolve(false);
-		image.src = url;
-	});
-	spriteReady.set(url, promise);
-	return promise;
-}
-
 export function preloadCompanionDragSprites() {
-  for (const name of ["held", "falling", "landing", "wall-climb", "climbing"]) void loadSprite(`/brand/stop-motion-v1/keatingbot-body-${name}.avif`);
+  for (const name of ["held", "falling", "landing", "wall-climb", "climbing"]) void loadSprite(`body-${name}`, currentBotLook());
 }
 
 /** An animated atlas, with no React work between animation frames. */
-export function KeatingBot({ variant = "head", state = "idle", size = 64, label = `Keatingbot · ${state}`, animated = true, frame, screen }: KeatingBotProps) {
+export function KeatingBot({ variant = "head", state = "idle", size = 64, label = `Keatingbot · ${state}`, animated = true, frame, screen, look: outfit }: KeatingBotProps) {
 	const host = useRef<HTMLSpanElement>(null);
-	const [readyUrl, setReadyUrl] = useState<string>();
+	const own = useBotLook(), look = outfit ?? own;
+	const [art, setArt] = useState<{ sheet: string; look: CurrentBotLook; sprite: Sprite | null }>();
 	const [visible, setVisible] = useState(false);
 	const [pageVisible, setPageVisible] = useState(true);
 	const [fallbackFailed, setFallbackFailed] = useState(false);
 	const selectedFrame = frame === undefined ? undefined : keatingBotFramePosition(frame);
 	const spriteVariant = keatingBotSpriteVariant(variant, state);
-	const spriteUrl = `/brand/stop-motion-v1/keatingbot-${spriteVariant}-${state}.avif`;
+	const sheet = `${spriteVariant}-${state}`;
 	useEffect(() => {
 		let mounted = true;
-		void loadSprite(spriteUrl).then(loaded => { if (mounted) setReadyUrl(loaded ? spriteUrl : undefined); });
+		void loadSprite(sheet, look).then(sprite => { if (mounted) setArt({ sheet, look, sprite }); });
 		return () => { mounted = false; };
-	}, [spriteUrl]);
+	}, [sheet, look]);
+	// While a new outfit is made ready the last one goes on moving. Between poses he stands still in one he has already.
+	const worn = readySprite(sheet, look) ?? (art?.sheet === sheet ? art.sprite ?? undefined : undefined);
+	const standIn = worn ? undefined : openWardrobe()?.standIn(sheet, look), sprite = worn ?? standIn;
+	useEffect(() => sprite && openWardrobe()?.holdSheet(sprite), [sprite]);
+	const undressed = !sprite && !isStockLook(look) && art?.sheet !== sheet;
 	useEffect(() => {
 		function updateVisibility() { setPageVisible(document.visibilityState !== "hidden"); }
 		updateVisibility();
@@ -101,9 +97,10 @@ export function KeatingBot({ variant = "head", state = "idle", size = 64, label 
 		data-frozen={selectedFrame !== undefined}
 		data-animated={animated}
 		data-paused={!visible || !pageVisible}
+		data-changing={Boolean(standIn)}
 		style={{ "--bot-period": cadence && `${8 / cadence[0]}s`, "--bot-repeat": cadence && (cadence[1] || "infinite"), "--keating-bot-size": `${dimension}px`, "--keating-bot-frame-x": selectedFrame?.x, "--keating-bot-frame-y": selectedFrame?.y } as CSSProperties}
 	>
-		{readyUrl === spriteUrl ? <span key={`${variant}:${state}`} className="keating-bot__motion" aria-hidden="true"><span className="keating-bot__sprite" style={{ backgroundImage: `url("${spriteUrl}")` }} />{face && <PixelScreen state={state} program={screen} active={animated && visible && pageVisible && frame === undefined} frame={frame} />}</span>
-			: !fallbackFailed && <img className="keating-bot__fallback" src={state === "lotus" ? "/brand/mascot-lotus.avif" : spriteVariant === "body" ? "/brand/mascot-full.avif" : FALLBACK_URL} alt="" aria-hidden="true" draggable={false} onError={() => setFallbackFailed(true)} />}
+		{sprite ? <span key={`${variant}:${state}`} className="keating-bot__motion" aria-hidden="true"><span className="keating-bot__sprite" style={{ backgroundImage: `url("${sprite.url}")`, "--keating-bot-headroom": sprite.headroom || undefined } as CSSProperties} />{face && !standIn && <PixelScreen state={state} program={screen} active={animated && visible && pageVisible && frame === undefined} frame={frame} live={look.face === "face:classic" ? undefined : openWardrobe()?.liveFace(look.face)} />}</span>
+			: !undressed && !fallbackFailed && <img className="keating-bot__fallback" src={state === "lotus" ? "/brand/mascot-lotus.avif" : spriteVariant === "body" ? "/brand/mascot-full.avif" : FALLBACK_URL} alt="" aria-hidden="true" draggable={false} onError={() => setFallbackFailed(true)} />}
 	</span>;
 }

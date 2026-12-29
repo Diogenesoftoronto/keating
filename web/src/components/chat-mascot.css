@@ -23,7 +23,7 @@
 .chat-mascot-perch__bot[data-companion-held="true"] { cursor: grabbing; }
 .chat-mascot-perch__bot[data-companion-held="true"] .keating-bot__motion {
   transform-origin: 50% 25%;
-  transform: rotate(var(--companion-held-angle, 0deg)) scaleY(var(--companion-held-stretch, 1));
+  transform: rotate(var(--companion-held-angle, 0deg));
 }
 .chat-mascot-perch__bot[data-companion-held="true"] .keating-bot__sprite {
   animation: none;

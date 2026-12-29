@@ -2,7 +2,7 @@
  * Dresses a whole sprite sheet: his face in the chosen set, his paint, and whatever is plugged into his head. Like the
  * painter it works on plain pixels, so the worker, the page and the tests all run the same code.
  */
-import { paintSheet, type PaintColors, type Pixels, type Point } from "./bot-paint";
+import { PART, paintSheet, type PaintColors, type Pixels, type Point } from "./bot-paint";
 import { drawFaces } from "./faces";
 import { rigFor, type RigFrame } from "./rig";
 
@@ -17,7 +17,7 @@ export interface Seat {
 	y: number;
 	/** How wide the whole picture is drawn, in heights of his screen. */
 	size: number;
-	/** How far about the seat the piece lies in front of his head, in the same measure. Past that, his hands and props pass over it. */
+	/** How far about the seat the piece lies in front of his head, in the same measure. Past that his arms pass over it. Props always do. */
 	front: number;
 }
 export interface Fitting { art: Pixels; seat: Seat }
@@ -39,8 +39,11 @@ function screenHeight(rig: readonly RigFrame[]): number {
 	return heights[heights.length >> 1] ?? 48;
 }
 
+/** One frame of the sheet being dressed. `prop` says whether something he holds is drawn at a pixel. */
+interface Stage { canvas: Pixels; left: number; top: number; right: number; bottom: number; prop(x: number, y: number): boolean }
+
 /** Draws one piece into a frame, turned about its seat. It never leaves the frame it belongs to. */
-function fit(canvas: Pixels, frame: { left: number; top: number; right: number; bottom: number }, { art, seat }: Fitting, at: Point, lean: number, screen: number) {
+function fit({ canvas, prop, ...frame }: Stage, { art, seat }: Fitting, at: Point, lean: number, screen: number) {
 	const angle = lean * Math.PI / 180, cos = Math.cos(angle), sin = Math.sin(angle), scale = art.width / (screen * seat.size);
 	const cx = seat.x * art.width, cy = seat.y * art.height, reach = Math.hypot(Math.max(cx, art.width - cx), Math.max(cy, art.height - cy)) / scale;
 	const { data } = canvas, source = art.data;
@@ -60,7 +63,7 @@ function fit(canvas: Pixels, frame: { left: number; top: number; right: number; 
 			}
 			if (a < 0.004) continue;
 			const p = (y * canvas.width + x) * 4, under = data[p + 3]! / 255, along = (x + 0.5 - at[0]) * cos + (y + 0.5 - at[1]) * sin, rise = (x + 0.5 - at[0]) * sin - (y + 0.5 - at[1]) * cos;
-			const inFront = Math.abs(along) < seat.front * screen && rise < 0.16 * screen, out = a + under * (1 - a), mine = inFront ? 1 : 1 - under, his = (inFront ? 1 - a : 1) * under;
+			const inFront = Math.abs(along) < seat.front * screen && rise < 0.16 * screen && !prop(x, y), out = a + under * (1 - a), mine = inFront ? 1 : 1 - under, his = (inFront ? 1 - a : 1) * under;
 			data[p] = (r * mine + data[p]! * his) / out;
 			data[p + 1] = (g * mine + data[p + 1]! * his) / out;
 			data[p + 2] = (b * mine + data[p + 2]! * his) / out;
@@ -81,10 +84,12 @@ export function dressSheet(name: string, sheet: Pixels, parts: Uint8Array, look:
 	for (let line = 0; line < 2; line++) pixels.data.set(sheet.data.subarray(line * cell * sheet.width * 4, (line + 1) * cell * sheet.width * 4), (line * row + headroom) * sheet.width * 4);
 	const screen = screenHeight(rig);
 	for (const [index, { hatch, tip, lean }] of rig.entries()) {
-		const left = index % 4 * cell, top = Math.floor(index / 4) * row, frame = { left, top, right: left + cell, bottom: top + (isHead ? CHIN : row) };
+		const line = Math.floor(index / 4), left = index % 4 * cell, top = line * row;
+		const prop = (x: number, y: number) => y >= top + headroom && parts[(y - (line + 1) * headroom) * sheet.width + x] === PART.other;
+		const stage: Stage = { canvas: pixels, left, top, right: left + cell, bottom: top + (isHead ? CHIN : row), prop };
 		const from = ([x, y]: Point): Point => [left + x, top + headroom + y];
-		if (look.topper && hatch) fit(pixels, frame, look.topper, from(hatch), lean, screen);
-		if (look.antenna && tip) fit(pixels, frame, look.antenna, from(tip), lean, screen);
+		if (look.topper && hatch) fit(stage, look.topper, from(hatch), lean, screen);
+		if (look.antenna && tip) fit(stage, look.antenna, from(tip), lean, screen);
 	}
 	return { pixels, headroom };
 }
