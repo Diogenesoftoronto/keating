@@ -1,3 +1,4 @@
+import { dayKey, daysAgo, NO_HOME_FACTS, type HomeFacts } from "../src/tui/home.js";
 import type { SacredSidebarEvent, SacredSidebarSession } from "../src/tui/sacred-sidebar.js";
 import type { TuiTerminalMarks } from "../src/tui/terminal-profile.js";
 import type { TranscriptEntry } from "../src/tui/view-model.js";
@@ -74,3 +75,24 @@ export const recentEvents = (marks: TuiTerminalMarks): SacredSidebarEvent[] => [
   { mark: marks.artifact, label: "Worked example" },
   { mark: marks.tool, label: "read notes.md" },
 ];
+
+/** A Thursday evening, so that ages, due times and the week read the same on every run. */
+export const EVENING = new Date(2026, 2, 12, 18, 30);
+const hoursBefore = (hours: number) => new Date(EVENING.getTime() - (hours * 3_600_000));
+export const studiedDays: ReadonlySet<string> = new Set([1, 2, 3, 6].map((days) => dayKey(daysAgo(EVENING, days))));
+
+export const returningLearner: HomeFacts = {
+  now: EVENING,
+  hasModel: true,
+  sessions: [
+    { path: "fixture-physics", title: "Stopping distance", modified: hoursBefore(2) },
+    { path: "fixture-french", title: "French past tense", modified: hoursBefore(26) },
+    { path: "fixture-poetry", title: "Reading Ozymandias aloud", modified: hoursBefore(74) },
+  ],
+  dueCards: 6,
+  dueTopics: ["kinetic energy", "the passé composé"],
+  courses: ["Mechanics from scratch"],
+  studied: studiedDays,
+};
+
+export const firstVisit: HomeFacts = { ...NO_HOME_FACTS, now: EVENING, hasModel: false };

@@ -16,18 +16,17 @@
  * when it is up, and put what its choices do in a flow under `flows/`. Nothing
  * else in the host needs to know about it.
  */
-import { BoxRenderable, InputRenderable, TextRenderable, type CliRenderer, type ScrollBoxRenderable } from "@opentui/core";
-import { ActivitySignalRenderable } from "../activity-signal.js";
+import { BoxRenderable, TextRenderable, type CliRenderer, type ScrollBoxRenderable } from "@opentui/core";
 import { CelebrationLayer } from "../celebration-layer.js";
 import type { MotionScheduler } from "../motion/scheduler.js";
-import { COMPOSER_ROWS, PAGE_WORDS } from "../page.js";
 import { SacredTranscriptRenderable } from "../sacred-transcript.js";
+import { createComposerFrame, type ComposerFrame } from "./composer-frame.js";
 import { HomeScreen } from "./home-screen.js";
 import { createScrollBox } from "./scroll-box.js";
 import { markdownSyntaxStyle, type TuiTheme } from "./theme.js";
 import { TourScreen } from "./tour-screen.js";
 
-export interface TuiShell {
+export interface TuiShell extends ComposerFrame {
   shell: BoxRenderable;
   desk: BoxRenderable;
   page: BoxRenderable;
@@ -37,11 +36,6 @@ export interface TuiShell {
   workspace: BoxRenderable;
   scroll: ScrollBoxRenderable;
   transcript: SacredTranscriptRenderable;
-  composer: BoxRenderable;
-  inputFrame: BoxRenderable;
-  inputPrompt: TextRenderable;
-  input: InputRenderable;
-  signal: ActivitySignalRenderable;
   status: TextRenderable;
   celebration: CelebrationLayer;
 }
@@ -83,56 +77,16 @@ export function createTuiShell(renderer: CliRenderer, theme: TuiTheme, motion: M
     syntaxStyle: markdownSyntaxStyle(theme),
   });
 
-  // The signal lies over the frame, so the two share a box of the frame's size.
-  const composer = new BoxRenderable(renderer, { id: `${id}-composer`, width: "100%", height: COMPOSER_ROWS, flexShrink: 0 });
-  const inputFrame = new BoxRenderable(renderer, {
-    id: `${id}-input-frame`,
-    width: "100%",
-    height: COMPOSER_ROWS,
-    border: true,
-    ...theme.frame,
-    borderColor: theme.ink("border"),
-    flexDirection: "row",
-    // The frame's own edge is one cell; the words line up with every other line's.
-    paddingLeft: PAGE_WORDS - 3,
-    paddingRight: 1,
-    alignItems: "center",
-    gap: 1,
-  });
-  const inputPrompt = new TextRenderable(renderer, {
-    id: `${id}-input-prompt`, content: theme.ascii ? ">" : "›", ...theme.type("accent"), width: 1, height: 1, flexShrink: 0,
-  });
-  const input = new InputRenderable(renderer, {
-    id: `${id}-input`,
-    flexGrow: 1,
-    // OpenTUI stops at a thousand characters, which a pasted passage easily exceeds.
-    maxLength: 100_000,
-    placeholder: theme.ascii ? "Message Keating..." : "Message Keating…",
-    textColor: theme.ink("text"),
-    placeholderColor: theme.ink("muted"),
-    backgroundColor: surface,
-    focusedBackgroundColor: surface,
-    focusedTextColor: theme.ink("text"),
-    cursorColor: theme.ink("accent"),
-  });
-  const signal = new ActivitySignalRenderable(renderer, {
-    id: `${id}-signal`, theme, motion, position: "absolute", top: 0, left: 0, width: "100%", height: COMPOSER_ROWS,
-  });
+  const composerFrame = createComposerFrame(renderer, theme, motion);
   const status = new TextRenderable(renderer, { id: `${id}-status`, content: "", height: 1, width: "100%", flexShrink: 0, wrapMode: "none" });
   const celebration = new CelebrationLayer(renderer, { id: `${id}-celebration`, theme, motion });
 
   scroll.add(transcript);
   workspace.add(scroll);
-  inputFrame.add(inputPrompt);
-  inputFrame.add(input);
-  composer.add(inputFrame);
-  composer.add(signal);
-  for (const part of [header, tour.root, home.root, workspace, composer, status, celebration]) page.add(part);
+  for (const part of [header, tour.root, home.root, workspace, composerFrame.composer, status, celebration]) page.add(part);
   desk.add(page);
   shell.add(desk);
   renderer.root.add(shell);
 
-  return {
-    shell, desk, page, header, tour, home, workspace, scroll, transcript, composer, inputFrame, inputPrompt, input, signal, status, celebration,
-  };
+  return { shell, desk, page, header, tour, home, workspace, scroll, transcript, ...composerFrame, status, celebration };
 }
