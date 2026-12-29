@@ -332,7 +332,7 @@ dl.cb-key > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0,
 
 /* ── Smaller screens ───────────────────────────────────────────────────── */
 @media (max-width: 1099px) {
-  .cb-panes[data-view=tour] .cb-main, .cb-panes[data-view=files] .cb-main, .cb-panes[data-view=changes] .cb-main { min-width: 0; }
+  .cb-panes[data-view=files] .cb-main, .cb-panes[data-view=changes] .cb-main { min-width: 0; }
 }
 @media (max-width: 900px) {
   .cb-find { display: none; }

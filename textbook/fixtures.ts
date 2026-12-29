@@ -22,6 +22,48 @@ export const markdownExplanation: readonly TranscriptEntry[] = [
   ].join("\n") },
 ];
 
+/** Everything an answer is set with at once: formulas in rows and in lines, items inside items, tasks, a table and Python. */
+export const workedDerivation: readonly TranscriptEntry[] = [
+  { id: "learner-roots", kind: "user", title: "You", body: "Where does the quadratic formula come from?" },
+  { id: "derivation", kind: "assistant", title: "Keating", body: String.raw`Completing the square is the whole trick, so let us watch it happen once.
+
+$$
+\begin{aligned}
+ax^2 + bx + c &= 0 \\
+x^2 + \frac{b}{a}x &= -\frac{c}{a} \\
+\left(x + \frac{b}{2a}\right)^2 &= \frac{b^2 - 4ac}{4a^2}
+\end{aligned}
+$$
+
+Everything now hangs on the **discriminant** $\Delta = b^2 - 4ac$:
+
+$$
+\text{roots} = \begin{cases} 2 & \text{if } \Delta > 0 \\ 1 & \text{if } \Delta = 0 \\ 0 & \text{if } \Delta < 0 \end{cases}
+$$
+
+| Equation | $\Delta$ | Real roots |
+|---|---|---|
+| $x^2 - 5x + 6 = 0$ | $1$ | $2$ and $3$ |
+| $x^2 + 1 = 0$ | $-4$ | none in $\mathbb{R}$ |
+
+1. Check it by hand, one step at a time:
+   - start from $x^2 - 5x + 6$, with roots somewhere in [0, 4];
+   - say *why* the middle term is halved.
+2. Then let the machine check you:
+
+   ${"```"}python
+   def roots(a, b, c):
+       d = b**2 - 4*a*c          # the discriminant
+       return [] if d < 0 else sorted({(-b - d**0.5) / (2*a), (-b + d**0.5) / (2*a)})
+   ${"```"}
+
+- [x] complete the square
+- [ ] say what happens to the graph when $\Delta$ passes through zero
+
+> [!TIP]
+> Before you compute anything, ask which of the three cases you expect.` },
+];
+
 export const artifactAndNotice: readonly TranscriptEntry[] = [
   { id: "lesson-plan", kind: "artifact", title: "Lesson plan", body: "**Stopping distance**\n\n1. Predict how speed changes energy.\n2. Explain a worked example.\n3. Apply the relationship to a new speed." },
   { id: "saved", kind: "notice", title: "Saved locally", body: "Your lesson notes are saved on this device." },

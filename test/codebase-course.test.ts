@@ -18,6 +18,8 @@ import { NOTES } from "./fixtures/codebase/notes-repository.js";
 
 const build = (files: Readonly<Record<string, string>>, name = "sample") => buildCodebaseIndex(createMemorySource({ files, name }));
 const kindsOf = (activities: readonly CodeActivity[]) => activities.map((one) => one.kind);
+/** The name a choice shows as code. */
+const named = (label: string) => label.replace(/`/g, "");
 
 /** A repository that hangs together: every file does a little work and hands the rest to files before it. */
 function synthetic(files: number, folders: number, functions: number, seed: string, language: "ts" | "py" = "ts"): Record<string, string> {
@@ -138,7 +140,7 @@ describe("a course for a small project", () => {
     expect(followed.kind).toBe("trace");
     // The name that leads on is nowhere on the screen while it is asked for.
     for (const step of followed.steps) {
-      const right = step.choices.find((choice) => choice.id === step.answer)!.label;
+      const right = named(step.choices.find((choice) => choice.id === step.answer)!.label);
       expect(step.code.text).not.toMatch(new RegExp(`(?<![\\w$])${right}(?![\\w$])`));
       expect(files.get(step.citation.path)!.split("\n")[step.line - 1]).toContain(right);
     }
@@ -360,7 +362,7 @@ describe("reading code for a course", () => {
     const sites = index.files.flatMap((file, at) => file.category === "source" ? maker.code.functions(at) : []);
     for (const site of sites) {
       const where = whereIs(maker, site);
-      if (where) expect(where.question.question.choices!.filter(({ label }) => maker.code.symbols(maker.code.file(label)!).some((one) => one.name === site.symbol.name)).map(({ id }) => id)).toEqual([where.question.question.correctAnswer!]);
+      if (where) expect(where.question.question.choices!.filter(({ label }) => maker.code.symbols(maker.code.file(named(label))!).some((one) => one.name === site.symbol.name)).map(({ id }) => id)).toEqual([where.question.question.correctAnswer!]);
       const callers = whoCalls(maker, site, sites.map((one) => one.file));
       if (callers) expect(callers.question.question.choices).toHaveLength(callers.question.question.choices!.length);
     }
@@ -416,7 +418,7 @@ describe("a stored course", () => {
     expect(changed((copy) => { copy.units[0]!.lessons[0]!.activities = []; })).toBe(false);
     expect(changed((copy) => { copy.units[1]!.id = copy.units[0]!.id; })).toBe(false);
     expect(changed((copy) => { find(copy, "trace").steps[0]!.answer = "z"; })).toBe(false);
-    expect(changed((copy) => { const step = find(copy, "trace").steps[0]!; step.code.text += `\n${step.choices.find((choice) => choice.id === step.answer)!.label}()`; })).toBe(false);
+    expect(changed((copy) => { const step = find(copy, "trace").steps[0]!; step.code.text += `\n${named(step.choices.find((choice) => choice.id === step.answer)!.label)}()`; })).toBe(false);
     expect(changed((copy) => { find(copy, "arrange").order.pop(); })).toBe(false);
     expect(changed((copy) => { for (const one of find(copy, "impact").candidates) one.use = null; })).toBe(false);
     expect(changed((copy) => { const one = find(copy, "read"); one.citation.path = "../../etc/passwd"; })).toBe(false);

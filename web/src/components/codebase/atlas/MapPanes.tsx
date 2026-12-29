@@ -82,7 +82,7 @@ export function MapPanes({ at = "", file, hideMargin }: MapPanesProps) {
 	const caption = busy ? head.playing ? "The darker a part, the more it was edited. An edit is one file changed by one commit."
 		: !busy.busiest.length ? `Nothing here was edited in ${heat!.when}.`
 			: `Of ${plural(busy.all, "edit")} in ${heat!.when}, ${new Intl.ListFormat(undefined, { type: "conjunction" }).format(busy.busiest.slice(0, 3).map(({ name, edits }) => `${edits.toLocaleString()} were in \`${name}\``))}.`
-		: mode === "route" ? (stopsHere ? `The tour makes ${plural(stopsHere, "stop")} here. The ones you have read are filled in.` : "The tour does not come through here.")
+		: mode === "route" ? (stopsHere ? `The course reads ${plural(stopsHere, "place")} here. The ones you have read are filled in.` : "The course does not come through here.")
 		: mode === "blank" ? "Each part keeps its clue, its size and its arrows. The names are yours to put back."
 			: plateCaption(plate) || node.purpose;
 	const nothingYet = id === "" && mode === "links" && states.get("")!.state === "untouched";
@@ -95,7 +95,7 @@ export function MapPanes({ at = "", file, hideMargin }: MapPanesProps) {
 	const main = <section className="ca" aria-label="Map of the repository">
 		{!file && <header className="ca-head">
 			{trail}
-			<Segmented label="What the map shows" size="sm" value={mode} onChange={show} options={[{ value: "links", label: "What uses what" }, ...(record ? [{ value: "heat" as const, label: "What is changing" }] : []), ...(tour.stops.length ? [{ value: "route" as const, label: "Tour route" }] : []), ...(quiz ? [{ value: "blank" as const, label: "Name the parts" }] : [])]} />
+			<Segmented label="What the map shows" size="sm" value={mode} onChange={show} options={[{ value: "links", label: "What uses what" }, ...(record ? [{ value: "heat" as const, label: "What is changing" }] : []), ...(tour.stops.length ? [{ value: "route" as const, label: "The course" }] : []), ...(quiz ? [{ value: "blank" as const, label: "Name the parts" }] : [])]} />
 			<p className="ca-caption"><CodeSpans text={caption} /></p>
 		</header>}
 		<MapStage map={map} id={id} reader={file?.reader(trail)} states={states} mode={mode} stations={stations} read={read} blank={blank} heat={heat} start={nothingYet ? plate.doors.find((door) => plate.rows.flat().some((box) => box.id === door.box))?.box : undefined} narrow={narrow}

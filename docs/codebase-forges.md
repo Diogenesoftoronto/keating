@@ -61,6 +61,7 @@ What arrives is written by strangers and treated that way. Paths are checked, li
 
 ## What does not work
 
+- **The past of a repository on Tangled or Radicle.** Who made the code, why, and where it is going is told from commits, issues and proposed changes. Keating can read those only from GitHub so far (`createGitHubHistoryReader`).
 - **Very large repositories.** From Tangled and Radicle, Keating reads archives of up to 100 MiB that unpack to at most 1 GiB. Choosing a folder does not help, because the archive is always of the whole repository. On GitHub it does, and Keating offers the folders of a repository that GitHub will not list whole.
 - **Files marked `export-ignore`** in `.gitattributes` are missing from the archives of Tangled and Radicle, and so from everything Keating makes of them.
 - **Submodules** are never followed. Tangled leaves them out of its archives, so there they are not even mentioned.
@@ -104,6 +105,7 @@ A new kind in `FORGE_KINDS` ([`types.ts`](../shared/codebase/types.ts)) is the f
 4. **Words.** What to say when a repository is not there\* (`MISSING` in `library.ts`), and what to say about its servers if it has many (`SERVERS`).
 5. **A mark**\* in [`ForgeMark.tsx`](../web/src/components/codebase/ForgeMark.tsx).
 6. **The gallery,** if it should have picks: the `kind` a pick may name and its `galleryFolder`.
-7. **Tests.** Record a few real answers once, in `test/fixtures/codebase/<name>.json`, and answer from them with `replay`. Tests never use the network. `codebase-tangled.test.ts` and `codebase-radicle.test.ts` show what to cover: what is missing, what is slow, what is broken, and how many requests each thing takes.
+7. **Its past,** if a visitor can read it in a few requests: a `HistoryReader` ([`history.ts`](../shared/codebase/story/history.ts)), which brings back commits and discussions and says in `gaps` what it could not read.
+8. **Tests.** Record a few real answers once, in `test/fixtures/codebase/<name>.json`, and answer from them with `replay`. Tests never use the network. `codebase-tangled.test.ts` and `codebase-radicle.test.ts` show what to cover: what is missing, what is slow, what is broken, and how many requests each thing takes.
 
 Check in a real browser that its servers let a page from another origin read them. Keating has no server route for repositories, because no forge has needed one so far.

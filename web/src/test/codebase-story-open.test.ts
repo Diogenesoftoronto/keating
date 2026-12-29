@@ -1,0 +1,161 @@
+import "fake-indexeddb/auto";
+import { IDBFactory } from "fake-indexeddb";
+import { beforeEach, describe, expect, test } from "bun:test";
+import { targetOf, type CodebaseStory, type LocatedRepo } from "../../../shared/codebase/index";
+import { replay, type Replies } from "../../../test/fixtures/codebase/replay";
+import { repositoryKey } from "../keating/codebase/address";
+import type { IndexerRequest } from "../keating/codebase/indexer.worker";
+import { openStory, resetCatalogue } from "../keating/codebase/library";
+import { loadStory, loadText, resetCodebaseStore, saveCodebase, saveStory, saveTexts, snapshotId, type SavedCodebase } from "../keating/codebase/store";
+import { BANK, INDEX, SHA, TEXTS, TOUR } from "./fixtures/codebase";
+import { STORY } from "./fixtures/codebase-story";
+
+const LIMIT = "https://api.github.com/rate_limit";
+const GALLERY = "/codebases/index.json";
+const PREPARED = "/codebases/acme/serve/story.json";
+const RESET = Date.UTC(2026, 11, 29, 13, 5);
+
+function saved(repo: LocatedRepo = INDEX.repo): SavedCodebase {
+	const { host, ...identity } = repo;
+	return {
+		key: repositoryKey(repo), repo, ref: null, defaultBranch: "main", description: null, origin: "indexed", languages: ["typescript"], files: 3, lines: 33,
+		stops: TOUR.stops.length, questions: BANK.questions.length, savedAt: 1, openedAt: 1, checkedAt: 1,
+		documents: { index: { ...INDEX, repo: identity }, tour: TOUR, questions: BANK, updates: [], blobs: {} },
+	};
+}
+
+/** Stands in for the worker that reads: notes what it is asked, and answers with `story`. */
+function reader(story: CodebaseStory = { ...STORY, readAt: "2026-12-29T12:00:00Z" }) {
+	const asked: IndexerRequest[] = [];
+	return {
+		asked,
+		worker: () => {
+			const worker = new EventTarget() as Worker;
+			worker.postMessage = (request: IndexerRequest) => {
+				asked.push(structuredClone(request));
+				queueMicrotask(() => worker.dispatchEvent(new MessageEvent("message", { data: { kind: "done", result: { story, texts: [["CHANGELOG.md", "## 1.0"]] } } })));
+			};
+			worker.terminate = () => undefined;
+			return worker;
+		},
+	};
+}
+
+/** A web in which GitHub has so many questions left, and the gallery holds what is given. */
+function web({ left, gallery }: { left?: number; gallery?: { sha: string; story?: unknown } } = {}) {
+	const catalogue = gallery && {
+		schemaVersion: 1, builtAt: "2026-12-20T00:00:00Z",
+		repositories: [{
+			owner: "acme", name: "serve", reason: "Short enough to read whole.", teaches: ["Loading settings", "Starting a server"], license: "MIT", description: "Serves a thing.", sha: gallery.sha, committedAt: null,
+			defaultBranch: "main", languages: INDEX.stats.languages, files: 3, lines: 33, modules: 2, stops: 3, questions: 4,
+		}],
+	};
+	const replies: Replies = {
+		...(catalogue ? { [GALLERY]: { json: catalogue } } : {}),
+		...(gallery?.story ? { [PREPARED]: { json: gallery.story } } : {}),
+		...(left === undefined ? {} : { [LIMIT]: { json: { resources: { core: { limit: 60, remaining: left, reset: RESET / 1000, used: 60 - left } } } } }),
+	};
+	// The site answers an unknown address with its own page.
+	const { fetch, asked } = replay(replies, (url) => url.startsWith("/") ? { text: "<!doctype html>" } : new Error("offline"));
+	return { asked, fetch: fetch as (url: string, init?: { signal?: AbortSignal }) => Promise<Response> };
+}
+
+beforeEach(() => {
+	globalThis.indexedDB = new IDBFactory();
+	resetCodebaseStore();
+	resetCatalogue();
+});
+
+describe("finding a story", () => {
+	test("one that is kept needs nobody", async () => {
+		const codebase = saved();
+		await saveCodebase(codebase);
+		await saveStory(codebase.key, STORY);
+		const net = web({ left: 60 });
+		const work = reader();
+		expect((await openStory(codebase, { ...net, ...work, read: "spare" })).story?.eras).toHaveLength(STORY.eras.length);
+		expect([net.asked, work.asked]).toEqual([[], []]);
+	});
+
+	test("one that came with the gallery is kept, if it tells of the commit on screen", async () => {
+		const codebase = saved();
+		await saveCodebase(codebase);
+		const net = web({ left: 60, gallery: { sha: SHA, story: STORY } });
+		const work = reader();
+		expect((await openStory(codebase, { ...net, ...work, read: "spare" })).story?.repo.sha).toBe(SHA);
+		expect(net.asked).toEqual([GALLERY, PREPARED]);
+		expect(work.asked).toEqual([]);
+		expect((await loadStory(codebase.key))?.eras).toHaveLength(STORY.eras.length);
+	});
+
+	test("one of another commit, of another version, or that is not there is passed over", async () => {
+		const codebase = saved();
+		for (const gallery of [{ sha: "f".repeat(40), story: STORY }, { sha: SHA, story: { ...STORY, repo: { ...STORY.repo, sha: "f".repeat(40) } } }, { sha: SHA, story: { ...STORY, schemaVersion: 0 } }, { sha: SHA }]) {
+			resetCatalogue();
+			expect(await openStory(codebase, web({ gallery }))).toEqual({});
+		}
+		// A folder that is indexed on its own is not what the gallery tells of.
+		const net = web({ gallery: { sha: SHA, story: STORY } });
+		expect(await openStory(saved({ ...INDEX.repo, subpath: "src" }), net)).toEqual({});
+		expect(net.asked).toEqual([]);
+	});
+});
+
+describe("reading a history", () => {
+	test("begins by itself only when enough questions are left for everything else", async () => {
+		const codebase = saved();
+		await saveCodebase(codebase);
+		await saveTexts(snapshotId(codebase.repo), Object.entries(TEXTS));
+		const work = reader();
+		let readings = 0;
+		const told = await openStory(codebase, { ...web({ left: 25 }), ...work, read: "spare", onReading: () => { readings += 1; } });
+		expect(told.story?.readAt).toBe("2026-12-29T12:00:00Z");
+		expect(readings).toBe(1);
+		expect(work.asked).toMatchObject([{ kind: "story", target: { ...targetOf(codebase.repo)! }, copy: { index: { repo: { sha: SHA } } } }]);
+		expect((work.asked[0] as Extract<IndexerRequest, { kind: "story" }>).copy.texts.map(([path]) => path).sort()).toEqual(Object.keys(TEXTS).sort());
+		expect((await loadStory(codebase.key))?.readAt).toBe("2026-12-29T12:00:00Z");
+		expect(await loadText(snapshotId(codebase.repo), "CHANGELOG.md")).toBe("## 1.0");
+	});
+
+	test("otherwise says what is left, until when, and what it takes", async () => {
+		const work = reader();
+		const time = new Date(RESET).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+		const said = async (left: number) => (await openStory(saved(), { ...web({ left }), ...work, read: "spare" })).why;
+		expect(await said(24)).toBe(`GitHub lets one network ask 60 questions an hour without signing in. Until ${time} there are 24 left, and reading this history takes about 10.`);
+		expect(await said(1)).toContain(`Until ${time} there is 1 left`);
+		expect(await said(0)).toContain(`Until ${time} there are none left`);
+		// When GitHub cannot even be asked that, there is nothing to say yet.
+		expect(await openStory(saved(), { ...web(), ...work, read: "spare" })).toEqual({});
+		expect(work.asked).toEqual([]);
+	});
+
+	test("does not happen before a page wants it, and always when the learner asks", async () => {
+		const codebase = saved();
+		await saveCodebase(codebase);
+		const work = reader();
+		const quiet = web({ left: 60 });
+		expect(await openStory(codebase, { ...quiet, ...work })).toEqual({});
+		expect(quiet.asked).toEqual([GALLERY]);
+		expect(work.asked).toEqual([]);
+
+		await saveStory(codebase.key, STORY);
+		const net = web({ left: 0 });
+		expect((await openStory(codebase, { ...net, ...work, read: "now" })).story?.readAt).toBe("2026-12-29T12:00:00Z");
+		expect(net.asked).toEqual([]);
+		expect((await loadStory(codebase.key))?.readAt).toBe("2026-12-29T12:00:00Z");
+	});
+
+	test("where nobody can be asked, the page says so", async () => {
+		const work = reader();
+		const why = async (repo: LocatedRepo) => (await openStory(saved(repo), { ...web({ left: 60 }), ...work, read: "now" })).why;
+		expect(await why({ ...INDEX.repo, kind: "tangled", id: "did:plc:fpp3tb3sxtikwyfxt3pi7gdl" })).toContain("on Tangled yet, only on GitHub");
+		expect(await why({ ...INDEX.repo, kind: "radicle", id: "rad:z6QuhJTtgFCZGyQZhRMZmZKJ3SVG", owner: null })).toContain("on Radicle yet, only on GitHub");
+		expect(await why({ ...INDEX.repo, kind: "local", owner: null })).toContain("did not come from a forge");
+		expect(work.asked).toEqual([]);
+	});
+
+	test("a story is not kept for a repository that is gone", async () => {
+		await openStory(saved(), { ...web(), ...reader(), read: "now" });
+		expect(await loadStory("acme/serve")).toBeUndefined();
+	});
+});

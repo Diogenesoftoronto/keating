@@ -76,7 +76,7 @@ describe("the map beside its note", () => {
 	test("shows the whole repository, what starts it and what the learner has read", () => {
 		const markup = text(page());
 		expect(markup).toContain("Whole repository");
-		expect(markup).toContain("Tour stops read");
+		expect(markup).toContain("Places read");
 		expect(markup).toContain("Name the parts");
 	});
 

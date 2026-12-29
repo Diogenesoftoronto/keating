@@ -14,7 +14,7 @@ export interface CodeMark extends CodeRange {
 	tone: CodeTone;
 }
 
-/** A note pinned to a line, such as the tour stop that starts there. */
+/** A note pinned to a line, such as the step of the course that starts there. */
 export interface CodeNote {
 	line: number;
 	label: string;

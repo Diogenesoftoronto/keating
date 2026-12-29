@@ -141,7 +141,7 @@ export default function CodeTutor(conversation: Conversation) {
 	const [access, grant] = useTutorAccess();
 	if (access === undefined) return <Loading label="Opening the conversation" />;
 	if (!access) return <TutorAccessPrompt title="Read freely. Sign in to talk it through." grant={grant}>
-		The tour, the map, the files and practice are open to everyone. Asking your own questions needs an account or your own model key.
+		The course, the map, the files and practice are open to everyone. Asking your own questions needs an account or your own model key.
 	</TutorAccessPrompt>;
 	return <Tutor key={`${access}:${repo.sha}`} access={access} conversation={conversation} />;
 }

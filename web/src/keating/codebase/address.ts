@@ -10,13 +10,20 @@ import type { ShelfEntry } from "./store";
  * parameters, so a view can be linked and Back works.
  */
 
-export const CODEBASE_VIEWS = ["overview", "tour", "map", "files", "practice", "changes"] as const;
+export const CODEBASE_VIEWS = ["overview", "course", "map", "files", "practice", "changes"] as const;
 export type CodebaseView = typeof CODEBASE_VIEWS[number];
+/** The tour became the reading inside the course. Its links still open, at the lesson that holds their stop. */
+const asView = (view: unknown) => view === "tour" ? "course" : view;
 
 const optional = <T extends z.ZodType>(schema: T) => schema.optional().catch(undefined);
 
 export const codebaseSearch = z.object({
-	view: optional(z.enum(CODEBASE_VIEWS)),
+	view: optional(z.preprocess(asView, z.enum(CODEBASE_VIEWS))),
+	/** A unit of the course, a lesson in it and one of its steps, or the unit whose checkpoint is open. */
+	unit: optional(z.string().min(1).max(200)),
+	lesson: optional(z.string().min(1).max(200)),
+	step: optional(z.string().min(1).max(200)),
+	check: optional(z.string().min(1).max(200)),
 	/** Tour stop, change step, or turning point in the overview. */
 	stop: optional(z.string().min(1).max(200)),
 	path: optional(z.string().min(1).max(1024)),

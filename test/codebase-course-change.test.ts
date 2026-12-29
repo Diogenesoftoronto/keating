@@ -2,7 +2,7 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import fc from "fast-check";
 import { buildCodebaseIndex } from "../shared/codebase/build.js";
-import { courseChange, worthPredicting } from "../shared/codebase/course.js";
+import { courseChange, gradeChange, worthPredicting } from "../shared/codebase/course.js";
 import { createMemorySource, type RepoChange, type RepoDiffFile } from "../shared/codebase/source.js";
 import type { CodebaseIndex } from "../shared/codebase/types.js";
 import { NOTES } from "./fixtures/codebase/notes-repository.js";
@@ -29,6 +29,14 @@ describe("a commit as a question", () => {
     expect(question.files.filter((file) => file.touched).map((file) => file.path).sort()).toEqual(["src/search/rank.ts", "test/notebook.test.ts"]);
     // The file that uses it and one from its own folder are the ones worth telling apart.
     expect(question.files.map((file) => file.path)).toEqual(expect.arrayContaining(["src/notebook.ts", "src/search/words.ts"]));
+  });
+
+  test("says what each file is for, and takes off for files that were not touched", () => {
+    const question = courseChange(index, commit("Rank newer notes first", [touch("src/search/rank.ts"), touch("test/notebook.test.ts")]))!;
+    expect(question.files.find((file) => file.path === "src/search/rank.ts")!.about).toBe("Defines `rankNotes` and `scoreNote`.");
+    const [one, two] = question.files.filter((file) => file.touched).map((file) => file.path);
+    const other = question.files.find((file) => !file.touched)!.path;
+    expect([[one!, two!], [one!], [one!, two!, other], [other], []].map((paths) => gradeChange(question, paths))).toEqual([1, 0.5, 0.5, 0, 0]);
   });
 
   test("is left alone when guessing would be pointless or hopeless", () => {

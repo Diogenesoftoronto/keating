@@ -1,4 +1,6 @@
 /** Turns a commit that really happened into something to predict: which files would it touch, and why? */
+import { listed } from "./course-activities.js";
+import { pickCredit } from "./course-check.js";
 import type { CourseChange } from "./course-types.js";
 import { shortHash } from "./hash.js";
 import type { RepoChange } from "./source.js";
@@ -9,6 +11,14 @@ const ROUTINE = /^(?:merge\b|bump\b|release\b|revert\b|prepare\b|publish\b|v?\d+
 
 /** Whether a commit is worth a learner's guess: its subject says what it is about, and it is not housekeeping. */
 export const worthPredicting = (subject: string): boolean => !ROUTINE.test(subject.trim()) && subject.trim().split(/\s+/).length >= 3;
+
+/** What a file is for, to reason from: its opening comment, or the names it defines that are used most. */
+function aboutFile({ summary, symbols }: IndexedFile): string {
+  if (summary && summary.length >= 12 && !/^[:@\\]/.test(summary)) return /[.!?…]$/.test(summary) ? summary : `${summary}.`;
+  const names = symbols.filter((symbol) => !symbol.parent && symbol.name.length >= 4 && !["constant", "variable", "module", "heading"].includes(symbol.kind)).sort((a, b) => (b.uses ?? 0) - (a.uses ?? 0) || Number(b.exported) - Number(a.exported));
+  const defined = [...new Set(names.map((symbol) => symbol.name))].slice(0, 3);
+  return defined.length ? `Defines ${listed(defined.map((name) => `\`${name}\``))}.` : "";
+}
 
 /** Files a change can touch and still be held in mind. */
 const MOST_TOUCHED = 4;
@@ -43,6 +53,10 @@ export function courseChange(index: CodebaseIndex, change: RepoChange, seed = "k
   if (others.length < FEWEST_OTHERS) return null;
   return {
     from: change.from, to: change.to, title: change.title,
-    files: [...touched, ...others].sort((a, b) => a - b).map((position) => ({ path: files[position]!.path, touched: mine.has(position) })),
+    files: [...touched, ...others].sort((a, b) => a - b).map((position) => ({ path: files[position]!.path, about: aboutFile(files[position]!), touched: mine.has(position) })),
   };
+}
+
+export function gradeChange({ files }: Pick<CourseChange, "files">, paths: readonly string[]): number {
+  return pickCredit(new Set(paths), new Set(files.flatMap(({ path, touched }) => touched ? [path] : [])));
 }
