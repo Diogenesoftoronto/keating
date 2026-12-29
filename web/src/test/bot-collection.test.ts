@@ -119,6 +119,19 @@ test("a version 1 save migrates in place, keeps its record and turns counted fin
   expect((await store.read("calm")).look.paint).toBe("paint:copper");
 });
 
+test("dressing him up answers the learner and leaves the study news for the next visit", async () => {
+  const backend = new IndexedDBStorageBackend({ dbName: `habits-news-${crypto.randomUUID()}`, version: 1, stores: [{ name: "settings" }] });
+  const store = new HabitsRepository({ backend: () => backend, scope: () => scope, now: () => firstDay, seed: () => "seed", zone: () => "UTC", evidence: async () => [] });
+  await store.read("lively");
+  await store.dispatch("lively", { type: "acceptQuest", questId: HABIT_QUESTS.find(quest => !quest.expedition)!.id });
+  const news = (await store.read("lively")).lastResult;
+  expect(news).not.toBe("");
+  const dressed = await store.dispatch("lively", { type: "style", part: "paint", id: "paint:duckegg" });
+  expect(dressed).toMatchObject({ accepted: true, look: { paint: "paint:duckegg" } });
+  expect(dressed.lastResult).toContain(cosmetic("paint:duckegg")!.name);
+  expect(await store.read("lively")).toMatchObject({ look: { paint: "paint:duckegg" }, lastResult: news });
+});
+
 test("a save from a newer build is refused and left as it was", async () => {
   const backend = new IndexedDBStorageBackend({ dbName: `habits-newer-${crypto.randomUUID()}`, version: 1, stores: [{ name: "settings" }] });
   const store = new HabitsRepository({ backend: () => backend, scope: () => scope, now: () => firstDay, seed: () => "unused", evidence: async () => [] });
