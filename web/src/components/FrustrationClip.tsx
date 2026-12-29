@@ -19,7 +19,7 @@ export function FrustrationClip() {
       setVisible(true);
       return;
     }
-    const observer = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting), { threshold: .1 });
+    const observer = new IntersectionObserver(entries => setVisible(entries.at(-1)!.isIntersecting), { threshold: .1 });
     observer.observe(host.current);
     return () => observer.disconnect();
   }, []);

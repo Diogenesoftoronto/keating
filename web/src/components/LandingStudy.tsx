@@ -13,8 +13,8 @@ export function LandingStudy() {
 
   useEffect(() => {
     if (!chart.current || typeof IntersectionObserver === "undefined") return;
-    const observer = new IntersectionObserver(([entry]) => {
-      if (entry.intersectionRatio < .35) return;
+    const observer = new IntersectionObserver(entries => {
+      if (entries.every(entry => entry.intersectionRatio < .35)) return;
       setEntered(true);
       observer.disconnect();
     }, { threshold: .35 });

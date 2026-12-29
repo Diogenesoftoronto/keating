@@ -25,7 +25,8 @@ export function LandingPlay() {
       setVisible(true);
       return;
     }
-    const observer = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting));
+    // A busy page hands over several entries at once. The last one is how things are now.
+    const observer = new IntersectionObserver(entries => setVisible(entries.at(-1)!.isIntersecting));
     observer.observe(ref.current);
     return () => observer.disconnect();
   }, []);

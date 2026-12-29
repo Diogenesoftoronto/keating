@@ -7,8 +7,8 @@ export function LandingExample({ className, children }: { className: string; chi
   const [near, setNear] = useState(false);
   useEffect(() => {
     if (typeof IntersectionObserver === "undefined") { setNear(true); return; }
-    const observer = new IntersectionObserver(([entry]) => {
-      if (!entry!.isIntersecting) return;
+    const observer = new IntersectionObserver(entries => {
+      if (!entries.some(entry => entry.isIntersecting)) return;
       setNear(true);
       observer.disconnect();
     }, { rootMargin: "100% 0px" });
