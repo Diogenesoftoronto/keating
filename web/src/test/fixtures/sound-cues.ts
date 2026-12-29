@@ -45,23 +45,23 @@ async function render(ids: readonly string[], settings: SoundSettings, seconds =
 	const context = new OfflineAudioContext(1, seconds * RATE, RATE);
 	Object.defineProperty(context, "state", { value: "running" });
 	const loads: Promise<unknown>[] = [];
+	const noted = <T>(load: Promise<T>) => { loads.push(load); return load; };
+	const decode = context.decodeAudioData.bind(context);
+	context.decodeAudioData = (data) => noted(decode(data));
 	const player = createSoundPlayer({
 		createContext: () => context as unknown as AudioContext,
-		load: (file) => {
-			const loaded = fetch(`/sounds/${file}`).then((response) => response.arrayBuffer());
-			loads.push(loaded);
-			return loaded;
-		},
+		load: (file) => noted(fetch(`/sounds/${file}`).then((response) => response.arrayBuffer())),
 		now: () => 0, random: () => 0.5, later: () => () => {},
 	}, settings);
 	player.unlock();
 	// Chrome's compressor takes a tenth of a second to settle after a context starts, so play once it has.
 	const played = context.suspend(0.25).then(async () => {
 		for (const id of ids) player.play(id);
+		// Every file is fetched and then decoded, and a cue starts when all of its own are there.
 		for (let settled = -1; settled < loads.length;) {
 			settled = loads.length;
 			await Promise.allSettled(loads);
-			await new Promise((resolve) => setTimeout(resolve, 15));
+			await new Promise((resolve) => setTimeout(resolve));
 		}
 		void context.resume();
 	});
@@ -147,3 +147,15 @@ const fixture = {
 };
 export type SoundFixture = typeof fixture;
 Object.assign(window, { sound: fixture });
+
+/**
+ * A page that installs its sound, asks for a cue once the player has had time to arrive, and says on the console what came
+ * out. It does so by itself, because whatever a test runs in a page counts as the learner's touch.
+ */
+async function alone(): Promise<void> {
+	installSound();
+	await new Promise((resolve) => setTimeout(resolve, 1800));
+	const peak = await listen(() => playCue("flashcard.grade.easy"));
+	console.log(JSON.stringify({ touched: navigator.userActivation.hasBeenActive, contexts: taps.length, peak }));
+}
+if (location.search === "?alone") void alone();

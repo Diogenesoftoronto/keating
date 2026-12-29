@@ -33,11 +33,11 @@ afterAll(async () => {
 	server?.stop(true);
 });
 
-async function open() {
-	const page = await browser.newPage(), errors: string[] = [];
+async function open(search = "") {
+	const page = await browser.newPage(), errors: string[] = [], said: string[] = [];
 	page.on("pageerror", (error: Error) => errors.push(error.message));
-	await page.goto(server.url.href);
-	await page.waitForFunction(() => "sound" in window);
+	page.on("console", (message: { text(): string }) => said.push(message.text()));
+	await page.goto(server.url.href + search);
 	const ask = (script: string): Promise<number> => page.evaluate(`(${inPage})((sound) => ${script})`);
 	/** The peak of a cue once it is heard. The first of a category only asks for its recordings if they are slow to arrive. */
 	const heard = async (id: string) => {
@@ -45,7 +45,7 @@ async function open() {
 		for (let tries = 0; tries < 10 && peak <= AUDIBLE; tries++) peak = await ask(`sound.play("${id}")`);
 		return peak;
 	};
-	return { page, errors, ask, heard };
+	return { page, errors, said, ask, heard };
 }
 
 describe("what reaches the speakers", () => {
@@ -67,14 +67,28 @@ describe("what reaches the speakers", () => {
 	}, 30_000);
 });
 
-test("the installed player waits for a touch, obeys mute and goes quiet with the tab and during a call", async () => {
+test("a page nobody has touched stays silent, and its first touch is enough", async () => {
+	const { page, said, ask, heard } = await open("?alone");
+	while (!said.length) await Bun.sleep(100);
+	const { touched, contexts, peak } = JSON.parse(said[0]);
+	expect({ touched, contexts }).toEqual({ touched: false, contexts: 0 });
+	expect(peak).toBeLessThan(SILENT);
+	await page.getByRole("button", { name: "Study" }).click();
+	expect(await heard(RECORDED)).toBeGreaterThan(AUDIBLE);
+	expect(await ask("sound.contexts()")).toBe(1);
+}, 30_000);
+
+test("a touch from before the player arrived is enough too", async () => {
+	const { page, ask, heard } = await open("?alone");
+	// A key press is one gesture and no more, so nothing after it can wake the player.
+	await page.keyboard.press("a");
+	expect(await heard(SYNTHESIZED)).toBeGreaterThan(AUDIBLE);
+	expect(await ask("sound.contexts()")).toBe(1);
+}, 30_000);
+
+test("the installed player obeys mute and goes quiet with the tab and during a call", async () => {
 	const { page, errors, ask, heard } = await open();
 	await ask("void sound.install()");
-	// The player arrives by itself after a moment, and still says nothing.
-	await page.waitForTimeout(1800);
-	expect(await ask(`sound.play("${RECORDED}")`)).toBeLessThan(SILENT);
-	expect(await ask("sound.contexts()")).toBe(0);
-
 	await page.getByRole("button", { name: "Study" }).click();
 	expect(await heard(RECORDED)).toBeGreaterThan(AUDIBLE);
 	expect(await ask("sound.contexts()")).toBe(1);
@@ -101,13 +115,4 @@ test("the installed player waits for a touch, obeys mute and goes quiet with the
 	expect(await ask(`sound.play("${RECORDED}")`)).toBeLessThan(SILENT);
 	expect(await ask(`sound.preview("${RECORDED}")`)).toBeLessThan(SILENT);
 	expect(errors).toEqual([]);
-}, 30_000);
-
-test("a touch from before the player arrived is enough", async () => {
-	const { page, ask, heard } = await open();
-	await ask("void sound.install()");
-	// A key press is one gesture and no more, so nothing after it can wake the player.
-	await page.keyboard.press("a");
-	expect(await heard(SYNTHESIZED)).toBeGreaterThan(AUDIBLE);
-	expect(await ask("sound.contexts()")).toBe(1);
 }, 30_000);
