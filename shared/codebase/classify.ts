@@ -47,7 +47,7 @@ export const ANALYSED_LANGUAGES = [
   "typescript", "javascript", "vue", "svelte", "astro", "python", "go", "rust", "java", "kotlin", "c", "cpp", "csharp", "ruby", "php", "swift", "shell", "markdown",
 ] as const;
 
-const PROGRAMMING_LANGUAGES = new Set<string>([
+export const PROGRAMMING_LANGUAGES: ReadonlySet<string> = new Set<string>([
   ...ANALYSED_LANGUAGES.filter((language) => language !== "markdown"),
   "template", "sql", "graphql", "protobuf", "prisma", "lua", "dart", "scala", "elixir", "erlang", "haskell",
   "ocaml", "clojure", "zig", "nim", "julia", "r", "perl", "objective-c", "terraform", "groovy", "powershell",

@@ -68,6 +68,7 @@ export class Project {
   private readonly members = new Map<number, Map<string, IndexedSymbol[]>>();
   private readonly counts = new Map<number, Map<string, number>>();
   private readonly fields = new Map<string, Imported | undefined>();
+  private readonly builders = new Map<string, readonly Declared[]>();
   private readonly own: readonly boolean[];
   private readonly hashes = new Map<string, string>();
   private readonly found = new Map<string, readonly Reference[]>();
@@ -284,6 +285,43 @@ export class Project {
     return names;
   }
 
+  /**
+   * The project's own answers to a type that others build on: the classes that
+   * name it in their head, and in Rust the first method of each type it is
+   * implemented for. Best known through the files that use the type.
+   */
+  implementers(file: number, type: IndexedSymbol): readonly Declared[] {
+    const key = `${file} ${type.line} ${type.name}`;
+    const known = this.builders.get(key);
+    if (known) return known;
+    const found: Declared[] = [];
+    const isNamed = new RegExp(`(?<![\\w$])${type.name.replace(/\$/g, "\\$")}(?![\\w$])`);
+    const near = [file, ...this.users(file).filter(({ from, names }) => this.isMain(from) && (!names.length || names.includes(type.name) || names.length === MAX_NAMES)).map(({ from }) => from)];
+    for (const at of [...new Set(near)].sort((a, b) => a - b)) {
+      const analysis = this.analysis(at);
+      if (!analysis?.masked || !isNamed.test(analysis.masked)) continue;
+      const symbols = this.symbols(at);
+      if (analysis.language === "rust") {
+        for (const match of analysis.masked.matchAll(new RegExp(`\\bimpl\\b[^{;]*?(?<![\\w$])${type.name}(?:<[^{;]*?>)?\\s+for\\s+(?:&(?:mut\\s+)?)?(?:\\w+::)*([A-Z]\\w*)`, "g"))) {
+          const line = lineAt(analysis.lineStarts, match.index);
+          const end = this.lines(at).findIndex((text, row) => row >= line && /^\}/.test(text)) + 1;
+          const methods = symbols.filter((symbol) => isCallable(symbol) && symbol.parent === match[1] && symbol.line >= line && symbol.line <= end);
+          found.push(...methods.map((symbol) => ({ file: at, symbol })));
+        }
+        continue;
+      }
+      for (const symbol of symbols) {
+        if (!isType(symbol) || (at === file && symbol.line === type.line)) continue;
+        const text = this.code(at, symbol.line, Math.min(symbol.endLine, symbol.line + 5));
+        const own = text.search(new RegExp(`(?<![\\w$])${symbol.name.replace(/\$/g, "\\$")}(?![\\w$])`));
+        const head = own < 0 ? "" : /^[^{\n]*(?:\n\s+[^{\n]*)*/.exec(text.slice(own + symbol.name.length))![0].split(analysis.language === "python" ? /:\s*\n/ : "{")[0]!;
+        if (isNamed.test(head)) found.push({ file: at, symbol });
+      }
+    }
+    this.builders.set(key, found);
+    return found;
+  }
+
   /** The names in a file's code, each once. */
   private words(file: number): readonly string[] {
     const known = this.vocabulary.get(file) ?? [...new Set((this.analysis(file)?.masked ?? "").match(WORD))];
@@ -341,7 +379,7 @@ export class Project {
       // Ruby and the shell call a function by naming it, the shell only where a command can stand.
       if (language === "shell" && !/(?:^|[\n;&|({!]|\b(?:then|do|else|elif|if|while|until|exec|time|command|run))[ \t]*$/.test(before)) return;
       const isBare = language === "ruby" || language === "shell";
-      const isCall = isBare || /^[\w$!?]*\s*(?:(?:::)?<[^<>()]*(?:<[^<>()]*>)?[^<>()]*>)?\s*\(/.test(body.slice(offset, offset + 160)) || /\bnew\s+$/.test(before);
+      const isCall = isBare || /^#?[\w$!?]*\s*(?:(?:::)?<[^<>()]*(?:<[^<>()]*>)?[^<>()]*>)?\s*\(/.test(body.slice(offset, offset + 160)) || /\bnew\s+$/.test(before);
       // `Reply{…}` and `Reply { … }` build a value in Go, Rust and C++; after `)` it is what a function returns.
       const isBuilt = offset < headEnd ? false : language === "ruby" ? /^[\w:]+\.new\b/.test(body.slice(offset, offset + 80)) : (language === "go" ? /\bnew\(\s*$/.test(before) : isCall) || (/^[\w$]+\s*\{/.test(body.slice(offset, offset + 80)) && /(?:[=(,&]|(?<!\)\s*):|\breturn)\s*&?\s*$/.test(before));
       // `<Panel …>` draws a component; `Map<Panel>` names a type.
@@ -365,6 +403,12 @@ export class Project {
       const name = language === "ruby" || language === "rust" ? match[0].replace(language === "rust" ? /[!?]$/ : /$^/, "") : match[0].replace(/[!?]$/, "");
       // So are the methods an interface lists.
       if (symbol.kind === "interface" && body[offset + name.length] === "(" && /\n[ \t]*$/.test(body.slice(Math.max(0, offset - 60), offset))) continue;
+      // `ky.#run()` can only mean the class that these lines are in, whatever stands before the dot.
+      if (isScript && body[offset - 1] === "#") {
+        const hidden = self === undefined ? undefined : method(file, self, `#${name}`);
+        if (hidden) add(hidden.target, offset - 1, hidden.certain);
+        continue;
+      }
       const after = body.slice(offset + name.length, offset + name.length + 3).trimStart();
       // `name =` gives a local or an argument its value; `name:` in an object or call names a field.
       if (/^=(?![=>~])/.test(after) || (/^:(?!:)/.test(after) && /[{,(]\s*$/.test(body.slice(Math.max(0, offset - 40), offset)))) continue;
@@ -388,7 +432,7 @@ export class Project {
         hit = chain.length === 1 ? imported.get(`${near}.${name}`) : undefined;
         if (!hit && /^(?:\(|<|::<)/.test(after) && this.methodNames?.has(name) !== false) {
           const type = chain.length === 1 && !isLocal(near) ? own(near) ?? imported.get(near) : undefined;
-          const holder = type && isType(type.target.symbol) ? type : typeOf(near, chain.length === 2);
+          const holder = type && isType(type.target.symbol) ? type : (language === "rust" && chain.length === 1 ? this.unwrapped(file, near, body.slice(Math.max(0, offset - 400), offset), self) : undefined) ?? typeOf(near, chain.length === 2);
           if (holder) { const found = method(holder.target.file, holder.target.symbol.name, name); hit = found && { target: found.target, certain: found.certain && holder.certain }; }
         }
       }
@@ -414,7 +458,9 @@ export class Project {
       `(?<![\\w$.])${word}\\s*[?!]?\\s*:\\s*(?:&(?:'\\w+\\s+)?(?:mut\\s+)?|\\*|\\w+\\.)?([A-Z]\\w*)`, `(?<![\\w$])${word}\\s*(?::[^=\\n]*)?(?::=|=)\\s*(?:await\\s+)?(?:new\\s+|&)?(${type})\\s*(?:<[^()\\n]*>)?[({]`,
       `(?<![\\w$.])([A-Z]\\w*)(?:<[^;()\\n]*>)?\\s*[*&]?\\s+[*&]?${word}\\s*[;=,)({]`, `(?<![\\w$.])${word}\\s+\\*?(?:\\w+\\.)?(${type})\\s*[,)\\n]`,
     ];
-    const names = new Set(patterns.flatMap((pattern) => [...text.matchAll(new RegExp(pattern, "g"))].map((match) => match[1]!)));
+    const named = new Set(patterns.flatMap((pattern) => [...text.matchAll(new RegExp(pattern, "g"))].map((match) => match[1]!)));
+    // `fn run<W: Worker>(o: W)` and `<T extends Shape>(shape: T)`: what may stand for the letter.
+    const names = new Set([...named].map((name) => /^[A-Z]\d?$/.test(name) ? new RegExp(`(?<![\\w$])${name}\\s*(?::|\\bextends\\b)\\s*(?:\\w+(?:::|\\.))*([A-Z]\\w+)`).exec(whole)?.[1] ?? name : name));
     const types = [...names].flatMap((name) => this.typeNamed(file, name) ?? []);
     if (types.length) return types.length === 1 ? { ...types[0]!, certain: types[0]!.certain && names.size === 1 } : undefined;
     // `cmd = Command::parse(…)`: whatever the called function says it returns.
@@ -430,9 +476,25 @@ export class Project {
     return found && isType(found.target.symbol) ? found : undefined;
   }
 
+  /** What Rust's `Command::Get(cmd) =>` takes out of an enum, for the lines right after it. */
+  private unwrapped(file: number, variable: string, before: string, self: string | undefined): Imported | undefined {
+    const arms = [...before.matchAll(new RegExp(`(?:([A-Za-z_]\\w*)::)?([A-Z]\\w*)\\s*\\(\\s*(?:(?:ref|mut)\\s+|&)*${variable}\\s*\\)\\s*(?:if\\s[^\\n]*)?=>`, "g"))];
+    const [, written, variant] = arms.at(-1) ?? [];
+    if (!variant) return undefined;
+    const names = written && written !== "Self" ? [written] : self === undefined ? [] : [self];
+    const [holder] = names.flatMap((name) => { const found = this.typeNamed(file, name); return found?.target.symbol.kind === "enum" ? [found] : []; });
+    if (!holder) return undefined;
+    const { file: at, symbol } = holder.target;
+    const payload = new RegExp(`(?<![\\w])${variant}\\s*\\(\\s*(?:(?:Box|Arc|Rc)\\s*<\\s*)?(?:\\w+::)*([A-Z]\\w*)\\s*>?\\s*,?\\s*\\)`).exec(this.code(at, symbol.line, symbol.endLine))?.[1];
+    const type = payload ? this.typeNamed(at, payload) : undefined;
+    return type && { target: type.target, certain: type.certain && holder.certain };
+  }
+
   /** The one type of the project that a function hands back, by its signature. */
   private returned(file: number, holder: string | undefined, name: string): Imported | undefined {
     const parent = holder === undefined ? undefined : this.typeNamed(file, holder);
+    // What a macro wrote for a type stands nowhere, but these make one of it by custom.
+    if (parent && this.file(file).language === "rust" && /^(?:new|default|parse|try_parse|from)$/.test(name) && !this.methods(parent.target.file, parent.target.symbol.name, name).length) return parent;
     const own = holder === undefined ? this.top(file).get(name) : undefined;
     const method = parent && this.methods(parent.target.file, parent.target.symbol.name, name);
     const made: Imported | undefined = method ? method.length === 1 ? { target: { file: parent.target.file, symbol: method[0]! }, certain: parent.certain } : undefined

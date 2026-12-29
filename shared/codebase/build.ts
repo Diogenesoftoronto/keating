@@ -153,7 +153,8 @@ export async function buildCodebaseIndex(source: RepoSource, options: BuildIndex
   const layers = layersOf(edges);
   const read = (path: string) => texts.get(path);
   const { of, modules } = clusterModules({ files, links, ranks, manifests, resolver, repoName: repository.name, subpath, read });
-  const entryPoints = findEntryPoints({ files, graph: edges, reaches: links.reaches, resolver, manifests, repoName: repository.name });
+  const readme = describeReadme(texts, subpath, repository.name);
+  const entryPoints = findEntryPoints({ files, graph: edges, reaches: links.reaches, resolver, manifests, repoName: repository.name, readme: readme ? texts.get(readme.path)! : "" });
   const cycles = cyclesOf(edges);
   await breathe();
 
@@ -193,7 +194,7 @@ export async function buildCodebaseIndex(source: RepoSource, options: BuildIndex
       edges: edges.reduce((sum, list) => sum + list.length, 0), cycles: cycles.length,
       languages: [...languages].map(([language, share]) => ({ language, ...share })).sort((a, b) => b.lines - a.lines || compareText(a.language, b.language)),
     },
-    readme: describeReadme(texts, subpath, name), license: findLicense(texts, subpath),
+    readme, license: findLicense(texts, subpath),
     packages: manifests.filter(({ path }) => !isExamplePath(path) && kept.get(path)!.category !== "test").map(({ path, kind: manager, name: title, description }) => ({ path, kind: manager, name: title, description })),
     files: indexed, skipped: skipped.list(), modules, entryPoints,
     hotPaths: findHotPaths(files, edges, ranks, entryPoints, isMain),

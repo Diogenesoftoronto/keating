@@ -229,6 +229,36 @@ describe("what files say about each other", () => {
     expect(index.files[index.entryPoints.at(-1)!.file]!.path).toBe("examples/demo.py");
   });
 
+  test("a compiled file named by a package leads to its source, where the compiler's settings say it is", async () => {
+    const start = async (files: Record<string, string>) => {
+      const { index } = await buildCodebaseIndex(createMemorySource({ files, name: "pack" }));
+      return index.entryPoints.map(({ kind, file }) => `${kind} ${index.files[file]!.path}`);
+    };
+    const [code, other] = ["export function pack(text) {\n  const parts = text.split(\"\");\n  return parts.join(\"-\");\n}\n", "export const other = 1;\n"];
+    const manifest = (main: string) => `{ "name": "pack", "main": "${main}" }`;
+    expect(await start({ "package.json": manifest("./made/index.js"), "tsconfig.dist.json": `{\n  // Only the library.\n  "compilerOptions": { "outDir": "./made", "rootDir": "code" },\n}\n`, "code/index.ts": code, "src/index.ts": other })).toEqual(["exports code/index.ts"]);
+    // The one folder it reads says the same.
+    expect(await start({ "package.json": manifest("made/index.js"), "tsconfig.json": `{ "compilerOptions": { "outDir": "made" }, "include": ["code/**/*"] }`, "code/index.ts": code, "src/index.ts": other })).toEqual(["exports code/index.ts"]);
+    // Without settings the usual names are tried.
+    expect(await start({ "package.json": manifest("distribution/index.js"), "source/index.ts": code })).toEqual(["exports source/index.ts"]);
+  });
+
+  test("the README says which of several programs comes first, and what a library without a manifest is for", async () => {
+    const program = (name: string) => `export function ${name}(words) {\n  const said = words.join(" ");\n  console.log("${name}", said);\n  return said;\n}\n\n${name}(process.argv.slice(2));\n`;
+    const files = { "package.json": `{ "name": "seeds", "bin": { "check": "./check.js", "sow": "./sow.js" } }`, "check.js": program("check"), "sow.js": program("sow") };
+    const first = async (readme: string) => { const { index } = await buildCodebaseIndex(createMemorySource({ files: { ...files, "README.md": `# Seeds\n\nSows seeds in rows.\n\n${readme}` }, name: "seeds" })); return index.entryPoints.map(({ name }) => name); };
+    expect(await first("")).toEqual(["check", "sow"]);
+    expect(await first("```sh\nsow carrots\ncheck\n```\n")).toEqual(["sow", "check"]);
+
+    const { index } = await buildCodebaseIndex(createMemorySource({ name: "tiny", files: {
+      "README.md": "# tiny\n\nCounts with numbers that remember.\n\n```python\na = Value(2)\nb = Value(3)\nprint((a + b + Value(4)).data)\n```\n",
+      "tiny/draw.py": "import tiny.engine\nimport tiny.colours\n\ndef picture(value):\n    return tiny.colours.paint(value.data)\n",
+      "tiny/colours.py": "def paint(number):\n    return str(number)\n",
+      "tiny/engine.py": "class Value:\n    def __init__(self, data):\n        self.data = data\n\n    def __add__(self, other):\n        return Value(self.data + other.data)\n",
+    } }));
+    expect(index.entryPoints[0]).toEqual({ kind: "exports", file: index.files.findIndex(({ path }) => path === "tiny/engine.py"), name: "engine", reason: "The README shows how to use `Value`, which this file declares.", line: 1 });
+  });
+
   test("a program called readme is not one, and a description of the package file does not describe the project", async () => {
     const files = {
       "README.md": "# walk\n\nPrints every folder below the one it is given, deepest first.\n",
