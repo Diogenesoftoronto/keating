@@ -42,6 +42,12 @@
           "Files has every file that was read, with a note beside it.",
           "Practice asks six questions at a time. Each is settled by lines that you can open afterwards.",
           "Changes shows newer commits, and reviews any one change with you."
+        ],
+        "links": [
+          {
+            "label": "Take the course",
+            "href": "/codebase-course/"
+          }
         ]
       },
       {
@@ -134,6 +140,128 @@
           "GitHub's hourly limit is used up: GitHub answers 60 questions an hour for everyone on your network together. Keating says when to try again. What you opened before still opens.",
           "Too big to open whole: choose one of the folders that Keating offers.",
           "GitHub could not be reached: check your connection. What you opened before also works offline."
+        ]
+      }
+    ]
+  },
+  {
+    "slug": "codebase-course",
+    "title": "Take the course in a codebase",
+    "group": "Codebases",
+    "description": "Learn a project in short lessons made from its own code, and see which parts you can explain without help.",
+    "sections": [
+      {
+        "heading": "Start it, or go on where you were",
+        "paragraphs": [
+          "Open a repository and choose Course. Keating makes the course from the code itself, so it is about the version that you opened. The card at the top always holds the one thing to do next, and one button to do it.",
+          "Each unit says what you will be able to do when you finish it. They come in this order, but you can open any of them at any time."
+        ],
+        "bullets": [
+          "Find your way around: what the project is for, its main parts, and which file to open.",
+          "Follow one call from start to end, or one run if the project is a program.",
+          "Inside a part: a unit for each of the parts that matter most.",
+          "How it is tested: which tests watch over a piece of code, and what would make them fail.",
+          "Make a change: what one real change did, and then a change that you plan yourself.",
+          "A small project has fewer units. If there is too little code to ask fair questions about, there is no course, and you can still read the files and ask Keating."
+        ],
+        "screenshots": [
+          {
+            "src": "/assets/screenshots/codebase-course.png",
+            "alt": "The course of Flask in seven units. The card at the top asks whether the first unit is still there, two days after it was shown. Below it, each unit says what you will be able to do.",
+            "caption": "Two days ago this learner showed the first unit. Before anything new, the course asks what stayed.",
+            "width": 1280,
+            "height": 900
+          }
+        ]
+      },
+      {
+        "heading": "What a lesson asks of you",
+        "paragraphs": [
+          "A lesson takes ten minutes or less and has a handful of steps. In some you read lines that Keating picked, with a note about why they matter. In the others you do something with the code. Afterwards you see the lines that settle the answer, and you can open them."
+        ],
+        "bullets": [
+          "Follow the calls: at each step a name is missing. Say where the program goes next.",
+          "Put it back together: the lines of a function are out of order.",
+          "Wire it up: draw which part uses which.",
+          "Find the bug: one line was changed. Point at it.",
+          "What would this touch? Choose the files that have to change along with one function.",
+          "Try it: run a function of the project in your browser, repair a copy with one mistake in it, and say what the real one gives back. This works for JavaScript and TypeScript functions that can run on their own.",
+          "Say it back: explain a piece of code in your own words, then hold your text against the points of a full answer. If you have set up a model that checks replies, it reads your text as well, and the page says so.",
+          "Keep the names: turn over a few cards. If you keep them, they join your flashcards and come back when they are due."
+        ],
+        "screenshots": [
+          {
+            "src": "/assets/screenshots/codebase-step.png",
+            "alt": "A step called Follow the calls. Five calls lead from Flask.wsgi_app to Flask.async_to_sync, each with its line number and the comment that the authors wrote.",
+            "caption": "After you answer, each call comes with its line and with what the authors wrote about it.",
+            "width": 1280,
+            "height": 800
+          }
+        ],
+        "links": [
+          {
+            "label": "Review flashcards",
+            "href": "/sessions-and-review/"
+          },
+          {
+            "label": "Set up a model that checks replies",
+            "href": "/judgement-model/"
+          }
+        ]
+      },
+      {
+        "heading": "What counts as having shown something",
+        "paragraphs": [
+          "The course keeps apart what you looked at and what you did without help. Seeing something is not the same as knowing it, so only a checkpoint decides whether a unit is shown."
+        ],
+        "bullets": [
+          "Reading a file or watching a film counts for nothing. They are there to help you.",
+          "Answers in a lesson are practice. They are never held against you, and never counted for you.",
+          "An answer given while the code, the map or a conversation with Keating is open counts as answered with help. So does an answer that you give again soon after seeing it.",
+          "Shown means that you passed the unit's checkpoint without help.",
+          "Shown, and still known later means that you passed another one at least twelve hours after you last worked on the unit."
+        ]
+      },
+      {
+        "heading": "Take a checkpoint",
+        "paragraphs": [
+          "A checkpoint usually has five questions that are new to you. Four right answers pass it. Some are about code that the lessons did not open. They come one at a time, you cannot go back, and Keating says nothing about an answer until the last one is in. If you leave in the middle, your place is kept.",
+          "If you open the code or ask Keating in between, the checkpoint becomes practice. You can finish it to see what to work on, but it does not show the unit.",
+          "You do not have to take the lessons first. If you know a part already, choose Take its checkpoint now."
+        ],
+        "screenshots": [
+          {
+            "src": "/assets/screenshots/codebase-checkpoint.png",
+            "alt": "The results of a checkpoint: Shown, 4 of 5 right. The missed question is open and names three files, each with the line that settles it.",
+            "caption": "Every question comes back with its answer. The one that was missed is open, with the lines that settle it.",
+            "width": 1280,
+            "height": 800
+          }
+        ]
+      },
+      {
+        "heading": "When a checkpoint does not go well",
+        "paragraphs": [
+          "The unit stays not shown yet, and nothing is lost. Keating names the lessons that opened the code you missed. The next checkpoint asks different questions, and you can take it at once. When you have seen them all, the first ones come back after twelve hours."
+        ],
+        "links": [
+          {
+            "label": "Find help with a lesson",
+            "href": "/troubleshooting/"
+          }
+        ]
+      },
+      {
+        "heading": "Come back to it",
+        "paragraphs": [
+          "A unit that you have shown is asked again after twelve hours or more, before the course goes on to anything new. Doing one of its steps again starts the twelve hours over. The last unit is not asked again, because planning a change uses everything before it.",
+          "When you bring in newer commits, your progress stays. Places that changed since you read them are marked, so that you know which to read again."
+        ],
+        "links": [
+          {
+            "label": "Open a repository and read its code",
+            "href": "/learn-a-codebase/"
+          }
         ]
       }
     ]
