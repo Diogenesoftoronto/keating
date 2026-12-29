@@ -1169,13 +1169,15 @@ const definitions = {
     play: [["e", {scaleY: [1, 0.1, 1]}, {duration: 0.3}]],
     note: "Blinks once.",
   },
-  knot: {
+  sheep: {
     nodes: [
-      {tag: "path", role: "stroke", attributes: {d: "M3 18h6l8-8V7l-3-3h-4L7 7v3l3.5 3.5"}},
-      {tag: "path", role: "accent", attributes: {d: "M13.5 16.5L15 18h6"}, part: "e"},
+      {tag: "path", role: "stroke", attributes: {d: "M9 6l2-2h2l1 1 1-1h2l1 1h1l2 2v2l-1 1 1 1v2l-3 3h-8l-2-2"}},
+      {tag: "path", role: "stroke", attributes: {d: "M11 16v5"}},
+      {tag: "path", role: "stroke", attributes: {d: "M18 16v5"}},
+      {tag: "path", role: "accentFill", attributes: {d: "M3 7h6v4l-2 2H5l-2-2z"}, part: "e"},
     ],
-    play: [["e", {x: [0, 1.5, 0], y: [0, 0.5, 0]}]],
-    note: "The loose end is tugged.",
+    play: [["e", {y: [0, 3, 0]}, {duration: 0.5}]],
+    note: "Its head dips to graze.",
   },
   sprout: {
     nodes: [
@@ -1210,7 +1212,7 @@ export const GROUPS = [
   ["People and rooms", ["person", "people", "hand", "bot", "react", "camera", "cameraoff", "video", "screen", "headphones", "music", "hangup"]],
   ["Settings and account", ["gear", "tool", "bug", "chip", "server", "keyboard", "key", "card", "signin", "signout", "globe", "sun", "moon", "power"]],
   ["Sharing", ["share", "link", "qr", "print", "scan", "image", "hash"]],
-  ["Forges", ["cat", "knot", "sprout"]],
+  ["Forges", ["cat", "sheep", "sprout"]],
   ["Status and mark", ["shield", "verified", "alert", "help", "info", "spin", "ring", "signal", "kmark"]],
 ] as const satisfies readonly (readonly [string, readonly GlyphName[]])[];
 
@@ -1334,7 +1336,7 @@ export const LABELS = {
   moon: "dark theme",
   verified: "checked and safe",
   cat: "on GitHub",
-  knot: "on Tangled",
+  sheep: "on Tangled",
   sprout: "on Radicle",
   kmark: "Keating",
 } satisfies Record<GlyphName, string>;
