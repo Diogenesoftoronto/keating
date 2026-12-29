@@ -165,6 +165,8 @@ function terminalUnits(value: string): TerminalUnit[] {
 
 /** Terminal-cell width for the dependency-free presentation strings in this module. */
 export function sacredTextWidth(value: string): number {
+  // Nearly all that is ever measured takes a cell a letter.
+  if (/^[ -~]*$/.test(value)) return value.length;
   return terminalUnits(value).reduce((total, unit) => total + unit.width, 0);
 }
 
