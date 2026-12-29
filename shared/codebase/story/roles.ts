@@ -1,7 +1,8 @@
 /** What the record shows each person doing here: their part in the work, and the parts of the code they know. */
 import { compareText } from "../hash.js";
 import type { StoryPerson, StoryRole } from "../story-types.js";
-import { DAY, type Material } from "./changes.js";
+import type { Material } from "./changes.js";
+import { DAY } from "./words.js";
 import type { Someone } from "./people.js";
 
 interface Work {

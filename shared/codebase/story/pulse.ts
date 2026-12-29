@@ -1,7 +1,8 @@
 /** How much changed where, step by step. */
 import { classifyPath } from "../classify.js";
 import type { StoryFilePulse, StoryPulse } from "../story-types.js";
-import { DAY, type Material } from "./changes.js";
+import type { Material } from "./changes.js";
+import { DAY } from "./words.js";
 
 /** Files that programs write say nothing about where people worked. */
 const isWork = (path: string) => !/^(?:generated|vendored|lockfile|binary|asset)$/.test(classifyPath(path).category);

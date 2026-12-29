@@ -6,6 +6,7 @@ import type { CodebaseIndex, FileTexts } from "../types.js";
 import { kindFromLabels, kindOfTitle, readMessage, type ReadMessage } from "./messages.js";
 import { readPeople, type People, type Someone } from "./people.js";
 import { createPlaces, followFiles, type FollowedFiles } from "./places.js";
+import { DAY } from "./words.js";
 
 /** One piece of work: a commit, or a pull request with every commit it brought in. */
 export interface Change {
@@ -72,8 +73,6 @@ export interface Material {
   /** Discussions by number. */
   issues: ReadonlyMap<string, HistoryDiscussion>;
 }
-
-export const DAY = 86_400_000;
 
 /** What people write: the only files whose lines say how big a change was. */
 const isWritten = (path: string) => /^(?:source|test|docs|config|build)$/.test(classifyPath(path).category);
@@ -203,12 +202,6 @@ function mainKind(parts: ReadonlyArray<{ kind: StoryReasonKind | null; lines: nu
   for (const part of parts) lines.set(part.kind, (lines.get(part.kind) ?? 0) + part.lines);
   const total = parts.reduce((sum, part) => sum + part.lines, 0);
   return [...lines].find(([, count]) => count * 2 > total)?.[0] ?? null;
-}
-
-export function mostCommon<T>(items: readonly T[]): T | null {
-  const count = new Map<T, number>();
-  for (const item of items) count.set(item, (count.get(item) ?? 0) + 1);
-  return [...count].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
 }
 
 /**
