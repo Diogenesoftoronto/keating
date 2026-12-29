@@ -1,7 +1,7 @@
 import { lessonOfStop, type CodeActivity, type CodebaseCourse, type CourseLesson, type CourseUnit } from "../../../../shared/codebase/index.js";
 import type { CodebaseSearch } from "./address";
 import { promptOf } from "./course-answers";
-import { askedNow, lessonStanding, type CourseRecord, type CourseStanding } from "./course-progress";
+import { askedNow, isRested, lessonStanding, type CourseRecord, type CourseStanding } from "./course-progress";
 
 /** Where a learner is in a course. */
 export type CoursePlace =
@@ -19,7 +19,7 @@ export interface CourseSight {
 }
 
 /** The course as the tutor sees it. `here` is left out while another view is open. */
-export function courseSight({ units }: Pick<CourseStanding, "units">, record: CourseRecord, place: CoursePlace, isOpen: boolean): CourseSight {
+export function courseSight({ units }: Pick<CourseStanding, "units">, record: CourseRecord, place: CoursePlace, isOpen: boolean, now: number): CourseSight {
 	const named = (some: typeof units) => some.map(({ unit }) => unit.title).join("; ");
 	const shown = units.filter((one) => one.shownAt !== undefined);
 	const left = units.filter((one) => one.shownAt === undefined);
@@ -32,7 +32,7 @@ export function courseSight({ units }: Pick<CourseStanding, "units">, record: Co
 		return { shown: told, here: `The checkpoint of the unit “${unit.title}”${asked ? `, question ${asked.position + 1} of ${asked.set.activities.length}. Talking to you turned it into practice` : ""}.`, ...(asked ? { question: promptOf(asked.set.activities[asked.position]!) } : {}) };
 	}
 	const { lesson, step } = place;
-	const waits = step && step.kind !== "read" && step.kind !== "account" && step.kind !== "cards" && !record.activities[step.id];
+	const waits = step && step.kind !== "read" && step.kind !== "account" && step.kind !== "cards" && (!record.activities[step.id] || isRested(record.activities[step.id], now));
 	return { shown: told, here: `The lesson “${lesson.title}” in the unit “${unit.title}”${step ? `, step ${lesson.activities.indexOf(step) + 1} of ${lesson.activities.length}` : ", at its end"}.`, ...(waits ? { question: promptOf(step) } : {}) };
 }
 

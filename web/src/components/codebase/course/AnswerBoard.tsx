@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import type { UiQuestionGroupResponse } from "@keating/learner-contracts";
 import type { CheckedActivity } from "../../../../../shared/codebase/index.js";
 import { isComplete, rightAnswer, startingAnswer, type Answer } from "../../../keating/codebase/course-answers";
@@ -36,7 +36,9 @@ export function AnswerBoard({ activity, checked, solved = false, onAnswer, onEnt
 
 function AskedQuestion({ activity, checked, onAnswer, onEnter }: Pick<AnswerBoardProps, "checked" | "onAnswer" | "onEnter"> & { activity: Extract<CheckedActivity, { kind: "question" }> }) {
 	const heard = useCallback((response: UiQuestionGroupResponse | undefined) => onAnswer(response && { kind: "question", response }), [onAnswer]);
-	return <div className="cb-question"><QuestionBody question={activity.question} checked={checked} onAnswer={heard} onEnter={onEnter} /></div>;
+	// Only a checkpoint asks one here, and it wants to know what can be done without help. So it offers no hint.
+	const question = useMemo(() => ({ ...activity.question, question: { ...activity.question.question, hint: undefined } }), [activity]);
+	return <div className="cb-question"><QuestionBody question={question} checked={checked} onAnswer={heard} onEnter={onEnter} /></div>;
 }
 
 function Board({ activity, checked, solved, onAnswer }: Pick<AnswerBoardProps, "checked" | "solved" | "onAnswer"> & { activity: Exclude<CheckedActivity, { kind: "question" }> }) {

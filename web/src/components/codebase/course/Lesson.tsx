@@ -64,13 +64,14 @@ export function LessonCode({ activity, detour, request, picked, onPicked, back }
 /** What to look at in the code beside it, and why. */
 export function ReadNote({ unit, lesson, activity }: LessonStepProps<ReadActivity>) {
 	const desk = useDesk();
-	const { before, settle } = useWork(unit, activity);
+	const { settle } = useWork(unit, activity);
 	const { next, back } = useSteps(lesson, activity);
 	const heading = useArrival<HTMLHeadingElement>(activity.id);
 	const { citation: { path, startLine, endLine }, stopId } = activity;
 	const from = { path, line: startLine };
 	const done = () => {
-		if (!before) settle({ kind: "exposure" });
+		// Reading it again counts too: what was just read cannot be asked from memory yet.
+		settle({ kind: "exposure" });
 		if (stopId) desk.markRead(stopId);
 		next.run();
 	};

@@ -57,6 +57,9 @@ export function evidenceNow(unit: CourseUnit, before: ActivityRecord | undefined
 	return evidenceKindFor("recall", now >= recallOpensAt(before.at) ? help : { ...help, materialVisible: true });
 }
 
+/** Whether something was answered so long ago that it is worth asking again. Its answer is put away then: with that on the screen, nothing could be remembered. */
+export const isRested = (before: ActivityRecord | undefined, now: number): boolean => before?.credit !== undefined && now >= recallOpensAt(before.at);
+
 export function withActivity(record: CourseRecord, id: string, kind: EvidenceKind, credit: number | undefined, now: number): CourseRecord {
 	const tries = (record.activities[id]?.tries ?? 0) + 1;
 	return { ...record, activities: { ...record.activities, [id]: { kind, tries, at: now, ...(credit === undefined ? {} : { credit }) } } };
