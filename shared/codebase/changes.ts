@@ -8,7 +8,7 @@ import { compareProjects, hasRoom, isOtherHead, packagesOf, type Comparison, typ
 import { shortHash } from "./hash.js";
 import { diffLines, type Hunk } from "./lines.js";
 import { sentenceList, tick } from "./modules.js";
-import { closing, isCallable, isType, parametersOf, parameterTexts, Project, projectOf, sameSymbol, spanOf, type Declared } from "./project.js";
+import { closing, doingIt, isCallable, isType, parametersOf, parameterTexts, Project, projectOf, sameSymbol, spanOf, type Declared } from "./project.js";
 import { Examiner, hasWord, isConstructor, isPlain, returnTypeOf } from "./question-forms.js";
 import { languageName } from "./tour.js";
 import {
@@ -202,9 +202,8 @@ class Reviewer {
     const users = examiner.usersOf(on, true).filter(({ from }) => from.symbol.name !== from.symbol.parent);
     const [first] = users;
     if (first) {
-      const verb = first.use.how === "calls" ? "calls it" : first.use.how === "creates" ? "creates one" : "uses it";
       const others = users.length - 1;
-      return { text: `${examiner.name(first.from)} ${verb} on line ${first.use.line} of ${first.from.file === on.file ? "the same file" : examiner.path(first.from.file)}${others ? `, and ${others === 1 ? "one more function does" : `${others} more functions do`} too` : ""}`, count: users.length, isNew: examiner === this.newer && this.isNewLine(first.from.file, first.use.line) };
+      return { text: `${examiner.name(first.from)} ${doingIt(first.use)} on line ${first.use.line} of ${first.from.file === on.file ? "the same file" : examiner.path(first.from.file)}${others ? `, and ${others === 1 ? "one more function does" : `${others} more functions do`} too` : ""}`, count: users.length, isNew: examiner === this.newer && this.isNewLine(first.from.file, first.use.line) };
     }
     const { project } = examiner;
     const takers = project.users(on.file).filter(({ from, names }) => project.isMain(from) && names.includes(on.symbol.parent ?? on.symbol.name));
