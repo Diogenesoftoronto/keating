@@ -5,8 +5,10 @@ import { ARCADE_DEMOS } from "../keating/arcade/demo-content";
 import { gameContentFromDeck } from "../keating/arcade/lesson-content";
 import { openingLevel, readArcadeMemory, rememberGame } from "../keating/arcade/memory";
 import { recommendGame, type ArcadeSituation } from "../keating/arcade/recommend";
-import { cardRatings, checkRows, missCard, missCards, missDeck, missDraft, missesDraft, runReward, saveGame } from "../keating/arcade/record";
+import { recessPlay } from "../keating/arcade/recess-play";
+import { cardRatings, checkRows, missCard, missCards, missDeck, missDraft, missesDraft, runReward, saveGame, saveMissCards } from "../keating/arcade/record";
 import type { GameCheck, GameSummary } from "../keating/arcade/session";
+import { buildChatRecessPack } from "../keating/habits/recess-lesson";
 import type { FlashcardDeck } from "../keating/flashcard-types";
 import { applyHabitsCommand, createHabitsState, habitsSnapshot } from "../keating/habits/engine";
 import { initialSrsState } from "../keating/srs";
@@ -135,13 +137,52 @@ describe("Handing misses on", () => {
     let id = 0;
     const context = { now, sessionId: "s1", newId: () => `n${id++}` };
     const first = missDeck(missCards(summary([check()]), claims), "Cells", null, context);
-    expect(first).toMatchObject({ slug: "arcade-misses-cells", title: "Missed in the arcade: Cells", sessionId: "s1", cards: [{ front: "Stroma", back: "The fluid" }] });
+    expect(first).toMatchObject({ slug: "arcade-misses-cells", title: "Missed in games: Cells", sessionId: "s1", cards: [{ front: "Stroma", back: "The fluid" }] });
     first.cards[0].srs = { ...first.cards[0].srs, reps: 4, dueAt: now + 9 * DAY };
     const second = missDeck(missCards(summary([check(), check({ itemId: "i2" })]), claims), "Cells", first, { ...context, now: now + DAY });
     expect(second.id).toBe(first.id);
     expect(second.cards.map(card => [card.front, card.srs.reps])).toEqual([["Stroma", 4], ["Granum", 0]]);
     // A deck's own cards already have a schedule of their own.
     expect(missCards(summary([check()]), { ...claims, origin: "deck" })).toEqual([]);
+  });
+});
+
+describe("A Recess flight", () => {
+  const lesson = [
+    { role: "learner" as const, text: "What is the difference between mitosis and meiosis?" },
+    { role: "tutor" as const, text: "**Mitosis** produces two identical daughter cells, whereas **meiosis** produces four genetically different gametes.\n\nMitosis happens in four stages:\n\n1. **Prophase** condenses the chromosomes.\n2. **Metaphase** lines the chromosomes up in the middle.\n3. **Anaphase** pulls the sister chromatids apart.\n4. **Telophase** forms two new nuclei.\n\nYour body uses mitosis for growth and repair, for example healing a cut." },
+  ];
+  const pack = buildChatRecessPack(lesson)!;
+  const answer = (question: typeof pack.gates[number], ok: boolean) =>
+    ({ id: question.id, kind: question.kind, q: question.q, right: question.a[0], picked: ok ? question.a[0] : question.a[1], ok });
+
+  test("is recorded under the ids the arcade's boards use, once for each question, by its first answer", async () => {
+    const [first, second] = pack.gates;
+    const play = recessPlay(lesson, pack, { gates: [{ ...answer(first, false), again: true }, answer(second, true), answer(second, false)], wind: null });
+    expect(play.checks.map(check => [check.itemId, check.credit])).toEqual([[first.id!, 0], [second.id!, 1]]);
+    expect(play.content).toMatchObject({ origin: "chat" });
+    expect(play.content.items.map(item => item.id)).toContain(second.id!);
+    const store = fakeStore();
+    expect(await saveGame(store, play, play.content, { sessionId: "s1", now })).toBe(2);
+    // The same question on a board that afternoon is the same piece of evidence.
+    const board = summary([check({ itemId: first.id!, ok: true, credit: 1 })], { topic: play.topic });
+    expect(await saveGame(store, board, chat([]), { sessionId: "s1", now: now + 3_600_000 })).toBe(0);
+  });
+
+  test("counts the Second Wind question, and a question about a picture makes no card", () => {
+    const pictured = { ...pack.gates[0], id: "picture", image: { id: "i", alt: "A cell", src: "data:," } };
+    const play = recessPlay(lesson, { ...pack, gates: [pictured, pack.gates[1]] }, { gates: [answer(pictured, false)], wind: answer(pack.gates[1], false) });
+    expect(play.checks.map(check => check.ok)).toEqual([false, false]);
+    expect(play.cards).toHaveLength(1);
+    expect(play.cards[0].back).toBe(pack.gates[1].a[0]);
+  });
+
+  test("makes cards in the same deck as the arcade does", async () => {
+    let saved: FlashcardDeck | null = null;
+    const store = { getDeckBySlug: async () => saved, saveDeck: async (next: FlashcardDeck) => (saved = next) };
+    await saveMissCards(store, [{ front: "Stroma", back: "The fluid" }], "Cells", { now });
+    const again = await saveMissCards(store, [{ front: "Stroma", back: "The fluid" }, { front: "Granum", back: "A stack" }], "Cells", { now: now + DAY });
+    expect(again).toMatchObject({ slug: "arcade-misses-cells", cards: [{ front: "Stroma", createdAt: now }, { front: "Granum", createdAt: now + DAY }] });
   });
 });
 

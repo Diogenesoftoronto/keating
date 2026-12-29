@@ -11,7 +11,7 @@ import { ARCADE_DEMOS } from "../../keating/arcade/demo-content";
 import { dueCardCount, gameContentFromDeck, gameContentFromLesson } from "../../keating/arcade/lesson-content";
 import { keepClock, openingLevel, readArcadeMemory, readClock, rememberGame } from "../../keating/arcade/memory";
 import { recommendGame, type ArcadePick } from "../../keating/arcade/recommend";
-import { missCards, missDeck, missDeckSlug, runReward, saveGame } from "../../keating/arcade/record";
+import { missCards, runReward, saveGame, saveMissCards } from "../../keating/arcade/record";
 import { freshSeed } from "../../keating/arcade/rng";
 import type { ArcadeGameId, GameSummary } from "../../keating/arcade/session";
 import type { FlashcardDeck } from "../../keating/flashcard-types";
@@ -153,8 +153,7 @@ export default function Arcade({ lesson, sessionId, mode, host, onDraft, onReces
     requestAnimationFrame(() => setAside(citeInChat(host, source.quote!, calm) ? "This is where Keating taught it." : "That part of the chat isn’t loaded any more."));
   }
   async function saveCards(run: Run, summary: GameSummary): Promise<string> {
-    const existing = await keatingStorage.getDeckBySlug(missDeckSlug(summary.topic));
-    const deck = await keatingStorage.saveDeck(missDeck(missCards(summary, run.content), summary.topic, existing, { now: Date.now(), sessionId, newId: () => crypto.randomUUID() }));
+    const deck = await saveMissCards(keatingStorage, missCards(summary, run.content), summary.topic, { now: Date.now(), sessionId });
     setDecks(await keatingStorage.getDecks());
     return deck.title;
   }

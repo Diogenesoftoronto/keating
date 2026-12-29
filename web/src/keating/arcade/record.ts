@@ -12,6 +12,9 @@ import { summaryAccuracy, summaryMisses, type GameCheck, type GameSummary } from
  * lessons, so it writes nothing. */
 
 type RunEnd = Extract<HabitsCommand, { type: "runEnd" }>;
+/** What a game has to say for its answers to be recorded, whichever game it was. */
+type Played = Pick<GameSummary, "topic" | "checks">;
+type PlayedOn = Pick<GameContent, "id" | "origin" | "items">;
 
 /** Fewer answers than this is not a session, so it earns nothing. */
 const REWARD_ANSWERS = 4;
@@ -29,7 +32,7 @@ export interface CheckRow { id: string; topic: string; question: string; answer:
  * One question check for each statement, circuit or card, scored on the first try. The id names the lesson,
  * the item and the day, so an idea met in three games in an afternoon is one piece of evidence and not three.
  */
-export function checkRows(summary: GameSummary, content: GameContent, context: { sessionId?: string; day: string }): CheckRow[] {
+export function checkRows(summary: Played, content: PlayedOn, context: { sessionId?: string; day: string }): CheckRow[] {
   if (content.origin !== "chat" && content.origin !== "repository") return [];
   return summary.checks.map(check => ({
     id: `arcade:${context.sessionId ?? content.id}:${check.itemId}:${context.day}`, topic: summary.topic, question: check.prompt,
@@ -43,7 +46,7 @@ export interface CardRating { deckId: string; cardId: string; rating: SrsRating 
  * Deck cards to review. Missing one is a lapse whenever it happens. Getting one right moves it on only when
  * it was due and the game asked for the answer itself: spotting a mismatch is easier than recalling.
  */
-export function cardRatings(summary: GameSummary, content: GameContent, isDue: (deckId: string, cardId: string) => boolean): CardRating[] {
+export function cardRatings(summary: Played, content: PlayedOn, isDue: (deckId: string, cardId: string) => boolean): CardRating[] {
   if (content.origin !== "deck") return [];
   const rated = new Map<string, CardRating>();
   for (const check of summary.checks) {
@@ -60,7 +63,7 @@ export function cardRatings(summary: GameSummary, content: GameContent, isDue: (
 type RecordStore = Pick<KeatingStorage, "getQuestionChecks" | "recordQuestionCheck" | "getDecks" | "updateDeckCardSrs" | "recordCardReview">;
 
 /** Writes a session to the learner record. Returns how many entries it added. */
-export async function saveGame(store: RecordStore, summary: GameSummary, content: GameContent, context: { sessionId?: string; now: number }): Promise<number> {
+export async function saveGame(store: RecordStore, summary: Played, content: PlayedOn, context: { sessionId?: string; now: number }): Promise<number> {
   const { now } = context;
   let written = 0;
   const rows = checkRows(summary, content, { sessionId: context.sessionId, day: new Date(now).toISOString().slice(0, 10) });
@@ -126,7 +129,7 @@ export function missCard(check: GameCheck, item: GameItem | undefined): MissCard
   }
 }
 
-export function missCards(summary: GameSummary, content: GameContent): MissCard[] {
+export function missCards(summary: Pick<GameSummary, "checks">, content: PlayedOn): MissCard[] {
   // A deck's own cards are already scheduled to come back.
   if (content.origin === "deck") return [];
   const items = new Map(content.items.map(item => [item.id, item]));
@@ -138,7 +141,7 @@ export function missCards(summary: GameSummary, content: GameContent): MissCard[
   });
 }
 
-const slugged = (text: string) => text.toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60);
+const slugged = (text: string) => text.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60);
 
 /**
  * The misses as a deck of their own for this topic, or added to the one made earlier: a card already in it
@@ -151,9 +154,15 @@ export function missDeck(cards: readonly MissCard[], topic: string, existing: Fl
     id: newId(), front: card.front, back: card.back, srs: initialSrsState(now), createdAt: now, updatedAt: now,
   }));
   return {
-    id: existing?.id ?? newId(), topic, slug: missDeckSlug(topic), title: `Missed in the arcade: ${topic}`, description: "Cards made from answers you missed in a game.",
+    id: existing?.id ?? newId(), topic, slug: missDeckSlug(topic), title: `Missed in games: ${topic}`, description: "Cards made from answers you missed in a game.",
     cards: [...(existing?.cards ?? []), ...added], createdAt: existing?.createdAt ?? now, updatedAt: now, ...(sessionId ? { sessionId } : {}),
   };
 }
 
 export const missDeckSlug = (topic: string) => `arcade-misses-${slugged(topic) || "lesson"}`;
+
+/** Saves misses to the topic's deck of them, which is made the first time. Returns the deck. */
+export async function saveMissCards(store: Pick<KeatingStorage, "getDeckBySlug" | "saveDeck">, cards: readonly MissCard[], topic: string, context: { now: number; sessionId?: string }): Promise<FlashcardDeck> {
+  const existing = await store.getDeckBySlug(missDeckSlug(topic));
+  return store.saveDeck(missDeck(cards, topic, existing, { ...context, newId: () => crypto.randomUUID() }));
+}

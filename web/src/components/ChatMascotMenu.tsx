@@ -328,6 +328,7 @@ function Companion({ state, busy, session, onSeatedChange, games, studyActionsHo
 				// Read live while open: a reply that finishes after Recess opened reaches the plan. Runs freeze their own copy.
 				lesson={games().lesson} sessionId={recess.sessionId} model={recess.model} mode={mode}
 				host={anchor.current?.closest<HTMLElement>("[data-chat-thread]") ?? null}
+				onArcade={openArcade}
 				onClose={() => { setRecess(null); trigger.current?.focus({ preventScroll: true }); }}
 				onDraft={draft => {
 					setRecess(null);
