@@ -49,8 +49,13 @@ export function sentenceList(items: readonly string[]): string {
   return items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
 }
 const upper = (text: string) => /^[a-z][a-z'-]*(?:[\s,]|$)/.test(text) ? text[0]!.toUpperCase() + text.slice(1) : text;
+/** Verbs that doc comments open with. Any other capital may be a name. */
+const VERB = /^(?:Accept|Add|Adjust|Advance|Allocate|Allow|Append|Apply|Assert|Assign|Attach|Await|Begin|Bind|Build|Calculate|Call|Cancel|Change|Check|Clean|Clear|Close|Collect|Combine|Compare|Compile|Compute|Configure|Connect|Construct|Convert|Copy|Count|Create|Decide|Decode|Define|Delete|Describe|Detect|Determine|Disable|Dispatch|Display|Do|Draw|Drop|Emit|Enable|Encode|End|Ensure|Evaluate|Execute|Expand|Extract|Fetch|Fill|Filter|Find|Finish|Flush|Fold|Follow|Format|Generate|Get|Give|Group|Handle|Hash|Ignore|Implement|Import|Increment|Indicate|Initiali[sz]e|Insert|Install|Invoke|Join|Keep|Launch|List|Listen|Load|Lock|Log|Look|Make|Map|Mark|Match|Merge|Move|Normali[sz]e|Notify|Open|Parse|Pass|Perform|Pick|Prepare|Print|Process|Produce|Provide|Push|Put|Queue|Raise|Read|Receive|Record|Redirect|Register|Release|Remove|Render|Replace|Report|Represent|Request|Reset|Resolve|Respond|Restore|Retrieve|Return|Reverse|Rewrite|Run|Save|Scan|Schedule|Search|Select|Send|Seriali[sz]e|Set|Show|Sign|Skip|Sort|Specify|Split|Start|Stop|Store|Strip|Submit|Switch|Take|Tell|Test|Throw|Transform|Translate|Trigger|Trim|Try|Turn|Unlock|Update|Use|Validate|Verify|Wait|Walk|Whether|Wrap|Write|Common|Base|Main|Internal|Simple|Default|Current|Global|Shared|Generic|Basic|Optional|Custom|Extra|Various|Server|Client|State|Enumeration|Serializer|Helper|Helpers|Utility|Utilities|Interface|Abstract|Class|Function|Method|Wrapper|Container|Information|Options|Settings|Configuration|Intercept|How|What|Which|Where|When|While|If|In|On|At|By|For|From|To|With|Given|Can|May|Must|Used|Called|Every|Each|All|One|Some|Any|Most|These|Those|It|Name|Names|Number|Text|True|False)$/;
 /** A sentence with its first word in lower case, to follow a colon; names and abbreviations keep their capitals. */
-const lower = (text: string) => /^(?:An?|The|This|Returns?|[A-Z][a-z]+(?:s|es|ed))\s/.test(text) ? text[0]!.toLowerCase() + text.slice(1) : text;
+export function lower(text: string): string {
+  const [word] = text.split(/[\s,]/, 1);
+  return /^(?:An?|The|This|[A-Z][a-z]+(?:s|es|ed))$/.test(word!) || VERB.test(word!) ? text[0]!.toLowerCase() + text.slice(1) : text;
+}
 
 export function clusterModules(input: ModuleInput): { of: number[]; modules: ModuleInfo[] } {
   const { files, links, ranks, manifests, resolver, repoName, subpath } = input;
@@ -384,14 +389,18 @@ function describeModules(input: ModuleInput & { ordered: readonly Cluster[]; kin
 
 /** One sentence about a symbol from its doc comment: "`Frame`: a frame in the Redis protocol." or "`Footer` encapsulates ..." */
 export function aboutSymbol(name: string, doc: string): string {
-  if (doc.replace(/`[^`]*`/g, "x").split(/\s+/).length < 4 || /^(?:todo|fixme|deprecated|see|note|internal)\b|:$/i.test(doc)) return "";
-  const text = doc.replace(/[.…]+$/, "");
+  const words = doc.replace(/`[^`]*`/g, "x").split(/\s+/);
+  // "The name" above `name`, or "Sets the title" above `setTitle`, says nothing new.
+  const isEcho = words.every((word) => { const plain = word.toLowerCase().replace(/[^a-z0-9]|s?$/g, ""); return plain.length < 4 || name.toLowerCase().includes(plain); });
+  if (words.length < 3 || isEcho || /^(?:todo|fixme|deprecated|see|note|internal)\b|:$/i.test(doc)) return "";
+  const end = doc.endsWith("…") ? "…" : ".";
+  const text = doc.replace(/[.…]+$/, "").replace(/^This (?:function|method|class|type|struct|module|file|helper) (?=[a-z]+s\b)/, `${name} `);
   const [subject, ...rest] = text.split(" ");
-  if (subject!.replace(/^[`*]+|[`*(),:]+$/g, "").toLowerCase() === name.toLowerCase() && rest.length > 2) {
-    const words = rest.join(" ");
-    const being = /^(?:is|are)\s+(.*)$/.exec(words)?.[1];
-    if (being) return `${tick(name)}: ${being}.`;
-    if (/^[a-z]+s\b/.test(words)) return `${tick(name)} ${words}.`;
+  if (subject!.replace(/^[`*]+|[`*(),:]+$/g, "").replace(/^.*(?:::|[.#])(?=\w)/, "").toLowerCase() === name.toLowerCase() && rest.length > 2) {
+    const said = rest.join(" ");
+    const being = /^(?:is|are)\s+(.*)$/.exec(said)?.[1];
+    if (being) return `${tick(name)}: ${being}${end}`;
+    if (/^(?!(?:this|its|as|has|was|does|s|us|is|always|unless|plus|less|across|class|process|access|pass|status)\b)[a-z]+s\b|^(?:will|can|may|must|should)\b/.test(said)) return `${tick(name)} ${said}${end}`;
   }
-  return `${tick(name)}: ${lower(text)}.`;
+  return `${tick(name)}: ${lower(text)}${end}`;
 }
