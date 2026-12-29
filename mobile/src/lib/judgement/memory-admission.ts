@@ -1,5 +1,5 @@
 /** Optional durable proxy memory; explicit learner profiles are a separate store. */
-import { admitMemoryBank, memoryBankPrompt, memoryQuotes, reviewMemoryCandidates, type MemoryBank, type MemoryAdmissionCandidate,
+import { admitMemoryBank, memoryBankPrompt, memoryQuotes, reviewMemoryCandidates, roomInMemoryBank, type MemoryBank, type MemoryAdmissionCandidate,
   type MemoryAdmissionDecision, type NeedleSearchResult, type JudgementCaller } from "@keating/learner-contracts";
 import { learnerWordRanges } from "../keating-core";
 import type { ChatSession } from "../types";
@@ -172,7 +172,9 @@ export function createMobileMemoryAdmission(options: {
           };
           const decisions = await bounded(reviewMemoryCandidates(candidates, call, runtime.policy.calibration, controller.signal), controller.signal);
           if (!current() || !exact()) return;
-          const bank = admitMemoryBank(before.bank, decisions, runtime.policy.calibration);
+          const existing = await roomInMemoryBank(before.bank, decisions.filter(row => row.accepted).length,
+            candidate => mobileMemorySourceCurrent(candidate, options.sessions()));
+          const bank = admitMemoryBank(existing, decisions, runtime.policy.calibration);
           await bounded(track(store.commit(captured.scope!, before.revision, bank, { needleModel, decisions }, () => current() && exact())), controller.signal);
         } catch { /* Optional background admission cannot block or rewrite the learner's reply. */ }
         finally { clearTimeout(timer); if (active === controller) active = null; }
