@@ -38,6 +38,7 @@
         "bullets": [
           "Overview says what the project is, why it exists, how it got here and who makes it.",
           "Course has lessons made from this code, and a checkpoint for each unit.",
+          "Films shows how the code works, a place at a time.",
           "Map shows the parts, and which of them use each other.",
           "Files has every file that was read, with a note beside it.",
           "Practice asks six questions at a time. Each is settled by lines that you can open afterwards.",
@@ -47,6 +48,10 @@
           {
             "label": "Take the course",
             "href": "/codebase-course/"
+          },
+          {
+            "label": "Watch its films",
+            "href": "/code-films/"
           },
           {
             "label": "Find out who made it, and why",
@@ -490,22 +495,56 @@
     "description": "See code explained in a short film with captions, and turn a film into a video to keep or share.",
     "sections": [
       {
-        "heading": "Find a film",
+        "heading": "Open the films of a codebase",
         "paragraphs": [
-          "A film takes about two minutes. It shows where a piece of code lives, how the parts connect, and then the lines themselves, which light up as they are talked about. Films from a repository are made from its code when you ask for them, without a model."
+          "Every codebase has a tab called Films. A film takes about two minutes. It shows where a piece of code lives, how the parts connect, and then the lines themselves, which light up as they are talked about."
         ],
         "bullets": [
-          "In a course, open a unit and choose Watch the code first.",
-          "In a review of a change, choose Watch it. In the steps of a change, it is Watch it as a film.",
-          "In a chat, ask Keating for a film. This one is written by the model that you chat with."
+          "How it works, the first film, goes through the whole repository, a place at a time.",
+          "One for each part of the course stands below it. The course has the same films: open a unit and choose Watch the code first.",
+          "What changed has a film for each time that you brought your copy up to date.",
+          "A single change has one as well. In a review, choose Watch it. In the steps of a change, it is Watch it as a film."
+        ],
+        "screenshots": [
+          {
+            "src": "/assets/screenshots/codebase-films.png",
+            "alt": "The Films tab of Flask. A large film called How flask works lists the six places it goes to. Below it are a field for asking for a film, and three films for parts of the course.",
+            "caption": "The films of Flask. The number on each picture says how long it runs.",
+            "width": 1100,
+            "height": 1010
+          }
+        ]
+      },
+      {
+        "heading": "Watch with the code beside it",
+        "paragraphs": [
+          "While a film talks about a piece of code, choose Open the code beside it. On a wide screen the file stands next to the film and moves along with it, so that you can read around the lines that you are being shown."
+        ],
+        "bullets": [
+          "Test yourself on this asks questions that the code in the film settles.",
+          "Talk it through has Keating ask you one question about the film, and wait for your answer. This needs a model.",
+          "Watched on a picture means that you saw that film to its end. It says nothing about what you know."
         ],
         "screenshots": [
           {
             "src": "/assets/screenshots/code-film.png",
-            "alt": "A film about Flask, paused at its fifth scene. Line 1023 of app.py is lit, a caption repeats what is said, and the list of chapters stands below.",
-            "caption": "While a film plays, On screen names the lines. Choose them to read the code in its file.",
-            "width": 681,
-            "height": 750
+            "alt": "The film How flask works, paused at a chapter about dispatch_request, with its chapters below. The file app.py is open beside it, with the same lines picked.",
+            "caption": "The film is on the left and the file on the right, both at line 993 of app.py.",
+            "width": 1280,
+            "height": 820
+          }
+        ]
+      },
+      {
+        "heading": "Ask for a film of your own",
+        "paragraphs": [
+          "On the Films tab, write what the film should explain, or choose one of the ideas and change it. Then choose Make it. Keating reads the code, picks up to eight places and writes what is said at each. The lines on the screen always come from the repository. Keating cannot write them.",
+          "Making one takes a model, like any question to Keating. The film stays under You asked for, on this device, until you delete it."
+        ],
+        "links": [
+          {
+            "label": "Set up a model",
+            "href": "/choose-a-model/"
           }
         ]
       },
@@ -553,8 +592,8 @@
       {
         "heading": "What a film can tell you",
         "paragraphs": [
-          "In a repository, the lines in a film are the lines in the files, and the words come from the code and its comments. In a chat, a model wrote the words, and they can be wrong. Compare what it says with the lines on the screen.",
-          "A film gives you a picture to start from. It says nothing about what you know, so Keating never counts watching. The lessons and questions ask you to use what you saw."
+          "In a codebase, the lines in a film are the lines in the files. In the films that are there from the start, the words come from the code and its comments too. In a film that you asked for, a model wrote the words, and they can be wrong. Compare what it says with the lines on the screen.",
+          "A film gives you a picture to start from. Keating never counts watching as knowing. The lessons and questions ask you to use what you saw."
         ],
         "links": [
           {
