@@ -1,0 +1,13 @@
+/* The words on a flashcard. The card they are on gives them their type and size; only code keeps its own. */
+.card-text { display: grid; justify-items: start; gap: .5em; min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+:is(.lesson-face, .shared-activity__card) .card-text { justify-items: center; }
+/* A card is short, so a line break in it was meant. */
+.card-line { display: block; max-width: 100%; white-space: pre-line; }
+.card-text :is(ul, ol) { margin: 0; padding-inline-start: 1.4em; text-align: start; }
+.card-text ol { list-style: decimal; }
+.card-text ul { list-style: disc; }
+.card-text code { padding: 1px .25em; border-radius: 3px; background: color-mix(in srgb, currentColor 9%, transparent); font: 500 .88em/1.4 var(--font-code); font-feature-settings: "liga" 0; letter-spacing: 0; }
+/* It wraps instead of scrolling sideways, because a sideways drag on a card grades it. */
+.card-text pre { justify-self: stretch; margin: 0; padding: .4rem .5rem; border: 1px solid color-mix(in srgb, currentColor 22%, transparent); border-radius: 3px; font: 400 .601rem/1.6 var(--font-code); text-align: start; white-space: pre-wrap; }
+.card-text pre code { padding: 0; background: none; font: inherit; }
+.card-text .katex-display { max-width: 100%; margin: 0; overflow: auto hidden; }

@@ -185,6 +185,12 @@ describe("game content from a deck", () => {
     expect(content).toMatchObject({ id: "deck:d1", origin: "deck", topic: "Spanish", title: "Greetings" });
     expect(gameItemsOf(content, "pair").map(pair => [pair.cue, pair.answer])).toEqual([["gracias", "thank you"], ["hola", "hello"], ["adiós", "goodbye"]]);
     expect(dueCardCount([deck], now)).toBe(4);
+    // A board shows Markdown, and an imported card was never written in it.
+    const python = [card("dunder", "__init__", "the constructor", now), card("kwargs", "**kwargs", "named arguments", now), card("def", "def", "starts a function", now)];
+    const cues = (noteGuid?: string) => gameItemsOf(gameContentFromDeck({ ...deck, cards: python.map(card => ({ ...card, ...(noteGuid ? { anki: { noteGuid, noteId: 1, cardId: 1, deckId: 1 } } : {}) })) }, now)!, "pair").map(pair => pair.cue);
+    expect(cues("x9Q")).toEqual(["def"]);
+    expect(cues("keating-dunder")).toEqual(cues());
+    expect(cues()).toHaveLength(3);
     expect(gameContentFromDeck({ ...deck, cards: [] }, now)).toBeNull();
     // Every card also reads as a printed line, right or matched with another card's answer.
     expect(gameItemsOf(content, "claim").map(claim => [claim.truth, claim.falsehoods])).toEqual([
