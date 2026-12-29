@@ -16,7 +16,6 @@ import {
 	hasEnoughRealData,
 	simulateDeterministicTeaching,
 } from "../../../shared/pedagogy/benchmark-real";
-import { DEFAULT_ENGAGEMENT_POLICY, formatDaysAgo } from "../../../shared/pedagogy/engagement";
 import { DEFAULT_WEIGHTS } from "../../../shared/pedagogy/policy";
 import { familyOf, guessField } from "../../../shared/pedagogy/domains";
 import { slugIdStem, topicSlug, topicTitle } from "../../../shared/pedagogy/topic-slug";
@@ -26,7 +25,6 @@ import type {
 	BenchmarkResult,
 	BenchmarkTopicTrace,
 	Domain,
-	EngagementPolicy,
 	LearnerProfile,
 	LearnerTurnSignal,
 	LessonPhase,
@@ -71,7 +69,6 @@ export type {
 	TopicBenchmark,
 	TopicDefinition,
 } from "../../../shared/pedagogy/types";
-export { DEFAULT_ENGAGEMENT_POLICY } from "../../../shared/pedagogy/engagement";
 
 // ============================================================================
 // Utilities
@@ -1258,212 +1255,14 @@ export function diagnoseBenchmark(benchmark: BenchmarkResult): ImprovementSugges
 // Engagement Timeline (spaced revisit system)
 // ============================================================================
 
-export type UrgencyLabel = "critical" | "high" | "moderate" | "low" | "fresh";
-
-export interface TopicEngagement {
-	slug: string;
-	title: string;
-	domain: string;
-	lastSeenAt: number;
-	daysSinceLastSeen: number;
-	masteryEstimate: number;
-	estimatedRetention: number;
-	isDue: boolean;
-	urgency: number;
-	urgencyLabel: UrgencyLabel;
-	sessionCount: number;
-	nextReviewAt: number;
-}
-
-export interface EngagementTimeline {
-	generatedAt: number;
-	policy: EngagementPolicy;
-	topics: TopicEngagement[];
-	summary: {
-		totalTopics: number;
-		dueCount: number;
-		criticalCount: number;
-		averageRetention: number;
-		oldestUnreviewedDays: number;
-	};
-}
-
-const MS_PER_DAY = 86_400_000;
-
-function estimateRetention(mastery: number, daysSince: number, halfLifeDays: number): number {
-	const masteryFactor = 0.5 + mastery * 1.5;
-	const effectiveHalfLife = halfLifeDays * masteryFactor;
-	const decay = Math.exp((-daysSince * Math.LN2) / effectiveHalfLife);
-	return Math.max(0, Math.min(1, mastery * decay));
-}
-
-function computeUrgencyLabel(
-	retention: number,
-	dueThreshold: number,
-	daysSince: number,
-	tiers: [number, number, number, number]
-): { urgency: number; label: UrgencyLabel } {
-	if (daysSince < 1) return { urgency: 0, label: "fresh" };
-	if (retention >= dueThreshold) {
-		return { urgency: Math.max(0, 1 - retention / dueThreshold) * 0.3, label: "low" };
-	}
-	const deficit = dueThreshold - retention;
-	const rawUrgency = Math.min(1, deficit / dueThreshold + 0.3);
-	let label: UrgencyLabel;
-	if (daysSince >= tiers[0]) label = "critical";
-	else if (daysSince >= tiers[1]) label = "high";
-	else if (daysSince >= tiers[2]) label = "moderate";
-	else label = "low";
-	return { urgency: rawUrgency, label };
-}
-
-function estimateNextReviewMs(lastSeenAt: number, mastery: number, halfLifeDays: number, dueThreshold: number): number {
-	if (mastery <= dueThreshold) return Date.now();
-	const masteryFactor = 0.5 + mastery * 1.5;
-	const effectiveHalfLife = halfLifeDays * masteryFactor;
-	const daysUntilDue = (-effectiveHalfLife * Math.log(dueThreshold / mastery)) / Math.LN2;
-	return lastSeenAt + daysUntilDue * MS_PER_DAY;
-}
-
-export interface CoveredTopic {
-	slug: string;
-	domain: string;
-	lastSeenAt: number;
-	masteryEstimate: number;
-	sessionCount: number;
-}
-
-export function computeTopicEngagement(
-	topic: CoveredTopic,
-	policy: EngagementPolicy,
-	now: number = Date.now()
-): TopicEngagement {
-	const daysSince = (now - topic.lastSeenAt) / MS_PER_DAY;
-	const retention = estimateRetention(topic.masteryEstimate, daysSince, policy.retentionHalfLifeDays);
-	const isDue = retention < policy.dueThreshold && daysSince >= policy.minReviewIntervalDays;
-	const { urgency, label } = computeUrgencyLabel(retention, policy.dueThreshold, daysSince, policy.urgencyTiers);
-	const nextReview = estimateNextReviewMs(topic.lastSeenAt, topic.masteryEstimate, policy.retentionHalfLifeDays, policy.dueThreshold);
-	return {
-		slug: topic.slug,
-		title: topicTitle(topic.slug.replace(/-/g, " ")),
-		domain: topic.domain,
-		lastSeenAt: topic.lastSeenAt,
-		daysSinceLastSeen: daysSince,
-		masteryEstimate: topic.masteryEstimate,
-		estimatedRetention: retention,
-		isDue,
-		urgency,
-		urgencyLabel: label,
-		sessionCount: topic.sessionCount,
-		nextReviewAt: nextReview,
-	};
-}
-
-export function buildEngagementTimeline(
-	coveredTopics: CoveredTopic[],
-	policy: EngagementPolicy = DEFAULT_ENGAGEMENT_POLICY,
-	now: number = Date.now()
-): EngagementTimeline {
-	const topics = coveredTopics.map((t) => computeTopicEngagement(t, policy, now));
-	topics.sort((a, b) => b.urgency - a.urgency);
-	const dueCount = topics.filter((t) => t.isDue).length;
-	const criticalCount = topics.filter((t) => t.urgencyLabel === "critical").length;
-	const averageRetention = topics.length > 0 ? mean(topics.map((t) => t.estimatedRetention)) : 1;
-	const oldestDays = topics.length > 0 ? Math.max(...topics.map((t) => t.daysSinceLastSeen)) : 0;
-	return {
-		generatedAt: now,
-		policy,
-		topics,
-		summary: { totalTopics: topics.length, dueCount, criticalCount, averageRetention, oldestUnreviewedDays: oldestDays },
-	};
-}
-
-export function getDueTopics(
-	coveredTopics: CoveredTopic[],
-	policy: EngagementPolicy = DEFAULT_ENGAGEMENT_POLICY,
-	now: number = Date.now()
-): TopicEngagement[] {
-	return buildEngagementTimeline(coveredTopics, policy, now).topics.filter((t) => t.isDue);
-}
-
-function urgencyEmoji(label: UrgencyLabel): string {
-	switch (label) {
-		case "critical": return "🔴";
-		case "high": return "🟠";
-		case "moderate": return "🟡";
-		case "low": return "🟢";
-		case "fresh": return "✨";
-	}
-}
-
-function retentionBar(retention: number): string {
-	const filled = Math.round(retention * 10);
-	return "█".repeat(filled) + "░".repeat(10 - filled);
-}
-
-export function engagementTimelineToMarkdown(timeline: EngagementTimeline): string {
-	const lines = [
-		"# 📅 Engagement Timeline",
-		"",
-		`Generated: ${new Date(timeline.generatedAt).toLocaleString()}`,
-		"",
-		"## Summary",
-		"",
-		`- **Topics tracked:** ${timeline.summary.totalTopics}`,
-		`- **Due for review:** ${timeline.summary.dueCount}`,
-		`- **Critical:** ${timeline.summary.criticalCount}`,
-		`- **Average retention:** ${(timeline.summary.averageRetention * 100).toFixed(1)}%`,
-		`- **Oldest unreviewed:** ${formatDaysAgo(timeline.summary.oldestUnreviewedDays)}`,
-		"",
-	];
-
-	if (timeline.topics.length === 0) {
-		lines.push("No topics covered yet. Start a lesson to begin tracking.");
-		return lines.join("\n") + "\n";
-	}
-
-	lines.push("## Topics");
-	lines.push("");
-	lines.push("| Status | Topic | Last Seen | Retention | Mastery | Sessions | Next Review |");
-	lines.push("| :---: | --- | --- | --- | ---: | ---: | --- |");
-	for (const topic of timeline.topics) {
-		const nextReview = topic.isDue ? "**NOW**" : new Date(topic.nextReviewAt).toLocaleDateString();
-		lines.push(
-			`| ${urgencyEmoji(topic.urgencyLabel)} | **${topic.title}** (${topic.domain}) | ${formatDaysAgo(topic.daysSinceLastSeen)} | ${retentionBar(topic.estimatedRetention)} ${(topic.estimatedRetention * 100).toFixed(0)}% | ${(topic.masteryEstimate * 100).toFixed(0)}% | ${topic.sessionCount} | ${nextReview} |`
-		);
-	}
-	lines.push("");
-	lines.push("### Legend");
-	lines.push("- 🔴 Critical — severely overdue");
-	lines.push("- 🟠 High — significantly overdue");
-	lines.push("- 🟡 Moderate — approaching review threshold");
-	lines.push("- 🟢 Low — retention adequate");
-	lines.push("- ✨ Fresh — recently covered");
-	lines.push("");
-	return lines.join("\n") + "\n";
-}
-
-export function dueTopicsToMarkdown(topics: TopicEngagement[]): string {
-	if (topics.length === 0) {
-		return "# Due Topics\n\n✅ All topics are up to date! No reviews needed right now.\n";
-	}
-	const lines = [
-		"# 📋 Due Topics",
-		"",
-		`${topics.length} topic${topics.length === 1 ? "" : "s"} due for review:`,
-		"",
-	];
-	for (const topic of topics) {
-		lines.push(`### ${urgencyEmoji(topic.urgencyLabel)} ${topic.title}`);
-		lines.push(`- Domain: ${topic.domain}`);
-		lines.push(`- Last seen: ${formatDaysAgo(topic.daysSinceLastSeen)}`);
-		lines.push(`- Retention: ${retentionBar(topic.estimatedRetention)} ${(topic.estimatedRetention * 100).toFixed(0)}%`);
-		lines.push(`- Mastery at last review: ${(topic.masteryEstimate * 100).toFixed(0)}%`);
-		lines.push(`- Sessions: ${topic.sessionCount}`);
-		lines.push("");
-	}
-	return lines.join("\n") + "\n";
-}
+export {
+	DEFAULT_ENGAGEMENT_POLICY,
+	buildEngagementTimeline,
+	dueTopicsToMarkdown,
+	engagementTimelineToMarkdown,
+	getDueTopics,
+	type CoveredTopic,
+} from "../../../shared/pedagogy/engagement";
 
 // ============================================================================
 // Quiz Engine (from src/core/quiz.ts)

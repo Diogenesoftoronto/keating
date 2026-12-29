@@ -7,7 +7,8 @@ import type { CalibrationTable } from "../../packages/learner-contracts/src/judg
 import { benchmarkTopics, resolveTopic } from "../core/topics.js";
 import { learnerStatePath, stateDir, engagementPolicyPath } from "../core/paths.js";
 import { loadLearnerState } from "../core/learner-state.js";
-import type { TopicEngagement, LearnerState } from "../core/types.js";
+import type { TopicEngagement } from "../core/engagement.js";
+import type { LearnerState } from "../core/types.js";
 import type { CliQuizSubmission, CliQuizFinalReview } from "../core/quiz-grading.js";
 import { createCliJudgementBackend, JUDGEMENT_MODEL_ENV, JUDGEMENT_CALIBRATION_ENV, type CliJudgementOptions } from "./transport.js";
 

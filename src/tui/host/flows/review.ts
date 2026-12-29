@@ -53,7 +53,7 @@ export async function showReview(deps: ReviewDeps): Promise<void> {
     }
 
     if (dashboard.dueTopics.length > 0) {
-      const topicOptions = dashboard.dueTopics.map((topic, index) => `${index + 1}. ${topic.title} · estimated retention ${(topic.estimatedRetention * 100).toFixed(0)}% · ${Math.floor(topic.daysSinceLastSeen)}d since seen`);
+      const topicOptions = dashboard.dueTopics.map((topic, index) => `${index + 1}. ${topic.title} · ${topic.estimatedRetention === null ? "marked confusing" : `estimated retention ${(topic.estimatedRetention * 100).toFixed(0)}%`} · ${Math.floor(topic.daysSinceLastSeen)}d since seen`);
       const selected = await presentSelect("No saved due cards · generate a deck for an estimated-due topic", topicOptions);
       if (selected === undefined) return;
       const topic = dashboard.dueTopics[topicOptions.indexOf(selected)];
