@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
 import type { PlayableId } from "../../keating/arcade/catalog";
+import { GameArt } from "./GameArt";
 
-/* A small picture of each game on a dark screen, for the arcade's list. They move only while pointed at
- * or focused, and hold still when motion is reduced. */
+/* The line drawings stay on the covers until the paintings arrive, including offline. */
 
 const trace = <>
   <path className="vg-dim" d="M14 20v12h22M62 32h14v28h14M116 60h14v-34h12" />
@@ -42,5 +42,8 @@ const recess = <>
 const PICTURES: Record<PlayableId, ReactNode> = { trace, misprint, bookmoth, recess };
 
 export function Vignette({ game }: { game: PlayableId }) {
-  return <span className="arc-screen" data-game={game} aria-hidden="true"><svg viewBox="0 0 160 88">{PICTURES[game]}</svg></span>;
+  return <span className="arc-screen" data-game={game} aria-hidden="true">
+    <svg viewBox="0 0 160 88">{PICTURES[game]}</svg>
+    <GameArt className="arc-painting" src={`/games/arcade/${game}-1.webp`} />
+  </span>;
 }
