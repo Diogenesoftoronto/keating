@@ -7,7 +7,7 @@ import { RGBA, Renderable, TextAttributes, type OptimizedBuffer, type RenderCont
 import { mixHex, type TuiColorRole } from "../palette.js";
 import type { TuiPresentationProfile } from "../terminal-profile.js";
 import { clamp01 } from "./curve.js";
-import { FrameCanvas, INKS, LIGHT, sameFrame, type Frame, type Ink } from "./frame.js";
+import { BLANK, FrameCanvas, INKS, LIGHT, sameFrame, type Frame, type Ink } from "./frame.js";
 
 export interface PaintedInk {
   readonly color: RGBA;
@@ -66,6 +66,7 @@ export function createFramePainter(profile: TuiPresentationProfile): FramePainte
   const ramps = createRamps(profile);
   const { surface, fill } = profile.palette;
   const clear = RGBA.fromValues(0, 0, 0, 0);
+  const ground = typeof surface === "string" ? RGBA.fromHex(surface) : RGBA.defaultBackground();
   const glow = typeof surface === "string" && typeof fill === "string"
     ? Array.from({ length: GLOW_STEPS }, (_, step) => RGBA.fromHex(mixHex(surface, fill, (step / (GLOW_STEPS - 1)) * GLOW_REACH)))
     : null;
@@ -81,6 +82,10 @@ export function createFramePainter(profile: TuiPresentationProfile): FramePainte
           // An empty, unlit cell belongs to whatever lies underneath.
           if (glyph === SPACE && spill === 0) continue;
           const { color, attributes } = at(ramps[INKS[frame.ink[index]!]!], frame.light[index]! / 255);
+          if (glyph === BLANK) {
+            buffer.setCell(x + column, y + row, " ", color, spill === 0 ? ground : glow![spill]!);
+            continue;
+          }
           buffer.setCellWithAlphaBlending(
             x + column,
             y + row,

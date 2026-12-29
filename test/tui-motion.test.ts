@@ -6,35 +6,9 @@ import { decay, easeInOut, easeOut, speckle, stage } from "../src/tui/motion/cur
 import { FrameCanvas, LIGHT, frameLight, frameLines, sameFrame } from "../src/tui/motion/frame.js";
 import { FrameRenderable, createFramePainter } from "../src/tui/motion/paint.js";
 import { motionAllowed } from "../src/tui/motion/policy.js";
-import { FRAME_MS, MotionScheduler, type MotionClock } from "../src/tui/motion/scheduler.js";
+import { FRAME_MS, MotionScheduler } from "../src/tui/motion/scheduler.js";
 import { createTuiPresentationProfile } from "../src/tui/terminal-profile.js";
-
-/** A clock turned by hand; `timers` counts how many are pending. */
-class HandClock implements MotionClock {
-  private time = 0;
-  private next = 1;
-  private readonly pending = new Map<number, { at: number; run: () => void }>();
-
-  get timers(): number { return this.pending.size; }
-  now(): number { return this.time; }
-  setTimeout(run: () => void, delay: number): number {
-    this.pending.set(this.next, { at: this.time + delay, run });
-    return this.next++;
-  }
-  clearTimeout(handle: unknown): void { this.pending.delete(handle as number); }
-
-  advance(ms: number): void {
-    const end = this.time + ms;
-    for (;;) {
-      const due = [...this.pending].filter(([, timer]) => timer.at <= end).sort(([, a], [, b]) => a.at - b.at)[0];
-      if (!due) break;
-      this.pending.delete(due[0]);
-      this.time = due[1].at;
-      due[1].run();
-    }
-    this.time = end;
-  }
-}
+import { HandClock } from "./tui-hand-clock.js";
 
 describe("motion scheduler", () => {
   test("plays from the first frame to the last, then holds no timer", () => {
@@ -121,12 +95,13 @@ describe("motion scheduler", () => {
     expect(clock.timers).toBe(0);
   });
 
-  test("destroy drops every track", () => {
+  test("destroy drops every track and takes nothing new", () => {
     const clock = new HandClock();
     const motion = new MotionScheduler({ moving: true, clock });
     let draws = 0;
     motion.play({ draw: () => { draws += 1; } });
     motion.destroy();
+    expect(motion.play({ draw: () => { draws += 1; }, informs: true }).active).toBe(false);
     clock.advance(1_000);
     expect(draws).toBe(1);
     expect(clock.timers).toBe(0);

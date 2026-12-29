@@ -87,8 +87,9 @@ describe("onboarding", () => {
     await beginOnboarding(harness.ctx);
     expect(harness.state.firstRunHasProvider).toBe(true);
     expect(harness.state.interaction.onboarding).toEqual({ active: true, pageIndex: 0 });
-    expect(harness.parts.onboarding.visible).toBe(true);
-    expect(harness.parts.inputFrame.visible).toBe(false);
+    expect(harness.parts.tour.root.visible).toBe(true);
+    expect(harness.parts.home.visible).toBe(false);
+    expect(harness.parts.composer.visible).toBe(false);
   });
 
   test("beginOnboarding treats an unreachable catalog as no provider", async () => {
@@ -103,10 +104,11 @@ describe("onboarding", () => {
     await finishOnboarding(harness.ctx, "skipped");
     expect(harness.state.interaction.onboarding.active).toBe(false);
     expect(harness.state.interaction.focusArea).toBe("composer");
-    expect(harness.state.suppressEmptySplash).toBe(true);
     expect(harness.status()).toContain("Tour skipped");
     expect(harness.dialogs).toEqual([]);
-    expect(harness.parts.inputFrame.visible).toBe(true);
+    expect(harness.parts.tour.root.visible).toBe(false);
+    expect(harness.parts.home.visible).toBe(true);
+    expect(harness.parts.composer.visible).toBe(true);
   });
 
   test("completing the tour continues into setup without the confirm step", async () => {

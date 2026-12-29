@@ -2,10 +2,10 @@
  * Draft recovery: restore the exact prompt when a response fails or is stopped,
  * and the RPC event hook that tracks activity, debug events and terminal errors.
  */
+import { NOT_FINISHED, SPEAKING, THINKING, toolActivity, type Activity } from "../../activity.js";
 import { captureTuiDebugEvent } from "../../debug.js";
 import { sanitizeDiagnostic } from "../../view-model.js";
 import type { HostContext } from "../context.js";
-
 
 /** Most recent RPC events kept for the debug service. */
 export const RUNTIME_DEBUG_EVENT_LIMIT = 100;
@@ -25,7 +25,7 @@ export function restorePendingDraft(deps: RecoveryDeps, reason: string, title = 
     title,
     body: `${sanitizeDiagnostic(reason)}\n\nEdit the restored composer text, press Ctrl+R to retry, or open /settings to repair provider access. /shell remains available only for the code-capable interface.`,
   });
-  status.content = "Response did not complete. Exact draft restored · Ctrl+R retries · /settings repairs provider access.";
+  status.content = "Response did not complete. Exact draft restored · ^R retries · /settings repairs provider access";
   return restored;
 }
 
@@ -34,11 +34,12 @@ interface RecoveryEvent {
   type?: string;
   message?: { role?: string; stopReason?: string; errorMessage?: string };
   toolName?: string;
+  args?: unknown;
 }
 
 /**
- * Subscribe to the Pi RPC event stream: keep the debug ring, track the
- * activity phase for the busy indicator, remember how the last assistant
+ * Subscribe to the Pi RPC event stream: keep the debug ring, track what
+ * Keating is doing for the composer's frame, remember how the last assistant
  * message ended, and on `agent_end` either complete or restore the pending
  * prompt. Returns the unsubscribe function.
  */
@@ -46,6 +47,10 @@ export function attachRecoveryEvents(deps: RecoveryEventDeps): () => void {
   // Read deps.sidebar per event: the real sidebar is bound after this subscribes.
   const { client, state, promptRecovery } = deps;
   let terminalResponseError: string | null = null;
+  const doing = (activity: Activity) => {
+    state.activity = activity;
+    deps.view.renderActivity();
+  };
   return client.onEvent((event) => {
     const debugEvent = captureTuiDebugEvent(event);
     if (debugEvent) {
@@ -56,23 +61,19 @@ export function attachRecoveryEvents(deps: RecoveryEventDeps): () => void {
     if (!candidate || typeof candidate !== "object") return;
     if (candidate.type === "agent_start") {
       terminalResponseError = null;
-      state.activityPhase = "thinking";
-      state.activityDetail = undefined;
+      doing(THINKING);
       return;
     }
     if (candidate.type === "message_update" && candidate.message?.role === "assistant") {
-      state.activityPhase = "responding";
-      state.activityDetail = undefined;
+      doing(SPEAKING);
       return;
     }
     if (candidate.type === "tool_execution_start") {
-      state.activityPhase = "tool";
-      state.activityDetail = candidate.toolName || "tool";
+      doing(toolActivity(candidate.toolName || "a tool", candidate.args));
       return;
     }
     if (candidate.type === "tool_execution_end") {
-      state.activityPhase = "thinking";
-      state.activityDetail = undefined;
+      doing(THINKING);
       return;
     }
     if (candidate.type === "message_end" && candidate.message?.role === "assistant") {
@@ -87,6 +88,7 @@ export function attachRecoveryEvents(deps: RecoveryEventDeps): () => void {
       promptRecovery.completePending();
       return;
     }
-    restorePendingDraft(deps, terminalResponseError);
+    if (restorePendingDraft(deps, terminalResponseError) !== null) state.heldActivity = NOT_FINISHED;
+    deps.view.renderActivity();
   });
 }

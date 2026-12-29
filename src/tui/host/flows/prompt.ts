@@ -2,6 +2,7 @@
  * Sending a prompt: slash-command routing, explicit shell, `@file` resolution,
  * failed-send recovery and retry.
  */
+import { NOT_SENT, STARTING, THINKING } from "../../activity.js";
 import { type ComposerCommand, composerReferenceErrors, parseComposerInput, resolveComposerInput } from "../../composer.js";
 import { type TuiPromptSendOutcome } from "../../prompt-recovery.js";
 import { TUI_COMMANDS, type TuiCommand, sanitizeDiagnostic } from "../../view-model.js";
@@ -13,7 +14,7 @@ export type PromptDeps = Pick<HostContext, "client" | "controller" | "cwd" | "di
 
 export function presentPromptOutcome(deps: PromptDeps, outcome: TuiPromptSendOutcome, appendUser: boolean): void {
   const { state } = deps;
-  const { appendEntry, idleStatus, status, composer: input } = deps.view;
+  const { appendEntry, idleStatus, renderActivity, status, composer: input } = deps.view;
   if (outcome.message === null) {
     appendEntry({
       id: `retry-none-${Date.now()}`,
@@ -38,7 +39,16 @@ export function presentPromptOutcome(deps: PromptDeps, outcome: TuiPromptSendOut
     title: "Message not sent",
     body: `${sanitizeDiagnostic(outcome.error)}\n\nYour exact draft is restored below. Edit it or press Ctrl+R to retry.`,
   });
-  status.content = "Message not sent. Exact draft restored · Ctrl+R retries it · /settings repairs provider access.";
+  state.heldActivity = NOT_SENT;
+  renderActivity();
+  status.content = "Message not sent. Exact draft restored · ^R retries it · /settings repairs provider access";
+}
+
+/** Show at once that a prompt is on its way; Pi's own events take over when it starts on it. */
+function showSending({ state, view }: Pick<PromptDeps, "state" | "view">): void {
+  if (state.busy) return;
+  state.heldActivity = state.starting ? STARTING : THINKING;
+  view.renderActivity();
 }
 
 export async function retryLastPrompt(deps: PromptDeps): Promise<void> {
@@ -47,6 +57,7 @@ export async function retryLastPrompt(deps: PromptDeps): Promise<void> {
   const preserved = promptRecovery.draft;
   if (preserved !== null) {
     status.content = "Retrying the exact preserved prompt…";
+    showSending(deps);
   }
   presentPromptOutcome(deps, await promptRecovery.retry(state.busy), false);
 }
@@ -164,5 +175,7 @@ export async function submit(deps: PromptDeps, raw: string): Promise<void> {
       detail: `Attached ${attached.length} file${attached.length === 1 ? "" : "s"}: ${attached.map((reference) => reference.path).join(", ")}`,
     } : {}),
   });
+  // A Pi command may finish without the tutor ever starting on an answer.
+  if (parsed.mode !== "command") showSending(deps);
   presentPromptOutcome(deps, await promptRecovery.send(raw, state.busy, resolved.prompt), false);
 }

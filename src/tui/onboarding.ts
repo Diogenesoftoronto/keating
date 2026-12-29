@@ -1,5 +1,10 @@
 import { access, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { stateDir } from "../core/paths.js";
+import type { ChromeSpan } from "./chrome.js";
+import type { TerminalGlyphMode } from "./design-contract.js";
+import type { TuiPage } from "./page.js";
+import { sacredWrapText } from "./sacred.js";
 
 export interface TuiOnboardingState {
   schemaVersion: 1;
@@ -29,11 +34,11 @@ export interface TuiOnboardingKey {
 
 export type TuiOnboardingAction = "next" | "back" | "skip" | null;
 
-export type TuiOnboardingLayout = "full" | "compact" | "minimal";
-
 export interface TuiOnboardingPage {
   title: string;
   body: readonly string[];
+  /** Printed under the body as a two-column table: a key and what it does. */
+  keys?: readonly (readonly [key: string, action: string])[];
 }
 
 export const KEATING_RESOURCES = {
@@ -66,9 +71,17 @@ export function tuiOnboardingPages(options: TuiOnboardingOptions = {}): readonly
     },
     {
       title: "Everything important has a key",
-      body: [
-        "Enter sends · Ctrl+P opens all commands · Ctrl+B toggles the side panel · Ctrl+M selects a model · Ctrl+T changes thinking · Ctrl+N starts fresh · Ctrl+X stops a response.",
-        "Tab moves focus between the prompt, transcript, and an open panel. Escape returns focus or closes a dialog. Type `:` for the compact keyboard leader menu.",
+      body: ["You never need the mouse. Type `:` before a letter for the same commands without holding Ctrl."],
+      keys: [
+        ["Enter", "send what you wrote"],
+        ["Ctrl+P", "find any command"],
+        ["Ctrl+M", "choose a model"],
+        ["Ctrl+T", "change how long it thinks"],
+        ["Ctrl+N", "start a new session"],
+        ["Ctrl+B", "show or hide the side panel"],
+        ["Ctrl+X", "stop a response"],
+        ["Tab", "move between prompt, transcript and panel"],
+        ["Esc", "go back, or close a dialog"],
       ],
     },
     {
@@ -110,10 +123,94 @@ export function tuiOnboardingPages(options: TuiOnboardingOptions = {}): readonly
   ];
 }
 
-export function tuiOnboardingLayout(width: number, height: number): TuiOnboardingLayout {
-  if (width >= 72 && height >= 28) return "full";
-  if (width >= 42 && height >= 15) return "compact";
-  return "minimal";
+// --- how a page is set --------------------------------------------------------
+
+/** Words that stand out in running text: code in backticks, keys and addresses. */
+const NOTABLE = /`([^`]+)`|(https?:\/\/[^\s·]+)|\b(Ctrl\+[A-Z]|Space)\b/g;
+
+/** A paragraph as spans. Backticks mark code in the source and are not printed. */
+export function tourProse(paragraph: string): ChromeSpan[] {
+  const spans: ChromeSpan[] = [];
+  let from = 0;
+  for (const match of paragraph.matchAll(NOTABLE)) {
+    if (match.index > from) spans.push({ text: paragraph.slice(from, match.index), ink: "text" });
+    const [whole, code, address] = match;
+    spans.push({ text: code ?? whole, ink: code !== undefined || address !== undefined ? "info" : "accent" });
+    from = match.index + whole.length;
+  }
+  if (from < paragraph.length) spans.push({ text: paragraph.slice(from), ink: "text" });
+  return spans;
+}
+
+const KEY_COLUMN = 10;
+
+/** The whole page below its title: paragraphs, then the table of keys if it has one. */
+export function tourText(page: TuiOnboardingPage): ChromeSpan[] {
+  const paragraphs = page.body.flatMap((paragraph, index): ChromeSpan[] => [
+    ...(index > 0 ? [{ text: "\n\n", ink: "text" } as const] : []), ...tourProse(paragraph),
+  ]);
+  const table = (page.keys ?? []).flatMap(([key, action], index): ChromeSpan[] => [
+    { text: `${index === 0 ? "\n\n" : "\n"}${key.padEnd(KEY_COLUMN)}`, ink: "accent" }, { text: action, ink: "text" },
+  ]);
+  return [...paragraphs, ...table];
+}
+
+/** Lines the pages are set to. */
+const TOUR_MEASURE = 58;
+export const TOUR_GUTTER = 4;
+
+export interface TourLayout {
+  /** Rows of the mark: beside the text, above it, or 0 where it would crowd the text out. */
+  readonly mark: number;
+  readonly beside: boolean;
+  /** Width of the text column. */
+  readonly text: number;
+  /** Rows of mark and text together, the same for every page. */
+  readonly rows: number;
+  /** False when the page cannot be read at this size and says so instead. */
+  readonly readable: boolean;
+}
+
+/** Rows below the text: a blank one, the progress bar, another blank one, the keys. */
+export const TOUR_FOOT = 4;
+
+/** Fit the longest page, so nothing moves from one page to the next. */
+export function tourLayout({ columns, height }: { columns: number; height: number }, pages: readonly TuiOnboardingPage[]): TourLayout {
+  const rows = (text: string, width: number) => sacredWrapText(text, width).length;
+  const longest = (width: number) => Math.max(...pages.map((page) => (
+    rows(page.title, width) + rows(tourText(page).map((span) => span.text).join(""), width)
+  )));
+  const room = height - TOUR_FOOT;
+  // The counter, and a blank row under the title.
+  const needed = (width: number) => longest(width) + 2;
+  for (const mark of [11, 9, 7]) {
+    const width = Math.min(TOUR_MEASURE, columns - (mark * 2) - TOUR_GUTTER - 4);
+    if (width >= 44 && needed(width) <= room) return { mark, beside: true, text: width, rows: Math.max(mark, needed(width)), readable: true };
+  }
+  const text = Math.max(1, Math.min(TOUR_MEASURE, columns - 4));
+  const words = needed(text);
+  if (text < 24 || words > room) return { mark: 0, beside: false, text, rows: Math.max(1, Math.min(room, 5)), readable: false };
+  const mark = [9, 7, 5].find((rows) => words + rows + 1 <= room) ?? 0;
+  return { mark, beside: false, text, rows: words + (mark > 0 ? mark + 1 : 0), readable: true };
+}
+
+/** One segment per page, the ones already read filled in. */
+export function tourProgress(index: number, count: number, width: number, glyphMode: TerminalGlyphMode): ChromeSpan[] {
+  const segment = Math.max(1, Math.min(5, Math.floor((width + 1) / Math.max(1, count)) - 1));
+  const [read, unread] = glyphMode === "ascii" ? ["=", "-"] : ["━", "─"];
+  return Array.from({ length: count }, (_, page): ChromeSpan => (page <= index
+    ? { text: `${read.repeat(segment)} `, ink: "accent" }
+    : { text: `${unread.repeat(segment)} `, ink: "border" }));
+}
+
+/** What the keys do on a page, in the notation of the status line. */
+export function tourKeys(index: number, count: number): string {
+  const last = index >= count - 1;
+  return [
+    last ? "Space choose a name and portrait" : "Space next",
+    ...(index > 0 ? ["← back"] : []),
+    last ? "Esc start with a question" : "Esc skip",
+  ].join(" · ");
 }
 
 export function tuiOnboardingActionForKey(key: TuiOnboardingKey): TuiOnboardingAction {
@@ -216,4 +313,3 @@ export async function hasOnboardingState(cwd: string): Promise<boolean> {
     return false;
   }
 }
-import { stateDir } from "../core/paths.js";

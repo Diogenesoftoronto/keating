@@ -16,6 +16,7 @@ import type {
 export interface TuiEffectHandlers {
   cancelDialog(): void;
   scrollDialog(direction: -1 | 1): void;
+  moveDialogSelection(direction: -1 | 1): void;
   focusDialog(direction: "next" | "previous"): void;
   abortProviderLogin(): void;
   setStatus(text: string): void;
@@ -28,6 +29,8 @@ export interface TuiEffectHandlers {
   vimEdit(action: VimInputAction): void;
   renderOnboarding(): void;
   finishOnboarding(outcome: TuiOnboardingResult): void;
+  moveHomeSelection(direction: -1 | 1): void;
+  chooseHomeSelection(): void;
   invoke(command: TuiHostCommand): void;
 }
 
@@ -35,6 +38,7 @@ export function applyTuiEffect(effect: TuiInteractionEffect, handlers: TuiEffect
   switch (effect.type) {
     case "dialog-cancel": return handlers.cancelDialog();
     case "dialog-scroll": return handlers.scrollDialog(effect.direction);
+    case "dialog-move": return handlers.moveDialogSelection(effect.direction);
     case "dialog-focus": return handlers.focusDialog(effect.direction);
     case "abort-provider-login": return handlers.abortProviderLogin();
     case "status": return handlers.setStatus(effect.text);
@@ -47,6 +51,8 @@ export function applyTuiEffect(effect: TuiInteractionEffect, handlers: TuiEffect
     case "vim-edit": return handlers.vimEdit(effect.action);
     case "onboarding-render": return handlers.renderOnboarding();
     case "onboarding-finish": return handlers.finishOnboarding(effect.outcome);
+    case "home-move": return handlers.moveHomeSelection(effect.direction);
+    case "home-choose": return handlers.chooseHomeSelection();
     case "invoke": return handlers.invoke(effect.command);
   }
 }

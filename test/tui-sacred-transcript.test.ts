@@ -2,6 +2,8 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { CodeRenderable, SyntaxStyle, type BaseRenderable } from "@opentui/core";
 import { createTestRenderer } from "@opentui/core/testing";
 
+import { createTuiTheme } from "../src/tui/host/theme.js";
+import { PAGE_GLYPH, PAGE_MARGIN, PAGE_WORDS } from "../src/tui/page.js";
 import { SacredTranscriptRenderable } from "../src/tui/sacred-transcript.js";
 import { createTuiPresentationProfile } from "../src/tui/terminal-profile.js";
 import type { TranscriptEntry } from "../src/tui/view-model.js";
@@ -96,7 +98,7 @@ describe("SacredTranscriptRenderable", () => {
     ];
     const transcript = new SacredTranscriptRenderable(setup.renderer, {
       entries,
-      profile,
+      theme: createTuiTheme(profile),
       width: 84,
       syntaxStyle: syntaxStyle(),
     });
@@ -107,10 +109,10 @@ describe("SacredTranscriptRenderable", () => {
     const learnerLine = lineContaining(frame, "Can you keep");
     const tutorLine = lineContaining(frame, "Conservation check");
 
-    // Role lives in column 0; both bodies hang from the same column.
-    expect(learnerLine).toStartWith("> Can you keep");
-    expect(tutorLine).toStartWith("◆ Conservation check");
-    expect(lineContaining(frame, "The explanation begins")).toStartWith("  The explanation");
+    // The role stands in the page's margin; every body hangs from the page's column of words.
+    expect(learnerLine).toStartWith("  > Can you keep");
+    expect(tutorLine).toStartWith("  ◆ Conservation check");
+    expect(lineContaining(frame, "The explanation begins")).toStartWith("    The explanation");
     // No speech-bubble chrome, name labels, or portraits.
     expect(frame).not.toMatch(/[╭╮╰╯┌┐└┘◀▶]/);
     expect(frame).not.toContain("Keating");
@@ -144,7 +146,7 @@ describe("SacredTranscriptRenderable", () => {
     ];
     const transcript = new SacredTranscriptRenderable(setup.renderer, {
       entries,
-      profile,
+      theme: createTuiTheme(profile),
       width: 64,
       syntaxStyle: syntaxStyle(),
     });
@@ -153,12 +155,13 @@ describe("SacredTranscriptRenderable", () => {
     await settleMarkdown(setup, transcript);
     const frame = setup.captureCharFrame();
 
-    expect(lineContaining(frame, "ASCII learner row")).toStartWith(">  ASCII learner row");
-    expect(lineContaining(frame, "ASCII teacher row")).toStartWith("K  ASCII teacher row");
-    expect(lineContaining(frame, "Search")).toStartWith("-> Search  Tool output remains readable");
-    expect(frame).toContain("#  Lesson plan");
-    expect(frame).toContain(".  Saved  Notice output remains readable");
-    expect(frame).toContain("X  Provider failed");
+    expect(lineContaining(frame, "ASCII learner row")).toStartWith("  > ASCII learner row");
+    expect(lineContaining(frame, "ASCII teacher row")).toStartWith("  K ASCII teacher row");
+    // A two-cell mark reaches back into the margin; the words still line up.
+    expect(lineContaining(frame, "Search")).toStartWith(" -> Search  Tool output remains readable");
+    expect(frame).toContain("  # Lesson plan");
+    expect(frame).toContain("  . Saved  Notice output remains readable");
+    expect(frame).toContain("  X Provider failed");
     expect(frame).toContain("Tool output remains readable");
     expect(frame).toContain("Artifact output remains readable");
     expect(frame).toContain("Notice output remains readable");
@@ -185,7 +188,7 @@ describe("SacredTranscriptRenderable", () => {
         title: "Keating",
         body: "Streaming starts",
       },
-      profile,
+      theme: createTuiTheme(profile),
       width: 72,
       syntaxStyle: syntaxStyle(),
     });
@@ -241,7 +244,7 @@ describe("SacredTranscriptRenderable", () => {
         { id: "failed", kind: "tool", title: "read · failed", body: "Could not open notes.", detail: "ENOENT notes.md" },
         { id: "learner", kind: "user", title: "You", body: "Then explain it without the file." },
       ],
-      profile,
+      theme: createTuiTheme(profile),
       width: 60,
       syntaxStyle: syntaxStyle(),
     });
@@ -249,12 +252,80 @@ describe("SacredTranscriptRenderable", () => {
     await settleMarkdown(setup, transcript);
     const lines = setup.captureCharFrame().split("\n").map((line) => line.trimEnd());
 
-    expect(lines[0]).toBe("→ read  line one of a long file (+2 lines)");
+    expect(lines[0]).toBe("  → read  line one of a long file (+2 lines)");
     // Consecutive tool lines stack without a blank row; the next turn breathes.
-    expect(lines[1]).toBe("→ read · failed  Could not open notes.");
-    expect(lines[2]).toBe("  ENOENT notes.md");
+    expect(lines[1]).toBe("  → read · failed  Could not open notes.");
+    expect(lines[2]).toBe("    ENOENT notes.md");
     expect(lines[3]).toBe("");
-    expect(lines[4]).toStartWith("> Then explain it");
+    expect(lines[4]).toStartWith("  > Then explain it");
     expect(transcript.getEntryMarkdown("tool")).toBeUndefined();
+  });
+
+  test("the learner's words lie on a band with half rows of air, which stand in for blank lines", async () => {
+    const setup = await createTestRenderer({ width: 60, height: 12, exitOnCtrlC: false });
+    renderers.push(setup.renderer);
+    const profile = createTuiPresentationProfile({ TERM: "xterm-256color", COLORTERM: "truecolor", LANG: "en_CA.UTF-8" });
+    const theme = createTuiTheme(profile);
+    const transcript = new SacredTranscriptRenderable(setup.renderer, {
+      entries: [
+        { id: "before", kind: "assistant", title: "Keating", body: "What did you see?" },
+        { id: "learner", kind: "user", title: "You", body: "The ice floated." },
+        { id: "after", kind: "assistant", title: "Keating", body: "And why?" },
+      ],
+      theme,
+      width: 60,
+      syntaxStyle: syntaxStyle(),
+    });
+    setup.renderer.root.add(transcript);
+    await settleMarkdown(setup, transcript);
+    const lines = setup.captureCharFrame().split("\n").map((line) => line.trimEnd());
+    expect(lines.slice(0, 5)).toEqual(["  ◆ What did you see?", "▄".repeat(60), "  > The ice floated.", "▀".repeat(60), "  ◆ And why?"]);
+    const band = setup.captureSpans().lines[2]!.spans;
+    expect(band.length).toBeGreaterThan(0);
+    for (const span of band) expect(span.bg.toInts()).toEqual(theme.ground("raised").toInts());
+  });
+
+  test("shows the learner's words in the very first frame, before Markdown has been styled", async () => {
+    const setup = await createTestRenderer({ width: 60, height: 8, exitOnCtrlC: false });
+    renderers.push(setup.renderer);
+    const theme = createTuiTheme(createTuiPresentationProfile({ TERM: "xterm-256color", LANG: "en_CA.UTF-8" }));
+    const transcript = new SacredTranscriptRenderable(setup.renderer, {
+      entries: [{ id: "learner", kind: "user", title: "You", body: "Why does ice float?" }],
+      theme,
+      width: 60,
+      syntaxStyle: syntaxStyle(),
+    });
+    setup.renderer.root.add(transcript);
+    await setup.renderOnce();
+    expect(setup.captureCharFrame()).toContain("  > Why does ice float?");
+  });
+
+  test("keeps every line of words between the page's edges, at the widths a terminal can take", async () => {
+    const setup = await createTestRenderer({ width: 100, height: 60, exitOnCtrlC: false });
+    renderers.push(setup.renderer);
+    const theme = createTuiTheme(createTuiPresentationProfile({ TERM: "xterm-256color", LANG: "en_CA.UTF-8" }));
+    const long = "A sentence long enough to be wrapped at every width that a learner is likely to use for reading. ".repeat(2);
+    const transcript = new SacredTranscriptRenderable(setup.renderer, {
+      entries: [
+        { id: "learner", kind: "user", title: "You", body: long },
+        { id: "tool", kind: "tool", title: "read", body: long },
+        { id: "plan", kind: "artifact", title: "Lesson plan", body: long },
+      ],
+      theme,
+      width: 100,
+      syntaxStyle: syntaxStyle(),
+    });
+    setup.renderer.root.add(transcript);
+    for (const width of [100, 76, 58, 36]) {
+      transcript.setViewportWidth(width);
+      await settleMarkdown(setup, transcript);
+      const lines = setup.captureCharFrame().split("\n").map((line) => line.trimEnd()).filter(Boolean);
+      expect(lines.length).toBeGreaterThan(4);
+      for (const line of lines) {
+        expect(line.length).toBeLessThanOrEqual(width - PAGE_MARGIN);
+        // The margin holds a mark or a section's rule and nothing else.
+        expect(line.slice(0, PAGE_WORDS)).toMatch(new RegExp(`^ {${PAGE_GLYPH}}[ >→▣│] $`));
+      }
+    }
   });
 });

@@ -44,11 +44,13 @@ export function keyContext(deps: Pick<KeyboardDeps, "dialogs" | "state" | "view"
     modalSearchFocused: dialogs.searchFocused(),
     providerLoginActive: state.activeProviderLoginAbort !== null,
     sidebarVisible: state.sidebar?.visible === true,
+    transcriptVisible: !view.atHome(),
     composerAllowsLeader: view.composer.value.length === 0 || view.composer.value === ":",
     fileReferenceActive: Boolean(activeComposerFileReference(view.composer.value)),
     onboardingPageCount: state.interaction.onboarding.active
       ? tuiOnboardingPages({ hasProvider: state.firstRunHasProvider }).length
       : 0,
+    homeHasKeys: view.homeHasKeys(),
   };
 }
 
@@ -57,6 +59,7 @@ export function createEffectHandlers(deps: KeyboardDeps): TuiEffectHandlers {
   return {
     cancelDialog: () => dialogs.cancel(),
     scrollDialog: (direction) => { dialogs.scroll(direction); },
+    moveDialogSelection: (direction) => dialogs.move(direction),
     focusDialog: (direction) => { if (direction === "next") dialogs.focusNext(); else dialogs.focusPrevious(); },
     abortProviderLogin: () => state.activeProviderLoginAbort?.abort(),
     setStatus: (text) => { view.status.content = text; },
@@ -77,6 +80,8 @@ export function createEffectHandlers(deps: KeyboardDeps): TuiEffectHandlers {
     vimEdit: view.vimEdit,
     renderOnboarding: view.renderOnboarding,
     finishOnboarding: (outcome) => { void finishOnboarding(deps, outcome); },
+    moveHomeSelection: view.moveHomeSelection,
+    chooseHomeSelection: view.chooseHomeSelection,
     invoke: (command) => invokeHostCommand(deps, command),
   };
 }

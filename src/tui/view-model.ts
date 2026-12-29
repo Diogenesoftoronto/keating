@@ -1,11 +1,7 @@
 import { documentsFromMessage, splitAssistantOpenUiDocuments, TUI_SUBMISSION_MESSAGE } from "./ui/assistant-documents.js";
 import { uiDocumentPresentation } from "./ui/render.js";
 import { toolResultCard } from "../core/cards.js";
-import {
-  createTuiPresentationProfile,
-  terminalLayoutProfile,
-  type TuiPresentationProfile,
-} from "./terminal-profile.js";
+import { createTuiPresentationProfile, type TuiPresentationProfile } from "./terminal-profile.js";
 import {
   hasMeaningfulToolResult,
   MISSING_TOOL_RESULT_MESSAGE,
@@ -32,6 +28,7 @@ export interface TranscriptEntry {
 }
 
 export interface TuiHeaderState {
+  /** `provider/model`, "model unavailable" when none can answer, or empty until that is known. */
   model: string;
   thinking: string;
   session: string;
@@ -39,7 +36,7 @@ export interface TuiHeaderState {
 }
 
 export const EMPTY_HEADER_STATE: TuiHeaderState = {
-  model: "model unavailable",
+  model: "",
   thinking: "off",
   session: "new session",
   busy: false,
@@ -197,14 +194,6 @@ function blockquote(text: string): string {
   return text.split("\n").map((line) => (line ? `> ${line}` : ">")).join("\n");
 }
 
-/** Pad `left` so `right` ends at `width`; falls back to a separator when tight. */
-export function justifyLine(left: string, right: string, width: number): string {
-  if (!right) return left;
-  if (!left) return right;
-  const gap = Math.floor(width) - [...left].length - [...right].length;
-  return gap >= 2 ? `${left}${" ".repeat(gap)}${right}` : `${left}  ·  ${right}`;
-}
-
 function explicitMarkdownTargets(source: string): string[] {
   const targets: string[] = [];
   const seen = new Set<string>();
@@ -357,66 +346,6 @@ export function transcriptMarkdown(
   return all
     .map((entry) => entryMarkdown(entry, profile, entry === streaming ? caret : "", width))
     .join("\n\n");
-}
-
-export interface HeaderTextOptions {
-  /** Terminal width; when given, the runtime facts are flushed right. */
-  width?: number;
-  label?: string;
-}
-
-const PI_SESSION_FILE = /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z_[0-9a-f-]{8,}$/i;
-
-/** Pi names unnamed sessions after a timestamp and UUID; that is storage, not a title. */
-export function readableSessionLabel(session: string): string {
-  const trimmed = session.trim();
-  return !trimmed || PI_SESSION_FILE.test(trimmed) ? "untitled" : trimmed;
-}
-
-export function headerText(
-  state: TuiHeaderState,
-  profile = createTuiPresentationProfile(),
-  options: HeaderTextOptions = {},
-): string {
-  const label = options.label ?? "keating";
-  const session = readableSessionLabel(state.session);
-  const left = `${profile.marks.assistant} ${label} · ${session}`;
-  // Only facts that change what the learner should expect earn a slot: idle
-  // "ready" and a disabled thinking level are the default and go unsaid.
-  const right = [
-    state.model,
-    state.thinking && state.thinking !== "off" ? `thinking ${state.thinking}` : "",
-    state.busy ? `${profile.design.states.active.glyph} working` : "",
-  ].filter(Boolean).join(" · ");
-  return options.width ? justifyLine(left, right, options.width) : `${left} · ${right}`;
-}
-
-function truncate(text: string, width: number): string {
-  const glyphs = [...text.replace(/\s+/g, " ").trim()];
-  return glyphs.length <= width ? glyphs.join("") : `${glyphs.slice(0, Math.max(1, width - 1)).join("")}…`;
-}
-
-export function activityText(
-  entries: readonly TranscriptEntry[],
-  state: TuiHeaderState,
-  profile = createTuiPresentationProfile(),
-  width = 30,
-): string {
-  const inner = Math.max(8, Math.floor(width) - 2);
-  const recent = entries.filter((entry) => entry.kind !== "user" && entry.kind !== "assistant").slice(-8);
-  return [
-    "SESSION",
-    truncate(state.session, inner),
-    "",
-    "ACTIVITY",
-    ...(recent.length
-      ? recent.map((entry) => truncate(`${entryMark(entry.kind, profile)} ${entry.title}`, inner))
-      : [`${profile.marks.notice} No tool activity yet`]),
-  ].join("\n");
-}
-
-export function showActivityRail(terminalWidth: number): boolean {
-  return terminalLayoutProfile(terminalWidth, 30).showActivityRail;
 }
 
 export function commandOption(command: TuiCommand): string {

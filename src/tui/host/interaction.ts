@@ -43,15 +43,19 @@ export interface TuiInteractionState {
 
 /** Facts owned by the host that decide how a key is interpreted. */
 export interface TuiKeyContext {
-  /** The open dialog's filter field holds focus (Down moves to the list). */
+  /** The open dialog's filter field holds focus; the arrows still move through its list. */
   readonly modalSearchFocused: boolean;
   readonly providerLoginActive: boolean;
   readonly sidebarVisible: boolean;
+  /** A conversation is on screen; the home screen has nothing to scroll. */
+  readonly transcriptVisible: boolean;
   /** Composer text is empty or just the leader colon. */
   readonly composerAllowsLeader: boolean;
   /** Composer ends in an `@file` reference that Tab should browse. */
   readonly fileReferenceActive: boolean;
   readonly onboardingPageCount: number;
+  /** The home screen is up and nothing has been typed: its rows answer to the arrows and Enter. */
+  readonly homeHasKeys: boolean;
 }
 
 /** Everything the host can be asked to run from the keyboard. */
@@ -65,6 +69,7 @@ export type TuiLeaderOutcome =
 export type TuiInteractionEffect =
   | { readonly type: "dialog-cancel" }
   | { readonly type: "dialog-scroll"; readonly direction: -1 | 1 }
+  | { readonly type: "dialog-move"; readonly direction: -1 | 1 }
   | { readonly type: "dialog-focus"; readonly direction: "next" | "previous" }
   | { readonly type: "abort-provider-login" }
   | { readonly type: "status"; readonly text: string }
@@ -77,6 +82,8 @@ export type TuiInteractionEffect =
   | { readonly type: "vim-edit"; readonly action: VimInputAction }
   | { readonly type: "onboarding-render" }
   | { readonly type: "onboarding-finish"; readonly outcome: TuiOnboardingResult }
+  | { readonly type: "home-move"; readonly direction: -1 | 1 }
+  | { readonly type: "home-choose" }
   | { readonly type: "invoke"; readonly command: TuiHostCommand };
 
 /** How much of the key the host should swallow. */
@@ -84,8 +91,8 @@ export type TuiKeySuppression = "none" | "default" | "all";
 
 export type TuiInteractionAction =
   | { readonly type: "key"; readonly key: TuiKey; readonly context: TuiKeyContext }
-  /** Programmatic focus change; Sidebar falls back to composer when hidden. */
-  | { readonly type: "focus-request"; readonly area: TuiFocusArea; readonly sidebarVisible: boolean }
+  /** Programmatic focus change; whatever is not on screen falls back to the composer. */
+  | { readonly type: "focus-request"; readonly area: TuiFocusArea; readonly sidebarVisible: boolean; readonly transcriptVisible: boolean }
   /** Focus already moved (renderable events); record it without re-applying. */
   | { readonly type: "focus-observed"; readonly area: TuiFocusArea }
   | { readonly type: "vim-mode"; readonly mode: VimState }
@@ -183,8 +190,8 @@ const modalStage: KeyStage = ({ state, key, context, name }) => {
   if (key.name === "tab") {
     return done(state, "default", [{ type: "dialog-focus", direction: key.shift ? "previous" : "next" }]);
   }
-  if (key.name === "down" && context.modalSearchFocused) {
-    return done(state, "default", [{ type: "dialog-focus", direction: "next" }]);
+  if ((key.name === "down" || key.name === "up") && context.modalSearchFocused) {
+    return done(state, "all", [{ type: "dialog-move", direction: key.name === "down" ? 1 : -1 }]);
   }
   return done(state);
 };
@@ -223,10 +230,20 @@ const tabStage: KeyStage = ({ state, key, context }) => {
   if (state.focusArea === "composer" && context.fileReferenceActive) {
     return done(state, "all", [{ type: "show-file-picker" }]);
   }
-  const area: TuiFocusArea = state.focusArea === "composer"
+  const area: TuiFocusArea = state.focusArea === "composer" && context.transcriptVisible
     ? "transcript"
     : context.sidebarVisible ? "sidebar" : "composer";
   return done({ ...state, focusArea: area }, "all", [{ type: "focus-apply", area }]);
+};
+
+/** The composer keeps the focus on the home screen; only keys it has no use for while empty reach the rows. */
+const homeStage: KeyStage = ({ state, key, context, name }) => {
+  if (!context.homeHasKeys || state.focusArea !== "composer" || key.ctrl || key.meta || key.shift) return null;
+  const vimNormal = state.editorMode === "vim" && state.vimState === "normal";
+  if (name === "up" || (vimNormal && name === "k")) return done(state, "all", [{ type: "home-move", direction: -1 }]);
+  if (name === "down" || (vimNormal && name === "j")) return done(state, "all", [{ type: "home-move", direction: 1 }]);
+  if (name === "return" || name === "enter") return done(state, "all", [{ type: "home-choose" }]);
+  return null;
 };
 
 /** Vim normal-mode action -> effects. Insert/append/open-line leave normal mode. */
@@ -286,6 +303,7 @@ export const TUI_KEY_STAGES: ReadonlyArray<readonly [string, KeyStage]> = [
   ["leader", leaderStage],
   ["leader-begin", leaderBeginStage],
   ["tab", tabStage],
+  ["home", homeStage],
   ["vim", vimStage],
   ["ctrl", ctrlStage],
 ];
@@ -299,9 +317,10 @@ function reduceKey(state: TuiInteractionState, key: TuiKey, context: TuiKeyConte
   return done(state);
 }
 
-/** Effective focus target: the side panel is only reachable while visible. */
-function resolveFocusArea(area: TuiFocusArea, sidebarVisible: boolean): TuiFocusArea {
-  return area === "sidebar" && !sidebarVisible ? "composer" : area;
+/** Effective focus target: only what is on screen can be reached. */
+function resolveFocusArea(area: TuiFocusArea, visible: { readonly sidebarVisible: boolean; readonly transcriptVisible: boolean }): TuiFocusArea {
+  const hidden = (area === "sidebar" && !visible.sidebarVisible) || (area === "transcript" && !visible.transcriptVisible);
+  return hidden ? "composer" : area;
 }
 
 export function tuiInteractionReducer(state: TuiInteractionState, action: TuiInteractionAction): TuiInteractionResult {
@@ -309,7 +328,7 @@ export function tuiInteractionReducer(state: TuiInteractionState, action: TuiInt
     case "key":
       return reduceKey(state, action.key, action.context);
     case "focus-request": {
-      const area = resolveFocusArea(action.area, action.sidebarVisible);
+      const area = resolveFocusArea(action.area, action);
       return done({ ...state, focusArea: area }, "none", [{ type: "focus-apply", area }]);
     }
     case "focus-observed":

@@ -1,271 +1,133 @@
 /**
- * Renderable tree for the OpenTUI host. `createTuiShell` builds and mounts the
- * header, onboarding, splash, transcript workspace, composer and status line
+ * Renderable tree for the OpenTUI host. `createTuiShell` builds and mounts it
  * from a theme; it owns construction only, never behaviour or state.
+ *
+ *   shell   the terminal, side by side: [side panel when open] desk
+ *   desk    holds the page; dialogs lie over it and leave the panel alone
+ *   page    one column every surface spans, hung from the edges in `../page.ts`:
+ *           header, then one of tour, home or workspace, then composer, status
+ *
+ * To add a surface that fills the page (a course, a codebase to study), build it
+ * the way `home-screen.ts` is built: a class that owns its renderables under one
+ * `root`, lays itself out from a `TuiPage`, and reports choices through a
+ * callback. Mount its root here beside `home`, let `HostView.showSurface` decide
+ * when it is up, and put what its choices do in a flow under `flows/`. Nothing
+ * else in the host needs to know about it.
  */
-import {
-  BoxRenderable,
-  InputRenderable,
-  ScrollBoxRenderable,
-  TextRenderable,
-  type CliRenderer,
-  type Renderable,
-} from "@opentui/core";
-import { EMPTY_HEADER_STATE, headerText } from "../view-model.js";
-import {
-  keatingLogoFrame,
-  keatingObjectFrame,
-  keatingWordmarkHeight,
-} from "../logo.js";
-import { tryCreateThreeLogo } from "../three-logo.js";
+import { BoxRenderable, InputRenderable, TextRenderable, type CliRenderer, type ScrollBoxRenderable } from "@opentui/core";
+import { ActivitySignalRenderable } from "../activity-signal.js";
+import type { MotionScheduler } from "../motion/scheduler.js";
+import { COMPOSER_ROWS, PAGE_WORDS } from "../page.js";
 import { SacredTranscriptRenderable } from "../sacred-transcript.js";
+import { HomeScreen } from "./home-screen.js";
+import { createScrollBox } from "./scroll-box.js";
 import { markdownSyntaxStyle, type TuiTheme } from "./theme.js";
+import { TourScreen } from "./tour-screen.js";
 
 export interface TuiShell {
   shell: BoxRenderable;
+  desk: BoxRenderable;
+  page: BoxRenderable;
   header: TextRenderable;
-  onboarding: BoxRenderable;
-  onboardingObject: TextRenderable;
-  onboardingCopy: TextRenderable;
-  onboardingProgress: TextRenderable;
-  splash: BoxRenderable;
-  logo: TextRenderable;
-  splashHint: TextRenderable;
-  indicator: TextRenderable;
-  status: TextRenderable;
+  tour: TourScreen;
+  home: HomeScreen;
   workspace: BoxRenderable;
   scroll: ScrollBoxRenderable;
   transcript: SacredTranscriptRenderable;
-  activityRail: BoxRenderable;
-  activity: TextRenderable;
+  composer: BoxRenderable;
   inputFrame: BoxRenderable;
   inputPrompt: TextRenderable;
   input: InputRenderable;
-  threeLogo: Renderable | null;
-}
-
-export function currentSidebarWidth(terminalWidth: number): number {
-  if (terminalWidth >= 140) return 34;
-  if (terminalWidth >= 112) return 30;
-  return 24;
-}
-
-export function terminalCanShowSidebar(terminalWidth: number, terminalHeight: number): boolean {
-  return terminalWidth >= 88 && terminalHeight >= 22;
+  signal: ActivitySignalRenderable;
+  status: TextRenderable;
 }
 
 /** Build every renderable, wire the parent/child tree, and mount it on `renderer.root`. */
-export async function createTuiShell(renderer: CliRenderer, theme: TuiTheme): Promise<TuiShell> {
-  const { profile, surfaceColor, customBorderChars, textColor, mutedColor, accentColor, borderColor } = theme;
-  const ascii = profile.design.glyphMode === "ascii";
+export function createTuiShell(renderer: CliRenderer, theme: TuiTheme, motion: MotionScheduler): TuiShell {
+  const surface = theme.ground("surface");
+  const id = "keating-open-tui";
 
-  const shell = new BoxRenderable(renderer, {
-    id: "keating-open-tui",
-    width: "100%",
-    height: "100%",
-    flexDirection: "column",
-    padding: 1,
-    gap: 0,
-    ...(surfaceColor ? { backgroundColor: surfaceColor } : {}),
+  const shell = new BoxRenderable(renderer, { id, width: "100%", height: "100%", flexDirection: "row", backgroundColor: surface });
+  const desk = new BoxRenderable(renderer, {
+    id: `${id}-desk`, flexGrow: 1, flexShrink: 1, height: "100%", flexDirection: "column",
   });
-  const header = new TextRenderable(renderer, {
-    id: "keating-open-tui-header",
-    content: headerText(EMPTY_HEADER_STATE, profile),
-    fg: mutedColor,
-    height: 1,
-    width: "100%",
-    marginBottom: 1,
-  });
-  const onboarding = new BoxRenderable(renderer, {
-    id: "keating-open-tui-onboarding",
-    flexGrow: 1,
-    width: "100%",
-    flexDirection: "column",
-    alignItems: "center",
-    paddingTop: 1,
-    paddingBottom: 1,
-    gap: 1,
-    visible: false,
-  });
-  const onboardingObject = new TextRenderable(renderer, {
-    id: "keating-open-tui-onboarding-object",
-    content: keatingObjectFrame(0, profile.design.glyphMode),
-    fg: accentColor,
-    width: 48,
-    height: 10,
-  });
-  const onboardingCopy = new TextRenderable(renderer, {
-    id: "keating-open-tui-onboarding-copy",
-    content: "",
-    fg: textColor,
-    width: "82%",
-    flexGrow: 1,
-  });
-  const onboardingProgress = new TextRenderable(renderer, {
-    id: "keating-open-tui-onboarding-progress",
-    content: "",
-    fg: mutedColor,
-    width: 72,
-    height: 2,
-  });
-  // Welcome state: the brand mark owns the empty workspace, then steps aside.
-  const splash = new BoxRenderable(renderer, {
-    id: "keating-open-tui-splash",
-    flexGrow: 1,
-    width: "100%",
-    flexDirection: "column",
-    justifyContent: "center",
-    alignItems: "center",
-    gap: 1,
-  });
-  const logo = new TextRenderable(renderer, {
-    id: "keating-open-tui-logo",
-    content: keatingLogoFrame(0, profile.design.glyphMode),
-    fg: accentColor,
-    height: keatingWordmarkHeight(profile.design.glyphMode),
-  });
-  const splashHint = new TextRenderable(renderer, {
-    id: "keating-open-tui-splash-hint",
-    content: "",
-    fg: mutedColor,
-    height: 2,
-  });
-  const indicator = new TextRenderable(renderer, {
-    id: "keating-open-tui-indicator",
-    content: "",
-    fg: accentColor,
-    height: 1,
-    width: "100%",
-    visible: false,
-  });
-  const status = new TextRenderable(renderer, {
-    id: "keating-open-tui-status",
-    content: "Ctrl+P commands  ·  Ctrl+S sessions  ·  Ctrl+T thinking  ·  Ctrl+N new  ·  Ctrl+X stop",
-    fg: mutedColor,
-    height: 1,
-    width: "100%",
-  });
+  const page = new BoxRenderable(renderer, { id: `${id}-page`, width: "100%", height: "100%", flexDirection: "column" });
+
+  const header = new TextRenderable(renderer, { id: `${id}-header`, content: "", height: 1, width: "100%", flexShrink: 0, wrapMode: "none" });
+  const tour = new TourScreen(renderer, { theme, motion });
+  const home = new HomeScreen(renderer, { theme, motion });
+
   const workspace = new BoxRenderable(renderer, {
-    id: "keating-open-tui-workspace",
-    flexGrow: 1,
-    width: "100%",
-    flexDirection: "row",
-    gap: 1,
+    // Sized by what the page leaves over, never by how long the conversation is.
+    id: `${id}-workspace`, flexGrow: 1, flexShrink: 1, flexBasis: 0, width: "100%", flexDirection: "row", visible: false,
   });
-  const scroll = new ScrollBoxRenderable(renderer, {
-    id: "keating-open-tui-transcript-scroll",
+  const scroll = createScrollBox(renderer, theme, {
+    id: `${id}-transcript-scroll`,
     flexGrow: 1,
-    border: false,
-    paddingLeft: 1,
-    paddingRight: 1,
-    scrollY: true,
     stickyScroll: true,
     stickyStart: "bottom",
     // A short conversation sits on the composer, the way it is read and
     // written, instead of hanging from the header over an empty pane.
     contentOptions: { justifyContent: "flex-end" },
-    scrollbarOptions: ascii ? { visible: false } : undefined,
   });
   const transcript = new SacredTranscriptRenderable(renderer, {
-    id: "keating-open-tui-transcript",
+    id: `${id}-transcript`,
     entries: [],
     streaming: null,
-    profile,
-    width: Math.max(20, renderer.terminalWidth - 6),
-    syntaxStyle: markdownSyntaxStyle(profile),
-    emptyText: "Ask a question, continue a learning goal, or type /shell for the classic Pi interface.",
-    tableOptions: {
-      style: "columns",
-      widthMode: "full",
-      columnFitter: "proportional",
-      wrapMode: "word",
-      borders: false,
-      borderColor,
-    },
+    theme,
+    width: Math.max(20, renderer.terminalWidth),
+    syntaxStyle: markdownSyntaxStyle(theme),
   });
-  const activityRail = new BoxRenderable(renderer, {
-    id: "keating-open-tui-activity-rail",
-    width: 30,
-    height: "100%",
-    border: ["left"],
-    borderStyle: "single",
-    customBorderChars,
-    borderColor,
-    paddingLeft: 2,
-    paddingTop: 1,
-  });
-  const activity = new TextRenderable(renderer, {
-    id: "keating-open-tui-activity",
-    content: "SESSION\nnew session\n\nACTIVITY\n· No tool activity yet",
-    fg: mutedColor,
-    width: "100%",
-  });
+
+  // The signal lies over the frame, so the two share a box of the frame's size.
+  const composer = new BoxRenderable(renderer, { id: `${id}-composer`, width: "100%", height: COMPOSER_ROWS, flexShrink: 0 });
   const inputFrame = new BoxRenderable(renderer, {
-    id: "keating-open-tui-input-frame",
+    id: `${id}-input-frame`,
     width: "100%",
-    height: 3,
+    height: COMPOSER_ROWS,
     border: true,
-    borderStyle: ascii ? "single" : "rounded",
-    customBorderChars,
-    borderColor,
+    ...theme.frame,
+    borderColor: theme.ink("border"),
     flexDirection: "row",
-    paddingLeft: 1,
+    // The frame's own edge is one cell; the words line up with every other line's.
+    paddingLeft: PAGE_WORDS - 3,
     paddingRight: 1,
     alignItems: "center",
     gap: 1,
   });
   const inputPrompt = new TextRenderable(renderer, {
-    id: "keating-open-tui-input-prompt",
-    content: ascii ? ">" : "›",
-    fg: accentColor,
-    width: 1,
-    height: 1,
+    id: `${id}-input-prompt`, content: theme.ascii ? ">" : "›", ...theme.type("accent"), width: 1, height: 1, flexShrink: 0,
   });
   const input = new InputRenderable(renderer, {
-    id: "keating-open-tui-input",
+    id: `${id}-input`,
     flexGrow: 1,
-    placeholder: ascii ? "Message Keating..." : "Message Keating…",
-    textColor,
-    placeholderColor: mutedColor,
-    backgroundColor: surfaceColor,
-    focusedBackgroundColor: surfaceColor,
-    focusedTextColor: textColor,
+    // OpenTUI stops at a thousand characters, which a pasted passage easily exceeds.
+    maxLength: 100_000,
+    placeholder: theme.ascii ? "Message Keating..." : "Message Keating…",
+    textColor: theme.ink("text"),
+    placeholderColor: theme.ink("muted"),
+    backgroundColor: surface,
+    focusedBackgroundColor: surface,
+    focusedTextColor: theme.ink("text"),
+    cursorColor: theme.ink("accent"),
   });
+  const signal = new ActivitySignalRenderable(renderer, {
+    id: `${id}-signal`, theme, motion, position: "absolute", top: 0, left: 0, width: "100%", height: COMPOSER_ROWS,
+  });
+  const status = new TextRenderable(renderer, { id: `${id}-status`, content: "", height: 1, width: "100%", flexShrink: 0, wrapMode: "none" });
 
   scroll.add(transcript);
-  activityRail.add(activity);
   workspace.add(scroll);
-  workspace.add(activityRail);
   inputFrame.add(inputPrompt);
   inputFrame.add(input);
-  onboarding.add(onboardingObject);
-  onboarding.add(onboardingCopy);
-  onboarding.add(onboardingProgress);
-  splash.add(logo);
-  splash.add(splashHint);
-  shell.add(header);
-  shell.add(onboarding);
-  shell.add(splash);
-  shell.add(workspace);
-  shell.add(indicator);
-  shell.add(inputFrame);
-  shell.add(status);
+  composer.add(inputFrame);
+  composer.add(signal);
+  for (const part of [header, tour.root, home.root, workspace, composer, status]) page.add(part);
+  desk.add(page);
+  shell.add(desk);
   renderer.root.add(shell);
-  /**
-   * The Three.js mark needs a WebGPU device. When there is none the flat
-   * wordmark in `logo` already carries the splash, so a null result is silent.
-   */
-  const threeLogo = await tryCreateThreeLogo(renderer, {
-    id: "keating-open-tui-three-logo",
-    height: 8,
-    edgeColor: profile.design.colors.accent?.truecolor ?? "#e7a04f",
-    fillColor: theme.configuredSurfaceColor ?? "#12160f",
-  });
-  if (threeLogo) splash.add(threeLogo, 0);
 
   return {
-    shell, header, onboarding, onboardingObject, onboardingCopy, onboardingProgress,
-    splash, logo, splashHint, indicator, status, workspace, scroll, transcript,
-    activityRail, activity, inputFrame, inputPrompt, input, threeLogo,
+    shell, desk, page, header, tour, home, workspace, scroll, transcript, composer, inputFrame, inputPrompt, input, signal, status,
   };
 }

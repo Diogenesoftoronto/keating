@@ -22,7 +22,6 @@ export async function showProviderLogin(deps: ProviderDeps): Promise<boolean> {
       providerLabels[index]!,
       provider.methods.map((method) => provider.methodLabels[method]).filter(Boolean).join(" or "),
     ])),
-    showDescription: true,
   });
   if (selected === undefined) return false;
   const provider = providers[providerLabels.indexOf(selected)];
@@ -141,7 +140,6 @@ export async function showModelPicker(deps: ProviderDeps): Promise<void> {
     const providerLabels = [...providers.map((provider) => provider.label), connectProvider];
     const selectedProvider = await presentSelect(modelPickerTitle(models), providerLabels, {
       descriptions: new Map(providers.map((provider) => [provider.label, provider.description])),
-      showDescription: true,
       initialFocus: "list",
     });
     if (selectedProvider === undefined) return;
@@ -154,7 +152,6 @@ export async function showModelPicker(deps: ProviderDeps): Promise<void> {
     const choices = modelChoices(models.filter((model) => model.provider === provider.provider), current);
     const selected = await presentSelect(`Model · ${provider.provider}`, choices.map((choice) => choice.label), {
       descriptions: new Map(choices.map((choice) => [choice.label, choice.description])),
-      showDescription: false,
     });
     if (selected === undefined) return;
     const choice = choices.find((candidate) => candidate.label === selected);

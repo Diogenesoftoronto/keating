@@ -19,7 +19,7 @@ A scenario is JSON:
       "env": {"KEATING_THEME": "light"},
       "prompt": "Optional first message",
       "onboarded": true,
-      "files": {".keating/state/learner.json": {...}},
+      "files": {".keating/state/learner.json": {...}},   "{project}" in a string is its path
       "steps": [
         {"until": "Ask Keating"},          wait for text on screen
         {"strip": "intro", "frames": 8, "every": 0.12},
@@ -476,7 +476,7 @@ def prepare_project(root: Path, scenario: dict, port: int) -> None:
         write_json(root / ".keating" / "state" / "tui-onboarding.json",
                    {"schemaVersion": 1, "lastSeenVersion": version, "completedAt": "2026-12-25T09:00:00.000Z"})
     for path, value in scenario.get("files", {}).items():
-        write_json(root / path, value)
+        write_json(root / path, value.replace("{project}", str(root)) if isinstance(value, str) else value)
 
 
 def record(scenario: dict, out: Path) -> Path:

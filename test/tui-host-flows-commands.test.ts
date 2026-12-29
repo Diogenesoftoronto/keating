@@ -6,6 +6,7 @@ import { exitToShell, runCommand, runCommandAndRefocus } from "../src/tui/host/f
 import { showCommandPalette, showFileReferencePicker, showTranscriptSearch, showUiActions } from "../src/tui/host/flows/pickers.js";
 import { presentPromptOutcome, retryLastPrompt, runExplicitShell, submit } from "../src/tui/host/flows/prompt.js";
 import { showDebug, showSettings } from "../src/tui/host/flows/settings.js";
+import { SPEAKING, THINKING } from "../src/tui/activity.js";
 import { TUI_COMMANDS, type TranscriptEntry } from "../src/tui/view-model.js";
 import { TUI_DEBUG_ACTIONS } from "../src/tui/debug.js";
 import { TUI_SETTINGS_ACTIONS } from "../src/tui/settings.js";
@@ -16,6 +17,8 @@ let harness: FlowHarness | undefined;
 afterEach(async () => { await harness?.destroy(); harness = undefined; });
 
 const entry = (id: string, title: string, body = ""): TranscriptEntry => ({ id, kind: "notice", title, body });
+/** A turn of the conversation, which takes the home screen's place. */
+const said = (id: string, title: string, body: string): TranscriptEntry => ({ id, kind: "user", title, body });
 
 describe("showCommandPalette", () => {
   test("lists every local command first, then Pi commands, and runs the chosen local command", async () => {
@@ -44,8 +47,8 @@ describe("showCommandPalette", () => {
 describe("showTranscriptSearch / showUiActions", () => {
   test("search offers numbered entries, jumps, and focuses the transcript", async () => {
     harness = await createFlowHarness();
-    harness.ctx.view.appendEntry(entry("a", "Alpha", "first body"));
-    harness.ctx.view.appendEntry(entry("b", "Beta", "second   body"));
+    harness.ctx.view.appendEntry(said("a", "Alpha", "first body"));
+    harness.ctx.view.appendEntry(said("b", "Beta", "second   body"));
     harness.script(choose("Beta"));
     await showTranscriptSearch(harness.ctx);
     const dialog = harness.dialogs[0]!;
@@ -299,7 +302,7 @@ describe("recovery", () => {
     expect(restorePendingDraft(harness.ctx, "provider timeout")).toBe("draft");
     expect(harness.composer.value).toBe("draft");
     expect(harness.entries()[0]!.body).toContain("provider timeout");
-    expect(harness.status()).toContain("Ctrl+R retries");
+    expect(harness.status()).toContain("^R retries");
   });
 
   function fakeEvents() {
@@ -363,16 +366,16 @@ describe("recovery", () => {
     expect(harness.entries()).toEqual([]);
   });
 
-  test("activity phases follow tool and message events", async () => {
+  test("the activity follows tool and message events", async () => {
     harness = await createFlowHarness();
     const events = fakeEvents();
     attachRecoveryEvents({ ...harness.ctx, client: events.client as never });
-    events.emit({ type: "tool_execution_start", toolName: "search" });
-    expect([harness.state.activityPhase, harness.state.activityDetail]).toEqual(["tool", "search"]);
+    events.emit({ type: "tool_execution_start", toolName: "read", args: { path: "notes/limits.md" } });
+    expect(harness.state.activity).toEqual({ phase: "reading", label: "Reading", note: "notes/limits.md" });
     events.emit({ type: "tool_execution_end" });
-    expect([harness.state.activityPhase, harness.state.activityDetail]).toEqual(["thinking", undefined]);
+    expect(harness.state.activity).toEqual(THINKING);
     events.emit({ type: "message_update", message: { role: "assistant" } });
-    expect(harness.state.activityPhase).toBe("responding");
+    expect(harness.state.activity).toEqual(SPEAKING);
     events.emit(null);
     events.emit("not an event");
   });

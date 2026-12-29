@@ -16,6 +16,9 @@ export interface TranscriptSearchResult {
   excerpt: string;
 }
 
+/** Below any label that contains the query, above any that merely has its letters in order. */
+const DESCRIPTION_SCORE = 300;
+
 function tokens(query: string): string[] {
   return query.toLowerCase().trim().split(/\s+/).filter(Boolean).slice(0, 12);
 }
@@ -39,7 +42,11 @@ export function searchScore(value: string, query: string): number {
   return score;
 }
 
-/** Filter an option list while retaining stable, keyboard-friendly ordering. */
+/**
+ * Filter an option list while retaining stable, keyboard-friendly ordering.
+ * Scattered letters are enough to find a label; a description has to contain
+ * what was typed, or nearly every sentence would match.
+ */
 export function filterSearchOptions(
   options: readonly SearchOption[],
   query: string,
@@ -49,7 +56,7 @@ export function filterSearchOptions(
   return options
     .map((option, index) => {
       const labelScore = searchScore(option.label, needle);
-      const descriptionScore = option.description ? searchScore(option.description, needle) : -1;
+      const descriptionScore = option.description?.toLowerCase().includes(needle.toLowerCase()) ? DESCRIPTION_SCORE : -1;
       const score = !needle ? 0 : Math.max(labelScore, descriptionScore);
       return { ...option, score, index };
     })

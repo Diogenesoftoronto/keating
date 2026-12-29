@@ -55,6 +55,7 @@ export class MotionScheduler {
   private readonly clock: MotionClock;
   private readonly playing = new Set<PlayingTrack>();
   private timer: unknown = null;
+  private destroyed = false;
 
   constructor(options: { moving: boolean; clock?: MotionClock }) {
     this.moving = options.moving;
@@ -66,7 +67,13 @@ export class MotionScheduler {
     return this.playing.size;
   }
 
+  /** Milliseconds on the clock the tracks run by, for lengths of time that outlast one track. */
+  now(): number {
+    return this.clock.now();
+  }
+
   play(track: MotionTrack): MotionHandle {
+    if (this.destroyed) return FINISHED;
     if (!this.moving && !track.informs) {
       track.draw(track.duration ?? 0);
       track.done?.();
@@ -99,8 +106,9 @@ export class MotionScheduler {
     return this.play({ draw() {}, duration: delay, every: delay, done: then });
   }
 
-  /** Stop everything and drop the timer. */
+  /** Stop everything, drop the timer and take nothing new: there is no screen left to draw on. */
   destroy(): void {
+    this.destroyed = true;
     this.playing.clear();
     this.arm();
   }

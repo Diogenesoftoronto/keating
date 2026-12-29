@@ -1,36 +1,60 @@
 /**
- * Modal overlays for the OpenTUI host: a filterable select list and a text
- * prompt. `createTuiDialogs` owns the overlay lifecycle (build, abort-signal
- * wiring, full teardown with `destroyRecursively`) and returns focus to the
- * area that was focused when the dialog opened. At most one dialog is live.
- * Open/close are reported through callbacks so the key reducer never sees
- * renderables.
+ * Modal overlays for the OpenTUI host: a list to choose from and a line to
+ * write. `createTuiDialogs` owns their lifecycle (build, abort-signal wiring,
+ * full teardown) and returns focus to the area that was focused when the first
+ * one opened. A dialog that opens while another is up lies over it; only the
+ * topmost takes keys, and the one beneath takes them back when it closes.
+ * Opening and closing are reported through callbacks, so the key reducer never
+ * sees renderables.
  */
 import {
   BoxRenderable,
+  CliRenderEvents,
   InputRenderable,
   InputRenderableEvents,
-  RGBA,
-  ScrollBoxRenderable,
-  SelectRenderable,
   SelectRenderableEvents,
   TextRenderable,
   type CliRenderer,
+  type Renderable,
 } from "@opentui/core";
-import { filterSearchOptions, type SearchOption } from "../search.js";
-import { overlayHeaderLines, overlayResponseTone, truncateOverlayLabel } from "../overlay.js";
-import { sacredTextWidth } from "../sacred.js";
+import type { MotionScheduler } from "../motion/scheduler.js";
+import {
+  OVERLAY_FRAME,
+  overlayBox,
+  overlayHotkeys,
+  overlayOptionRow,
+  overlayTitle,
+  overlayWidth,
+  type OverlayTitle,
+} from "../overlay.js";
+import { PAGE_GLYPH, PAGE_WORDS } from "../page.js";
+import { filterSearchOptions } from "../search.js";
+import { SacredMenuRenderable, menuHeight, menuLines, menuOption, menuWidth, type SacredMenuRow } from "../sacred-menu.js";
+import { asciiText, sacredTextWidth, sacredWrapText } from "../sacred.js";
+import { DialogFrame } from "./dialog-frame.js";
 import type { TuiFocusArea } from "./interaction.js";
-import { openTuiColor, type TuiTheme } from "./theme.js";
+import { createScrollBox } from "./scroll-box.js";
+import { chromeText, type TuiTheme } from "./theme.js";
+import type { HostComposer, HostStatusLine } from "./view.js";
 
 export interface SelectPresentationOptions {
-  /** Keep the filter field focused so typing immediately narrows the list. */
+  /** "list" leaves the filter out however many options there are; "filter" always offers it. */
   initialFocus?: "filter" | "list";
+  /** Supporting words per option, for options that are plain strings. */
   descriptions?: ReadonlyMap<string, string>;
-  showDescription?: boolean;
+  /** How each option is shown. The option string itself stays what the dialog resolves with. */
+  rows?: ReadonlyMap<string, SacredMenuRow>;
+  /** Option the list opens on. */
+  selected?: string;
   signal?: AbortSignal;
-  /** Full confirmation text, kept out of the truncated heading. */
+  /** Text to read before choosing; it scrolls when it is long. */
   message?: string;
+  /**
+   * Deal with a choice while the dialog stays up, as a panel of settings does.
+   * Resolve with how the options read now, or with nothing to let the choice
+   * close the dialog as usual.
+   */
+  keepOpen?(option: string): Promise<ReadonlyMap<string, SacredMenuRow> | undefined>;
 }
 
 export interface TextInputPresentationOptions {
@@ -42,17 +66,19 @@ export interface TextInputPresentationOptions {
 export interface TuiDialogDeps {
   renderer: CliRenderer;
   theme: TuiTheme;
-  /** Root box that overlays are mounted on. */
-  shell: BoxRenderable;
+  motion: MotionScheduler;
+  /** The box dialogs lie over and are centred in: the terminal beside the side panel. */
+  desk: Pick<BoxRenderable, "add">;
+  /** Columns the side panel takes from the terminal; 0 while it is closed. */
+  panelWidth(): number;
   /** Composer input; receives a preserved draft when a text dialog is cancelled. */
-  input: InputRenderable;
-  status: TextRenderable;
+  input: Pick<HostComposer, "value">;
+  status: HostStatusLine;
   getFocusArea(): TuiFocusArea;
   setFocusArea(area: TuiFocusArea): void;
-  isSidebarVisible(): boolean;
-  /** Called when a dialog goes on screen; `scrollable` means it has a PgUp/PgDn body. */
+  /** Called when a dialog takes the keys; `scrollable` means it has a PgUp/PgDn body. */
   onOpen(scrollable: boolean): void;
-  /** Called once when the dialog is torn down, whatever the cause. */
+  /** Called once no dialog is left on screen, whatever the cause. */
   onClose(): void;
 }
 
@@ -65,252 +91,326 @@ export interface TuiDialogs {
   cancel(): void;
   /** Page the dialog body. Returns false when the open dialog has no scrollable body. */
   scroll(direction: -1 | 1): boolean;
+  /** Move the selection of the open list without taking the keyboard from its filter. */
+  move(direction: -1 | 1): void;
   focusNext(): void;
   focusPrevious(): void;
   /** True when the filter field of a select dialog holds focus. */
   searchFocused(): boolean;
 }
 
-export function createTuiDialogs(deps: TuiDialogDeps): TuiDialogs {
-  const { renderer, theme, shell, input, status, getFocusArea, setFocusArea, isSidebarVisible, onOpen, onClose } = deps;
-  const { textColor, mutedColor, accentColor, borderColor, sidebarSurfaceColor, customBorderChars } = theme;
-  const presentationProfile = theme.profile;
-  let dialogCancel: (() => void) | null = null;
-  let dialogScroll: ((direction: number) => void) | null = null;
-  let dialogFocusNext: (() => void) | null = null;
-  let dialogFocusPrevious: (() => void) | null = null;
-  let dialogSearchInput: InputRenderable | null = null;
+/** One dialog on screen, as the keyboard sees it. */
+interface LiveDialog {
+  /** What Tab moves between; the first takes the keyboard when the dialog opens. */
+  readonly stops: readonly [Renderable, ...Renderable[]];
+  readonly filter?: InputRenderable;
+  /** Fit the dialog to the desk; called again when the terminal changes size. */
+  place(): void;
+  cancel(): void;
+  scroll?(direction: -1 | 1): void;
+  move?(direction: -1 | 1): void;
+}
 
-  const presentSelect = (title: string, options: string[], presentation: SelectPresentationOptions = {}): Promise<string | undefined> =>
-    new Promise((resolve) => {
-      const returnFocus = getFocusArea();
-      const overlayWidth = Math.max(24, Math.floor(renderer.terminalWidth * 0.8));
-      const innerWidth = Math.max(12, overlayWidth - 4);
-      // One header row: what this is on the left, the two keys that matter on
-      // the right. Typing filters, so the filter row needs no instructions.
-      const hint = presentation.message ? "PgUp/PgDn read · esc" : "↵ select · esc";
-      const titleLines = overlayHeaderLines(title, hint, innerWidth);
-      const maxHeight = Math.max(10, renderer.terminalHeight - 6);
-      // The border uses two rows; the filter row and its gap use two more.
-      const chromeRows = titleLines.length + 4;
-      const availableRows = Math.max(1, maxHeight - chromeRows);
-      const optionRows = Math.min(Math.max(1, options.length), presentation.message ? Math.max(1, Math.floor(availableRows / 2)) : availableRows);
-      const messageLines = presentation.message?.split("\n").reduce((count, line) => count + Math.max(1, Math.ceil(sacredTextWidth(line) / Math.max(1, innerWidth - 1))), 0) ?? 0;
-      const messageRows = Math.min(messageLines, Math.max(1, availableRows - optionRows));
-      const optionName = (option: string) => truncateOverlayLabel(option, Math.max(8, innerWidth - 2));
-      const modal = new BoxRenderable(renderer, {
-        id: `keating-dialog-${Date.now()}`,
-        width: "80%",
-        height: Math.min(maxHeight, chromeRows + optionRows + (presentation.message ? messageRows : 0)),
-        position: "absolute",
-        top: "10%",
-        left: "10%",
-        zIndex: 30,
-        flexDirection: "column",
-        border: true,
-        borderStyle: presentationProfile.design.glyphMode === "ascii" ? "single" : "rounded",
-        customBorderChars,
-        borderColor,
-        backgroundColor: sidebarSurfaceColor,
-        shouldFill: true,
-        paddingLeft: 1,
-        paddingRight: 1,
-      });
-      const titleView = new TextRenderable(renderer, {
-        content: titleLines.join("\n"),
-        fg: mutedColor,
-        bg: sidebarSurfaceColor,
-        height: titleLines.length,
-      });
-      const filterInput = new InputRenderable(renderer, {
-        id: `keating-select-filter-${Date.now()}`,
-        width: "100%",
-        marginBottom: 1,
-        placeholder: presentationProfile.design.glyphMode === "ascii" ? "> filter" : "› filter",
-        textColor,
-        placeholderColor: mutedColor,
-        backgroundColor: sidebarSurfaceColor,
-        focusedBackgroundColor: sidebarSurfaceColor,
-        focusedTextColor: textColor,
-      });
-      const select = new SelectRenderable(renderer, {
-        id: `keating-select-${Date.now()}`,
-        flexGrow: 1,
-        options: options.map((option) => ({ name: optionName(option), description: presentation.descriptions?.get(option) ?? "", value: option })),
-        showDescription: presentation.showDescription ?? false,
-        // The highlight bar already marks the row; a second arrow is noise.
-        showSelectionIndicator: false,
-        wrapSelection: true,
-        backgroundColor: sidebarSurfaceColor,
-        textColor: textColor,
-        focusedBackgroundColor: sidebarSurfaceColor,
-        focusedTextColor: textColor,
-        selectedBackgroundColor: accentColor,
-        selectedTextColor: sidebarSurfaceColor,
-        descriptionColor: mutedColor,
-        selectedDescriptionColor: sidebarSurfaceColor,
-      });
-      const paintSelectedResponse = () => {
-        const value = select.getSelectedOption()?.value;
-        const role = overlayResponseTone(typeof value === "string" ? value : "");
-        select.selectedBackgroundColor = openTuiColor(presentationProfile, role) ?? RGBA.defaultForeground();
-      };
-      modal.add(titleView);
-      if (presentation.message) {
-        const body = new ScrollBoxRenderable(renderer, { width: "100%", height: messageRows, flexShrink: 0, scrollY: true, scrollX: false });
-        body.add(new TextRenderable(renderer, { content: presentation.message, width: "100%", wrapMode: "word", fg: textColor, bg: sidebarSurfaceColor }));
-        modal.add(body);
-        dialogScroll = (direction) => body.scrollBy(direction * Math.max(1, messageRows - 1));
-      }
-      modal.add(filterInput);
-      modal.add(select);
-      shell.add(modal);
-      let done = false;
-      let onAbort: (() => void) | undefined;
-      const finish = (value?: string) => {
-        if (done) return;
-        done = true;
-        if (onAbort) presentation.signal?.removeEventListener("abort", onAbort);
-        dialogCancel = null;
-        dialogScroll = null;
-        dialogFocusNext = null;
-        dialogFocusPrevious = null;
-        dialogSearchInput = null;
+/** Up to this many options are read at a glance and need no filter. */
+const SHORT_LIST = 7;
+/** Rows kept under a list for the words that did not fit in the selected row. */
+const MAX_REST = 3;
+
+export function createTuiDialogs(deps: TuiDialogDeps): TuiDialogs {
+  const { renderer, theme, motion, desk, panelWidth, input, status, getFocusArea, setFocusArea, onOpen, onClose } = deps;
+  const { ascii } = theme;
+  const plain = (text: string) => (ascii ? asciiText(text) : text);
+  const stack: LiveDialog[] = [];
+  let returnFocus: TuiFocusArea = "composer";
+  let sequence = 0;
+
+  const deskSize = () => ({ width: renderer.terminalWidth - panelWidth(), height: renderer.terminalHeight });
+  const takeKeys = (dialog: LiveDialog) => {
+    onOpen(dialog.scroll !== undefined);
+    dialog.stops[0].focus();
+  };
+  const placeAll = () => { for (const dialog of stack) dialog.place(); };
+
+  /**
+   * Build a dialog in a frame, run it until something finishes it, and put
+   * everything back. `closing` runs just before the dialog is taken down, and
+   * may return what is left to do once the keyboard is back where it was.
+   */
+  const present = (
+    { heading, hints, signal, closing }: { heading: string; hints: string; signal?: AbortSignal; closing?(cancelled: boolean): (() => void) | undefined },
+    build: (frame: DialogFrame, id: string, finish: (value?: string) => void, fail: (error: unknown) => void) => Omit<LiveDialog, "cancel">,
+  ): Promise<string | undefined> => new Promise((resolve, reject) => {
+    if (signal?.aborted) return resolve(undefined);
+    const id = `keating-dialog-${sequence += 1}`;
+    const finish = (value?: string, cancelled = false) => {
+      const at = stack.indexOf(dialog);
+      if (at < 0) return;
+      signal?.removeEventListener("abort", onAbort);
+      const afterwards = closing?.(cancelled);
+      const hadKeys = at === stack.length - 1;
+      stack.splice(at, 1);
+      frame.destroy();
+      const beneath = stack.at(-1);
+      if (!beneath) {
+        renderer.off(CliRenderEvents.RESIZE, placeAll);
         onClose();
-        // OpenTUI's remove() only detaches; destroy the complete modal tree so
-        // repeated palettes do not retain inputs, listeners, buffers, or Yoga nodes.
-        modal.destroyRecursively();
-        setFocusArea(returnFocus === "sidebar" && !isSidebarVisible() ? "composer" : returnFocus);
-        resolve(value);
-      };
-      onAbort = () => finish(undefined);
-      const updateOptions = () => {
-        const ranked = filterSearchOptions(options.map((option): SearchOption => ({ label: option, value: option })), filterInput.value);
-        select.options = ranked.length > 0
-          ? ranked.map((option) => ({ name: optionName(option.label), description: presentation.descriptions?.get(option.label) ?? "", value: option.value }))
-          : [{ name: "No matching options", description: "Clear the filter or press Esc", value: undefined }];
-        select.setSelectedIndex(0);
-        paintSelectedResponse();
-      };
-      filterInput.on(InputRenderableEvents.INPUT, updateOptions);
-      filterInput.on(InputRenderableEvents.ENTER, () => select.focus());
-      dialogCancel = () => finish(undefined);
-      onOpen(dialogScroll !== null);
-      dialogSearchInput = filterInput;
-      dialogFocusNext = () => select.focus();
-      dialogFocusPrevious = () => filterInput.focus();
-      select.on(SelectRenderableEvents.SELECTION_CHANGED, paintSelectedResponse);
-      select.on(SelectRenderableEvents.ITEM_SELECTED, () => {
-        const value = select.getSelectedOption()?.value;
-        if (typeof value === "string") finish(value);
-      });
-      if (presentation.signal?.aborted) {
-        finish(undefined);
-        return;
-      }
-      presentation.signal?.addEventListener("abort", onAbort, { once: true });
-      paintSelectedResponse();
-      if (presentation.initialFocus === "list") select.focus();
-      else filterInput.focus();
+        setFocusArea(returnFocus === "sidebar" && panelWidth() === 0 ? "composer" : returnFocus);
+      } else if (hadKeys) takeKeys(beneath);
+      afterwards?.();
+      resolve(value);
+    };
+    const onAbort = () => finish(undefined);
+    const frame = new DialogFrame(renderer, { id, theme, motion, heading, hints, onOutside: () => { if (stack.at(-1) === dialog) finish(undefined, true); } });
+    const fail = (error: unknown) => {
+      reject(error instanceof Error ? error : new Error(String(error)));
+      finish();
+    };
+    const dialog: LiveDialog = { ...build(frame, id, finish, fail), cancel: () => finish(undefined, true) };
+    if (stack.length === 0) {
+      returnFocus = getFocusArea();
+      renderer.on(CliRenderEvents.RESIZE, placeAll);
+    }
+    stack.push(dialog);
+    signal?.addEventListener("abort", onAbort, { once: true });
+    dialog.place();
+    desk.add(frame.root);
+    takeKeys(dialog);
+    frame.unfold();
+  });
+
+  /** The words above the choices, wrapped here so that their rows can be counted. */
+  const leadText = (id: string, { lead, question }: OverlayTitle) => {
+    const text = new TextRenderable(renderer, {
+      id: `${id}-lead`, content: "", ...theme.type(question ? "text" : "muted", question), width: "100%",
+      marginLeft: PAGE_WORDS - PAGE_GLYPH, marginBottom: 1, flexShrink: 0, visible: lead !== "",
     });
+    /** Wrap for `width` cells of content and say how many rows that takes, blank line included. */
+    const wrap = (width: number) => {
+      if (!lead) return 0;
+      const lines = sacredWrapText(plain(lead), Math.max(8, width - (PAGE_WORDS - PAGE_GLYPH) - 1));
+      text.content = lines.join("\n");
+      text.height = lines.length;
+      return lines.length + 1;
+    };
+    return { text, wrap };
+  };
+
+  const field = (id: string, options: { value?: string; placeholder: string; secret?: boolean }) => {
+    const row = new BoxRenderable(renderer, { id: `${id}-field`, width: "100%", height: 1, flexDirection: "row", gap: 1, flexShrink: 0 });
+    row.add(new TextRenderable(renderer, { id: `${id}-prompt`, content: ascii ? ">" : "›", ...theme.type("accent"), width: 1, height: 1, flexShrink: 0 }));
+    const line = new InputRenderable(renderer, {
+      id: `${id}-input`,
+      // A secret is typed off screen; what shows in its place is only how long it is.
+      ...(options.secret ? { position: "absolute", left: -1_000, width: 40 } as const : { flexGrow: 1 }),
+      value: options.value ?? "",
+      maxLength: 100_000,
+      placeholder: plain(options.placeholder),
+      textColor: theme.ink("text"),
+      placeholderColor: theme.ink("muted"),
+      backgroundColor: theme.ground("surface"),
+      focusedBackgroundColor: theme.ground("surface"),
+      focusedTextColor: theme.ink("text"),
+      cursorColor: theme.ink("accent"),
+      showCursor: !options.secret,
+    });
+    row.add(line);
+    if (options.secret) {
+      const shown = new TextRenderable(renderer, { id: `${id}-hidden`, content: "", flexGrow: 1, height: 1, wrapMode: "none" });
+      const paint = () => {
+        const length = [...line.value].length;
+        shown.content = chromeText(theme, length === 0
+          ? [{ text: plain(options.placeholder), ink: "muted" }]
+          : [{ text: (ascii ? "*" : "•").repeat(Math.min(length, 24)), ink: "text" }, { text: `  ${length} character${length === 1 ? "" : "s"}`, ink: "muted" }]);
+      };
+      line.on(InputRenderableEvents.INPUT, paint);
+      paint();
+      row.add(shown);
+    }
+    return { row, line };
+  };
+
+  const presentSelect = (title: string, options: string[], presentation: SelectPresentationOptions = {}): Promise<string | undefined> => {
+    const titled = overlayTitle(title);
+    const read = (given = presentation.rows) => (
+      options.map((option) => given?.get(option) ?? overlayOptionRow(option, presentation.descriptions?.get(option)))
+    );
+    let rows = read();
+    const filtered = presentation.initialFocus === "filter" || (presentation.initialFocus !== "list" && options.length > SHORT_LIST);
+    const hints = [
+      ...(presentation.message ? ["PgUp/PgDn read"] : filtered ? ["↑/↓ move"] : []),
+      "↵ choose", "esc close",
+    ].join(" · ");
+    return present({ heading: titled.heading, hints, signal: presentation.signal }, (frame, id, finish, fail) => {
+      const { text: lead, wrap: wrapLead } = leadText(id, titled);
+      frame.content.add(lead);
+
+      const message = plain(presentation.message ?? "");
+      const body = message ? createScrollBox(renderer, theme, {
+        id: `${id}-message`, width: "100%", flexShrink: 0, marginBottom: 1, paddingLeft: PAGE_WORDS - PAGE_GLYPH,
+      }) : undefined;
+      if (body) {
+        // A click in the text must not take the keyboard from the choices.
+        body.focusable = false;
+        body.add(new TextRenderable(renderer, { id: `${id}-message-text`, content: message, width: "100%", wrapMode: "word", ...theme.type("text") }));
+        frame.content.add(body);
+      }
+
+      const search = filtered ? field(id, { placeholder: "Type to filter" }) : undefined;
+      const count = new TextRenderable(renderer, { id: `${id}-count`, content: "", ...theme.type("muted"), height: 1, flexShrink: 0 });
+      if (search) {
+        search.row.marginBottom = 1;
+        search.row.paddingRight = 1;
+        search.row.add(count);
+        frame.content.add(search.row);
+      }
+
+      const list = new SacredMenuRenderable(renderer, {
+        id: `${id}-list`, theme, width: "100%", flexShrink: 0,
+        // The filter hands Enter and the arrows to the list, so the bar is filled whichever of the two is focused.
+        emphasis: "always",
+        options: rows.map((row, index) => menuOption(row, options[index])),
+      });
+      frame.content.add(list);
+      /** What the selected row had to leave out, in full. */
+      const rest = new TextRenderable(renderer, {
+        id: `${id}-rest`, content: "", ...theme.type("muted"), width: "100%", marginTop: 1, marginLeft: PAGE_WORDS - PAGE_GLYPH, flexShrink: 0, visible: false,
+      });
+      frame.content.add(rest);
+
+      let restWidth = 0;
+      const wholeRow = (row: SacredMenuRow) => sacredWrapText(plain([row.label, row.detail].filter(Boolean).join(" · ").replace(/\s+/g, " ")), restWidth);
+      const paintSelection = () => {
+        const row = (list.getSelectedOption() as ReturnType<typeof menuOption> | null)?.row;
+        list.fill = row?.ink && row.ink !== "muted" ? row.ink : "fill";
+        if (row) rest.content = wholeRow(row).slice(0, MAX_REST).join("\n");
+      };
+      const place = () => {
+        const at = deskSize();
+        const longest = Math.max(0, ...message.split("\n").map(sacredTextWidth));
+        const width = overlayWidth(at, Math.max(menuWidth(rows), sacredTextWidth(titled.lead) + 3, longest + 4));
+        const inside = width - OVERLAY_FRAME.columns;
+        restWidth = inside - (PAGE_WORDS - PAGE_GLYPH) - 1;
+        const cut = menuLines(rows, { width: inside, glyphMode: theme.profile.design.glyphMode }).cut;
+        const restRows = Math.min(MAX_REST, Math.max(0, ...[...cut].map((index) => wholeRow(rows[index]!).length)));
+        rest.visible = restRows > 0;
+        rest.height = restRows;
+        const fixed = wrapLead(inside) + (search ? 2 : 0) + (body ? 1 : 0) + (restRows > 0 ? restRows + 1 : 0);
+        const box = overlayBox(at, width, { fixed, body: message ? sacredWrapText(message, inside - 4).length : 0, list: menuHeight(rows) });
+        if (body) body.height = box.body;
+        list.height = box.list;
+        frame.place(box);
+        paintSelection();
+      };
+      const narrow = (query: string) => {
+        const found = filterSearchOptions(rows.map((row, index) => ({ label: row.label, description: `${row.detail ?? ""} ${options[index]}`, value: String(index) })), query);
+        const searching = query.trim() !== "";
+        list.query = query;
+        // Ranked by how well they match, the rows no longer stand in their groups.
+        list.options = found.length > 0
+          ? found.map(({ value }) => menuOption(searching ? { ...rows[Number(value)]!, group: undefined } : rows[Number(value)]!, options[Number(value)]))
+          : [menuOption({ label: `Nothing matches "${query.trim()}"`, ink: "muted" }, undefined)];
+        list.setSelectedIndex(0);
+        count.content = searching ? `${found.length} of ${rows.length}` : "";
+        paintSelection();
+      };
+      let working = false;
+      const answer = async (option: string) => {
+        if (!presentation.keepOpen) return finish(option);
+        if (working) return;
+        working = true;
+        try {
+          const next = await presentation.keepOpen(option);
+          if (!next) return finish(option);
+          rows = read(next);
+          const at = list.getSelectedIndex();
+          narrow(search?.line.value ?? "");
+          list.setSelectedIndex(at);
+          place();
+        } catch (error) {
+          fail(error);
+        } finally {
+          working = false;
+        }
+      };
+      const choose = () => {
+        const value: unknown = list.getSelectedOption()?.value;
+        if (typeof value === "string") void answer(value);
+      };
+      list.on(SelectRenderableEvents.SELECTION_CHANGED, paintSelection);
+      list.on(SelectRenderableEvents.ITEM_SELECTED, choose);
+      if (presentation.selected !== undefined) list.selectedIndex = Math.max(0, options.indexOf(presentation.selected));
+
+      if (search) {
+        search.line.on(InputRenderableEvents.INPUT, () => narrow(search.line.value));
+        search.line.on(InputRenderableEvents.ENTER, choose);
+      } else {
+        const hotkeys = overlayHotkeys(rows);
+        list.onKeyDown = (key) => {
+          const index = key.ctrl || key.meta ? undefined : hotkeys.get(key.name.toLowerCase());
+          if (index === undefined) return;
+          key.preventDefault();
+          list.setSelectedIndex(index);
+          choose();
+        };
+      }
+      return {
+        stops: search ? [search.line, list] : [list],
+        filter: search?.line,
+        place,
+        ...(body ? { scroll: (direction: -1 | 1) => body.scrollBy(direction * Math.max(1, body.height - 1)) } : {}),
+        move: (direction) => { if (direction < 0) list.moveUp(); else list.moveDown(); },
+      };
+    });
+  };
 
   const presentTextInput = (
     title: string,
     prefill?: string,
     placeholder?: string,
     presentation: TextInputPresentationOptions = {},
-  ): Promise<string | undefined> =>
-    new Promise((resolve) => {
-      const returnFocus = getFocusArea();
-      const overlayWidth = Math.max(24, Math.floor(renderer.terminalWidth * 0.8));
-      const innerWidth = Math.max(12, overlayWidth - 4);
-      const titleLines = overlayHeaderLines(title, "↵ submit · esc", innerWidth);
-      const modal = new BoxRenderable(renderer, {
-        id: `keating-input-dialog-${Date.now()}`,
-        width: "80%",
-        height: titleLines.length + 3,
-        position: "absolute",
-        top: "30%",
-        left: "10%",
-        zIndex: 30,
-        flexDirection: "column",
-        border: true,
-        borderStyle: presentationProfile.design.glyphMode === "ascii" ? "single" : "rounded",
-        customBorderChars,
-        borderColor,
-        backgroundColor: sidebarSurfaceColor,
-        shouldFill: true,
-        paddingLeft: 1,
-        paddingRight: 1,
-      });
-      const titleView = new TextRenderable(renderer, {
-        content: titleLines.join("\n"),
-        fg: mutedColor,
-        bg: sidebarSurfaceColor,
-        height: titleLines.length,
-      });
-      const dialogInput = new InputRenderable(renderer, {
-        id: `keating-dialog-input-${Date.now()}`,
-        width: "100%",
-        value: prefill ?? "",
-        placeholder: placeholder ?? "Type a response…",
-        textColor: presentation.secret ? sidebarSurfaceColor : textColor,
-        placeholderColor: mutedColor,
-        backgroundColor: sidebarSurfaceColor,
-        focusedBackgroundColor: sidebarSurfaceColor,
-        focusedTextColor: presentation.secret ? sidebarSurfaceColor : textColor,
-        showCursor: !presentation.secret,
-      });
-      modal.add(titleView);
-      modal.add(dialogInput);
-      shell.add(modal, 3);
-      let done = false;
-      let onAbort: (() => void) | undefined;
-      const finish = (value?: string, preserveInComposer = false) => {
-        if (done) return;
-        done = true;
-        const preservedDraft = dialogInput.value;
-        if (onAbort) presentation.signal?.removeEventListener("abort", onAbort);
-        dialogCancel = null;
-        dialogScroll = null;
-        dialogFocusNext = null;
-        dialogFocusPrevious = null;
-        dialogSearchInput = null;
-        onClose();
-        modal.destroyRecursively();
-        if (value === undefined && preserveInComposer && preservedDraft) {
-          input.value = preservedDraft;
-          status.content = "Draft preserved in composer. Edit it or reopen document actions with Ctrl+U.";
-        }
-        setFocusArea(returnFocus === "sidebar" && !isSidebarVisible() ? "composer" : returnFocus);
-        resolve(value);
+  ): Promise<string | undefined> => {
+    const titled = overlayTitle(title);
+    let typed = () => prefill ?? "";
+    const closing = (cancelled: boolean) => {
+      const draft = typed();
+      if (!cancelled || !draft || presentation.preserveOnCancel === false) return undefined;
+      return () => {
+        input.value = draft;
+        status.content = "Draft preserved in the composer · ^U reopens the document's actions";
       };
-      onAbort = () => finish(undefined);
-      dialogCancel = () => finish(undefined, presentation.preserveOnCancel ?? true);
-      onOpen(false);
-      dialogFocusNext = () => dialogInput.focus();
-      dialogFocusPrevious = () => dialogInput.focus();
-      dialogInput.on(InputRenderableEvents.ENTER, () => finish(dialogInput.value));
-      if (presentation.signal?.aborted) {
-        finish(undefined);
-        return;
-      }
-      presentation.signal?.addEventListener("abort", onAbort, { once: true });
-      dialogInput.focus();
+    };
+    return present({ heading: titled.heading, hints: "↵ save · esc close", signal: presentation.signal, closing }, (frame, id, finish) => {
+      const { text: lead, wrap: wrapLead } = leadText(id, titled);
+      const { row, line } = field(id, { value: prefill, placeholder: placeholder ?? "Type a response…", secret: presentation.secret });
+      typed = () => line.value;
+      frame.content.add(lead);
+      frame.content.add(row);
+      line.on(InputRenderableEvents.ENTER, () => finish(line.value));
+      return {
+        stops: [line],
+        place() {
+          const at = deskSize();
+          const width = overlayWidth(at, Math.max(56, sacredTextWidth(titled.lead) + 3));
+          frame.place(overlayBox(at, width, { fixed: wrapLead(width - OVERLAY_FRAME.columns) + 1, body: 0, list: 0 }));
+        },
+      };
     });
+  };
 
+  const top = () => stack.at(-1);
   return {
     presentSelect,
     presentTextInput,
-    isOpen: () => dialogCancel !== null,
-    cancel: () => dialogCancel?.(),
+    isOpen: () => stack.length > 0,
+    cancel: () => top()?.cancel(),
     scroll(direction) {
-      if (!dialogScroll) return false;
-      dialogScroll(direction);
-      return true;
+      const scroll = top()?.scroll;
+      scroll?.(direction);
+      return scroll !== undefined;
     },
-    focusNext: () => dialogFocusNext?.(),
-    focusPrevious: () => dialogFocusPrevious?.(),
-    searchFocused: () => dialogSearchInput?.focused === true,
+    move: (direction) => top()?.move?.(direction),
+    focusNext: () => { const stops = top()?.stops; (stops?.[1] ?? stops?.[0])?.focus(); },
+    focusPrevious: () => top()?.stops[0].focus(),
+    searchFocused: () => top()?.filter?.focused === true,
   };
 }

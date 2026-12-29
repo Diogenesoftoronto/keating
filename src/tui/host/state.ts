@@ -9,12 +9,12 @@
 import type { UiDocument } from "../learner-contracts.js";
 import type { UiDocumentControl } from "../host-controller.js";
 import type { ComposerCommand } from "../composer.js";
-import type { ActivityPhase } from "../activity-indicator.js";
+import { THINKING, type Activity } from "../activity.js";
 import type { SacredSidebar } from "../sacred-sidebar.js";
 import type { TuiProfile } from "../profile.js";
 import type { OpenTuiExitResult } from "../shell-handoff.js";
 import type { tuiSessionTreeRows } from "../session-browser.js";
-import { terminalLayoutProfile, type TuiLayoutProfile } from "../terminal-profile.js";
+import { sidePanelWidth } from "../page.js";
 import { EMPTY_HEADER_STATE, type TranscriptEntry, type TuiHeaderState } from "../view-model.js";
 import type { TuiDebugEvent } from "../debug.js";
 import type { TuiEditorMode } from "../editor-mode.js";
@@ -25,7 +25,6 @@ import {
   type TuiInteractionResult,
   type TuiInteractionState,
 } from "./interaction.js";
-import { currentSidebarWidth } from "./shell.js";
 
 export interface HostState {
   readonly cwd: string;
@@ -33,12 +32,18 @@ export interface HostState {
   readonly entries: TranscriptEntry[];
   streaming: TranscriptEntry | null;
   headerState: TuiHeaderState;
+  /** Title set by a Pi extension; empty while the session names itself. */
   headerLabel: string;
+  /** The tutor is still starting: what is sent now waits for it. */
+  starting: boolean;
   busy: boolean;
-  busyStartedAt: number | null;
-  activityPhase: ActivityPhase;
-  activityDetail: string | undefined;
-  spinnerFrame: number;
+  /** What Keating is doing while it is busy. */
+  activity: Activity;
+  /**
+   * What the composer's frame says while nothing is running: a prompt on its
+   * way, a quiz to answer, a message that was not sent. Null for nothing.
+   */
+  heldActivity: Activity | null;
   /** Slash commands Pi advertised, for composer hints and the palette. */
   knownPiCommands: ComposerCommand[];
   /** Bounded ring of recent RPC events for the debug service. */
@@ -50,18 +55,13 @@ export interface HostState {
   readonly editorMode: TuiEditorMode;
   activeUiDocument: UiDocument | null;
   activeUiControls: UiDocumentControl[];
-  suppressEmptySplash: boolean;
   firstRunHasProvider: boolean | undefined;
-  /** Onboarding mark animation, reset whenever the tour begins. */
-  onboardingFrame: number;
-  onboardingElapsed: number;
   tuiProfile: TuiProfile;
   sidebar: SacredSidebar<string> | null;
   sidebarSessionTree: ReturnType<typeof tuiSessionTreeRows>;
   sidebarExpanded: boolean;
   sidebarWidth: number;
   sidebarWasResized: boolean;
-  currentLayout: TuiLayoutProfile;
   /** True once the host has resolved its exit promise. */
   settled: boolean;
   settle: ((result: OpenTuiExitResult) => void) | null;
@@ -79,12 +79,11 @@ export function createHostState(init: HostStateInit): HostState {
     entries: [],
     streaming: null,
     headerState: { ...EMPTY_HEADER_STATE },
-    headerLabel: "keating",
+    headerLabel: "",
+    starting: false,
     busy: false,
-    busyStartedAt: null,
-    activityPhase: "thinking",
-    activityDetail: undefined,
-    spinnerFrame: 0,
+    activity: THINKING,
+    heldActivity: null,
     knownPiCommands: [],
     runtimeDebugEvents: [],
     activeProviderLoginAbort: null,
@@ -92,18 +91,14 @@ export function createHostState(init: HostStateInit): HostState {
     editorMode: init.editorMode,
     activeUiDocument: null,
     activeUiControls: [],
-    suppressEmptySplash: false,
     firstRunHasProvider: undefined,
-    onboardingFrame: 0,
-    onboardingElapsed: 0,
     tuiProfile: init.tuiProfile,
     sidebar: null,
     sidebarSessionTree: [],
     sidebarExpanded: false,
-    // Placeholders: the view measures the real terminal when it is created.
-    sidebarWidth: currentSidebarWidth(80),
+    // A placeholder: the view measures the real terminal when it is created.
+    sidebarWidth: sidePanelWidth(80),
     sidebarWasResized: false,
-    currentLayout: terminalLayoutProfile(80, 24),
     settled: false,
     settle: null,
   };

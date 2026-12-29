@@ -17,6 +17,8 @@ export type Ink = (typeof INKS)[number];
 export const LIGHT = { ghost: 0.22, dim: 0.45, rest: 0.75, bright: 0.88, hot: 1 } as const;
 
 const SPACE = 32;
+/** A cell drawn empty on purpose: it covers what lies underneath, where a space lets it through. */
+export const BLANK = 0xa0;
 
 export interface Frame {
   readonly width: number;
@@ -70,11 +72,11 @@ export class FrameCanvas implements Frame {
     this.bold[index] = bold ? 1 : 0;
   }
 
-  /** Write single-width text left to right from (`x`, `y`). */
+  /** Write single-width text left to right from (`x`, `y`). Its spaces cover what they lie on. */
   text(x: number, y: number, value: string, light: number = LIGHT.rest, ink: Ink = "accent", bold = false): void {
     let column = x;
     for (const glyph of value) {
-      this.set(column, y, glyph, light, ink, bold);
+      this.set(column, y, glyph === " " ? BLANK : glyph, light, ink, bold);
       column += 1;
     }
   }
@@ -89,14 +91,14 @@ export class FrameCanvas implements Frame {
 /** The frame's characters, one string per row: what a test or a colourless log sees. */
 export function frameLines(frame: Frame): string[] {
   return Array.from({ length: frame.height }, (_, y) => (
-    String.fromCodePoint(...frame.glyphs.subarray(y * frame.width, (y + 1) * frame.width))
+    String.fromCodePoint(...frame.glyphs.subarray(y * frame.width, (y + 1) * frame.width)).replaceAll("\u00a0", " ")
   ));
 }
 
 /** Light of the glyph at (`x`, `y`), 0 where the cell is empty. */
 export function frameLight(frame: Frame, x: number, y: number): number {
   const index = (y * frame.width) + x;
-  return frame.glyphs[index] === SPACE ? 0 : frame.light[index]! / 255;
+  return frame.glyphs[index] === SPACE || frame.glyphs[index] === BLANK ? 0 : frame.light[index]! / 255;
 }
 
 /** Same picture, cell for cell. The painter uses it to skip repaints that would change nothing. */

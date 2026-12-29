@@ -1,5 +1,4 @@
 import {
-  keatingDesignContract,
   terminalDesignProfile,
   type DesignThemeName,
   type TerminalColorMode,
@@ -25,19 +24,6 @@ export interface TuiPresentationProfile {
   /** Colour roles for this theme at this colour depth. */
   palette: TuiPalette;
   marks: TuiTerminalMarks;
-}
-
-export type TuiLayoutSize = "compact" | "regular" | "wide";
-
-export interface TuiLayoutProfile {
-  width: number;
-  height: number;
-  size: TuiLayoutSize;
-  showActivityRail: boolean;
-  activityRailWidth: number;
-  shellPadding: number;
-  transcriptTableStyle: "columns" | "grid";
-  compactStatus: boolean;
 }
 
 function envFlag(value: string | undefined): boolean {
@@ -83,33 +69,5 @@ export function createTuiPresentationProfile(
     marks: glyphMode === "ascii"
       ? { user: ">", assistant: "K", tool: "->", artifact: "#", notice: ".", error: "X" }
       : { user: ">", assistant: "◆", tool: "→", artifact: "▣", notice: "·", error: design.states.error.glyph },
-  };
-}
-
-export function terminalSurfaceColor(
-  profile: TuiPresentationProfile,
-): string | undefined {
-  return profile.design.colorMode === "truecolor"
-    ? keatingDesignContract.themes[profile.theme].colors.surface
-    : undefined;
-}
-
-export function terminalLayoutProfile(width: number, height: number): TuiLayoutProfile {
-  const safeWidth = Math.max(20, Math.floor(width));
-  const safeHeight = Math.max(8, Math.floor(height));
-  const size: TuiLayoutSize = safeWidth >= 140 && safeHeight >= 35
-    ? "wide"
-    : safeWidth >= 100 && safeHeight >= 28
-      ? "regular"
-      : "compact";
-  return {
-    width: safeWidth,
-    height: safeHeight,
-    size,
-    showActivityRail: size !== "compact",
-    activityRailWidth: size === "wide" ? 32 : 26,
-    shellPadding: size === "compact" ? 0 : 1,
-    transcriptTableStyle: size === "wide" ? "grid" : "columns",
-    compactStatus: size === "compact",
   };
 }

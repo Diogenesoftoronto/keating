@@ -19,7 +19,6 @@ export async function beginOnboarding(deps: OnboardingDeps, reset = false): Prom
   } catch {
     state.firstRunHasProvider = false;
   }
-  deps.view.resetOnboardingObject();
   dispatchInteraction(state, { type: "onboarding-begin" });
   input.blur();
   deps.view.renderOnboarding();
@@ -29,7 +28,6 @@ export async function finishOnboarding(deps: OnboardingDeps, outcome: "completed
   const { cwd, state } = deps;
   const { setFocusArea, status } = deps.view;
   dispatchInteraction(state, { type: "onboarding-end" });
-  state.suppressEmptySplash = true;
   deps.view.renderOnboarding();
   setFocusArea("composer");
   try {

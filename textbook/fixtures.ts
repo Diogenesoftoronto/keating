@@ -1,3 +1,5 @@
+import type { SacredSidebarEvent, SacredSidebarSession } from "../src/tui/sacred-sidebar.js";
+import type { TuiTerminalMarks } from "../src/tui/terminal-profile.js";
 import type { TranscriptEntry } from "../src/tui/view-model.js";
 
 // Authored, offline component fixtures. No provider, account, or workspace access.
@@ -59,9 +61,16 @@ export const toolFailure: readonly TranscriptEntry[] = [
 
 export interface FixtureSession { id: string; title: string }
 
-export const sessions = [
-  { display: "Stopping distance", value: { id: "fixture-physics", title: "Stopping distance" } },
-  { display: "├ Energy worked example", asciiDisplay: "|-Energy worked example", value: { id: "fixture-energy", title: "Energy worked example" } },
-  { display: "└ Braking force transfer", asciiDisplay: "`-Braking force transfer", value: { id: "fixture-transfer", title: "Braking force transfer" } },
-  { display: "French · past tense", asciiDisplay: "French - past tense", value: { id: "fixture-french", title: "French · past tense" } },
-] satisfies Array<{ display: string; asciiDisplay?: string; value: FixtureSession }>;
+export const sessions: ReadonlyArray<SacredSidebarSession<FixtureSession>> = [
+  { row: { label: "Stopping distance", hint: "12m", current: true }, value: { id: "fixture-physics", title: "Stopping distance" } },
+  { row: { lead: "├ ", label: "Energy worked example", hint: "2h" }, value: { id: "fixture-energy", title: "Energy worked example" } },
+  { row: { lead: "└ ", label: "Braking force transfer", hint: "1d" }, value: { id: "fixture-transfer", title: "Braking force transfer" } },
+  { row: { label: "French · past tense", hint: "3d" }, value: { id: "fixture-french", title: "French · past tense" } },
+];
+
+/** What happened lately, under the marks the terminal at hand can draw. */
+export const recentEvents = (marks: TuiTerminalMarks): SacredSidebarEvent[] => [
+  { mark: marks.artifact, label: "Lesson plan saved" },
+  { mark: marks.artifact, label: "Worked example" },
+  { mark: marks.tool, label: "read notes.md" },
+];

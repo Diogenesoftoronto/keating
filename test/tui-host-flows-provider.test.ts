@@ -67,7 +67,6 @@ describe("showProviderLogin", () => {
     const dialog = harness.dialogs[0]!;
     expect(dialog.title).toBe("Connect or repair a provider");
     expect(dialog.kind === "select" && dialog.options.length).toBeGreaterThan(0);
-    expect(dialog.kind === "select" && dialog.presentation.showDescription).toBe(true);
     expect(harness.state.activeProviderLoginAbort).toBeNull();
   });
 

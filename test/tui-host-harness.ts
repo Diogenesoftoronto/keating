@@ -16,6 +16,7 @@ import { createHostState, type HostState } from "../src/tui/host/state.js";
 import { createHostSurface } from "../src/tui/host/surface.js";
 import { createTuiTheme } from "../src/tui/host/theme.js";
 import { createHostView } from "../src/tui/host/view.js";
+import { MotionScheduler } from "../src/tui/motion/scheduler.js";
 import { TuiPromptRecovery } from "../src/tui/prompt-recovery.js";
 import { createTuiPresentationProfile } from "../src/tui/terminal-profile.js";
 import type { TuiProfile } from "../src/tui/profile.js";
@@ -66,7 +67,7 @@ export interface FlowHarness {
   composer: { value: string };
   /** Queue answers for the next dialogs. */
   script(...answers: DialogAnswer[]): void;
-  parts: Awaited<ReturnType<typeof createTuiShell>>;
+  parts: ReturnType<typeof createTuiShell>;
   setup: Awaited<ReturnType<typeof createTestRenderer>>;
   destroy(): Promise<void>;
 }
@@ -90,7 +91,7 @@ export async function createFlowHarness(options: HarnessOptions = {}): Promise<F
   const setup = await createTestRenderer({ width: options.width ?? 120, height: options.height ?? 36, exitOnCtrlC: false });
   const theme = createTuiPresentationProfile({ NO_COLOR: "1", TERM: "xterm" });
   const tuiTheme = createTuiTheme(theme);
-  const parts = await createTuiShell(setup.renderer, tuiTheme);
+  const parts = createTuiShell(setup.renderer, tuiTheme, new MotionScheduler({ moving: false }));
   const state = createHostState({ cwd, tuiProfile: options.tuiProfile ?? DEFAULT_PROFILE, editorMode: "emacs" });
 
   const calls: FakeCalls = { client: [], controller: [], sidebar: [] };
@@ -151,12 +152,22 @@ export async function createFlowHarness(options: HarnessOptions = {}): Promise<F
     return typeof next === "function" ? next(call) : next;
   };
   const dialogs: TuiDialogs = {
-    presentSelect: async (title, options, presentation = {}) => answer({ kind: "select", title, options, presentation }),
+    // A dialog that stays open asks the script again after every choice it handled itself.
+    async presentSelect(title, options, presentation = {}) {
+      let shown = presentation;
+      for (;;) {
+        const choice = answer({ kind: "select", title, options, presentation: shown });
+        const rows = choice === undefined ? undefined : await presentation.keepOpen?.(choice);
+        if (!rows) return choice;
+        shown = { ...presentation, rows, selected: choice };
+      }
+    },
     presentTextInput: async (title, prefill, placeholder, presentation = {}) =>
       answer({ kind: "text", title, prefill, placeholder, presentation }),
     isOpen: () => false,
     cancel: () => {},
     scroll: () => false,
+    move: () => {},
     focusNext: () => {},
     focusPrevious: () => {},
     searchFocused: () => false,
@@ -198,7 +209,7 @@ export async function createFlowHarness(options: HarnessOptions = {}): Promise<F
     calls,
     entries: () => state.entries,
     entryTitles: () => state.entries.map((entry) => entry.title),
-    status: () => parts.status.plainText,
+    status: () => view.status.content,
     composer: parts.input,
     script: (...answers) => { queue.push(...answers); },
     parts,

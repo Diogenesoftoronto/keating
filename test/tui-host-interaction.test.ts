@@ -16,9 +16,11 @@ const context = (overrides: Partial<TuiKeyContext> = {}): TuiKeyContext => ({
   modalSearchFocused: false,
   providerLoginActive: false,
   sidebarVisible: false,
+  transcriptVisible: true,
   composerAllowsLeader: true,
   fileReferenceActive: false,
   onboardingPageCount: 4,
+  homeHasKeys: false,
   ...overrides,
 });
 
@@ -36,12 +38,13 @@ const withOnboarding: TuiInteractionState = { ...base, onboarding: { active: tru
 const vimNormal: TuiInteractionState = { ...initialTuiInteractionState("vim"), vimState: "normal" };
 
 describe("tuiInteractionReducer key precedence", () => {
-  test("stage order is onboarding > modal > leader > editor > global", () => {
+  test("stage order is onboarding > modal > leader > home > editor > global", () => {
     const order = TUI_KEY_STAGES.map(([name]) => name);
     const at = (name: string) => order.indexOf(name);
     expect(at("onboarding")).toBeLessThan(at("modal"));
     expect(at("modal")).toBeLessThan(at("leader"));
-    expect(at("leader")).toBeLessThan(at("vim"));
+    expect(at("leader")).toBeLessThan(at("home"));
+    expect(at("home")).toBeLessThan(at("vim"));
     expect(at("vim")).toBeLessThan(at("ctrl"));
   });
 
@@ -131,11 +134,44 @@ describe("modal keys", () => {
     expect(press(withModal(false), "pagedown").effects).toEqual([]);
   });
 
-  test("Tab and Shift+Tab move dialog focus; Down leaves the filter field", () => {
+  test("Tab and Shift+Tab move dialog focus", () => {
     expect(press(withModal(), "tab").effects).toEqual([{ type: "dialog-focus", direction: "next" }]);
     expect(press(withModal(), { name: "tab", shift: true }).effects).toEqual([{ type: "dialog-focus", direction: "previous" }]);
-    expect(press(withModal(), "down", { modalSearchFocused: true }).effects).toEqual([{ type: "dialog-focus", direction: "next" }]);
+  });
+
+  test("the arrows move through the list while the filter keeps the keyboard", () => {
+    expect(press(withModal(), "down", { modalSearchFocused: true })).toMatchObject({ suppress: "all", effects: [{ type: "dialog-move", direction: 1 }] });
+    expect(press(withModal(), "up", { modalSearchFocused: true }).effects).toEqual([{ type: "dialog-move", direction: -1 }]);
+    // A focused list moves by itself.
     expect(press(withModal(), "down").effects).toEqual([]);
+  });
+});
+
+describe("home screen keys", () => {
+  const home = { homeHasKeys: true, transcriptVisible: false };
+
+  test("the arrows and Enter reach the rows while the composer is empty", () => {
+    expect(press(base, "down", home).effects).toEqual([{ type: "home-move", direction: 1 }]);
+    expect(press(base, "up", home).effects).toEqual([{ type: "home-move", direction: -1 }]);
+    expect(press(base, "return", home)).toEqual({ state: base, suppress: "all", effects: [{ type: "home-choose" }] });
+  });
+
+  test("everything else is still the composer's, and a typed question takes the keys back", () => {
+    expect(press(base, "a", home)).toEqual({ state: base, suppress: "none", effects: [] });
+    expect(press(base, ":", home).effects).toEqual([{ type: "leader-begin" }]);
+    expect(press(base, { name: "return", ctrl: true }, home).effects).toEqual([{ type: "invoke", command: "model" }]);
+    expect(press(base, "return", { ...home, homeHasKeys: false }).effects).toEqual([]);
+  });
+
+  test("Vim's own movement keys work in normal mode only", () => {
+    expect(press(vimNormal, "j", home).effects).toEqual([{ type: "home-move", direction: 1 }]);
+    expect(press(vimNormal, "k", home).effects).toEqual([{ type: "home-move", direction: -1 }]);
+    expect(press(initialTuiInteractionState("vim"), "j", home).effects).toEqual([]);
+  });
+
+  test("Tab skips the conversation that is not there yet", () => {
+    expect(press(base, "tab", home).state.focusArea).toBe("composer");
+    expect(press(base, "tab", { ...home, sidebarVisible: true }).state.focusArea).toBe("sidebar");
   });
 });
 
@@ -232,10 +268,12 @@ describe("focus", () => {
     expect(result.effects).toEqual([{ type: "focus-apply", area: "composer" }]);
   });
 
-  test("a focus request for a hidden sidebar lands on the composer", () => {
-    const result = tuiInteractionReducer(base, { type: "focus-request", area: "sidebar", sidebarVisible: false });
-    expect(result.state.focusArea).toBe("composer");
-    expect(result.effects).toEqual([{ type: "focus-apply", area: "composer" }]);
+  test("a focus request for something that is not on screen lands on the composer", () => {
+    for (const area of ["sidebar", "transcript"] as const) {
+      const result = tuiInteractionReducer(base, { type: "focus-request", area, sidebarVisible: false, transcriptVisible: false });
+      expect(result.state.focusArea).toBe("composer");
+      expect(result.effects).toEqual([{ type: "focus-apply", area: "composer" }]);
+    }
   });
 
   test("an observed focus change records state without re-applying", () => {
@@ -325,9 +363,11 @@ const contextArb: fc.Arbitrary<TuiKeyContext> = fc.record({
   modalSearchFocused: fc.boolean(),
   providerLoginActive: fc.boolean(),
   sidebarVisible: fc.boolean(),
+  transcriptVisible: fc.boolean(),
   composerAllowsLeader: fc.boolean(),
   fileReferenceActive: fc.boolean(),
   onboardingPageCount: fc.integer({ min: 0, max: 8 }),
+  homeHasKeys: fc.boolean(),
 });
 const focusArb = fc.constantFrom("composer", "transcript", "sidebar" as const);
 const stateArb: fc.Arbitrary<TuiInteractionState> = fc.record({
@@ -340,7 +380,7 @@ const stateArb: fc.Arbitrary<TuiInteractionState> = fc.record({
 });
 const actionArb: fc.Arbitrary<TuiInteractionAction> = fc.oneof(
   { weight: 8, arbitrary: fc.record({ type: fc.constant("key" as const), key: keyArb, context: contextArb }) },
-  fc.record({ type: fc.constant("focus-request" as const), area: focusArb, sidebarVisible: fc.boolean() }),
+  fc.record({ type: fc.constant("focus-request" as const), area: focusArb, sidebarVisible: fc.boolean(), transcriptVisible: fc.boolean() }),
   fc.record({ type: fc.constant("focus-observed" as const), area: focusArb }),
   fc.record({ type: fc.constant("vim-mode" as const), mode: fc.constantFrom("insert", "normal" as const) }),
   fc.record({ type: fc.constant("modal-open" as const), scrollable: fc.boolean() }),
@@ -423,7 +463,7 @@ describe("tuiInteractionReducer properties", () => {
       const open = { ...state, modal: { scrollable: true }, onboarding: { ...state.onboarding, active: false } };
       const result = tuiInteractionReducer(open, { type: "key", key, context: ctx });
       for (const effect of result.effects) {
-        expect(["dialog-cancel", "dialog-scroll", "dialog-focus", "abort-provider-login", "status"]).toContain(effect.type);
+        expect(["dialog-cancel", "dialog-scroll", "dialog-move", "dialog-focus", "abort-provider-login", "status"]).toContain(effect.type);
       }
       expect(result.state.focusArea).toBe(open.focusArea);
       expect(result.state.vimState).toBe(open.vimState);
@@ -441,10 +481,11 @@ describe("tuiInteractionReducer properties", () => {
     }), { numRuns: 300 });
   });
 
-  test("focus never rests on a hidden sidebar after a focus request", () => {
-    fc.assert(fc.property(stateArb, focusArb, (state, area) => {
-      const result = tuiInteractionReducer(state, { type: "focus-request", area, sidebarVisible: false });
-      expect(result.state.focusArea).not.toBe("sidebar");
+  test("focus never rests on something hidden after a focus request", () => {
+    fc.assert(fc.property(stateArb, focusArb, fc.boolean(), fc.boolean(), (state, area, sidebarVisible, transcriptVisible) => {
+      const { focusArea } = tuiInteractionReducer(state, { type: "focus-request", area, sidebarVisible, transcriptVisible }).state;
+      if (!sidebarVisible) expect(focusArea).not.toBe("sidebar");
+      if (!transcriptVisible) expect(focusArea).not.toBe("transcript");
     }), { numRuns: 100 });
   });
 
