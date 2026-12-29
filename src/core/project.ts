@@ -62,7 +62,6 @@ import {
   generateImprovementArtifact,
   loadImprovementArchive,
   improvementHistoryToMarkdown,
-  evaluateImprovement,
   acceptImprovement,
   rejectImprovement,
   type ImprovementArtifact
@@ -398,24 +397,15 @@ export async function improveArtifact(cwd: string): Promise<ImprovementArtifact>
   return generateImprovementArtifact(cwd);
 }
 
-export async function improveAccept(cwd: string, proposalId: string): Promise<{ afterScore: number; delta: number }> {
-  await ensureProjectScaffold(cwd);
-  const archive = await loadImprovementArchive(cwd);
-  const attempt = archive.attempts.find((entry) => entry.proposal.id === proposalId);
-  const evaluation = await evaluateImprovement(cwd, attempt?.baselineScore ?? 0);
-  await acceptImprovement(cwd, proposalId, evaluation.afterScore);
-  return { afterScore: evaluation.afterScore, delta: evaluation.delta };
+export async function improveAccept(cwd: string, proposalId: string): Promise<string> {
+  await acceptImprovement(cwd, proposalId);
+  return `Accepted ${proposalId}.`;
 }
 
-export async function improveReject(cwd: string, proposalId: string, snapshots?: any[]): Promise<void> {
-  await ensureProjectScaffold(cwd);
-  if (snapshots) {
-    await rejectImprovement(cwd, proposalId, snapshots);
-    return;
-  }
-  const archive = await loadImprovementArchive(cwd);
-  const attempt = archive.attempts.find((entry) => entry.proposal.id === proposalId);
-  await rejectImprovement(cwd, proposalId, attempt?.snapshots ?? []);
+export async function improveReject(cwd: string, proposalId: string): Promise<{ restored: string[]; keptIn: string | null; message: string }> {
+  const { restored, keptIn } = await rejectImprovement(cwd, proposalId);
+  const message = restored.length === 0 ? "Its files had not changed." : `Restored ${restored.join(", ")}.`;
+  return { restored, keptIn, message: `Rejected ${proposalId}. ${message}${keptIn ? ` The replaced versions are in ${relative(cwd, keptIn)}.` : ""}` };
 }
 
 export async function improveHistory(cwd: string): Promise<string> {

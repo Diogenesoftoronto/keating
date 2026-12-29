@@ -9,8 +9,10 @@ import {
   ensureProjectScaffold,
   evolvePolicyArtifact,
   evolvePromptArtifact,
+  improveAccept,
   improveArtifact,
   improveHistory,
+  improveReject,
   listArtifacts,
   mapTopicArtifact,
   planTopicArtifact,
@@ -293,11 +295,16 @@ export default function hyperteacher(pi: any): void {
   pi.registerCommand("improve", {
     description: "Generate a self-improvement proposal by diagnosing benchmark weaknesses.",
     handler: async (args: string[], ctx: any) => {
-      const sub = topicFromArgs(args).toLowerCase();
+      const [sub = "", proposalId = ""] = topicFromArgs(args).toLowerCase().split(/\s+/);
       if (sub === "history") {
         const md = await improveHistory(ctx.cwd);
         ctx.ui.setEditorText(md);
         info(ctx, "Loaded improvement history into the editor.");
+        return;
+      }
+      if (sub === "accept" || sub === "reject") {
+        if (!proposalId) info(ctx, `Usage: /improve ${sub} <proposal id>`);
+        else info(ctx, sub === "accept" ? await improveAccept(ctx.cwd, proposalId) : (await improveReject(ctx.cwd, proposalId)).message);
         return;
       }
       info(ctx, "Running benchmark and diagnosing weaknesses...");
@@ -305,7 +312,7 @@ export default function hyperteacher(pi: any): void {
       ctx.ui.setEditorText(`read ${relative(ctx.cwd, artifact.proposalPath)}`);
       info(
         ctx,
-        `Improvement proposal ${artifact.proposal.id} targets ${artifact.proposal.targets.map(t => t.file).join(", ")}`
+        `Improvement proposal ${artifact.proposal.id} targets ${artifact.files.join(", ")}`
       );
     }
   });

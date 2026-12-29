@@ -1,39 +1,42 @@
 ---
-description: Run the self-improvement loop — diagnose benchmark weaknesses and propose code changes.
-args: [history]
+description: Run the self-improvement loop — diagnose weak spots in the learner evidence and propose code changes.
+args: [history|accept <id>|reject <id>]
 section: Meta-Evolution
 topLevelCli: true
 ---
 Run the Keating self-improvement pipeline.
 
-If the argument is "history", show the improvement attempt archive:
+If the argument is "history", show every proposal and what was decided about it:
 - Run `/improve history` and display the result.
+
+If the argument is "accept <id>" or "reject <id>", record that decision:
+- Run `/improve accept <id>` or `/improve reject <id>` and display the result.
 
 Otherwise, generate a new improvement proposal:
 
-1. Run `/improve` to diagnose benchmark weaknesses and generate a proposal.
+1. Run `/improve` to find weak spots in the recorded learner evidence and generate a proposal. Without evidence, or without a weak spot, it proposes nothing.
 2. Read the proposal file under `.keating/outputs/improvements/`.
 3. The proposal contains:
-   - A ranked list of diagnosed weaknesses (from benchmark traces).
+   - A ranked list of weak spots. Anything nobody measured, such as transfer, is left out: unknown is not weak.
    - Specific target files that may be modified.
    - Structured instructions for what to change and why.
-   - Safety rules: which files are mutable vs immutable.
 
-4. Execute the proposed changes:
-   - Only modify files listed in the proposal's `targets`.
-   - Never modify: `self-improve.ts`, `types.ts`, `config.ts`, `paths.ts`, `random.ts`.
+4. Before changing anything, run `keating teaching-bench`. It teaches fresh synthetic cases, which a code change can affect.
+
+5. Execute the proposed changes in a checkout of Keating:
+   - Only modify files listed in the proposal's targets.
    - Before each edit, explain what you are changing and why.
-   - Keep changes minimal and focused on the diagnosed weakness.
+   - Keep changes minimal and focused on the recorded weakness.
 
-5. After making changes, run the benchmark to evaluate:
-   - `keating bench` to get the new score.
-   - Compare against the before-score in the proposal.
-   - If the score improved or held steady, the change is accepted.
-   - If the score dropped, revert your changes.
+6. After making changes, check them:
+   - The typecheck and the tests must pass.
+   - Run `keating teaching-bench` again and compare the two reports.
+   - Do not judge the change by `keating bench`. It summarizes what learners already did, which a code change cannot alter.
 
-6. Report the outcome: what changed, before/after scores, and whether the change was kept or rolled back.
+7. Report what changed and what both reports say, and let the user decide. Record the decision with `/improve accept <id>` or `/improve reject <id>`.
 
 Safety contract:
-- The self-improvement loop modifies teaching logic (lesson plans, benchmark weights, animations, topic definitions, maps, policy defaults).
-- It never modifies the improvement engine itself, type definitions, configuration, or the random seed system.
-- Every attempt is archived with snapshots so changes can always be rolled back.
+- A proposal only targets what a lesson is made of: topic definitions and the lesson plan.
+- It never targets the benchmark, the improvement engine itself, type definitions, or configuration.
+- The target files are copied when the proposal is written. Rejecting it puts them back and keeps the versions it replaces.
+- Accepting a proposal records a decision. It is not evidence that learners learn more.

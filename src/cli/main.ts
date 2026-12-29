@@ -1039,20 +1039,18 @@ async function runSelectedCommand(rawArgs: string[]): Promise<void> {
       if (args[0] === "accept") {
         const proposalId = args[1];
         if (!proposalId) throw commandUsage("improve accept", "keating improve accept improve-abc123");
-        const result = await improveAccept(cwd, proposalId);
-        console.log(`${color.ok}Accepted ${proposalId}.${color.reset} After: ${result.afterScore.toFixed(2)} Delta: ${result.delta >= 0 ? "+" : ""}${result.delta.toFixed(2)}`);
+        console.log(`${color.ok}${await improveAccept(cwd, proposalId)}${color.reset}`);
         return;
       }
       if (args[0] === "reject") {
         const proposalId = args[1];
         if (!proposalId) throw commandUsage("improve reject", "keating improve reject improve-abc123");
-        await improveReject(cwd, proposalId);
-        console.log(`${color.ok}Rejected ${proposalId} and restored snapshots when available.${color.reset}`);
+        console.log(`${color.ok}${(await improveReject(cwd, proposalId)).message}${color.reset}`);
         return;
       }
       const artifact = await improveArtifact(cwd);
       console.log(`Proposal: ${artifact.proposal.id}`);
-      console.log(`Targets: ${artifact.proposal.targets.map(t => t.file).join(", ")}`);
+      console.log(`Targets: ${artifact.files.join(", ")}`);
       console.log(relative(cwd, artifact.proposalPath));
       return;
     }
