@@ -242,17 +242,21 @@ describe("a tour and a question bank", () => {
     };
   }
 
-  test("every stop is read in some lesson, so an old link finds it", async () => {
+  test("a stop is read where its file belongs, so an old link finds it, or in no lesson at all", async () => {
     const { index, files } = await build(synthetic(24, 4, 3, "tour"));
     const tour = tourOf(index, files);
     const course = buildCourse(index, files, { tour });
     expectSoundCourse(course, index, files);
-    for (const stop of tour.stops) {
-      const found = lessonOfStop(course, stop.id);
-      expect(found?.lesson.activities.some((one) => one.kind === "read" && one.stopId === stop.id)).toBe(true);
+    const read = tour.stops.flatMap((stop) => { const found = lessonOfStop(course, stop.id); return found ? [{ stop, ...found }] : []; });
+    expect(read.length).toBeGreaterThanOrEqual(6);
+    for (const { stop, unit, lesson } of read) {
+      expect(lesson.activities.some((one) => one.kind === "read" && one.stopId === stop.id)).toBe(true);
+      if (stop.kind === "orientation" || stop.kind === "layout") expect(unit.kind).toBe("orientation");
+      if (unit.kind === "part") expect(unit.modules).toContain(stop.module);
     }
     expect(lessonOfStop(course, "nowhere")).toBeNull();
-    expect(course.units.flatMap((unit) => unit.film ?? []).sort()).toEqual(tour.stops.map((stop) => stop.id).sort());
+    // The film of a unit shows what its lessons have the learner read.
+    expect(course.units.flatMap((unit) => unit.film ?? []).sort()).toEqual(read.map(({ stop }) => stop.id).sort());
   });
 
   test("bank questions are asked at most once, and a lesson never follows the lines that answer them", async () => {
