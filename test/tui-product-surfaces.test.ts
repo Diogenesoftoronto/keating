@@ -122,6 +122,8 @@ describe("OpenTUI Settings", () => {
       toolPolicy: OPEN_TUI_TOOL_POLICY,
       codeAugmentation: "handoff-required",
     });
+    // Pi names the model it was started with even when nothing is connected.
+    expect(tuiRuntimeSettings({ model: { provider: "openai", id: "gpt-x" } }, 0, []).model).toBe("model unavailable");
     const markdown = tuiSettingsMarkdown(settings);
     expect(markdown).toContain("Agent tools: **read, grep, find, ls**");
     expect(markdown).toContain("command execution: **unavailable**");

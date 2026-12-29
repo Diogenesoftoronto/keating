@@ -4,6 +4,7 @@ import type { KeatingPiModel } from "../runtime/pty-rpc-client.js";
 import { actionCelebration, gradedQuizCelebration, type Celebration } from "./celebration.js";
 import {
   messageText,
+  NO_MODEL,
   sanitizeDiagnostic,
   transcriptEntriesFromMessages,
   type TranscriptEntry,
@@ -124,6 +125,16 @@ export interface HostClientLike {
   abort?(): Promise<void>;
 }
 
+/** The part of Pi's session state the header shows. */
+interface PiSessionState {
+  model?: { provider?: string; id?: string };
+  thinkingLevel?: string;
+  sessionName?: string;
+  sessionId?: string;
+  sessionFile?: string;
+  isStreaming?: boolean;
+}
+
 interface UiRequestEvent {
   type: "extension_ui_request";
   id?: string;
@@ -205,7 +216,7 @@ export class HostController {
   private async reloadSession(clearDocument: boolean): Promise<void> {
     const [messages, state] = await Promise.allSettled([
       this.client.getMessages?.() ?? Promise.resolve([]),
-      this.client.getState?.() ?? Promise.resolve(undefined),
+      this.readSessionState(),
     ]);
     this.surface.setStreaming(null);
     if (clearDocument) this.clearActiveDocument();
@@ -238,8 +249,8 @@ export class HostController {
     } else {
       this.appendError("Session history unavailable", messages.reason);
     }
-    if (state.status === "fulfilled" && state.value) this.applySessionState(state.value);
-    else if (state.status === "rejected") this.appendError("Session state unavailable", state.reason);
+    if (state.status === "fulfilled") this.applySessionState(state.value);
+    else this.appendError("Session state unavailable", state.reason);
   }
 
   private clearActiveDocument(): void {
@@ -266,18 +277,26 @@ export class HostController {
     if (earned) this.surface.celebrate?.(earned);
   }
 
-  private applySessionState(raw: unknown): void {
-    const state = raw as {
-      model?: { provider?: string; id?: string };
-      thinkingLevel?: string;
-      sessionName?: string;
-      sessionId?: string;
-      sessionFile?: string;
-      isStreaming?: boolean;
-    };
+  /**
+   * What Pi says about the session. It names the model it was started with even
+   * when no provider is connected for it; such a model cannot answer, and is
+   * left out.
+   */
+  private async readSessionState(): Promise<PiSessionState | undefined> {
+    const [reported, models] = await Promise.all([
+      this.client.getState?.(),
+      this.client.getAvailableModels?.().catch(() => undefined),
+    ]);
+    const state = reported as PiSessionState | undefined;
+    if (!state || !models || models.some(({ provider }) => provider === state.model?.provider)) return state;
+    return { ...state, model: undefined };
+  }
+
+  private applySessionState(state: PiSessionState | undefined): void {
+    if (!state) return;
     const provider = state.model?.provider;
     const modelId = state.model?.id;
-    const model = [provider, modelId].filter(Boolean).join("/") || "model unavailable";
+    const model = [provider, modelId].filter(Boolean).join("/") || NO_MODEL;
     const sessionFileName = state.sessionFile?.split(/[\\/]/).at(-1)?.replace(/\.jsonl$/, "");
     this.currentSessionPath = state.sessionFile;
     this.surface.setHeaderState({
@@ -344,7 +363,7 @@ export class HostController {
       this.clearActiveDocument();
       this.surface.setHeaderState({ session: "new session", busy: false });
       this.append("notice", "Fresh session", "Ready for a new learning goal.");
-      if (this.client.getState) this.applySessionState(await this.client.getState());
+      this.applySessionState(await this.readSessionState());
     } catch (error) {
       this.appendError("Could not start a new session", error);
     }
@@ -384,7 +403,7 @@ export class HostController {
     }
     try {
       await this.client.setSessionName(nextName);
-      if (this.client.getState) this.applySessionState(await this.client.getState());
+      this.applySessionState(await this.readSessionState());
       this.append("notice", "Session renamed", nextName);
       return true;
     } catch (error) {

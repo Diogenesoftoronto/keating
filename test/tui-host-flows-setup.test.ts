@@ -33,7 +33,7 @@ describe("showSetupWizard", () => {
       "Set your learner name\nShown in the side panel. Change it later with /setup.",
       "Choose your profile image\nUse a built-in portrait, initials, or a local file. Change it later with /setup.",
       "Initials · one or two characters",
-      "No connected inference provider",
+      "Connect a model\nNothing can answer without one. Connect it later with /login.",
       "Thinking effort",
       "Runtime behavior",
     ]);
@@ -53,6 +53,7 @@ describe("showSetupWizard", () => {
     const saved = JSON.parse(await readFile(tuiProfilePath(harness.cwd), "utf8"));
     expect(saved).toMatchObject({ displayName: "Ada Lovelace", avatar: { kind: "initials", initials: "AL" } });
     expect(harness.entryTitles()).toContain("Keating setup complete");
+    expect(harness.entries().at(-1)!.body).toContain("No model is connected yet. Type /login to connect one.");
   });
 
   test("keeps the current name and image when the learner cancels those steps", async () => {
@@ -92,6 +93,19 @@ describe("onboarding", () => {
     expect(harness.parts.tour.root.visible).toBe(true);
     expect(harness.parts.home.visible).toBe(false);
     expect(harness.parts.composer.visible).toBe(false);
+  });
+
+  test("the tour gives way to a learner who has begun, and a stray blank is no beginning", async () => {
+    harness = await createFlowHarness();
+    const { view } = harness.ctx;
+    expect(view.untouched()).toBe(true);
+    harness.composer.value = "  ";
+    expect([view.untouched(), view.homeHasKeys()]).toEqual([true, false]);
+    harness.composer.value = "Why";
+    expect(view.untouched()).toBe(false);
+    harness.composer.value = "";
+    view.appendEntry({ id: "asked", kind: "user", title: "You", body: "Why does ice float?" });
+    expect(view.untouched()).toBe(false);
   });
 
   test("beginOnboarding treats an unreachable catalog as no provider", async () => {

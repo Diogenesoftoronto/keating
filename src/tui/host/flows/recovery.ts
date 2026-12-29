@@ -23,9 +23,9 @@ export function restorePendingDraft(deps: RecoveryDeps, reason: string, title = 
     id: `prompt-recovery-${Date.now()}`,
     kind: "notice",
     title,
-    body: `${sanitizeDiagnostic(reason)}\n\nEdit the restored composer text, press Ctrl+R to retry, or open /settings to repair provider access. /shell remains available only for the code-capable interface.`,
+    body: `${sanitizeDiagnostic(reason)}\n\nEdit the restored composer text, press Ctrl+R to retry, or repair provider access in Settings (Ctrl+P). /shell remains available only for the code-capable interface.`,
   });
-  status.content = "Response did not complete. Exact draft restored · ^R retries · /settings repairs provider access";
+  status.content = "Response did not complete. Exact draft restored · ^R retries · ^P Settings repairs provider access";
   return restored;
 }
 

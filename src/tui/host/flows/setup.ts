@@ -94,12 +94,18 @@ export async function showSetupWizard(deps: SetupDeps, options: { confirm?: bool
   try {
     let models = await client.getAvailableModels();
     if (models.length === 0) {
-      const recovery = await presentSelect("No connected inference provider", ["Connect a provider in OpenTUI", "Continue with local interface tour"]);
-      if (recovery === "Connect a provider in OpenTUI") {
+      const [connect, look] = ["Connect a provider in OpenTUI", "Continue with local interface tour"] as const;
+      const recovery = await presentSelect("Connect a model\nNothing can answer without one. Connect it later with /login.", [connect, look], {
+        rows: new Map([
+          [connect, { label: "Connect a provider", detail: "sign in, or paste a key" }],
+          [look, { label: "Look around first", detail: "everything works but the tutor" }],
+        ]),
+      });
+      if (recovery === connect) {
         if (!await showProviderLogin(deps)) return;
         models = await client.getAvailableModels();
         if (models.length > 0) await showModelPicker(deps);
-      } else if (recovery !== "Continue with local interface tour") return;
+      } else if (recovery !== look) return;
     } else {
       await showModelPicker(deps);
     }
@@ -130,13 +136,13 @@ export async function showSetupWizard(deps: SetupDeps, options: { confirm?: bool
       kind: "notice",
       title: "Keating setup complete",
       body: [
-        `${state.tuiProfile.displayName}'s terminal portrait is ready.`,
-        `${models.length} authenticated model${models.length === 1 ? "" : "s"} detected.`,
+        `Your name and portrait are saved, ${state.tuiProfile.displayName}.`,
+        models.length === 0 ? "No model is connected yet. Type /login to connect one." : `${models.length} authenticated model${models.length === 1 ? "" : "s"} detected.`,
         thinking ? `Thinking set to ${thinking}.` : "Thinking was not changed.",
-        "Use Ctrl+B for the side panel, :m for models, :p for every command, @path for files.",
-        "Change your name or profile image anytime: type /setup, or open Profile in the side panel (Ctrl+B).",
-        "Share publishes only after explicit confirmation and requires KEATING_SHARE_ORIGIN.",
-      ].join("\n\n"),
+        "Ctrl+B opens the side panel, :m the models, :p every command; @ attaches a file.",
+        "/setup changes any of this later, as does Profile in the side panel.",
+        "Sharing publishes only after you confirm it, and needs KEATING_SHARE_ORIGIN.",
+      ].map((line) => `- ${line}`).join("\n"),
     });
   } catch (error) {
     appendEntry({

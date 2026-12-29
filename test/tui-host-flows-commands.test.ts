@@ -9,7 +9,7 @@ import { showCommandPalette, showFileReferencePicker, showTranscriptSearch, show
 import { presentPromptOutcome, retryLastPrompt, runExplicitShell, submit } from "../src/tui/host/flows/prompt.js";
 import { showDebug, showSettings } from "../src/tui/host/flows/settings.js";
 import { SPEAKING, THINKING } from "../src/tui/activity.js";
-import { TUI_COMMANDS, type TranscriptEntry } from "../src/tui/view-model.js";
+import { NO_MODEL, TUI_COMMANDS, type TranscriptEntry } from "../src/tui/view-model.js";
 import { TUI_DEBUG_ACTIONS } from "../src/tui/debug.js";
 import { TUI_SETTINGS_ACTIONS } from "../src/tui/settings.js";
 import { PI_UI_ACTION_COMMAND } from "../src/tui/ui/rpc-action-transport.js";
@@ -199,6 +199,7 @@ describe("showSettings / showDebug", () => {
     harness = await createFlowHarness({
       client: {
         getState: async () => ({ ...runtime }),
+        getAvailableModels: async () => [runtime.model],
         cycleThinkingLevel: async () => { runtime.thinkingLevel = "medium"; return { level: "medium" }; },
         setAutoCompaction: async (on: boolean) => { runtime.autoCompactionEnabled = on; },
         setSteeringMode: async (mode: string) => { runtime.steeringMode = mode; },
@@ -357,6 +358,52 @@ describe("prompt flows", () => {
     expect(harness.status()).toContain("Exact draft restored");
     await retryLastPrompt(harness.ctx);
     expect(harness.calls.client.filter(([name]) => name === "prompt")).toHaveLength(2);
+  });
+
+  test("with no model connected the question waits in the composer while one is offered", async () => {
+    harness = await createFlowHarness();
+    harness.state.headerState = { ...harness.state.headerState, model: NO_MODEL };
+    harness.script(undefined);
+    await submit(harness.ctx, "Why is the night sky dark?");
+    const dialog = harness.dialogs[0]!;
+    expect(dialog.title).toBe("Connect or repair a provider");
+    expect(dialog.kind === "select" && dialog.presentation.message).toContain("Your question waits in the composer");
+    expect(harness.composer.value).toBe("Why is the night sky dark?");
+    expect(harness.entries()).toEqual([]);
+    expect(harness.calls.client.map(([name]) => name)).not.toContain("prompt");
+    expect(harness.status()).toContain("Nothing can answer yet");
+  });
+
+  test("a question asked before that was known comes back, and Enter or Ctrl+R leads to connecting", async () => {
+    harness = await createFlowHarness({ client: { failPrompt: "No API key found for openai.\n\nUse /login to log into a provider." } });
+    harness.state.starting = true;
+    const asked = submit(harness.ctx, "Why does ice float?");
+    harness.state.starting = false;
+    harness.state.headerState = { ...harness.state.headerState, model: NO_MODEL };
+    await asked;
+    expect(harness.entries().at(-1)!.body).toContain("Press Enter to connect a model.");
+    expect(harness.composer.value).toBe("Why does ice float?");
+    harness.script(undefined, undefined);
+    await retryLastPrompt(harness.ctx);
+    await submit(harness.ctx, harness.composer.value);
+    expect(harness.dialogs.map((dialog) => dialog.title)).toEqual(["Connect or repair a provider", "Connect or repair a provider"]);
+    expect(harness.calls.client.filter(([name]) => name === "prompt")).toHaveLength(1);
+    expect(harness.composer.value).toBe("Why does ice float?");
+  });
+
+  test("once a model is connected, the question is one Enter away", async () => {
+    const connected = [{ provider: "openai", id: "gpt-x", name: "GPT X" }];
+    harness = await createFlowHarness({
+      client: { getAvailableModels: async () => connected },
+      controller: { setModel: async () => { harness!.state.headerState = { ...harness!.state.headerState, model: "openai/gpt-x" }; } },
+    });
+    harness.state.headerState = { ...harness.state.headerState, model: NO_MODEL };
+    harness.script("openai/gpt-x");
+    await submit(harness.ctx, "Why does ice float?");
+    expect(harness.composer.value).toBe("Why does ice float?");
+    expect(harness.status()).toContain("↵ ask");
+    await submit(harness.ctx, harness.composer.value);
+    expect(harness.calls.client).toContainEqual(["prompt", "Why does ice float?"]);
   });
 
   test("retry with nothing preserved says so", async () => {

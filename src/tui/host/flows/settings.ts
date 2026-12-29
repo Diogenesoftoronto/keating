@@ -7,7 +7,7 @@ import { sanitizeDiagnostic } from "../../view-model.js";
 import type { HostContext } from "../context.js";
 import { busySurfaceNotice, restoreIdleStatus, tutorIsUp } from "./common.js";
 import { beginOnboarding } from "./onboarding.js";
-import { showModelPicker, showProviderLogin } from "./provider.js";
+import { connectProvider, showModelPicker } from "./provider.js";
 
 export type SettingsDeps = Pick<HostContext, "client" | "controller" | "cwd" | "dialogs" | "openExternalUrl" | "state" | "surface" | "view">;
 
@@ -32,7 +32,7 @@ export async function showSettings(deps: SettingsDeps): Promise<void> {
     let settings = await runtimeSettings(deps);
     const changes: Partial<Record<TuiSettingsAction, () => Promise<unknown>>> = {
       "Select model": () => showModelPicker(deps),
-      "Connect or repair provider": async () => { if (await showProviderLogin(deps)) await showModelPicker(deps); },
+      "Connect or repair provider": () => connectProvider(deps),
       "Cycle thinking": async () => {
         const next = await client.cycleThinkingLevel();
         if (next) surface.setHeaderState({ thinking: next.level });

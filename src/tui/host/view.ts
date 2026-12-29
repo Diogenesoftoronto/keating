@@ -18,7 +18,7 @@ import { isAside, type HomeFacts } from "../home.js";
 import { tuiOnboardingPages } from "../onboarding.js";
 import { sidePanelFits, sidePanelWidth, tuiPage, type TuiPage } from "../page.js";
 import type { TuiPromptRecovery } from "../prompt-recovery.js";
-import type { TranscriptEntry } from "../view-model.js";
+import { NO_MODEL, type TranscriptEntry } from "../view-model.js";
 import type { TuiFocusArea } from "./interaction.js";
 import type { TuiShell } from "./shell.js";
 import { dispatchInteraction, type HostState } from "./state.js";
@@ -64,6 +64,8 @@ export interface HostView {
   atHome(): boolean;
   /** True while the home screen is up and the composer is empty, so its keys are the home screen's. */
   homeHasKeys(): boolean;
+  /** Whether nothing has been begun yet: home is up, no dialog, and at most blanks in the composer. */
+  untouched(): boolean;
   /** Tell the home screen something more about the learner. */
   learnHome(facts: Partial<HomeFacts>): void;
   /** A command has run: if the home screen is up, have it look again at what there is to do. */
@@ -122,7 +124,8 @@ export function createHostView(deps: HostViewDeps): HostView {
   const touring = () => state.interaction.onboarding.active;
   const atHome = () => !touring() && state.streaming === null && state.entries.every(isAside);
   const readsAside = () => atHome() && statusText === aside;
-  const homeHasKeys = () => atHome() && state.interaction.modal === null && state.interaction.focusArea === "composer" && input.value === "";
+  const untouched = () => atHome() && state.interaction.modal === null && state.interaction.focusArea === "composer" && input.value.trim() === "";
+  const homeHasKeys = () => untouched() && input.value === "";
 
   // --- which surface is up ----------------------------------------------------
   const showSurface = () => {
@@ -141,7 +144,7 @@ export function createHostView(deps: HostViewDeps): HostView {
   const renderHeader = () => {
     const resting = atHome();
     const { model } = state.headerState;
-    if (model !== "") home.learn({ hasModel: model !== "model unavailable" });
+    if (model !== "") home.learn({ hasModel: model !== NO_MODEL });
     header.content = chromeText(theme, headerSpans({
       title: resting ? place : state.headerLabel || sessionTitle(state.headerState.session, state.entries),
       model,
@@ -154,10 +157,12 @@ export function createHostView(deps: HostViewDeps): HostView {
     const mode = state.editorMode === "vim" ? `${editorModeLabel(state.editorMode, state.interaction.vimState)} · ` : "";
     return `${mode}${hints}`;
   };
+  /** The idle hints as last given out: a status line that still says so is showing them. */
+  let hintsShown = "";
   const idleStatus = () => {
-    if (state.starting && state.heldActivity === null && !atHome()) return statusLine("Starting the tutor… · :p commands");
+    if (state.starting && state.heldActivity === null && !atHome()) return hintsShown = statusLine("Starting the tutor… · :p commands");
     const actions = state.activeUiControls.length;
-    return statusLine([
+    return hintsShown = statusLine([
       ...(promptRecovery.draft === null ? [] : ["^R retry"]),
       ...(state.activeUiDocument && actions > 0 ? [`^U ${actions} action${actions === 1 ? "" : "s"}`] : []),
       ...(homeHasKeys() ? ["↑/↓ choose", "↵ open"] : []),
@@ -295,6 +300,8 @@ export function createHostView(deps: HostViewDeps): HostView {
     if (wasAtHome !== home.visible) {
       renderHeader();
       if (home.visible && state.interaction.focusArea === "transcript" && state.interaction.modal === null) setFocusArea("composer");
+      // The home screen's keys come and go with it.
+      if (statusText === hintsShown && !state.busy && state.interaction.modal === null) status.content = idleStatus();
     }
     scroll.scrollTo({ y: scroll.scrollHeight, x: 0 });
   };
@@ -381,7 +388,7 @@ export function createHostView(deps: HostViewDeps): HostView {
     synchronizeFocusArea, applyFocusArea, setFocusArea, paintVimMode, setVimState,
     vimEdit: (action) => applyVimEdit(input, action),
     renderOnboarding, updateResponsiveLayout, updateHints, modalChanged,
-    atHome, homeHasKeys, readsAside,
+    atHome, homeHasKeys, untouched, readsAside,
     learnHome: (facts) => home.learn(facts),
     recheckHome: () => home.recheck(),
     moveHomeSelection(direction) {

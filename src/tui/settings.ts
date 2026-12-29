@@ -1,6 +1,7 @@
 import { OPEN_TUI_TOOL_POLICY, type RuntimeToolPolicy } from "../runtime/tool-policy.js";
 import type { SacredMenuRow } from "./sacred-menu.js";
 import { PI_UI_ACTION_COMMAND } from "./ui/rpc-action-transport.js";
+import { NO_MODEL } from "./view-model.js";
 
 export interface TuiRuntimeSettings {
   model: string;
@@ -33,7 +34,8 @@ export function tuiRuntimeSettings(
   const model = record(state.model);
   const modelLabel = [model.provider, model.id].filter((value): value is string => typeof value === "string" && value.length > 0).join("/");
   return {
-    model: modelLabel || "model unavailable",
+    // Pi names the model it was started with even when no provider is connected for it.
+    model: (availableModels > 0 && modelLabel) || NO_MODEL,
     thinking: typeof state.thinkingLevel === "string" ? state.thinkingLevel : "off",
     autoRetry: typeof state.autoRetryEnabled === "boolean" ? state.autoRetryEnabled : null,
     autoCompaction: state.autoCompactionEnabled !== false,

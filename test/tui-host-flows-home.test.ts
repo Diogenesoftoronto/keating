@@ -62,6 +62,26 @@ describe("refreshHome", () => {
   });
 });
 
+describe("the hint line", () => {
+  test("drops the home screen's keys when something takes its place, and gets them back with it", async () => {
+    harness = await createFlowHarness();
+    const { view } = harness.ctx;
+    const summary = { id: "summary", kind: "notice", title: "Keating setup complete", body: "- one thing\n- another" } as const;
+    expect(harness.status()).toContain("↑/↓ choose");
+    view.appendEntry(summary);
+    expect(view.atHome()).toBe(false);
+    expect(harness.status()).not.toContain("↑/↓ choose");
+    expect(harness.status()).toContain(":n new");
+    harness.state.entries.length = 0;
+    view.renderTranscript();
+    expect(harness.status()).toContain("↑/↓ choose");
+    // Whatever else is being said is left to be read.
+    view.status.content = "Opening that session…";
+    view.appendEntry(summary);
+    expect(harness.status()).toBe("Opening that session…");
+  });
+});
+
 describe("the home screen's rows", () => {
   test("a question goes into the composer for the learner to send or change", async () => {
     harness = await createFlowHarness();

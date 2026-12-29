@@ -45,12 +45,14 @@ describe("showModelPicker", () => {
     expect(harness.status()).toBe(harness.ctx.view.idleStatus());
   });
 
-  test("with no authenticated models it explains, then offers provider login", async () => {
+  test("with nothing to pick from it goes to connecting a provider, and says why above the list", async () => {
     harness = await createFlowHarness();
     harness.script(undefined);
     await showModelPicker(harness.ctx);
-    expect(harness.entryTitles()).toContain("No authenticated models");
-    expect(harness.dialogs[0]!.title).toBe("Connect or repair a provider");
+    const dialog = harness.dialogs[0]!;
+    expect(dialog.title).toBe("Connect or repair a provider");
+    expect(dialog.kind === "select" && dialog.presentation.message).toContain("No provider is connected yet");
+    expect(harness.entries()).toEqual([]);
   });
 
   test("a failing catalog is reported without changing the model", async () => {

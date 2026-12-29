@@ -5,10 +5,11 @@
 import { NOT_SENT, STARTING, THINKING } from "../../activity.js";
 import { composerReferenceErrors, parseComposerInput, resolveComposerInput } from "../../composer.js";
 import { type TuiPromptSendOutcome } from "../../prompt-recovery.js";
-import { TUI_COMMANDS, type TuiCommand, sanitizeDiagnostic } from "../../view-model.js";
+import { NO_MODEL, TUI_COMMANDS, type TuiCommand, sanitizeDiagnostic } from "../../view-model.js";
 import { type CommandDeps, exitToShell, runCommandAndRefocus } from "./commands.js";
 import { composerCommands } from "./composer-hints.js";
 import { showCommandPalette, showTranscriptSearch, showUiActions } from "./pickers.js";
+import { connectProvider, showModelPicker } from "./provider.js";
 
 export type PromptDeps = CommandDeps;
 
@@ -21,7 +22,24 @@ const SLASH_SURFACES: ReadonlyMap<string, (deps: PromptDeps) => Promise<void>> =
   ["actions", showUiActions],
   ["find", showTranscriptSearch],
   ["search", showTranscriptSearch],
+  // What Pi's own messages tell a learner to type.
+  ["login", (deps) => connectProvider(deps)],
 ]);
+
+const NOBODY_THERE = "Nothing can answer yet · ↵ connects a model · your question is kept";
+
+/**
+ * With no model connected there is nobody to ask. Offer to connect one first;
+ * the question waits in the composer. False when there is a model.
+ */
+async function nobodyToAsk(deps: PromptDeps, question: string): Promise<boolean> {
+  const { state, view } = deps;
+  if (state.headerState.model !== NO_MODEL) return false;
+  view.composer.value = question;
+  await showModelPicker(deps, "Nothing can answer yet. Your question waits in the composer.");
+  if (state.headerState.model === NO_MODEL) view.status.content = NOBODY_THERE;
+  return true;
+}
 
 export function presentPromptOutcome(deps: PromptDeps, outcome: TuiPromptSendOutcome, appendUser: boolean): void {
   const { state } = deps;
@@ -44,15 +62,19 @@ export function presentPromptOutcome(deps: PromptDeps, outcome: TuiPromptSendOut
     return;
   }
   input.value = outcome.message;
+  // Asked while the tutor was starting, before anyone knew.
+  const nobody = state.headerState.model === NO_MODEL;
   appendEntry({
     id: `submit-error-${Date.now()}`,
     kind: "error",
     title: "Message not sent",
-    body: `${sanitizeDiagnostic(outcome.error)}\n\nYour exact draft is restored below. Edit it or press Ctrl+R to retry.`,
+    body: nobody
+      ? "No model is connected yet, so nothing could answer.\n\nYour question is back in the composer. Press Enter to connect a model."
+      : `${sanitizeDiagnostic(outcome.error)}\n\nYour exact draft is restored below. Edit it or press Ctrl+R to retry.`,
   });
   state.heldActivity = NOT_SENT;
   renderActivity();
-  status.content = "Message not sent. Exact draft restored · ^R retries it · /settings repairs provider access";
+  status.content = nobody ? NOBODY_THERE : "Message not sent. Exact draft restored · ^R retries it · ^P Settings repairs provider access";
 }
 
 /** Show at once that a prompt is on its way; Pi's own events take over when it starts on it. */
@@ -67,6 +89,7 @@ export async function retryLastPrompt(deps: PromptDeps): Promise<void> {
   const { status } = deps.view;
   const preserved = promptRecovery.draft;
   if (preserved !== null) {
+    if (await nobodyToAsk(deps, preserved)) return;
     status.content = "Retrying the exact preserved prompt…";
     showSending(deps);
   }
@@ -130,7 +153,7 @@ export async function submit(deps: PromptDeps, raw: string): Promise<void> {
     if (surface) return surface(deps);
     const command = TUI_COMMANDS.find(({ id }) => id === (COMMAND_ALIASES.get(name) ?? name));
     if (command) return command.id === "shell" ? exitToShell(deps) : runCommandAndRefocus(deps, command);
-  }
+  } else if (await nobodyToAsk(deps, raw)) return;
   const resolved = await resolveComposerInput(parsed, cwd);
   const referenceErrors = composerReferenceErrors(resolved);
   if (referenceErrors.length > 0) {

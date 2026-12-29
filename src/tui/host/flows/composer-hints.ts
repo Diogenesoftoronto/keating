@@ -14,11 +14,12 @@ import type { HostContext } from "../context.js";
 
 export type ComposerHintDeps = Pick<HostContext, "dialogs" | "state" | "view">;
 
-/** Commands the composer recognises: local ones, `/models`, then whatever Pi advertises. */
+/** Commands the composer recognises: local ones, `/models` and `/login`, then whatever Pi advertises. */
 export function composerCommands(piCommands: readonly ComposerCommand[]): ComposerCommand[] {
   return [
     ...TUI_COMMANDS.map((command) => ({ name: command.id, description: command.description })),
     { name: "models", description: "Choose which model answers" },
+    { name: "login", description: "Connect or repair a provider" },
     ...piCommands,
   ];
 }

@@ -28,8 +28,11 @@ export interface TranscriptEntry {
   detail?: string;
 }
 
+/** What the header holds for a model when none that is connected can answer. */
+export const NO_MODEL = "model unavailable";
+
 export interface TuiHeaderState {
-  /** `provider/model`, "model unavailable" when none can answer, or empty until that is known. */
+  /** `provider/model`, `NO_MODEL` when none can answer, or empty until that is known. */
   model: string;
   thinking: string;
   session: string;

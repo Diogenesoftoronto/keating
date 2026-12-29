@@ -10,7 +10,7 @@ import { signalInk } from "./motion/signal.js";
 import { PAGE_GLYPH, PAGE_MARGIN, PAGE_WORDS } from "./page.js";
 import type { TuiColorRole } from "./palette.js";
 import { asciiText, sacredTextWidth, sacredTruncateText, sacredWrapText } from "./sacred.js";
-import type { TranscriptEntry } from "./view-model.js";
+import { NO_MODEL, type TranscriptEntry } from "./view-model.js";
 
 /** A run of words in one colour role. */
 export interface ChromeSpan {
@@ -86,7 +86,7 @@ export interface HeaderFacts {
 /** The facts on the right of the header, richest first; the first that leaves the title room is used. */
 function headerFacts({ model, thinking }: HeaderFacts): ChromeSpan[][] {
   if (!model) return [[{ text: "starting…", ink: "muted" }], []];
-  if (model === "model unavailable") return [[{ text: "no model yet · :m connects one", ink: "warning" }], [{ text: "no model", ink: "warning" }], []];
+  if (model === NO_MODEL) return [[{ text: "no model yet · :m connects one", ink: "warning" }], [{ text: "no model", ink: "warning" }], []];
   const slash = model.indexOf("/");
   const provider: ChromeSpan[] = slash > 0 ? [{ text: model.slice(0, slash + 1), ink: "border" }] : [];
   const name: ChromeSpan = { text: model.slice(slash + 1), ink: "muted" };

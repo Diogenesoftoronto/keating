@@ -222,7 +222,9 @@ export async function launchOpenTui(cwd: string, initialPrompt?: string, options
     void context.sidebar.refreshSessions();
     // The tour waits for the logo, and gives way to a learner who has already begun.
     await parts.home.stage.opened();
-    if (view.homeHasKeys() && shouldShowTuiOnboarding(await loadTuiOnboardingState(cwd), { version: KEATING_VERSION, hasSavedSession: false })) {
+    if (view.untouched() && shouldShowTuiOnboarding(await loadTuiOnboardingState(cwd), { version: KEATING_VERSION, hasSavedSession: false })) {
+      // Space, pressed too soon to turn a page.
+      parts.input.value = "";
       await beginOnboarding(context);
     }
   } catch (error) {

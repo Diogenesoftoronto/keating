@@ -10,7 +10,8 @@ import { busySurfaceNotice, chooseFrom, refreshKnownPiCommands, restoreIdleStatu
 
 export type ProviderDeps = Pick<HostContext, "client" | "controller" | "cwd" | "dialogs" | "openExternalUrl" | "state" | "view">;
 
-export async function showProviderLogin(deps: ProviderDeps): Promise<boolean> {
+/** `why` is said above the list, for a learner who did not ask for it by name. */
+export async function showProviderLogin(deps: ProviderDeps, why?: string): Promise<boolean> {
   const { cwd, client, controller, state, dialogs, openExternalUrl } = deps;
   const { appendEntry, status } = deps.view;
   const { presentSelect, presentTextInput } = dialogs;
@@ -18,7 +19,7 @@ export async function showProviderLogin(deps: ProviderDeps): Promise<boolean> {
   const provider = await chooseFrom(dialogs, "Connect or repair a provider", interactiveProviderChoices(), ({ name, id, methods, methodLabels, modelCount }) => ({
     option: `${name} (${id}) · ${modelCount} models`,
     row: { label: name, detail: methods.map((method) => methodLabels[method]).filter(Boolean).join(" or "), hint: `${modelCount} model${modelCount === 1 ? "" : "s"}` },
-  }));
+  }), why ? { message: why } : {});
   if (!provider) return false;
   const method = provider.methods.length <= 1 ? provider.methods[0] : await chooseFrom(dialogs, `Connect ${provider.name}`, provider.methods, (candidate) => {
     const label = provider.methodLabels[candidate] ?? candidate;
@@ -106,26 +107,23 @@ export async function showProviderLogin(deps: ProviderDeps): Promise<boolean> {
   }
 }
 
+/** Connect a provider, then choose which of its models answers. */
+export async function connectProvider(deps: ProviderDeps, why?: string): Promise<void> {
+  if (await showProviderLogin(deps, why)) await showModelPicker(deps);
+}
+
 /** The last row of the model picker, for a model that is not in it yet. */
 const CONNECT_PROVIDER = "+ Connect or repair a provider";
 
-export async function showModelPicker(deps: ProviderDeps): Promise<void> {
+/** With nothing to pick from this goes straight to connecting a provider, and says why. */
+export async function showModelPicker(deps: ProviderDeps, why = "No provider is connected yet, and nothing can answer until one is."): Promise<void> {
   const { client, controller, state, dialogs } = deps;
   const { appendEntry, status } = deps.view;
   if (busySurfaceNotice(deps, "Model selection") || !await tutorIsUp(deps, "The model list")) return;
   status.content = "Loading authenticated models…";
   try {
     const models = await client.getAvailableModels();
-    if (models.length === 0) {
-      appendEntry({
-        id: `models-empty-${Date.now()}`,
-        kind: "notice",
-        title: "No authenticated models",
-        body: "No provider is connected yet. Connect one here.",
-      });
-      if (await showProviderLogin(deps)) await showModelPicker(deps);
-      return;
-    }
+    if (models.length === 0) return await connectProvider(deps, why);
     const current = models.find((model) => `${model.provider}/${model.id}` === state.headerState.model);
     const chosen = await chooseFrom(dialogs, modelPickerTitle(models), [...modelChoices(models, current), null], (choice) => (
       choice
@@ -134,7 +132,7 @@ export async function showModelPicker(deps: ProviderDeps): Promise<void> {
     ));
     if (chosen === undefined) return;
     if (chosen) await controller.setModel(chosen.model.provider, chosen.model.id);
-    else if (await showProviderLogin(deps)) await showModelPicker(deps);
+    else await connectProvider(deps);
   } catch (error) {
     appendEntry({
       id: `models-error-${Date.now()}`,
