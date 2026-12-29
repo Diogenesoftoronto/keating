@@ -13,7 +13,7 @@ import { dispatchSharedUiAction, type SharedUiActionIntent } from '../../web/src
 import { createTool } from '../../web/src/keating/browser-tools/shared';
 import { createAssessmentTools } from '../../web/src/keating/browser-tools/assessment';
 import { createTeachingTools } from '../../web/src/keating/browser-tools/teaching';
-import { buildGoal } from '../../web/src/keating/goals';
+import { advanceGoalStep, buildGoal, type GoalStepStatus } from '../../web/src/keating/goals';
 import type { KeatingStorage } from '../../web/src/keating/storage';
 import { objectiveCredit } from '../../web/src/keating/openui/quiz-progress';
 import { applyReview, initialSrsState } from '../../web/src/keating/srs';
@@ -84,6 +84,7 @@ function isolatedTools(required: RequiredTool[]) {
     },
     getGoal: async (id: string) => id === goal.id ? goal : undefined,
     saveGoal: async (value: typeof goal) => { mutations.push({ name: 'saveGoal', id: value.id }); return value; },
+    setGoalStep: async (value: typeof goal, stepId: string, status: GoalStepStatus) => { mutations.push({ name: 'saveGoal', id: value.id }); return advanceGoalStep(value, stepId, status); },
   } as unknown as KeatingStorage;
   return { tools: [...createAssessmentTools(storage, async () => []), ...createTeachingTools(storage)], mutations };
 }

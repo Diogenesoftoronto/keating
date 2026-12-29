@@ -782,6 +782,17 @@ export function FlashcardRenderer({
 		completeDispatchedRef.current = false;
 	}, [queue]);
 
+	// A chat keeps its deck as it was first shown. The schedule is the saved one.
+	useEffect(() => {
+		let shown = true;
+		void storage.getDeck(deck.id).then((saved) => {
+			if (!shown || !saved) return;
+			const schedules = new Map(saved.cards.map((card) => [card.id, card.srs]));
+			setCards((current) => current.map((card) => ({ ...card, srs: schedules.get(card.id) ?? card.srs })));
+		}).catch(() => { /* the copy at hand is still reviewable */ });
+		return () => { shown = false; };
+	}, [deck.id, queue]);
+
 	useEffect(() => {
 		if (!defaultShaderPreset) return;
 		setShaderPreset(normalizeFlashcardShaderPreset(defaultShaderPreset));
@@ -863,22 +874,7 @@ export function FlashcardRenderer({
 			});
 
 			try {
-				await storage.updateDeckCardSrs(deck.id, current.id, nextSrs);
-				await storage.recordCardReview({
-					deckId: deck.id,
-					cardId: current.id,
-					topic: deck.topic,
-					slug: deck.slug,
-					rating,
-					appliedIntervalDays: outcome.appliedIntervalDays,
-					easeAfter: nextSrs.ease,
-					previousIntervalDays: current.srs.intervalDays,
-					createdAt: nextSrs.lastReviewedAt,
-					nextDueAt: nextSrs.dueAt,
-					repetitionsAfter: nextSrs.reps,
-					lapsesAfter: nextSrs.lapses,
-					isLapse: outcome.isLapse,
-				});
+				await storage.reviewDeckCard(deck, current, rating, nextSrs.lastReviewedAt);
 			} catch {
 				/* storage failure should not block the review flow */
 			}
@@ -890,7 +886,7 @@ export function FlashcardRenderer({
 			commitStartedRef.current = false;
 			containerRef.current?.focus({ preventScroll: true });
 		},
-		[current, deck.id, deck.slug, deck.topic, index, onReview, streak],
+		[current, deck, index, onReview, streak],
 	);
 
 	/** Start a grade immediately, then let motion or the fallback timer commit it. */

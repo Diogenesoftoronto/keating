@@ -48,8 +48,8 @@ function isolatedStorage(fixture: ToolStepCase) {
     table(name).set(record.id, record); effects.push({ store: name, id: record.id });
     return record.id;
   };
-  internal.updateRecord = async (name: string, id: string, change: (current: RecordData) => RecordData | null) => {
-    const current = table(name).get(id);
+  internal.updateRecord = async (name: string, id: string, change: (current: RecordData) => RecordData | null, missing?: RecordData) => {
+    const current = table(name).get(id) ?? missing;
     const updated = current ? change(clone(current)) : null;
     if (updated) await internal.put(name, updated);
     return updated && clone(updated);
