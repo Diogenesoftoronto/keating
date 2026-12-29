@@ -1,13 +1,16 @@
 import { afterEach, expect, test } from "bun:test";
-import { chmod, lstat, mkdtemp, readdir, readFile, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdtemp, readdir, readFile, rm, stat, symlink, truncate, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { loadGoals, upsertGoal } from "../src/core/goal-state.js";
 import { buildGoal } from "../src/core/goals.js";
 import { loadLearnerMemory, rememberLearnerMemory } from "../src/core/learner-memory.js";
 import { loadLearnerState, saveLearnerState } from "../src/core/learner-state.js";
-import { goalsStatePath, learnerMemoryPath, learnerStatePath } from "../src/core/paths.js";
+import { startLearningCheck, submitLearningCheck } from "../src/core/learning-checks.js";
+import { goalsStatePath, learnerMemoryPath, learnerStatePath, stateDir } from "../src/core/paths.js";
 import { ensureProjectScaffold } from "../src/core/project.js";
+import { activeTeachingPrompt } from "../src/core/teaching-evolution.js";
+import { FileEvolutionStore } from "../src/core/teaching-evolution-store.js";
 import { feedbackTools } from "../src/pi/hyper-teacher/tools/feedback.js";
 import { goalTools } from "../src/pi/hyper-teacher/tools/goals.js";
 import { setActiveCtx } from "../src/pi/hyper-teacher/tools/shared.js";
@@ -100,4 +103,24 @@ test("a lock left by a crash does not end learner memory for good", async () => 
   await abandonLock(`${learnerMemoryPath(cwd)}.lock`);
   await remember();
   expect(await loadLearnerMemory(cwd)).toHaveLength(1);
+});
+
+test("a lock left by a crash does not close a learning check for good", async () => {
+  const cwd = await project();
+  const check = await startLearningCheck(cwd, { topic: "fractions", revisionId: "rev-1" });
+  await abandonLock(join(stateDir(cwd), "learning-checks", `${check.id}.json.lock`));
+  const answers = Object.fromEntries(check.stages.find(({ stage }) => stage === "precheck")!.items.map(({ id }) => [id, "1/5"]));
+  expect((await submitLearningCheck(cwd, check.id, { stage: "precheck", answers, assistance: "none" })).id).toBe(check.id);
+});
+
+test("a teaching revision cut short by a crash is written again, not treated as a conflict", async () => {
+  const cwd = await project();
+  const { revisionId } = await activeTeachingPrompt(cwd);
+  const store = new FileEvolutionStore(cwd);
+  const key = `revisions/${revisionId.slice("sha256:".length)}`;
+  const saved = await store.read<Record<string, unknown>>(key);
+  await truncate(join(store.directory, `${key}.json`), 40);
+  expect((await activeTeachingPrompt(cwd)).revisionId).toBe(revisionId);
+  expect(await store.read<Record<string, unknown>>(key)).toMatchObject({ id: revisionId, basePrompt: saved!.basePrompt });
+  await expect(store.put(key, { ...saved, basePrompt: "another prompt" })).rejects.toThrow("immutable_evolution_record_conflict");
 });
