@@ -1313,6 +1313,9 @@ body .recess-row > button.keating-select.keating-select {
 .recess-gate-lanes[hidden] { display: none; }
 .recess-gate-lanes > span {
   justify-self: center;
+  min-width: min(138px, calc(100% - 18px));
+  color: var(--recess-ink);
+  align-content: center;
   max-width: calc(100% - 14px);
   padding: 6px 10px;
   transform: translateY(-50%);
@@ -1328,7 +1331,7 @@ body .recess-row > button.keating-select.keating-select {
   transition-duration: 150ms;
   transition-timing-function: ease-out;
 }
-.recess-gate-lanes[style*="--lanes: 2"] > span { min-width: 7rem; font-size: 0.9rem; }
+.recess-gate-lanes[style*="--lanes: 2"] > span { min-width: min(7rem, 92%); font-size: 0.9rem; }
 .recess-gate-lanes[data-st="1"] > span { opacity: 0.28; }
 .recess-gate-lanes[data-st="1"][data-ok="0"] > [data-lane="0"],
 .recess-gate-lanes[data-st="1"][data-ok="1"] > [data-lane="1"],
@@ -1595,13 +1598,19 @@ body .recess-row > button.keating-select.keating-select {
     max-width: calc(100% - 16px);
     font-size: 0.8rem;
   }
+  .recess-gate-lanes .recess-choice-n {
+    display: grid;
+    width: fit-content;
+    margin: 0 auto 3px;
+  }
   .recess-gate-lanes > span {
     font-size: 0.74rem;
     padding: 4px 6px;
   }
   .recess-gate-lanes[style*="--lanes: 4"] > span {
     font-size: 0.68rem;
-    padding: 4px 5px;
+    padding: 4px 2px;
+    max-width: calc(100% - 7px);
   }
   .recess-gate-targets > span {
     max-width: min(128px, 36vw);
@@ -1650,7 +1659,7 @@ body .recess-row > button.keating-select.keating-select {
   }
   .recess-gate-keys button {
     min-width: 44px;
-    min-height: 40px;
+    min-height: 44px;
   }
   .recess-hud {
     min-height: 38px;

@@ -313,8 +313,20 @@ export function install(G) {
     // a lost streak is told gently: the multiplier drops off and falls away, no red
     G.on("chainLost", (d) => { if (d.mult > 1) part("char", P.x, P.y - 40, rnd(-30, 30), -60, 1.2, 13, G.pal.faint, { ch: "×" + d.mult, vr: rnd(-2, 2) }); });
     // a wrong gate costs nothing and looks like nothing went wrong: the answer, in plain ink, unless the page is showing it
+    let answers = 0;
+    G.on("start", () => { answers = 0; });
     G.on("gateResolve", (d) => {
-      if (d.ok) { pop(d.x, P.y - 40, "Correct  +" + d.pts, GRN(), 14, 1.2); shock(d.x, d.y, 0.9); fx.flash = Math.max(fx.flash, G.calm ? 0 : 0.35); sparkles(d.x, d.y, 8, 70, 14, 14, 0.5, 0.03); }
+      answers = d.ok ? Math.min(5, answers + 1) : 0;
+      if (d.ok) {
+        const lane = G.gates?.mode !== "targets" && G.gates;
+        const x = lane ? (lane.pick + .5) * G.W / lane.a.length : d.x;
+        pop(d.x, P.y - 40, "Correct  +" + d.pts, GRN(), 13 + answers, 1.2);
+        if (!G.calm) {
+          shock(x, d.y, .7 + .1 * answers);
+          fx.flash = Math.max(fx.flash, .19 + .04 * answers);
+          sparkles(x, d.y + (lane?.ticketHeight || 0) / 2 + 30, 4 + answers * 2, 50, 18, 12 + answers * 2, .5, .03);
+        }
+      }
       else if (!G.o.answered) pop(d.x, P.y - 40, "It was " + d.right, G.pal.ink, 13, 1.6);
     });
     // a cancel turns bullets to green sparkles in a wave spreading out from the bot

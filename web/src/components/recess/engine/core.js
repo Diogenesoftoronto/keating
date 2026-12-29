@@ -1,3 +1,4 @@
+import { drawRails } from "./rails.js";
 import { install as installAudio } from "./audio.js";
 import { autoAimSpread } from "./aim.js";
 import { install as installFeedback } from "./feedback.js";
@@ -322,7 +323,7 @@ export const Recess = (function () {
         if (!Gt.side && (Gt.hold <= 0 || (Gt.t > 0.6 && Math.abs(P.y - Gt.y) > 40))) Gt.side = P.y > Gt.y ? 1 : -1;
         const crossed = Gt.side > 0 ? Gt.y >= P.y - 8 : Gt.side < 0 && (P.y >= Gt.y - 8 || Gt.y > G.floorY - 24);
         if (crossed && G.state === "play") resolveLane(Gt, clamp(Math.floor(P.x / (G.W / Gt.a.length)), 0, Gt.a.length - 1));
-      } else { Gt.y += 20 * dt; if (Gt.t > G.gateHold(Gt.a[Gt.pick].ok)) { G.gates = null; if (o.ask) o.ask(null); } }
+      } else { if (Gt.t > G.gateHold(Gt.a[Gt.pick].ok)) { G.gates = null; if (o.ask) o.ask(null); } }
     }
 
     // ── a pause the learner asked for, or that the window losing focus asks for them ──
@@ -618,21 +619,27 @@ export const Recess = (function () {
         drawTargetGate(G, c, em, pal);
       } else if (G.gates) {
         const Gt = G.gates, n = Gt.a.length, sw = W / n, layer = o.gateLayer;
-        // With a DOM label layer (Markdown and maths), the canvas draws only the lane lines; the layer follows the gate.
+        // Keep the hinge below the tallest answer. The ticket itself lives outside
+        // the shaken canvas and stays put for the whole outcome reading time.
+        let rails = false;
         if (layer) {
           layer.style.setProperty("--gate-y", Gt.y + "px"); layer.dataset.st = String(Gt.st); layer.dataset.pick = String(Gt.pick);
           layer.dataset.ok = String(Gt.a.findIndex((a) => a.ok));
+          if (!Gt.ticketHeight) Gt.ticketHeight = layer.offsetHeight;
+          if (Gt.ticketHeight) rails = drawRails(c, G, Gt, Gt.ticketHeight);
         }
-        for (let i = 0; i < n; i++) {
-          if (layer) { const a = Gt.a[i], x0 = i * sw; c.globalAlpha = Gt.st === 1 && !a.ok && i !== Gt.pick ? 0.3 : 1; c.strokeStyle = Gt.st === 1 ? (a.ok ? pal.deep : i === Gt.pick ? pal.red : pal.ink) : pal.ink; c.lineWidth = 2; c.setLineDash([6, 5]); c.beginPath(); c.moveTo(x0 + 10, Gt.y); c.lineTo(x0 + sw - 10, Gt.y); c.stroke(); c.setLineDash([]); c.globalAlpha = 1; continue; }
-          const a = Gt.a[i], x0 = i * sw, cx = x0 + sw / 2; let col = pal.ink, fill = pal.card;
-          if (Gt.st === 1) { if (a.ok) { col = pal.deep; fill = pal.wash; } else if (i === Gt.pick) { col = pal.red; fill = pal.blush; } else c.globalAlpha = 0.3; }
-          c.strokeStyle = col; c.lineWidth = 2; c.setLineDash([6, 5]); c.beginPath(); c.moveTo(x0 + 10, Gt.y); c.lineTo(x0 + sw - 10, Gt.y); c.stroke(); c.setLineDash([]);
-          c.font = "700 13px " + MONO; const tw = Math.min(sw - 22, c.measureText(a.t).width + 24);
-          rr(cx - tw / 2, c, Gt.y - 14, tw, 28, 5); c.fillStyle = fill; c.fill(); c.stroke();
-          c.fillStyle = col; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText(a.t, cx, Gt.y + 0.5, tw - 12); c.globalAlpha = 1;
+        if (!rails) {
+          for (let i = 0; i < n; i++) {
+            if (layer) { const a = Gt.a[i], x0 = i * sw; c.globalAlpha = Gt.st === 1 && !a.ok && i !== Gt.pick ? 0.3 : 1; c.strokeStyle = Gt.st === 1 ? (a.ok ? pal.deep : i === Gt.pick ? pal.red : pal.ink) : pal.ink; c.lineWidth = 2; c.setLineDash([6, 5]); c.beginPath(); c.moveTo(x0 + 10, Gt.y); c.lineTo(x0 + sw - 10, Gt.y); c.stroke(); c.setLineDash([]); c.globalAlpha = 1; continue; }
+            const a = Gt.a[i], x0 = i * sw, cx = x0 + sw / 2; let col = pal.ink, fill = pal.card;
+            if (Gt.st === 1) { if (a.ok) { col = pal.deep; fill = pal.wash; } else if (i === Gt.pick) { col = pal.red; fill = pal.blush; } else c.globalAlpha = 0.3; }
+            c.strokeStyle = col; c.lineWidth = 2; c.setLineDash([6, 5]); c.beginPath(); c.moveTo(x0 + 10, Gt.y); c.lineTo(x0 + sw - 10, Gt.y); c.stroke(); c.setLineDash([]);
+            c.font = "700 13px " + MONO; const tw = Math.min(sw - 22, c.measureText(a.t).width + 24);
+            rr(cx - tw / 2, c, Gt.y - 14, tw, 28, 5); c.fillStyle = fill; c.fill(); c.stroke();
+            c.fillStyle = col; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText(a.t, cx, Gt.y + 0.5, tw - 12); c.globalAlpha = 1;
+          }
+          c.fillStyle = pal.ink; for (let i = 0; i <= n; i++) { const x = clamp(i * sw, 5, W - 5); c.beginPath(); c.moveTo(x, Gt.y - 6); c.lineTo(x + 6, Gt.y); c.lineTo(x, Gt.y + 6); c.lineTo(x - 6, Gt.y); c.closePath(); c.fill(); }
         }
-        c.fillStyle = pal.ink; for (let i = 0; i <= n; i++) { const x = clamp(i * sw, 5, W - 5); c.beginPath(); c.moveTo(x, Gt.y - 6); c.lineTo(x + 6, Gt.y); c.lineTo(x, Gt.y + 6); c.lineTo(x - 6, Gt.y); c.closePath(); c.fill(); }
       }
       run("draw.back", env);
       drawBombFields(G);
