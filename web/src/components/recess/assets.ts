@@ -6,7 +6,7 @@ import manifest from "./art-manifest.json";
 import type { RecessBotArt } from "./types";
 
 const files = import.meta.glob<string>("./art/*.webp", { query: "?url&no-inline", import: "default", eager: true });
-const url = (name: string) => files[`./art/${name}`];
+const url = (name: string) => files[`./art/${name}`] ?? `/games/recess/cast-1/${name}`;
 /** Where he waits for take-off. `loadRecessArt` puts him in the learner's colours. */
 export let sittingBot = url(manifest.sit);
 
@@ -44,11 +44,11 @@ async function loadToy(key: string): Promise<RecessBotArt["toy"]> {
   const { src, ...art } = manifest.toys[cast];
   const img = await loadImage(url(src)).catch(() => null);
   if (!img) return null;
-  const poses = await Promise.all(Object.entries(manifest.poses[cast]).map(async ([role, path]) => {
-    const pose = await loadImage(url(path)).catch(() => null);
-    return pose ? [[role, pose] as const] : [];
-  }));
-  return { ...art, img, cast, poses: Object.fromEntries(poses.flat()) };
+  const poses: Record<string, HTMLImageElement> = {};
+  for (const [role, path] of Object.entries(manifest.poses[cast])) {
+    void loadImage(url(path)).then(image => { poses[role] = image; }, () => {});
+  }
+  return { ...art, img, cast, poses };
 }
 
 const DRESSING_TIME = 3000;
@@ -70,13 +70,24 @@ async function loadPilot(): Promise<Pick<RecessBotArt, "sheet" | "margin">> {
   return pilot ? { sheet: pilot.image, margin: pilot.margin } : { sheet: await loadImage(src) };
 }
 
-async function loadRivalSheets(): Promise<RecessBotArt["rivalSheets"]> {
-  const entries = await Promise.all(Object.entries(manifest.rivals).map(async ([id, path]) => {
-    const src = url(path);
-    const image = src && await loadImage(src).catch(() => null);
-    return image ? [[id, image] as const] : [];
-  }));
-  return Object.fromEntries(entries.flat());
+// Only the machines encountered this flight. Their ink drawings stand in while the paint arrives.
+function loadRivalSheets(): RecessBotArt["rivalSheets"] {
+  const sheets = {};
+  for (const [id, path] of Object.entries(manifest.rivals)) {
+    let started = false;
+    let image: HTMLImageElement | undefined;
+    Object.defineProperty(sheets, id, {
+      enumerable: true,
+      get() {
+        if (!started) {
+          started = true;
+          void loadImage(url(path)).then(loaded => { image = loaded; }, () => {});
+        }
+        return image;
+      },
+    });
+  }
+  return sheets;
 }
 
 async function loadEquipment(ids: readonly string[]): Promise<RecessBotArt["equipment"]> {
@@ -92,15 +103,23 @@ async function loadEquipment(ids: readonly string[]): Promise<RecessBotArt["equi
 }
 
 export async function loadRecessArt(cast: string, toy: boolean, kit: readonly string[]): Promise<RecessBotArt> {
-  const [pilot, flip, selectedToy, equipment, rivalSheets] = await Promise.all([
+  // The pilot is required. Take the skin available at launch so a late download cannot
+  // switch the geometry of the Wall of Text in the middle of a flight.
+  let selectedToy: RecessBotArt["toy"] = null;
+  let flip: RecessBotArt["flip"] = null;
+  if (toy) void loadToy(cast).then(value => { selectedToy = value; });
+  void loadImage(url(manifest.fx.src)).then(img => { flip = { img, rows: manifest.fx.rows, cell: manifest.fx.cell }; }, () => {});
+  const [pilot, equipment] = await Promise.all([
     loadPilot(),
-    loadImage(url(manifest.fx.src)).then(img => ({ img, rows: manifest.fx.rows, cell: manifest.fx.cell })).catch(() => null),
-    toy ? loadToy(cast) : Promise.resolve(null),
     loadEquipment(kit),
-    toy ? loadRivalSheets() : undefined,
     dressed(() => botPicture(url(manifest.sit))).then(image => { sittingBot = image?.src ?? url(manifest.sit); }),
   ]);
   // A sheet with a margin has his hat on already.
   if (pilot.margin) delete equipment.topper;
-  return { ...pilot, flip, toy: selectedToy, equipment, rivalSheets, keycapBoots: kit.includes("keyboots"), rows: manifest.rows, hasJetpack: manifest.hasJetpack };
+  return {
+    ...pilot, equipment, rivalSheets: toy ? loadRivalSheets() : undefined,
+    get flip() { return flip; },
+    get toy() { return selectedToy; },
+    keycapBoots: kit.includes("keyboots"), rows: manifest.rows, hasJetpack: manifest.hasJetpack,
+  };
 }

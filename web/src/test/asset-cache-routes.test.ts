@@ -14,7 +14,7 @@ describe("production cache boundaries", () => {
   test.each(["/", "/chat", "/pricing", "/notorganic/callback", "/oauth/callback", "/api/oauth/token", "/api/courses"])("keeps %s out of shared caches", (path) => {
     expect(headersFor(path)["Cache-Control"]).toContain("no-store");
   });
-  test.each(["/brand/logo.webp", "/brand/logo.avif", "/tutorial/chat.webp", "/tapes/demo.jpg", "/sounds/mallet.mp3", "/favicon.svg"])("caches replaceable public asset %s for a day", (path) => {
+  test.each(["/brand/logo.webp", "/brand/logo.avif", "/tutorial/chat.webp", "/tapes/demo.jpg", "/games/recess/parts-1.webp", "/sounds/mallet.mp3", "/favicon.svg"])("caches replaceable public asset %s for a day", (path) => {
     expect(headersFor(path)["Cache-Control"]).toContain("public, max-age=86400");
     expect(headersFor(path)["Cache-Control"]).not.toContain("immutable");
   });
