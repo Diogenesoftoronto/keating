@@ -1,7 +1,8 @@
 /**
  * Runtime checks for documents that arrive from the network, IndexedDB or a
  * file. Shapes are closed (an unknown key fails), text is bounded and free of
- * control characters, and every reference inside a document must resolve.
+ * control characters (code is kept as it is written), and every reference
+ * inside a document must resolve.
  */
 import { compareText, shortHash } from "./hash.js";
 import { isGitHubOwner, isGitHubRepoName } from "./ref.js";
@@ -17,9 +18,15 @@ export type Check = (value: unknown) => boolean;
 const MAX_FILES = 20_000;
 /** Lines of cited code a document may carry with a stop, step or question. */
 export const MAX_EXCERPT_LINES = 40;
+/** Characters of the same. Code with lines too long for it is data, not something to read. */
+export const MAX_EXCERPT_TEXT = 20_000;
 
 export const text = (max: number): Check => (value) => typeof value === "string" && value.length > 0 && value.length <= max && !/[\u0000-\u001f\u007f]/.test(value);
 export const prose = (max: number): Check => (value) => typeof value === "string" && value.length <= max && !/[\u0000-\u0008\u000b-\u001f\u007f]/.test(value);
+/** Prose that says something. */
+export const words = (max: number): Check => (value) => prose(max)(value) && (value as string).trim() !== "";
+/** Lines of code as written, which may hold form feeds and the like. */
+export const verbatim = (max: number): Check => (value) => typeof value === "string" && value.length <= max;
 export const integer = (min = 0, max = Number.MAX_SAFE_INTEGER): Check => (value) => Number.isSafeInteger(value) && (value as number) >= min && (value as number) <= max;
 export const oneOf = (values: readonly unknown[]): Check => (value) => values.includes(value);
 export const nullable = (check: Check): Check => (value) => value === null || check(value);
@@ -46,6 +53,8 @@ export function shape(required: Record<string, Check>, optional: Record<string, 
 
 export const isCommitId: Check = (value) => typeof value === "string" && /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/.test(value);
 export const isTimestamp: Check = (value) => typeof value === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/.test(value) && !Number.isNaN(Date.parse(value));
+/** An address that is safe to put behind a link. */
+export const isWebAddress: Check = (value) => typeof value === "string" && value.length <= 2000 && /^https:\/\/[^\s"'<>\\]+$/.test(value) && URL.canParse(value) && !new URL(value).username;
 const isHash: Check = (value) => typeof value === "string" && /^[0-9a-f]{16}$/.test(value);
 const isTrue: Check = (value) => value === true;
 const isPath: Check = isSafeRepoPath;
@@ -62,7 +71,7 @@ const symbol = shape(
   { name, kind: oneOf(SYMBOL_KINDS), line, endLine: line },
   { exported: isTrue, parent: name, signature: text(160), doc: text(200), uses: integer(1) },
 );
-const edge = shape({ to: integer(), line }, { names: list(name, 8, 1), reference: isTrue });
+const edge = shape({ to: integer(), line }, { names: list(name, 8, 1), reference: isTrue, loose: isTrue });
 const file = shape({
   path: isPath, category: oneOf(ANALYSED_CATEGORIES), language: nullable(isLanguage), size: integer(), lines: integer(),
   code: integer(), comments: integer(), complexity: integer(1), hash: isHash, module: integer(), rank: integer(0, 1_000_000), layer: integer(),
@@ -137,7 +146,7 @@ const tour = shape({
   repo: reference,
   stops: list(shape({
     id: isId, kind: oneOf(TOUR_STOP_KINDS), title: text(200), path: isPath, startLine: line, endLine: line, symbols: list(name, 40), why: prose(2000),
-    module: isDirectory, prerequisites: list(isId, 64), next: list(shape({ to: isId, via: text(300) }, { line }), 64), citation, excerpt: prose(20_000),
+    module: isDirectory, prerequisites: list(isId, 64), next: list(shape({ to: isId, via: text(300) }, { line }), 64), citation, excerpt: verbatim(MAX_EXCERPT_TEXT),
   }), 64),
 });
 
@@ -166,10 +175,11 @@ const bank = shape({
   repo: reference,
   seed: text(200),
   questions: list(shape({
-    id: isId, kind: oneOf(QUESTION_KINDS), difficulty: oneOf(QUESTION_DIFFICULTIES), question: payload, citations: list(citation, 12, 1), stopId: nullable(isId), module: isDirectory,
+    id: isId, kind: oneOf(QUESTION_KINDS), difficulty: oneOf(QUESTION_DIFFICULTIES), question: payload, citations: list(citation, 12), stopId: nullable(isId), module: isDirectory,
   }, {
-    code: shape({ path: isPath, startLine: line, language: nullable(isLanguage), text: prose(20_000) }),
-    mutation: shape({ operator: oneOf(MUTATION_OPERATORS), line, original: prose(2000), mutated: prose(2000) }),
+    quotes: list(shape({ text: words(400), title: text(300), url: nullable(isWebAddress), date: nullable(isTimestamp) }), 4, 1),
+    code: shape({ path: isPath, startLine: line, language: nullable(isLanguage), text: verbatim(MAX_EXCERPT_TEXT) }),
+    mutation: shape({ operator: oneOf(MUTATION_OPERATORS), line, original: verbatim(2000), mutated: verbatim(2000) }),
   }), 5000),
 });
 
@@ -205,5 +215,6 @@ export function validateQuestionBank(value: unknown): value is QuestionBank {
   const { questions } = value as QuestionBank;
   return unique(questions.map((entry) => entry.id))
     && questions.every((entry) => entry.id === entry.question.id && keyResolves(entry.question) && mutationResolves(entry)
-      && (entry.kind === "bug-hunt") === (entry.mutation !== undefined) && entry.citations.every((cited) => cited.startLine <= cited.endLine));
+      && (entry.kind === "bug-hunt") === (entry.mutation !== undefined) && (entry.kind === "why") === (entry.quotes !== undefined)
+      && (entry.kind === "why" || entry.citations.length > 0) && entry.citations.every((cited) => cited.startLine <= cited.endLine));
 }

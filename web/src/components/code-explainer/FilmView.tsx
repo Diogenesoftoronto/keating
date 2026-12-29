@@ -27,7 +27,7 @@ const isDark = () => document.documentElement.classList.contains("dark");
 
 let films = 0;
 
-export default function FilmView({ spec, audio, timing, onChapter, className }: CodeExplainerPlayerProps) {
+export default function FilmView({ spec, audio, timing, startAt, onChapter, className }: CodeExplainerPlayerProps) {
 	const dark = useSyncExternalStore(watchDark, isDark, () => false);
 	const animated = useMotionAllowed();
 	// A page often builds its spec again on each render. Only different content is a different film.
@@ -41,21 +41,28 @@ export default function FilmView({ spec, audio, timing, onChapter, className }: 
 		() => compileExplainer({ ...film.spec, theme: film.spec.theme ?? (dark ? "terminal" : "paper") }, film.timing, { motion: animated ? "full" : "reduced" }),
 		[film, dark, animated],
 	);
-	return <Stage key={film.id} film={film} html={html} audio={film.recorded ? audio : undefined} onChapter={onChapter} className={className} />;
+	return <Stage key={film.id} film={film} html={html} audio={film.recorded ? audio : undefined} startAt={startAt} onChapter={onChapter} className={className} />;
 }
 
-function Stage({ film: { spec, timing, chapters }, html, audio, onChapter, className }: {
+function Stage({ film: { spec, timing, chapters }, html, audio, startAt, onChapter, className }: {
 	film: Pick<CodeExplainerPlayerProps, "spec"> & { timing: ReturnType<typeof planTiming>; chapters: ExplainerChapter[] };
-	html: string; audio?: string; onChapter: CodeExplainerPlayerProps["onChapter"]; className?: string;
+	html: string; audio?: string; startAt?: string; onChapter: CodeExplainerPlayerProps["onChapter"]; className?: string;
 }) {
 	const root = useRef<HTMLElement>(null);
 	const stage = useRef<HTMLDivElement>(null);
 	const frame = useRef<HyperframesHandle>(null);
 	const sound = useRef<HTMLAudioElement>(null);
 	const id = useId();
-	const [film] = useState(() => new Film(timing.total, {
-		show: (command, seconds, resume) => frame.current?.send({ type: "keating-hyperframes-command", action: "seek", progress: seconds / timing.total, resume, id: command } satisfies HyperframesCommand),
-	}));
+	/** A still chapter is best seen when it has faded in and its first word is about to be said. */
+	const settled = (position: number) => timing.scenes[position]!.voStart - 0.04;
+	const [film] = useState(() => {
+		const made = new Film(timing.total, {
+			show: (command, seconds, resume) => frame.current?.send({ type: "keating-hyperframes-command", action: "seek", progress: seconds / timing.total, resume, id: command } satisfies HyperframesCommand),
+		});
+		const from = chapters.findIndex((chapter) => chapter.id === startAt);
+		if (from > 0) made.seek(settled(from));
+		return made;
+	});
 	const { at, playing } = useSyncExternalStore(film.subscribe, film.snapshot, film.snapshot);
 	const [opened, setOpened] = useState(false);
 	if (!opened && (playing || at > 0)) setOpened(true);
@@ -112,10 +119,9 @@ function Stage({ film: { spec, timing, chapters }, html, audio, onChapter, class
 		film.play();
 		tell(position);
 	}, [film, chapters, tell]);
-	/** A still film lands where the chapter has faded in and its first word is about to be said. */
 	const turn = (position: number) => {
-		const chapter = chapters[Math.max(0, Math.min(chapters.length - 1, position))]!;
-		film.seek(playing ? chapter.start : timing.scenes[chapters.indexOf(chapter)]!.voStart - 0.04);
+		const next = Math.max(0, Math.min(chapters.length - 1, position));
+		film.seek(playing ? chapters[next]!.start : settled(next));
 	};
 	const back = () => turn(at - chapters[index]!.start > REWIND ? index : index - 1);
 	const toggle = () => playing ? film.pause() : film.play();

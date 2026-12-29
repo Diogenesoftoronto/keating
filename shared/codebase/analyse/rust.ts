@@ -142,9 +142,8 @@ export function analyseRust(source: SourceText): FileFacts {
         head = word === "type" ? semicolon(at, to) : bodyOrEnd(at, to);
         end = code[head] === "{" ? afterPair(source, head) : head + 1;
       }
-      const isTestFunction = /^\s*\[\s*(?:\w+::)*test\b/.test(attributes);
       // `type Item = ...` in an impl fills in a trait's blank; it is not a definition to look up.
-      if (name && name !== "_" && !isTest && !isTestFunction && !(word === "type" && scope.member)) {
+      if (name && name !== "_" && !isTest && !(word === "type" && scope.member)) {
         const exported = isPublic || scope.exported === true || (kind === "macro" && attributes.includes("macro_export"));
         outline.add({ name, kind, at: start, end, head, docAt, parent: scope.parent, exported });
         if (kind === "trait" && code[head] === "{") scan(head + 1, end - 1, { parent: name, exported, member: true });

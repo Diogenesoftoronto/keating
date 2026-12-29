@@ -11,7 +11,7 @@ interface Scope {
 }
 
 const TYPE = /^(\s*)(class|module)\s+(?:<<\s*(self)|([\w:]+))/;
-const METHOD = /^(\s*)(?:(private|protected|public|private_class_method|module_function|memoize|override)\s+)?def\s+(?:(?:self|[A-Z]\w*)\.)?([A-Za-z_]\w*[?!]?=?(?=[\s(;]|$)|[^\w\s(]+)/;
+const METHOD = /^(\s*)(?:(private|protected|public|private_class_method|module_function|memoize|override)\s+)?def\s+(?:(?:self|[A-Z]\w*)\.)?([A-Za-z_]\w*[?!]?=?(?=[\s(;]|$)|[^\w\s(@$]+)/;
 const CONSTANT = /^(\s*)([A-Z]\w*)\s*(?:\|\|)?=(?![=~])\s*(\w+(?:\.\w+)?)?/;
 const REQUIRE = /^\s*(require|require_relative|load|autoload)\b\s*\(?\s*(?::(\w+)\s*,\s*)?(["'])/;
 
@@ -46,7 +46,7 @@ export function analyseRuby(source: SourceText): FileFacts {
       const open = start + required[0].length;
       const specifier = text.slice(open, code.indexOf(required[3]!, open));
       if (specifier && !specifier.includes("#{")) {
-        imports.push({ specifier, line: row + 1, names: required[2] ? [{ name: required[2], local: required[2] }] : [], form: required[1] === "require_relative" || required[1] === "load" ? "path" : "module" });
+        imports.push({ specifier, line: row + 1, names: required[2] ? [{ name: required[2], local: required[2] }] : [], ...(required[1] === "autoload" ? { deferred: true as const } : {}), form: required[1] === "require_relative" || required[1] === "load" ? "path" : "module" });
       }
       return;
     }

@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState } from "react";
-import type { CodebaseQuestion, CodebaseTour, QuestionBank, RepoIdentity } from "../../../../shared/codebase/index.js";
+import type { CodebaseQuestion, CodebaseStory, CodebaseTour, QuestionBank, RepoIdentity, StoryChange } from "../../../../shared/codebase/index.js";
 import type { CodebaseView } from "../../keating/codebase/address";
 import type { CodeTexts } from "../../keating/codebase/library";
 import type { CodebaseNavigator, CodeLocation } from "../../keating/codebase/navigate";
@@ -25,6 +25,8 @@ export interface CodebaseDesk {
 	tour: CodebaseTour;
 	questions: QuestionBank;
 	progress: CodebaseProgress;
+	/** Who made this code, why, and where it is going. Absent until its history has been read. */
+	story?: CodebaseStory;
 	/** Time the page opened. Fixed, so what is due does not change under the learner. */
 	now: number;
 	/** Shows lines in the code pane, keeping whatever is beside it. */
@@ -35,6 +37,10 @@ export interface CodebaseDesk {
 	/** Starts a practice round limited to what is named. */
 	practise(about: PracticeAbout): void;
 	ask(request: AskRequest): void;
+	/** Opens a turning point of the story. */
+	openMoment?(id: string): void;
+	/** Walks through one commit or pull request; absent when there is nowhere to read it from. */
+	review?(change: StoryChange): void;
 	markRead(stopId: string): void;
 	answered(question: CodebaseQuestion, credit: number): void;
 }

@@ -1,14 +1,18 @@
 import { describe, expect, test } from "bun:test";
+import { validateQuestionBank, type CodebaseQuestion } from "../../../shared/codebase/index";
+import { shortHash } from "../../../shared/codebase/hash";
 import {
   checkGameContent, gameItemsOf, gameSourceLabel, mergeGameContent, registerGameContentSource, registeredGameContent, type GameContent,
 } from "../keating/arcade/content";
 import { codeFaults, lineFaults } from "../keating/arcade/code-faults";
 import { ARCADE_DEMOS } from "../keating/arcade/demo-content";
 import { SKILL_BY_KIND, choiceFromQuestion, dueCardCount, gameContentFromDeck, gameContentFromLesson } from "../keating/arcade/lesson-content";
+import { gameContentFromRepository } from "../keating/arcade/repository-content";
 import type { FlashcardDeck } from "../keating/flashcard-types";
 import type { HabitLesson } from "../keating/habits/lesson";
 import { recessDollarsBalanced, recessPlainText, recessQuestionCandidates } from "../keating/habits/recess-lesson";
 import { initialSrsState } from "../keating/srs";
+import { SHA, TEXTS } from "./fixtures/codebase";
 
 const cells: HabitLesson = [
   { role: "learner", text: "What is the difference between mitosis and meiosis?" },
@@ -181,12 +185,64 @@ describe("game content from a deck", () => {
     expect(content).toMatchObject({ id: "deck:d1", origin: "deck", topic: "Spanish", title: "Greetings" });
     expect(gameItemsOf(content, "pair").map(pair => [pair.cue, pair.answer])).toEqual([["gracias", "thank you"], ["hola", "hello"], ["adiós", "goodbye"]]);
     expect(dueCardCount([deck], now)).toBe(4);
+    // A board shows Markdown, and an imported card was never written in it.
+    const python = [card("dunder", "__init__", "the constructor", now), card("kwargs", "**kwargs", "named arguments", now), card("def", "def", "starts a function", now)];
+    const cues = (noteGuid?: string) => gameItemsOf(gameContentFromDeck({ ...deck, cards: python.map(card => ({ ...card, ...(noteGuid ? { anki: { noteGuid, noteId: 1, cardId: 1, deckId: 1 } } : {}) })) }, now)!, "pair").map(pair => pair.cue);
+    expect(cues("x9Q")).toEqual(["def"]);
+    expect(cues("keating-dunder")).toEqual(cues());
+    expect(cues()).toHaveLength(3);
     expect(gameContentFromDeck({ ...deck, cards: [] }, now)).toBeNull();
     // Every card also reads as a printed line, right or matched with another card's answer.
     expect(gameItemsOf(content, "claim").map(claim => [claim.truth, claim.falsehoods])).toEqual([
       ["gracias: thank you", ["gracias: goodbye", "gracias: hello"]], ["hola: hello", ["hola: goodbye", "hola: thank you"]],
       ["adiós: goodbye", ["adiós: thank you", "adiós: hello"]],
     ]);
+  });
+});
+
+describe("game content from a repository", () => {
+  const repo = { owner: "acme", name: "serve", sha: SHA };
+  function ask(id: string, kind: CodebaseQuestion["kind"], path: string, [startLine, endLine]: [number, number], question: Partial<CodebaseQuestion["question"]>, rest: Partial<CodebaseQuestion> = {}): CodebaseQuestion {
+    const excerpt = TEXTS[path].split("\n").slice(startLine - 1, endLine).join("\n");
+    return {
+      id, kind, difficulty: "medium", module: "src", stopId: null, citations: [{ path, startLine, endLine, sha: SHA, excerptHash: shortHash(excerpt) }],
+      question: { id, level: "recall", kind: "multiple_choice", prompt: "", explanation: "", ...question } as CodebaseQuestion["question"], ...rest,
+    };
+  }
+  const main = TEXTS["src/cli.ts"].split("\n").slice(4, 8), changed = main.with(1, main[1].replace("??", "||"));
+  const questions = [
+    ask("calls", "trace", "src/cli.ts", [5, 8], { kind: "ordering", prompt: "Put the calls in the order they run", items: ["`parse`", "`main`", "`loadConfig`"], correctAnswers: ["`main`", "`loadConfig`", "`parse`"] }),
+    ask("imports", "structure", "src/cli.ts", [1, 2], { kind: "ordering", prompt: "Follow the imports from the command", items: ["`load.ts`", "`cli.ts`", "`node:fs`"], correctAnswers: ["`cli.ts`", "`load.ts`", "`node:fs`"] }),
+    ask("where", "locate", "src/config/load.ts", [6, 6], { prompt: "Which file defines `loadConfig`?", choices: [{ id: "a", label: "`src/cli.ts`" }, { id: "b", label: "`src/config/load.ts`" }, { id: "c", label: "`src/server.ts`" }], correctAnswer: "b" }),
+    ask("fields", "structure", "src/cli.ts", [1, 8], { kind: "matching", prompt: "Match each file to what it does.", items: ["`cli.ts`", "`server.ts`"], choices: [{ id: "x", label: "Runs the command" }, { id: "y", label: "Opens the port" }], correctMatches: ["x", "y"], correctAnswer: "`cli.ts`:x; `server.ts`:y" },
+      { citations: ["src/cli.ts", "src/server.ts"].map(path => ask("", "structure", path, [1, 1], {}).citations[0]) }),
+    ask("bug", "bug-hunt", "src/cli.ts", [5, 8], { prompt: "One line was changed. Which?", choices: [5, 6, 7].map(line => ({ id: `L${line}`, label: `Line ${line}` })), correctAnswer: "L6" },
+      { code: { path: "src/cli.ts", startLine: 5, language: "typescript", text: changed.join("\n") }, mutation: { operator: "wrong-constant", line: 6, original: main[1], mutated: changed[1] } }),
+    ask("shown", "read", "src/cli.ts", [6, 6], { prompt: "What does `argv` refer to here?", choices: [{ id: "a", label: "The parameter" }, { id: "b", label: "A global" }], correctAnswer: "a" }, { code: { path: "src/cli.ts", startLine: 5, language: "typescript", text: main.join("\n") } }),
+    ask("several", "structure", "src/cli.ts", [1, 2], { kind: "multi_select", prompt: "Which files does `cli.ts` import?", choices: [{ id: "a", label: "`load.ts`" }, { id: "b", label: "`server.ts`" }, { id: "c", label: "`node:fs`" }], correctAnswers: ["a", "b"] }),
+  ];
+
+  test("paths become sequences, changed lines faults and definitions choices, each citing its lines", () => {
+    expect(validateQuestionBank({ schemaVersion: 1, repo, seed: "test", questions })).toBe(true);
+    const content = gameContentFromRepository(repo, questions)!;
+    expect(content).toMatchObject({ title: "acme/serve", topic: "acme/serve", origin: "repository" });
+    // What needs its code beside it, or has several right answers, stays with the practice questions.
+    expect(content.items.map(item => [item.id, item.type, item.skill])).toEqual([
+      ["repo_calls", "sequence", "ordering"], ["repo_imports", "sequence", "ordering"], ["repo_where", "choice", "recall"],
+      ["repo_fields_0", "choice", "recall"], ["repo_fields_1", "choice", "recall"], ["repo_bug", "fault", "discrimination"],
+    ]);
+    expect(gameItemsOf(content, "sequence")[0]).toMatchObject({ steps: ["`main`", "`loadConfig`", "`parse`"], source: { path: "src/cli.ts", lines: [5, 8] } });
+    const [where, , opens] = gameItemsOf(content, "choice");
+    expect(where).toMatchObject({ answer: "`src/config/load.ts`", distractors: ["`src/cli.ts`", "`src/server.ts`"], source: { path: "src/config/load.ts", lines: [6, 6] } });
+    // Each pair is settled in its own file.
+    expect(opens).toMatchObject({ prompt: "Match each file to what it does: `server.ts`", answer: "Opens the port", distractors: ["Runs the command"], source: { path: "src/server.ts" } });
+    const [bug] = gameItemsOf(content, "fault");
+    expect([bug.firstLine! + bug.wrong, bug.lines[bug.wrong], bug.fix]).toEqual([6, changed[1].replace("\t", "  "), main[1].replace("\t", "  ")]);
+  });
+
+  test("a repository without an owner is named by itself, and one with nothing to play has no content", () => {
+    expect(gameContentFromRepository({ ...repo, owner: null }, questions)).toMatchObject({ title: "serve", topic: "local/serve" });
+    expect(gameContentFromRepository(repo, questions.filter(question => question.id === "shown"))).toBeNull();
   });
 });
 
@@ -262,6 +318,15 @@ describe("the content contract", () => {
     });
     expect(new Set(places).size).toBeGreaterThan(3);
     expect(cut(20)).toEqual(cut(20));
+    // Dense code would run off a phone, so fewer of its lines are shown, and never too few to search.
+    for (const width of [70, 110, 300]) {
+      const dense = Array.from({ length: 12 }, (_, at) => `check(${at});`.padEnd(width, "x"));
+      const { lines, wrong, firstLine } = gameItemsOf(checkGameContent({ id: "x", title: "t", topic: "t", origin: "repository", items: [
+        { type: "fault", id: `dense${width}`, skill: "discrimination", format: "code", lines: dense, wrong: 6, fix: "check(6);", firstLine: 1 },
+      ] })!, "fault")[0];
+      expect(lines).toHaveLength(width === 70 ? 6 : 5);
+      expect([lines[wrong], firstLine! + wrong]).toEqual([dense[6], 7]);
+    }
     // Indentation that carries the shape of the code stays; only what every line shares goes.
     const nested = checkGameContent({ id: "x", title: "t", topic: "t", origin: "repository", items: [
       { type: "fault", id: "n", skill: "discrimination", format: "code", lines: ["\tfor (;;) {", "\t\tcount--;", "\t}"], wrong: 1, fix: "\t\tcount++;" },

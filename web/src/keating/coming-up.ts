@@ -6,6 +6,7 @@ import type {
 	StudyPriorityTarget,
 	Verification,
 } from "./storage";
+import { studyPriorityKey, topicKey } from "../../../shared/pedagogy/topic-slug";
 import type { WebDecisionEstimates } from "./judgement/decision-policies";
 
 const MS_PER_DAY = 86_400_000;
@@ -52,7 +53,7 @@ function priorityFor(
 	recommended: StudyPriority,
 	priorities: Map<string, StudyPriorityRecord>,
 ): Pick<ComingUpItem, "priority" | "prioritySource"> {
-	const saved = priorities.get(`${targetType}:${targetId}`);
+	const saved = priorities.get(studyPriorityKey({ targetType, targetId }));
 	return saved
 		? { priority: saved.priority, prioritySource: "learner" }
 		: { priority: recommended, prioritySource: "recommended" };
@@ -68,11 +69,8 @@ function compareUrgency(left: ComingUpItem, right: ComingUpItem): number {
 }
 
 export function buildComingUpQueue({ decks, verifications, learnerState, now = Date.now() }: ComingUpSources): ComingUpQueue {
-	const priorities = new Map(learnerState.studyPriorities.map((record) => [
-		`${record.targetType}:${record.targetId}`,
-		record,
-	]));
-	const topicProfiles = new Map(learnerState.topicProfiles.map((profile) => [profile.topic, profile]));
+	const priorities = new Map(learnerState.studyPriorities.map((record) => [studyPriorityKey(record), record]));
+	const topicProfiles = new Map(learnerState.topicProfiles.map((profile) => [topicKey(profile.topic), profile]));
 	const items: ComingUpItem[] = [];
 
 	for (const deck of decks) {
@@ -81,7 +79,7 @@ export function buildComingUpQueue({ decks, verifications, learnerState, now = D
 		const nextDueAt = deck.cards.length > 0
 			? Math.min(...deck.cards.map((card) => card.srs.dueAt))
 			: null;
-		const profile = topicProfiles.get(deck.topic);
+		const profile = topicProfiles.get(topicKey(deck.topic));
 		items.push({
 			id: `deck:${deck.id}`,
 			targetId: deck.id,
@@ -114,15 +112,15 @@ export function buildComingUpQueue({ decks, verifications, learnerState, now = D
 			overdueCount: 0,
 			nextDueAt: null,
 			estimatedMinutes: 5,
-			weakConcepts: topicProfiles.get(verification.topic)?.reportedChallenges ?? [],
+			weakConcepts: topicProfiles.get(topicKey(verification.topic))?.reportedChallenges ?? [],
 			cardCount: 0,
 			createdAt: verification.createdAt,
 		});
 	}
 
+	const topicsWithWork = new Set(items.map((item) => topicKey(item.topic)));
 	for (const profile of learnerState.topicProfiles.filter((item) => item.status === "needs-review")) {
-		const hasTopicWork = items.some((item) => item.topic === profile.topic);
-		if (hasTopicWork) continue;
+		if (topicsWithWork.has(topicKey(profile.topic))) continue;
 		items.push({
 			id: `topic:${profile.topic}`,
 			targetId: profile.topic,

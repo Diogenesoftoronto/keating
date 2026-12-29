@@ -1,16 +1,19 @@
 import { useCallback, useMemo, useRef, useState } from "react";
-import { sourceCitationLabel, type UiQuestionGroupResponse } from "@keating/learner-contracts";
+import { gradeQuestionResponse, sourceCitationLabel, type UiQuestionGroupResponse } from "@keating/learner-contracts";
 import type { CodebaseQuestion } from "../../../../shared/codebase/index.js";
 import { KeatingGlyph } from "../../design-system/glyphs";
 import { Button } from "../../design-system/kit";
-import { answerText, gradeResponse } from "../../keating/codebase/grade";
+import { answerText } from "../../keating/codebase/grade";
 import { QUESTION_KIND_LABELS } from "../../keating/codebase/practice";
 import { Question } from "../../keating/openui/shared-renderer";
+import { playCue } from "../../keating/sound/cue";
+import { answerCue } from "../../keating/sound/cue-ids";
 import { CodeSpans, withoutCodeSpans } from "../lesson/CodeSpans";
 import { OpenSourceContext, SourceCitations } from "../lesson/SourceCitations";
 import { CodeExcerpt, type CodeTone } from "./code-text";
 import { CodeProse } from "./CodeProse";
 import { useDesk } from "./desk";
+import { WrittenWords } from "./WrittenWords";
 
 /** Lines of the snippet a question can be answered by pointing at, when its choices are lines. */
 function lineChoices(question: CodebaseQuestion): Map<number, string> | undefined {
@@ -65,7 +68,9 @@ export function QuestionCard({ question, answered, onAnswered, next }: QuestionC
 	function check() {
 		const chosen: UiQuestionGroupResponse | undefined = lines ? pickedLine === undefined ? undefined : { questionId: question.question.id, type: "choice", optionIds: [lines.get(pickedLine)!] } : response.current;
 		if (!chosen || (!lines && !ready)) return;
-		settle(gradeResponse(question.question, chosen) ?? 0, answerText(question.question, chosen));
+		const credit = gradeQuestionResponse(question.question, chosen) ?? 0;
+		playCue(answerCue(credit));
+		settle(credit, answerText(question.question, chosen));
 	}
 
 	const tones = useMemo(() => {
@@ -91,12 +96,13 @@ export function QuestionCard({ question, answered, onAnswered, next }: QuestionC
 			<p><KeatingGlyph name={right ? "check" : skipped ? "bulb" : "x"} size={14} /> <b>{right ? "Right." : skipped ? "Here is the answer." : "Not quite."}</b> {question.question.explanation && <CodeProse text={question.question.explanation} from={question.citations[0] && { path: question.citations[0].path, line: question.citations[0].startLine }} />}</p>
 			{!right && <Key question={question} />}
 			{mutation && <dl className="cb-mutation"><div data-tone="removed"><dt>Written as</dt><dd><code>{mutation.original.trim()}</code></dd></div><div data-tone="added"><dt>Changed to</dt><dd><code>{mutation.mutated.trim()}</code></dd></div></dl>}
-			<OpenSourceContext.Provider value={(citation) => desk.open(citation)}><SourceCitations citations={question.citations.map(({ path, startLine, endLine }) => ({ path, startLine, endLine }))} /></OpenSourceContext.Provider>
+			{question.quotes?.map((quote) => <WrittenWords key={quote.text} {...quote} now={desk.now} />)}
+			{question.citations.length > 0 && <OpenSourceContext.Provider value={(citation) => desk.open(citation)}><SourceCitations citations={question.citations.map(({ path, startLine, endLine }) => ({ path, startLine, endLine }))} /></OpenSourceContext.Provider>}
 			<div className="cb-actions">
 				{next && <Button variant="primary" glyph="right" onClick={next.onNext}>{next.label}</Button>}
 				{!right && <Button variant="ghost" glyph="message" onClick={() => {
 					const [proof] = question.citations;
-					desk.ask({ ...(proof ? { lines: { path: proof.path, startLine: proof.startLine, endLine: proof.endLine } } : {}), text: `I was asked: "${question.question.prompt}" ${skipped ? "I did not know." : "I got it wrong."} Help me see it from ${proof ? sourceCitationLabel(proof) : "the code"}, one step at a time.` });
+					desk.ask({ ...(proof ? { lines: { path: proof.path, startLine: proof.startLine, endLine: proof.endLine } } : {}), text: `I was asked: "${question.question.prompt}" ${skipped ? "I did not know." : "I got it wrong."} Help me see it from ${proof ? sourceCitationLabel(proof) : question.quotes ? "what its makers wrote" : "the code"}, one step at a time.` });
 				}}>Work through it with Keating</Button>}
 			</div>
 		</div>}

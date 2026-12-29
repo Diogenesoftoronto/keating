@@ -68,9 +68,9 @@ export interface IndexedSymbol {
   exported?: true;
   /** Enclosing class, impl, trait, namespace, object or parent heading. */
   parent?: string;
-  /** The declaration head on one line, at most 160 characters; absent when it adds nothing to `name`. */
+  /** The declaration head on one line, at most 160 characters; absent when it adds nothing to `name`, or when the index was trimmed to its size limit. */
   signature?: string;
-  /** First sentence of the leading doc comment, at most 160 characters. */
+  /** First sentence of the leading doc comment, at most 160 characters; trimmed away together with `signature`. */
   doc?: string;
   /** How many other analysed files take this symbol by name. */
   uses?: number;
@@ -86,6 +86,12 @@ export interface FileEdge {
   names?: string[];
   /** Set when no import statement names the file: same-package Go, Java, C# or Swift code, C calls, and the like. */
   reference?: true;
+  /**
+   * Set when the edge puts neither file above the other: an import of types alone, a Rust module line
+   * that only declares or passes on the other file, or an import put off until a function runs
+   * because it would close a circle. Layers, cycles and hot paths leave these out.
+   */
+  loose?: true;
 }
 
 export interface IndexedFile {
@@ -107,9 +113,9 @@ export interface IndexedFile {
   hash: string;
   /** Index into `CodebaseIndex.modules`. */
   module: number;
-  /** PageRank over the file graph in parts per million; higher means more depended upon. */
+  /** PageRank in parts per million over which files use what others declare, seen past files that only re-export. */
   rank: number;
-  /** 0 for files that depend on nothing in the repository; dependants sit above what they use. */
+  /** 0 for files that depend on nothing in the repository; dependants sit above what they use. Files in one cycle share a layer. */
   layer: number;
   /** First sentence of the file-level doc comment. */
   summary?: string;
@@ -242,10 +248,11 @@ export interface CodebaseIndex {
   modules: ModuleInfo[];
   /** Best first. */
   entryPoints: EntryPoint[];
+  /** The first is the main path through the project. */
   hotPaths: HotPath[];
   /** The largest import cycles, each a sorted list of file indexes; at most 20. */
   cycles: number[][];
-  /** External packages by number of importing files, most used first; at most 60. */
+  /** External packages by number of importing source files, most used first; at most 60. Standard-library modules are left out. */
   dependencies: Array<{ name: string; files: number }>;
 }
 
@@ -331,7 +338,8 @@ export interface CodebaseTour {
   stops: TourStop[];
 }
 
-export const QUESTION_KINDS = ["locate", "structure", "trace", "read", "bug-hunt"] as const;
+/** `why` asks for the reason behind something. People's own words settle it; code settles all the others. */
+export const QUESTION_KINDS = ["locate", "structure", "trace", "read", "bug-hunt", "why"] as const;
 export type QuestionKind = typeof QUESTION_KINDS[number];
 export const QUESTION_DIFFICULTIES = ["easy", "medium", "hard"] as const;
 export type QuestionDifficulty = typeof QUESTION_DIFFICULTIES[number];
@@ -353,6 +361,24 @@ export interface QuestionCode {
   text: string;
 }
 
+/** Words from the record of a repository that settle a question. */
+export interface QuestionQuote {
+  /** At most 400 characters. */
+  text: string;
+  /** Title of the commit, issue, pull request, release or document they come from. */
+  title: string;
+  /** Where to read it in full; null when it exists only on this device. */
+  url: string | null;
+  /** ISO-8601. */
+  date: string | null;
+}
+
+/**
+ * A question whose answer lines of code settle. In a bug hunt the learner picks a
+ * line: there is one choice for each line that could be the wrong one, its id is
+ * `L` and the line's number in the file (`L142`), and `question.correctAnswer` is
+ * the id of the changed line. No other kind of question uses such ids.
+ */
 export interface CodebaseQuestion {
   /** Stable for the same index, seed and subject. */
   id: string;
@@ -360,8 +386,10 @@ export interface CodebaseQuestion {
   difficulty: QuestionDifficulty;
   /** Renderable by the shared question components; the answer key and explanation live here. */
   question: CodebaseQuestionPayload;
-  /** The lines that prove the answer, at the indexed commit. */
+  /** The lines that prove the answer, at the indexed commit. Empty only for a `why` question about something other than code. */
   citations: Citation[];
+  /** The written words that prove the answer to a `why` question, copied exactly. A stranger wrote them. */
+  quotes?: QuestionQuote[];
   /** The tour stop this question belongs to, when one covers its file. */
   stopId: string | null;
   /** Module path (`ModuleInfo.path`). */

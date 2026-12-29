@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { PortableLearnerData } from "@keating/learner-contracts";
+import { buildQuestionReport, buildQuizReport } from "../src/lib/quiz-grading";
 import {
   MOBILE_FEEDBACK_WINDOW_MS,
   MOBILE_REWARDED_TURN_EVIDENCE_SOURCE,
@@ -54,6 +55,20 @@ describe("mobile rewarded-turn join (§7)", () => {
       signals: { inferred: { signal: "thumbs-up", score: .85, sourceMessageId: "reaction", joinedBy: "nextTurn" } }, evidenceSource: "proxy" });
     expect(negative).toMatchObject({ sessionId: "other-session", signals: { inferred: { signal: "thumbs-down" } } });
     expect(positive.reward).toBeCloseTo(.85); expect(negative.reward).toBeCloseTo(.15);
+  });
+
+  test("a report the app wrote and a file saved in a web chat are not the learner's reaction", () => {
+    const question = { id: "q1", type: "short_answer" as const, question: "Why is the direction kept?", correctAnswer: "It is only scaled", explanation: "It stays on its line." };
+    const file = '<attachment name="review.txt" type="text/plain">\nThe second answer is wrong.\n</attachment>';
+    const reaction = (content: string) => {
+      const data = baseData();
+      data.sessions[0].messages.push({ id: "next", role: "user", content, createdAt: T2 });
+      return computeMobileRewardedTurns(data, { includeContext: false })[0].signals.inferred?.signal;
+    };
+    expect(reaction(buildQuizReport("Linear algebra", [question], { q1: "It is scaled" }))).toBeUndefined();
+    expect(reaction(buildQuestionReport([{ question: "How does scaling change it?", type: "text" }], ["It does not"], "Linear algebra"))).toBeUndefined();
+    expect(reaction(`${file}\n\nPlease read this`)).toBeUndefined();
+    expect(reaction(`${file}\n\nI'm lost`)).toBe("confused");
   });
 
   test("explicit feedback suppresses inferred reactions, and inferred+quiz uses web channel weights", () => {

@@ -16,7 +16,7 @@ const seven = (sha: string) => sha.slice(0, 7);
 /** What has changed: updates to this copy, recent commits, and any commit or pull request by its link. */
 export function ChangesView({ codebase, updating, update, openWalkthrough, openChange }: {
 	codebase: SavedCodebase; updating: ReturnType<typeof useCodebase>["updating"]; update(): Promise<SavedCodebase | undefined>;
-	openWalkthrough(walkthrough: ChangeWalkthrough): void; openChange(change: { pull: number } | { commit: string }): void;
+	openWalkthrough(walkthrough: ChangeWalkthrough, watch: boolean): void; openChange(change: { pull: number } | { commit: string }): void;
 }) {
 	const { now } = useDesk();
 	const { owner, name, sha, committedAt } = codebase.repo;
@@ -59,8 +59,8 @@ export function ChangesView({ codebase, updating, update, openWalkthrough, openC
 				: <div className="cb-actions"><Button glyph="refresh" onClick={() => void check()}>Check for newer commits</Button>{fresh === false && <span role="status" className="cb-faint">Nothing new. This is the latest commit.</span>}</div>}
 			{updating && "failure" in updating && <p role="alert" className="cb-faint"><b>{updating.failure.title}.</b> {updating.failure.message}</p>}
 		</section>}
-		{updates.length > 0 && <section><h3>Since you first opened it</h3><ul className="cb-change-list">{updates.map((walkthrough) => <li key={walkthrough.to}><button type="button" onClick={() => openWalkthrough(walkthrough)}>
-			<b><CodeSpans text={walkthrough.title} />{!opened.has(walkthrough.to) && <em>New</em>}</b><span><CodeSpans text={walkthrough.summary} /></span><small>{walkthrough.from && `${seven(walkthrough.from)} → `}{seven(walkthrough.to)} · {plural(walkthrough.steps.length, "step")}</small></button></li>)}</ul></section>}
+		{updates.length > 0 && <section><h3>Since you first opened it</h3><ul className="cb-change-list">{updates.map((walkthrough) => <li key={walkthrough.to}><button type="button" onClick={() => openWalkthrough(walkthrough, false)}>
+			<b><CodeSpans text={walkthrough.title} />{!opened.has(walkthrough.to) && <em>New</em>}</b><span><CodeSpans text={walkthrough.summary} /></span><small>{walkthrough.from && `${seven(walkthrough.from)} → `}{seven(walkthrough.to)} · {plural(walkthrough.steps.length, "step")}</small></button>{walkthrough.steps.length > 0 && <Button size="sm" glyph="play" onClick={() => openWalkthrough(walkthrough, true)}>Watch</Button>}</li>)}</ul></section>}
 		{owner && <section><h3>Review one change</h3>
 			<form onSubmit={follow} className="cb-follow"><Field label="A commit or pull request" hint="Paste a GitHub link, a pull request number or a commit id." error={problem}><TextInput value={link} spellCheck={false} autoComplete="off" placeholder={`https://github.com/${owner}/${name}/pull/…`} onChange={(event) => { setLink(event.currentTarget.value); setProblem(undefined); }} /></Field><Button type="submit" variant="primary" disabled={!link.trim()}>Review it</Button></form>
 			<h4>Recent commits</h4>

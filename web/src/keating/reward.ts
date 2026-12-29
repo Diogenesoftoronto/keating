@@ -4,6 +4,8 @@ import {
 	inferBrowserLearnerTurnSignal,
 	type SimulationWeights,
 } from "./core";
+import { learnerWords } from "./learner-words";
+import { quizEvidenceScore } from "./quiz-evidence";
 import type { FeedbackEntry, QuizResultRecord } from "./storage";
 
 export const REWARD_NEUTRAL = 0.5;
@@ -144,13 +146,6 @@ function promptKey(context: RewardChatMessage[]): string {
 	return JSON.stringify(context.map((message) => [message.role, message.content]));
 }
 
-function quizScore(record: QuizResultRecord): number {
-	if (typeof record.partialCreditPoints === "number") {
-		return clamp01(record.partialCreditPoints / Math.max(1, record.totalQuestions));
-	}
-	return clamp01(record.score / Math.max(1, record.totalQuestions));
-}
-
 export function computeSessionRewardedTurns({
 	sessionId,
 	title,
@@ -170,6 +165,8 @@ export function computeSessionRewardedTurns({
 }): RewardedTurn[] {
 	const turns: RewardedTurn[] = [];
 	const topicFallback = title?.trim() || "general";
+	// A reaction inferred from the learner's next turn is read from that turn below, not from its saved copy.
+	const explicitFeedback = feedback.filter((entry) => entry.source !== "turn-analysis");
 
 	for (let index = 0; index < messages.length; index += 1) {
 		const message = messages[index];
@@ -194,7 +191,7 @@ export function computeSessionRewardedTurns({
 	}
 
 	for (const turn of turns) {
-		const explicit = findExplicitSignal(turn, messages, feedback, usedFeedbackIds);
+		const explicit = findExplicitSignal(turn, messages, explicitFeedback, usedFeedbackIds);
 		if (explicit) turn.signals.explicit = explicit;
 		if (!explicit) {
 			const inferred = findInferredSignal(turn, messages, topicFallback);
@@ -277,7 +274,7 @@ function findInferredSignal(
 		&& message.timestamp > turn.messageTimestamp!
 	));
 	if (!nextUser) return null;
-	const inferred = inferBrowserLearnerTurnSignal(nextUser.content, topicFallback);
+	const inferred = inferBrowserLearnerTurnSignal(learnerWords(nextUser), topicFallback);
 	if (!inferred) return null;
 	return {
 		score: feedbackToOutcomeScore(inferred.signal),
@@ -295,6 +292,7 @@ function findQuizSignal(
 	if (typeof turn.messageTimestamp !== "number") return null;
 	const candidates = quizResults
 		.filter((record) => {
+			if (quizEvidenceScore(record) === undefined) return false;
 			if (record.sessionId) return record.sessionId === turn.sessionId && record.createdAt >= turn.messageTimestamp!;
 			if (record.topic !== topicFallback) return false;
 			return record.createdAt >= turn.messageTimestamp! && record.createdAt < turn.messageTimestamp! + FEEDBACK_WINDOW_MS;
@@ -312,7 +310,7 @@ function findQuizSignal(
 	const winner = candidates[0];
 	if (!winner) return null;
 	return {
-		score: quizScore(winner),
+		score: quizEvidenceScore(winner)!,
 		joinedBy: winner.sessionId ? "sessionId" : "topicWindow",
 		quizResultId: winner.id,
 	};

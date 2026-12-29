@@ -1,5 +1,7 @@
-/* The arcade opens over the chat thread and can fill the window. Its parts size themselves by the room
-   the arcade has, never by the viewport: the same board plays in a narrow chat column and on a wide screen. */
+/* The arcade opens over the chat thread, or another page's own work, and can fill the window. Its parts size
+   themselves by the room the arcade has, never by the viewport: the same board plays in a narrow chat column
+   and on a wide screen. A page may take the margins and padding off its lists, headings and paragraphs, so the
+   parts that need theirs are named under `.arcade`. */
 .arcade {
   --arc-green: #14743c;
   --arc-on-green: #fbf9f2;
@@ -26,8 +28,10 @@
   inset: 0;
   z-index: 40;
   container: arcade / size;
+  /* Reading code here means reading every sign of it, so no two are drawn as one. */
+  --code-features: "liga" 0;
   color: var(--ink);
-  font-family: var(--font-ui);
+  font: 400 var(--arc-m)/1.5 var(--font-ui);
 }
 .dark .arcade {
   --arc-green: #4be388;
@@ -42,10 +46,11 @@
   --arc-pop: #8df5b6;
 }
 .arcade[data-filled="true"] { position: fixed; z-index: 80; }
-[data-chat-thread]:has(> .arcade) { position: relative; }
+:is([data-chat-thread], [data-arcade-host]):has(> .arcade) { position: relative; }
 .chat-page-shell:has(.arcade[data-aside="false"]) .ch-tabbar { display: none; }
 .arc-page { height: 100%; overflow: hidden auto; background: var(--paper); outline: none; overscroll-behavior: contain; }
 .arc-page[hidden] { display: none; }
+:where(.arcade) button { margin: 0; }
 .arc-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* ── parts used throughout ── */
@@ -65,25 +70,27 @@
   cursor: pointer;
   transition: transform 100ms ease-out, box-shadow 100ms ease-out;
 }
-.arc-key:not(:disabled):hover { transform: translate(-1px, -1px); box-shadow: 3px 3px 0 var(--arc-shadow); }
-.arc-key:not(:disabled):active { transform: none; box-shadow: none; }
+.arc-key:not(:disabled, [aria-disabled]):hover { transform: translate(-1px, -1px); box-shadow: 3px 3px 0 var(--arc-shadow); }
+.arc-key:not(:disabled, [aria-disabled]):active { transform: none; box-shadow: none; }
 .arc-key[data-primary] { border-color: var(--arc-green); background: var(--arc-green); color: var(--arc-on-green); }
-.arc-key:disabled { border-color: var(--arc-line); background: transparent; color: var(--ink-soft); cursor: default; }
-.arc-link { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; color: var(--arc-green); font: 600 var(--arc-s)/1.4 var(--font-ui); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
-.arc-icon { display: inline-grid; place-items: center; flex: none; width: 36px; height: 36px; border: 1px solid transparent; border-radius: 4px; color: var(--ink); cursor: pointer; }
+.arc-key:is(:disabled, [aria-disabled]) { border-color: var(--arc-line); background: transparent; color: var(--ink-soft); cursor: default; }
+.arc-link { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; color: var(--arc-green); font: 600 var(--arc-s)/1.4 var(--font-ui); text-align: start; overflow-wrap: anywhere; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+/* A minimum, because the app takes the width off every button in a dialog, which is what the filled window is.
+   Buttons that fill a row sit in grids for the same reason. */
+.arc-icon { display: inline-grid; place-items: center; flex: none; min-width: 36px; height: 36px; border: 1px solid transparent; border-radius: 4px; color: var(--ink); cursor: pointer; }
 .arc-icon:hover { border-color: var(--arc-line); background: var(--card); }
 .arc-icon:disabled { opacity: .4; cursor: default; }
 .arcade :is(button, a, input, summary):focus-visible, .arc-feeds label:has(:focus-visible) { outline: 2.5px solid var(--arc-green); outline-offset: 2px; }
 .arcade kbd { min-width: 22px; padding: 2px 5px; border: 1px solid var(--arc-line); border-radius: 3px; background: var(--paper); color: var(--ink-soft); font: 700 var(--arc-xs)/1.4 var(--mono-body); text-align: center; }
 .arc-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .arc-kicker { margin: 0; font: 700 var(--arc-xs)/1.4 var(--mono-body); color: var(--arc-green); }
-.arc-section { margin: 26px 0 8px; font: 700 var(--arc-m)/1.35 var(--mono-display); }
+.arcade .arc-section { margin: 26px 0 8px; font: 700 var(--arc-m)/1.35 var(--mono-display); }
 .arc-code { font: 400 .94em/1.5 var(--font-code); font-feature-settings: var(--code-features); white-space: pre-wrap; overflow-wrap: anywhere; }
 .arcade .recess-md-line code { padding: 1px 4px; border-radius: 3px; background: color-mix(in srgb, currentColor 9%, transparent); font-size: .92em; }
 .arcade .katex { font-size: 1.05em; }
 .arc-cut { text-decoration: line-through 2.5px var(--arc-red); color: var(--arc-red); }
 .arc-add { font-family: var(--font-margin); font-weight: 600; font-size: 1.04em; text-decoration: none; color: var(--arc-green); }
-.arc-add.arc-code { font-family: var(--font-code); }
+.arc-add.arc-code { font-family: var(--font-code); font-size: 1em; }
 
 /* ── the list of games ── */
 .arc-hub, .arc-results { width: 100%; max-width: 900px; margin-inline: auto; padding: 22px 28px 40px; }
@@ -143,7 +150,7 @@
 .arc-feeds label small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 var(--arc-xs)/1.4 var(--font-ui); color: var(--ink-soft); }
 .arc-feeds label[data-on] { border-color: var(--arc-green); background: var(--arc-wash); box-shadow: inset 0 -3px 0 var(--arc-green); }
 
-.arc-list { display: grid; margin: 14px 0 0; padding: 0; list-style: none; border-top: 1px solid var(--arc-line); }
+.arcade .arc-list { display: grid; margin: 14px 0 0; padding: 0; list-style: none; border-top: 1px solid var(--arc-line); }
 .arc-list > li { display: grid; grid-template-columns: 148px minmax(0, 1fr) auto; gap: 18px; align-items: center; padding: 14px 4px; border-bottom: 1px solid var(--arc-line); }
 .arc-list--plain > li { grid-template-columns: minmax(0, 1fr) auto; }
 .arc-about { display: grid; gap: 3px; }
@@ -184,7 +191,7 @@
 @keyframes arc-count { from { transform: scale(1.5); opacity: 0; } }
 .arc-card { display: grid; gap: 12px; width: 100%; max-width: 470px; padding: 22px 24px; border: 1.5px solid var(--ink); border-radius: 5px; background: var(--card); box-shadow: 6px 6px 0 var(--arc-shadow); }
 .arc-card h2 { margin: 0; font: 700 var(--arc-xl)/1.2 var(--mono-display); }
-.arc-card-from { margin: -8px 0 0; font: 400 var(--arc-s)/1.45 var(--font-ui); color: var(--ink-soft); }
+.arcade .arc-card-from { margin: -8px 0 0; font: 400 var(--arc-s)/1.45 var(--font-ui); color: var(--ink-soft); }
 .arc-rules { display: grid; gap: 9px; margin: 0; padding: 0; list-style: none; counter-reset: rule; font: 400 var(--arc-m)/1.45 var(--font-ui); }
 .arc-rules li { display: grid; grid-template-columns: 24px minmax(0, 1fr); counter-increment: rule; }
 .arc-rules li::before { content: counter(rule); color: var(--arc-green); font: 700 var(--arc-m)/1.45 var(--mono-body); }
@@ -198,7 +205,7 @@
 .arc-switch input:checked::after { translate: 18px; background: var(--arc-on-green); }
 
 /* ── results ── */
-.arc-results h2 { margin: 2px 0 0; font: 700 var(--arc-xxl)/1.15 var(--mono-display); letter-spacing: -.03em; outline: none; }
+.arc-results h2 { margin: 0; padding-top: 2px; font: 700 var(--arc-xxl)/1.15 var(--mono-display); letter-spacing: -.03em; outline: none; }
 .arc-results header > p { margin: 0; font: 400 var(--arc-m)/1.5 var(--font-ui); }
 .arc-results header > .arc-kicker { font: 700 var(--arc-xs)/1.4 var(--mono-body); }
 .arc-stats { display: grid; grid-template-columns: repeat(4, auto); justify-content: space-between; gap: 10px 24px; margin: 16px 0 12px; padding: 12px 0; border-block: 1.5px solid var(--ink); }
@@ -206,7 +213,7 @@
 .arc-stats dd { margin: 0; font: 700 var(--arc-l)/1.3 var(--mono-display); font-variant-numeric: tabular-nums; }
 .arc-stats small { display: block; font: 500 var(--arc-xs)/1.3 var(--mono-body); color: var(--arc-green); }
 .arc-results header > .arc-record { margin-bottom: 16px; font-size: var(--arc-s); color: var(--ink-soft); }
-.arc-note { min-height: 1.5em; margin: 8px 0 0; font: 400 var(--arc-s)/1.5 var(--font-ui); color: var(--ink-soft); }
+.arcade .arc-note { min-height: 1.5em; margin: 8px 0 0; font: 400 var(--arc-s)/1.5 var(--font-ui); color: var(--ink-soft); }
 .arc-note a { color: var(--arc-green); text-decoration: underline; text-underline-offset: 3px; }
 .arc-results .arc-section { margin-top: 14px; }
 .arc-checks { display: grid; margin: 0; padding: 0; list-style: none; }
@@ -218,7 +225,7 @@
 .arc-checks .arc-picked b { color: var(--arc-red); }
 .arc-checks .arc-right b { color: var(--arc-green); }
 .arc-checks .arc-row { gap: 4px 16px; margin-top: 2px; }
-.arc-place { font: 400 var(--arc-xs)/1.5 var(--font-code); color: var(--ink-soft); }
+.arc-place { font: 400 var(--arc-xs)/1.5 var(--font-code); font-feature-settings: var(--code-features); color: var(--ink-soft); overflow-wrap: anywhere; }
 .arc-blank { display: inline-block; width: 4em; border-bottom: 2px solid currentColor; }
 .arc-held { margin-top: 16px; border-top: 1.5px solid var(--ink); padding-top: 12px; }
 .arc-held summary { font: 700 var(--arc-m)/1.4 var(--mono-display); cursor: pointer; }
@@ -249,11 +256,22 @@
   .arc-lives { justify-content: center; gap: 1px; }
   .arc-lives svg { width: 17px; height: 14px; }
   .arc-gain { display: none; }
+  /* There is no room in the bar, so it hangs from it, under the score. */
+  .arc-hud-side--end { position: relative; }
+  .arc-combo { position: absolute; z-index: 1; right: 52px; bottom: -14px; }
   .arc-card { padding: 18px 16px; }
 }
 @media (hover: none) {
   .arcade kbd { display: none; }
   .arc-key, .arc-link { min-height: 44px; }
-  .arc-icon { width: 44px; height: 44px; }
+  .arc-icon { min-width: 44px; height: 44px; }
   .arc-held summary { padding-block: 12px; }
+}
+/* Forced colours drop every background and shadow. What those said is said here with the reader's own colours. */
+@media (forced-colors: active) {
+  .arc-feeds label[data-on] { outline: 3px solid Highlight; outline-offset: -3px; }
+  .arc-pips [data-pip="now"] { background: Highlight; }
+  .arc-key[data-primary] { border-color: Highlight; }
+  .arc-switch input { appearance: auto; width: 20px; height: 20px; }
+  .arc-switch input::after { content: none; }
 }

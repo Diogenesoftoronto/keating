@@ -1,10 +1,10 @@
 import type { HabitsCommand } from "../habits/contracts";
 import type { FlashcardDeck, SrsRating } from "../flashcard-types";
-import { applyReview, initialSrsState } from "../srs";
+import { initialSrsState } from "../srs";
 import type { KeatingStorage } from "../storage";
-import type { GameContent, GameItem } from "./content";
+import { quoted, type GameContent, type GameItem } from "./content";
 import { GAP, lineGap } from "./marks";
-import { summaryAccuracy, summaryMisses, type GameCheck, type GameSummary } from "./session";
+import { summaryAccuracy, summaryAnswers, summaryMisses, type GameCheck, type GameSummary } from "./session";
 
 /* How a finished game reaches the learner's one record. A chat or repository session writes question
  * checks, as a quiz does; a deck session reviews its cards, as flashcard recall does. Either way the run
@@ -21,7 +21,7 @@ const REWARD_ANSWERS = 4;
 
 /** What a run gives the companion: a cog for finishing, one more for winning, sparks for accuracy. */
 export function runReward(summary: GameSummary): RunEnd["result"]["care"] {
-  if (summary.quit || summary.checks.length < REWARD_ANSWERS) return { used: 0, cogs: 0, sparks: 0 };
+  if (summary.quit || summaryAnswers(summary).of < REWARD_ANSWERS) return { used: 0, cogs: 0, sparks: 0 };
   const accuracy = summaryAccuracy(summary);
   return { used: 0, cogs: summary.won ? 2 : 1, sparks: accuracy >= 0.85 ? 2 : accuracy >= 0.6 ? 1 : 0 };
 }
@@ -60,7 +60,7 @@ export function cardRatings(summary: Played, content: PlayedOn, isDue: (deckId: 
   return [...rated.values()];
 }
 
-type RecordStore = Pick<KeatingStorage, "getQuestionChecks" | "recordQuestionCheck" | "getDecks" | "updateDeckCardSrs" | "recordCardReview">;
+type RecordStore = Pick<KeatingStorage, "getQuestionChecks" | "recordQuestionCheck" | "getDecks" | "reviewDeckCard">;
 
 /** Writes a session to the learner record. Returns how many entries it added. */
 export async function saveGame(store: RecordStore, summary: Played, content: PlayedOn, context: { sessionId?: string; now: number }): Promise<number> {
@@ -81,27 +81,34 @@ export async function saveGame(store: RecordStore, summary: Played, content: Pla
   for (const { deckId, cardId, rating } of cardRatings(summary, content, (deck, card) => (cardOf(deck, card)?.srs.dueAt ?? Infinity) <= now)) {
     const deck = decks.get(deckId), card = cardOf(deckId, cardId);
     if (!deck || !card) continue;
-    const { next, appliedIntervalDays, isLapse } = applyReview(card.srs, rating, now);
-    await store.updateDeckCardSrs(deckId, cardId, next, now);
-    await store.recordCardReview({
-      deckId, cardId, topic: deck.topic, slug: deck.slug, rating, appliedIntervalDays, easeAfter: next.ease, previousIntervalDays: card.srs.intervalDays,
-      createdAt: now, nextDueAt: next.dueAt, repetitionsAfter: next.reps, lapsesAfter: next.lapses, isLapse,
-    });
+    await store.reviewDeckCard(deck, card, rating, now);
     written++;
   }
   return written;
 }
 
+/** A run of backticks that nothing in the code can close early, so the code stays a quotation whatever it holds. */
+const ticks = (text: string, least: number) => "`".repeat(Math.max(least, ...(text.match(/`+/g) ?? []).map(run => run.length + 1)));
+const codeSpan = (text: string) => { const fence = ticks(text, 1), gap = /^`|`$/.test(text) ? " " : ""; return `${fence}${gap}${text}${gap}${fence}`; };
+const codeBlock = (text: string) => { const fence = ticks(text, 3); return `${fence}\n${text}\n${fence}`; };
+
 /** Results keep to one line, so a listing or a long line is cut there. */
 const short = (text: string, limit = 160) => text.length > limit ? `${text.slice(0, limit - 1).trimEnd()}…` : text;
-const inline = (text: string, format: GameCheck["format"]) => format === "code" ? `\`${short(text.trim())}\`` : short(text);
+function said(text: string, format: GameCheck["format"]): string {
+  if (format !== "code") return quoted(short(text));
+  // "Line 12: a <= b" names the line, then quotes it.
+  const [, line = "", code] = /^(Line \d+: )?([\s\S]*)$/.exec(text.trim())!;
+  return `${line}${codeSpan(short(code.trim()))}`;
+}
+/** Closed with a stop, unless the words already are. */
+const sentence = (text: string) => /[.!?…][”’)\]]*$/.test(text) ? text : `${text}.`;
 
 /** Hands one miss to the tutor, in the learner's words. */
 export function missDraft(check: GameCheck, game: string): string {
-  const right = inline(check.right, check.format);
+  const asked = sentence(short(check.prompt, 240)), answer = sentence(`The answer was ${said(check.right, check.format)}`);
   return check.picked
-    ? `In ${game} I was asked “${short(check.prompt, 240)}” and answered “${inline(check.picked, check.format)}”. The answer was “${right}”. Can you help me see why?`
-    : `In ${game} I didn’t get to answer “${short(check.prompt, 240)}”. The answer was “${right}”. Can you walk me through it?`;
+    ? `In ${game} I was asked: ${asked} ${sentence(`I answered ${said(check.picked, check.format)}`)} ${answer} Can you help me see why?`
+    : `In ${game} I didn’t get to answer this: ${asked} ${answer} Can you walk me through it?`;
 }
 
 /** Hands the session's misses to the tutor together. */
@@ -110,7 +117,7 @@ export function missesDraft(summary: GameSummary, game: string): string | null {
   if (!misses.length) return null;
   if (misses.length === 1) return missDraft(misses[0], game);
   return `I missed these in ${game}. Take them one at a time: ask me why before you explain.${misses.map(check =>
-    `\n- ${short(check.prompt, 200)} The answer was ${inline(check.right, check.format)}`).join("")}`;
+    `\n- ${sentence(short(check.prompt, 200))} ${sentence(`The answer was ${said(check.right, check.format)}`)}`).join("")}`;
 }
 
 export interface MissCard { front: string; back: string }
@@ -124,8 +131,17 @@ export function missCard(check: GameCheck, item: GameItem | undefined): MissCard
       const gap = item.falsehoods.map(falsehood => lineGap(falsehood, item.truth)).find(Boolean);
       return gap ? { front: gap.line, back: gap.answer } : { front: `True or false? ${item.falsehoods[0]}`, back: `False. ${item.truth}` };
     }
-    case "fault": return { front: `${item.prompt ?? "These lines"}: which line is wrong?\n\n\`\`\`\n${item.lines.join("\n")}\n\`\`\``, back: `Line ${item.wrong + (item.firstLine ?? 1)}: \`${item.fix.trim()}\`` };
-    default: return check.prompt && check.right ? { front: check.prompt, back: check.format === "code" ? `\`${check.right}\`` : check.right } : null;
+    case "fault": {
+      // Numbered as on the board, because the answer names a line.
+      const first = item.firstLine ?? 1, line = first + item.wrong, code = item.format === "code";
+      const wide = String(first + item.lines.length - 1).length;
+      const lines = item.lines.map((text, at) => code ? `${String(first + at).padStart(wide)}  ${text}`.trimEnd() : `${first + at}. ${text}`).join("\n");
+      return {
+        front: `${item.prompt ?? "These lines"}: which line is wrong?\n\n${code ? codeBlock(lines) : lines}`,
+        back: `Line ${line} should read: ${code ? codeSpan(item.fix.trim()) : item.fix}`,
+      };
+    }
+    default: return check.prompt && check.right ? { front: check.prompt, back: check.format === "code" ? codeSpan(check.right) : check.right } : null;
   }
 }
 

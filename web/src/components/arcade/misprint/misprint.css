@@ -78,12 +78,15 @@
 .mp-line[data-mark="plain"] { color: var(--ink-soft); }
 
 .mp-proof { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 8px; padding-block: 14px; animation: mp-print 300ms steps(16, end) both; }
-.mp-prompt { margin: 0 14px 4px; font: 600 var(--arc-m)/1.4 var(--font-ui); }
+.arcade .mp-prompt { margin: 0 14px 4px; font: 600 var(--arc-m)/1.4 var(--font-ui); }
+.mp-proof li { display: grid; }
 .mp-proof li + li { border-top: 1px dashed var(--mp-perf); }
 .mp-proof[data-numbered] .mp-line { grid-template-columns: auto auto minmax(0, 1fr); }
 .mp-proof[data-format="code"] .mp-line { min-height: 38px; padding-block: 6px; }
 .mp-proof[data-format="code"] li + li { border-top: 0; }
 .mp-proof[data-format="code"] .mp-text { white-space: pre-wrap; }
+/* The two versions of a line of code stand one above the other, sign under sign. */
+.mp-proof[data-format="code"] .mp-line[data-mark="struck"] .mp-text { display: grid; }
 .mp-number { color: var(--ink-soft); font: 400 var(--arc-xs)/1.6 var(--font-code); font-variant-numeric: tabular-nums; }
 
 .mp-rest { flex: 1; display: grid; align-content: center; justify-items: center; gap: 6px; padding: 30px 10px; text-align: center; }
@@ -111,13 +114,16 @@
 @container arcade (max-width: 599px) {
   .mp { padding: 8px 14px 10px; gap: 6px; }
   .mp-line { gap: 3px 8px; padding: 9px 10px; }
-  .mp-prompt { margin-inline: 10px; }
-  .mp-proof[data-numbered] .mp-key { display: none; }
-  .mp-proof[data-numbered] .mp-line { grid-template-columns: auto minmax(0, 1fr); }
+  .arcade .mp-prompt { margin-inline: 10px; }
+  .mp-proof[data-format="code"] .mp-line { font-size: var(--arc-s); padding-block: 5px; }
 }
 /* Without a keyboard there is no key to name a line by; a listing keeps the numbers of its file. */
 @media (hover: none) {
   .mp-line .mp-key { display: none; }
   .mp-line { grid-template-columns: minmax(0, 1fr); }
   .mp-proof[data-numbered] .mp-line { grid-template-columns: auto minmax(0, 1fr); }
+}
+@media (forced-colors: active) {
+  .mp-head { background: Highlight; }
+  .mp-head::before { content: none; }
 }
