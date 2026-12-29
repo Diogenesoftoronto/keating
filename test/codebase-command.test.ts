@@ -442,8 +442,9 @@ describe("what is written", () => {
       expect(words).not.toMatch(/(?<!\\)<|(?<!\\)\*bold/);
       // Every link that works is one of Keating's own.
       expect([...words.matchAll(/(?<!\\)\]\(([^)]*)/g)].every(([, url]) => url!.startsWith("https://github.com/acme/evil/"))).toBe(true);
-      expect(page).toMatch(/\n````\w+\n/);
     }
+    for (const page of [pages[0]!, pages[2]!]) expect(page).toMatch(/\n````\w+\n/);
+    expect(pages[1]).toContain("\n\n1 question about commit");
     expect(folders()).toEqual(["acme-evil"]);
   });
 

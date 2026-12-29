@@ -122,7 +122,7 @@ export function quizToMarkdown(bank: QuestionBank, options: PageOptions): string
   const { name, sha } = bank.repo;
   return page([
     `# Questions about \`${name}\``,
-    `${bank.questions.length} questions about commit \`${shortId(sha)}\`. Lines of the code settle every one of them. The answers are at the end, with the lines that prove them.`,
+    `${bank.questions.length} question${bank.questions.length === 1 ? "" : "s"} about commit \`${shortId(sha)}\`. Lines of the code settle every one of them. The answers are at the end, with the lines that prove them.`,
     "## Questions",
     ...exam(bank, options),
   ]);
