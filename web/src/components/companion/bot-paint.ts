@@ -8,13 +8,16 @@ export type RGB = readonly [number, number, number];
 export type Point = readonly [x: number, y: number];
 export interface Pixels { data: Uint8ClampedArray; width: number; height: number }
 
-/** How a coat takes the light. Contrast above 1 deepens the shading, and gloss adds a white highlight. */
-export interface Finish { contrast: number; gloss: number }
+/**
+ * How a coat takes the light. Contrast above 1 deepens the shading and gloss adds a white highlight. A polish makes
+ * metal of it: the light gathers into bright bands of the coat's own colour, and what lies between them falls away.
+ */
+export interface Finish { contrast: number; gloss: number; polish: number }
 export const FINISHES = {
-	satin: { contrast: 1, gloss: 0.12 },
-	matte: { contrast: 0.86, gloss: 0 },
-	enamel: { contrast: 1.15, gloss: 0.5 },
-	metal: { contrast: 1.7, gloss: 0.42 },
+	satin: { contrast: 1, gloss: 0.12, polish: 0 },
+	matte: { contrast: 0.86, gloss: 0, polish: 0 },
+	enamel: { contrast: 1.15, gloss: 0.5, polish: 0 },
+	metal: { contrast: 1.5, gloss: 0.35, polish: 1 },
 } as const satisfies Record<string, Finish>;
 export interface Coat { color: RGB; finish: Finish }
 
@@ -47,7 +50,7 @@ function hueOf(r: number, g: number, b: number, max: number, delta: number): num
 const greenness = (hue: number, saturation: number) => smooth(68, 92, hue) * (1 - smooth(165, 185, hue)) * smooth(0.18, 0.36, saturation);
 /** 1 for a cream pixel. A dark grey one is a glint on a black joint, so the paler the colour, the lighter it has to be. */
 const creamness = (hue: number, saturation: number, value: number) => {
-	const least = 0.24 + 0.34 * (1 - clamp(saturation / 0.3));
+	const least = 0.12 + 0.46 * (1 - clamp(saturation / 0.34));
 	return smooth(4, 16, hue) * (1 - smooth(62, 78, hue)) * (1 - smooth(0.5, 0.64, saturation)) * smooth(least, least + 0.14, value);
 };
 
@@ -103,19 +106,45 @@ export function guessParts({ data, width, height }: Pixels, columns: number, row
 
 const [CREAM_IN, TRIM_IN] = unmixer(STOCK.housing, STOCK.trim);
 const [LIGHT_IN, GLARE_IN] = unmixer(STOCK.screen, [255, 255, 255]);
+/** How much brighter or darker than satin a polished coat is, for a pixel this well lit. 1 is his housing in plain light. */
+const BANDS: readonly Point[] = [[0, -0.2], [0.5, -0.32], [0.72, -0.05], [0.82, -0.34], [0.93, -0.22], [1.02, 0.12], [1.1, 0.55], [1.2, 0.8]];
+function band(shade: number): number {
+	const next = BANDS.findIndex(([at]) => at > shade);
+	if (next <= 0) return next ? BANDS.at(-1)![1] : BANDS[0]![1];
+	const [x0, y0] = BANDS[next - 1]!, [x1, y1] = BANDS[next]!;
+	return y0 + (y1 - y0) * smooth(x0, x1, shade);
+}
+
 /** What a pixel is plainly made of. The unsure ones sit on an edge or in a highlight and are settled by their neighbours. */
 const PLAIN = { unsure: 0, cream: 1, green: 2, neither: 3 } as const;
 
 /** Repaints a sheet in place. */
 export function paintSheet({ data, width, height }: Pixels, parts: Uint8Array, colors: PaintColors) {
 	const plain = new Uint8Array(parts.length);
+	// The part map is drawn at half size, so along the bezel a sliver of housing can land on the glass's side of the line.
+	const nearRim = (i: number) => parts[i - 4] !== PART.glass || parts[i + 4] !== PART.glass || parts[i - 4 * width] !== PART.glass || parts[i + 4 * width] !== PART.glass;
 	for (let i = 0, p = 0; i < parts.length; i++, p += 4) {
-		if (parts[i] === PART.other || parts[i] === PART.glass || data[p + 3]! < 4) { plain[i] = PLAIN.neither; continue; }
+		if (parts[i] === PART.other || parts[i] === PART.glass && !nearRim(i) || data[p + 3]! < 4) { plain[i] = PLAIN.neither; continue; }
 		const r = data[p]!, g = data[p + 1]!, b = data[p + 2]!, max = Math.max(r, g, b), delta = max - Math.min(r, g, b);
 		if (max < 40) { plain[i] = PLAIN.neither; continue; }
 		const hue = hueOf(r, g, b, max, delta), saturation = delta / max;
 		if (saturation > 0.1 && creamness(hue, saturation, max / 255) > 0.95 && hue < 50) plain[i] = PLAIN.cream;
 		else if (saturation > 0.5 && greenness(hue, saturation) > 0.95) plain[i] = PLAIN.green;
+	}
+	// Where the light falls hardest his housing is all but white. The cream it runs into tells it from a glint on anything else.
+	const runs: number[] = [];
+	for (let i = 0; i < plain.length; i++) if (plain[i] === PLAIN.cream) runs.push(i);
+	const follow = (i: number) => {
+		if (plain[i] !== PLAIN.unsure) return;
+		const r = data[i * 4]!, g = data[i * 4 + 1]!, b = data[i * 4 + 2]!;
+		if (Math.min(r, g, b) > 165 && g - r < 10 && b <= g) { plain[i] = PLAIN.cream; runs.push(i); }
+	};
+	while (runs.length) {
+		const i = runs.pop()!, x = i % width;
+		if (x > 0) follow(i - 1);
+		if (x < width - 1) follow(i + 1);
+		if (i >= width) follow(i - width);
+		if (i + width < plain.length) follow(i + width);
 	}
 	const beside = (i: number, kind: number) => {
 		const x = i % width, y = (i - x) / width;
@@ -131,7 +160,7 @@ export function paintSheet({ data, width, height }: Pixels, parts: Uint8Array, c
 		const part = parts[i]!;
 		if (part === PART.other || data[p + 3]! < 4) continue;
 		const r = data[p]!, g = data[p + 1]!, b = data[p + 2]!;
-		if (part === PART.glass) {
+		if (part === PART.glass && plain[i] !== PLAIN.cream) {
 			if (!colors.screen || (r > g * 1.15 && r > 60)) continue;
 			// A pale target has no room above it, so its shading is squeezed rather than clipped.
 			const light = (amount(LIGHT_IN, r, g, b)) ** screenReach, glare = amount(GLARE_IN, r, g, b) * 255;
@@ -143,7 +172,7 @@ export function paintSheet({ data, width, height }: Pixels, parts: Uint8Array, c
 		const value = max / 255, saturation = delta / max, hue = hueOf(r, g, b, max, delta);
 		const known = plain[i] === PLAIN.unsure && value > 0.2;
 		const byCream = known && beside(i, PLAIN.cream), byGreen = known && beside(i, PLAIN.green);
-		let green = greenness(hue, saturation), cream = creamness(hue, saturation, value), greenShade = value / 0.6, creamShade = value / 0.89, glint = 0;
+		let green = greenness(hue, saturation), cream = plain[i] === PLAIN.cream ? 1 : creamness(hue, saturation, value), greenShade = value / 0.6, creamShade = value / 0.89, glint = 0;
 		if (byCream && byGreen) {
 			// The line between two paints: split the pixel into both, and paint each share.
 			const creamPart = amount(CREAM_IN, r, g, b), greenPart = amount(TRIM_IN, r, g, b), share = greenPart / Math.max(0.001, greenPart + creamPart);
