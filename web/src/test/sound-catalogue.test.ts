@@ -15,7 +15,8 @@ const to = (id: string) => resolveCue(id)?.id;
 
 describe("recordings", () => {
 	test("the folder, the manifest and the catalogue name the same files", () => {
-		expect(readdirSync(folder).sort()).toEqual([...shipped, "manifest.json"].sort());
+		// Recess verifies its separate, on-demand bank in recess-sound.test.ts.
+		expect(readdirSync(folder).sort()).toEqual([...shipped, "manifest.json", "recess"].sort());
 		expect(Object.keys(manifest.files).sort()).toEqual([...shipped].sort());
 	});
 	test.each(shipped)("%s is the file the manifest describes, and says where it came from", (name) => {
