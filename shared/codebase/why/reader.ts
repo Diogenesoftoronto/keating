@@ -5,14 +5,14 @@
  * hour, so each method says what it costs, and nothing is asked before a method
  * is called.
  */
-import { checkpointIds, ENTIRE_SETTINGS, readSessions, recordsHome, type CheckpointPlace, type ReadRecordFile } from "../entire.js";
+import { checkpointIds, ENTIRE_SETTINGS, readSessions, recordsHome, type AskedSession, type CheckpointPlace, type ReadRecordFile } from "../entire.js";
 import { createGitHubAsk, gitHubCommit, gitHubDiscussion, notUnderstood, type GitHubCommit } from "../github-history.js";
 import { createGitHubSource } from "../github.js";
 import { ask, encodePath, isObject, once, type FetchLike, type FetchResponse } from "../http.js";
 import { isMissing } from "../servers.js";
 import { RepoSourceError } from "../source.js";
 import { numbersIn, readMessage } from "../story/messages.js";
-import type { HistoryCommit, HistoryDiscussion, HistorySession } from "../story-types.js";
+import type { HistoryCommit, HistoryDiscussion } from "../story-types.js";
 import type { RepoIdentity } from "../types.js";
 
 /** A commit, with the one it was made on top of. */
@@ -46,7 +46,7 @@ export interface WhyReader {
   /** The issues that a text says it settles, the first one or two. One question each. */
   issues(text: string, signal?: AbortSignal): Promise<HistoryDiscussion[]>;
   /** What was asked for behind some commits. Not counted against any limit, and nothing is read when no commit names a record. */
-  sessions(commits: readonly HistoryCommit[], options?: { path?: string; signal?: AbortSignal }): Promise<HistorySession[]>;
+  sessions(commits: ReadonlyArray<Pick<HistoryCommit, "sha" | "message" | "date">>, signal?: AbortSignal): Promise<AskedSession[]>;
 }
 
 export interface WhyReaderOptions {
@@ -127,8 +127,8 @@ export function createGitHubWhyReader({ owner, repo }: GitHubPlace, { fetch: sen
       const issue = first ? await discussion(first, signal) : null;
       return { pull, issues: issue?.kind === "issue" ? [issue] : [] };
     },
-    sessions: async (commits, { path, signal } = {}) => commits.some(({ message }) => checkpointIds(message).length)
-      ? readSessions(commits, read, { address: ({ place }, { folder }) => addressOf(place, folder), ...(path ? { path } : {}), ...(signal ? { signal } : {}) }) : [],
+    sessions: async (commits, signal) => commits.some(({ message }) => checkpointIds(message).length)
+      ? readSessions(commits, read, { address: ({ place }, { folder }) => addressOf(place, folder), ...(signal ? { signal } : {}) }) : [],
   };
 }
 

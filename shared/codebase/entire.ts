@@ -175,34 +175,35 @@ function requestsIn({ text, cut }: RecordFile): Pick<RecordedSession, "requests"
   return { requests, leftOut: said.length - requests.length };
 }
 
-export interface BehindOptions {
-  /** Only sessions that changed this file, or whose record does not say which files they changed. */
-  path?: string;
-  /** Where one session's requests can be read by anyone; null when they are only on this device. */
-  address?: (checkpoint: RecordedCheckpoint, session: RecordedSession) => string | null;
+/** What was asked for in one session, and which files that session changed. */
+export interface AskedSession extends HistorySession {
+  /** Empty when the record does not say. */
+  files: string[];
 }
+
+/** Where one session's requests can be read by anyone; null when they are only on this device. */
+export type RecordAddress = (checkpoint: RecordedCheckpoint, session: RecordedSession) => string | null;
 
 /**
  * What was asked for behind one commit. A session holds many messages, some of
  * them about other work, so a request counts only when it shares telling words
  * with the commit's message or the names of its files.
  */
-export function sessionsBehind(checkpoint: RecordedCheckpoint, commit: CommitAbout, options: BehindOptions = {}): HistorySession[] {
-  const { path, address } = options;
-  return checkpoint.sessions.flatMap((session): HistorySession[] => {
-    if (path && session.files.length && !session.files.includes(path)) return [];
+export function sessionsBehind(checkpoint: RecordedCheckpoint, commit: CommitAbout, address?: RecordAddress): AskedSession[] {
+  return checkpoint.sessions.flatMap((session): AskedSession[] => {
     const files = commit.files?.length ? commit.files.map((file) => file.path) : session.files;
     const only = !session.begunEarlier && session.requests.length === 1;
     const prompts = session.requests.filter((request) => closeness(request, commit, files, only) >= 1);
     if (!prompts.length) return [];
     return [{
       id: `${checkpoint.id}-${session.folder}`, commit: commit.sha, date: session.date ?? commit.date, prompts,
-      agent: session.agent, url: address?.(checkpoint, session) ?? null,
+      agent: session.agent, url: address?.(checkpoint, session) ?? null, files: session.files,
     }];
   });
 }
 
-export interface ReadSessionsOptions extends BehindOptions {
+export interface ReadSessionsOptions {
+  address?: RecordAddress;
   signal?: AbortSignal;
   /** Most records to read. 40 by default. */
   limit?: number;
@@ -216,16 +217,16 @@ const READ_AT_ONCE = 6;
  * The recorded requests behind a list of commits, in the order of the commits.
  * A record that is missing or broken is passed over.
  */
-export async function readSessions(commits: readonly CommitAbout[], read: ReadRecordFile, options: ReadSessionsOptions = {}): Promise<HistorySession[]> {
-  const { signal, limit = 40, ...behind } = options;
+export async function readSessions(commits: readonly CommitAbout[], read: ReadRecordFile, options: ReadSessionsOptions = {}): Promise<AskedSession[]> {
+  const { signal, address, limit = 40 } = options;
   const wanted = new Map<string, CommitAbout>();
   for (const commit of commits) for (const id of checkpointIds(commit.message)) if (!wanted.has(id) && wanted.size < limit) wanted.set(id, commit);
   const waiting = [...wanted];
-  const found: Array<HistorySession[] | null> = [];
+  const found: Array<AskedSession[] | null> = [];
   while (waiting.length && !(found.length === TRIED_FIRST && found.every((sessions) => sessions === null))) {
     found.push(...await Promise.all(waiting.splice(0, found.length ? READ_AT_ONCE : TRIED_FIRST).map(async ([id, commit]) => {
       const checkpoint = await readCheckpoint(id, read, signal);
-      return checkpoint && sessionsBehind(checkpoint, commit, behind);
+      return checkpoint && sessionsBehind(checkpoint, commit, address);
     })));
   }
   return found.flatMap((sessions) => sessions ?? []);

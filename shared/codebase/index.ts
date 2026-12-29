@@ -33,7 +33,7 @@ export { buildCodebaseIndex, type BuildIndexOptions, type BuiltIndex } from "./b
 export { checkCitation, citeLines, verifyQuote, type CitationCheck, type CitationProblem } from "./cite.js";
 export {
   checkpointIds, checkpointPlaces, ENTIRE_SETTINGS, isCheckpointId, readCheckpoint, readSessions, recordsHome, sessionsBehind,
-  type BehindOptions, type CheckpointPlace, type ReadRecordFile, type ReadSessionsOptions, type RecordedCheckpoint, type RecordedSession, type RecordFile, type RecordsHome,
+  type AskedSession, type CheckpointPlace, type ReadRecordFile, type ReadSessionsOptions, type RecordAddress, type RecordedCheckpoint, type RecordedSession, type RecordFile, type RecordsHome,
 } from "./entire.js";
 export {
   arrange, atlasPlate, buildAtlas, linkKey, plateCaption,
