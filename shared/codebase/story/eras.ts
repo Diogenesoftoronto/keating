@@ -5,10 +5,10 @@ import { stepStart } from "../story-time.js";
 import type { StoryEra, StoryMoment, StoryPulse, StoryReasonKind } from "../story-types.js";
 import type { ModuleInfo } from "../types.js";
 import { classifyPath } from "../classify.js";
-import { DAY, mostCommon, type Change, type Material } from "./changes.js";
+import type { Change, Material } from "./changes.js";
 import type { Someone } from "./people.js";
-import { counted } from "./reasons.js";
 import type { ReleaseRecord } from "./releases.js";
+import { counted, DAY, shareInWords, span, tick, upper } from "./words.js";
 
 /** One stretch, by steps of the record, end exclusive. */
 export interface Stretch {
@@ -98,162 +98,180 @@ export interface NamedEras {
   people: Set<Someone>;
 }
 
-/** What each kind of work is called in a title, and what such a change did. */
+/** What a stretch is called when most of its changes were of one kind, and what one such change did. */
 const WORK: Readonly<Record<StoryReasonKind, { title: string; did: string }>> = {
-  need: { title: "Building", did: "added something new" }, bug: { title: "Mending", did: "mended something" }, design: { title: "Reshaping", did: "changed how parts fit together" },
-  simplify: { title: "Tidying", did: "simplified or removed something" }, upkeep: { title: "Upkeep of", did: "kept tools, tests and packages in order" }, docs: { title: "Explaining", did: "explained something" },
-  speed: { title: "Speeding up", did: "made something faster" }, security: { title: "Securing", did: "made something safer" }, undo: { title: "Rethinking", did: "took something back" },
+  need: { title: "new features", did: "added something new" }, bug: { title: "mending", did: "mended something" }, design: { title: "reshaping", did: "changed how parts fit together" },
+  simplify: { title: "tidying up", did: "simplified or removed something" }, upkeep: { title: "upkeep", did: "kept tools, tests and packages in order" }, docs: { title: "writing things down", did: "explained something" },
+  speed: { title: "speed work", did: "made something faster" }, security: { title: "security work", did: "made something safer" }, undo: { title: "second thoughts", did: "took something back" },
 };
 
-/** Say of each stretch what the work was about, from what was changed and what the changes were called. */
+/** Say of each stretch what the work was about, from what was changed and what came out of it. */
 export function nameEras(material: Material, pulse: StoryPulse, stretches: readonly Stretch[], moments: readonly StoryMoment[], releases: readonly ReleaseRecord[]): NamedEras {
   const { changes, index, history } = material;
   const bounds = boundsOf(material, stretches);
   const named = new Set<Someone>();
-  const inside = bounds.map(({ from, to }, at) => changes.filter(({ time }) => time >= from && (time < to || at === bounds.length - 1)));
-  const topic = topicWords(material);
-  const everywhere = weigh(changes, index.modules, topic.of);
+  const isIn = (at: number) => (time: number) => time >= bounds[at]!.from && (time < bounds[at]!.to || at === bounds.length - 1);
+  // What a program does by itself, such as raising a version every night, says nothing about what people were working on.
+  const byPeople = ({ makers }: Change) => !makers.length || makers.some(({ kind }) => kind !== "bot");
+  const everywhere = weigh(changes, index.modules, byPeople);
   const starts = pulse.modules.map((steps) => steps.findIndex((count) => count > 0));
   const born = bornIn(material, bounds);
   const gone = goneIn(material, bounds);
-  const taken = new Set<string>();
-  const eras = bounds.map(({ from, to }, at): StoryEra => {
-    const own = inside[at]!;
-    const here = weigh(own, index.modules, topic.of);
-    const commits = pulse.all.slice(stretches[at]!.from, stretches[at]!.to).reduce((sum, count) => sum + count, 0);
+  const facts = bounds.map(({ from, to }, at): Facts => {
+    const own = changes.filter(({ time }) => isIn(at)(time));
+    const here = weigh(own, index.modules, byPeople);
+    const { from: first, to: end } = stretches[at]!;
+    return {
+      at, from, to, own: own.filter(byPeople), automatic: own.length ? 1 - own.filter(byPeople).length / own.length : 0, gone: gone[at]!,
+      commits: pulse.all.slice(first, end).reduce((sum, count) => sum + count, 0),
+      modules: [...here.modules].filter(([module]) => index.modules[module]!.path !== ".").sort((a, b) => b[1] - a[1] || a[0] - b[0]),
+      kinds: [...here.kinds].sort((a, b) => b[1] - a[1] || KINDS.indexOf(a[0]) - KINDS.indexOf(b[0])),
+      appeared: [...index.modules.keys()].filter((module) => index.modules[module]!.path !== "." && starts.length > 0 && starts[module]! >= first && starts[module]! < end).sort((a, b) => (here.modules.get(b) ?? 0) - (here.modules.get(a) ?? 0) || a - b),
+      versions: releases.filter(({ time }) => isIn(at)(time)),
+    };
+  });
+  const titles = nameAll(facts, { index, everywhere, isComplete: history.complete, whole: { commits: pulse.all.reduce((sum, count) => sum + count, 0), length: material.to - material.from } });
+  const eras = facts.map((era, at): StoryEra => {
+    const { from, to, modules, appeared } = era;
     const path = (module: number) => index.modules[module]!.path;
-    const byWork = [...here.modules].filter(([module]) => path(module) !== ".").sort((a, b) => b[1] - a[1] || a[0] - b[0]);
-    const busiest = byWork.filter(([, share]) => share >= Math.max(0.05, (byWork[0]?.[1] ?? 0) * 0.3)).slice(0, 4).map(([module]) => module);
-    // The parts that had more than their usual share of the work say what was special about this time.
-    const special = byWork.filter(([module, share]) => share >= 0.08 && index.modules[module]!.kind !== "test").map(([module, share]) => ({ module, worth: share * Math.log(1.6 * share / (everywhere.modules.get(module) || 1e-9)) })).filter(({ worth }) => worth > 0.02).sort((a, b) => b.worth - a.worth || a.module - b.module).map(({ module }) => module);
-    const appeared = starts.length ? [...new Set([...index.modules.keys()].filter((module) => path(module) !== "." && starts[module]! >= stretches[at]!.from && starts[module]! < stretches[at]!.to))].sort((a, b) => (here.modules.get(b) ?? 0) - (here.modules.get(a) ?? 0) || a - b).slice(0, 8).map(path) : [];
     const newcomers = born[at]!.slice(0, 8);
     for (const one of newcomers) named.add(one);
-    const kinds = [...here.kinds].sort((a, b) => b[1] - a[1] || KINDS.indexOf(a[0]) - KINDS.indexOf(b[0]));
-    const lead = kinds.filter(([, share]) => share >= 0.12).map(([kind, share]) => ({ kind, worth: share * Math.log(1.9 * share / (everywhere.kinds.get(kind) || 1e-9)) })).sort((a, b) => b.worth - a.worth)[0]?.kind ?? null;
-    const topics = [...here.words].flatMap(([word, count]) => {
-      const share = count / Math.max(1, own.length);
-      const usual = (everywhere.words.get(word) ?? 0) / Math.max(1, changes.length);
-      return count >= Math.max(3, own.length * 0.012) && share > usual * 1.35 ? [{ word, worth: count * Math.log(share / usual) }] : [];
-    }).sort((a, b) => b.worth - a.worth || compareText(a.word, b.word)).slice(0, 5).map(({ word }) => topic.shown(word, own));
-    const versions = releases.filter(({ time }) => time >= from && (time < to || at === bounds.length - 1));
-    // Documents and examples name a time only when hardly any code was worked on.
-    const telling = (special.length ? special : busiest).filter((module) => index.modules[module]!.kind === "source");
-    const title = titleOf(at, telling.length ? telling : byWork.filter(([module, share]) => share >= 0.12 && index.modules[module]!.kind === "source").slice(0, 2).map(([module]) => module), topics, lead, index.modules, taken, bounds.length, history.complete, versions);
-    taken.add(title);
     return {
-      id: `era-${at + 1}`, from: new Date(from).toISOString(), to: new Date(to).toISOString(), title,
-      summary: summaryOf({ commits, from, to, own, kinds, busiest: byWork.slice(0, 3), modules: index.modules, appeared, gone: gone[at]!, versions }),
-      busiest: busiest.map(path), appeared, removed: gone[at]!.slice(0, 8), joined: newcomers.map(({ id }) => id),
-      moments: moments.filter(({ date }) => { const time = Date.parse(date); return time >= from && (time < to || at === bounds.length - 1); }).map(({ id }) => id),
+      id: `era-${at + 1}`, from: new Date(from).toISOString(), to: new Date(to).toISOString(), title: titles[at]!, summary: summaryOf(era, index.modules),
+      busiest: modules.filter(([, share]) => share >= Math.max(0.05, (modules[0]?.[1] ?? 0) * 0.3)).slice(0, 4).map(([module]) => path(module)),
+      appeared: appeared.slice(0, 8).map(path), removed: era.gone.slice(0, 5), joined: newcomers.map(({ id }) => id),
+      moments: moments.filter(({ date }) => isIn(at)(Date.parse(date))).map(({ id }) => id),
     };
   });
   return { eras, people: named };
 }
 
+/** What is known about one stretch before it is put into words. */
+interface Facts {
+  at: number;
+  from: number;
+  to: number;
+  /** The changes people made. */
+  own: readonly Change[];
+  /** Share of the changes that a program made by itself. */
+  automatic: number;
+  commits: number;
+  /** Modules with their share of the changes, the busiest first; without the top level of the repository. */
+  modules: ReadonlyArray<readonly [number, number]>;
+  kinds: ReadonlyArray<readonly [StoryReasonKind, number]>;
+  /** Modules whose first change falls in it, the busiest first. */
+  appeared: readonly number[];
+  gone: readonly string[];
+  versions: readonly ReleaseRecord[];
+}
+
 interface Weights {
   /** Share of the changes that touched each module. */
   modules: Map<number, number>;
-  /** Share of the changes of each kind, among those whose kind is known. */
+  /** Share of the changes of each kind, among those that people made and whose kind is known. */
   kinds: Map<StoryReasonKind, number>;
-  /** How many changes name each word. */
-  words: Map<string, number>;
 }
 
-function weigh(changes: readonly Change[], modules: readonly ModuleInfo[], wordsOf: (change: Change) => ReadonlySet<string>): Weights {
-  const weights: Weights = { modules: new Map(), kinds: new Map(), words: new Map() };
+function weigh(changes: readonly Change[], modules: readonly ModuleInfo[], byPeople: (change: Change) => boolean): Weights {
+  const weights: Weights = { modules: new Map(), kinds: new Map() };
   const add = <T>(map: Map<T, number>, key: T, by: number) => map.set(key, (map.get(key) ?? 0) + by);
-  const known = changes.filter(({ kind }) => kind !== null).length || 1;
+  const known = changes.filter((change) => change.kind !== null && byPeople(change)).length || 1;
   const reaching = changes.filter(({ modules: touched }) => touched.size).length || 1;
   for (const change of changes) {
     for (const module of change.modules.keys()) if (module < modules.length) add(weights.modules, module, 1 / reaching);
-    if (change.kind) add(weights.kinds, change.kind, 1 / known);
-    if (!change.isRoutine) for (const word of wordsOf(change)) add(weights.words, word, 1);
+    if (change.kind && byPeople(change)) add(weights.kinds, change.kind, 1 / known);
   }
   return weights;
 }
 
-/** Words of titles that say how a change was made and not what it was about. */
-const PLAIN = new Set(("a about above add added adding adds after again all allow allows also always an and any api app are args argument arguments as at available avoid back base based basic be because been before being better between big bit both branch bug bugs build but by call called calls can cannot case cases change changed changes check class clean cleanup clear close closes code comment comments commit common complete core correct correctly could create created current data date deal debug default delete dev different disable do doc docs documentation does doing done don dont down drop each early easier easy edit else empty enable end ensure entry error errors even every everything example examples existing explicit extra fail failing feature few field file files final find first fix fixed fixes fixing flag flags follow for format found from full function functions further general get gets github give given go good group had handle handling has have help here hidden how however i if ignore implement implementation import important improve improved improvements in include included index info information init initial inside instead into invalid is issue issues it item items its just keep key keys kind know last latest left less let level lib library like line lines link links list little load local log long look lot made main make makes making many master may merge message messages method methods minor misc missing mode module modules more most move moved much multiple must my name named names need needed needs new next no non not note nothing now number object of off old on once one only open option optional options or order other our out output over own package packages page param parameter parameters part pass path paths place plus point possible pr previous print process project proper properly property public pull put python quick rather re readme really reason refactor reference regression related release remove removed removes rename renamed request require required requires result return returns revert rewrite right root rule run running same save second section see set sets setting settings setup several shared should show simple simplify since single size small so some something source space specific split standard start state static still stop string structure stuff style such support supported supports sure switch system take tag temp test tested testing tests than that the their them then there these they thing things this those through time tiny title to todo too top two type types typo typos under unit unneeded unnecessary unused up update updated updates updating upgrade usage use used useful user users uses using v valid value values various version versions very via view want warning was way we well were what when where which while who whole why will with without work working works would wrong yet you your bump pre finding findings creating review reviews reviewed dependabot dependency dependencies lint linter linting travis workflow badge badges dir design read reading write writing written say says saying start started keep keeps kept pin pinned dep deps wip step steps stage prepare prepared receipt receipts commit commits meta core author authors license copyright news blog site sites website web".split(" ")));
-
-/** What the changes were about in the words of their titles, held to words that also name something in the code: a file, a part, a symbol or a package. */
-function topicWords({ index, changes }: Material): { of: (change: Change) => ReadonlySet<string>; shown: (word: string, among: readonly Change[]) => string } {
-  const cut = (text: string) => text.replace(/([a-z\d])([A-Z])/g, "$1 $2").match(/[A-Za-z][A-Za-z\d]{2,}/g) ?? [];
-  const split = (text: string) => cut(text).map((word) => word.toLowerCase());
-  const uses = new Map<string, number>();
-  const vote = (text: string) => { for (const word of new Set(split(text))) uses.set(word, (uses.get(word) ?? 0) + 1); };
-  for (const { path, symbols } of index.files) { vote(path.slice(path.lastIndexOf("/") + 1).replace(/\.\w+$/, "")); for (const { name, kind } of symbols) if (kind !== "variable") vote(name); }
-  for (const { path } of index.modules) for (const part of path.split("/")) vote(part);
-  for (const { name } of index.dependencies) vote(name);
-  const own = new Set(split(index.repo.name));
-  const single = (word: string) => word.length > 4 && word.endsWith("s") && !/(?:ss|us|is)$/.test(word) ? (uses.has(word.slice(0, -1)) ? word.slice(0, -1) : word) : word;
-  const known = new Map(changes.map((change) => [change, new Set(split(change.title.replace(/\b[\w-]+\.\w{1,5}\b/g, " ")).map(single).filter((word) => !PLAIN.has(word) && !own.has(word) && uses.has(word)))]));
-  return {
-    of: (change) => known.get(change)!,
-    // As people mostly write it, "JSON" or "hyperlinks", with a capital only when it has one inside a title.
-    shown: (word, among) => mostCommon(among.flatMap((change) => cut(change.title).flatMap((one, at) => single(one.toLowerCase()) === word ? [at === 0 && /^[A-Z][a-z]+$/.test(one) ? one.toLowerCase() : one] : []))) ?? word,
-  };
+interface Whole {
+  index: Material["index"];
+  everywhere: Weights;
+  isComplete: boolean;
+  whole: { commits: number; length: number };
 }
 
-function titleOf(at: number, parts: readonly number[], topics: readonly string[], lead: StoryReasonKind | null, modules: readonly ModuleInfo[], taken: ReadonlySet<string>, eras: number, isComplete: boolean, versions: readonly ReleaseRecord[]): string {
-  const names = [...new Set(parts.slice(0, 3).map((module) => shownName(modules[module]!, modules)))];
-  const said = names.join(" ").toLowerCase();
-  const about = topics.filter((word) => !said.includes(word)).slice(0, 3);
-  const isStart = at === 0 && isComplete;
-  const verb = isStart ? "The beginnings of" : lead ? WORK[lead].title : "Work on";
-  if (!names.length && isStart && about.length) return `The beginnings: ${sentenceList(about)}`;
-  const choices = [
-    ...(names.length ? [[names.slice(0, 2), about], [names.slice(0, 1), about], [names.slice(0, 1), about.slice(0, 2)], [names.slice(0, 2), []], [names.slice(0, 1), []]] as const : []),
-    ...(about.length ? [[about, []], [about.slice(0, 2), []]] as const : []),
-  ].filter(([one]) => one.length).map(([one, two]) => `${verb} ${sentenceList([...one])}${two.length ? `: ${sentenceList([...two])}` : ""}`);
-  const fitting = choices.find((title) => title.length <= 60 && !taken.has(title));
-  if (fitting) return fitting;
-  const [first, last] = [versions[0]?.label, versions.at(-1)?.label];
-  return first && last ? (first === last ? `Version ${first}` : `Versions ${first} to ${last}`) : eras === 1 ? "The whole record so far" : at === 0 ? "The beginnings" : "Smaller changes all over";
+/**
+ * A title for each stretch that says one true thing about it: what arrived, the
+ * version that came out, or what most of the work was. The strongest claim
+ * anywhere is given first, so that two stretches never share a title and a weak
+ * claim is made only where there is no better one.
+ */
+function nameAll(facts: readonly Facts[], known: Whole): string[] {
+  const claims = facts.flatMap((era) => claimsOf(era, facts.length, known).map((claim) => ({ ...claim, at: era.at }))).sort((a, b) => b.worth - a.worth || a.at - b.at || compareText(a.title, b.title));
+  const titles = new Map<number, string>();
+  const taken = new Set<string>();
+  for (const { at, title } of claims) if (!titles.has(at) && !taken.has(title)) { titles.set(at, title); taken.add(title); }
+  return facts.map(({ at }) => titles.get(at)!);
 }
 
-/** The name of a part as people would say it, with the folder above it when another part has the same one. */
-function shownName(module: ModuleInfo, modules: readonly ModuleInfo[]): string {
-  if (module.path === ".") return "the top level";
-  const short = module.path.split("/").at(-1)!;
-  return modules.some((other) => other !== module && other.path.split("/").at(-1) === short) ? module.path.split("/").slice(-2).join("/") : short;
+function claimsOf({ at, from, to, commits, modules, kinds, appeared, gone, versions, own, automatic }: Facts, eras: number, { index, everywhere, isComplete, whole }: Whole): Array<{ title: string; worth: number }> {
+  const claims: Array<{ title: string; worth: number }> = [];
+  const time = span(to - from, true);
+  // A path keeps its own spelling at the start of a title.
+  const claim = (worth: number, title: string) => { if (title.length <= 60) claims.push({ title: /^\S*\//.test(title) ? title : upper(title), worth }); };
+  const lines = index.modules.filter(({ kind }) => kind === "source").reduce((sum, module) => sum + module.lines, 0) || 1;
+  const isBeginning = at === 0 && isComplete;
+
+  const majors = versions.filter(({ weight, isFirst }) => weight === "major" && !isFirst);
+  const [oldest, newest] = [versions[0]?.label, versions.at(-1)?.label];
+  if (isBeginning) {
+    claim(4, newest ? `the beginnings, up to version ${newest}` : "the beginnings");
+    claim(3.9, "the beginnings");
+  } else {
+    /* What arrived, when it matters to the code of today and was worked on then. */
+    const shares = new Map(modules);
+    for (const module of appeared) {
+      const { path, kind, lines: size } = index.modules[module]!;
+      const [work, today] = [shares.get(module) ?? 0, size / lines];
+      // A folder inside one that arrived at the same time is part of it.
+      if (work < 0.06 || appeared.some((other) => other !== module && path.startsWith(`${index.modules[other]!.path}/`))) continue;
+      claim((kind === "source" ? 1.6 : 0.2) + Math.min(1.6, work * 4) + Math.min(1.4, today * 8), `${shortPath(path)} arrives`);
+    }
+    if (majors.length) claim(2 + (majors.length > 1 ? 0.2 : 0), majors.length === 1 ? `version ${majors[0]!.label} comes out` : `versions ${majors[0]!.label} ${majors.length === 2 ? "and" : "to"} ${majors.at(-1)!.label} come out`);
+    if (gone.length) claim(1.3, `${shortPath(gone[0]!)} goes away`);
+    // Compared with the rest of the record, since every project has its own pace.
+    const pace = (commits / Math.max(DAY, to - from)) / ((whole.commits - commits) / Math.max(DAY, whole.length - (to - from)));
+    if (eras > 1 && to - from > 300 * DAY && pace < 0.4 && commits / ((to - from) / DAY) < 0.12) claim(1.9 + Math.min(1, 0.4 / Math.max(0.1, pace) * 0.3), `${time.replace(/^one year$/, "a year").replace(/ /, " quiet ")}`);
+  }
+  /* What most of the changes were, when their titles say so often enough. */
+  const told = own.filter(({ kind }) => kind !== null).length;
+  const [first, second] = kinds;
+  const during = time.replace(/^one (\w+)$/, "a $1");
+  if (told >= 8 && told >= own.length * 0.3 && first && automatic < 0.5) {
+    const usual = everywhere.kinds.get(first[0]) ?? 0;
+    if (first[1] >= 0.5) claim(1.5 + Math.min(1, (first[1] - 0.5) * 3) + (first[1] > usual * 1.3 ? 0.5 : 0), `${during} of ${WORK[first[0]].title}`);
+    else if (second && first[1] + second[1] >= 0.55) claim(1 + (first[1] > usual * 1.3 ? 0.4 : 0), `${during} of ${WORK[first[0]].title} and ${WORK[second[0]].title}`);
+  }
+  const [busiest] = modules.filter(([module]) => index.modules[module]!.kind === "source");
+  if (busiest && busiest[1] >= 0.5) claim(0.9, `most of the work goes into ${shortPath(index.modules[busiest[0]]!.path)}`);
+  if (oldest && newest) claim(0.7, oldest === newest ? `version ${oldest} comes out` : `from version ${oldest} to ${newest}`);
+  claim(0.1, eras === 1 ? "the whole record so far" : at === 0 ? "the first part of the record" : `${during} of smaller changes`);
+  claim(0, `${during} of work, part ${at + 1}`);
+  return claims;
 }
 
-const TENTHS = ["", "one in ten", "two in ten", "three in ten", "four in ten", "half", "six in ten", "seven in ten", "eight in ten", "nine in ten", "nearly all"];
-/** A share in words that can be checked against a chart. */
-export const shareInWords = (share: number) => share >= 0.96 ? "nearly all" : share < 0.075 ? "a few" : TENTHS[Math.max(1, Math.min(10, Math.round(share * 10)))]!;
-const upper = (text: string) => text[0]!.toUpperCase() + text.slice(1);
-const tick = (path: string) => path === "." ? "the top level" : `\`${path.replaceAll("`", "'")}\``;
+/** A part as it is called on the map, and with only its last two folders when that would be long. */
+const shortPath = (path: string) => path.length <= 32 ? path : path.split("/").slice(-2).join("/");
 
-function summaryOf({ commits, from, to, own, kinds, busiest, modules, appeared, gone, versions }: {
-  commits: number; from: number; to: number; own: readonly Change[]; kinds: ReadonlyArray<readonly [StoryReasonKind, number]>; busiest: ReadonlyArray<readonly [number, number]>; modules: readonly ModuleInfo[];
-  appeared: readonly string[]; gone: readonly string[]; versions: readonly ReleaseRecord[];
-}): string {
+function summaryOf({ commits, from, to, own, automatic, kinds, modules: work, appeared, gone, versions }: Facts, modules: readonly ModuleInfo[]): string {
   const sentences: string[] = [];
-  const parts = busiest.filter(([, share]) => share >= 0.075);
+  const parts = work.slice(0, 3).filter(([, share]) => share >= 0.075);
+  const path = (module: number) => tick(modules[module]!.path);
   const lead = `${upper(counted(commits, "commit"))} in ${span(to - from)}`;
   if (parts.length) {
     const [[first, share], ...rest] = parts as [readonly [number, number], ...Array<readonly [number, number]>];
-    sentences.push(`${lead}: ${shareInWords(share)} of the changes touched ${tick(modules[first]!.path)}${rest.length ? `, ${sentenceList(rest.map(([module, part]) => `${shareInWords(part)} ${tick(modules[module]!.path)}`))}` : ""}.`);
+    sentences.push(`${lead}: ${shareInWords(share)} of the changes touched ${path(first)}${rest.length ? `, ${sentenceList(rest.map(([module, part]) => `${shareInWords(part)} ${path(module)}`))}` : ""}.`);
   } else sentences.push(`${lead}.`);
   // Only what the titles say; many of them do not say what they were for.
   const told = own.filter(({ kind }) => kind !== null).length;
   const aims = kinds.filter(([, share]) => share >= 0.15).slice(0, 2);
-  if (told >= 5 && aims.length) sentences.push(`Where a title says what the change was for, ${sentenceList(aims.map(([kind, share]) => `${shareInWords(share)} ${WORK[kind].did}`))}.`);
-  if (appeared.length) sentences.push(`New here: ${sentenceList(appeared.slice(0, 3).map(tick))}${appeared.length > 3 ? ` and ${counted(appeared.length - 3, "more part")}` : ""}.`.replace(/ and (\S+) and /, ", $1 and "));
+  if (told >= 5 && aims.length) sentences.push(`${automatic >= 0.1 ? `${upper(shareInWords(automatic))} were automatic updates. Among the rest, where` : "Where"} a title says what the change was for, ${sentenceList(aims.map(([kind, share]) => `${shareInWords(share)} ${WORK[kind].did}`))}.`);
+  if (appeared.length) sentences.push(`New here: ${appeared.length > 4 ? `${appeared.slice(0, 3).map(path).join(", ")} and ${counted(appeared.length - 3, "more part")}` : sentenceList(appeared.map(path))}.`);
   if (gone.length) sentences.push(`${upper(sentenceList(gone.slice(0, 3).map(tick)))} went away.`);
   const [first, last] = [versions[0]?.label, versions.at(-1)?.label];
   if (first && last) sentences.push(first === last ? `Version ${first} came out.` : `Versions ${first} to ${last} came out.`);
   return sentences.join(" ");
-}
-
-function span(length: number): string {
-  const days = Math.max(1, Math.round(length / DAY));
-  if (days < 14) return counted(days, "day");
-  if (days < 75) return counted(Math.round(days / 7), "week");
-  if (days < 700) return counted(Math.round(days / 30.4), "month");
-  const years = days / 365.25;
-  return Math.abs(years - Math.round(years)) < 0.17 ? counted(Math.round(years), "year") : `${counted(Math.floor(years), "year")} and ${counted(Math.max(1, Math.min(11, Math.round((years % 1) * 12))), "month")}`;
 }
 
 /** Who did their first work here in each stretch: those who stayed longest, in the order they came. */
@@ -269,22 +287,20 @@ function bornIn({ changes, history, commits, people }: Material, bounds: Readonl
   });
 }
 
-/** Folders of code whose last files were deleted in each stretch, the largest first. One that was only moved is still here. */
+/** Folders of code whose last files were deleted in each stretch, the largest first: the highest folder that went, not every folder in it. One that was only moved is still here. */
 function goneIn({ commits, today, index, timeOf }: Material, bounds: ReadonlyArray<{ from: number; to: number }>): string[][] {
   const above = (path: string) => path.split("/").map((_, at, parts) => parts.slice(0, at).join("/"));
   const alive = new Set([...index.files.map(({ path }) => path), ...index.skipped.flatMap(({ paths }) => paths)].flatMap(above));
   const folders = new Map<string, { last: number; files: Set<string>; moved: Set<string>; lines: number; commits: number }>();
   commits.forEach((commit, at) => commit.files?.forEach(({ path, additions }, file) => {
-    const directory = path.slice(0, Math.max(0, path.lastIndexOf("/")));
-    if (!directory || alive.has(directory) || classifyPath(path).category !== "source") return;
-    const known = folders.get(directory) ?? { last: timeOf(commit), files: new Set<string>(), moved: new Set<string>(), lines: 0, commits: 0 };
-    folders.set(directory, known);
+    const highest = above(path).find((folder) => folder && !alive.has(folder));
+    if (!highest || classifyPath(path).category !== "source") return;
+    // The log is newest first, so the first commit seen is the last that touched it.
+    const known = folders.get(highest) ?? { last: timeOf(commit), files: new Set<string>(), moved: new Set<string>(), lines: 0, commits: 0 };
+    folders.set(highest, known);
     if (today[at]![file] !== null) { known.moved.add(path); return; }
     known.files.add(path); known.lines += additions; known.commits += 1;
   }));
   const real = [...folders].filter(([path, { files, moved, lines, commits: count }]) => files.size >= 3 && files.size > moved.size * 2 && lines >= 300 && count >= 5 && !/(?:^|\/)(?:node_modules|vendor|_vendor|dist|build|target|__pycache__|\.[^/]+)(?:\/|$)/.test(path));
-  return bounds.map(({ from, to }, at) => real.filter(([, { last }]) => last >= from && (last < to || at === bounds.length - 1))
-    // A folder inside another one that went at the same time is part of it.
-    .filter(([path], _, all) => !all.some(([other]) => path.startsWith(`${other}/`)))
-    .sort((a, b) => b[1].lines - a[1].lines || compareText(a[0], b[0])).map(([path]) => path));
+  return bounds.map(({ from, to }, at) => real.filter(([, { last }]) => last >= from && (last < to || at === bounds.length - 1)).sort((a, b) => b[1].lines - a[1].lines || compareText(a[0], b[0])).map(([path]) => path));
 }

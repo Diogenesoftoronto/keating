@@ -9,6 +9,8 @@
 	padding: 0;
 	overflow: auto;
 }
+/* On a phone the app stretches and spaces out the buttons of every dialog. These panels lay out their own. */
+:where(.study-game-dialog) button { width: auto; margin: 0; }
 
 .study-game-dialog h3,
 .study-game-dialog h4 {
@@ -45,7 +47,7 @@
 .habit-content { padding: .9rem 1.15rem 1.15rem; }
 .habit-content:focus { outline: none; }
 .habit-content button, .habit-nav button { min-height: 2.5rem; }
-.habit-muted { color: var(--muted-foreground); font-size: .82rem; }
+.habit-muted { color: var(--muted-foreground); font-size: .6rem; }
 .habit-error, .habit-result { padding: .35rem 1.15rem; border-bottom: 1px solid var(--border); }
 .habit-error { color: var(--destructive); }
 .habit-result { color: var(--foreground); background: var(--muted); }
@@ -84,6 +86,23 @@
 	background-size: 400% 200%;
 }
 .habit-perch .habit-sprite { width: 7.5rem; }
+/* Hats rise out of his box. */
+.habit-perch .keating-bot { margin-top: 1.4rem; }
+.habit-content .habit-perch button { min-height: 1.5385rem; }
+@media (pointer: coarse) { .habit-content :is(.habit-perch, .crate-reveal) button { min-height: max(44px, 2.1154rem); } }
+.habit-fresh { margin-left: .35rem; padding: .05rem .3rem; border-radius: 3px; background: var(--ink); color: var(--paper); font-size: .5048rem; font-weight: 700; }
+.habit-relics { display: flex; flex-wrap: wrap; gap: .3rem .8rem; margin: .4rem 0; padding: 0 0 .5rem; border-bottom: 1px solid var(--border); list-style: none; }
+.habit-relics li { display: flex; align-items: center; gap: .35rem; }
+.habit-prize { display: flex; align-items: center; gap: .5rem; margin-bottom: .5rem; }
+.habit-prize > :first-child { flex: none; width: 2.2rem; }
+.study-game-dialog .habit-prize p { margin: 0; }
+.crate-reveal { margin: .6rem 0; padding: .7rem .8rem; border: 1.5px solid var(--k-strong-line); border-radius: .2404rem; background: var(--background); box-shadow: var(--k-hard-shadow); }
+.crate-reveal[data-rarity="masterwork"] { border: 4px double var(--k-strong-line); }
+.crate-reveal h3 { display: flex; align-items: center; gap: .5rem; }
+.habit-rewards h3:focus { outline: none; }
+.crate-reveal .habit-list > li > :first-child { flex: none; width: 2.75rem; }
+.habit-content .crate-reveal button { min-height: 1.5385rem; }
+.crate-reveal .crate-reveal__lore { font-family: var(--k-reading); font-style: italic; }
 .habit-need { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; padding: .45rem 0; border-bottom: 1px solid var(--border); }
 .habit-need label { min-width: 8rem; flex: 1; display: grid; gap: .3rem; }
 .habit-need meter { width: 100%; accent-color: var(--primary); }
@@ -103,13 +122,14 @@
 .habit-list p { margin: .15rem 0; }
 .habit-list a { color: var(--foreground); text-decoration: underline; text-underline-offset: .2em; }
 .habit-subnav { border-bottom: 1px solid var(--border); padding-bottom: .45rem; }
-.habit-pocket { gap: .8rem; padding: .75rem 0; font-size: .82rem; font-family: var(--font-mono, monospace); }
+.habit-subnav > .k-line { margin-left: auto; }
+.habit-pocket { gap: .8rem; padding: .75rem 0; font-size: .6rem; font-family: var(--font-mono, monospace); }
 .habit-quests { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: .8rem; }
 .habit-quest { border-top: 1px solid var(--border); padding: .6rem 0; }
 .habit-quest h3 { margin-top: .22rem; }
 
 .habit-summary dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .55rem; margin: 0 0 .75rem; }
-.habit-summary dt { color: var(--muted-foreground); font-size: .8rem; }
+.habit-summary dt { color: var(--muted-foreground); font-size: .6rem; }
 .habit-summary dd { margin: .25rem 0; font: 650 1.55rem var(--font-mono, monospace); }
 .habit-away, .habit-bounty, .habit-recap { background: var(--muted); padding: .65rem .8rem; border-radius: .4rem; margin: .55rem 0; }
 .habit-rewards details { margin: .5rem 0; }

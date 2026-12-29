@@ -15,7 +15,6 @@ export interface CodebaseProgress {
 	studiedAt: number;
 	/** Commit the learner last studied. */
 	sha: string;
-	lastStop?: string;
 	/** Stops read, by id, with when. */
 	stops: Record<string, number>;
 	questions: Record<string, QuestionProgress>;
@@ -40,10 +39,6 @@ export interface QuestionProgress {
 
 export function emptyProgress(key: string, sha: string, now: number): CodebaseProgress {
 	return { key, sha, startedAt: now, studiedAt: now, stops: {}, questions: {}, changed: [] };
-}
-
-export function withStopOpened(progress: CodebaseProgress, stopId: string, now: number): CodebaseProgress {
-	return progress.lastStop === stopId ? progress : { ...progress, lastStop: stopId, studiedAt: now };
 }
 
 export function withStopRead(progress: CodebaseProgress, stopId: string, now: number): CodebaseProgress {
@@ -140,27 +135,4 @@ export function moduleProgress(index: CodebaseIndex, tour: CodebaseTour, bank: Q
 	}
 	for (const entry of result.values()) entry.state = stateOf(entry);
 	return result;
-}
-
-export interface CodebaseSummary {
-	stops: number;
-	stopsRead: number;
-	answered: number;
-	right: number;
-	due: number;
-	/** The stop to open next: where the learner stopped, else the first unread one. */
-	nextStop: string | undefined;
-}
-
-export function summarise(tour: CodebaseTour, bank: QuestionBank, progress: CodebaseProgress | undefined, now: number): CodebaseSummary {
-	const unread = tour.stops.filter((stop) => !progress?.stops[stop.id]);
-	const records = progress ? bank.questions.map((question) => progress.questions[question.id]).filter((record) => record !== undefined) : [];
-	return {
-		stops: tour.stops.length,
-		stopsRead: tour.stops.length - unread.length,
-		answered: records.length,
-		right: records.filter((record) => record.right).length,
-		due: records.filter((record) => isDue(record, now)).length,
-		nextStop: unread.find((stop) => stop.id === progress?.lastStop)?.id ?? unread[0]?.id ?? tour.stops[0]?.id,
-	};
 }

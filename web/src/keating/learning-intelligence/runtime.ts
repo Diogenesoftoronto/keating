@@ -10,7 +10,7 @@ import { learningIntelligenceAccount, learningIntelligenceEnabled, subscribeLear
 import { requestLearningExtraction, type ExtractionRequest, type ExtractionOutcome } from "./provider";
 import { recordLearningDiagnostic, type LearningDiagnosticInput } from "./diagnostics";
 import { learningMessageId, learningMessageSource, resolveLearningSource } from "./source-navigation";
-import { buildLearningForecastBatch, learningHistoryId, readLearningForecasts, type LearningForecastProposal, type LearningHistory } from "./forecasts";
+import { buildLearningForecastBatch, learningHistoryId, questionOutcomeHistory, readLearningForecasts, type LearningForecastProposal, type LearningHistory } from "./forecasts";
 
 interface SavedEvidence { scope: string; items: GroundedLearningExtraction[] }
 export interface LearningIntelligenceOptions {
@@ -219,12 +219,11 @@ export function createLearningIntelligence(options: LearningIntelligenceOptions)
         }
         if (result?.ok || !batch.request) lastForecast = identity;
         forecasts = readLearningForecasts(batch.targets, result?.ok ? result.answers : undefined); forecastsAt = now(); forecastHistoryId = capturedHistory;
-        const questions = rankImportantLearningQuestions(evidence.items.filter(item => item.kind === "important-question")
-          .map(item => {
-            const topics = [...new Set(history.checks.filter(row => row.sessionId === item.evidence.sessionId && row.question === item.evidence.quote).map(row => row.topic))];
-            return { id: `${item.evidence.messageId}:${item.evidence.start}`, targetId: topics.length === 1 ? `topic:${topics[0]}` : "unknown", evidence: item.evidence };
-          }), batch.points, { now: new Date(now()).toISOString() });
-        priorityQuestions = questions.filter(item => item.reason === "observed-difficulty" && item.challengeCount > 0).slice(0, 3);
+        const important = evidence.items.filter(item => item.kind === "important-question")
+          .map(item => { const id = `${item.evidence.messageId}:${item.evidence.start}`; return { id, targetId: id, evidence: item.evidence }; });
+        const questions = rankImportantLearningQuestions(important, important.flatMap(item => questionOutcomeHistory(history, item, now())), { now: new Date(now()).toISOString() });
+        priorityQuestions = questions.filter((item, index) => item.reason === "observed-difficulty" && item.challengeCount > 0
+          && questions.findIndex(other => other.evidence.quote === item.evidence.quote) === index).slice(0, 3);
         // Shown to the learner on Coming up while their history is unchanged.
         saveLearningOutlook({ at: now(), historyId: capturedHistory, forecasts,
           revisit: priorityQuestions.map(item => ({ question: item.evidence.quote, missedCount: item.challengeCount, attempts: item.observedCount })) }, storage ?? undefined);

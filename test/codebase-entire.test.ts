@@ -197,6 +197,11 @@ describe("matching requests with the commit they led to", () => {
     expect(closeness("Add a new option to the list and update the tests for the page", commit("Update the page and add tests for the new option"), [])).toBeLessThan(1);
   });
 
+  test("takes one job and two jobs for the same word", () => {
+    const lost = "Retry a job three times before giving up. We lost four orders last night because the database restarted, and nobody noticed until a customer called.";
+    expect(closeness(lost, commit("Retry failed jobs\n\nOne that failed was lost without a word."), ["src/queue.ts"])).toBeGreaterThan(1);
+  });
+
   test("gives only the requests of a long session that are about this commit", async () => {
     const { read } = reader({ [ownRef(LONG)]: record(LONG, [{ facts: { checkpoint_transcript_start: 9 }, prompts: ["Translate the welcome screen into Polish and Japanese", CACHE, "Clear the settings cache when the file changes on disk", "Which train do I take to the conference on Friday morning"] }]) });
     const found = (await readCheckpoint(LONG, read))!;

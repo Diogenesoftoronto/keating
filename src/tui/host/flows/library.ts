@@ -42,7 +42,6 @@ export async function showLibrary(deps: LibraryDeps): Promise<void> {
         body: preview.kind === "text"
           ? preview.sourceOnly ? sourceBlock(artifact.path, preview.content) : preview.content
           : `${preview.message}\n\nSaved path: ${preview.path}`,
-        detail: preview.kind === "text" && !preview.sourceOnly ? "Rendered through terminal Markdown" : "Safe handoff",
       });
     } else if (action === "Copy path to composer") {
       input.value = artifact.path;
@@ -61,7 +60,7 @@ export async function showLibrary(deps: LibraryDeps): Promise<void> {
       appendEntry({ id: `library-trash-${Date.now()}`, kind: "notice", title: "Artifact moved to trash", body: `Recoverable path: ${trashPath}` });
     }
   } catch (error) {
-    appendEntry({ id: `library-error-${Date.now()}`, kind: "error", title: "Library action failed", body: `${sanitizeDiagnostic(error)}\n\nNo successful-looking fallback was applied. Retry or use /shell with the preserved path.` });
+    appendEntry({ id: `library-error-${Date.now()}`, kind: "error", title: "Library action failed", body: `${sanitizeDiagnostic(error)}\n\nThe file is where it was and as it was.` });
   } finally {
     restoreIdleStatus(deps);
   }

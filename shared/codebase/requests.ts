@@ -109,7 +109,8 @@ export function terms(text: string): Set<string> {
   }).replace(KATAKANA, " $1 ").replace(/(\p{Ll}|\d)(?=\p{Lu})/gu, "$1 ");
   for (const [word] of spaced.toLowerCase().matchAll(/[\p{L}\p{N}]{2,40}/gu)) {
     if (SMALL.has(word) || /^\d+$/.test(word)) continue;
-    found.add(RUNNING.has(word) || COMMON.has(word) || word.length < 5 ? word : word.replace(/(?:ies|ing|ed|es|s)$/, ""));
+    // Short words lose their plural alone: "jobs" and "job" are one, but "shed" is not "sh".
+    found.add(RUNNING.has(word) || COMMON.has(word) || word.length < 4 ? word : word.replace(word.length < 5 ? /(?<!s)s$/ : /(?:ies|ing|ed|es|s)$/, ""));
   }
   return found;
 }

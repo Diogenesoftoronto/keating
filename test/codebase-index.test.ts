@@ -2,7 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 import { buildCodebaseIndex } from "../shared/codebase/build.js";
-import { components, cyclesOf, layersOf, pathsFrom, rankFiles, type Graph } from "../shared/codebase/graph.js";
+import { carriedFrom, components, cyclesOf, layersOf, pathsFrom, rankFiles, type Graph } from "../shared/codebase/graph.js";
 import { shortHash, utf8Length } from "../shared/codebase/hash.js";
 import { directoryNotes } from "../shared/codebase/modules.js";
 import { createMemorySource, RepoSourceError, type RepoSource } from "../shared/codebase/source.js";
@@ -260,6 +260,25 @@ describe("the validator accepts whatever the builder makes", () => {
   }, 60_000);
 });
 
+describe("characters nobody can see", () => {
+  test("do not get from the files into the words of the index", async () => {
+    const [low, high] = [String.fromCharCode(1), String.fromCharCode(127)];
+    // A short file full of them would be taken for a binary one, and left out.
+    const rest = Array.from({ length: 40 }, (_, line) => `const line${line} = "${line}";`).join("\n");
+    const files = {
+      "a.ts": `/** Reads ${low}the ${high}file and closes it. */\nexport function read(${low}path: string) {\n  return path;\n}\n${rest}\n`,
+      "b.py": `def one():\n    """Does ${low}one thing well."""\n    return 1\n${rest}\n`,
+      "c.java": `!${low}\nclass Main { int one(int a) { return a; } }\n// ${rest.replaceAll("\n", "\n// ")}\n`,
+      "README.md": `# Title${low} here\n\nThis is ${high}what it does for you.\n\n${"It reads one file and then another. ".repeat(20)}\n`,
+      "package.json": JSON.stringify({ name: `x${low}y`, description: `Does ${low}things`, bin: { [`x${low}`]: "./a.ts" } }),
+    };
+    const { index } = await buildCodebaseIndex(createMemorySource({ files, name: "unseen" }));
+    expect(validateCodebaseIndex(index)).toBe(true);
+    expect(JSON.stringify(index)).not.toMatch(/\\u00(?:01|7f)|\u007f/);
+    expect(index.files.find(({ path }) => path === "a.ts")!.symbols[0]).toMatchObject({ signature: "function read(path: string)", doc: "Reads the file and closes it." });
+  });
+});
+
 describe("the file graph", () => {
   const graphs = fc.integer({ min: 1, max: 12 }).chain((size) => fc.array(
     fc.uniqueArray(fc.tuple(fc.nat(size - 1), fc.boolean()), { maxLength: 5, selector: ([to]) => to }), { minLength: size, maxLength: size },
@@ -275,6 +294,11 @@ describe("the file graph", () => {
       const layers = layersOf(graph);
       graph.forEach((edges, from) => { for (const { to, loose } of edges) if (!loose && of.get(from) !== of.get(to)) expect(layers[from]!).toBeGreaterThan(layers[to]!); });
       expect(cyclesOf(graph)).toHaveLength(groups.filter((group) => group.length > 1).length);
+
+      // What a file carries is what would be out of reach without it.
+      const weights = graph.map((_, at) => 1 + at * 7);
+      const without = (gone: number) => { const seen = new Set(gone === 0 ? [] : [0]); for (const at of seen) for (const { to, loose } of graph[at]!) if (!loose && to !== gone) seen.add(to); return seen; };
+      expect([...carriedFrom(graph, 0, weights)].sort(([a], [b]) => a - b)).toEqual([...reach[0]!].sort((a, b) => a - b).map((at) => { const left = without(at); return [at, [...reach[0]!].filter((file) => !left.has(file)).reduce((sum, file) => sum + weights[file]!, 0)]; }));
 
       const ranks = rankFiles(graph, graph.map(() => 1));
       expect(Math.abs(ranks.reduce((sum, rank) => sum + rank, 0) - 1_000_000)).toBeLessThanOrEqual(graph.length);

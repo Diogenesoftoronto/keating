@@ -43,9 +43,18 @@ export function learningOutcomeHistory(history: LearningHistory, now: number): L
   ];
 }
 
+/** Graded attempts at one saved question. How the rest of its topic went says nothing about the question. */
+export function questionOutcomeHistory(history: LearningHistory, asked: { targetId: string; evidence: { quote: string; sessionId: string } }, now: number): LearningOutcomePoint[] {
+  const saved = history.checks.filter(row => row.question === asked.evidence.quote);
+  const topics = new Set(saved.filter(row => row.sessionId === asked.evidence.sessionId).map(row => row.topic));
+  if (topics.size !== 1) return [];
+  return learningOutcomeHistory({ ...history, checks: saved.filter(row => topics.has(row.topic)), reviews: [] }, now)
+    .map(point => ({ ...point, targetId: asked.targetId }));
+}
+
 /** One next-assessment series and one next-scheduled-review series, never a mastery score. */
 export function buildLearningForecastBatch(history: LearningHistory, now: number, sessionId?: string): {
-  request: ExtractionRequest | null; targets: LearningForecastTarget[]; points: LearningOutcomePoint[];
+  request: ExtractionRequest | null; targets: LearningForecastTarget[];
 } {
   const points = learningOutcomeHistory(history, now), iso = new Date(now).toISOString();
   const checks = history.checks.filter(row => row.grading !== "pending" && typeof row.score === "number" && row.createdAt <= now)
@@ -89,7 +98,7 @@ export function buildLearningForecastBatch(history: LearningHistory, now: number
         ? `Forecast the next saved graded answer fraction for series_${index}. Scores are 0 to 1. This is not long-term learner success or mastery.`
         : `Forecast the learner's next self-reported 0 to 3 recall rating at nextReviewAt for series_${index}, considering recorded review gaps. This is not an objective forgetting probability or a date of forgetting.` };
   });
-  return { targets, points, request: series.length ? { state: JSON.stringify({ asOf: iso, series }), fields } : null };
+  return { targets, request: series.length ? { state: JSON.stringify({ asOf: iso, series }), fields } : null };
 }
 
 export function readLearningForecasts(targets: readonly LearningForecastTarget[], answers?: Record<string, ExtractionAnswer>): LearningForecastProposal[] {

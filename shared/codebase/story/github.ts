@@ -17,6 +17,8 @@ import { readPatches } from "./patch.js";
 import { MAX_READ, plainLine, webAddress } from "./text.js";
 
 const PAGE = 100;
+/** Questions a whole story takes at most, besides its searches. */
+const COST = 10;
 /** A history of up to this many pages is read whole. */
 const WHOLE_PAGES = 3;
 /** GitHub's count of who committed when lists every week of a hundred people, also the empty ones. */
@@ -58,6 +60,14 @@ export function createGitHubHistoryReader({ owner, repo, sha = null }: GitHubHis
 
   return {
     name: "GitHub",
+    cost: COST,
+    async allowance(signal) {
+      const reply = await ask("rate_limit", signal);
+      const { core } = isObject(reply?.value) && isObject(reply.value.resources) ? reply.value.resources : {};
+      if (!isObject(core)) return null;
+      const [left, most, resetAt] = [Number(core.remaining), Number(core.limit), Number(core.reset) * 1000];
+      return [left, most, resetAt].every(Number.isSafeInteger) ? { left, most, resetAt } : null;
+    },
     async read(signal) {
       const first = await ask(`${repository}/commits?per_page=${PAGE}${at}`, signal);
       if (!first) throw new RepoSourceError({ code: "not_found", what: sha ? "ref" : "repository" }, sha ? `${owner}/${repo} has no commit ${sha.slice(0, 7)} that GitHub still lists.` : `GitHub has no public repository ${owner}/${repo}.`);

@@ -33,6 +33,7 @@ describe("taking secrets out", () => {
     expect(redact("Ask jane.doe+work@mail.example.co.uk or <żaneta@przykład.pl>.")).toBe(`Ask ${ADDRESS_REMOVED} or <${ADDRESS_REMOVED}>.`);
     expect(redact("It fails in /Users/jane/dev/app/src/load.ts and C:\\Users\\Jane\\app")).toBe("It fails in ~/dev/app/src/load.ts and ~\\app");
     expect(redact("open /home/jane/notes")).toBe("open ~/notes");
+    expect(redact("Write to git@example.com: we answer. Or git@example.com.")).toBe(`Write to ${ADDRESS_REMOVED}: we answer. Or ${ADDRESS_REMOVED}.`);
   });
 
   test("leaves alone what a learner needs to read", () => {
@@ -87,7 +88,7 @@ describe("cutting words to size", () => {
       const cut = clip(text, max);
       expect(cut.length).toBeLessThanOrEqual(max);
       expect(text.trim().startsWith(cut)).toBe(true);
-      expect(cut.isWellFormed()).toBe(text.trim().slice(0, cut.length).isWellFormed());
+      expect(/\p{Surrogate}/u.test(cut)).toBe(/\p{Surrogate}/u.test(text.trim().slice(0, cut.length)));
       if (text.trim() && max > 2) expect(cut).not.toBe("");
     }), { numRuns: 500 });
   });

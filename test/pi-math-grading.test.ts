@@ -1,6 +1,15 @@
-import { expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { loadLearnerState } from "../src/core/learner-state.js";
+import { learnerStatePath } from "../src/core/paths.js";
 import { teachingTools } from "../src/pi/hyper-teacher/tools/teaching.js";
-import { pendingQuizResults } from "../src/pi/hyper-teacher/tools/shared.js";
+import { pendingQuizResults, setActiveCtx } from "../src/pi/hyper-teacher/tools/shared.js";
+
+let cwd: string;
+beforeEach(async () => { cwd = await mkdtemp(join(tmpdir(), "keating-quiz-grades-")); setActiveCtx({ cwd }); });
+afterEach(async () => { pendingQuizResults.clear(); setActiveCtx(null); await rm(cwd, { recursive: true, force: true }); });
 
 const quizTool = teachingTools.find((tool) => tool.name === "quiz")!;
 const gradeTool = teachingTools.find((tool) => tool.name === "grade_quiz")!;
@@ -43,4 +52,24 @@ test("native quiz excludes unsupported math and refuses model overrides", async 
     expect((reviewed.details as any).openEndedGrades[mathId].note).toContain("Not independently checked");
     expect(pendingQuizResults.has(details.resultId)).toBe(false);
   } finally { pendingQuizResults.delete(details.resultId); }
+});
+
+test("the score the learner is told is the score that is recorded", async () => {
+  const authored = [questions[1]!, { ...questions[1]!, question: "Explain why spacing helps you remember a concept." }];
+  const generated = await quizTool.execute("quiz", { topic: "Memory", questions: authored }, undefined, undefined, {});
+  const [first, second] = (generated.details as any).quiz.questions.map((question: any) => question.id);
+  const taken = await quizTool.execute("quiz", { topic: "Memory", questions: authored }, undefined, undefined, {
+    hasUI: true, ui: { custom: async () => ({ [first]: "It retrieves knowledge.", [second]: "Something about time." }) },
+  });
+  const { resultId } = taken.details as any;
+  const grade = (grades: unknown[]) => gradeTool.execute("grade", { result_id: resultId, grades }, undefined, undefined, {});
+
+  const unfinished = await grade([{ question_id: first, verdict: "correct" }]);
+  expect(unfinished.isError).toBe(true);
+  expect(JSON.stringify(unfinished.content)).toContain(second);
+  expect((await loadLearnerState(learnerStatePath(cwd))).quizResults).toEqual([]);
+
+  const finished = await grade([{ question_id: first, verdict: "correct" }, { question_id: second, verdict: "partial" }]);
+  expect(JSON.stringify(finished.content)).toContain("1.5/2");
+  expect((await loadLearnerState(learnerStatePath(cwd))).quizResults).toMatchObject([{ correct: 1.5, total: 2 }]);
 });

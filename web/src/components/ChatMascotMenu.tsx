@@ -10,6 +10,7 @@ import { LearningReferenceScope } from "./LearningReferenceLink";
 import { useCompanionMode } from "./companion/CompanionSetting";
 import { useCompanionDrag } from "./companion/useCompanionDrag";
 import { useLessonReactions } from "./companion/useLessonReactions";
+import { useBotLook } from "./companion/use-bot-look";
 import type { StudyGameArea, StudyGameContext } from "./habits/StudyGameDialog";
 import { RECESS_PENDING_KEY } from "./recess/recess-events";
 import {
@@ -55,6 +56,7 @@ function Companion({ state, busy, session, onSeatedChange, games, studyActionsHo
 	const menuId = useId(),
 		mode = useCompanionMode(),
 		motion = useMotionAllowed();
+	const { name } = useBotLook();
 	const desktop = useMediaQuery("(min-width: 640px) and (pointer: fine)");
 	const [room, setRoom] = useState(false),
 		[peek, setPeek] = useState(false);
@@ -479,8 +481,9 @@ function Companion({ state, busy, session, onSeatedChange, games, studyActionsHo
 										<div className="chat-mascot-menu__divider" role="separator" />
 										<button type="button" role="menuitem" onClick={openArcade}>Open the arcade</button>
 										<button type="button" role="menuitem" onClick={openRecess}>Take a recess</button>
+										<button type="button" role="menuitem" onClick={() => openActivity("workshop")}>Workshop</button>
 										{mode !== "off" && <>
-											<button type="button" role="menuitem" onClick={() => openActivity("care")}>Look after Keating</button>
+											<button type="button" role="menuitem" onClick={() => openActivity("care")}>Look after {name}</button>
 											<button type="button" role="menuitem" onClick={() => openActivity("quests")}>Quests and kit</button>
 											<button type="button" role="menuitem" onClick={() => openActivity("habits")}>Study habits</button>
 										</>}

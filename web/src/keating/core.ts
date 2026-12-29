@@ -377,7 +377,7 @@ export function buildLessonPlan(topicName: string, policy: TeacherPolicy): Lesso
 
 	if (policy.socraticRatio >= 0.6) {
 		phases[0]!.bullets.unshift(`Open with a diagnostic question instead of a lecture on ${topic.title}.`);
-		phases[5]!.bullets.unshift(`Pause after each practice step and ask the learner to predict the next move.`);
+		phases.find((phase) => phase.id === "practice")!.bullets.unshift(`Pause after each practice step and ask the learner to predict the next move.`);
 	}
 
 	if (topic.domain === "code") {

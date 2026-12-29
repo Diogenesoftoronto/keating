@@ -408,7 +408,8 @@ export const RecessArt = (function () {
     const G = env.G, p = G.P, o = G.o, pal = env.pal, rows = o.rows, playing = G.state === "play"; if (G.state === "idle") return;
     const charge = G.care?.charge ?? .75, low = charge < .4, down = G.state === "down";
     const revived = playing && (moods.get(G)?.revive || 0) > G.T;
-    const sheet = o.sheet, cell = sheet.naturalWidth / 8, S = 86, up = -Math.PI / 2;
+    // A dressed sheet has a margin round every frame for his hat. Drawing the frame larger keeps him the same size.
+    const sheet = o.sheet, cell = sheet.naturalWidth / 8, S = 86 * (1 + 2 * (o.margin || 0)), up = -Math.PI / 2;
     let row = rows[p.anim] === undefined ? 0 : rows[p.anim], f = p.anim === "launch" || p.anim === "land" || p.anim === "eureka" ? Math.min(7, Math.floor(p.animT * (p.anim === "land" ? 13 : 9))) : Math.floor(p.animT * 10) % 8, lean = 0;
     if (down) { row = rows.hit; f = 1; lean = .17 - p.tilt; }
     else if (revived) { row = rows.cheer; f = G.calm ? 1 : Math.max(0, Math.min(7, Math.floor((1.05 + G.T - moods.get(G).revive) * 8))); lean = -p.tilt; }

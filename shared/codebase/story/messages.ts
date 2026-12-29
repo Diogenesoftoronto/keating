@@ -47,7 +47,7 @@ const EMPTY = (() => {
 /** What each kind of change is called in titles. The word that comes first decides, except for what `ABOUT` names. */
 const KINDS: ReadonlyArray<readonly [StoryReasonKind, RegExp]> = [
   ["bug", /\b(?:fix(?:e[sd]|ing)?|bug\w*|crash\w*|regress\w*|broke(?:n)?|breakage|incorrect(?:ly)?|wrong(?:ly)?|leaks?|deadlock\w*|race condition|panic\w*|segfault\w*|failures?|corrupt\w*|correct(?:ly)?|repair\w*|hang(?:s|ing)?|infinite loop|off[- ]by[- ]one|null pointer|typeerror|keyerror|no longer (?:crash|fail|break|hang|lose)\w*|workaround|work around|prevent\w*|mend)\b/i],
-  ["speed", /\b(?:perf(?:ormance)?|speed ?up|speeds? up|faster|slow(?:er|ness)?|optimi[sz]\w*|latency|throughput|memory (?:use|usage|footprint)|cach(?:e|ing) (?!key|dir)|allocation\w*|quicker)\b/i],
+  ["speed", /\b(?:perf(?:ormance)?|speed ?up|speeds? up|faster|slow(?:er|ness)?|optimi[sz]\w*|latency|throughput|memory (?:use|usage|footprint)|allocation\w*|quicker)\b/i],
   ["design", /\b(?:redesign\w*|rewr(?:ite|ote|itten)|re-?architect\w*|architecture|restructur\w*|reorgani[sz]\w*|overhaul\w*|split (?:\S+ )*(?:into|out)|replace\w* .+ (?:with|by)|switch\w* (?:to|from|over)|migrat\w+|port(?:ed|ing)? to|move\w* .+ (?:to|into|out)|introduce\w* (?:a |an |the )?\w*(?:abstraction|interface|protocol|layer|api)|decouple\w*|unif(?:y|ied|ies))\b/i],
   ["simplify", /\b(?:refactor\w*|simplif\w*|clean(?:ed|s)?[- ]?up|remov\w+|delet\w+|drop\w*|extract\w*|renam\w+|dedup\w*|unused|dead code|consolidat\w*|tidy|inline)\b/i],
   ["upkeep", /\b(?:bump\w*|upgrade\w*|dependenc\w*|deps|lint\w*|ci|github actions?|travis|workflow|pre-commit|makefile|dockerfile|release process|tooling|formatting|pin(?:s|ned)?|minimum supported)\b/i],
@@ -78,7 +78,8 @@ export function kindFromLabels(labels: readonly string[]): StoryReasonKind | nul
   return found?.[0] ?? null;
 }
 
-const CLOSING = /\b(?:close[sd]?|closing|fix(?:e[sd]|ing)?|resolve[sd]?|resolving)\b:?((?:\s*(?:,|and|&)?\s*(?:(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s*)?(?:issues?\s*)?(?:https:\/\/[\w.-]+\/[\w.-]+\/[\w.-]+\/(?:-\/)?issues\/|gh-|#)\d+)+)/gi;
+/** The words that settle an issue on a forge. "The fallout from fixing #705" speaks of another change. */
+const CLOSING = /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b:?((?:\s*(?:,|and|&)?\s*(?:(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s*)?(?:issues?\s*)?(?:https:\/\/[\w.-]+\/[\w.-]+\/[\w.-]+\/(?:-\/)?issues\/|gh-|#)\d+)+)/gi;
 const NUMBER = /(?:^|[\s([,:&])(?:gh-|#|https:\/\/[\w.-]+\/[\w.-]+\/[\w.-]+\/(?:-\/)?(?:issues|pull|merge_requests)\/)(\d{1,7})\b/gi;
 
 const unique = (items: readonly string[]) => [...new Set(items)];
@@ -137,17 +138,26 @@ export function readMessage(message: string): ReadMessage {
 
 const capital = (text: string) => /^[a-z][a-z]*(?:[\s,]|$)/.test(text) ? text[0]!.toUpperCase() + text.slice(1) : text;
 
+/** Where a title may end without losing its sense: before a dash, a colon, a bracket, or a clause that explains the rest. */
+const CLEAN_END = /\s[-–—]+\s|[;:]\s|,\s(?:which|and|but|so)\s|\s(?:so (?:that|a|the|it|we)|because|in order to|when|while|instead of|rather than|as well as|after|before|since|to (?:avoid|prevent|fix|stop)|without)\s/g;
+
 /**
  * A title short enough to stand on a time line. A long one is cut where a
- * clause ends, or else between two words.
+ * clause ends, or else between two words, and then it shows that it was cut.
  */
 export function shortTitle(title: string, max = 60): string {
-  const text = title.replace(/\s*\((?:#|gh-)\d+\)/gi, "").replace(/[.;:,\s]+$/, "").trim();
-  if (text.length <= max) return text;
-  const clause = text.slice(0, max + 1).replace(/`[^`]*$/, "").match(/^(.{18,}?)(?:\s[-–—]+\s|[;:,(]\s?|\s(?:so (?:that|a|the|it|we)|because|in order to|when|while|which|instead of|rather than|as well as|after|before|since|to avoid|without)\s)(?!.*(?:\s[-–—]+\s|[;:,(]\s?|\s(?:so (?:that|a|the|it|we)|because|in order to|when|while|which|instead of|rather than|as well as|after|before|since|to avoid|without)\s))/)?.[1];
+  const whole = title.replace(/\s*\((?:#|gh-)\d+\)/gi, "").replace(/[.;:,\s]+$/, "").trim();
+  if (whole.length <= max) return whole;
+  // A remark in brackets is the first thing to go.
+  const text = whole.replace(/\s*\([^()]*\)/g, "");
+  if (text.length <= max && text.length >= max * 0.4) return text;
+  const isPaired = (part: string) => (part.match(/`/g)?.length ?? 0) % 2 === 0;
   // A title that opens with a condition would be cut down to the condition.
-  if (clause && clause.length >= max * 0.4 && !/^(?:in order|when|if|while|because|since|as|after|before|to|for)\b/i.test(clause)) return clause.trim();
+  if (!/^(?:in order|when|if|while|because|since|as|after|before|to|for)\b/i.test(text)) {
+    const end = [...text.slice(0, max + 1).matchAll(CLEAN_END)].map(({ index }) => index).filter((at) => at >= Math.max(18, max * 0.4) && at <= max && isPaired(text.slice(0, at))).at(-1);
+    if (end !== undefined) return text.slice(0, end).replace(/[\s,;:–—-]+$/, "");
+  }
   const cut = text.slice(0, max - 1);
-  const words = cut.slice(0, cut.lastIndexOf(" ") > max * 0.5 ? cut.lastIndexOf(" ") : undefined).replace(/\s(?:a|an|the|of|to|in|on|for|and|or|with|by|at|from|is|are|be|its|their|as|that)$/i, "");
-  return `${(words.match(/`/g)?.length ?? 0) % 2 ? words.slice(0, words.lastIndexOf("`")) : words}`.trimEnd() + "…";
+  const words = cut.slice(0, cut.lastIndexOf(" ") > max * 0.5 ? cut.lastIndexOf(" ") : undefined).replace(/(?:\s(?:a|an|the|of|to|in|on|for|and|or|with|by|at|from|is|are|be|its|their|as|that)|,)+$/i, "");
+  return `${isPaired(words) ? words : words.slice(0, words.lastIndexOf("`"))}`.trimEnd() + "…";
 }

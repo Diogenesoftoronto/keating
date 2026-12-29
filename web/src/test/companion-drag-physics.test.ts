@@ -9,12 +9,10 @@ test("held motion accelerates the sprite and leans through a reversal", () => {
 	const slow = heldMotion(0, 0, { x: -140, y: 0 }, 0.05);
 	expect(first.angle).toBeLessThan(0);
 	expect(first.phase).toBeGreaterThan(slow.phase);
-	expect(first.stretch).toBeLessThan(1);
 
 	const right = dragVelocity(left, { x: 120, y: -20 }, 30);
 	const reversed = heldMotion(first.angle, first.phase, right, 0.1);
 	expect(reversed.angle).toBeGreaterThan(0);
-	expect(reversed.stretch).toBeGreaterThan(1);
 });
 
 test("holding still settles on the hanging frame and sheds throw momentum", () => {

@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, test } from "bun:test";
 import type { UiCodeValue } from "@keating/learner-contracts";
 import type { CodebaseIndex, RepoChange, RepoCommit, TryActivity } from "../../../shared/codebase/index.js";
 import { buildCodingProgram, type CodingRunResult } from "../components/labs/coding-runner";
-import { findSmallChange } from "../keating/codebase/course-change";
+import { findSmallChange, hunksOf } from "../keating/codebase/course-change";
 import { prepareExercise, saysValue } from "../keating/codebase/course-try";
 import { jotter } from "./fixtures/jotter";
 
@@ -74,18 +74,26 @@ describe("a commit to work through", () => {
 	};
 
 	test("is the latest one worth a guess, opened after those that are too large and without opening housekeeping", async () => {
-		const found = await findSmallChange(index, { source });
+		const found = await findSmallChange(index.repo, index, { source });
 		expect(found?.change.title).toBe("Rank newer notes first");
 		expect(found?.question.files.filter((file) => file.touched).map((file) => file.path)).toEqual(["src/search/rank.ts"]);
 		expect(opened).toEqual(["2".repeat(40), "3".repeat(40)]);
 	});
 
 	test("is missing when none fits, and when there is no history to ask", async () => {
-		expect(await findSmallChange(index, { source: { ...source, listCommits: async () => commits.slice(0, 3) } })).toBeUndefined();
-		expect(await findSmallChange(index)).toBeUndefined();
+		expect(await findSmallChange(index.repo, index, { source: { ...source, listCommits: async () => commits.slice(0, 3) } })).toBeUndefined();
+		expect(await findSmallChange(index.repo, index)).toBeUndefined();
 	});
 
 	test("lets a failure be seen, so that the page can offer to try again", async () => {
-		await expect(findSmallChange(index, { source: { ...source, listCommits: async () => { throw new Error("rate limit"); } } })).rejects.toThrow("rate limit");
+		await expect(findSmallChange(index.repo, index, { source: { ...source, listCommits: async () => { throw new Error("rate limit"); } } })).rejects.toThrow("rate limit");
 	});
+});
+
+test("a patch is told apart into both sides, each with its own line numbers", () => {
+	expect(hunksOf("@@ -3,3 +3,4 @@ function rank() {\n a\n-b\n+c\n+d\n e\n@@ -20 +21 @@\n-old\n+new\n\\ No newline at end of file")).toEqual([
+		{ before: { text: "a\nb\ne", startLine: 3 }, after: { text: "a\nc\nd\ne", startLine: 3 } },
+		{ before: { text: "old", startLine: 20 }, after: { text: "new", startLine: 21 } },
+	]);
+	expect(hunksOf("")).toEqual([]);
 });

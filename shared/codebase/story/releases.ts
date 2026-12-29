@@ -1,10 +1,10 @@
 /** The versions a project put out, from its tags, its release pages, its changelog and its commits, joined by number. */
 import type { HistoryRelease } from "../story-types.js";
 import type { Change, Material } from "./changes.js";
-import { DAY } from "./changes.js";
 import type { ChangelogEntry, ChangelogItem, Intro } from "./documents.js";
 import type { Sources } from "./sources.js";
 import { readable, sentencesOf } from "./text.js";
+import { DAY } from "./words.js";
 
 export interface ReleaseRecord {
   /** `2.0`: without a trailing zero that says nothing. */
@@ -36,12 +36,17 @@ interface Named { prefix: string; numbers: number[]; isPre: boolean }
 function parseVersion(text: string): Named | null {
   const found = TAG.exec(text.trim())?.groups;
   if (!found) return null;
+  // "2.3.x" marks where the work on old versions goes on, and is no version itself.
+  if (/^[-.]?x\b|\b(?:maint(?:enance)?|branch|latest)\b/i.test(found.rest ?? "")) return null;
   const numbers = found.version!.split(".").map(Number);
   // A date such as 2024.01.05 counts the days, not the changes; the first two parts still name a release.
   return numbers.some((part) => part > 99_999) ? null : { prefix: (found.prefix ?? "").toLowerCase().replace(/[-_/@ ]+$/, "").replace(/^(?:release|version|ver|rel)$/, ""), numbers, isPre: PRE.test(found.rest ?? "") };
 }
 
 const keyOf = (numbers: readonly number[]) => { const parts = [...numbers]; while (parts.length > 2 && parts.at(-1) === 0) parts.pop(); return parts.join("."); };
+
+/** A version by the parts of its number that say something: "2.0" for "2.0.0". */
+export const versionLabel = (version: string) => keyOf(version.split(".").map(Number));
 
 /** Every release of the project itself, oldest first; those of single packages inside it are left out unless it has no others. */
 export function findReleases(material: Material, changelogs: readonly ChangelogEntry[]): ReleaseRecord[] {
@@ -57,7 +62,7 @@ export function findReleases(material: Material, changelogs: readonly ChangelogE
     if (named.isPre || !prefixes.has(named.prefix)) continue;
     const key = keyOf(named.numbers);
     const known = found.get(key);
-    if (known) { if (release.body.length > (known.release?.body.length ?? 0)) known.release = release; continue; }
+    if (known) { known.time = Math.min(known.time!, Date.parse(release.date)); if (release.body.length > (known.release?.body.length ?? 0)) known.release = release; continue; }
     found.set(key, { numbers: named.numbers, release, entry: null, time: Date.parse(release.date) });
   }
   const main = changelogs[0]?.path;
@@ -71,7 +76,7 @@ export function findReleases(material: Material, changelogs: readonly ChangelogE
     known.time ??= entry.date ? Date.parse(entry.date) : null;
     found.set(key, known);
   }
-  const made = releaseCommits(changes);
+  const made = releaseCommits(changes, index.repo.name);
   const sorted = [...found].flatMap(([label, one]) => { const time = one.time ?? made.get(label)?.time ?? null; return time === null || time < from - 400 * DAY || time > to + 30 * DAY ? [] : [{ label, ...one, time: Math.min(to, Math.max(from, time)) }]; })
     .sort((a, b) => a.time - b.time || compareNumbers(a.numbers, b.numbers));
 
@@ -96,15 +101,15 @@ export function findReleases(material: Material, changelogs: readonly ChangelogE
 
 const entrySource = (held: Sources, { path, line, endLine, version }: ChangelogEntry) => held.lines("document", path, line, Math.min(endLine, line + 60), `Version ${version ?? ""}`.trim());
 
-/** The commits that say they make a version: "Release 2.0", "bump version to 2.0.1". */
-function releaseCommits(changes: readonly Change[]): Map<string, Change> {
+/** The commits that say they make a version of this project: "Release 2.0", "bump version to 2.0.1". A new version of something it uses is not one. */
+function releaseCommits(changes: readonly Change[], name: string): Map<string, Change> {
   const found = new Map<string, Change>();
   for (const change of changes) {
     if (!change.isRoutine) continue;
-    const subject = change.commit.message.split("\n", 1)[0]!;
-    if (/\b(?:depend|deps|from \S+ to|start|begin|post|next|dev(?:elopment)? version|back to)\b/i.test(subject)) continue;
-    const version = /(?:^|[\s(@v-])(\d+\.\d+(?:\.\d+)*)(?![\w.-]*(?:rc|alpha|beta|dev|a\d|b\d))(?=$|[\s.,!)])/i.exec(subject)?.[1];
-    if (version && !found.has(keyOf(version.split(".").map(Number)))) found.set(keyOf(version.split(".").map(Number)), change);
+    const words = change.title.toLowerCase().replaceAll(name.toLowerCase(), " ").replace(/\s+/g, " ").trim();
+    if (!/^(?:\W|\b(?:chore|build|ci|pkg|the|a|new|final|next|to|for|of|package|crate|and|set|update|mark|tag|cut|create|publish(?:ed)?|prepar\w+|bump(?:ed|s|ing)?|release[sd]?|releasing|version|ver|v)\b)*v?\d+\.\d+[\d.]*(?:\W|\b(?:release[d]?|version|final)\b)*$/.test(words)) continue;
+    const version = /(\d+\.\d+(?:\.\d+)*)/.exec(words)![1]!;
+    if (!found.has(versionLabel(version))) found.set(versionLabel(version), change);
   }
   return found;
 }

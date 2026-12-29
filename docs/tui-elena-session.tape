@@ -3,7 +3,7 @@
 # Topic: Raft Consensus & Log Matching Invariant
 #
 # Elena Chen uses Keating's Terminal UI side-by-side with her editor.
-# Exercises keyboard navigation, Ctrl+B action drawer, model inspection,
+# Exercises keyboard navigation, the Ctrl+B side panel, model inspection,
 # and Socratic back-and-forth dialogue on distributed consensus.
 # ==============================================================================
 
@@ -36,19 +36,21 @@ Enter
 # Give the tutor time to stream the Socratic challenge
 Sleep 8s
 
-# 2. Toggle the actions and navigation drawer with Ctrl+B
+# 2. Open the side panel with Ctrl+B
 Ctrl+B
 Sleep 2s
 
-# 3. Navigate to MODELS to inspect active model selection
+# 3. Go down to Model and look at what is answering
 Down 2
 Sleep 1s
 Enter
 Sleep 2s
 
-# Return to chat view
+# Close the picker, then leave the panel for the composer
 Escape
-Sleep 2s
+Sleep 1s
+Escape
+Sleep 1s
 
 # 4. Answer the Socratic question with Elena's reasoning
 Type "Each node can only cast one vote per term, so two majorities cannot overlap."

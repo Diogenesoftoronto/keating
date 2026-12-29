@@ -19,13 +19,15 @@ export interface RecordReasoning {
 
 export function decisionReasoning(record: DecisionRecord, sources: Sources): RecordReasoning {
   const cited: string[] = [];
-  const sections = record.sections.map((section) => {
+  type Section = DecisionRecord["sections"][number] & { source: () => string };
+  const sections = record.sections.map((section): Section => {
     let id: string | null = null;
     return { ...section, text: readable(section.text), source: () => { id ??= sources.lines("document", record.path, section.line, Math.min(section.endLine, section.line + 60), section.title ? `${record.title}: ${lower(section.title)}` : record.title, record.date); if (!cited.includes(id)) cited.push(id); return id; } };
   });
-  type Section = typeof sections[number];
   const context = sections.find(({ title }) => CONTEXT.test(title));
-  const decisions = sections.filter(({ title }) => DECISION.test(title));
+  // What a decision was weighed by comes after what was decided.
+  const isDriver = ({ title }: Section) => /\bdrivers?\b|\bforces\b|\bcriteria\b/i.test(title);
+  const decisions = sections.filter(({ title }) => DECISION.test(title)).sort((a, b) => Number(isDriver(a)) - Number(isDriver(b)));
   const options = sections.filter(({ title }) => OPTIONS.test(title));
 
   const pick = (section: Section, wants: RegExp | null): string | null => {
@@ -53,8 +55,9 @@ export function decisionReasoning(record: DecisionRecord, sources: Sources): Rec
     if (turnedDown.length >= 3) break;
     const text = item!.trim();
     const name = plainLine(text.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/[*_`"]/g, ""), 120).toLowerCase().replace(/^(?:option|alternative)\s*\w{1,2}\s*[:.)-]\s*/, "").replace(/[.;:]$/, "");
-    if (/^(?:good|bad|pro|con|neutral|\+|-)\b/i.test(name) || name.length < 6 || text.length > 300 || holdsPrivate(text) || /\]\(|https?:/.test(text) || taken.includes(name) || turnedDown.some((quote) => isSameQuote(quote, { text }))) continue;
-    turnedDown.push({ text: fitQuote(text), source: section.source() });
+    const said = fitQuote(text);
+    if (said === null || /^(?:good|bad|pro|con|neutral|\+|-)\b/i.test(name) || name.length < 6 || text.length > 300 || holdsPrivate(text) || /\]\(|https?:/.test(text) || taken.includes(name) || turnedDown.some((quote) => isSameQuote(quote, { text }))) continue;
+    turnedDown.push({ text: said, source: section.source() });
   }
   return { problem, reasons, turnedDown, sources: cited };
 }

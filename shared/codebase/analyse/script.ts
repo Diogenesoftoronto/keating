@@ -559,18 +559,20 @@ export function analyseScript(source: SourceText): FileFacts {
 
   /** `require`, dynamic `import()` and `new URL("./worker", import.meta.url)`, wherever they are written. */
   function scanLooseImports(): void {
-    const loose = /(?<![.\w$])(require\s*\(|import\s*\(|new\s+URL\s*\()\s*(["'`])/g;
+    const loose = /(?<![.\w$])(require\s*\(|import\s*\(\s*new\s+URL\s*\(|import\s*\(|new\s+URL\s*\()\s*(["'`])/g;
     for (let match = loose.exec(code); match; match = loose.exec(code)) {
       const quote = match.index + match[0].length - 1;
       const specifier = stringAt(quote);
-      const isUrl = match[1]!.startsWith("new");
-      const open = match.index + match[1]!.length - 1;
+      const isUrl = match[1]!.includes("URL");
+      const isLoaded = !match[1]!.startsWith("new");
+      const open = match.index + match[1]!.indexOf("(");
       const close = afterPair(source, open);
       if (!specifier || specifier.includes("${") || (isUrl && !(/^\.{1,2}\/.*[^./]$/.test(specifier) && /import\s*\.\s*meta\s*\.\s*url/.test(code.slice(quote, close))))) continue;
       const before = code.slice(Math.max(0, match.index - 400), match.index);
-      const bound = isUrl ? null : /(?:\b(?:const|let|var)\s+|,\s*|^|[;\n{(]\s*)(?:([\w$]+)|\{([^{}]*)\})\s*(?::[^=;]+)?=\s*(?:\(\s*)?(?:await\s+)?$/.exec(before);
+      const bound = !isLoaded ? null : /(?:\b(?:const|let|var)\s+|,\s*|^|[;\n{(]\s*)(?:([\w$]+)|\{([^{}]*)\})\s*(?::[^=;]+)?=\s*(?:\(\s*)?(?:await\s+)?$/.exec(before);
       const names: ImportedName[] = bound?.[2] !== undefined ? splitNames(bound[2]) : [];
-      const member = matchAt(/\)?\s*\.\s*([\w$]+)/y, code, close);
+      // `new URL("./worker.js", import.meta.url).href` is still only an address.
+      const member = isLoaded ? matchAt(/\)?\s*\.\s*([\w$]+)/y, code, close) : null;
       if (member && member[1] !== "then" && member[1] !== "catch") names.push({ name: member[1]!, local: bound?.[1] ?? member[1]! });
       else if (bound?.[1]) names.push({ name: "default", local: bound[1] }, { name: "*", local: bound[1] });
       else if (member?.[1] === "then") {

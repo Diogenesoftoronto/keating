@@ -228,10 +228,8 @@ export class SacredTranscriptRenderable extends BoxRenderable {
       id: `${this.id}:empty`,
       content: options.emptyText ?? TRANSCRIPT_EMPTY_TEXT,
       ...options.theme.type("muted"),
-      width: "100%",
-      height: "auto",
-      paddingLeft: PAGE_WORDS,
-      paddingRight: PAGE_MARGIN,
+      marginLeft: PAGE_WORDS,
+      marginRight: PAGE_MARGIN,
     });
     this.add(this.empty);
     this.reconcile(options.entries ?? [], options.streaming ?? null);

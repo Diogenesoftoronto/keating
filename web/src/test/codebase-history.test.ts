@@ -1,38 +1,11 @@
 import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
 import { beforeEach, describe, expect, test } from "bun:test";
-import { isTold, type AskedSession, type HistoryDiscussion, type RepoChange, type WhyCommit, type WhyReader } from "../../../shared/codebase/index.js";
+import { isTold, type RepoChange } from "../../../shared/codebase/index.js";
 import { createHistory, historyOf } from "../keating/codebase/history";
 import { deleteCodebase, loadHistory, resetCodebaseStore, saveCodebase, saveHistory, type SavedCodebase } from "../keating/codebase/store";
 import { BANK, INDEX, SHA, TOUR } from "./fixtures/codebase";
-
-const REPO = { ...INDEX.repo, kind: "github" as const, owner: "acme", name: "serve", sha: SHA };
-const FILE = "src/server.ts";
-const REQUEST = "Close the port when the process is told to stop, so that a restart does not fail.";
-const RECORD = "Entire-Checkpoint: a3b2c4d5e6f7";
-
-const id = (number: number) => number.toString(16).padStart(40, "0");
-/** Commit 1 is the oldest. */
-const commit = (number: number, message = `Change ${number}`): WhyCommit =>
-	({ sha: id(number), message, author: "Mira Olsen", handle: "mira", coAuthors: [], date: new Date(Date.UTC(2026, 0, number % 300 + 1)).toISOString(), parents: number === 1 ? 0 : 1, parent: number === 1 ? null : id(number - 1) });
-const newestFirst = (count: number, message?: (number: number) => string | undefined) => Array.from({ length: count }, (_, at) => commit(count - at, message?.(count - at)));
-const session = (sha: string, files = [FILE]): AskedSession => ({ id: `a3b2c4d5e6f7-${sha.slice(-4)}`, commit: sha, date: "2026-02-01T00:00:00Z", prompts: [REQUEST], agent: "Claude Code", url: null, files });
-const issue: HistoryDiscussion = { kind: "issue", number: 12, title: "Restarting fails half the time", body: "After a restart the port is still in use, and the server does not come up.", author: "tomas", url: "https://github.com/acme/serve/issues/12", openedAt: "2026-01-01T00:00:00Z", closedAt: null, state: "closed", labels: [], comments: 0, support: 0 };
-
-/** A reader that answers from memory and writes down what it was asked. */
-function reader(commits: WhyCommit[], more: Partial<WhyReader> = {}) {
-	const asked: string[] = [];
-	const answer: WhyReader = {
-		forge: "GitHub",
-		async commits(path, sha, { page = 1 } = {}) { asked.push(`commits ${path}@${sha.slice(0, 4)} ${page}`); return { commits: commits.slice((page - 1) * 100, page * 100), pages: Math.max(1, Math.ceil(commits.length / 100)) }; },
-		async text(path, sha) { asked.push(`text ${sha.slice(-4)}`); return `${path}\n`; },
-		async discussion({ sha }) { asked.push(`discussion ${sha.slice(-4)}`); return { pull: null, issues: [issue] }; },
-		async issues() { asked.push("issues"); return [issue]; },
-		async sessions(list) { asked.push(`sessions ${list.length}`); return list.map(({ sha }) => session(sha)); },
-		...more,
-	};
-	return { asked, reader: answer };
-}
+import { commit, FILE, id, newestFirst, reader, RECORD, REPO, REQUEST, session } from "./fixtures/codebase-history";
 
 const saved = (sha = SHA): SavedCodebase => ({
 	key: "acme/serve", repo: { ...REPO, sha }, ref: null, defaultBranch: "main", description: null, origin: "indexed", languages: ["typescript"], files: 3, lines: 33, stops: 3, questions: 3, savedAt: 1, openedAt: 1, checkedAt: 1,
@@ -125,14 +98,31 @@ describe("the past of one file", () => {
 		await history.readFirst(FILE);
 		expect(history.file(FILE)).toMatchObject({ first: { commit: { sha: id(1) } }, unread: 1 });
 		await history.readFirst(FILE);
-		await history.readOlder(FILE);
-		// The last hundred was read already.
+		// The last hundred was read already, so nothing is missing after this one.
 		await history.readOlder(FILE);
 		await history.readOlder(FILE);
 		expect(asked.map((question) => question.at(-1))).toEqual(["1", "3", "2"]);
 		const { since, unread } = history.file(FILE)!;
 		expect(unread).toBe(0);
 		expect(since.map(({ commit: { sha } }) => sha)).toEqual(newestFirst(250).slice(0, -1).map(({ sha }) => sha));
+	});
+
+	test("asking why it is there finds its first change too, and what lies between when that was read as well", async () => {
+		const { asked, reader: source } = reader(newestFirst(150));
+		const history = createHistory(REPO, source);
+		await history.readFile(FILE, { toFirst: true });
+		expect(asked).toHaveLength(2);
+		expect(history.file(FILE)).toMatchObject({ first: { commit: { sha: id(1) } }, unread: 0 });
+		expect(history.file(FILE)!.since).toHaveLength(149);
+
+		const short = reader(newestFirst(2));
+		await createHistory(REPO, short.reader).readFile(FILE, { toFirst: true });
+		expect(short.asked).toHaveLength(1);
+
+		const limited = createHistory(REPO, { ...source, commits: async (path, sha, options) => { if (options?.page) throw new Error("The limit is used up."); return source.commits(path, sha, options); } });
+		await limited.readFile(FILE, { toFirst: true });
+		expect(limited.file(FILE)).toMatchObject({ first: null, unread: 1 });
+		expect(limited.file(FILE)!.since).toHaveLength(100);
 	});
 
 	test("what cannot be read can be tried again", async () => {
@@ -154,10 +144,10 @@ describe("what was asked for", () => {
 		await history.readFile(FILE);
 		expect(asked).toEqual([`commits ${FILE}@${SHA.slice(0, 4)} 1`, "sessions 12"]);
 		const known = history.file(FILE)!;
+		// One request led to them all, so it is told once, with the first of them.
 		expect(known.first?.asked[0]?.text).toBe(REQUEST);
-		// One request led to them all, so it is told once.
-		const told = known.since.filter(({ asked }) => asked.length);
-		expect(told.map(({ title, also }) => [title, also.length])).toEqual([["Change 29", 10]]);
+		expect(known.first?.also).toHaveLength(11);
+		expect(known.since.filter(({ asked }) => asked.length)).toEqual([]);
 		expect(known.unasked).toBe(3);
 		await history.readRequests(FILE);
 		await history.readRequests(FILE);
@@ -199,6 +189,14 @@ describe("the changes that wrote some lines", () => {
 		]);
 		expect(isTold(changes[0]!.change)).toBe(true);
 		expect([...older, ...unsure]).toEqual([]);
+	});
+
+	test("a request behind two of them is told with the earlier one, and named with the other", async () => {
+		const asked = [commit(3, `Add three\n\n${RECORD}`), commit(2, `Add two\n\n${RECORD}`), commit(1)];
+		const history = createHistory(REPO, reader(asked, { text }).reader);
+		await history.readLines(FILE, { startLine: 2, endLine: 3 }, versions[2]!);
+		const { changes } = history.lines(FILE, { startLine: 2, endLine: 3 })!;
+		expect(changes.map(({ change, askedWith }) => [change.title, change.asked.length, askedWith])).toEqual([["Add three", 0, "Add two"], ["Add two", 1, undefined]]);
 	});
 
 	test("reading them stops when the learner leaves", async () => {

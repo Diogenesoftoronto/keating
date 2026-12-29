@@ -1,7 +1,7 @@
 /** Why a change was made, put together from whatever was read about it. Everything here is made up. */
 import { describe, expect, test } from "bun:test";
 import type { AskedSession, HistoryCommit, HistoryDiscussion, RepoChange } from "../shared/codebase/index.js";
-import { authorsWords, isTold, tellOnce, whatWasSaid, whyChange, whyReview } from "../shared/codebase/index.js";
+import { authorsWords, isSilent, isTold, saysMore, tellOnce, whatWasSaid, whyChange, whyReview } from "../shared/codebase/index.js";
 
 const id = (letter: string) => letter.repeat(40);
 const commit = (letter: string, message: string, more: Partial<HistoryCommit> = {}): HistoryCommit =>
@@ -58,6 +58,37 @@ describe("why one change was made", () => {
     expect(whyChange(quiet, { sessions: [session("c", REQUEST)] }).reasons).toEqual([]);
   });
 
+  test("a reason that is not recognised is never called missing: the words are shown as they begin", () => {
+    const words = (message: string) => whatWasSaid(whyChange(commit("c", message))).flatMap(({ quotes }) => quotes.map(({ text }) => text));
+    const unheard = whyChange(commit("c", "Read orders in batches\n\nGoing to the disk for every single order is very heavy. It prefers many at once.\n\nA batch holds fifty orders."));
+    expect(isTold(unheard)).toBe(false);
+    expect(isSilent(unheard)).toBe(false);
+    expect(whatWasSaid(unheard)).toMatchObject([{ label: "The commit message says", quotes: [{ text: "Going to the disk for every single order is very heavy. It prefers many at once." }], source: { by: "Mira Olsen" } }]);
+    // Few words can be all there is to say, and a list has a first item.
+    expect(words("Remove the cache\n\ntoo specific")).toEqual(["too specific"]);
+    expect(words("Tidy the worker\n\n* read the limit once at the start\n* name the loop")).toEqual(["read the limit once at the start"]);
+    // What only says the title again, points elsewhere or announces a list says nothing here.
+    expect(words("Read orders in batches\n\nread the orders in batches")).toEqual([]);
+    expect(words(`Revert "Read orders in batches"\n\nThis reverts commit ${id("b")}.`)).toEqual([]);
+    expect(words("Read orders in batches\n\nThe steps for that are:\n\nEvery batch holds fifty orders.")).toEqual(["Every batch holds fifty orders."]);
+    expect(words("Read orders in batches\n\nWrite to mira@example.org about this one.\n\nEvery batch holds fifty orders.")).toEqual(["Every batch holds fifty orders."]);
+    // Once somebody is heard saying why, nothing else takes the place of it.
+    expect(whatWasSaid(whyChange(unheard.commit, { sessions: [session("c", REQUEST)] })).map(({ label }) => label)).toEqual(["What was asked for"]);
+  });
+
+  test("only a change of which nobody wrote more than a title is called bare", () => {
+    const bare = (message: string, more = {}) => whyChange(commit("c", message), more).isBare;
+    expect(bare("Count the retries (#14)\n\nFixes #12, #13 and #15\nRefs: https://example.org/a\n\nSigned-off-by: Mira Olsen <mira@example.org>\nco-authored-by: Tomas")).toBe(true);
+    expect(bare("Count the retries\n\n```\ncount += 1\n```")).toBe(false);
+    expect(bare("Count the retries", { discussion: { pull: PULL, issues: [] } })).toBe(false);
+    expect(bare("Count the retries", { discussion: { pull: { ...PULL, body: "" }, issues: [{ ...ISSUE, body: "Closes #3" }] } })).toBe(true);
+    expect(isSilent(whyChange(commit("c", "Count the retries")))).toBe(true);
+    // Never slow, whatever a stranger writes.
+    const started = performance.now();
+    for (const text of ["fix ".repeat(20_000), `fix ${"a".repeat(80_000)}`, `see ${"a.".repeat(40_000)}`, `pr ${"#1 ".repeat(30_000)}`, `fix ${"a/".repeat(40_000)}`]) saysMore(text);
+    expect(performance.now() - started).toBeLessThan(400);
+  });
+
   test("a title that holds the whole reason is not shown a second time as a quote", () => {
     const change = whyChange(commit("d", "fix: close idle sockets so that the server does not run out of them (#31)"));
     expect(isTold(change)).toBe(true);
@@ -73,20 +104,22 @@ describe("why one change was made", () => {
 });
 
 describe("a list of changes", () => {
+  /** Newest first, as every list of them is. */
   const commits = [
-    commit("a", "Retry failed jobs"),
-    commit("b", "Count the retries"),
-    commit("c", "Log each retry\n\nNobody could see that a job was failing, because only the last error was written down."),
     commit("d", "Give up after an hour"),
+    commit("c", "Log each retry\n\nNobody could see that a job was failing, because only the last error was written down."),
+    commit("b", "Count the retries"),
+    commit("a", "Retry failed jobs"),
   ];
 
-  test("a request that led to several changes is told once, with the others it led to", () => {
-    const asked = commits.slice(0, 3).map((one, at) => whyChange(one, { sessions: [session("abc"[at]!, REQUEST)] }));
+  test("a request that led to several changes is told once, with the earliest of them", () => {
+    const asked = commits.slice(1).map((one, at) => whyChange(one, { sessions: [session("cba"[at]!, REQUEST)] }));
     const before = JSON.stringify(asked);
-    const changes = tellOnce([...asked, whyChange(commits[3]!)]);
-    expect(changes.map(({ title }) => title)).toEqual(["Retry failed jobs", "Log each retry", "Give up after an hour"]);
-    expect(changes[0]!.also.map(({ sha }) => sha)).toEqual([id("b")]);
-    // It has words of its own, so it stays, without the request that was told already.
+    const changes = tellOnce([whyChange(commits[0]!), ...asked]);
+    expect(changes.map(({ title }) => title)).toEqual(["Give up after an hour", "Log each retry", "Retry failed jobs"]);
+    expect(changes[2]!.asked[0]!.text).toBe(REQUEST);
+    expect(changes[2]!.also.map(({ sha }) => sha)).toEqual([id("b")]);
+    // It has words of its own, so it stays, without the request that is told below.
     expect(changes[1]!.asked).toEqual([]);
     expect(whatWasSaid(changes[1]!).map(({ label }) => label)).toEqual(["The commit message says"]);
     expect(JSON.stringify(asked)).toBe(before);
@@ -110,7 +143,8 @@ describe("a change that is open for review", () => {
     expect(why.asked[0]!.text).toBe(REQUEST);
     const said = whatWasSaid(why, { problemFirst: true });
     expect(said.map(({ label }) => label).slice(0, 3)).toEqual(["The problem it answers", "What was asked for", "The pull request says"]);
-    expect(said[2]!.source).toMatchObject({ id: "pull:14", by: "mira", state: "merged", url: PULL.url });
+    // Its forge gives only the account of whoever opened it. One of the commits says what that person is called.
+    expect(said[2]!.source).toMatchObject({ id: "pull:14", by: "Mira Olsen", state: "merged", url: PULL.url });
     // Whatever is quoted from a commit was written in that commit, its last one included.
     const quoted = why.sources.filter(({ kind }) => kind === "commit").map(({ id }) => id);
     for (const source of quoted) expect(change.commits!.map(({ sha }) => `commit:${sha}`)).toContain(source);

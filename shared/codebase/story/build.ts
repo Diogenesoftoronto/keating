@@ -12,10 +12,10 @@ import { boundsOf, findStretches, nameEras } from "./eras.js";
 import { buildMoments } from "./moments.js";
 import { buildPulse } from "./pulse.js";
 import { readPurpose } from "./purpose.js";
-import { counted } from "./reasons.js";
 import { readRoles } from "./roles.js";
 import { createSources } from "./sources.js";
 import { plainLine } from "./text.js";
+import { counted } from "./words.js";
 
 export function buildStory(index: CodebaseIndex, files: FileTexts, history: RepositoryHistory): CodebaseStory {
   const material = gather(index, files, history);

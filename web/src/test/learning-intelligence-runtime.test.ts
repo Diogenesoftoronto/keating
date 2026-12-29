@@ -43,6 +43,7 @@ function fixture(learner = "I enjoy astronomy.", grounded: Record<string, string
     },
     edit: () => { messages = [{ id: "learner", role: "user", content: "I dislike astronomy.", timestamp: 1 }]; },
     switchAccount: () => { scope = "account-b"; }, off: () => { enabled = false; invalidate(); }, samePreferenceEvent: () => invalidate(),
+    setHistory: (next: LearningHistory) => { currentHistory = next; },
     leave: () => { live = false; }, advance: () => { currentTime += 60_001; }, deleteSource: () => { deleted = true; },
     changeHistory: () => { currentHistory = { ...currentHistory, checks: [...currentHistory.checks, { ...currentHistory.checks[0]!, id: "new-check", createdAt: time - 1, score: 1 }] }; } };
 }
@@ -178,6 +179,30 @@ test("saved questions the learner keeps missing reach the tutor as revisit sugge
   const prompt = await f.runtime.prompt();
   expect(prompt).toContain('"revisitQuestions":[{"question":"Explain a half","missedCount":4,"attempts":8}]');
   expect(prompt).toContain("never as a grade");
+  f.runtime.dispose();
+});
+
+test("a question counts its own attempts, not the rest of its topic", async () => {
+  const revisit = async (attempts: number[], others: number[]) => {
+    const f = fixture("Can we redo Explain a half? I keep getting it wrong.", { question: "Explain a half" });
+    const row = (question: string, score: number, index: number) => ({ ...history().checks[0]!, id: `${question}-${index}`, question, score, createdAt: time - (index + 1) * 3_600_000 });
+    f.setHistory({ ...history(), checks: [...attempts.map((score, index) => row("Explain a half", score, index)), ...others.map((score, index) => row("Add two thirds", score, index))] });
+    await f.runtime.update();
+    const saved = JSON.parse(f.data.get("keating:learning-outlook:v1") ?? "null") as { revisit: unknown[] } | null;
+    f.runtime.dispose();
+    return saved?.revisit;
+  };
+  expect(await revisit([0, 1, 1, 1], [0, 0, 0, 0, 0, 0])).toEqual([{ question: "Explain a half", missedCount: 1, attempts: 4 }]);
+  expect(await revisit([1, 1, 1], [0, 0, 0, 0, 0, 0])).toEqual([]);
+  expect(await revisit([0], [0, 0, 0, 0, 0, 0, 0])).toEqual([]);
+});
+
+test("a question both sides wrote out is offered once", async () => {
+  const f = fixture("Why must the parts be equal? I keep getting it wrong.", { question: "Why must the parts be equal?" });
+  f.setHistory({ ...history(), checks: history().checks.map(row => ({ ...row, question: "Why must the parts be equal?" })) });
+  await f.runtime.update();
+  const saved = JSON.parse(f.data.get("keating:learning-outlook:v1") ?? "null") as { revisit: unknown[] } | null;
+  expect(saved?.revisit).toEqual([{ question: "Why must the parts be equal?", missedCount: 4, attempts: 8 }]);
   f.runtime.dispose();
 });
 

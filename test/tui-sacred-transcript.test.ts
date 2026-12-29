@@ -62,6 +62,20 @@ async function settleMarkdown(
 }
 
 describe("SacredTranscriptRenderable", () => {
+  test("says what to do before the first turn, from the column the words will stand in", async () => {
+    const setup = await createTestRenderer({ width: 44, height: 6, exitOnCtrlC: false });
+    renderers.push(setup.renderer);
+    const theme = createTuiTheme(createTuiPresentationProfile({ TERM: "xterm-256color", LANG: "en_CA.UTF-8" }));
+    setup.renderer.root.add(new SacredTranscriptRenderable(setup.renderer, { theme, syntaxStyle: syntaxStyle(), width: 44 }));
+    await setup.flush();
+    const rows = setup.captureCharFrame().split("\n").map((row) => row.trimEnd()).filter(Boolean);
+    expect(rows.length).toBeGreaterThan(1);
+    for (const row of rows) {
+      expect(row.search(/\S/)).toBe(PAGE_WORDS);
+      expect(row.length).toBeLessThanOrEqual(44 - PAGE_MARGIN);
+    }
+  });
+
   test("renders turns as margin glyphs with hanging Markdown, never boxes", async () => {
     const setup = await createTestRenderer({ width: 84, height: 38, exitOnCtrlC: false });
     renderers.push(setup.renderer);

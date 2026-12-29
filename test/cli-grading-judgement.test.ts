@@ -1,10 +1,11 @@
 import { afterEach, expect, test } from "bun:test";
 import { AuthStorage } from "@earendil-works/pi-coding-agent";
 import { webcrypto } from "node:crypto";
-import { mkdtemp, mkdir, readFile, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { NOTORGANIC_AUTH_ENV, notOrganicAuthPath } from "../src/core/notorganic-auth.js";
+import { withLearnerProfile } from "../src/core/learner-profile-selection.js";
 import { learnerStatePath } from "../src/core/paths.js";
 import { loadLearnerState } from "../src/core/learner-state.js";
 import { loadCliQuizRecord } from "../src/core/quiz-grading.js";
@@ -94,6 +95,26 @@ test("real quiz consumer saves typed proposals separately, reloads submission, a
   const again = await gradeTool.execute("grade", { result_id: details.resultId, grades: [{ question_id: open, verdict: "correct" }] }, undefined, undefined, {});
   expect((again.details as any).review.score.correct).toBe(1.5); expect(calls).toBe(1);
   expect((await loadLearnerState(learnerStatePath(cwd))).quizResults).toHaveLength(1);
+});
+
+test("a review that could not reach the learner record is added when it is looked at again", async () => {
+  const cwd = await workspace();
+  globalThis.fetch = (async (_url, init) => Response.json(response(JSON.parse(String(init?.body))))) as typeof fetch;
+  await withLearnerProfile(cwd, "sam", async () => {
+    const generated = await quizTool.execute("quiz", { topic: "Memory", questions: authored }, undefined, undefined, {});
+    const [math, open] = (generated.details as any).quiz.questions.map((question: any) => question.id);
+    const taken = await quizTool.execute("quiz", { topic: "Memory", questions: authored }, undefined, undefined, { hasUI: true, ui: { custom: async () => ({ [math]: "4", [open]: "Working to retrieve ideas helps." }) } });
+    const grade = () => gradeTool.execute("grade", { result_id: (taken.details as any).resultId, grades: [{ question_id: open, verdict: "correct" }] }, undefined, undefined, {});
+    const path = learnerStatePath(cwd);
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, "{ damaged by hand");
+    const first = await grade();
+    expect(JSON.stringify(first.content)).toContain("not added to the learner record");
+    expect((first.details as any).review.score).toEqual({ correct: 2, total: 2 });
+    await rm(path);
+    await grade(); await grade();
+    expect((await loadLearnerState(path)).quizResults).toMatchObject([{ correct: 2, total: 2 }]);
+  });
 });
 
 test("deterministic matches and blanks avoid inference; long answers remain intact and pending", async () => {

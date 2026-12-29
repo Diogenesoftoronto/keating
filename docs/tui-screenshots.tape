@@ -33,30 +33,28 @@ Sleep 1s
 Show
 Set TypingSpeed 28ms
 
-# An initial learner turn makes the outgoing message layer, phase-specific
-# loader, streaming tutor layer, avatar, and activity stack visible together.
+# Starting with a question shows the opening, then the question, the signal on
+# the composer's frame and the streaming answer.
 Type "keating tui 'In three sentences, explain why proof by contradiction works.'"
 Enter
 Sleep 8s
 
 Screenshot scripts/docs-site/assets/screenshots/current-tui-conversation.png
 
-# Open the layered side panel. Opening it moves focus into ACTIONS, making
-# keyboard selection visible without a mouse-only demo.
+# Open the side panel. Opening it moves the keyboard to its actions, so the
+# selection is visible without a mouse-only demo.
 Ctrl+B
 Sleep 2s
 
-# ACTIONS starts on COMMANDS. Move to MODELS and activate it. The authenticated
-# provider is sorted first; its current model is sorted first within the group.
+# The actions start on Commands. Move to Model and open the picker: one list by
+# provider, with the provider and the model in use first.
 Down 2
 Sleep 1s
 Enter
 Sleep 3s
-Enter
-Sleep 3s
 
-# Briefly highlight a second configured model when one exists, then retain the
-# current model so the capture does not silently alter the operator's choice.
+# Look at the next row for a moment, then keep the current model so the capture
+# does not silently alter the operator's choice.
 Down
 Sleep 2s
 Screenshot scripts/docs-site/assets/screenshots/current-tui-model-picker.png
@@ -65,27 +63,26 @@ Enter
 Sleep 2s
 Escape
 
-# A follow-up adds another outgoing/incoming pair and shows the loader phrases
-# with the selected provider/model context still visible in the header.
+# A follow-up adds another question and answer and shows the signal again, with
+# the model still named in the header.
 Type "Give me one tiny numerical example."
 Enter
 Sleep 8s
 
-# Open the production session browser, choose the active transcript, and clone
-# its whole branch. Text filtering makes the action deterministic.
+# Open the session browser, choose the open session, and clone its whole branch:
+# the third thing that can be done with it.
 Ctrl+S
 Sleep 2s
 Enter
-Enter
 Sleep 2s
-Type "Fork whole current branch"
+Down 2
 Sleep 1s
-Enter
 Enter
 Sleep 4s
 
-# Focus the fork-aware SESSION TREE and highlight its child branch. The tree
-# uses opaque session values, so no absolute session path is ever painted.
+# Tab past the transcript and the actions to the session tree, and highlight the
+# fork. The tree uses opaque session values, so no absolute session path is ever
+# painted.
 Tab
 Tab
 Tab

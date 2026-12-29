@@ -59,7 +59,7 @@ export function FileNote({ file, line, looking }: { file: IndexedFile; line?: nu
 		</div>
 		<WhyNote file={file} lines={looking} />
 		{desk.story && <PartStory id={file.path} />}
-		{stops.length > 0 && <section><h4>On the tour</h4><ul className="cb-links">{stops.map((stop) => <li key={stop.id}><button type="button" onClick={() => desk.openStop(stop.id)}><span>{tour.stops.indexOf(stop) + 1}. <CodeSpans text={stop.title} /></span></button></li>)}</ul></section>}
+		{stops.length > 0 && <section><h4>In the course</h4><ul className="cb-links">{stops.map((stop) => <li key={stop.id}><button type="button" onClick={() => desk.openStop(stop.id)}><span><CodeSpans text={stop.title} /></span></button></li>)}</ul></section>}
 		{nodes.length > 0 && <section><h4>In this file</h4><Outline nodes={nodes} path={file.path} line={line} />{file.symbolsOmitted ? <p className="cb-faint">{file.symbolsOmitted} smaller names are not listed.</p> : null}</section>}
 		<Links title="Used by" uses={usedBy(file.path).filter((use) => !tests.has(use.path))} />
 		<Links title="Uses" uses={uses(file.path)} />
