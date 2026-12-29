@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { KeatingGlyph } from "../../design-system/glyphs";
 import { SKILL_LABELS, gameInfo } from "../../keating/arcade/catalog";
@@ -43,7 +43,8 @@ const minutes = (ms: number) => { const seconds = Math.round(ms / 1000); return 
 export function ArcadeResults({ summary, content, best, recorded, next, onAgain, onNext, onArcade, onDraft, onSource, onLines, onCards }: Props) {
   const heading = useRef<HTMLHeadingElement>(null);
   const [cards, setCards] = useState<{ state: "offer" | "saving" | "failed" } | { state: "saved"; title: string }>({ state: "offer" });
-  useEffect(() => { heading.current?.focus({ preventScroll: true }); }, []);
+  // With the board gone in the same moment, so the focus is never on nothing.
+  useLayoutEffect(() => { heading.current?.focus({ preventScroll: true }); }, []);
   const info = gameInfo(summary.game), rank = runRank(summary);
   const misses = summaryMisses(summary), answers = summaryAnswers(summary), right = summary.checks.filter(check => check.credit >= 1);
   const review = missesDraft(summary, info.name), newCards = missCards(summary, content).length;

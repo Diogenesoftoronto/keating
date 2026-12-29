@@ -21,6 +21,7 @@ test("nothing on a card can be pressed by itself, because the card is one button
 test("a long name breaks between its words, and a path before its file name", () => {
 	expect(shown("`keatingStorage.getQuestionChecks`")).toContain("<code>keating<wbr/>Storage.<wbr/>get<wbr/>Question<wbr/>Checks</code>");
 	expect(shown("`web/src/keating/app-storage.ts`")).toContain("<code>web/<wbr/>src/<wbr/>keating/<wbr/>app-storage.ts</code>");
+	expect(shown("`hasSafeRemoteUrl`")).toContain("<code>has<wbr/>Safe<wbr/>Remote<wbr/>Url</code>");
 	expect(shown("`loadConfig()`")).toContain("<code>loadConfig()</code>");
 });
 

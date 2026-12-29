@@ -5,7 +5,7 @@ const SEAMS = /(?<=[/_])(?=[\p{L}_])|(?<=\.)(?=[\p{L}_])(?!\p{Ll}{1,4}(?![\p{L}\
 
 /** Code whose longest names break between their words, so a narrow card never cuts one at a random letter. */
 export function breakable(code: string): ReactNode {
-	return code.split(/(\S{17,})/).map((part, index) => index % 2 === 0 ? part
+	return code.split(/(\S{16,})/).map((part, index) => index % 2 === 0 ? part
 		: part.split(SEAMS).map((word, at) => <Fragment key={`${index}.${at}`}>{at > 0 && <wbr />}{word}</Fragment>));
 }
 
