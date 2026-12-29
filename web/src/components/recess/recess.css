@@ -1666,3 +1666,94 @@ body .recess-row > button.keating-select.keating-select {
     padding-inline: 10px;
   }
 }
+
+/* The page is the floor of the flight. Keep all grain behind the letters.
+   The two outer strips of the desk share a texture, with paper down its middle. */
+@media (forced-colors: none) {
+  html:not([data-high-contrast="true"]) .recess-field {
+    --edge: clamp(12px, calc((100% - 722px) / 2), 96px);
+    background-color: var(--recess-paper);
+    background-image: radial-gradient(ellipse at 48% 32%, #fff6da77, transparent 68%),
+      url("/games/recess/paper-1.webp");
+    background-size: auto, 256px 256px;
+    background-blend-mode: normal, luminosity;
+  }
+  html:not([data-high-contrast="true"]) .recess-root[data-theme="term"] .recess-field {
+    background-image: radial-gradient(ellipse at 48% 32%, #2b533c66, transparent 69%),
+      url("/games/recess/paper-1.webp");
+    background-blend-mode: normal, soft-light;
+  }
+  html:not([data-high-contrast="true"]) .recess-field::before,
+  html:not([data-high-contrast="true"]) .recess-field::after {
+    content: "";
+    position: absolute;
+    pointer-events: none;
+    inset-block: 0;
+    width: var(--edge);
+    background: url("/games/recess/desk-1.webp") left top / 200% 100% no-repeat;
+    mask-image: linear-gradient(to right, black 56%, transparent 100%);
+    opacity: .72;
+    z-index: -1;
+  }
+  .recess-field::before { left: 0; }
+  html:not([data-high-contrast="true"]) .recess-field::after {
+    right: 0;
+    background-position: right top;
+    mask-image: linear-gradient(to left, black 56%, transparent 100%);
+  }
+  html:not([data-high-contrast="true"]) .recess-root[data-theme="term"] .recess-field::before,
+  html:not([data-high-contrast="true"]) .recess-root[data-theme="term"] .recess-field::after { opacity: .36; }
+  @media (max-width: 790px) {
+    .recess-field::before, .recess-field::after { display: none; }
+  }
+
+  .recess-strip-mark::before,
+  .recess-wind:not(.recess-paused, .recess-explain) > small:first-child::before {
+    content: "";
+    display: inline-block;
+    width: 24px;
+    height: 24px;
+    vertical-align: middle;
+    background: url("/games/recess/parts-1.webp") 100% 0 / 400% 400% no-repeat;
+    transform: rotate(32deg);
+  }
+  .recess-strip-mark { gap: 4px; padding: 2px 9px 2px 2px; }
+  .recess-strip-mark .recess-icon { display: none; }
+  .recess-wind:not(.recess-paused, .recess-explain) > small:first-child::before {
+    margin-right: 8px;
+    width: 35px;
+    height: 35px;
+    background-position: 0 66.6667%;
+    transform: none;
+  }
+  .recess-log-head {
+    padding-bottom: 8px;
+    border-bottom: 1px dashed var(--recess-field-line);
+  }
+  .recess-log-head > .keating-bot {
+    background: radial-gradient(ellipse at 50% 92%, var(--recess-wash) 0 33%, transparent 34%);
+  }
+  .recess-hud .recess-hearts svg { width: clamp(15px, 5vw, 23px); height: auto; aspect-ratio: 1; }
+  .recess-hearts svg[data-empty="false"] {
+    background: url("/games/recess/parts-1.webp") 0 66.6667% / 400% 400% no-repeat;
+  }
+  .recess-hearts svg path { transform: scale(.5); transform-origin: center; }
+  .recess-hud .recess-energy svg { width: 16px; height: 16px; }
+  .recess-hud .recess-boss[data-visible="true"] {
+    height: 8px;
+    border-radius: 6px;
+    box-shadow: inset 0 1px 2px #0004;
+  }
+  .recess-boss > i { background-image: linear-gradient(#fff4, transparent 48%, #0003); }
+}
+
+html[data-reduce-motion="true"] .recess-root,
+html[data-reduce-motion="true"] .recess-root *,
+.recess-root[data-calm="true"] *,
+.recess-field:has(.recess-paused) * {
+  animation: none;
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .recess-root, .recess-root * { animation: none; transition: none; }
+}

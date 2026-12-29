@@ -371,8 +371,8 @@ export function install(G) {
 
     // ── jets: flames follow how hard he is thrusting ──
     function jets() {
-      if (G.state === "idle" || P.thrust <= 0) return;
-      const n = G.calm ? 1 : P.thrust > 0.9 ? 3 : P.thrust > 0.7 ? 2 : 1, cs = Math.cos(P.tilt), sn = Math.sin(P.tilt), sc = P.scale;
+      if (G.calm || G.state === "idle" || P.thrust <= 0) return;
+      const n = P.thrust > 0.9 ? 3 : P.thrust > 0.7 ? 2 : 1, cs = Math.cos(P.tilt), sn = Math.sin(P.tilt), sc = P.scale;
       for (let s = -1; s <= 1; s += 2) {
         const nx = P.x + (s * 15 * cs - 20 * sn) * sc, ny = P.y + (s * 15 * sn + 20 * cs) * sc;
         for (let i = 0; i < n; i++) part("flame", nx + rnd(-2, 2), ny, -P.vx * 0.22 + rnd(-24, 24) - sn * 120, 150 + rnd(0, 130) - Math.min(0, P.vy) * 0.3, rnd(0.16, 0.34), rnd(3.6, 6.6) * sc, "");
@@ -522,7 +522,14 @@ export function install(G) {
       else if (k === "stain") { c.globalAlpha = (G.dark ? 0.1 : 0.13) * Math.min(1, q * 2.5); c.beginPath(); for (let i = 0; i < 15; i += 3) { c.moveTo(p.x + p.pts[i] + p.pts[i + 2], p.y + p.pts[i + 1]); c.arc(p.x + p.pts[i], p.y + p.pts[i + 1], p.pts[i + 2], 0, TAU); } c.fill(); }
       else if (k === "fb" || k === "sparkle" || k === "eureka") drawFlip(c, p, q);
     }
-    function layer(c, L, pal) { for (const p of parts) if (p.L === L && p.k !== "flame" && p.wait <= 0) drawPart(c, p, pal); c.globalAlpha = 1; }
+    function layer(c, L, pal) {
+      for (const p of parts) {
+        if (p.L !== L || p.k === "flame" || p.wait > 0) continue;
+        if (G.calm && p.k !== "tele" && p.k !== "flash") continue;
+        drawPart(c, p, pal);
+      }
+      c.globalAlpha = 1;
+    }
 
     G.hook("draw.back", (env) => layer(G.c, 0, env.pal));
 
@@ -546,13 +553,17 @@ export function install(G) {
       c.textAlign = "center"; c.textBaseline = "middle"; c.lineJoin = "round";
       for (const p of pops) {
         if (p.big !== big) continue;
-        const q = p.t / p.life, a = q < 0.12 ? q / 0.12 : q > 0.75 ? (1 - q) / 0.25 : 1, y = p.y - (p.big ? 0 : 26 * (1 - Math.pow(1 - q, 2)));
+        const q = p.t / p.life, a = q < 0.12 ? q / 0.12 : q > 0.75 ? (1 - q) / 0.25 : 1, y = p.y - (p.big || G.calm ? 0 : 26 * (1 - Math.pow(1 - q, 2)));
         // pops overshoot as they appear, and bump when they absorb another score
-        const s = (q < 0.09 ? 0.5 + q / 0.09 * 0.75 : q < 0.2 ? 1.25 - (q - 0.09) / 0.11 * 0.25 : 1) + p.bump * 0.25;
-        c.save(); c.translate(p.x, y); c.scale(s, s);
-        c.globalAlpha = clamp(a, 0, 1); c.font = "700 " + p.size + "px " + MONO;
+        const s = G.calm ? 1 : (q < 0.09 ? 0.5 + q / 0.09 * 0.75 : q < 0.2 ? 1.25 - (q - 0.09) / 0.11 * 0.25 : 1) + p.bump * 0.25;
+        c.save();
+        c.font = "700 " + p.size + "px " + MONO;
+        const tw = c.measureText(p.text).width, fit = Math.min(s, (G.W - 24) / Math.max(1, tw));
+        const inset = tw * fit / 2 + 8;
+        c.translate(clamp(p.x, inset, G.W - inset), y); c.scale(fit, fit);
+        c.globalAlpha = clamp(a, 0, 1);
         c.lineWidth = p.big ? 6 : 3.5; c.strokeStyle = pal.paper; c.strokeText(p.text, 0, 0); c.fillStyle = p.col; c.fillText(p.text, 0, 0);
-        if (p.big) { const tw = c.measureText(p.text).width; c.fillStyle = pal.green; c.fillRect(-tw / 2, p.size * 0.78, tw * clamp(q * 3, 0, 1), 3); }
+        if (p.big) { c.fillStyle = pal.green; c.fillRect(-tw / 2, p.size * 0.78, tw * (G.calm ? 1 : clamp(q * 3, 0, 1)), 3); }
         c.restore();
       }
       c.globalAlpha = 1;

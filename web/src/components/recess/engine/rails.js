@@ -16,8 +16,8 @@ export function gateArm(gate, i, calm) {
 export function drawRails(c, G, gate, height) {
   const atlas = parts(G);
   if (!atlas) return false;
-  const width = G.W / gate.a.length, reach = Math.min(width * .5 - 4, 82);
-  const y = gate.y + height / 2 + 7;
+  const width = G.W / gate.a.length, reach = Math.min(width * .5 - 10, 82);
+  const y = gate.y + height / 2 + 11;
   const p = G.pal;
   c.save();
   c.lineCap = "round";
@@ -37,7 +37,7 @@ export function drawRails(c, G, gate, height) {
       c.setLineDash([7, 9]); c.lineCap = "butt";
       c.strokeStyle = opened ? "#198653" : missed ? "#b6381e" : "#ac682f"; c.stroke();
       c.restore();
-      paint(c, atlas, "post", base, y - 3, 33);
+      paint(c, atlas, "post", base, y - 3, 30);
       if (opened || missed) {
         c.beginPath(); c.arc(base, y - 14, 4, 0, G.TAU);
         c.fillStyle = opened ? p.phos : p.red; c.fill();

@@ -324,7 +324,9 @@ export const Recess = (function () {
         if (!Gt.side && (Gt.hold <= 0 || (Gt.t > 0.6 && Math.abs(P.y - Gt.y) > 40))) Gt.side = P.y > Gt.y ? 1 : -1;
         const crossed = Gt.side > 0 ? Gt.y >= P.y - 8 : Gt.side < 0 && (P.y >= Gt.y - 8 || Gt.y > G.floorY - 24);
         if (crossed && G.state === "play") resolveLane(Gt, clamp(Math.floor(P.x / (G.W / Gt.a.length)), 0, Gt.a.length - 1));
-      } else { if (Gt.t > G.gateHold(Gt.a[Gt.pick].ok)) { G.gates = null; if (o.ask) o.ask(null); } }
+      } else if (Gt.t > G.gateHold(Gt.a[Gt.pick].ok)) {
+        G.gates = null; if (o.ask) o.ask(null);
+      }
     }
 
     // ── a pause the learner asked for, or that the window losing focus asks for them ──
@@ -614,7 +616,22 @@ export const Recess = (function () {
       c.textAlign = "center"; c.textBaseline = "middle";
       for (const w of G.words) {
         if (w.st === 0 || (w.st === 1 && w.taken)) continue;
-        c.save(); c.translate(w.x, w.y); c.rotate(w.rot); c.globalAlpha = w.st === 2 ? 0.9 : 0.42; c.font = w.font; c.fillStyle = w.col; c.fillText(w.text, 0, 0); c.restore(); // loose words sit at a midtone so they never compete with a bullet
+        // When the heap fills, let the ink soak away rather than printing dozens
+        // of words on top of one another. In calm mode keep the type in place.
+        if (w.rest) w.landedAt ??= G.T;
+        else w.landedAt = undefined;
+        const settled = w.rest ? Math.min(1, (G.T - w.landedAt) / .55) : 0;
+        c.save();
+        c.font = w.font; c.fillStyle = w.col;
+        if (G.calm) {
+          c.globalAlpha = o.thread.style?.opacity ? Number(o.thread.style.opacity) : .36;
+          c.fillText(w.text, w.hx, w.hy);
+        } else {
+          c.translate(w.x, w.y); c.rotate(w.rot);
+          c.globalAlpha = w.st === 2 ? .65 : .36 * (1 - settled);
+          if (c.globalAlpha > 0) c.fillText(w.text, 0, 0);
+        }
+        c.restore();
       }
       // gates
       if (G.gates && G.gates.mode === "targets") {
@@ -645,6 +662,19 @@ export const Recess = (function () {
       }
       run("draw.back", env);
       drawBombFields(G);
+      if (G.toy && !G.gates) {
+        c.save();
+        c.fillStyle = G.dark ? "#0006" : "#422b121f";
+        c.beginPath();
+        for (const e of G.foes) {
+          const r = e.r * .92;
+          c.moveTo(e.x + r + 3, e.y + e.r + 6);
+          c.ellipse(e.x + 3, e.y + e.r + 6, r, r * .23, 0, 0, TAU);
+        }
+        c.moveTo(P.x + 36, P.y + 54);
+        c.ellipse(P.x + 6, P.y + 54, 30, 7, 0, 0, TAU);
+        c.fill(); c.restore();
+      }
       for (const p of G.picks) A.drawPickup(c, p, env);
       for (const e of G.foes) {
         A.drawFoe(c, e, env);
@@ -685,11 +715,12 @@ export const Recess = (function () {
     }
     function step(rdt) {
       pauseIfWanted();
+      if (G.state === "pause") return;
       G.RT += rdt; fx.shake = G.calm ? 0 : Math.max(0, fx.shake - rdt * 40); fx.flash = Math.max(0, fx.flash - rdt * 3.2); fx.hit = Math.max(0, fx.hit - rdt * 1.6);
       fx.on = clamp(fx.on + (G.state === "outro" && G.T - outT > 1.1 ? -rdt * 1.6 : rdt * 2.2), 0, 1);
       fx.focus += ((P.focus && G.state === "play" ? 1 : 0) - fx.focus) * (1 - Math.exp(-rdt * 12));
       for (const s of fx.shocks) s.t += rdt; while (fx.shocks.length && fx.shocks[0].t > 1.3) fx.shocks.shift();
-      let dt = G.state === "down" || G.state === "pause" ? 0 : rdt;
+      let dt = G.state === "down" ? 0 : rdt;
       if (G.state === "cutscene") {
         dt = 0;
         bossScenes.tick(rdt);

@@ -33,5 +33,9 @@ export function paintPickup(c, G, p) {
   }
   c.rotate(sway * (p.k === "s" ? .22 : .1));
   paint(c, image, name, 0, 0, size);
+  if (G.dark && p.k === "s") {
+    c.globalCompositeOperation = "lighter";
+    paint(c, image, name, 0, 0, size);
+  }
   return true;
 }
