@@ -4,6 +4,7 @@
  * a third; file text comes from the raw file host, which the API quota does not
  * count.
  */
+import { gitHubCommit } from "./github-history.js";
 import { compareText } from "./hash.js";
 import { encodePath, isObject, once, pause, textOf, type FetchLike, type FetchResponse, type Json } from "./http.js";
 import { isGitHubOwner, isGitHubRepoName, isGitRefName } from "./ref.js";
@@ -18,6 +19,8 @@ const API = "https://api.github.com";
 const RAW = "https://raw.githubusercontent.com";
 /** GitHub lists at most this many changed files in one commit or comparison. */
 const MAX_DIFF_FILES = 300;
+/** The last commits of a very long pull request say what it came to. */
+const MAX_COMMITS = 100;
 const RETRY_DELAYS_MS = [250, 1000];
 
 /** Which repository to open. The `ref` of a successful `parseRepoRef` fits as it is. */
@@ -88,6 +91,12 @@ function parseDiffFiles(value: Json, subpath: string): Pick<RepoChange, "files" 
     }];
   });
   return { files, ...(listed.length >= MAX_DIFF_FILES ? { incomplete: true as const } : {}) };
+}
+
+/** The commits of a change, which carry what their authors wrote and the ids of recorded sessions. */
+function parseCommits(value: unknown): Pick<RepoChange, "commits"> {
+  const commits = (Array.isArray(value) ? value : []).flatMap((commit) => gitHubCommit(commit) ?? []);
+  return commits.length ? { commits: commits.slice(-MAX_COMMITS) } : {};
 }
 
 function shaOf(value: unknown): string | null {
@@ -276,7 +285,7 @@ export function createGitHubSource(target: GitHubTarget, options: GitHubSourceOp
         return {
           kind: "commit", number: null, title: subject, body: textOf(message.split("\n").slice(1).join("\n")), author, date,
           url: `https://github.com/${owner}/${repo}/commit/${sha}`, state: null,
-          from: Array.isArray(commit.parents) ? shaOf(commit.parents[0]) : null, to: sha, ...parseDiffFiles(commit, wantedSubpath),
+          from: Array.isArray(commit.parents) ? shaOf(commit.parents[0]) : null, to: sha, ...parseDiffFiles(commit, wantedSubpath), ...parseCommits([commit]),
         };
       }
       const number = Number(change.pull);
@@ -294,7 +303,7 @@ export function createGitHubSource(target: GitHubTarget, options: GitHubSourceOp
         kind: "pull", number, title: textOf(pull.title) ?? `Pull request ${number}`, body: textOf(pull.body),
         author: isObject(pull.user) ? textOf(pull.user.login) : null, date: mergedAt ?? textOf(pull.created_at),
         url: `https://github.com/${owner}/${repo}/pull/${number}`, state: mergedAt ? "merged" : pull.state === "closed" ? "closed" : "open",
-        from, to: head, ...parseDiffFiles(comparison, wantedSubpath),
+        from, to: head, ...parseDiffFiles(comparison, wantedSubpath), ...parseCommits(comparison.commits),
       };
     },
   };
