@@ -160,3 +160,7 @@
   .trace-node:not([data-state="wired"]) .trace-tag { color: transparent; }
   @container arcade (max-width: 599px) { .trace-node:not([data-state="wired"]) .trace-tag { visibility: hidden; } }
 }
+@media (forced-colors: active) {
+  .trace-node[data-state="wired"] { border-color: Highlight; }
+  .trace-gauge .trace-gauge-bar i span, .trace-gauge[data-urgent] .trace-gauge-bar i span { background: Highlight; }
+}

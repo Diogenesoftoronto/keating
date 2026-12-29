@@ -259,3 +259,11 @@
   .arc-icon { width: 44px; height: 44px; }
   .arc-held summary { padding-block: 12px; }
 }
+/* Forced colours drop every background and shadow. What those said is said here with the reader's own colours. */
+@media (forced-colors: active) {
+  .arc-feeds label[data-on] { outline: 3px solid Highlight; outline-offset: -3px; }
+  .arc-pips [data-pip="now"] { background: Highlight; }
+  .arc-key[data-primary] { border-color: Highlight; }
+  .arc-switch input { appearance: auto; width: 20px; height: 20px; }
+  .arc-switch input::after { content: none; }
+}

@@ -121,3 +121,7 @@
   .mp-line { grid-template-columns: minmax(0, 1fr); }
   .mp-proof[data-numbered] .mp-line { grid-template-columns: auto minmax(0, 1fr); }
 }
+@media (forced-colors: active) {
+  .mp-head { background: Highlight; }
+  .mp-head::before { content: none; }
+}
