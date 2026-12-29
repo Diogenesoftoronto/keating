@@ -99,6 +99,14 @@ li[data-followed] > .cs-part { font-weight: 700; }
 .cs-readout .cb-link { display: block; }
 .cs-key { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: .1rem 1rem; color: var(--k-ink-faint); font: .4808rem/1.5 var(--mono-body); }
 .cs-key li { display: flex; align-items: center; gap: .34rem; }
+.cs-known { inset-block: calc(3.5rem + var(--cs-rows, 1) * .8rem + 1.3462rem) 0; left: 0; display: flex; align-items: center; justify-content: flex-end; border-inline-end: 1px dashed var(--k-ink-faint); }
+.cs-known > small { padding-inline: .5rem; color: var(--k-ink-faint); font: .4808rem/1.4 var(--mono-body); font-style: normal; text-align: end; }
+.cs-lately { display: grid; gap: .3rem; }
+.cs-lately > h3 { padding-inline-start: calc(var(--cs-names) + .5rem); font: 600 .5769rem/1.5 var(--font-ui); }
+.cs-lately li { display: grid; grid-template-columns: var(--cs-names) minmax(0, 1fr) var(--cs-counts); align-items: center; column-gap: .5rem; min-height: 1.15rem; }
+.cs-lately i { display: block; height: .5rem; min-width: 2px; border-radius: 0 4px 4px 0; background: var(--cs-quiet); }
+.cs-lately li[data-followed] i { background: var(--green-deep); }
+.cs-lately li[data-followed] > .cs-part { font-weight: 700; }
 .cs-numbers { padding-inline-start: calc(var(--cs-names) + .5rem); }
 .cs-numbers > div { overflow: auto; }
 .cs-numbers table { border-collapse: collapse; font: .5288rem/1.4 var(--mono-body); font-variant-numeric: tabular-nums; }
@@ -145,6 +153,8 @@ li[data-followed] > .cs-part { font-weight: 700; }
 .cs-guess { display: inline-block; padding: 0 .3rem; border: 1px dashed var(--amber); border-radius: .4rem; color: var(--ink-soft); font: var(--margin-weight) .6rem/1.35 var(--font-margin); font-synthesis: none; white-space: nowrap; }
 .cs-moment-body { display: grid; gap: .8rem; margin-top: .6rem; padding-bottom: .4rem; }
 .cs-moment-body > section { display: grid; gap: .34rem; }
+.cs-going { display: grid; gap: .1rem; }
+.cs-going > h5 { margin: 0; font: 600 .601rem/1.45 var(--font-ui); }
 .cs-who, .cs-moment-body > section > p, .cs-moment-body .cb-actions > .cb-link { color: var(--ink-soft); font-size: .601rem; }
 
 /* ── People, and what is moving ────────────────────────────────────────── */
@@ -192,7 +202,15 @@ li[data-followed] > .cs-part { font-weight: 700; }
   .cs-count { grid-column: 2; grid-row: 1; margin-top: .24rem; }
   .cs-counted { display: none; }
   .cs-stream { grid-column: 2; grid-row: 2; }
-  .cs-time > figcaption, .cs-numbers { padding-inline-start: 0; }
+  .cs-time > figcaption, .cs-known { inset-block: calc(3.5rem + var(--cs-rows, 1) * .8rem + 1.3462rem) 0; left: 0; display: flex; align-items: center; justify-content: flex-end; border-inline-end: 1px dashed var(--k-ink-faint); }
+.cs-known > small { padding-inline: .5rem; color: var(--k-ink-faint); font: .4808rem/1.4 var(--mono-body); font-style: normal; text-align: end; }
+.cs-lately { display: grid; gap: .3rem; }
+.cs-lately > h3 { padding-inline-start: calc(var(--cs-names) + .5rem); font: 600 .5769rem/1.5 var(--font-ui); }
+.cs-lately li { display: grid; grid-template-columns: var(--cs-names) minmax(0, 1fr) var(--cs-counts); align-items: center; column-gap: .5rem; min-height: 1.15rem; }
+.cs-lately i { display: block; height: .5rem; min-width: 2px; border-radius: 0 4px 4px 0; background: var(--cs-quiet); }
+.cs-lately li[data-followed] i { background: var(--green-deep); }
+.cs-lately li[data-followed] > .cs-part { font-weight: 700; }
+.cs-numbers { padding-inline-start: 0; }
   .cs-chapter-main, .cs-chapter-text > aside { padding-inline-start: 0; }
   .cs-moving > li { grid-template-columns: minmax(0, 1fr) 5rem; }
   .cs-moving p { grid-column: 1 / -1; }
@@ -218,6 +236,7 @@ html[data-high-contrast=true] .cs { --cs-quiet: var(--ink); --line: var(--ink); 
 @media (forced-colors: active) {
   .cs-stream path, .cs-moving path, .cs-key path { fill: CanvasText; }
   li[data-followed] > .cs-stream path { fill: Highlight; }
+  .cs-lately i { background: CanvasText; }
   .cs-pin > i, .cs-mark, .cs-bead[data-now] { background: CanvasText; forced-color-adjust: none; }
   .cs-pin[data-wrong] > i, .cs-mark[data-wrong] { background: Canvas; }
   .cs-handle::-webkit-slider-thumb { background: Highlight; }

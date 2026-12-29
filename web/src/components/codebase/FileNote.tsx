@@ -7,6 +7,7 @@ import { questionsFor } from "../../keating/codebase/practice";
 import { CodeSpans } from "../lesson/CodeSpans";
 import { useDesk } from "./desk";
 import { languageName } from "./labels";
+import { PartStory } from "./story/PartStory";
 
 const MARKS: Partial<Record<SymbolKind, string>> = { function: "ƒ", method: "ƒ", class: "C", interface: "I", struct: "S", enum: "E", trait: "T", type: "T", constant: "=", variable: "=", module: "M", macro: "!", heading: "#" };
 /** Longer lists open on request, so a file everything uses does not push the rest away. */
@@ -55,6 +56,7 @@ export function FileNote({ file, line }: { file: IndexedFile; line?: number }) {
 			<Button size="sm" variant="ghost" glyph="message" onClick={() => desk.ask({ lines: { path: file.path, startLine: 1, endLine: file.lines } })}>Ask about it</Button>
 		</div>
 		{stops.length > 0 && <section><h4>On the tour</h4><ul className="cb-links">{stops.map((stop) => <li key={stop.id}><button type="button" onClick={() => desk.openStop(stop.id)}><span>{tour.stops.indexOf(stop) + 1}. <CodeSpans text={stop.title} /></span></button></li>)}</ul></section>}
+		{desk.story && <PartStory id={file.path} />}
 		{nodes.length > 0 && <section><h4>In this file</h4><Outline nodes={nodes} path={file.path} line={line} />{file.symbolsOmitted ? <p className="cb-faint">{file.symbolsOmitted} smaller names are not listed.</p> : null}</section>}
 		<Links title="Used by" uses={usedBy(file.path).filter((use) => !tests.has(use.path))} />
 		<Links title="Uses" uses={uses(file.path)} />

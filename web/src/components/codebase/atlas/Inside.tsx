@@ -2,6 +2,7 @@ import { memo } from "react";
 import type { IndexedFile, IndexedSymbol, PlateSpace, Rect } from "../../../../../shared/codebase/index.js";
 import type { CodebaseMap } from "../../../keating/codebase/map";
 import type { ModuleProgress } from "../../../keating/codebase/progress";
+import { heatColour, type HeatNow } from "./shade";
 import { fit } from "./zoom";
 
 /** Size of the small names in pixels, and the width of one letter at that size. */
@@ -39,7 +40,7 @@ function FilePicture({ file, frame, names, unit }: { file: IndexedFile; frame: R
 }
 
 /** What a box holds, drawn small: the level it opens, or the outline of a file. */
-export const Inside = memo(function Inside({ map, id, space, frame, states, names, unit }: {
+export const Inside = memo(function Inside({ map, id, space, frame, states, names, unit, heat, most }: {
 	map: CodebaseMap;
 	id: string;
 	space: PlateSpace;
@@ -49,6 +50,9 @@ export const Inside = memo(function Inside({ map, id, space, frame, states, name
 	names: boolean;
 	/** How much larger than usual the learner's text is. */
 	unit: number;
+	/** Shades what is inside on the scale of the level around it, so one shade means one amount everywhere on screen. */
+	heat?: HeatNow;
+	most: number;
 }) {
 	const { nodes, index } = map.atlas;
 	const node = nodes.get(id)!;
@@ -64,7 +68,7 @@ export const Inside = memo(function Inside({ map, id, space, frame, states, name
 				const name = nodes.get(box.id)!.name;
 				const label = names && height >= 15 * unit ? short(name.slice(name.lastIndexOf("/") + 1), width / unit) : "";
 				return <g key={box.id}>
-					<rect x={box.x} y={box.y} width={box.width} height={box.height} rx={3 / scale} data-state={states.get(box.id)?.state} />
+					<rect x={box.x} y={box.y} width={box.width} height={box.height} rx={3 / scale} data-state={heat ? undefined : states.get(box.id)?.state} data-absent={heat && !heat.heat.isThere(box.id, heat.step) || undefined} style={heat && { fill: heatColour(heat.heat.edits(box.id, heat.step), most) }} />
 					{label && <text x={box.x + (LETTERS.pad * unit) / scale} y={box.y + (LETTERS.size * 1.15 * unit) / scale} fontSize={(LETTERS.size * unit) / scale}>{label}</text>}
 				</g>;
 			})}
