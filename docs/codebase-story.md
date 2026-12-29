@@ -36,6 +36,21 @@ How much a change matters is judged by how much of today's code comes from it, h
 
 The same commits always give the same story. No model reads or writes any of it.
 
+### One folder of a repository
+
+A repository can hold many packages, and Keating also opens one folder of it. Its story is then about that folder alone. Only what changed the folder counts, in every figure, chapter and trend, and nobody is met who never touched it. A folder next to it can neither arrive nor go away. The story begins with the commit that made the folder, and goes on to the latest commit of the repository, so that a folder which was left alone is told as such.
+
+A file that was moved in brings its past with it, under whatever name it had. A version counts when its tag names the folder, such as `queue-v1.2`, or when the folder's own changelog lists it. Of the issues and pull requests, those are told that a commit to the folder names, because nobody says which folder the others are about.
+
+| Read from | How Keating knows what changed the folder |
+| --- | --- |
+| A folder on this computer | From the files that each commit changed, with renames followed across the border of the folder |
+| GitHub | GitHub lists the commits by path. What the files went through before they were moved there is missing, and so is which files each commit changed |
+| Tangled | From the files, where Tangled hands them over for every commit back to the first. Otherwise it lists the commits by path |
+| Radicle | It cannot be known. A seed does not say which files a commit changed, and the story says that instead of guessing |
+
+What the repository says of itself as a whole is not read then. When the folder has no word on what it is for or how to join in, "What is missing" says so.
+
 ## How a reason is known
 
 Every reason says which of three kinds it is:
@@ -105,7 +120,7 @@ It writes two files to `.keating/outputs/codebases/<repository>/`:
 | `--seed=TEXT` | Another word gives other questions |
 | `--json` | Prints the data and writes nothing |
 
-**A folder** is read with `git` alone, and nobody is asked for anything. That is the most complete record there is of the commits: every one of them, and every file they changed. It has no issues and pull requests, because git does not keep them. Requests that Entire recorded are used when their records are on this computer, so look at `story.md` before you share one about a repository of your own.
+**A folder on this computer** is read with `git` alone, and nobody is asked for anything. That is the most complete record there is of the commits: every one of them, and every file they changed. It has no issues and pull requests, because git does not keep them. Requests that Entire recorded are used when their records are on this computer, so look at `story.md` before you share one about a repository of your own.
 
 **A repository on a forge** is asked for once an hour at most. On GitHub that takes up to ten of the sixty questions that it answers a visitor in an hour. If fewer are left, Keating says until when to wait.
 
@@ -138,6 +153,7 @@ A clone that was made with `--depth` has only its latest commits, and one that w
 | [`story/github.ts`](../shared/codebase/story/github.ts), [`tangled.ts`](../shared/codebase/story/tangled.ts), [`radicle.ts`](../shared/codebase/story/radicle.ts) | One reader for each forge |
 | [`story/git-log.ts`](../shared/codebase/story/git-log.ts) | Reads the output of `git log` while it arrives |
 | [`story/build.ts`](../shared/codebase/story/build.ts) | `buildStory`: from an index, the files and a history to the story |
+| [`story/folder.ts`](../shared/codebase/story/folder.ts) | `pastOfFolder`: what a history says about the one folder that an index covers |
 | [`story/changes.ts`](../shared/codebase/story/changes.ts) | From commits to pieces of work, and how much of each is still in the code |
 | [`story/reasons.ts`](../shared/codebase/story/reasons.ts), [`cues.ts`](../shared/codebase/story/cues.ts) | Which words are a problem, a reason or something that was turned down |
 | [`story/moments.ts`](../shared/codebase/story/moments.ts), [`eras.ts`](../shared/codebase/story/eras.ts), [`threads.ts`](../shared/codebase/story/threads.ts), [`direction.ts`](../shared/codebase/story/direction.ts) | Turning points, chapters, what is worked on now, and where it is going |
@@ -167,7 +183,7 @@ Everything in a history was written by strangers. Control characters, e-mail add
 Write a `HistoryReader` ([`history.ts`](../shared/codebase/story/history.ts)) and return it from `createHistoryReader`. The story, the pages and the command need no change. What it promises:
 
 1. **Commits** come newest first, with none left out between the first and the last of them. `complete` is true only when the last one is the very first commit.
-2. **Files** of a commit are given only when they are known for every commit from the latest one back. One commit whose files are known would otherwise speak for all.
+2. **Files** of a commit are given only when they are known for every commit from the latest one back. One commit whose files are known would otherwise speak for all. They also decide which commits belong to a folder. A source that can list the commits to a folder itself does so and names the folder in `folder`.
 3. **What it could not read** goes into `gaps`, one plain sentence each, in words that a learner can use. What fails after the first answer is left out and said. It does not lose what was read.
 4. **What it costs** is in `cost`, and `allowance()` says for nothing how many questions are left. It never asks again in a loop.
 5. **Addresses of people** never leave it. `plainLine`, `cleanWords` and `withoutAddresses` help with that.
