@@ -938,9 +938,11 @@ export function FlashcardRenderer({
 	const handleKeyDown = useCallback(
 		(event: React.KeyboardEvent<HTMLDivElement>) => {
 			const target = event.target as HTMLElement;
-			if (target.closest("button, input, select, textarea, a")) return;
+			if (event.altKey || event.ctrlKey || event.metaKey || target.closest("input, select, textarea, [role=combobox], [role=listbox]")) return;
 			if (!current || ratingLockRef.current) return;
 			if (event.key === " " || event.key === "Enter") {
+				// On a control they press it. Digits and arrows mean the round wherever the focus is in it.
+				if (target.closest("button, a, summary")) return;
 				event.preventDefault();
 				toggleReveal();
 				return;
@@ -963,6 +965,12 @@ export function FlashcardRenderer({
 		[current, goTo, handleRate, revealed, toggleReveal],
 	);
 
+	const holdFocus = () => containerRef.current?.focus({ preventScroll: true });
+	/** The button is gone once the answer shows, so the focus stays with the round and the rating keys work. */
+	const revealFromButton = () => { toggleReveal(); holdFocus(); };
+	/** At its end of the deck the button is disabled, which would drop the focus. */
+	const step = (delta: 1 | -1) => { goTo(delta); if (index + delta === 0 || index + delta === cards.length - 1) holdFocus(); };
+
 	if (finished) {
 		if (!arena) return <LessonFrame glyph="layers" kind="Flashcards" title={deck.title}>
 			<CompletionMark detail={reviewedCount ? `${reviewedCount} reviewed · ${lapseCount ? `${lapseCount} missed the first time` : "all recalled"}` : "No cards in this round."}>Round complete</CompletionMark>
@@ -981,6 +989,7 @@ export function FlashcardRenderer({
 	}
 
 	const nextIntervals = computeNextIntervals(current.srs);
+	const plain = isPlainText(current);
 	const previewGrade = drag.previewGrade;
 	const exitClass = exiting
 		? exiting.viaSwipe
@@ -989,7 +998,6 @@ export function FlashcardRenderer({
 		: "";
 	const impactMeta = exiting ? RATING_META[exiting.rating] : null;
 	const impactPoints = exiting
-	const plain = isPlainText(current);
 		? reviewPoints(exiting.rating, nextStreak(streak, exiting.rating))
 		: 0;
 	const cardStyle: React.CSSProperties = {
@@ -1006,9 +1014,9 @@ export function FlashcardRenderer({
 		<LessonFrame glyph="layers" title={deck.title} kind="Flashcards" footer={<>
 			<IconButton glyph={soundOn ? "speaker" : "mute"} label={soundOn ? "Mute sounds" : "Turn sounds on"} pressed={soundOn} onClick={toggleSound}/>
 			<IconButton glyph="bookmark" label={bookmarkIds.has(current.id) ? "Remove bookmark" : "Bookmark card"} pressed={bookmarkIds.has(current.id)} onClick={()=>toggleBookmark(current.id)}/>
-			<button disabled={index === 0 || Boolean(exiting)} onClick={()=>goTo(-1)}>Back</button>
-			<button disabled={(index >= cards.length-1 && !returning) || Boolean(exiting)} onClick={()=>goTo(1)}>Skip</button>
-			{!revealed && <button className="lesson-primary k-lift" onClick={toggleReveal}>Reveal <Kbd>Space</Kbd></button>}
+			<button disabled={index === 0 || Boolean(exiting)} onClick={()=>step(-1)}>Back</button>
+			<button disabled={(index >= cards.length-1 && !returning) || Boolean(exiting)} onClick={()=>step(1)}>Skip</button>
+			{!revealed && <button className="lesson-primary k-lift" onClick={revealFromButton}>Reveal <Kbd>Space</Kbd></button>}
 		</>}>
 			<Meter label="Card position" tone="ink" value={index+1} max={cards.length} valueText={`${index+1} of ${cards.length}`}/>
 			<button className="lesson-face" {...gestureHandlers} aria-pressed={revealed} onClick={event=>{if(event.detail === 0) toggleReveal();}} style={{touchAction:revealed ? "none" : "pan-y"}}>
@@ -1193,13 +1201,13 @@ export function FlashcardRenderer({
 
 				{!revealed ? (
 					<div className={gameStyles.controls}>
-						<button type="button" onClick={() => goTo(-1)} disabled={index === 0} className={cx(gameStyles.controlButton, "activity-back-action")}>
+						<button type="button" onClick={() => step(-1)} disabled={index === 0} className={cx(gameStyles.controlButton, "activity-back-action")}>
 							<KeatingGlyph name="chevl" size={16} /> Back
 						</button>
-						<button type="button" onClick={toggleReveal} className={cx(gameStyles.controlButton, gameStyles.revealButton, "activity-main-action recall-reveal")}>
+						<button type="button" onClick={revealFromButton} className={cx(gameStyles.controlButton, gameStyles.revealButton, "activity-main-action recall-reveal")}>
 							<KeatingGlyph name="bulb" size={16} /> Reveal answer
 						</button>
-						<button type="button" onClick={() => goTo(1)} disabled={index >= cards.length - 1 && !returning} className={cx(gameStyles.controlButton, "activity-back-action")}>
+						<button type="button" onClick={() => step(1)} disabled={index >= cards.length - 1 && !returning} className={cx(gameStyles.controlButton, "activity-back-action")}>
 							Skip <KeatingGlyph name="chevr" size={16} />
 						</button>
 					</div>
