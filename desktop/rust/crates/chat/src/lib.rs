@@ -37,4 +37,5 @@ mod transcript;
 mod welcome;
 
 pub use chat::{Chat, ChatEvent, Way, Ways};
+pub use connect::{Connect, ConnectedNow};
 pub use welcome::{Starter, Welcome};

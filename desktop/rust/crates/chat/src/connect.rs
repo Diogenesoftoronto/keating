@@ -24,7 +24,10 @@ enum With {
     OwnKey,
 }
 
-pub(crate) struct Connect {
+/// Lets the learner say who should answer, and connects them. It tells with [`ConnectedNow`] that somebody can.
+pub struct Connect {
+    /// It stands on a page that says already what it is about.
+    is_bare: bool,
     with: With,
     provider: Arc<Provider>,
     key: Entity<InputState>,
@@ -37,7 +40,7 @@ pub(crate) struct Connect {
 }
 
 /// Somebody can answer now.
-pub(crate) struct ConnectedNow;
+pub struct ConnectedNow;
 
 impl EventEmitter<ConnectedNow> for Connect {}
 
@@ -58,7 +61,7 @@ fn left_behind<'a>(keys: impl IntoIterator<Item = &'a String>) -> Option<String>
 
 impl Connect {
     /// `wanted` is the provider whose key is missing, when there is one.
-    pub(crate) fn new(wanted: Option<&str>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(wanted: Option<&str>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let key = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder("Paste your key"));
         let typing = cx.subscribe(&key, |connect, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::PressEnter { .. }) {
@@ -71,6 +74,7 @@ impl Connect {
         let may_sign_in = keating.account.is_some() && !is_signed_in;
         let with = if may_sign_in && wanted.is_none() { With::Keating } else { With::OwnKey };
         let mut connect = Self {
+            is_bare: false,
             with,
             provider: wanted.unwrap_or_else(|| models::providers()[0].clone()),
             key,
@@ -81,6 +85,21 @@ impl Connect {
         };
         connect.turn_to(with, cx);
         connect
+    }
+
+    /// For a page that says already what it is about: without a card and a title, and with the learner's account first.
+    pub fn on_a_page(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let mut connect = Self::new(None, window, cx);
+        connect.is_bare = true;
+        if cx.keating().account.is_some() {
+            connect.with = With::Keating;
+        }
+        connect
+    }
+
+    /// Whether the learner wants Keating's own model, and not one with a key of theirs.
+    pub fn is_with_keating(&self) -> bool {
+        self.with == With::Keating
     }
 
     fn turn_to(&mut self, with: With, cx: &mut Context<Self>) {
@@ -128,7 +147,7 @@ impl Connect {
         cx.notify();
     }
 
-    pub(crate) fn is_waiting(&self) -> bool {
+    pub fn is_waiting(&self) -> bool {
         self.waiting.is_some()
     }
 
@@ -272,6 +291,10 @@ impl Render for Connect {
         } else {
             self.own_key(cx)
         };
+        let problem = self.problem.clone().map(|problem| warning(problem, cx));
+        if self.is_bare {
+            return div().w_full().flex().flex_col().gap(rem(0.5)).child(ways).children(problem).into_any_element();
+        }
         card()
             .hard()
             .w_full()
@@ -283,7 +306,8 @@ impl Render for Connect {
                     .line_height(relative(1.5)),
             )
             .child(ways)
-            .children(self.problem.clone().map(|problem| warning(problem, cx)))
+            .children(problem)
+            .into_any_element()
     }
 }
 

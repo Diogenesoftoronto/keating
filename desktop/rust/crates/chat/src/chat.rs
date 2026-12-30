@@ -173,7 +173,10 @@ impl Chat {
             _opening: None,
             _following: Vec::new(),
         };
-        chat.turn_to(chat.new_page(), window, cx);
+        // Nothing is written here yet. What the learner began before and did not send comes back.
+        chat.page = chat.new_page();
+        let draft = cx.keating().lessons.read(cx).draft(&chat.page);
+        chat.composer.update(cx, |composer, cx| composer.go_on_with(draft, window, cx));
         chat
     }
 
