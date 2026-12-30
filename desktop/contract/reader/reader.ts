@@ -1,158 +1,240 @@
 /**
- * Reads a learner's codebase for the desktop app in Blood, with the same code as the web app and the command line
- * (shared/codebase). It calls no model and no network.
+ * Reads codebases for the desktop apps, with the same code as the web app and the command line (shared/codebase). It
+ * calls no model. The network is asked for repositories on a forge, and only when a learner opens one.
  *
- * The app starts it as a child of its own when a learner opens a folder, so that a large codebase never keeps the
- * lessons waiting. It speaks JSON lines like the host process (desktop/contract/host):
- *
- *   {"id":1,"method":"open","params":{"directory":"/home/ada/project"}}   what the codebase is, and a tour of it
- *   {"id":2,"method":"plate","params":{"id":"src"}}                       one level of the map, laid out
- *   {"id":3,"method":"file","params":{"path":"src/main.ts"}}              a file with what is known about it
- *   {"id":4,"method":"search","params":{"query":"where are lessons kept"}}
- *
- * While it reads a folder it tells {"event":"progress","payload":{"phase":"fetching","done":12,"total":80}}. It ends
- * when its input does.
+ * An app starts it as a child of its own when a learner first looks at a codebase, so that a large one never keeps the
+ * lessons waiting. It speaks JSON lines like the host process (desktop/contract/host), and ends when its input does.
+ * The methods are in desktop/contract/README.md.
  */
-import { execFile } from "node:child_process";
 import { Console } from "node:console";
-import { homedir } from "node:os";
+import { homedir, setPriority } from "node:os";
 import { resolve } from "node:path";
-import { promisify } from "node:util";
-import {
-	atlasPlate, buildAtlas, buildCodebaseIndex, buildTour, layoutPlate, linkKey, plateCaption, searchCodebase,
-	type Atlas, type AtlasNeighbour, type AtlasNode, type BuiltIndex, type CodebaseTour,
-} from "../../../shared/codebase/index.js";
+import { isMainThread } from "node:worker_threads";
+import { buildAtlas, searchCodebase, targetOf, type Atlas, type RepoRef } from "../../../shared/codebase/index.js";
 import { languageName } from "../../../shared/codebase/tour.js";
-import { createLocalSource } from "../../../src/core/codebase-source.js";
+import { bankWithStory } from "../../../web/src/keating/codebase/course-story.js";
+import { dueQuestions, withAnswer, withFilmWatched, withStopRead, type CodebaseProgress } from "../../../web/src/keating/codebase/progress.js";
+import type { TutorStance } from "../../../web/src/keating/codebase/tutor.js";
 import { readLines } from "../host/lines.js";
+import { about, failureOf, forget, known, open, openFolder, Trouble, update, type Study, type Work } from "./desk.js";
+import * as files from "./files.js";
+import type { ReadFolder } from "./folder.js";
+import { serveGallery, shelf } from "./gallery.js";
+import { lookUp, note } from "./note.js";
+import { overview } from "./overview.js";
+import { plate } from "./plate.js";
+import { deleteCodebase, openShelf, settled } from "./shelf.js";
+import { doJobs, installWorkers, runInFolder } from "./threads.js";
+import * as tutor from "./tutor.js";
 
-/** Longer files are shown up to here. */
+type Params = Record<string, unknown>;
+type Method = (params: Params, work: Work) => unknown;
+
+const VERSION = 1;
+/** Longer files are shown up to here in the answers to `file`. */
 const MOST_TEXT = 512 * 1024;
 const PROGRESS_MS = 100;
+/** Behind the lessons, whatever it has to read. */
+const NICE = 10;
 
 const answers = process.stdout;
-// Whatever a library prints must not be mistaken for an answer.
-globalThis.console = new Console(process.stderr, process.stderr);
-const send = (message: Record<string, unknown>) => { answers.write(`${JSON.stringify(message)}\n`); };
+const send = (message: Params) => { answers.write(`${JSON.stringify(message)}\n`); };
 
-interface Opened { built: BuiltIndex; atlas: Atlas; tour: CodebaseTour }
-let opened: Opened | undefined;
-
-const known = (): Opened => {
-	if (!opened) throw new Error("No codebase is open.");
-	return opened;
-};
 const text = (value: unknown, name: string): string => {
 	if (typeof value !== "string") throw new Error(`${name} must be a text.`);
 	return value;
 };
+const whole = (value: unknown): number | undefined => (typeof value === "number" && Number.isInteger(value) && value > 0 ? value : undefined);
+const lines = (value: unknown) => {
+	const { startLine, endLine } = (value ?? {}) as { startLine?: unknown; endLine?: unknown };
+	const [first, last] = [whole(startLine), whole(endLine)];
+	return first && last ? { startLine: Math.min(first, last), endLine: Math.max(first, last) } : undefined;
+};
+const record = (value: unknown) => (value && typeof value === "object" && "stops" in value && "questions" in value ? value as CodebaseProgress : undefined);
 
-const box = ({ id, kind, name, path, purpose, files, lines }: AtlasNode) => ({ id, kind, name, path, purpose, files: files.length, lines });
-const neighbour = ({ node, count }: AtlasNeighbour) => ({ ...box(node), count });
+/* What a folder is, for an app that shows one at a time and keeps nothing */
 
-/**
- * A folder can bring settings for git that name programs, and git runs these when somebody only looks at the files.
- * They are taken back for this process. What learners have set for all of their folders stays.
- */
-async function disarmGit(directory: string) {
-	const { stdout } = await promisify(execFile)("git", ["-C", directory, "config", "--list", "--show-scope", "--name-only", "-z"]).catch(() => ({ stdout: "" }));
-	const words = stdout.split("\0");
-	const filters = words.filter((name, at) => at % 2 === 1 && /^(?:local|worktree)$/.test(words[at - 1]!) && /^filter\./i.test(name));
-	const taken = [["core.fsmonitor", "false"], ...filters.map((name) => [name, /\.required$/i.test(name) ? "false" : ""])];
-	taken.forEach(([name, value], at) => Object.assign(process.env, { [`GIT_CONFIG_KEY_${at}`]: name, [`GIT_CONFIG_VALUE_${at}`]: value }));
-	// What a partial clone left out would come from the network, and by a program that the folder may name.
-	Object.assign(process.env, { GIT_CONFIG_COUNT: String(taken.length), GIT_NO_LAZY_FETCH: "1" });
-}
+let folder: (ReadFolder & { atlas: Atlas; files: Map<string, string> }) | undefined;
+const opened = () => {
+	if (!folder) throw new Error("No codebase is open.");
+	return folder;
+};
 
-async function open(params: Record<string, unknown>) {
-	const directory = resolve(text(params.directory, "The folder").replace(/^~(?=\/|$)/, homedir()));
-	await disarmGit(directory);
+const simple: Record<string, Method> = {
+	async open(params, { signal }) {
+		const directory = resolve(text(params.directory, "The folder").replace(/^~(?=\/|$)/, homedir()));
+		let last = 0;
+		const read = (await runInFolder({ kind: "folder", directory }, {
+			signal, onProgress({ phase, filesDone: done, filesTotal: total }) {
+				if (Date.now() - last < PROGRESS_MS) return;
+				last = Date.now();
+				send({ event: "progress", payload: { phase, done, total } });
+			},
+		}))!;
+		folder = { ...read, atlas: buildAtlas(read.index), files: new Map(read.texts) };
+		const { index, tour } = read;
+		const { repo, stats, readme, license, packages, entryPoints, dependencies, skipped } = index;
+		return {
+			directory, name: repo.name, commit: repo.sha.slice(0, 10), changed: repo.dirty === true, summary: packages.find(({ description }) => description)?.description ?? readme?.summary ?? "",
+			title: readme?.title ?? repo.name, licence: license?.spdx ?? "", files: stats.analysedFiles, lines: stats.lines,
+			languages: stats.languages.slice(0, 5).map(({ language, lines }) => ({ name: languageName(language), lines })),
+			doors: entryPoints.slice(0, 6).map(({ file, name, reason, line }) => ({ path: index.files[file]!.path, name, reason, line: line ?? 1 })),
+			libraries: dependencies.slice(0, 10).map(({ name }) => name),
+			left: skipped.reduce((sum, { count }) => sum + count, 0),
+			tour: tour.stops.map(({ id, title, path, startLine, endLine, why, symbols }) => ({ id, title, path, startLine, endLine, why, symbols })),
+		};
+	},
+	plate: ({ id, width, height }) => plate(opened().atlas, { id: text(id, "The place"), width, height }),
+	file({ path }) {
+		const { index, files, atlas } = opened();
+		const at = index.files.findIndex((one) => one.path === path);
+		const all = files.get(text(path, "The path"));
+		if (at < 0 || all === undefined) throw new Error("This file was not read.");
+		const { language, lines, summary, symbols, imports, category } = index.files[at]!;
+		const place = atlas.chains[at]!.at(-2) ?? "";
+		return {
+			path, syntax: /\.[jt]sx$/.test(text(path, "The path")) ? text(path, "The path").slice(-3) : language ?? "", lines, category, summary: summary ?? "", place, text: all.slice(0, MOST_TEXT), cut: all.length > MOST_TEXT,
+			symbols: symbols.map(({ name, kind, line, endLine, doc, parent }) => ({ name, kind, line, endLine, doc: doc ?? "", parent: parent ?? "" })),
+			uses: imports.map(({ to, line, names }) => ({ path: index.files[to]!.path, line, names: names ?? [] })),
+			usedBy: index.files.flatMap((one) => one.imports.filter(({ to }) => to === at).slice(0, 1).map(({ line, names }) => ({ path: one.path, line, names: names ?? [] }))),
+		};
+	},
+	search({ query }) {
+		const { index, files } = opened();
+		return searchCodebase(index, text(query, "The question"), { files, limit: 20 });
+	},
+};
+
+/* Every codebase a learner has, on a shelf that lasts */
+
+let views: ReadonlySet<string> = new Set();
+
+/** The learner's answers that are due again, among the questions there are. */
+const due = ({ codebase: { documents: { questions, index } }, story }: Study, progress: CodebaseProgress | undefined, now: number) =>
+	progress ? dueQuestions(bankWithStory(questions, index, story.current().story), progress, now).length : 0;
+
+/** Whatever may go wrong with a forge comes back as words for the learner. */
+const orFailure = (work: () => Promise<unknown>) => work().catch((error: unknown) => {
+	if (error instanceof Trouble) return { failure: error.failure };
+	throw error;
+});
+const asked = ({ sight, progress, hasMovedOn }: Params): tutor.Asked => ({ views, sight: sight as tutor.Asked["sight"], progress: record(progress), hasMovedOn: hasMovedOn === true });
+
+const lasting: Record<string, Method> = {
+	begin({ directory, ready, views: shown }) {
+		openShelf(directory === undefined ? undefined : text(directory, "The folder"));
+		serveGallery(ready === undefined ? undefined : text(ready, "The folder"));
+		views = new Set(Array.isArray(shown) ? shown.map(String) : []);
+		return {};
+	},
+	shelf: ({ progress }) => shelf(Array.isArray(progress) ? progress.flatMap((one) => record(one) ?? []) : []),
+	async forget({ key }) { forget(text(key, "The codebase")); await deleteCodebase(text(key, "The codebase"), { progress: false }); return {}; },
+	open: ({ link, folder: directory }, work) => orFailure(async () => about(await (directory === undefined ? open(text(link, "The link"), work) : openFolder(text(directory, "The folder"), work)))),
+	update: ({ key, progress }, work) => orFailure(async () => {
+		const { study, ...rest } = await update(await known(key), record(progress), work);
+		return { about: about(study), ...rest };
+	}),
+	about: async ({ key }) => about(await known(key)),
+	async overview({ key, progress }) { const study = await known(key); return overview(study, views, due(study, record(progress), Date.now())); },
+	/** Finds or reads how it came to be. The answer comes when there is something to show; ask for the overview then. */
+	async story({ key, again }) { const { story } = await known(key); await (again === true ? story.read() : story.look()); return { status: story.current().status }; },
+	async tree({ key, open, path, filter }) {
+		return files.tree(await known(key), Array.isArray(open) ? open.map(String) : null, typeof path === "string" ? path : undefined, typeof filter === "string" ? filter : "");
+	},
+	file: async ({ key, path }, { signal }) => files.file(await known(key), text(path, "The path"), signal),
+	name: async ({ key, path, name, line }) => files.name(await known(key), text(path, "The path"), text(name, "The name"), whole(line) ?? 1),
+	async lines({ key, path, ...range }) {
+		const { startLine, endLine } = lines(range) ?? { startLine: 1, endLine: 1 };
+		const study = await known(key);
+		return { url: files.linesOnForge(study, text(path, "The path"), startLine, endLine), ...await tutor.quote(study, { path: text(path, "The path"), startLine, endLine }) };
+	},
+	note: async ({ key, path, line, looking }) => note(await known(key), text(path, "The path"), whole(line), lines(looking), views),
+	/** Looks up more about why a file is as it is, and gives the note with it. */
+	why: ({ key, path, line, looking, what }, { signal }) => orFailure(async () => {
+		const study = await known(key);
+		await lookUp(study, text(what, "The question"), text(path, "The path"), lines(looking), signal).catch((error: unknown) => {
+			signal.throwIfAborted();
+			throw new Trouble(study.codebase.folder ? { title: "Git could not say", message: error instanceof Error ? error.message : String(error), retry: true } : failureOf(error, targetOf(study.codebase.repo) as RepoRef));
+		});
+		return note(study, text(path, "The path"), whole(line), lines(looking), views);
+	}),
+	find: async ({ key, query, deep }, { signal }) => files.find(await known(key), text(query, "The words"), deep === true, signal),
+	fill: async ({ key }, { signal }) => files.readRest(await known(key), signal),
+	plate: async ({ key, id, width, height }) => plate((await known(key)).map.atlas, { id: text(id, "The place"), width, height }),
+	/** The documents as the web app keeps them, for views that have their own rules in Rust or their own drawing. */
+	async document({ key, name }) {
+		const { codebase: { documents }, course, story } = await known(key);
+		if (name === "course") return course();
+		if (name === "story") return story.current().story ?? null;
+		if (name === "tour" || name === "questions" || name === "updates") return documents[name];
+		throw new Error("There is no such document.");
+	},
+	/** What the learner did, in the web app's own record. The app keeps what comes back. */
+	async did({ key, progress, stop, question, credit, helped, film }) {
+		const { codebase: { documents }, story } = await known(key);
+		const before = record(progress);
+		if (!before) throw new Error("The record of the learner is missing.");
+		const now = Date.now();
+		if (typeof stop === "string") return withStopRead(before, stop, now);
+		if (typeof film === "string") return withFilmWatched(before, film, now);
+		const found = bankWithStory(documents.questions, documents.index, story.current().story).questions.find(({ id }) => id === question);
+		if (!found) throw new Error("There is no such question.");
+		return withAnswer(before, found, Number(credit) || 0, now, helped === true);
+	},
+	async "tutor.prompt"({ key, stance, ...params }) { return { text: tutor.prompt(await known(key), stance === "answer" ? "answer" : "guide" satisfies TutorStance, asked(params)) }; },
+	"tutor.tools": async ({ key, ...params }) => tutor.tools(await known(key), asked(params)),
+	"tutor.use": async ({ key, name, arguments: given, ...params }, { signal }) => tutor.useTool(await known(key), text(name, "The tool"), (given ?? {}) as Params, asked(params), signal),
+	"tutor.arrive": async ({ key, kept }) => { const study = await known(key); return tutor.arrive(about(study).chat, study.codebase.repo.sha, typeof kept === "string" ? kept : undefined); },
+	"tutor.cite": async ({ key, markdown, stays, writtenAt }) => ({ markdown: tutor.cite(await known(key), text(markdown, "The text"), Array.isArray(stays) ? stays : [], whole(writtenAt)) }),
+	"tutor.starters": async ({ key, view }) => tutor.starters(await known(key), String(view), views),
+};
+
+const methods = new Map<string, Method>([...Object.entries(simple), ...Object.entries(lasting).map(([name, method]) => [`code.${name}`, method] as const)]);
+
+/** Jobs that can be stopped, by the name that the app gave them. */
+const running = new Map<string, AbortController>();
+
+async function answer({ method: name, params = {} }: { method?: unknown; params?: Params }): Promise<unknown> {
+	if (name === "stop") { running.get(String(params.job))?.abort(); return {}; }
+	const method = typeof name === "string" ? methods.get(name) : undefined;
+	if (!method) throw new Error("The reader has no such method.");
+	const stop = new AbortController();
+	const job = typeof params.job === "string" ? params.job : undefined;
+	if (job) running.set(job, stop);
 	let last = 0;
-	const built = await buildCodebaseIndex(createLocalSource(directory), {
-		onProgress: ({ phase, filesDone: done, filesTotal: total }) => {
-			if (Date.now() - last < PROGRESS_MS) return;
-			last = Date.now();
-			send({ event: "progress", payload: { phase, done, total } });
-		},
-	});
-	const { index, files } = built;
-	if (!index.files.length) throw new Error("There is nothing to read in this folder.");
-	opened = { built, atlas: buildAtlas(index), tour: buildTour(index, files) };
-	const { repo, stats, readme, license, packages, entryPoints, dependencies, skipped } = index;
-	return {
-		directory, name: repo.name, commit: repo.sha.slice(0, 10), changed: repo.dirty === true, summary: packages.find(({ description }) => description)?.description ?? readme?.summary ?? "",
-		title: readme?.title ?? repo.name, licence: license?.spdx ?? "", files: stats.analysedFiles, lines: stats.lines,
-		languages: stats.languages.slice(0, 5).map(({ language, lines }) => ({ name: languageName(language), lines })),
-		doors: entryPoints.slice(0, 6).map(({ file, name, reason, line }) => ({ path: index.files[file]!.path, name, reason, line: line ?? 1 })),
-		libraries: dependencies.slice(0, 10).map(({ name }) => name),
-		left: skipped.reduce((sum, { count }) => sum + count, 0),
-		tour: opened.tour.stops.map(({ id, title, path, startLine, endLine, why, symbols }) => ({ id, title, path, startLine, endLine, why, symbols })),
+	const tell: Work["tell"] = (stage) => {
+		if (!job || stop.signal.aborted || (Date.now() - last < PROGRESS_MS && stage.steps.some(({ done, total }) => done !== undefined && done < total!))) return;
+		last = Date.now();
+		send({ event: "code.progress", payload: { job, stage } });
 	};
+	try {
+		return await method(params, { signal: stop.signal, tell });
+	} catch (error) {
+		if (stop.signal.aborted) return { stopped: true };
+		throw error;
+	} finally { if (job) running.delete(job); }
 }
 
-/** The tip of the arrow at the end of a line between two boxes, or at its start for a link that goes back. */
-function tip(d: string, back: boolean): string {
-	const numbers = d.match(/-?[\d.]+/g)!.map(Number);
-	const [startX, startY] = numbers as [number, number];
-	if (numbers.length === 3) {
-		const [x, behind] = back ? [startX, 7] : [numbers[2]!, -7];
-		return `M${x + behind} ${startY - 4}L${x} ${startY}L${x + behind} ${startY + 4}z`;
-	}
-	const [x, y] = back ? [startX, startY] : numbers.slice(-2) as [number, number];
-	// A line between two boxes of one row ends at the bottom of both.
-	const behind = back || y === startY ? 7 : -7;
-	return `M${x - 4} ${y + behind}L${x} ${y}L${x + 4} ${y + behind}z`;
-}
+/** What was changed last is written down before the program ends. */
+const leave = () => { void settled().finally(() => process.exit(0)); };
 
-function plate({ id, width, height }: Record<string, unknown>) {
-	const { atlas } = known();
-	const level = atlasPlate(atlas, text(id, "The place"));
-	const room = { boxMin: 168, boxMax: 420, head: 88, innerMin: 0, innerMax: 0, pad: 0, gapX: 18, gapY: 46, width: Number(width) || 760, height: Number(height) || 420 };
-	const { boxes, lines, ...size } = layoutPlate(level, room);
-	const all = new Map([...level.rows.flat(), ...(level.rest ? [level.rest] : []), ...level.around].map((node) => [node.id, node]));
-	return {
-		...box(level.node), width: size.width, height: size.height, caption: plateCaption(level), trail: level.trail.map(({ id, name }) => ({ id, name })),
-		boxes: boxes.map(({ id, x, y, width, height }) => ({ ...box(all.get(id)!), x, y, width, height })),
-		links: lines.filter(({ implied }) => !implied).map(({ d, down, up }) => ({ d, tips: (down ? tip(d, false) : "") + (up ? tip(d, true) : ""), circular: up !== undefined && level.upward.has(linkKey(up)) })),
-		beside: [...(level.rest ? [level.rest] : []), ...level.around].map(box), usedBy: level.usedBy.map(neighbour), uses: level.uses.map(neighbour),
-		libraries: level.libraries.map(({ name }) => name), doors: level.doors.map(({ box, path, entry }) => ({ box, path, name: entry.name, reason: entry.reason })),
-	};
-}
-
-function file({ path }: Record<string, unknown>) {
-	const { built: { index, files }, atlas } = known();
-	const at = index.files.findIndex((one) => one.path === path);
-	const whole = files.get(text(path, "The path"));
-	if (at < 0 || whole === undefined) throw new Error("This file was not read.");
-	const { language, lines, summary, symbols, imports, category } = index.files[at]!;
-	const place = atlas.chains[at]!.at(-2) ?? "";
-	return {
-		path, syntax: /\.[jt]sx$/.test(text(path, "The path")) ? text(path, "The path").slice(-3) : language ?? "", lines, category, summary: summary ?? "", place, text: whole.slice(0, MOST_TEXT), cut: whole.length > MOST_TEXT,
-		symbols: symbols.map(({ name, kind, line, endLine, doc, parent }) => ({ name, kind, line, endLine, doc: doc ?? "", parent: parent ?? "" })),
-		uses: imports.map(({ to, line, names }) => ({ path: index.files[to]!.path, line, names: names ?? [] })),
-		usedBy: index.files.flatMap((one) => one.imports.filter(({ to }) => to === at).slice(0, 1).map(({ line, names }) => ({ path: one.path, line, names: names ?? [] }))),
-	};
-}
-
-function search({ query }: Record<string, unknown>) {
-	const { built: { index, files } } = known();
-	return searchCodebase(index, text(query, "The question"), { files, limit: 20 });
-}
-
-const methods: Record<string, (params: Record<string, unknown>) => unknown> = { open, plate, file, search };
-
-readLines(process.stdin, (line) => {
-	void (async () => {
-		let id: unknown = null;
-		try {
-			const request = JSON.parse(line) as { id?: unknown; method?: unknown; params?: Record<string, unknown> };
-			id = request.id ?? null;
-			const method = typeof request.method === "string" && Object.hasOwn(methods, request.method) ? methods[request.method] : undefined;
-			if (!method) throw new Error("The reader has no such method.");
-			send({ id, ok: true, result: await method(request.params ?? {}) });
-		} catch (error) {
-			send({ id, ok: false, error: { message: error instanceof Error ? error.message : String(error) } });
-		}
-	})();
-}, () => process.exit(0));
-send({ event: "ready" });
+if (isMainThread) {
+	// Whatever a library prints must not be mistaken for an answer.
+	globalThis.console = new Console(process.stderr, process.stderr);
+	try { setPriority(NICE); } catch { /* It is only polite. */ }
+	installWorkers();
+	readLines(process.stdin, (line) => {
+		void (async () => {
+			let id: unknown = null;
+			try {
+				const request = JSON.parse(line) as { id?: unknown; method?: unknown; params?: Params };
+				id = request.id ?? null;
+				if (request.method === "close") { await settled(); send({ id, ok: true, result: {} }); return leave(); }
+				send({ id, ok: true, result: await answer(request) ?? null });
+			} catch (error) {
+				send({ id, ok: false, error: { message: error instanceof Error ? error.message : String(error) } });
+			}
+		})();
+	}, leave);
+	send({ event: "host.ready", payload: { version: VERSION } });
+} else void doJobs();
