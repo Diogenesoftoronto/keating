@@ -138,6 +138,9 @@ export function findEntryPoints({ files, graph, reaches, resolver, manifests, re
   }
 
   const lines = (languages: readonly string[]) => files.reduce((sum, { category, analysis }) => sum + (category === "source" && (!languages.length || languages.includes(analysis.language ?? "")) ? analysis.code : 0), 0);
+  // Without a folder for them, the header named after the project is the public one, unless the project is a program of its own.
+  const isProgram = found.some(({ file, kind }) => (kind === "bin" || kind === "main-function") && !files[file]!.isExample);
+  if (!libraries.size && !isProgram) for (const { path, category, isExample } of files) if (category === "source" && !isExample && /\.(?:h|hh|hpp|hxx)$/.test(path) && plain(stem(path)) === plain(repoName)) libraries.add(path);
   const headers = lines(["c", "cpp"]) * 2 > lines([]) ? [...libraries].map((path) => position.get(path)!) : [];
   if (headers.length) {
     const using = new Map(headers.map((at) => [at, 0]));
@@ -153,6 +156,8 @@ export function findEntryPoints({ files, graph, reaches, resolver, manifests, re
       return { at, own };
     }).filter(({ own }) => own.length).sort((a, b) => b.own.length - a.own.length || graph[b.at]!.length - graph[a.at]!.length || a.at - b.at)[0];
     if (bodies) add(files[bodies.at]!.path, "exports", written, `${sentence(bodies.own.slice(0, 3).map((symbol) => code(symbol.parent ? `${symbol.parent}::${symbol.name}` : symbol.name)))}, which ${code(written)} declares, ${bodies.own.length === 1 ? "is" : "are"} written here.`, bodies.own[0]!.line);
+    // Declarations behind a macro cannot be read. The file of the same name holds what they declare.
+    else add(files.find(({ path: other, category }) => category === "source" && /\.(?:c|cc|cpp|cxx|m|mm)$/i.test(other) && stem(other) === stem(path))?.path, "exports", written, `What ${code(written)} declares is written here.`);
   }
 
   // A library in Python, Go, Ruby or Java need not say anywhere which file its users meet first.

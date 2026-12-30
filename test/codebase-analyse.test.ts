@@ -68,6 +68,34 @@ test("the motto quoted under a title describes a project; a poem, a note and a s
   for (const [quote, says] of cases) expect(describingParagraph(`# walk\n\n${quote}${rest}`)).toBe(says);
 });
 
+test("a README is introduced by the sentence that says what the project is", () => {
+  const cases: Array<[string, string]> = [
+    // The name of a project may also be a word that sends a reader elsewhere.
+    ["# Click\n\nClick is a Python package for command line tools.", "Click is a Python package for command line tools."],
+    ["# walk\n\nClick the button below to install it.\n\nwalk prints a tree of folders.", "walk prints a tree of folders."],
+    ["# walk\n\nMake sure your compiler is new enough.\n\nwalk prints a tree of folders.", "walk prints a tree of folders."],
+    // A link broken over two lines is still one link.
+    ["# flags\n\nflags reads options the way the [guide for\ncommand lines](https://example.org/guide) asks for.", "flags reads options the way the guide for command lines asks for."],
+    ["<p align=\"center\">\n  A small and fast store for state in one file.\n</p>\n\n## Install\n", "A small and fast store for state in one file."],
+    ["# Patterns\n\nWelcome to Patterns. `patterns` turns words into rules.", "`patterns` turns words into rules."],
+    ["# Patterns\n\nWelcome to Patterns.\n\nThis library turns words into rules.", "This library turns words into rules."],
+  ];
+  for (const [text, says] of cases) expect(describingParagraph(text)).toBe(says);
+});
+
+test("the header of a file is what it says about the file", () => {
+  const summary = (path: string, text: string) => analyseFile(path, text).summary;
+  // What a script needs to run, who wrote the types, and what a setting for the compiler is for, are about something else.
+  expect(summary("tool.py", "# /// script\n# requires-python = \">=3.12\"\n# dependencies = []\n# ///\nimport sys\n\nprint(sys.argv)\n")).toBeUndefined();
+  expect(summary("tool.py", "# /// script\n# requires-python = \">=3.12\"\n# ///\n\"\"\"Prints what it is given.\"\"\"\nimport sys\n")).toBe("Prints what it is given.");
+  expect(summary("index.d.ts", "// Type definitions for walk 3.1\n// Original definitions by: Somebody <https://example.org/somebody>\n\nimport { Path } from \"path\";\nexport function walk(path: Path): void;\n")).toBe("Type definitions for walk 3.1");
+  const code = "int read_text(const char *text) {\n  return text ? 1 : 0;\n}\n";
+  expect(summary("read.c", `/* The compiler warns about this name, which is safe here. */\n#define QUIET 1\n\n${code}`)).toBeUndefined();
+  expect(summary("read.c", `/* Reads text into numbers. */\n#include "read.h"\n\n${code}`)).toBe("Reads text into numbers.");
+  expect(summary("read.h", "/* Reads text into numbers. */\n#ifndef READ_H\n#define READ_H\nint read_text(const char *text);\n#endif\n")).toBe("Reads text into numbers.");
+  expect(summary("read.c", `/*\n * Reads text into numbers.\n */\n#define QUIET 1\n\n${code}`)).toBe("Reads text into numbers.");
+});
+
 describe("outlines of awkward code in each language", () => {
   // Each fixture packs keywords and brackets into strings, comments, templates and heredocs, next to
   // decorators, generics and multi-line signatures. Set UPDATE_OUTLINES=1 to rewrite, then read the diff.

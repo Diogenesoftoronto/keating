@@ -240,6 +240,8 @@ export function commentSentence(raw: string): string {
     }
     line = line.replace(/^MARK:\s*-?\s*/, "");
     if (!line || SEPARATOR.test(line) || DIRECTIVE.test(line) || (!paragraph.length && FILE_NAME.test(line))) { if (paragraph.length) break; else continue; }
+    // Below its first line, the header of a file of types lists who wrote it, by name and address.
+    if (paragraph.length && /^(?:original )?(?:definitions|project|authors?|maintainers?|contributors?)(?: by)?:/i.test(line)) break;
     // A fenced or indented example is not prose.
     if (/^(?:```|~~~|>>>|\$ )/.test(line)) { if (paragraph.length) break; else continue; }
     paragraph.push(line);
@@ -286,9 +288,10 @@ export function docBefore(source: SourceText, offset: number): string {
 /**
  * The file's own description: a comment before any code that is not attached to
  * the first declaration. `isDeclaration` says whether the code at an offset
- * would own a comment directly above it.
+ * would own a comment directly above it, and `isClaimed` whether something that
+ * is no code, such as a condition for the compiler, owns the comment between them.
  */
-export function fileSummary(source: SourceText, isDeclaration: (offset: number) => boolean): string {
+export function fileSummary(source: SourceText, isDeclaration: (offset: number) => boolean, isClaimed: (start: number, end: number) => boolean = () => false): string {
   const { text, code, comments } = source;
   let firstCode = skipSpace(code, 0);
   const strict = /^(["'])\s*\1;?/.exec(code.slice(firstCode, firstCode + 40));
@@ -301,7 +304,9 @@ export function fileSummary(source: SourceText, isDeclaration: (offset: number) 
     const isBlock = text.startsWith("/*", start);
     while (!isBlock && at + 1 < comments.length && comments[at + 1]!.start < firstCode && !text.startsWith("/*", comments[at + 1]!.start) && /^\n[ \t]*$/.test(text.slice(end, comments[at + 1]!.start))) { at += 1; end = comments[at]!.end; }
     at += 1;
-    const raw = text.slice(start, end);
+    // What a Python script needs to run is written as a comment, and says nothing about it.
+    const raw = text.slice(start, end).replace(/^# \/\/\/ [\w-]+\n(?:#.*\n)*?# \/\/\/[ \t]*$/m, "");
+    if (isClaimed(start, end)) continue;
     const attached = end <= firstCode && /^[ \t]*\n?[ \t]*$/.test(text.slice(end, firstCode)) && isDeclaration(firstCode);
     if (attached && !/@(?:fileoverview|file|module|overview|packageDocumentation)\b/.test(raw)) continue;
     const sentence = raw.startsWith("#!") && !raw.includes("\n") ? "" : commentSentence(raw.replace(/^#!.*\n/, ""));

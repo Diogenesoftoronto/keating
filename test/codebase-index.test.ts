@@ -258,6 +258,19 @@ describe("what files say about each other", () => {
     expect(await entries(example)).toEqual(["main-function examples/show.js"]);
   });
 
+  test("a C library without a folder for its headers is entered through the one named after it", async () => {
+    const entries = async (files: Record<string, string>) => { const { index } = await buildCodebaseIndex(createMemorySource({ files, name: "cKit" })); return index.entryPoints.map(({ file, kind, reason }) => `${kind} ${index.files[file]!.path}: ${reason}`).sort(); };
+    const files = {
+      "ckit.h": "#ifndef CKIT_H\n#define CKIT_H\nCKIT_PUBLIC(int) ckit_read(const char *text);\n#endif\n",
+      "ckit.c": "#include \"ckit.h\"\n\nint ckit_read(const char *text) {\n  return text ? 1 : 0;\n}\n",
+      "extra.h": "int extra(void);\n", "extra.c": "#include \"ckit.h\"\n#include \"extra.h\"\n\nint extra(void) {\n  return ckit_read(\"\");\n}\n",
+      "fuzzing/run.c": "#include \"../ckit.h\"\n\nint main(void) {\n  return ckit_read(\"a\");\n}\n",
+    };
+    expect(await entries(files)).toEqual(["exports ckit.c: What `ckit.h` declares is written here.", "exports ckit.h: Programs that use this library write `#include \"ckit.h\"`."]);
+    // A program that happens to have such a header starts where it starts.
+    expect((await entries({ ...files, "start.c": "#include \"ckit.h\"\n\nint main(void) {\n  return ckit_read(\"a\");\n}\n" })).map((entry) => entry.split(":")[0])).toEqual(["main-function start.c"]);
+  });
+
   test("a Rust file with a `fn main` is a program only where Cargo builds one", async () => {
     const main = "fn main() {\n    println!(\"on\");\n}\n";
     const entries = async (files: Record<string, string>) => { const { index } = await buildCodebaseIndex(createMemorySource({ files, name: "punct" })); return index.entryPoints.map(({ file, kind }) => `${kind} ${index.files[file]!.path}`).sort(); };

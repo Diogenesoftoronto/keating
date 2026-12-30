@@ -12,6 +12,8 @@ const cases: Array<[string, string, string | null]> = [
   ["src/test/java/org/x/OwnerTests.java", "test", "java"], ["src/OwnerControllerTest.java", "test", "java"], ["spec/helpers_spec.rb", "test", "ruby"],
   ["src/__tests__/a.jsx", "test", "javascript"], ["test/fixtures/data.json", "test", "json"], ["src/latest.ts", "source", "typescript"], ["src/contest.py", "source", "python"],
   ["test-d/index.ts", "test", "typescript"], ["type-tests/get.ts", "test", "typescript"], ["tests-proc-macro/src/lib.rs", "test", "rust"], ["src/test-runner/run.ts", "source", "typescript"],
+  ["fuzzing/inputs/one.json", "config", "json"], ["fuzzing/afl.c", "test", "c"], ["fuzz/fuzz_targets/read.rs", "test", "rust"], ["src/fuzzing/engine.py", "source", "python"], ["fuzz/run.go", "test", "go"],
+  ["test.c", "test", "c"], ["tests.py", "test", "python"], ["src/test.c", "source", "c"],
   ["README.md", "docs", "markdown"], ["LICENSE", "docs", "text"], ["docs/guide.rst", "docs", "restructuredtext"], ["CHANGELOG", "docs", "text"], [".github/CODEOWNERS", "docs", "text"], ["src/history.ts", "source", "typescript"],
   ["package.json", "config", "json"], ["tsconfig.json", "config", "json"], [".eslintrc", "config", "json"], [".npmrc", "config", "ini"], ["vite.config.ts", "config", "typescript"],
   ["Makefile", "build", "makefile"], ["Dockerfile", "build", "dockerfile"], [".github/workflows/ci.yml", "build", "yaml"], ["setup.py", "build", "python"],
