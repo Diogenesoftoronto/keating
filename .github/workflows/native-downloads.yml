@@ -118,6 +118,7 @@ jobs:
           bun install --cwd web --frozen-lockfile
       - name: Build desktop runtime and NSIS installer
         run: |
+          bun scripts/ci-public-media.ts app
           bun run --cwd desktop setup:electron
           bun run --cwd desktop build:main
           bun run --cwd desktop dist:windows --publish never

@@ -36,7 +36,7 @@ let sessionPromise: Promise<SupertonicSessionBundle> | null = null;
 async function loadSupertonic(): Promise<SupertonicSessionBundle> {
 	if (sessionPromise) return sessionPromise;
 	sessionPromise = (async () => {
-		const ort = await import("onnxruntime-web");
+		const ort = await import("onnxruntime-web/wasm");
 		const [textEncoderBuf, durationBuf, vectorBuf, vocoderBuf, ttsJson, indexerJson] = await Promise.all([
 			fetch(SUPERTONIC_FILES.textEncoder).then((r) => r.arrayBuffer()),
 			fetch(SUPERTONIC_FILES.durationPredictor).then((r) => r.arrayBuffer()),

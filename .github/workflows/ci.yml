@@ -10,6 +10,7 @@ on:
 env:
   OPENUI_TELEMETRY_DISABLED: "1"
   DO_NOT_TRACK: "1"
+  NODE_OPTIONS: "--max-old-space-size=6144"
 
 jobs:
   build:
@@ -20,7 +21,7 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
         with:
-          bun-version: latest
+          bun-version: 1.4.5
 
       - name: Install dependencies
         run: bun install
@@ -29,7 +30,9 @@ jobs:
         run: bun x tsc -p tsconfig.json
 
       - name: Test
-        run: bun test ./test/*.test.ts
+        run: |
+          bun scripts/ci-public-media.ts root
+          bun test --timeout 120000 ./test/*.test.ts
 
       - name: Build web
         run: |

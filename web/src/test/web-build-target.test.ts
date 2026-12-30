@@ -4,6 +4,11 @@ import { resolve } from "node:path";
 import { isApplicationPublicAsset, OFFLINE_AFTER_ONE_VISIT, webBuildTarget } from "../../scripts/web-build-target";
 
 describe("application build assets", () => {
+  test("leaves superseded credit sheets out of the installed app", () => {
+    for (const version of [1, 2]) {
+      expect(isApplicationPublicAsset(`brand/keatingbot-insufficient-funds-v${version}.png`)).toBe(false);
+    }
+  });
   test("includes the scoped learning-profile OAuth client metadata", () => {
     expect(isApplicationPublicAsset("learning-profile-client-metadata.json")).toBe(true);
     expect(isApplicationPublicAsset("private-client-metadata.json")).toBe(false);
