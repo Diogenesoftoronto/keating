@@ -2,10 +2,11 @@
 
 use keating_cases::{gives, hold};
 use keating_contracts::{
+    activity::{Work, keep},
     learning::{
         anki,
         cards::{self, Card, Deck, Outcome, Schedule},
-        goals,
+        goals, homework,
         merge::{self, Merged},
         profile,
         queue::{Priority, Queue},
@@ -270,6 +271,48 @@ fn decks_from_anki_and_for_anki() {
         "parseAnkiText" => Ok(json!(anki::parse_text(&args.get::<String>(0), &args.get::<String>(1), args.get(2))?)),
         "buildAnkiTsv" => gives(anki::to_text(&args.get::<Vec<Deck>>(0))),
         "mergeAnkiDeck" => gives(anki::merge(args.get(0), args.get(1))),
+        _ => panic!("{call} is not written in Rust"),
+    });
+}
+
+/// What the web app gives for one document of a lesson.
+fn evidence(from: &Value) -> homework::Evidence {
+    let work = json!({ "version": 1, "document": from["document"], "deliveries": [], "journal": {
+        "kind": "keating-ui-action-journal", "schemaVersion": 1, "documentId": from["documentId"], "receipts": from["receipts"],
+    } });
+    let kept = |field: &str| from[field].as_object().into_iter().flatten();
+    homework::Evidence {
+        session: from["sessionId"].as_str().unwrap().to_owned(),
+        session_title: from["sessionTitle"].as_str().map(str::to_owned),
+        presented_at: from["presentedAt"].as_i64().unwrap(),
+        work: Work::read(&work.to_string()).unwrap(),
+        // Work under the name of another task is not this one's.
+        handed_in: kept("submissions")
+            .filter(|(task, saved)| saved["intent"]["nodeId"] == task.as_str())
+            .map(|(task, saved)| (task.clone(), keep::read_handed_in(saved).unwrap()))
+            .collect(),
+        drafts: kept("drafts")
+            .map(|(task, draft)| (task.clone(), serde_json::from_value(draft.clone()).unwrap()))
+            .collect(),
+    }
+}
+
+#[test]
+fn work_that_lessons_gave() {
+    hold("homework", |call, args, _| match call {
+        "plainAsk" => gives(homework::plain_ask(&args.get::<String>(0))),
+        "projectAssignments" => {
+            let shown: Vec<_> = args.get::<Vec<Value>>(0).iter().map(evidence).collect();
+            let said = args.get::<Value>(1);
+            let said = said.as_object().unwrap().iter().map(|(session, said)| {
+                let said = said.as_array().unwrap().iter().map(|said| homework::Said {
+                    text: said["text"].as_str().unwrap().to_owned(),
+                    at: said["at"].as_i64().unwrap(),
+                });
+                (session.clone(), said.collect())
+            });
+            gives(homework::assignments(&shown, &said.collect(), args.get(2)))
+        }
         _ => panic!("{call} is not written in Rust"),
     });
 }

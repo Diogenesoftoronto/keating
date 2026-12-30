@@ -9,6 +9,7 @@ pub mod anki;
 pub mod cards;
 pub mod deeds;
 pub mod goals;
+pub mod homework;
 pub mod merge;
 pub mod profile;
 pub mod queue;
