@@ -36,6 +36,7 @@ keating-screen-lesson.workspace = true
 keating-screen-papers.workspace = true
 keating-screen-review.workspace = true
 keating-screen-settings.workspace = true
+keating-sound.workspace = true
 keating-store.workspace = true
 tokio.workspace = true
 

@@ -12,7 +12,7 @@ workspace = true
 
 [features]
 # Lets tests open screens without a window, with a store in memory and a tutor who reads from a script.
-driver = ["dep:tempfile", "keating-kit/driver", "keating-store/fake", "keating-tutor/fake"]
+driver = ["dep:tempfile", "keating-kit/driver", "keating-sound/fake", "keating-store/fake", "keating-tutor/fake"]
 
 [dependencies]
 gpui.workspace = true
@@ -20,6 +20,7 @@ jiff = "1"
 keating-contracts.workspace = true
 keating-core.workspace = true
 keating-kit.workspace = true
+keating-sound.workspace = true
 keating-store.workspace = true
 keating-tutor.workspace = true
 serde.workspace = true
