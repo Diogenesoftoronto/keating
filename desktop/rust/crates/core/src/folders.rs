@@ -37,6 +37,11 @@ impl Resources {
         self.0.join("host/host.js")
     }
 
+    /// The program that reads papers.
+    pub fn reader(&self) -> PathBuf {
+        self.0.join("reader/reader.js")
+    }
+
     pub fn server(&self) -> PathBuf {
         self.0.join("nitro/server/index.mjs")
     }
@@ -81,6 +86,11 @@ impl DataFolder {
 
     pub fn credentials(&self) -> PathBuf {
         self.0.join("credentials.v1.json")
+    }
+
+    /// The files of the papers that the learner opened. What they did with them is in the store.
+    pub fn papers(&self) -> PathBuf {
+        self.0.join("papers")
     }
 
     pub fn workspace(&self) -> PathBuf {

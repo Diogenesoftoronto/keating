@@ -16,6 +16,7 @@ pub mod links;
 pub mod oauth;
 pub mod offline;
 mod random;
+pub mod reader;
 pub mod safe_storage;
 pub mod tree;
 pub mod vault;
