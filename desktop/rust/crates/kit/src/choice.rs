@@ -151,6 +151,7 @@ pub struct Segmented<T: Clone + PartialEq + 'static> {
     is_wide: bool,
     is_small: bool,
     wraps: bool,
+    is_disabled: bool,
     on_change: OnChange<T>,
 }
 
@@ -169,6 +170,7 @@ pub fn segmented<T: Clone + PartialEq + 'static>(
         is_wide: false,
         is_small: false,
         wraps: false,
+        is_disabled: false,
         on_change: Rc::new(on_change),
     }
 }
@@ -190,6 +192,11 @@ impl<T: Clone + PartialEq + 'static> Segmented<T> {
         (self.is_wide, self.wraps) = (true, true);
         self
     }
+
+    pub fn disabled(mut self, is_disabled: bool) -> Self {
+        self.is_disabled = is_disabled;
+        self
+    }
 }
 
 impl<T: Clone + PartialEq + 'static> RenderOnce for Segmented<T> {
@@ -203,6 +210,7 @@ impl<T: Clone + PartialEq + 'static> RenderOnce for Segmented<T> {
             base::Radio::new(ElementId::NamedInteger(self.id.clone(), index as u64))
                 .accessibility_label(choice.label.clone())
                 .checked(is_chosen)
+                .disabled(self.is_disabled)
                 .set_position(index + 1, count)
                 .group(HOST)
                 .flex()
@@ -217,7 +225,7 @@ impl<T: Clone + PartialEq + 'static> RenderOnce for Segmented<T> {
                     this.flex_auto().min_w_0().border_1().border_color(of.line).mr(px(-1.0)).mb(px(-1.0)).text_center()
                 })
                 .when(index > 0 && !self.wraps, |this| this.border_l_1().border_color(of.line))
-                .cursor_pointer()
+                .when(!self.is_disabled, |this| this.cursor_pointer())
                 .text_color(if is_chosen { of.paper } else { of.ink_soft })
                 .when(is_chosen, |this| this.bg(of.ink).font_weight(BOLD))
                 .focus_visible(|style| style.inner_focus_line(if is_chosen { of.phosphor } else { of.green_deep }))
@@ -231,6 +239,7 @@ impl<T: Clone + PartialEq + 'static> RenderOnce for Segmented<T> {
             .items_start()
             .gap(rem(0.1923))
             .when(self.is_wide, |this| this.w_full())
+            .when(self.is_disabled, |this| this.opacity(0.45))
             .child(
                 base::RadioGroup::new(self.id.clone())
                     .axis(Axis::Horizontal)
