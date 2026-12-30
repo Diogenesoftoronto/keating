@@ -1,3 +1,4 @@
+import { LEARNER_ACTIVITY_MESSAGE } from "../../../shared/learner-words.js";
 import { adaptToolResultToUiDocument, adaptUiDocument } from "./adapter.js";
 import { validateUiDocument, type UiDocument } from "../learner-contracts.js";
 
@@ -22,7 +23,7 @@ export function splitAssistantOpenUiDocuments(source: string): { content: string
 }
 
 
-export const TUI_SUBMISSION_MESSAGE = "keating-ui-submission";
+export const TUI_SUBMISSION_MESSAGE = LEARNER_ACTIVITY_MESSAGE;
 
 export function documentsFromMessage(message: unknown): UiDocument[] {
   if (!message || typeof message !== "object") return [];

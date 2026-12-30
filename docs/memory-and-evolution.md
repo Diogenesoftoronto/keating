@@ -58,9 +58,11 @@ CLI files are in `.keating/state/` unless the table gives another folder. With `
 
 ### Who writes the CLI learner file
 
-A Pi session adds a session row when it starts. The `quiz` and `grade_quiz` tools and quizzes finished in the terminal interface add quiz results. `/feedback`, `keating feedback` and the tutor's `feedback` tool add ratings. A quiz also updates its topic: the first result sets the mastery estimate, each later one moves it (60% old value, 40% new score).
+A Pi session adds a session row when it starts. The `quiz` and `grade_quiz` tools and quizzes finished in the terminal interface add quiz results. A quiz the learner closes adds none. `/feedback`, `keating feedback` and the tutor's `feedback` tool add ratings. A quiz also updates its topic: the first result sets the mastery estimate, each later one moves it (60% old value, 40% new score).
 
-When a session closes, its row gets the time and the topics its plans, maps, quizzes and ratings were about. A session that stops without closing keeps no end. The tutor's `grade_quiz` can save the misconception a wrong or partly right answer showed, together with that answer; `note_misconception` saves one from ordinary conversation, and only with an exact quote of the learner. It is marked as put right with a later quote, and is open again when the learner shows it again.
+When a session closes, its row gets the time and the topics its plans, maps, quizzes and ratings were about. A session that stops without closing keeps no end. The tutor's `grade_quiz` can save the misconception a wrong or partly right answer showed, together with that answer; `note_misconception` saves one from ordinary conversation, and only with an exact quote of what the learner wrote, in a message or in an activity of the terminal. The full text of a wrong option they took there counts too. It is marked as put right with a later quote of their own words, and is open again when the learner shows it again.
+
+Pi holds back every tool that its `--tools` list does not name, those of extensions too. `src/runtime/tool-policy.ts` therefore names the tools that teach and keep these records beside Pi's own.
 
 ### Saving without losing anything
 

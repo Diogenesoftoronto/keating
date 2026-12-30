@@ -7,6 +7,9 @@
 import { textOutsideAttachments } from "./attachment-markup.js";
 import { quotedTurnWords } from "./passage-quote.js";
 
+/** The kind of session entry in which the terminal sends a finished activity to the tutor, as `{ activity, response }`. */
+export const LEARNER_ACTIVITY_MESSAGE = "keating-ui-submission";
+
 export interface TextRange { start: number; end: number }
 
 /**

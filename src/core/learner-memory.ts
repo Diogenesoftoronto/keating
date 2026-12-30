@@ -6,7 +6,9 @@ import { learnerMemoryPath } from "./paths.js";
 import { withLock } from "./state-file.js";
 import { isAcceptedMemoryAdmissionDecision, isConsistentMemoryAdmissionDecision, type MemoryAdmissionDecision } from "../../packages/learner-contracts/src/judgement/memory-admission.js";
 import type { CalibrationTable } from "../../packages/learner-contracts/src/judgement/projections.js";
-import { learnerMessage, quotesLearner, type TextRange } from "../../shared/learner-words.js";
+import { quizResponseForAnswer, responseForQuestionAction } from "../../packages/learner-contracts/src/question-response.js";
+import type { UiAction, UiDocumentNode, UiQuestion, UiQuestionGroupResponse } from "../../packages/learner-contracts/src/ui.js";
+import { LEARNER_ACTIVITY_MESSAGE, learnerMessage, quotesLearner, type TextRange } from "../../shared/learner-words.js";
 
 // Matches the browser's existing four categories, with a narrow category for current study context.
 export const LEARNER_MEMORY_CATEGORIES = ["motivation", "communication-preference", "learning-preference", "interest", "study-context"] as const;
@@ -69,14 +71,44 @@ export function learnerBranchMessage(entry: unknown): { id: string; text: string
   return type === "message" && message?.role === "user" && typeof id === "string" ? { id, ...learnerMessage(message) } : undefined;
 }
 
-/** Ground a quoted span in the learner's own words, never in a file or passage they sent, a reply, a tool result or a supplied session ID. */
-export function groundLearnerMemoryEvidence(session: LearnerMemorySession, evidence: string): LearnerMemoryFact["provenance"] {
+/** What the learner typed and which options they took in an activity they handed in on the terminal. The rest of that entry is the tutor's document. */
+function learnerActivityAnswers(entry: unknown): { id: string; typed: string[]; chosen: string[] } | undefined {
+  const { type, id, customType, content } = (entry ?? {}) as { type?: unknown; id?: unknown; customType?: unknown; content?: unknown };
+  if (type !== "custom_message" || customType !== LEARNER_ACTIVITY_MESSAGE || typeof id !== "string") return undefined;
+  const { text } = learnerMessage({ content });
+  let sent: { activity?: UiDocumentNode; response: UiAction };
+  try { sent = JSON.parse(text.slice(text.indexOf('{"activity":'))); } catch { return undefined; }
+  const { activity: node, response: action } = sent;
+  const questions = node?.type === "quiz" || node?.type === "question-group" ? node.questions : node?.type === "question" ? [node] : [];
+  const responses = questions.flatMap((question): Array<[UiQuestion, UiQuestionGroupResponse]> => {
+    if (action.type === "submit-answer" || action.type === "choose-option") return [[question, responseForQuestionAction(action, question)]];
+    if (action.type === "submit-question-group") return action.responses.filter(({ questionId }) => questionId === question.id).map((response) => [question, response]);
+    if (action.type === "complete-quiz") return action.answers.filter(({ questionId }) => questionId === question.id).map(({ answer }) => [question, quizResponseForAnswer(question, answer)]);
+    return [];
+  });
+  const typed: string[] = [], chosen: string[] = [];
+  const label = (question: UiQuestion, optionId: string) => question.choices?.find((choice) => choice.id === optionId)?.label ?? [];
+  for (const [question, response] of responses) {
+    if (response.type === "text") typed.push(response.answer);
+    else if (response.type === "blanks") typed.push(...response.answers);
+    else if (response.type === "choice") { chosen.push(...response.optionIds.flatMap((optionId) => label(question, optionId))); if (response.text) typed.push(response.text); }
+    else if (response.type === "rows") typed.push(...response.rows.flatMap(({ reason }) => reason ?? []));
+  }
+  return { id, typed, chosen };
+}
+
+/**
+ * Ground a quoted span in the learner's own words, never in a file or passage they sent, a reply, a tool result or a supplied session ID.
+ * With `choices`, the full text of an option they took in an activity counts too: their answer, though not their wording.
+ */
+export function groundLearnerMemoryEvidence(session: LearnerMemorySession, evidence: string, { choices = false } = {}): LearnerMemoryFact["provenance"] {
   if (!session || typeof session.getSessionId !== "function" || typeof session.getBranch !== "function") throw new Error("learner_memory_session_required");
   const sessionId = boundedText(session.getSessionId(), 200, "session");
   for (const entry of [...session.getBranch()].reverse()) {
     const message = learnerBranchMessage(entry);
-    if (message && quotesLearner(message, evidence)) {
-      return { sessionId, messageId: message.id, quoteSha256: createHash("sha256").update(evidence).digest("hex") };
+    const activity = message ? undefined : learnerActivityAnswers(entry);
+    if ((message && quotesLearner(message, evidence)) || activity?.typed.some((answer) => answer.includes(evidence)) || (choices && activity?.chosen.includes(evidence))) {
+      return { sessionId, messageId: (message ?? activity)!.id, quoteSha256: createHash("sha256").update(evidence).digest("hex") };
     }
   }
   throw new Error("learner_memory_evidence_not_in_learner_message");

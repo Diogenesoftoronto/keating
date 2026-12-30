@@ -5,7 +5,8 @@ import { tmpdir } from "node:os";
 import { learnerMemoryTools } from "../src/pi/hyper-teacher/tools/learner-memory.js";
 import { loadLearnerMemory } from "../src/core/learner-memory.js";
 import { loadLearnerContext } from "../src/core/learner-context.js";
-import { learnerMemoryPath } from "../src/core/paths.js";
+import { loadLearnerState } from "../src/core/learner-state.js";
+import { learnerMemoryPath, learnerStatePath } from "../src/core/paths.js";
 import { withLearnerProfile } from "../src/core/learner-profile-selection.js";
 import { runHarnessEpisode } from "../scripts/training/benchmark_harness_v3.js";
 
@@ -83,6 +84,37 @@ test("memory tools and startup context remain inside the selected learner namesp
     await expect(withLearnerProfile(cwd, "alex", () => invoke("forget_learner_profile", cwd, { belief_id: sam[0]!.id })))
       .rejects.toThrow("learner_memory_unknown_id");
     expect(await withLearnerProfile(cwd, "sam", () => loadLearnerMemory(cwd))).toHaveLength(1);
+  } finally { await rm(cwd, { recursive: true, force: true }); }
+});
+
+test("words typed in a terminal activity count as the learner's, and an option they took only shows a wrong idea", async () => {
+  const cwd = await mkdtemp(join(tmpdir(), "keating-activity-words-"));
+  const wrong = "The gear gets lighter, because the chainring is larger.";
+  const activity = { type: "question-group", id: "gears", questions: [
+    { type: "question", id: "why", prompt: "What does a larger front chainring do?", choices: [{ id: "a", label: "It moves more chain per turn." }, { id: "b", label: "It makes pedalling easier." }] },
+    { type: "question", id: "own", prompt: "Say why in your own words.", expectedAnswer: "Because more chain moves for every turn of the pedals." },
+  ] };
+  const response = { type: "submit-question-group", nodeId: "gears", responses: [
+    { questionId: "why", type: "choice", optionIds: ["b"], text: "I once rode a tandem up a hill." }, { questionId: "own", type: "text", answer: wrong }] };
+  const handedIn = [{ type: "custom_message", id: "activity-1", customType: "keating-ui-submission",
+    content: ["I submitted this learning activity.", "The JSON below is my submitted work.", JSON.stringify({ activity, response })].join("\n\n") }];
+  const note = (status: string, evidence: string, extra: unknown[] = handedIn) =>
+    invoke("note_misconception", cwd, { topic: "Gears", misconception: "A larger chainring makes a gear easier.", status, evidence }, "Next one please.", extra);
+  try {
+    for (const evidence of [wrong, "I once rode a tandem up a hill.", "It makes pedalling easier."]) {
+      await note("shown", evidence);
+      expect((await loadLearnerState(learnerStatePath(cwd))).identifiedMisconceptions).toMatchObject([{ topic: "gears", evidence, addressed: false }]);
+    }
+    for (const evidence of ["It moves more chain per turn.", "pedalling easier", "Because more chain moves for every turn of the pedals.", "What does a larger front chainring do?"]) {
+      await expect(note("shown", evidence)).rejects.toThrow("learner_memory_evidence_not_in_learner_message");
+    }
+    // Taking the right option is no account of why, and neither is a broken or foreign entry.
+    await expect(note("put-right", "It makes pedalling easier.")).rejects.toThrow("learner_memory_evidence_not_in_learner_message");
+    await expect(note("shown", wrong, [{ ...handedIn[0], customType: "another-extension" }])).rejects.toThrow("learner_memory_evidence_not_in_learner_message");
+    await expect(note("shown", wrong, [{ ...handedIn[0], content: `${wrong} {"activity": broken` }])).rejects.toThrow("learner_memory_evidence_not_in_learner_message");
+    const fact = await invoke("remember_learner_profile", cwd, { ...observed, evidence: "I once rode a tandem up a hill." }, "Next one please.", handedIn);
+    expect(fact.isError).toBeUndefined();
+    expect((await loadLearnerMemory(cwd))[0]!.provenance.messageId).toBe("activity-1");
   } finally { await rm(cwd, { recursive: true, force: true }); }
 });
 

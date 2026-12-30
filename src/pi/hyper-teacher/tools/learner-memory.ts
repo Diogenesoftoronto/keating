@@ -1,5 +1,4 @@
-import { forgetLearnerMemory, LEARNER_MEMORY_CATEGORIES, rememberLearnerMemory, type LearnerMemoryInput } from "../../../core/learner-memory.js";
-import { groundLearnerMemoryEvidence } from "../../../core/learner-memory.js";
+import { forgetLearnerMemory, groundLearnerMemoryEvidence, LEARNER_MEMORY_CATEGORIES, rememberLearnerMemory, type LearnerMemoryInput } from "../../../core/learner-memory.js";
 import { addressMisconception, recordMisconception, updateLearnerState } from "../../../core/learner-state.js";
 import { learnerStatePath } from "../../../core/paths.js";
 import { resolveTopic } from "../../../core/topics.js";
@@ -36,12 +35,13 @@ export const learnerMemoryTools = [
     { topic: { type: "string", minLength: 1, maxLength: 120, description: "The topic it belongs to." },
       misconception: { type: "string", minLength: 1, maxLength: 320, description: "What the learner seems to believe, in one sentence. To mark one as put right, repeat the saved wording exactly." },
       status: { type: "string", enum: ["shown", "put-right"], description: "shown: their words show it. put-right: they have now given a right account without being handed it." },
-      evidence: { type: "string", minLength: 1, maxLength: 500, description: "Exact quote from a learner message in this session that shows the status. Never your own words." } },
+      evidence: { type: "string", minLength: 1, maxLength: 500, description: "Exact quote from what the learner wrote in this session, in a message or an activity, that shows the status. For 'shown', the full text of a wrong option they chose will do. Never your own words." } },
     async (params, ctx) => {
       const topic = resolveTopic(String(params.topic ?? "")).slug;
       const misconception = String(params.misconception ?? "").trim(), evidence = String(params.evidence ?? "").trim();
       if (!topic || !misconception || !evidence) throw new Error("note_misconception_incomplete");
-      groundLearnerMemoryEvidence(ctx?.sessionManager, evidence);
+      // An option taken can show a wrong idea. It is no account of the right one, so putting right needs their own words.
+      groundLearnerMemoryEvidence(ctx?.sessionManager, evidence, { choices: params.status === "shown" });
       let known = true;
       await updateLearnerState(learnerStatePath(ctx?.cwd ?? getCwd()), (state) => {
         if (params.status === "put-right") known = addressMisconception(state, topic, misconception, evidence);
