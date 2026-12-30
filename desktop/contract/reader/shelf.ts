@@ -222,8 +222,8 @@ export const deleteFilm: typeof Store.deleteFilm = (key, id) => inTurn(async () 
 	if (root) await rm(filmAt(key, id), { force: true });
 });
 
-/** Everything that the web app's rules ask of their store is here. */
+/** Everything that the web app's rules ask of their store is here. A file to take along is made by the app, which keeps the progress. */
 ({
 	resetCodebaseStore, snapshotId, saveCodebase, loadCodebase, touchCodebase, listCodebases, deleteCodebase, saveStory, loadStory, saveHistory, loadHistory,
 	saveTexts, loadText, loadTexts, loadProgress, saveProgress, changeProgress, listProgress, saveFilm, loadFilms, deleteFilm,
-}) satisfies typeof Store;
+}) satisfies Omit<typeof Store, "exportLearning" | "importLearning">;
