@@ -5,7 +5,10 @@
 
 use std::sync::Arc;
 
-use keating_contracts::text::{cut, trim};
+use keating_contracts::{
+    text::{cut, trim},
+    ui_settings::{UI_SETTINGS, UiSettings},
+};
 use keating_core::{failure::Result, workspace::Workspace};
 use keating_store::{Store, settings::Settings};
 use serde_json::Value;
@@ -24,6 +27,8 @@ use crate::{
 pub const PERSONA: &str = include_str!("../../../../contract/prompts/persona.md");
 /// The one before. It is still saved for some learners who never chose it.
 const OLD_PERSONA: &str = include_str!("../../../../contract/prompts/persona-until-2026.md");
+/// Where the learner's own description of the tutor is kept.
+pub const PERSONA_NAME: &str = "keating:teacher-persona";
 const PROTOCOL: &str = include_str!("../../../../../web/src/keating/prompts/operational-protocol.md");
 const LESSON_LANGUAGE: &str = include_str!("../../../../contract/prompts/lesson-language.md");
 const SPEECH: &str = include_str!("../../../../../web/src/keating/prompts/speech-system-prompt.md");
@@ -55,7 +60,7 @@ impl Learner {
     /// What the learner set and wrote themselves.
     fn told(settings: &Settings) -> Self {
         Self {
-            persona: settings.text("keating:teacher-persona").unwrap_or_default(),
+            persona: settings.text(PERSONA_NAME).unwrap_or_default(),
             about: settings.text("keating:learner-profile").unwrap_or_default(),
             profile: settings.get("keating:learner-profile:v2").unwrap_or_default(),
             records: None,
@@ -89,14 +94,28 @@ pub trait Beside: Send + Sync {
     fn keeps(&self) -> Option<&'static [&'static str]>;
 }
 
+/// Exactly what the tutor is told about the learner in the learner's own words, for them to read. Nothing when they
+/// told nothing.
+pub fn about(settings: &Settings) -> Option<String> {
+    about_learner(&Learner::told(settings))
+}
+
+/// The tutor as the learner described it, or else Keating Bot.
+pub fn persona(settings: &Settings) -> String {
+    persona_of(&settings.text(PERSONA_NAME).unwrap_or_default()).to_owned()
+}
+
+fn persona_of(described: &str) -> &str {
+    match trim(described) {
+        persona if persona.is_empty() || persona == trim(OLD_PERSONA) => PERSONA,
+        persona => persona,
+    }
+}
+
 /// The system prompt. `workspace` is the folder that the tutor can work in, and
 /// `beside` the instructions of what the conversation stands beside.
 fn system(learner: &Learner, can_speak: bool, workspace: Option<&str>, beside: Option<String>) -> String {
-    let persona = match trim(&learner.persona) {
-        persona if persona.is_empty() || persona == trim(OLD_PERSONA) => PERSONA,
-        persona => persona,
-    };
-    let mut sections = vec![persona.to_owned(), trim(PROTOCOL).to_owned()];
+    let mut sections = vec![persona_of(&learner.persona).to_owned(), trim(PROTOCOL).to_owned()];
     sections.extend(about_learner(learner));
     if can_speak {
         // Without the empty line before it, as in the web app.
@@ -153,10 +172,7 @@ pub fn desk(store: Store, session: &str, here: Surroundings) -> Arc<dyn Desk> {
 
 /// Whether the learner lets the tutor search the web.
 fn may_search(settings: &Settings) -> bool {
-    let settings: Value = settings.get("keating_ui_settings").unwrap_or_default();
-    // The other one is an older name.
-    let choice = settings.get("webSearch").or_else(|| settings.get("googleGrounding"));
-    choice.is_none_or(|choice| choice != "off")
+    UiSettings::read(&settings.get(UI_SETTINGS).unwrap_or_default()).may_search
 }
 
 struct LessonDesk {

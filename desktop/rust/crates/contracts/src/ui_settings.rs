@@ -43,6 +43,8 @@ pub struct UiSettings {
     pub show_reasoning: bool,
     /// Shows it open.
     pub auto_expand_reasoning: bool,
+    /// Lets the tutor look something up on the web.
+    pub may_search: bool,
     /// Everything as it is stored.
     all: Map<String, Value>,
 }
@@ -58,6 +60,8 @@ impl UiSettings {
     pub fn read(stored: &Value) -> Self {
         let is = |name: &str, usual: bool| stored[name].as_bool().unwrap_or(usual);
         let typeface = stored["replyTypeface"].as_str();
+        // The other one is an older name.
+        let search = stored.get("webSearch").or_else(|| stored.get("googleGrounding"));
         Self {
             reply_typeface: ReplyTypeface::ALL
                 .into_iter()
@@ -67,6 +71,7 @@ impl UiSettings {
             show_tool_ui: is("showToolUi", false),
             show_reasoning: is("showReasoning", true),
             auto_expand_reasoning: is("autoExpandReasoning", false),
+            may_search: search.is_none_or(|search| search != "off"),
             all: stored.as_object().cloned().unwrap_or_default(),
         }
     }
@@ -74,12 +79,13 @@ impl UiSettings {
     /// As the web app stores it.
     pub fn to_value(&self) -> Value {
         let mut all = self.all.clone();
-        let chosen: [(&str, Value); 5] = [
+        let chosen: [(&str, Value); 6] = [
             ("replyTypeface", self.reply_typeface.key().into()),
             ("reasoningLevel", self.reasoning_level.name().into()),
             ("showToolUi", self.show_tool_ui.into()),
             ("showReasoning", self.show_reasoning.into()),
             ("autoExpandReasoning", self.auto_expand_reasoning.into()),
+            ("webSearch", if self.may_search { "auto" } else { "off" }.into()),
         ];
         all.extend(chosen.map(|(name, value)| (name.to_owned(), value)));
         Value::Object(all)

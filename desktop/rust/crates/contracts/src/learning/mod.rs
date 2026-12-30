@@ -7,6 +7,7 @@
 
 pub mod cards;
 pub mod deeds;
+pub mod forget;
 pub mod goals;
 pub mod merge;
 pub mod profile;
