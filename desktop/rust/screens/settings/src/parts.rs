@@ -1,7 +1,7 @@
 //! Pieces that the longer pages of the settings share.
 
 use gpui::{AnyElement, App, IntoElement, SharedString, div, prelude::*, relative};
-use keating_kit::{ActiveLook as _, Dress as _, Glyph, dress, heading, icon, rem, words};
+use keating_kit::{ActiveLook as _, Dress as _, Glyph, dress, heading, hint, icon, rem, words};
 
 use crate::rows::{Sought, arrival};
 
@@ -90,4 +90,39 @@ pub(crate) fn labelled(label: &'static str, control: impl IntoElement, cx: &App)
         .child(div().mono(0.4808, cx).font_weight(dress::SEMIBOLD).text_color(cx.colours().ink_soft).child(label))
         .child(control)
         .into_any_element()
+}
+
+/// A place for one answer: its name, the control or the field, and a remark. It can be found by its name in the search.
+pub(crate) fn answer(
+    id: &'static str,
+    label: &'static str,
+    control: impl IntoElement,
+    remark: &'static str,
+    cx: &App,
+) -> AnyElement {
+    let of = cx.colours();
+    let is_sought = cx.try_global::<Sought>().is_some_and(|sought| sought.id == id);
+    landing(id, cx)
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_w(rem(8.0))
+        .gap(rem(0.22))
+        .when(is_sought, |this| this.bg(of.wash))
+        .child(
+            div()
+                .mono(0.4808, cx)
+                .font_weight(dress::SEMIBOLD)
+                .line_height(relative(1.45))
+                .text_color(of.ink_soft)
+                .child(label),
+        )
+        .child(control)
+        .when(!remark.is_empty(), |this| this.child(hint(remark, cx)))
+        .into_any_element()
+}
+
+/// Answers beside each other, where there is room for it.
+pub(crate) fn beside(answers: impl IntoIterator<Item = AnyElement>) -> AnyElement {
+    div().flex().flex_wrap().items_start().gap(rem(0.7)).children(answers).into_any_element()
 }

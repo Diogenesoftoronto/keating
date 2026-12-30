@@ -49,6 +49,10 @@ fn every_address_of_the_web_app_leads_somewhere() {
         ("models.my-models", "providers"),
         ("account", "account"),
         ("ui-reasoning", "jobs"),
+        ("learning.profile-goals", "profile"),
+        ("persona", "teaching"),
+        ("local-recall", "recall"),
+        ("models.web-search", "web-search"),
     ] {
         assert_eq!(resolve(address).section.id, section, "{address:?}");
     }

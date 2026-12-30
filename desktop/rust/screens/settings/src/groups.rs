@@ -5,8 +5,9 @@ use gpui::{AnyView, App, Window};
 use keating_kit::Glyph;
 
 use crate::{
-    account, getting_around, interface, jobs, providers,
+    account, getting_around, interface, jobs, memory, profile, providers,
     rows::{ROWS, Setting},
+    teaching, web_search,
 };
 
 pub struct Group {
@@ -29,7 +30,7 @@ pub struct Section {
     pub status: Option<fn(&App) -> Option<String>>,
 }
 
-pub static GROUPS: &[Group] = &[INTERFACE, MODELS];
+pub static GROUPS: &[Group] = &[INTERFACE, LEARNING, MODELS];
 
 const INTERFACE: Group = Group {
     id: "interface",
@@ -64,6 +65,47 @@ const INTERFACE: Group = Group {
     ],
 };
 
+const LEARNING: Group = Group {
+    id: "learning",
+    title: "Learning",
+    glyph: Glyph::Bulb,
+    summary: "Profile and teaching",
+    sections: &[
+        Section {
+            id: "profile",
+            title: "Your profile",
+            aliases: &[
+                "profile-identity",
+                "profile-language",
+                "profile-context",
+                "profile-goals",
+                "profile-pedagogy",
+                "profile-accessibility",
+                "profile-notes",
+            ],
+            keywords: "identity language accessibility goals notes",
+            open: profile::open,
+            status: None,
+        },
+        Section {
+            id: "teaching",
+            title: "Teaching",
+            aliases: &["persona"],
+            keywords: "teacher persona",
+            open: teaching::open,
+            status: None,
+        },
+        Section {
+            id: "recall",
+            title: "What Keating remembers",
+            aliases: &["local-recall", "decision-policies", "predictions", "remembered-notes", "remembered-topics"],
+            keywords: "recall memory notes topics forget delete history",
+            open: memory::open,
+            status: None,
+        },
+    ],
+};
+
 const MODELS: Group = Group {
     id: "models",
     title: "Models and connections",
@@ -87,6 +129,14 @@ const MODELS: Group = Group {
             status: None,
         },
         Section { id: "account", title: "Your account", aliases: &[], keywords: "", open: account::open, status: None },
+        Section {
+            id: "web-search",
+            title: "Web search",
+            aliases: &[],
+            keywords: "",
+            open: web_search::open,
+            status: None,
+        },
     ],
 };
 

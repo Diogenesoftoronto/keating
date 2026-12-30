@@ -19,7 +19,7 @@ use crate::{
 };
 
 /// The measures are those of the web app's dialog, which it shows this much larger.
-const ZOOM: f32 = 1.25;
+pub(crate) const ZOOM: f32 = 1.25;
 /// Below so many of the web app's rem the outline gives way to a menu.
 const OUTLINE_NEEDS: f32 = 27.0;
 

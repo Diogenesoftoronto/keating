@@ -9,13 +9,18 @@ mod getting_around;
 pub mod groups;
 mod interface;
 mod jobs;
+mod memory;
 mod own_models;
 mod parts;
 mod picker;
+mod profile;
 mod providers;
+mod reading;
 mod rows;
 mod screen;
 mod servers;
+mod teaching;
+mod web_search;
 mod zoom;
 
 use gpui::AppContext as _;
