@@ -12,8 +12,8 @@
 //!
 //! **Shared:** conversations (`sessions`, `sessions-metadata`), providers that the
 //! learner added (`custom-providers`), and keys and sign-ins (`credentials.v1.json`,
-//! locked with the key that the system keeps for `@keating/desktop`). Each app
-//! finds them as the other one left them.
+//! locked with the key that the system keeps for `@keating/desktop`), and courses
+//! (`courses`). Each app finds them as the other one left them.
 //!
 //! **Brought over:** everything else, which the Electron app keeps in its page.
 //! That is the learner's work (`keating-db`), homework with its files
@@ -35,6 +35,7 @@
 pub mod activities;
 mod checkpoint;
 pub mod chromium;
+pub mod courses;
 #[cfg(feature = "fake")]
 pub mod fake;
 pub mod files;
@@ -72,6 +73,7 @@ pub use start::START;
 
 use crate::{
     activities::Activities,
+    courses::Courses,
     files::Files,
     import::{Imported, Importer},
     keeper::{Keeper, Plan, Service, Stats},
@@ -113,8 +115,9 @@ struct Inner {
     activities: Activities,
     tasks: Tasks,
     files: Files,
+    courses: Courses,
     providers: Providers,
-    keys: Keys,
+    keys: Arc<Keys>,
     imported: watch::Sender<Option<Imported>>,
     /// How often the store had been written when the last run ended.
     last_length: u64,
@@ -136,16 +139,18 @@ impl Store {
         let writer = Writer::new(keeper.clone(), data.store());
         let sessions = Sessions::new(writer.clone(), start.sessions);
         let activities = Activities::new(writer.clone());
+        let keys = Arc::new(Keys::new(data.credentials(), keyring, keeper.clone()));
         let store = Self(Arc::new(Inner {
             tasks: Tasks::new(writer.clone(), sessions.clone(), activities.clone(), clock.clone()),
             files: Files::new(&data, writer.clone()),
+            courses: Courses::new(&data, keys.clone(), clock.clone()),
             settings: Settings::new(writer.clone(), start.settings),
             learning: Learning::new(writer.clone(), clock),
             sessions,
             activities,
             imported: watch::Sender::default(),
             providers: Providers::new(writer.clone()),
-            keys: Keys::new(data.credentials(), keyring, keeper.clone()),
+            keys,
             last_length: start.length,
             opening: Mutex::new(watch::channel(None).1),
             data,
@@ -208,6 +213,11 @@ impl Store {
     /// The files that they add to it.
     pub fn files(&self) -> &Files {
         &self.0.files
+    }
+
+    /// What they learn and teach in courses.
+    pub fn courses(&self) -> &Courses {
+        &self.0.courses
     }
 
     /// What was taken over from the Electron app at this start, once that is done.
