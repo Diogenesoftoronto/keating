@@ -1,0 +1,9 @@
+{
+  "about": "The answers on the cards of a lesson, as one finished quiz for each time they were handed in.",
+  "module": "web/src/keating/quiz-evidence.ts",
+  "cases": [
+    {"call":"answeredCards","args":[[]],"result":[]},
+    {"call":"answeredCards","args":[[{"topic":"Tides","id":"1","createdAt":5,"score":1,"sessionId":"s","source":{"documentId":"d","nodeId":"n"}},{"topic":"Tides","id":"2","createdAt":5,"score":0.5,"sessionId":"s","source":{"documentId":"d","nodeId":"n"}},{"topic":"Tides","id":"3","createdAt":6,"score":0,"sessionId":"s","source":{"documentId":"d","nodeId":"n"}},{"topic":"Tides","id":"4","createdAt":6,"sessionId":"s","source":{"documentId":"d","nodeId":"n"}},{"topic":"Tides","id":"5","createdAt":7,"score":1},{"topic":"Tides","id":"6","createdAt":7,"score":null,"sessionId":"s"},{"topic":"Tides","id":"7","createdAt":5,"score":1,"sessionId":"t","source":{"documentId":"d","nodeId":"other"}}]],"result":[{"id":"d:n:5","topic":"Tides","createdAt":5,"sessionId":"s","score":1.5,"totalQuestions":2},{"id":"d:n:6","topic":"Tides","createdAt":6,"sessionId":"s","score":0,"totalQuestions":1},{"id":"5","topic":"Tides","createdAt":7,"score":1,"totalQuestions":1},{"id":"d:other:5","topic":"Tides","createdAt":5,"sessionId":"t","score":1,"totalQuestions":1}]},
+    {"call":"answeredCards","args":[[{"topic":"Tides","id":"4","createdAt":6,"sessionId":"s","source":{"documentId":"d","nodeId":"n"}}]],"result":[]}
+  ]
+}

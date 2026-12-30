@@ -6,6 +6,7 @@
 //! not know is saved again as it was.
 
 pub mod anki;
+pub mod bench;
 pub mod cards;
 pub mod deeds;
 pub mod evolution;
