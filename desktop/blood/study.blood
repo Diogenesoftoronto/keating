@@ -93,7 +93,7 @@ pub fn Study.count(mut s: Study, now: f64) {
     s.decks = [read_deck(one) for one in s.all(DECKS)]
     s.queue = queue_of(s.decks, s.all(VERIFICATIONS), s.state, now)
     s.next = .None
-    for deck in s.decks { for card in deck.cards { if !card.schedule.is_due(now) { s.next = .Some(std.num.min(card.schedule.due, s.next ?? card.schedule.due)) } } }
+    for deck in s.decks { for card in deck.cards { if !card.schedule.is_due(now) && !card.schedule.is_paused() { s.next = .Some(std.num.min(card.schedule.due, s.next ?? card.schedule.due)) } } }
     s.counted = now
 }
 

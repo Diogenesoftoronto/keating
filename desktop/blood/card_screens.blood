@@ -410,7 +410,7 @@ priv fn App.review_rows(a: App, sheet: Sheet, round: Round, live: bool) -> Vec<P
         let q = sheet.questions[i]
         let answer = a.answer(sheet, q)
         let ready = round.is_ready(q, answer)
-        let (state, look): (str, str) = if round.skipped.contains(q.id) { ("skipped", "meta") } else if ready { (if round.is_exam() { "answered" } else { "answered" }, "meta good") }
+        let (state, look): (str, str) = if round.skipped.contains(q.id) { ("skipped", "meta") } else if ready { ("answered", "meta good") }
             else if round.is_exam() && !round.leaves_out(q, answer) { ("incomplete", "meta amber") } else { ("unanswered", if round.is_exam() { "meta" } else { "meta bad" }) }
         let marks: Vec<(str, str)> = [(state, look)]
         if round.flagged.contains(q.id) { marks.push(("flagged", "meta amber")) }

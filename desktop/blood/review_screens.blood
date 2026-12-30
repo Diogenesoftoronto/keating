@@ -85,7 +85,10 @@ priv fn App.board_entry(a: App, item: QueueItem, now: f64) -> Part {
     let key = entry_key(item.kind, item.target)
     let facts: Vec<Part> = []
     if item.kind == .Deck {
-        facts.push(small_fact(.Layers, if item.next is .Some(next) { if item.due > 0 { "${grouped(item.due)} due · ${due_words(next, now)}" } else { "Next ${due_words(next, now)}" } } else { "No scheduled cards" }, "meta"))
+        facts.push(small_fact(.Layers, match item.next {
+            .Some(next) if !is_never(next) => if item.due > 0 { "${grouped(item.due)} due · ${due_words(next, now)}" } else { "Next ${due_words(next, now)}" },
+            _ => "No scheduled cards",
+        }, "meta"))
     }
     if item.overdue > 0 { facts.push(small_fact(.Alert, "${grouped(item.overdue)} overdue", "meta bad")) }
     facts.push(small_fact(.Clock, "~${item.minutes} min", "meta"))
@@ -112,9 +115,10 @@ priv fn App.board_entry(a: App, item: QueueItem, now: f64) -> Part {
 // ---- The cards of a deck ----
 
 priv fn App.deck_parts(a: App, deck: SavedDeck, now: f64) -> Vec<Part> {
-    let due = deck.due(now).len()
-    let facts = "${counted(deck.cards.len(), "card")} · ${if due == 0 { "nothing due" } else { "${grouped(due)} due" }}"
-    let parts: Vec<Part> = [column("gap4", [heading(deck.title, "title", 2), label(facts, "hint")])]
+    let (due, paused) = (deck.due(now).len(), deck.paused())
+    let facts: Vec<str> = [counted(deck.cards.len(), "card"), if due == 0 { "nothing due" } else { "${grouped(due)} due" }]
+    if paused > 0 { facts.push("${grouped(paused)} paused") }
+    let parts: Vec<Part> = [column("gap4", [heading(deck.title, "title", 2), label(std.text.join(facts, " · "), "hint")])]
     if !deck.about.is_empty() { parts.push(text(deck.about, "reading soft")) }
     if due > 0 { parts.push(row("", [labelled_button(.Play, "Review this deck", "primary", .Review { wish: .Start { deck: deck.id.clone() } })])) }
     let rows: Vec<Part> = []
@@ -122,7 +126,7 @@ priv fn App.deck_parts(a: App, deck: SavedDeck, now: f64) -> Vec<Part> {
         if rows.len() == MAX_LISTED { break }
         rows.push(column("lined item gap4", [
             Part { kind: .Wrap, x: 24.0, y: 6.0, columns: 2, parts: [Part { width: LANE_WIDTH, ..a.side_of(card, card.front) }, Part { width: LANE_WIDTH, ..a.side_of(card, card.back) }] },
-            label(if card.schedule.reviewed == 0.0 { "New" } else { "Comes back ${due_words(card.schedule.due, now)}" }, "meta"),
+            label(if card.schedule.is_paused() { "Paused" } else if card.schedule.reviewed == 0.0 { "New" } else { "Comes back ${due_words(card.schedule.due, now)}" }, "meta"),
         ]).with_key(card.id))
     }
     parts.push(column("", rows).with_key("cards"))

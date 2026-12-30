@@ -77,15 +77,8 @@ priv fn by_name(list: std.json.Value) -> std.json.Value {
     std.json.Value.parse(json_list([json.clone() for (_, json) in all])) ?? .Null
 }
 
-/// The learner's own record without the figures of each topic, which an older recording does not have.
-priv fn without_figures(state: str) -> str {
-    let value = std.json.Value.parse(state) ?? .Null
-    json_list([with_fields(one, [("topicProfiles", json_list([without(topic, ["record"]).encode() for topic in values_at(one, "topicProfiles")]))]) for one in [value.at(i) ?? .Null for i in 0..value.len()]])
-}
-
 test "what a learner does on a card leaves the records of the web app" {
     provide { std.sys.SystemFs } {
-        if (try std.sys.Fs.read_text("../contract/rules/learning-deeds.json")).ok().is_none() { return std.test.skip("learning-deeds.json comes with the Rust app") }
         let problems: Vec<str> = []
         let all = all_cases("learning-deeds", "lesson")
         assert all.len() == 21
@@ -120,8 +113,7 @@ test "what a learner does on a card leaves the records of the web app" {
             }
             let want = field_of(wanted, "saved")
             for name in ["question-checks", "decks", "card-reviews", "lesson-plans"] { compare(mut problems, "$number $name", .Null, by_name(field_of(want, name)), shelf.list("keating-db/$name")) }
-            let (state, mine) = (field_of(want, "learner-state"), shelf.list(LEARNER_STATE))
-            compare(mut problems, "$number learner-state", .Null, state, if state.encode().contains("\"record\"") { mine } else { without_figures(mine) })
+            compare(mut problems, "$number learner-state", .Null, field_of(want, "learner-state"), shelf.list(LEARNER_STATE))
             // The next start finds the same.
             let now = count_of(arg(steps, steps.len() - 1), 0)
             study.count(now)
@@ -404,6 +396,24 @@ test "a review goes through what is due with keys, and every rating can be taken
     assert on_table(a) == "one b"
     let _ = a.on_review_wish(.Done, after(1_100))
     assert a.recall.is_none() && a.study.queue.due == 2 && a.page == .Review
+}
+
+test "a card that is suspended in Anki is paused, and nothing says when it comes back" {
+    let noon = NOON.to_f64()
+    let shelf = Shelf { records: std.Map.new() }
+    // The first of January 3000, which `shared/srs.ts` calls NEVER_DUE.
+    let never: f64 = 32_503_680_000_000.0
+    let a = app_with([deck_json("some", "Tides", [("asleep", never), ("later", noon + 3.0 * DAY_MS)]), deck_json("all", "Birds", [("asleep", never)])], mut shelf)
+    let _ = a.on_review_wish(.Show, after(0))
+    let board = words_in(a.review_page())
+    assert board.contains("Next in 3d") && board.contains("No scheduled cards") && board.contains("The next card comes back in 3 days.")
+    let _ = a.on_review_wish(.Look { deck: "some" }, after(0))
+    let cards = words_in(a.review_page())
+    assert cards.contains("2 cards · nothing due · 1 paused") && cards.contains("Paused") && cards.contains("New")
+    // Without the other deck there is nothing to wait for.
+    let quiet = app_with([deck_json("all", "Birds", [("asleep", never)])], mut Shelf { records: std.Map.new() })
+    let _ = quiet.on_review_wish(.Show, after(0))
+    assert quiet.study.next.is_none() && !quiet.review_page().spoken().contains("comes back")
 }
 
 test "a rating stays when the card was reviewed again since" {
