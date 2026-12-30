@@ -102,13 +102,21 @@ export function parseTuiFlashcardDeck(sourcePath: string, markdown: string, now:
   return cards;
 }
 
-/** The cards that came from lessons, with their schedule. */
-export function lessonReviewCards(state: TuiReviewState): TuiReviewCard[] {
-  return Object.entries(state.lessonCards ?? {}).flatMap(([key, card]) => state.cards[key]
-    ? [{ key, id: key, deckId: resolveTopic(card.topic).slug, ...card, sourcePath: "", srs: state.cards[key]! }] : []);
-}
-
 const sameText = (front: string, back: string) => JSON.stringify([front, back].map((text) => text.replace(/\s+/g, " ").trim()));
+const lessonKey = (text: string) => `lesson:${createHash("sha256").update(text).digest("hex").slice(0, 32)}`;
+
+/**
+ * The cards of the decks and of the lessons, each with its schedule. One that was rated in a lesson
+ * and saved in a deck afterwards stands here once, and goes on where the lesson left it.
+ */
+export function scheduledCards(state: TuiReviewState, deckCards: readonly TuiReviewCard[]): TuiReviewCard[] {
+  const inDecks = new Set(deckCards.map((card) => lessonKey(sameText(card.front, card.back))));
+  return [
+    ...deckCards.map((card) => ({ ...card, srs: state.cards[card.key] ?? state.cards[lessonKey(sameText(card.front, card.back))] ?? card.srs })),
+    ...Object.entries(state.lessonCards ?? {}).flatMap(([key, card]) => state.cards[key] && !inDecks.has(key)
+      ? [{ key, id: key, deckId: resolveTopic(card.topic).slug, ...card, sourcePath: "", srs: state.cards[key]! }] : []),
+  ];
+}
 
 /** Cards of the decks saved as files, so that one shown in a lesson keeps the schedule it has. */
 async function deckCardKeys(cwd: string, now: string): Promise<Map<string, string>> {
@@ -135,9 +143,9 @@ export async function rateLessonCards(
     const again = state.ratedBy?.includes(action);
     for (const { card: { id, front, back }, rating } of ratings) {
       const text = sameText(front, back);
-      const key = saved.get(text) ?? `lesson:${createHash("sha256").update(text).digest("hex").slice(0, 32)}`;
-      const current = state.cards[key];
-      if (!again || !current) state.cards[key] = applyReview(current ?? initialSrsState(now), rating, now).next;
+      const key = saved.get(text) ?? lessonKey(text);
+      const current = state.cards[key] ?? state.cards[lessonKey(text)];
+      state.cards[key] = again && current ? current : applyReview(current ?? initialSrsState(now), rating, now).next;
       if (!saved.has(text)) state.lessonCards = { ...state.lessonCards, [key]: { topic, front, back } };
       due.set(id, state.cards[key]!.dueAt);
     }

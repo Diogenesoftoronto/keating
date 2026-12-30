@@ -9,7 +9,7 @@ import {
 } from "./learner-contracts.js";
 import { listTuiLibraryArtifacts, previewTuiArtifact } from "./library.js";
 import { overlayOptionRow } from "./overlay.js";
-import { changeReviewState, lessonReviewCards, loadReviewState, parseTuiFlashcardDeck, type TuiReviewCard } from "./review-schedule.js";
+import { changeReviewState, loadReviewState, parseTuiFlashcardDeck, scheduledCards, type TuiReviewCard } from "./review-schedule.js";
 import type { SacredMenuRow } from "./sacred-menu.js";
 
 export type { TuiReviewCard } from "./review-schedule.js";
@@ -27,20 +27,16 @@ export async function loadTuiReviewDashboard(cwd: string, now = new Date().toISO
     listTuiLibraryArtifacts(cwd),
     loadEngagement(cwd),
   ]);
-  const cards: TuiReviewCard[] = [];
+  const deckCards: TuiReviewCard[] = [];
   for (const artifact of artifacts) {
     const normalized = artifact.path.replace(/\\/g, "/");
     if (!normalized.includes("/.keating/outputs/flashcards/") && !normalized.includes(".keating/outputs/flashcards/")) continue;
     if (!normalized.endsWith(".md")) continue;
     const preview = await previewTuiArtifact(cwd, artifact.path);
     if (preview.kind !== "text") continue;
-    for (const card of parseTuiFlashcardDeck(artifact.path, preview.content, now)) {
-      card.srs = state.cards[card.key] ?? card.srs;
-      cards.push(card);
-    }
+    deckCards.push(...parseTuiFlashcardDeck(artifact.path, preview.content, now));
   }
-  cards.push(...lessonReviewCards(state));
-  cards.sort((left, right) => Date.parse(left.srs.dueAt) - Date.parse(right.srs.dueAt) || left.key.localeCompare(right.key));
+  const cards = scheduledCards(state, deckCards).sort((left, right) => Date.parse(left.srs.dueAt) - Date.parse(right.srs.dueAt) || left.key.localeCompare(right.key));
   return {
     cards,
     dueCards: cards.filter((card) => isDue(card.srs, now)),

@@ -111,6 +111,22 @@ describe("OpenTUI Review", () => {
     expect((await loadTuiReviewDashboard(cwd, later)).cards.find((candidate) => candidate.key === card.key)!.srs).toMatchObject({ lapses: 1, repetitions: 0 });
   });
 
+  test("a card rated in a lesson and saved in a deck later stands in the review once, where the lesson left it", async () => {
+    const cwd = await temporaryProject("tui-review-later-deck");
+    const now = "2026-08-11T12:00:00.000Z";
+    await flashcardsTopicArtifact(cwd, "derivative");
+    const inDeck = (await loadTuiReviewDashboard(cwd, now)).cards[0]!;
+    await rm(join(cwd, ".keating"), { recursive: true });
+
+    await rateLessonCards(cwd, "Calculus", [{ card: { id: "c1", front: inDeck.front, back: inDeck.back }, rating: 2 }], "lesson:1", now);
+    await flashcardsTopicArtifact(cwd, "derivative");
+    const twins = async (at: string) => (await loadTuiReviewDashboard(cwd, at)).cards.filter((card) => card.front === inDeck.front);
+    expect(await twins(now)).toMatchObject([{ key: inDeck.key, srs: { repetitions: 1, dueAt: "2026-08-12T12:00:00.000Z" } }]);
+    const later = "2026-08-12T13:00:00.000Z";
+    await rateLessonCards(cwd, "Calculus", [{ card: { id: "c1", front: inDeck.front, back: inDeck.back }, rating: 2 }], "lesson:2", later);
+    expect(await twins(later)).toMatchObject([{ key: inDeck.key, srs: { repetitions: 2, intervalDays: 6 } }]);
+  });
+
   test("two terminals that save a rating at once both keep it", async () => {
     const cwd = await temporaryProject("tui-review-two");
     const card = (id: number) => ({ id: `c${id}`, front: `Front ${id}`, back: `Back ${id}` });
