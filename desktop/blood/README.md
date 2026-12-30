@@ -15,25 +15,51 @@ It runs on Linux. macOS and Windows are not part of it yet; only `native/` would
 - Turn flashcards over, say how easily the answer came, and get them back when they are due. "Coming up" shows what is due, how long it takes, open checks and topics that need another look, and lets the learner say what matters most. A review goes from deck to deck, brings back what was missed, and takes back a rating that was a slip.
 - Open a folder with code and read it: what is in it, a map of how its parts hang together, a tour from stop to stop, every file, and a search. Mark lines and ask about them. The lesson leads back to them.
 - Close the app and find the lesson again, with every answer and mark, here or in the Electron app.
-- Use everything with the keyboard alone, or with a screen reader, in light or dark.
+- Use everything with the keyboard alone, in light or dark. Every part has a role and a name for screen readers.
 
-## What does not work
+## What is not there yet
 
-- **Cards that only the web app draws.** Simulations, practice of a language, films, games and the like are named and kept in the lesson. Pages that a tutor writes in HTML need a browser engine, and this app has none.
+In a lesson:
+
+- **Cards of other kinds**, such as simulations, practice of a language, films and games. They are kept in the lesson, and a card names them. So are pictures, films and pages that tools of the web app have made, with the words that describe them.
+- **Pages that a tutor writes in HTML.** They need a browser engine, and this app has none. They could open in the learner's own browser. Before that, somebody has to write the page around them that keeps them away from the network and from the learner's data, and that answers what such pages ask of Keating.
+- **Files and pictures cannot be sent**, and no picture is shown. Only lines of a program go along with a question.
+- **Steps of a plan cannot be ticked, and notes cannot be written.**
+- **Sums inside of a sentence are plain text**, as in "x² ≈ (a + b)/2". Only those on a line of their own are typeset.
 - **Answers given here look unanswered on the card in the web app**, although the lesson shows the learner's message with them. The web app keeps its own journal of answered cards in the browser, not in the shared store.
 - **Closing the app ends an exam.** Answers that were not handed in are gone. The web app keeps those of an exam.
-- **Only one clock runs at a time**, and none while a reply is on its way or the learner looks at something else, so nobody loses time to a second quiz. An exam goes on whatever happens.
-- **Steps of a plan cannot be ticked, and notes cannot be written.**
-- **Reviews are only those of the shared store.** Decks that were made in the web app or the Electron app stay in the browser's own database and are not seen here. Decks cannot be written by hand, imported or exported, cards cannot be bookmarked, and homework is not listed.
-- **A folder with code has to be on this computer.** Repositories on the web, their stories and courses are for the web app.
-- **Sums inside of a sentence are plain text**, as in "x² ≈ (a + b)/2". Only those on a line of their own are typeset.
-- **No signing in** with a Keating account or a subscription. A key is needed, or a server that wants none.
-- **Seven providers are missing.** ChatGPT's and GitHub Copilot's want a sign-in. Amazon Bedrock, Azure, Vertex AI and Cloudflare's two need an account in their address or a way of asking of their own.
-- **The key of a server** that was added here is not seen by the web and Electron apps. They keep it in the shared store, beside the server; here it goes to the keyring. A key that they have left there is used.
-- **The settings are only those of the tutor**: no voices, pictures, films, web search, budget or devices.
-- **No speech**, no web search, no courses, rooms or games.
+- **The tutor has one tool**, the one that gives marks. It cannot search the web or look into the open folder by itself.
+- **No speech** and no sounds.
+
+Around it:
+
+- **Papers.** The window layer would need pictures from files, raised and lowered letters, a way to choose a file, and to hear which words are marked. The reader for papers that Keating's native apps are to share leaves drawing the pages to each app, and Blood's own package `pdf` draws nothing either, so figures and formulas would need another program. That is too much for the first version.
+- **Workspace.** `workspace_*.blood` lists, writes, runs and stops, and is held to the shared cases. No screen and no tool uses it yet.
+- **Signing in** with a Keating account or a subscription. A key is needed, or a server that wants none.
+- **Seven providers.** ChatGPT's and GitHub Copilot's want a sign-in. Amazon Bedrock, Azure, Vertex AI and Cloudflare's two need an account in their address or a way of asking of their own.
+- **Repositories on the web**, and the story and the course of one. A folder with code has to be on this computer.
+- **More of the review.** Decks cannot be written by hand, imported or exported, cards cannot be bookmarked, and homework and goals are not listed. There are no estimates of how ready a learner is.
+- **Most settings.** There are those of the tutor and the colours: no voices, pictures, films, web search, budget or devices.
+- **Courses, rooms and games.**
 - **Closing takes about five seconds without a network**, because the shared store (`packages/p2p-core`) looks for other devices before it puts itself away. The window is gone at once.
+
+What the apps do not see of each other:
+
+- Decks that were made in the web app or the Electron app stay in the browser's own database. The Rust app and this one keep them in the shared store.
 - A key kept here is not seen by the Electron app, which keeps its own. This app does find the keys of the Electron app, except under KDE, where Electron uses a keyring of its own.
+- The key of a server that was added here goes to the keyring. The web and Electron apps keep it in the shared store, beside the server. A key that they have left there is used.
+
+## What is different on purpose
+
+- When Keating cannot read a part of a reply, the web app asks for it again by itself, up to three times. Here the learner decides, with a button.
+- Only one clock runs at a time, and none while a reply is on its way or the learner looks at something else, so nobody loses time to a second quiz. An exam goes on whatever happens.
+- In a review, entries move to another lane with a choice of three, not by dragging. No timer shows the answer by itself, there are no points, and a card that is rated again counts once.
+
+## What nobody has tried yet
+
+- **A real provider.** What the app asks and what it makes of the answers is held to recorded exchanges, and in the tests a small server on the same computer plays the provider. No test may reach a real one.
+- **Wayland, an input method, a screen reader and a screen with very fine dots.** The tests run under X11 and read what a screen reader would be given.
+- **Another system than Fedora 44.** Which versions the app needs, below, is read from its files.
 
 `KNOWN_GAPS.md` lists what the language could not do, with the smallest program for each.
 
@@ -54,7 +80,8 @@ web.blood         native/net.h: libcurl
 models.blood      providers and their models, from the shared catalogue; servers.blood has the learner's own servers
 settings.blood    who teaches, keys and servers; settings_screens.blood draws them
 lesson.blood      a lesson as every Keating app keeps it
-documents.blood   cards inside of a reply, read by source.blood and held against contract.blood
+documents.blood   cards inside of a reply, read by source.blood and held against contract.blood; tags.blood finds what
+                  older versions and tools of the web app have left there
 cards.blood       what a learner does on a card; card_screens.blood draws it
 rounds.blood      the way through a quiz or an exam, and its clocks
 study.blood       flashcards, answers and the learner's own record, in the stores of the web app. The rules are in
@@ -108,7 +135,7 @@ blood check && blood lint && blood test           # after scripts/build.sh, whic
 scripts/test-app.sh ../dist/host "$(which node)"  # the finished app on a screen that nobody sees
 ```
 
-The unit tests hold the app to `desktop/contract`: the cases that every desktop app shares, the rules recorded from the web app, and all recorded questions and answers of Anthropic's protocol and of both of OpenAI's. Those of Mistral are compared as far as the two ways of asking are the same. The app tests start the real program under Xvfb with a home folder and a keyring of its own and without a network. They find its parts by role and name through the accessibility tree, and a small local server plays the provider. One of them holds what the app sends against `packages/learner-contracts` and needs Bun for it. `PHOTOS=<folder>` keeps photographs.
+The unit tests hold the app to `desktop/contract`: the cases that every desktop app shares, the rules recorded from the web app, and all recorded questions and answers of Anthropic's protocol and of both of OpenAI's. Those of Mistral are compared as far as the two ways of asking are the same. One test waits for `learning-deeds.json`, which comes with the Rust app, and is skipped until then. The app tests start the real program under Xvfb with a home folder and a keyring of its own and without a network. They find its parts by role and name through the accessibility tree, and a small local server plays the provider. `keyboard.test.mjs` goes around every page with the Tab key and expects to meet everything that can be used. `quizzes.test.mjs` and `review.test.mjs` hold what the app sends against `packages/learner-contracts` and need Bun for it. `PHOTOS=<folder>` keeps photographs.
 
 ## Package it
 
@@ -117,3 +144,17 @@ scripts/package.sh ../dist/host <folder of Node 24 from nodejs.org>/bin/node
 ```
 
 This makes `out/keating-blood-<version>-linux-x86_64.tar.xz`, one folder that runs from wherever it is unpacked. The system has to bring GTK 4.16, libsecret, libcurl, fontconfig and glibc 2.38 or newer: Fedora 41, Ubuntu 24.10, Debian 13 and later.
+
+## Beside the other apps
+
+| | This app | Electron app | Rust app, a build for developing |
+| --- | --- | --- | --- |
+| A window can be seen after | 0.5 s (0.4 to 0.9) | 1.1 s (0.9 to 1.5) | 0.5 s (0.5 to 0.8) |
+| Its first page stands after | 1.1 s (0.9 to 1.4) | 3.5 s (3.4 to 4.0) | 1.7 s (1.4 to 1.8) |
+| Memory, with all it starts | 163 MB, 2 processes | 533 MB, 8 processes | 277 MB, 2 processes |
+| Unpacked | 203 MB | 554 MB | |
+| Packed with `xz -6` | 52 MB | 163 MB | |
+
+Taken on 30 December 2026 with `scripts/measure.mjs`: the middle of five starts, the three apps in turns, each time with an empty home folder. All ran in one container with Fedora 44, X11, no network and no graphics card, on a computer that was busy with other work, so the times are good for comparing and for nothing else. The Electron app was put together from its source of that day, Electron 44.5.1 and a web build of the day before. The Rust app had no build for release yet, and it needs Vulkan, which was done by the processor and takes memory for that.
+
+Of this app's 203 MB, 127 are Node and 74 the shared store with what it brings along. The app itself has 5.
