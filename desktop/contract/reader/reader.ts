@@ -14,6 +14,7 @@ import { buildAtlas, searchCodebase, targetOf, type Atlas, type RepoRef } from "
 import { languageName } from "../../../shared/codebase/tour.js";
 import type { Help } from "../../../shared/evidence.js";
 import { afterUpdate, withAnswer, withFilmWatched, withStopRead, type CodebaseProgress } from "../../../web/src/keating/codebase/progress.js";
+import { blankMapQuestion } from "../../../web/src/keating/codebase/map.js";
 import type { TutorStance } from "../../../web/src/keating/codebase/tutor.js";
 import { readLines } from "../host/lines.js";
 import type { Answer } from "../../../web/src/keating/codebase/course-answers.js";
@@ -23,6 +24,7 @@ import * as files from "./files.js";
 import type { ReadFolder } from "./folder.js";
 import { serveGallery, shelf } from "./gallery.js";
 import { answerQuestion, learn, lookedUp, type CourseDeed, type Learnt } from "./learn.js";
+import * as map from "./map.js";
 import { lookUp, note } from "./note.js";
 import { overview } from "./overview.js";
 import { plate } from "./plate.js";
@@ -127,6 +129,12 @@ const orFailure = (work: () => Promise<unknown>) => work().catch((error: unknown
 });
 const asked = ({ sight, progress, hasMovedOn }: Params): tutor.Asked => ({ views, sight: sight as tutor.Asked["sight"], progress: record(progress), hasMovedOn: hasMovedOn === true });
 
+const size = (value: unknown, least: number, usual: number) => (typeof value === "number" && Number.isFinite(value) ? Math.max(least, value) : usual);
+const levelAsked = async (key: unknown, { id, from, width, height, unit, progress, wait }: Params): Promise<map.Asked> => ({
+	id: text(id, "The place"), ...(typeof from === "string" ? { from } : {}), width: size(width, 1, 960), height: size(height, 1, 640), unit: size(unit, 0.5, 1), wait: wait === true,
+	progress: record(progress) ?? about(await known(key)).emptyProgress,
+});
+
 const lasting: Record<string, Method> = {
 	begin({ directory, ready, views: shown }) {
 		openShelf(directory === undefined ? undefined : text(directory, "The folder"));
@@ -169,6 +177,12 @@ const lasting: Record<string, Method> = {
 	find: async ({ key, query, deep }, { signal }) => files.find(await known(key), text(query, "The words"), deep === true, signal),
 	fill: async ({ key }, { signal }) => files.readRest(await known(key), signal),
 	plate: async ({ key, id, width, height }) => plate((await known(key)).map.atlas, { id: text(id, "The place"), width, height }),
+	/** One level of the map with all that is drawn on it, for a learner with this record. It is partial until the course is made; `wait` makes it. */
+	map: async ({ key, ...params }) => map.level(await known(key), await levelAsked(key, params)),
+	/** The same level through time, or null where the record does not say which files were changed. */
+	"map.heat": async ({ key, ...params }) => map.heat(await known(key), await levelAsked(key, params)),
+	"map.note": async ({ key, ...params }) => map.note(await known(key), await levelAsked(key, params), views),
+	"map.why": async ({ key, id, what }) => map.why(await known(key), { id: text(id, "The place"), what: text(what, "What is asked") }),
 	/** The documents as the web app keeps them, for views that have their own rules in Rust or their own drawing. */
 	async document({ key, name }) {
 		const { codebase: { documents }, course, story } = await known(key);
@@ -197,7 +211,10 @@ const lasting: Record<string, Method> = {
 		}
 		if (hasLookedUp === true) return lookedUp(study, before, now);
 		if (deed && typeof deed === "object") return learn(study, before, deed as CourseDeed, now);
-		const found = await questionCalled(study, before, text(question, "The question"));
+		// A map without its names is asked for as it is drawn, so it is in no list of questions.
+		const { atlas, plate: plateOf } = study.map;
+		const part = typeof question === "string" && question.startsWith("map:") ? atlas.nodes.get(question === "map:." ? "" : question.slice(4)) : undefined;
+		const found = part ? blankMapQuestion(atlas, plateOf(part.id)) : await questionCalled(study, before, text(question, "The question"));
 		if (credit !== undefined) return { progress: withAnswer(before, found, Number(credit) || 0, now, helped === true) };
 		const given = answer as Answer | undefined;
 		const { credit: earned, helped: _, ...rest } = await answerQuestion(study, before, found, given?.kind === "question" ? given.response : undefined, { hintShown: false, materialVisible: false, ...(help as Partial<Help> | undefined) }, now);

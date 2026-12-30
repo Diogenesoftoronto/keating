@@ -1,21 +1,16 @@
 import { Fragment, useId, useMemo, useState, type CSSProperties, type KeyboardEvent } from "react";
-import { linkKey, trackBetween, type AtlasNode, type AtlasPlate, type PlacedBox, type PlacedLine, type PlateLayout, type PlateSpace } from "../../../../../shared/codebase/index.js";
+import { linkKey, type AtlasNode, type AtlasPlate, type PlacedBox, type PlacedLine, type PlateLayout, type PlateSpace } from "../../../../../shared/codebase/index.js";
 import { KeatingGlyph } from "../../../design-system/glyphs";
 import { scaleOf } from "../../../keating/codebase/heat";
 import type { CodebaseMap, Station } from "../../../keating/codebase/map";
-import type { ModuleProgress, ModuleState } from "../../../keating/codebase/progress";
+import type { ModuleProgress } from "../../../keating/codebase/progress";
 import { CodeSpans, withoutCodeSpans } from "../../lesson/CodeSpans";
 import { plural } from "../labels";
+import { placeStations, sizeOf, STATE_NAMES, tracksOf, wordsIn } from "./drawing";
 import { Inside } from "./Inside";
 import { pointAt, type Lit, type Pointed, type Tie } from "./lit";
 import { heatColour, type HeatNow } from "./shade";
 import { boxTowards } from "./zoom";
-
-export const STATE_NAMES: Record<ModuleState, { name: string; means: string }> = {
-	untouched: { name: "Not opened", means: "Nothing read or answered yet" },
-	started: { name: "Started", means: "Some of it read or answered" },
-	checked: { name: "Checked", means: "Every stop read, and your latest answers were right" },
-};
 
 export type MapMode = "links" | "route" | "blank" | "heat";
 
@@ -28,14 +23,6 @@ export interface BlankTry {
 	graded: boolean;
 	choose(box: string, name: string): void;
 }
-
-/** A part's name where nothing around it says which folder it is in. */
-export function fullName(node: AtlasNode): string {
-	if (node.kind !== "group" || !node.path) return node.kind === "group" ? node.name : node.path || node.name;
-	return node.id.includes("~") ? `${node.name} in ${node.path}` : `${node.path}/${node.name}`;
-}
-
-export const sizeOf = (node: AtlasNode) => (node.kind === "file" ? plural(node.lines, "line") : plural(node.files.length, "file"));
 
 /** A name with the folders before it held back, so the part that tells boxes apart is never the part cut off. */
 export function BoxName({ name }: { name: string }) {
@@ -72,33 +59,12 @@ function Lines({ layout, plate, lit, isThere, choose }: { layout: PlateLayout; p
 	</svg>;
 }
 
-/** Pixels of one line of a box's purpose and of its name, and of one letter of its name and of its size. */
-const TEXT = { line: 15.4, name: 18.2, letter: 7.9, small: 6.1 };
-/** Words at least this tall leave room for the size at the bottom of a box. */
-const TALL = 100;
-
-/** How far apart the numbers of several stops on one box stand, and how large each is. */
-const STATION = { size: 21, gap: 24 };
-
 /** The tour drawn over a level, as a line on a transport map. */
 function Route({ layout, stations, read, open, unit }: { layout: PlateLayout; stations: readonly Station[]; read: ReadonlySet<string>; open(id: string): void; unit: number }) {
-	const placed = useMemo(() => {
-		const size = STATION.size * unit;
-		return layout.boxes.flatMap((box) => {
-			const own = stations.filter((station) => station.box === box.id);
-			const gap = Math.min(STATION.gap * unit, (box.width - size * 1.5) / Math.max(1, own.length - 1));
-			return own.map((station, at) => ({ station, x: box.x + box.width - size * 0.8 - (own.length - 1 - at) * gap, y: box.y }));
-		}).sort((a, b) => a.station.number - b.station.number);
-	}, [layout, stations, unit]);
+	const placed = useMemo(() => placeStations(layout, stations, unit), [layout, stations, unit]);
 	return <>
 		<svg className="ca-route" width={layout.width} height={layout.height} aria-hidden="true">
-			{placed.slice(1).map((to, at) => {
-				const from = placed[at]!;
-				const d = trackBetween(layout, from, to, at);
-				// The route leaves this level between stops that do not follow each other.
-				const away = to.station.number - from.station.number > 1;
-				return <g key={to.station.number} data-away={away || undefined} style={{ "--ca-order": at } as CSSProperties}><path className="ca-casing" d={d} /><path className="ca-track" d={d} pathLength={away ? undefined : 1} /></g>;
-			})}
+			{tracksOf(layout, placed).map(({ number, d, away }, at) => <g key={number} data-away={away || undefined} style={{ "--ca-order": at } as CSSProperties}><path className="ca-casing" d={d} /><path className="ca-track" d={d} pathLength={away ? undefined : 1} /></g>)}
 		</svg>
 		{placed.map(({ station, x, y }) => {
 			const done = read.has(station.stop.id);
@@ -156,14 +122,9 @@ export function MapLevel({ map, id, space, small, unit, states, lit, pointed, op
 	/** Its size, or how much it was changed. The room for that is measured by the most it ever was, so nothing moves while time does. */
 	const amount = (node: AtlasNode) => (!heat ? sizeOf(node) : isThere(node.id) ? plural(heat.heat.edits(node.id, heat.step), "edit") : "not there yet");
 	const longest = (node: AtlasNode) => (heat ? Math.max("not there yet".length, plural(heat.heat.peak(node.id), "edit").length) : sizeOf(node).length);
-	/** Where that goes: beside its name, at the bottom, or before its purpose when it fits in neither place. */
 	const shape = (box: PlacedBox) => {
 		const node = nodes.get(box.id)!;
-		const name = (node.name.length * TEXT.letter + 40 * Number(plate.doors.some((door) => door.box === box.id))) * unit;
-		const wraps = !blank && name > box.words.width;
-		const size: "name" | "bottom" | "text" = box.beside ? (box.words.height >= TALL * unit ? "bottom" : "text") : name + (longest(node) * TEXT.small + 8) * unit <= box.words.width ? "name" : "text";
-		const lines = Math.floor((box.words.height - (22 + (wraps ? TEXT.name : 0) + (size === "bottom" ? 24 : 0)) * unit) / (TEXT.line * unit));
-		return { wraps, size, lines: Math.max(1, lines) };
+		return wordsIn(box, node, { unit, isDoor: plate.doors.some((door) => door.box === box.id), isBlank: blank !== undefined, longest: longest(node) });
 	};
 	const look = (box: PlacedBox) => {
 		const { wraps, lines } = shape(box);

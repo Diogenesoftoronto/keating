@@ -1,6 +1,7 @@
 /** Practice as an app draws it: what can be asked, one round, and one question after the other. */
 import { notTakenApart, QUESTION_KINDS, type CodebaseQuestion, type QuestionBank, type QuestionKind } from "../../../shared/codebase/index.js";
 import { plural } from "../../../web/src/components/codebase/labels.js";
+import { questionsIn } from "../../../web/src/keating/codebase/map.js";
 import { composeRound, QUESTION_KIND_LABELS, questionsFor, ROUND_SIZE, type RoundOptions } from "../../../web/src/keating/codebase/practice.js";
 import { isDue, type CodebaseProgress } from "../../../web/src/keating/codebase/progress.js";
 import { codeAt, spans } from "./blocks.js";
@@ -15,7 +16,7 @@ export function aboutOf(value: unknown): About {
 	const { module, stopId, path, kinds, only } = (value ?? {}) as Record<string, unknown>;
 	const texts = (list: unknown): string[] | undefined => (Array.isArray(list) ? list.filter((one): one is string => typeof one === "string") : undefined);
 	const chosen = texts(kinds)?.filter((kind): kind is QuestionKind => (QUESTION_KINDS as readonly string[]).includes(kind));
-	const [these] = [texts(only)];
+	const these = texts(only);
 	return { ...(typeof module === "string" ? { module } : {}), ...(typeof stopId === "string" ? { stopId } : {}), ...(typeof path === "string" ? { path } : {}), ...(chosen?.length ? { kinds: chosen } : {}), ...(these ? { only: these } : {}) };
 }
 
@@ -49,12 +50,13 @@ const soFar = ({ questions }: QuestionBank, progress: CodebaseProgress, now: num
 
 const row = ({ id, kind, question, citations: [proof] }: CodebaseQuestion) => ({ id, kind: QUESTION_KIND_LABELS[kind].name, md: spans(question.prompt), prompt: question.prompt, ...(proof ? { line: `${proof.path}:${proof.startLine}`, go: codeAt(proof) } : {}) });
 
-/** The questions of one round. `only` keeps those that somebody chose already, in their order. */
-export async function round(study: Study, progress: CodebaseProgress, { only, ...about }: About, now: number) {
+/** The questions of one round. A path can name a file or, on the map, any part of the code. */
+export async function round(study: Study, progress: CodebaseProgress, about: About, now: number) {
 	const bank = await asked(study, progress);
-	const chosen = composeRound(bank, progress, { ...about, ...(only ? { only } : {}), now });
-	const order = only ? [...chosen].sort((a, b) => only.indexOf(a.id) - only.indexOf(b.id)) : chosen;
-	return { questions: order.map(row) };
+	const { path, ...rest } = about;
+	const part = path === undefined || study.navigator.file(path) ? undefined : [...study.map.atlas.nodes.values()].find((node) => node.path === path);
+	const wanted = part ? { ...rest, ...(part.id ? { only: questionsIn(study.map.atlas, part, bank).map(({ id }) => id) } : {}) } : about;
+	return { questions: composeRound(bank, progress, { ...wanted, now }).map(row) };
 }
 
 export async function questionCalled(study: Study, progress: CodebaseProgress | undefined, id: string): Promise<CodebaseQuestion> {

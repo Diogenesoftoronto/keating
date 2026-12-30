@@ -12,8 +12,9 @@ import { useDesk, useSight } from "../desk";
 import { plural } from "../labels";
 import { Panes } from "../Panes";
 import { usePlayhead } from "../use-playhead";
+import { BLANK_CAPTION, heatCaption, PLAYING_CAPTION, routeCaption, STATE_NAMES } from "./drawing";
 import { MapStage } from "./MapStage";
-import { STATE_NAMES, type MapMode } from "./MapLevel";
+import type { MapMode } from "./MapLevel";
 import { BlankNote, LinkNote, PartNote } from "./notes";
 import { Reel } from "./Reel";
 import "./atlas.css";
@@ -86,11 +87,9 @@ export function MapPanes({ at = "", file, hideMargin }: MapPanesProps) {
 
 	const stopsHere = new Set(stations.map((station) => station.number)).size;
 	const busy = heat && busiestOn(heat.heat, plate, step);
-	const caption = busy ? head.playing ? "The darker a part, the more it was edited. An edit is one file changed by one commit."
-		: !busy.busiest.length ? `Nothing here was edited in ${heat!.when}.`
-			: `Of ${plural(busy.all, "edit")} in ${heat!.when}, ${new Intl.ListFormat(undefined, { type: "conjunction" }).format(busy.busiest.slice(0, 3).map(({ name, edits }) => `${edits.toLocaleString()} were in \`${name}\``))}.`
-		: mode === "route" ? (stopsHere ? `The course reads ${plural(stopsHere, "place")} here. The ones you have read are filled in.` : "The course does not come through here.")
-		: mode === "blank" ? "Each part keeps its clue, its size and its arrows. The names are yours to put back."
+	const caption = busy ? head.playing ? PLAYING_CAPTION : heatCaption(busy, heat!.when)
+		: mode === "route" ? routeCaption(stopsHere)
+		: mode === "blank" ? BLANK_CAPTION
 			: plateCaption(plate) || node.purpose;
 	const nothingYet = id === "" && mode === "links" && states.get("")!.state === "untouched";
 	const circles = plate.upward.size > 0;
