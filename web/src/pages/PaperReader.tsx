@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import { useLocation, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { authorLine, describePaperRef, OWN_PAPER, parsePaperRef, refFromPath, sectionAt, type PaperQuestion, type PaperRef } from "../../../shared/papers/index.js";
 import { AboutView } from "../components/papers/AboutView";
@@ -114,7 +114,8 @@ function Workspace({ paper, opened, state, search, go }: { paper: OpenPaper; ope
 		setPanel(true);
 		go({ ...search, chat: undefined }, true);
 	}, [search.chat]);
-	useEffect(() => help.see(asideOpen || (view === "read" && !round)), [help, asideOpen, view, round]);
+	// This has to be known before the question over the text is, or the text would count as help with it.
+	useLayoutEffect(() => help.see(asideOpen || (view === "read" && !round)), [help, asideOpen, view, round]);
 	useEffect(() => {
 		const reveal = (event: Event) => {
 			const { kind, id, exact } = (event as CustomEvent<RevealQuoteSourceDetail>).detail;
