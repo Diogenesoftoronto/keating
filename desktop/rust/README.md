@@ -144,8 +144,8 @@ An open repository is one `Study` that all views share:
 - `StudyEvent::Moved` says that the code is another commit now, and `StudyEvent::Practise` that the tutor begins a round of practice.
 
 A view is a module with an ordinary GPUI view and one entry in `VIEWS` in `src/lib.rs`: its path, name and icon, the kinds of address that it
-shows, and how it is made. With that it is in the row, the reader writes links to it, and the tutor gets the tools that need it
-(`start_practice` with a view named `practice`, `make_film` with `films`). `panes(..)` puts a list and a margin beside a page, and
+shows, and how it is made. With that it is in the row, the reader writes links to it, and the tutor gets the tool that needs it:
+`start_practice` with a view named `practice`. For `make_film` with a view named `films`, the reader's `tutor.ts` must hand the film over first. `panes(..)` puts a list and a margin beside a page, and
 `CodePane` shows a file with its names and lines.
 
 The tests read a small repository that they write themselves, and one of the ready ones. Build the reader before: `bun scripts/build-reader.mjs` in `desktop`.
