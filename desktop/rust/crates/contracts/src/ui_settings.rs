@@ -3,7 +3,10 @@
 //! `web/src/keating/ui-settings.ts` that this app uses. Choices it does not
 //! know stay as they are.
 
+use serde::Deserialize as _;
 use serde_json::{Map, Value};
+
+use crate::model::ThinkingLevel;
 
 /// The name in the local storage.
 pub const UI_SETTINGS: &str = "keating_ui_settings";
@@ -32,6 +35,8 @@ impl ReplyTypeface {
 #[derive(Debug, Clone, PartialEq)]
 pub struct UiSettings {
     pub reply_typeface: ReplyTypeface,
+    /// How long a model thinks in a new lesson.
+    pub reasoning_level: ThinkingLevel,
     /// Shows which tools the tutor used.
     pub show_tool_ui: bool,
     /// Shows what the model thought.
@@ -58,6 +63,7 @@ impl UiSettings {
                 .into_iter()
                 .find(|known| Some(known.key()) == typeface)
                 .unwrap_or_default(),
+            reasoning_level: ThinkingLevel::deserialize(&stored["reasoningLevel"]).unwrap_or(ThinkingLevel::Medium),
             show_tool_ui: is("showToolUi", false),
             show_reasoning: is("showReasoning", true),
             auto_expand_reasoning: is("autoExpandReasoning", false),
@@ -68,8 +74,9 @@ impl UiSettings {
     /// As the web app stores it.
     pub fn to_value(&self) -> Value {
         let mut all = self.all.clone();
-        let chosen: [(&str, Value); 4] = [
+        let chosen: [(&str, Value); 5] = [
             ("replyTypeface", self.reply_typeface.key().into()),
+            ("reasoningLevel", self.reasoning_level.name().into()),
             ("showToolUi", self.show_tool_ui.into()),
             ("showReasoning", self.show_reasoning.into()),
             ("autoExpandReasoning", self.auto_expand_reasoning.into()),

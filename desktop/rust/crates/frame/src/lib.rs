@@ -38,7 +38,7 @@ pub use chosen::{change_profile, change_ui_settings, clear_profile, profile, ui_
 pub use clock::{day_or_time, now};
 pub use keating::{ActiveKeating, Keating, init};
 pub use keating_contracts::profile::PROFILE;
-pub use keys::Connected;
+pub use keys::{Connected, SignedIn};
 pub use lesson::{Lesson, LessonEvent, Lessons, Mood, Row, sentence};
 pub use look::Theme;
 pub use place::{Place, Screen, go, go_back, stay};

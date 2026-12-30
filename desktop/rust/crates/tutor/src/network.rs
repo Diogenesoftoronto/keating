@@ -23,7 +23,9 @@ use tokio::time::{Instant, sleep, sleep_until};
 use crate::{
     answer::Change,
     answers::{Answers, Boxed, Live, Step},
-    clock, names,
+    clock,
+    models::{self, KeyCheck},
+    names,
     notorganic::{self, Account, Obstacle},
     provider::{self, Incoming, Request},
     trouble::{OWN_WORDS, Trouble},
@@ -222,6 +224,14 @@ impl Direct {
 }
 
 impl Answers for Direct {
+    fn check_key<'a>(&'a self, model: &'a Model, key: &'a Key) -> Boxed<'a, KeyCheck> {
+        Box::pin(models::check_key(model, key))
+    }
+
+    fn account(&self) -> Option<&Account> {
+        self.account.as_ref()
+    }
+
     fn answer<'a>(&'a self, step: Step, live: &'a mut dyn Live) -> Boxed<'a, Message> {
         Box::pin(async move {
             let step = fitted(step);

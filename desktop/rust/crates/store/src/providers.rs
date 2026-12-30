@@ -2,7 +2,7 @@
 //! Keating does not know. The web app keeps them under the same names.
 
 use keating_contracts::model::Model;
-use keating_core::failure::Result;
+use keating_core::{failure::Result, vault};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -17,7 +17,7 @@ pub struct Provider {
     /// Its models and its key are known under this name.
     #[serde(default)]
     pub name: String,
-    /// `ollama`, `llama.cpp`, `vllm`, `lmstudio`, `openai-completions`, `openai-responses` or `anthropic-messages`.
+    /// `ollama`, `llama.cpp`, `vllm`, `lmstudio`, `gateway`, `synthetic`, `openai-completions`, `openai-responses` or `anthropic-messages`.
     #[serde(rename = "type", default)]
     pub kind: String,
     #[serde(rename = "baseUrl", default)]
@@ -44,6 +44,32 @@ impl Provider {
     /// where they are encrypted, and never writes one here.
     pub fn key_beside_it(&self) -> Option<&str> {
         self.rest.get("apiKey")?.as_str().filter(|key| !key.is_empty())
+    }
+
+    /// The name of its key among the others. That is its own name, as in the web app, unless the encrypted file takes no
+    /// such name: a learner's names have capitals and spaces.
+    pub fn key_name(&self) -> String {
+        match vault::check_id(&self.name) {
+            Ok(()) => self.name.clone(),
+            Err(_) => format!("server:{}", self.id.to_lowercase()),
+        }
+    }
+
+    /// For when the key has found a better place, or none.
+    pub fn forget_key_beside_it(&mut self) {
+        self.rest.remove("apiKey");
+    }
+
+    /// Which gateway it is, when `kind` is `gateway`: `bifrost`, `plexus`, `litellm` or `generic`.
+    pub fn gateway(&self) -> Option<&str> {
+        self.rest.get("gatewayKind")?.as_str()
+    }
+
+    pub fn set_gateway(&mut self, gateway: Option<&str>) {
+        match gateway {
+            Some(gateway) => drop(self.rest.insert("gatewayKind".to_owned(), gateway.into())),
+            None => drop(self.rest.remove("gatewayKind")),
+        }
     }
 }
 

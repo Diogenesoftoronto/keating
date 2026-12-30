@@ -51,6 +51,11 @@ impl Theatre {
         Self { studio: Studio::new(), memory, folder, runtime }.start(Arc::new(answers), screens)
     }
 
+    /// Runs something that waits for the disk or the network, such as a server that the test brings.
+    pub fn run<T>(&self, work: impl Future<Output = T>) -> T {
+        self.runtime.block_on(work)
+    }
+
     pub fn folder(&self) -> &Path {
         self.folder.path()
     }
