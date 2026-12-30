@@ -7,7 +7,7 @@ import { questionsFor } from "../../keating/codebase/practice";
 import { CodeSpans } from "../lesson/CodeSpans";
 import type { CodeRange } from "./code-text";
 import { useDesk } from "./desk";
-import { languageName } from "./labels";
+import { languageName, plural } from "./labels";
 import { PartStory } from "./story/PartStory";
 import { WhyNote } from "./WhyNote";
 
@@ -46,7 +46,7 @@ export function FileNote({ file, line, looking }: { file: IndexedFile; line?: nu
 	const stops = taught.stops.filter((stop) => stop.path === file.path);
 	const questions = questionsFor(desk.questions, { path: file.path }).length;
 	const entry = index.entryPoints.filter((point) => point.file === position);
-	const facts: ReactNode[] = [file.language && languageName(file.language), `${file.lines.toLocaleString()} lines`].filter(Boolean);
+	const facts: ReactNode[] = [file.language && languageName(file.language), plural(file.lines, "line")].filter(Boolean);
 	return <article className="cb-note" aria-label={`About ${file.path}`}>
 		<Eyebrow>{facts.map((fact, index) => <span key={index}>{index > 0 && " · "}{fact}</span>)}</Eyebrow>
 		<h3>{file.path.split("/").pop()}</h3>

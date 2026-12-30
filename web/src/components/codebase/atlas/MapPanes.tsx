@@ -102,7 +102,7 @@ export function MapPanes({ at = "", file, hideMargin }: MapPanesProps) {
 	const main = <section className="ca" aria-label="Map of the repository">
 		{!file && <header className="ca-head">
 			{trail}
-			<Segmented label="What the map shows" size="sm" value={mode} onChange={show} options={[{ value: "links", label: "What uses what" }, ...(record ? [{ value: "heat" as const, label: "What is changing" }] : []), ...(taught.stops.length ? [{ value: "route" as const, label: "The course" }] : []), ...(quiz ? [{ value: "blank" as const, label: "Name the parts" }] : [])]} />
+			{(record || taught.stops.length > 0 || quiz) && <Segmented label="What the map shows" size="sm" value={mode} onChange={show} options={[{ value: "links", label: "What uses what" }, ...(record ? [{ value: "heat" as const, label: "What is changing" }] : []), ...(taught.stops.length ? [{ value: "route" as const, label: "The course" }] : []), ...(quiz ? [{ value: "blank" as const, label: "Name the parts" }] : [])]} />}
 			<p className="ca-caption"><CodeSpans text={caption} /></p>
 		</header>}
 		<MapStage map={map} id={id} reader={file?.reader(trail)} states={states} mode={mode} stations={stations} read={read} blank={blank} heat={heat} start={nothingYet ? plate.doors.find((door) => plate.rows.flat().some((box) => box.id === door.box))?.box : undefined} narrow={narrow}

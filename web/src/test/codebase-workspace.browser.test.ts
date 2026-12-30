@@ -217,6 +217,33 @@ test.concurrent("a new film brings along those that were not kept, and one that 
 	await close();
 });
 
+/** One of the repositories that come with the site, whose story is long enough to fill the page. */
+async function published(name: string): Promise<Kept> {
+	const read = (what: string) => Bun.file(new URL(`../../public/codebases/${name}/${what}.json`, import.meta.url)).json();
+	const [index, tour, questions, course, story] = await Promise.all(["index", "tour", "questions", "course", "story"].map(read));
+	return { codebase: saved({ index, tour, questions, course, files: new Map() }), texts: {}, story };
+}
+
+test.concurrent("the history of a repository fits on a phone, with each part named above its bar", async () => {
+	// Of the first, only the last months say which files changed, so its parts are told below the stream.
+	for (const [name, rows] of [["sindresorhus/ky", 9], ["karpathy/micrograd", 0]] as const) {
+		const { page, close } = await open(`/code/${name}`, { kept: [await published(name)], viewport: { width: 390, height: 844 }, hasTouch: true });
+		await page.getByRole("button", { name: "Watch it grow" }).waitFor();
+		const found = await page.evaluate(() => {
+			const box = (one: Element) => { const { left, right, top, bottom } = one.getBoundingClientRect(); return { left, right, top, bottom }; };
+			const [button, words, key] = [".cs-time figcaption > button", ".cs-readout", ".cs-key"].map((one) => box(document.querySelector(one)!));
+			return {
+				inside: [button!, words!, key!].every(({ left, right }) => left >= 0 && right <= innerWidth),
+				apart: button!.right <= words!.left && Math.max(button!.bottom, words!.bottom) <= key!.top,
+				cut: document.querySelector(".cs-time figcaption > button")!.scrollWidth > document.querySelector(".cs-time figcaption > button")!.clientWidth,
+				parts: [...document.querySelectorAll(".cs-lately li")].filter((row) => box(row.querySelector(".cs-part")!).bottom <= box(row.querySelector("i")!).top + 1).length,
+			};
+		});
+		expect({ name, ...found }).toEqual({ name, inside: true, apart: true, cut: false, parts: rows });
+		await close();
+	}
+});
+
 test.concurrent("a link to a file that is not there says so, and marks no other file", async () => {
 	const { page, close } = await open("/code/acme/jotter?view=files&path=src/gone/away.ts&lines=4-6");
 	await page.getByText("That file is not here").waitFor();
