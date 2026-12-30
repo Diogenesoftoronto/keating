@@ -56,6 +56,8 @@ priv fn Shelf.list(s: Shelf, store: str) -> str {
     json_list([(s.records.lookup_str(name) ?? .Null).encode() for name in names])
 }
 
+priv fn Shelf.first(s: Shelf, store: str) -> std.json.Value { arg(std.json.Value.parse(s.list(store)) ?? .Null, 0) }
+
 priv fn Shelf.keep(mut s: Shelf, records: Vec<Record>) { for one in records { s.records.insert("${one.store}|${one.id}", std.json.Value.parse(one.json) ?? .Null) } }
 
 /// What the app knows when it starts with these records.
@@ -310,6 +312,28 @@ test "reviews and lanes leave what the web app leaves" {
         compare(mut problems, "decks", .Null, field_of(field_of(wanted, "saved"), "decks"), shelf.list(DECKS))
         expect_none(problems)
     }
+}
+
+test "what only another app knows stays in the learner's records" {
+    let now = NOON.to_f64()
+    let dates = with_fields(std.json.Value.parse(fields_json(Schedule.new(1.0).fields()))?, [("stability", "4.25")])
+    let shelf = Shelf { records: std.Map.new() }
+    shelf.keep([
+        Record { store: DECKS, id: "d", json: "{\"id\":\"d\",\"topic\":\"Tides\",\"slug\":\"tides\",\"title\":\"Tides\",\"shelf\":\"left\",\"cards\":[{\"id\":\"c\",\"front\":\"Who pulls?\",\"back\":\"The Moon\",\"hint\":\"Look up\",\"srs\":$dates,\"createdAt\":1,\"updatedAt\":1}],\"createdAt\":1,\"updatedAt\":1}" },
+        Record { store: VERIFICATIONS, id: "v", json: "{\"id\":\"v\",\"topic\":\"Tides\",\"checklist\":\"Why?\",\"completed\":false,\"createdAt\":1,\"shelf\":\"left\"}" },
+        Record { store: LEARNER_STATE, id: LEARNER, json: "{\"id\":\"$LEARNER\",\"sessions\":[{\"id\":\"s\"}],\"shelf\":\"left\"}" },
+    ])
+    let study = study_with(shelf, now)
+    shelf.keep(study.prioritize(.Deck, "d", .Low, now))
+    shelf.keep(study.complete("v", now))
+    let .Some((records, _)) = study.review("d", "c", .Good, "r", now) else { return std.test.fail_msg("no such card") }
+    shelf.keep(records)
+    let (deck, check, state) = (shelf.first(DECKS), shelf.first(VERIFICATIONS), shelf.first(LEARNER_STATE))
+    assert text_at(state, "shelf") == "left" && values_at(state, "sessions").len() == 1 && values_at(state, "studyPriorities").len() == 1
+    assert text_at(check, "shelf") == "left" && text_at(check, "checklist") == "Why?" && is_on(check, "completed")
+    let card = values_at(deck, "cards")[0].clone()
+    assert text_at(deck, "shelf") == "left" && text_at(card, "hint") == "Look up" && number_at(card, "updatedAt") == now
+    assert number_at(field_of(card, "srs"), "stability") == 4.25
 }
 
 priv fn deck_json(id: str, title: str, cards: Vec<(str, f64)>) -> std.json.Value {

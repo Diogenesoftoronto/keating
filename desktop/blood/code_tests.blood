@@ -1,0 +1,135 @@
+/// Reading code: what goes with a question, and which answers of the reader still count.
+namespace keating
+
+const GARDEN: str = r#"{"directory":"/home/ada/garden","name":"garden","title":"Garden","summary":"Says which bed needs water.","files":3,"lines":30,"languages":[{"name":"TypeScript"}],"doors":[{"path":"src/index.ts","reason":"Programs import this file.","line":1}],"tour":[{"title":"How it waters","why":"Most is decided here.","path":"src/plan.ts","startLine":2,"endLine":3}]}"#
+const GARDEN_MAP: str = r#"{"id":"","name":"garden","path":"","caption":"The parts hang together in one line.","boxes":[{"id":"f1","kind":"file","name":"plan.ts","path":"src/plan.ts","purpose":"Defines planWatering.","files":1,"lines":15},{"id":"d1","kind":"folder","name":"time","path":"src/time","files":2,"lines":6}],"beside":[{"id":"f2","kind":"file","name":"LICENSE","path":"LICENSE","files":1,"lines":1}]}"#
+const TIME_MAP: str = r#"{"id":"d1","name":"time","path":"src/time","purpose":"Counts days.","boxes":[{"id":"f3","kind":"file","name":"days.ts","path":"src/time/days.ts","files":1,"lines":6}],"uses":[{"id":"f9","kind":"file","name":"beds.ts","path":"src/beds.ts"}],"usedBy":[{"id":"f1","kind":"file","name":"plan.ts","path":"src/plan.ts"}]}"#
+
+priv fn json_of(text: str) -> std.json.Value { std.json.Value.parse(text) ?? .Null }
+
+priv fn file_with(path: str, lines: Vec<str>) -> CodeFile {
+    read_code_file(json_of(fields_json([("path", json_text(path)), ("text", json_text(std.text.join(lines, "\n"))), ("lines", "${lines.len()}")])))
+}
+
+/// A learner who has a tutor and has opened the garden.
+priv fn app_with_code() -> App needs { std.sys.Fs } {
+    let a = settings_with(["anthropic"])
+    a.model = .Some(provider_named(a.known, "anthropic").models[0].clone())
+    let _ = a.on_code_wish(.Show, after(0))
+    let _ = a.open_codebase(" /home/ada/garden ")
+    let _ = a.on_code_news(1, .Opened { codebase: read_codebase(json_of(GARDEN)) })
+    let _ = a.on_code_news(1, .Map { map: read_code_map(json_of(GARDEN_MAP)) })
+    a
+}
+
+/// What the tutor gets when the learner asks something now.
+priv fn sent_with(mut a: App, move words: str) -> str {
+    a.fields.insert("code-ask", words)
+    let _ = a.ask_about_code(after(0))
+    let .Some(lesson) = a.lessons.lookup_str(a.open) else { return "" }
+    if lesson.messages.is_empty() { "" } else { lesson.messages[lesson.messages.len() - 1].text.clone() }
+}
+
+test "what the learner looks at goes with a question about code" {
+    provide { std.sys.SystemFs } {
+        let a = app_with_code()
+        assert a.desk.directory == "/home/ada/garden" && a.desk.recent == ["/home/ada/garden"]
+        assert sent_with(mut a, "What is this?") == r#"<attachment name="Map of garden" type="text/markdown">
+Garden: 3 files, 30 lines, mostly TypeScript.
+Says which bed needs water.
+It starts at `src/index.ts:1`. Programs import this file.
+The parts hang together in one line.
+Its parts, those that use others first:
+- `src/plan.ts` (15 lines): Defines planWatering.
+- `src/time` (2 files)
+- `LICENSE` (1 line)
+</attachment>
+What is this?"#
+        assert a.page == .Lesson && a.desk.lesson == a.open && a.field("code-ask").is_empty()
+
+        let deeper = app_with_code()
+        let _ = deeper.on_code_wish(.Go { to: .Map { id: "d1" } }, after(0))
+        let _ = deeper.on_code_news(1, .Map { map: read_code_map(json_of(TIME_MAP)) })
+        let part = sent_with(mut deeper, "And this?")
+        assert part.starts_with("<attachment name=\"Map of src/time\"") && part.contains("This is about `src/time`. Counts days.\n")
+        assert part.contains("It uses, elsewhere in the codebase: src/beds.ts.\nIt is used by: src/plan.ts.\n")
+
+        // The lines that are lit go along, or those that the learner has marked, or else the whole file.
+        let problems: Vec<str> = []
+        for (first, last, marked, wanted) in [(2u64, 3u64, 0u64, "plan.ts:2-3 2  two 3  three"), (2, 3, 4, "plan.ts:4 4  four"), (0, 0, 0, "plan.ts 1  one 2  two 3  three 4  four")] {
+            let reading = app_with_code()
+            let _ = reading.on_code_wish(.Go { to: .File { place: CodePlace { path: "plan.ts", first, last } } }, after(0))
+            let _ = reading.on_code_news(1, .File { file: file_with("plan.ts", ["one", "two", "three", "four"]) })
+            reading.desk.marked = (marked, marked)
+            let sent = sent_with(mut reading, "Why?").replace("<attachment name=\"", "").replace("\" type=\"text/x-source\">", "").replace("\n</attachment>\nWhy?", "").replace("\n", " ")
+            if sent != wanted { problems.push("$sent instead of $wanted") }
+        }
+        expect_none(problems)
+    }
+}
+
+test "of a very long file only so much goes along as a provider takes" {
+    provide { std.sys.SystemFs } {
+        let a = app_with_code()
+        let _ = a.on_code_wish(.Go { to: .File { place: CodePlace { path: "long.ts" } } }, after(0))
+        let _ = a.on_code_news(1, .File { file: file_with("long.ts", ["line ${i + 1}" for i in 0..900]) })
+        let sent = sent_with(mut a, "Why?")
+        assert sent.starts_with("<attachment name=\"long.ts:1-600\"") && sent.contains("\n600  line 600\n</attachment>")
+        let wide = app_with_code()
+        let _ = wide.on_code_wish(.Go { to: .File { place: CodePlace { path: "wide.ts" } } }, after(0))
+        let _ = wide.on_code_news(1, .File { file: file_with("wide.ts", ["${"abcdefghij".repeat(1_000)}" for _ in 0..20]) })
+        assert sent_with(mut wide, "Why?").starts_with("<attachment name=\"wide.ts:1-4\"")
+    }
+}
+
+test "what the reader finds counts only while the learner wants it" {
+    provide { std.sys.SystemFs } {
+        let a = app_with_code()
+        let plan: Spot = .File { place: CodePlace { path: "plan.ts" } }
+        // They have changed their mind before the file came.
+        let _ = a.on_code_wish(.Go { to: plan.clone() }, after(0))
+        let _ = a.on_code_wish(.Go { to: .Overview }, after(0))
+        let _ = a.on_code_news(1, .File { file: file_with("plan.ts", ["one"]) })
+        assert a.desk.spot == .Overview && a.desk.file.is_none()
+        // Going back leads to where they were, with the lines they had marked no longer marked in another file.
+        let _ = a.on_code_wish(.Go { to: plan.clone() }, after(0))
+        let _ = a.on_code_news(1, .File { file: file_with("plan.ts", ["one", "two"]) })
+        a.desk.marked = (1, 2)
+        let _ = a.on_code_wish(.Go { to: .File { place: CodePlace { path: "days.ts" } } }, after(0))
+        assert a.desk.spot == plan
+        let _ = a.on_code_news(1, .File { file: file_with("days.ts", ["one"]) })
+        assert a.desk.spot != plan && a.desk.marked == (0, 0)
+        let _ = a.on_code_wish(.Back, after(0))
+        let _ = a.on_code_news(1, .File { file: file_with("plan.ts", ["one", "two"]) })
+        assert a.desk.spot == plan && a.desk.before.len() == 1
+        // Another folder is being opened. What the reader still says about the last one is too late.
+        let _ = a.open_codebase("/home/ada/well")
+        let _ = a.on_code_news(1, .Map { map: read_code_map(json_of(GARDEN_MAP)) })
+        let _ = a.on_code_news(1, .Opened { codebase: read_codebase(json_of(GARDEN)) })
+        assert a.desk.codebase.is_none() && a.desk.map.is_none()
+        let _ = a.on_code_news(2, .Failed { problem: "" })
+        assert a.desk.problem.starts_with("Keating's reader stopped") && a.desk.reading.is_none()
+    }
+}
+
+test "the last six folders are offered again, each one once" {
+    provide { std.sys.SystemFs } {
+        let a = app_with_code()
+        let number: u64 = 1
+        for folder in ["/a", "/b", "/c", "/d", "/e", "/f", "/c"] {
+            number += 1
+            let _ = a.open_codebase(folder)
+            let _ = a.on_code_news(number, .Opened { codebase: read_codebase(json_of(fields_json([("directory", json_text(folder))]))) })
+        }
+        assert a.desk.recent == ["/c", "/f", "/e", "/d", "/b", "/a"]
+    }
+}
+
+test "a place in the code can be written down and found again" {
+    let problems: Vec<str> = []
+    let places: Vec<CodePlace> = [
+        CodePlace { path: "src/a.ts" }, CodePlace { path: "src/a.ts", first: 3, last: 3 }, CodePlace { path: "src/a.ts", first: 3, last: 9 }, CodePlace { path: "odd:name.ts" }, CodePlace { path: "odd:name", first: 1, last: 2 },
+    ]
+    for one in places { if read_place(one.address()) != one { problems.push(one.address()) } }
+    expect_none(problems)
+}

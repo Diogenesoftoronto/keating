@@ -285,6 +285,18 @@ test "what a lesson had and this app does not know stays in it" {
     assert lesson.messages[0].text == "old" && lesson.messages[1].from == .Other
 }
 
+test "only pages and mail addresses open outside of the app" {
+    let problems: Vec<str> = []
+    for address in ["https://example.org/tides?a=1&b=%22", "http://example.org/", "mailto:ada@example.org"] { if browse(address).len() != 1 { problems.push(address.clone()) } }
+    for address in ["javascript:alert(1)", "file:///etc/passwd", "data:text/html,x", "https://ada:secret@example.org/", "mailto:", "tides.html", "https://example.org/\nx", ""] { if !browse(address).is_empty() { problems.push(address.clone()) } }
+    expect_none(problems)
+}
+
+test "other attempts at a reply are no lessons of their own" {
+    let list = std.json.Value.parse(r#"[{"id":"a","title":"Tides"},{"id":"b","title":"Tides","generatedAlternative":true},{"id":"c","title":"Tides","hiddenAlternative":true},{"title":"Nobody's"},{"id":"d","title":"Wells"}]"#)?
+    assert [row.id.clone() for row in read_rows(list)] == ["a", "d"]
+}
+
 /// What a list of changes does, without the numbers of the parts.
 priv fn told_changes(changes: Vec<Change>) -> Vec<str> {
     let all: Vec<str> = []
