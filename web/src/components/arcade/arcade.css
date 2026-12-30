@@ -327,7 +327,7 @@
   .arc-gain { display: none; }
   /* There is no room in the bar, so it hangs from it, under the score. */
   .arc-hud-side--end { position: relative; }
-  .arc-combo { position: absolute; z-index: 1; right: 52px; bottom: -14px; }
+  .arc-combo { position: absolute; z-index: 1; right: 52px; top: calc(100% - 4px); }
   .arc-card { padding: 18px 16px; }
 }
 @media (hover: none) {
