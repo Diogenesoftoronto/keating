@@ -50,7 +50,7 @@ test "every provider that can be asked comes from the catalogue of all Keating a
         let openai = provider_named(known, "openai")
         assert !openai.models.any({ one => one.id.ends_with("-pro") || one.id.contains("codex") || one.id.contains("realtime") })
         let thinker = provider_named(known, "deepseek").models[0].clone()
-        assert thinker.manners == Manners { thinks: true, old_limit: true, rereads: true } && thinker.context == 1_000_000 && thinker.longest == LONGEST_REPLY
+        assert thinker.thinks && !thinker.sees && thinker.context == 1_000_000 && thinker.longest == LONGEST_REPLY
         // One provider can speak both ways.
         let both = provider_named(known, "fireworks")
         assert both.models.any({ one => one.dialect == .Anthropic }) && both.models.any({ one => one.dialect == .OpenAi })
@@ -138,7 +138,7 @@ test "a server that does not answer as it should says why" {
 
 /// The settings of a learner who has these keys.
 priv fn settings_with(keys: Vec<str>) -> App needs { std.sys.Fs } {
-    let a = App.new(catalogue([]), [], "", "", .Light, [], SumFont.none(), 0)
+    let a = App.new(catalogue([]), [], "", Remembered { theme: .Light }, SumFont.none(), 0)
     for store in STUDY_STORES { a.study.read(store, .Null, 0.0) }
     a.ready = true
     a.keys = .Some(keys.clone())
@@ -188,6 +188,39 @@ test "a key stays in its field until it is kept" {
         // Something that is no key is not kept at all.
         a.fields.insert("key", "two words")
         assert a.on_setting_sent("key").is_empty() && a.field("key") == "two words"
+    }
+}
+
+test "how long a tutor thinks is kept with a lesson and for new ones" {
+    provide { std.sys.SystemFs } {
+        let a = settings_with(["anthropic", "deepseek"])
+        let lesson = Lesson.new("one", 1)
+        assert lesson.thinking().is_empty()
+        a.lessons.insert("one", lesson)
+        a.open = "one"
+        assert a.current_thinking() == "medium"
+        let acts = a.on_setting_wish(.Think { level: "high" }, after(0))
+        assert acts.any({ act => act is .Remember }) && a.current_thinking() == "high" && a.thinking == "high"
+        // It is kept as the web app keeps it.
+        let .Some(changed) = a.lessons.lookup_str("one") else { return std.test.fail_msg("gone") }
+        let whole = field_of(std.json.Value.parse(changed.changes()[0])?, "value")
+        assert text_at(whole, "thinkingLevel") == "high"
+        let .Some(again) = read_lesson(whole, a.known) else { return std.test.fail_msg("not read") }
+        assert again.thinking() == "high"
+        // A lesson that says something else keeps it.
+        let other = Lesson.new("two", 1)
+        other.think("off")
+        a.lessons.insert("two", other)
+        a.open = "two"
+        assert a.current_thinking() == "off"
+        // The screen offers what the model has, and shows what will be asked for.
+        a.open = "one"
+        a.model = .Some(provider_named(a.known, "deepseek").models[0].clone())
+        a.setup.row = THINKING
+        assert words_in(a.settings_page()).contains("High") && !words_in(a.settings_page()).contains("Minimal")
+        a.keys = .Some(["mistral"])
+        a.model = .Some(provider_named(a.known, "mistral").models[0].clone())
+        assert words_in(a.settings_page()).contains("This model does not think first")
     }
 }
 

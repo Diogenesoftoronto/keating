@@ -1,5 +1,4 @@
-/// Holds the lessons to what the other Keating apps do: rules recorded from the web app (`desktop/contract/rules`)
-/// and answers of providers as its library reads them (`desktop/contract/exchanges`).
+/// Holds the lessons to what the other Keating apps do: rules recorded from the web app (`desktop/contract/rules`).
 namespace keating
 
 priv fn recorded(folder: str, name: str) -> std.json.Value needs { std.sys.Fs } {
@@ -21,50 +20,6 @@ priv fn cases_of(name: str, call: str) -> Vec<(std.json.Value, std.json.Value, s
 
 /// A recorded value with its recipes carried out.
 priv fn plain(value: std.json.Value) -> std.json.Value { std.json.Value.parse(expand(value)) ?? .Null }
-
-/// What this app does on purpose otherwise than the web app's library. Every other difference is a mistake.
-const OTHERWISE: [(str, str); 6] = [
-    // What was used counts, whatever the reason for the end is.
-    ("anthropic-messages", "a reason nobody knows"),
-    // A provider that this app does not have.
-    ("openai-completions", "thoughts in the field that opencode-go wants back under another name"),
-    // OpenRouter's own record of what a model thought. This app keeps the thoughts, and does not send the record back.
-    ("openai-completions", "OpenRouter's record of the reasoning"),
-    ("openai-completions", "the record of the reasoning before any thought, and then an end without a reason"),
-    // Settings of the web app for servers that never say why they stop.
-    ("openai-completions", "a server that never gives a reason"),
-    ("openai-completions", "a server that never gives a reason asks for a tool"),
-]
-
-/// What is compared of a message. Prices are left out: this app does not know any.
-priv fn compared(message: std.json.Value) -> str {
-    let usage = field_of(message, "usage")
-    let counts = [number_text(number_at(usage, name)) for name in ["input", "output", "cacheRead", "cacheWrite"]]
-    "${text_at(message, "stopReason")} ${std.text.join([one.clone() for one in counts], "/")} ${sorted_json(field_of(message, "content"))}"
-}
-
-test "answers of providers are read as the web app reads them" {
-    provide { std.sys.SystemFs } {
-        let problems: Vec<str> = []
-        for (name, dialect) in [("anthropic-messages", Dialect.Anthropic), ("openai-completions", Dialect.OpenAi)] {
-            let answers = field_of(recorded("exchanges", name), "answers")
-            assert answers.len() > 0
-            for i in 0..answers.len() {
-                let one = answers.at(i)?
-                let given = field_of(one, "reply")
-                // A refusal is read elsewhere.
-                if given.get_view("status") is .Some(_) { continue }
-                let wanted = field_of(one, "message")
-                let draft = streamed(dialect, text_at(given, "body"), 7)
-                let got = std.json.Value.parse(draft.message(some_model(dialect), 1, draft.ending(), draft.problem()))?
-                if compared(got) != compared(wanted) && !(OTHERWISE.any { at => at.0 == name && at.1 == text_at(one, "name") }) {
-                    problems.push("$name, ${text_at(one, "name")}:\n    wanted ${short(compared(wanted))}\n    got    ${short(compared(got))}")
-                }
-            }
-        }
-        expect_none(problems)
-    }
-}
 
 test "replies are cut as in the web app" {
     provide { std.sys.SystemFs } {

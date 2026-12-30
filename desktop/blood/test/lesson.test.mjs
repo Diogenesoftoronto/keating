@@ -84,7 +84,9 @@ step("an answer can be read while it arrives", async () => {
 	assert.equal(first.model, "claude-sonnet-test");
 	assert.match(first.system[0].text, /^You are the latest version of Keating Bot/);
 	assert.match(first.messages[0].content[0].text, /^\[Keating time note: sent .*; first message in this conversation\.\]$/);
-	assert.equal(first.messages[0].content[1].text, "How do vaccines work?");
+	assert.equal(first.messages[1].content[0].text, "How do vaccines work?");
+	// Nobody has said that this model can think first.
+	assert.deepEqual([first.thinking, first.max_tokens], [undefined, 32_000]);
 });
 
 step("a quiz is checked question by question, and the tutor judges the open answer", async () => {

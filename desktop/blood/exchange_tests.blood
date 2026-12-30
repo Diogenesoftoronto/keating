@@ -1,0 +1,243 @@
+/// Holds asking a model and its replies to what the library behind the web app does (`desktop/contract/exchanges`), and
+/// costs and thinking to its rules.
+namespace keating
+
+/// What was used counts here whatever the reason for the end of a reply is. The library forgets it when it does not
+/// know the reason.
+const COUNTS_MORE: str = "a reason nobody knows"
+
+/// A recorded question, as this app would ask it.
+struct Questioned { model: Model, brief: Brief, messages: Vec<std.json.Value> }
+
+/// A recording names only what differs from the first question of its file. `base` is where the model answers here when
+/// that is another place.
+priv fn questioned(file: std.json.Value, item: std.json.Value, base: str) -> Questioned {
+    let usual = field_of(field_of(file, "ask"), "model")
+    let changes: Vec<(str, str)> = []
+    let other = field_of(item, "model")
+    if other is .Object { keys, values } { for i in 0..keys.len() { changes.push((keys[i].clone(), values[i].encode())) } }
+    let facts = std.json.Value.parse(with_fields(usual, changes)) ?? .Null
+    let model = model_in(facts, text_at(facts, "provider"), base) ?? some_model(.OpenAi)
+    let own = field_of(facts, "headers")
+    if own is .Object { keys, .. } { model.headers = [(keys[i].clone(), text_at(own, keys[i])) for i in 0..keys.len()] }
+    let options = field_of(item, "options")
+    let level = text_at(options, "reasoning")
+    // The library always names a limit. This app leaves it to a server of the learner's own.
+    let most = count_at(if field_of(options, "maxTokens").is_null() { facts } else { options }, "maxTokens")
+    let given = plain(field_of(item, "messages"))
+    Questioned {
+        brief: Brief {
+            system: text_at(item, "system"), thinking: if level.is_empty() { "off" } else { level }, most, session: text_at(options, "sessionId"),
+            tools: [Tool { name: text_at(one, "name"), about: text_at(one, "description"), schema: field_of(one, "parameters").encode() } for one in values_at(item, "tools")],
+        },
+        model, messages: if given.is_null() { values_at(field_of(file, "ask"), "messages") } else { [given.at(i) ?? std.json.Value.Null for i in 0..given.len()] },
+    }
+}
+
+/// The messages of a request with those differences taken away that are there on purpose: a list with nothing but texts
+/// is one text, with a mark if its last part had one, and what the learner says in two messages in a row is one.
+priv fn settled(messages: std.json.Value) -> str {
+    let all: Vec<(str, str, str)> = []
+    for i in 0..messages.len() {
+        let one = messages.at(i) ?? std.json.Value.Null
+        let role = text_at(one, "role")
+        let content = field_of(one, "content")
+        let parts = [content.at(at) ?? std.json.Value.Null for at in 0..content.len()]
+        let only_words = role == "user" && (content.as_str().is_some() || parts.all({ part => text_at(part, "type") == "text" }))
+        let marked_ = !parts.is_empty() && !field_of(parts[parts.len() - 1], "cache_control").is_null()
+        if !only_words {
+            all.push((role, "", sorted_json(one)))
+            continue
+        }
+        let words: str = if content.as_str() is .Some(text) { text.clone() } else { std.text.join([text_at(part, "text") for part in parts], "\n") }
+        if !all.is_empty() && all[all.len() - 1].0 == "words" {
+            let last = all.len() - 1
+            words = "${all[last].1}\n\n$words"
+            all.truncate(last)
+        }
+        all.push(("words", if marked_ { "$words [kept]" } else { words }, ""))
+    }
+    std.text.join([if one.0 == "words" { "user ${json_text(one.1)}" } else { one.2.clone() } for one in all], "\n        ")
+}
+
+priv fn asked_problems(name: str) -> Vec<str> needs { std.sys.Fs } {
+    let file = recorded("exchanges", name)
+    let problems: Vec<str> = []
+    let all = values_at(file, "questions")
+    if all.is_empty() { problems.push("no questions of $name") }
+    for item in all {
+        let title = text_at(item, "name")
+        let question = questioned(file, item, "")
+        let request = reply_request(question.model, text_at(file, "key"), question.brief, question.messages)
+        let wanted = field_of(item, "request")
+        let found = std.json.Value.parse(request.body ?? "") ?? .Null
+        // This app leaves the temperature to the provider.
+        let (body, right) = (without(found, ["messages", "temperature"]), without(field_of(wanted, "body"), ["messages", "temperature"]))
+        if request.address.lower() != text_at(wanted, "url").lower() { problems.push("$name, $title: ${request.address}, not ${text_at(wanted, "url")}") }
+        if !same(body, right, true) { problems.push("$name, $title:\n    wanted ${sorted_json(right)}\n    got    ${sorted_json(body)}") }
+        let (said, meant) = (settled(field_of(found, "messages")), settled(field_of(field_of(wanted, "body"), "messages")))
+        if said != meant { problems.push("$name, $title:\n    wanted $meant\n    got    $said") }
+        let headers = field_of(wanted, "headers")
+        let names: Vec<str> = []
+        if headers is .Object { keys, .. } { names = [keys[i].clone() for i in 0..keys.len()] }
+        let listed = ["$one: ${text_at(headers, one)}" for one in names]
+        listed.push("accept: text/event-stream")
+        listed.sort()
+        let sent = request.headers.clone()
+        sent.sort()
+        if sent != listed { problems.push("$name, $title:\n    wanted ${std.text.join(listed, "; ")}\n    got    ${std.text.join(sent, "; ")}") }
+    }
+    problems
+}
+
+test "Anthropic is asked as the web app asks it" { provide { std.sys.SystemFs } { expect_none(asked_problems("anthropic-messages")) } }
+
+test "servers of OpenAI's older way are asked as the web app asks them" { provide { std.sys.SystemFs } { expect_none(asked_problems("openai-completions")) } }
+
+/// A kept reply without what may differ: the words of a problem, and seals that seal nothing.
+priv fn kept_reply(message: std.json.Value) -> std.json.Value {
+    let content: Vec<str> = []
+    for part in values_at(message, "content") { content.push(if text_at(part, "thinkingSignature").is_empty() { without(part, ["thinkingSignature"]).encode() } else { part.encode() }) }
+    let failed = !text_at(message, "errorMessage").is_empty()
+    std.json.Value.parse(with_fields(without(message, ["errorMessage"]), [("content", json_list(content)), ("failed", "$failed")])) ?? .Null
+}
+
+priv fn answer_problems(name: str) -> Vec<str> needs { std.sys.Fs } {
+    let file = recorded("exchanges", name)
+    let problems: Vec<str> = []
+    let all = values_at(file, "answers")
+    if all.is_empty() { problems.push("no answers of $name") }
+    for item in all {
+        let model = questioned(file, item, "").model
+        let given = field_of(item, "reply")
+        let body = std.bytes.of_str(text_at(given, "body"))
+        let refused = !field_of(given, "status").is_null() && count_at(given, "status") != 200
+        // The bytes may be cut anywhere.
+        for size in [1u64, 7, 1_000_000] {
+            let draft = Draft.new(model)
+            let rest = std.bytes.Bytes.new()
+            let at: u64 = 0
+            while at < body.len() && !refused {
+                let end = std.num.min(at + size, body.len())
+                draft.take(body[at..end], mut rest)
+                at = end
+            }
+            draft.finish(mut rest)
+            let problem = if refused { refusal_words("P", "M", count_at(given, "status"), text_at(given, "body")) } else { draft.problem() }
+            let got = std.json.Value.parse(draft.message(count_at(file, "now"), if refused { .Failed } else { draft.ending() }, problem)) ?? .Null
+            let (found, wanted) = (kept_reply(got), kept_reply(field_of(item, "message")))
+            if name == "anthropic-messages" && text_at(item, "name") == COUNTS_MORE { found = std.json.Value.parse(with_fields(found, [("usage", field_of(wanted, "usage").encode())])) ?? .Null }
+            if same(found, wanted, true) { continue }
+            problems.push("$name, ${text_at(item, "name")}, $size bytes at once:\n    wanted ${sorted_json(wanted)}\n    got    ${sorted_json(found)}")
+            break
+        }
+    }
+    problems
+}
+
+test "replies are kept as the web app keeps them" {
+    provide { std.sys.SystemFs } {
+        let problems = answer_problems("anthropic-messages")
+        problems.append_move(answer_problems("openai-completions"))
+        expect_none(problems)
+    }
+}
+
+const MISTRAL_BASE: str = "https://api.mistral.ai/v1"
+
+/// The ids of all calls and results in the messages of a request.
+priv fn call_ids(messages: std.json.Value) -> str {
+    let all: Vec<str> = []
+    for i in 0..messages.len() {
+        let one = messages.at(i) ?? std.json.Value.Null
+        for call in values_at(one, "tool_calls") { all.push(text_at(call, "id")) }
+        if text_at(one, "role") == "tool" { all.push(text_at(one, "tool_call_id")) }
+    }
+    std.text.join(all, " ")
+}
+
+/// Everything of one kind in a reply, as one text. The web app starts a new piece where this one goes on with the old.
+priv fn whole_words(message: std.json.Value, kind: str) -> str { std.text.join([text_at(part, kind) for part in values_at(message, "content") if text_at(part, "type") == kind], "") }
+
+test "Mistral is asked and understood as by its own library, in OpenAI's older way" {
+    provide { std.sys.SystemFs } {
+        let file = recorded("exchanges", "mistral-conversations")
+        let problems: Vec<str> = []
+        for item in values_at(file, "questions") {
+            let question = questioned(file, item, MISTRAL_BASE)
+            // Its own replies come in the older way of OpenAI's here.
+            question.messages = [std.json.Value.parse(one.encode().replace("\"mistral-conversations\"", "\"openai-completions\"")) ?? std.json.Value.Null for one in question.messages]
+            let request = reply_request(question.model, "k", question.brief, question.messages)
+            let (found, wanted) = (std.json.Value.parse(request.body ?? "") ?? .Null, field_of(field_of(item, "request"), "body"))
+            let (body, right) = (without(found, ["messages"]), without(wanted, ["messages", "temperature"]))
+            if !same(body, right, true) { problems.push("${text_at(item, "name")}:\n    wanted ${sorted_json(right)}\n    got    ${sorted_json(body)}") }
+            let (ids, meant) = (call_ids(field_of(found, "messages")), call_ids(field_of(wanted, "messages")))
+            if ids != meant { problems.push("${text_at(item, "name")}:\n    wanted $meant\n    got    $ids") }
+        }
+        for item in values_at(file, "answers") {
+            let given = field_of(item, "reply")
+            if !field_of(given, "status").is_null() { continue }
+            let draft = Draft.new(questioned(file, item, MISTRAL_BASE).model)
+            let rest = std.bytes.Bytes.new()
+            draft.take(std.bytes.of_str(text_at(given, "body")), mut rest)
+            draft.finish(mut rest)
+            let got = std.json.Value.parse(draft.message(1, draft.ending(), draft.problem())) ?? .Null
+            let wanted = field_of(item, "message")
+            let told: Vec<str> = []
+            for one in [got, wanted] {
+                let calls = [sorted_json(part) for part in values_at(one, "content") if text_at(part, "type") == "toolCall"]
+                let usage = field_of(one, "usage")
+                told.push("${text_at(one, "stopReason")} ${text_at(one, "rawStopReason")} ${text_at(one, "responseId")} ${count_at(usage, "input")}/${count_at(usage, "output")}/${count_at(usage, "cacheRead")} ${json_text(whole_words(one, "thinking"))} ${json_text(whole_words(one, "text"))} ${std.text.join(calls, " ")}")
+            }
+            if told[0] != told[1] { problems.push("${text_at(item, "name")}:\n    wanted ${told[1]}\n    got    ${told[0]}") }
+        }
+        expect_none(problems)
+    }
+}
+
+test "Mistral gets thoughts back as thoughts, and Google the seals of its calls" {
+    let thinker = model_in(std.json.Value.parse(r#"{"id":"magistral-medium-latest","api":"mistral-conversations","reasoning":true}"#)?, "mistral", MISTRAL_BASE) ?? some_model(.OpenAi)
+    let kept = r#"{"role":"assistant","provider":"mistral","api":"openai-completions","model":"magistral-medium-latest","stopReason":"stop","content":[{"type":"thinking","thinking":"Plan"},{"type":"text","text":"One"}]}"#
+    let brief = Brief { system: "", tools: [], thinking: "off", most: 100, session: "" }
+    let sent = field_of(std.json.Value.parse(reply_request(thinker, "k", brief, [std.json.Value.parse(kept)?]).body ?? "")?, "messages")
+    assert sorted_json(field_of(sent.at(0)?, "content")) == r#"[{"thinking":[{"text":"Plan","type":"text"}],"type":"thinking"},{"text":"One","type":"text"}]"#
+
+    let google = model_in(std.json.Value.parse(r#"{"id":"gemini-3-pro","api":"google-generative-ai","reasoning":true,"thinkingLevelMap":{"off":null,"minimal":null,"low":"LOW","medium":null,"high":"HIGH"}}"#)?, "google", "https://generativelanguage.googleapis.com/v1beta/openai") ?? some_model(.OpenAi)
+    let draft = Draft.new(google)
+    let rest = std.bytes.Bytes.new()
+    draft.take(std.bytes.of_str("data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c\",\"function\":{\"name\":\"grade_quiz\",\"arguments\":\"{}\"},\"extra_content\":{\"google\":{\"thought_signature\":\"seal\"}}}]},\"finish_reason\":\"stop\"}]}\n\n"), mut rest)
+    draft.finish(mut rest)
+    // It ends with the reason of any other reply.
+    assert draft.ending() == .Whole && draft.calls().len() == 1
+    let own = std.json.Value.parse(draft.message(1, .Whole, ""))?
+    let foreign = std.json.Value.parse(kept.replace("\"type\":\"text\",\"text\":\"One\"", "\"type\":\"toolCall\",\"id\":\"x\",\"name\":\"grade_quiz\",\"arguments\":{}"))?
+    let body = std.json.Value.parse(reply_request(google, "k", Brief { thinking: "medium", ..brief }, [own, foreign]).body ?? "")?
+    assert text_at(body, "reasoning_effort") == "high"
+    let seals: Vec<str> = []
+    for i in 0..field_of(body, "messages").len() { for call in values_at(field_of(body, "messages").at(i)?, "tool_calls") { seals.push(text_at(field_of(field_of(call, "extra_content"), "google"), "thought_signature")) } }
+    assert seals == ["seal", NO_SEAL]
+}
+
+test "costs and thinking are counted as in the web app" {
+    provide { std.sys.SystemFs } {
+        let problems: Vec<str> = []
+        let costs = cases_of("models", "calculateCost")
+        let levels = cases_of("models", "clampThinkingLevel")
+        assert costs.len() > 10 && levels.len() > 40
+        for (model, usage, wanted) in costs {
+            let hour: Option<u64> = if field_of(usage, "cacheWrite1h").is_null() { .None } else { .Some(count_at(usage, "cacheWrite1h")) }
+            let u = Usage { input: count_at(usage, "input"), output: count_at(usage, "output"), read: count_at(usage, "cacheRead"), written: count_at(usage, "cacheWrite"), an_hour: hour }
+            let got = cost_json(field_of(model, "cost"), u)
+            if !same(std.json.Value.parse(got) ?? .Null, wanted, true) { problems.push("${short(model.encode())} ${short(usage.encode())}\n    wanted ${wanted.encode()}\n    got    $got") }
+        }
+        for (model, level, wanted) in levels {
+            let got = nearest_level(model, level.as_str() ?? "")
+            if wanted.as_str() != .Some(got.clone()) { problems.push("${model.encode()} ${level.encode()}: wanted ${wanted.encode()}, got $got") }
+        }
+        for (model, _, wanted) in cases_of("models", "getSupportedThinkingLevels") {
+            let got = json_texts(levels_of(model))
+            if got != wanted.encode() { problems.push("${model.encode()}: wanted ${wanted.encode()}, got $got") }
+        }
+        expect_none(problems)
+    }
+}

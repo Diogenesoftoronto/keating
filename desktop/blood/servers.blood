@@ -99,7 +99,8 @@ pub fn Server.provider(s: Server) -> Provider {
         if text_at(one, "baseUrl").is_empty() { missing.push(("baseUrl", json_text(base))) }
         if text_at(one, "api").is_empty() { missing.push(("api", json_text(api))) }
         let whole = std.json.Value.parse(with_fields(one, missing)) ?? .Null
-        if model_in(whole, s.name, "") is .Some(model) { models.push(model.clone()) }
+        // The server knows best how much its model may write. Only Anthropic's way of asking wants a number.
+        if model_in(whole, s.name, "") is .Some(model) { models.push(Model { longest: if model.dialect == .Anthropic { model.longest } else { 0 }, ..model.clone() }) }
     }
     Provider { id: s.name.clone(), name: s.name.clone(), key: s.key_name(), page: "", models, server: .Some(s.clone()) }
 }

@@ -136,20 +136,20 @@ test "answers can be read back from a lesson" {
     }
 }
 
-priv fn some_model(dialect: Dialect) -> Model { Model { provider: "anthropic", id: "claude-x", name: "Claude X", dialect, base: "https://example.org", context: 1000, longest: 500, manners: Manners {}, kept: "{}" } }
+priv fn some_model(dialect: Dialect) -> Model { Model { provider: "anthropic", id: "claude-x", name: "Claude X", dialect, base: "https://example.org", context: 0, longest: 500, thinks: false, sees: false, headers: [], kept: "{}" } }
 
 /// Feeds an answer in pieces of `size` bytes.
 priv fn streamed(dialect: Dialect, text: str, size: u64) -> Draft {
-    let draft = Draft.new()
+    let draft = Draft.new(some_model(dialect))
     let rest = std.bytes.Bytes.new()
     let bytes = std.bytes.of_str(text)
     let at: u64 = 0
     while at < bytes.len() {
         let end = std.num.min(at + size, bytes.len())
-        draft.take(dialect, bytes[at..end], mut rest)
+        draft.take(bytes[at..end], mut rest)
         at = end
     }
-    draft.finish(dialect, mut rest)
+    draft.finish(mut rest)
     draft
 }
 
@@ -181,11 +181,11 @@ data: {"type":"message_stop"}
 "#
 
 test "a reply of Anthropic's arrives in any pieces" {
-    let wanted = r#"{"role":"assistant","content":[{"type":"thinking","thinking":"Hm.","thinkingSignature":"seal"},{"type":"text","text":"Good 🌙"},{"type":"toolCall","id":"t1","name":"grade_quiz","arguments":{"result_id":"r"}}],"api":"anthropic-messages","provider":"anthropic","model":"claude-x","usage":{"input":12,"output":40,"cacheRead":5,"cacheWrite":0,"totalTokens":57,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"toolUse","timestamp":7}"#
+    let wanted = r#"{"role":"assistant","content":[{"type":"thinking","thinking":"Hm.","thinkingSignature":"seal"},{"type":"text","text":"Good 🌙"},{"type":"toolCall","id":"t1","name":"grade_quiz","arguments":{"result_id":"r"}}],"api":"anthropic-messages","provider":"anthropic","model":"claude-x","usage":{"input":12,"output":40,"cacheRead":5,"cacheWrite":0,"cacheWrite1h":0,"totalTokens":57,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"toolUse","timestamp":7,"rawStopReason":"tool_use"}"#
     for size in [1u64, 3, 17, 4096] {
         let draft = streamed(.Anthropic, ANTHROPIC_REPLY, size)
         assert draft.ending() == .Calls
-        assert draft.message(some_model(.Anthropic), 7, draft.ending(), "") == wanted
+        assert draft.message(7, draft.ending(), "") == wanted
     }
 }
 
@@ -196,14 +196,14 @@ test "a reply of OpenAI's kind, and one that breaks off" {
     assert broken.text() == "Hello" && broken.ending() == .Failed && broken.problem() == "The reply broke off before it was finished."
     let whole = streamed(.OpenAi, text.concat("data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\ndata: {\"choices\":[],\"usage\":{\"prompt_tokens\":9,\"completion_tokens\":2,\"prompt_tokens_details\":{\"cached_tokens\":4}}}\n\ndata: [DONE]\n"), 11)
     assert whole.ending() == .Calls && whole.calls()[0].id == "c1" && whole.calls()[0].arguments == "{}"
-    assert whole.message(some_model(.OpenAi), 1, .Calls, "").contains("\"input\":5,\"output\":2,\"cacheRead\":4")
+    assert whole.message(1, .Calls, "").contains("\"input\":5,\"output\":2,\"cacheRead\":4")
 }
 
 test "a model is asked with the whole lesson, and no call is left without a result" {
     let draft = streamed(.Anthropic, ANTHROPIC_REPLY, 4096)
-    let call = std.json.Value.parse(draft.message(some_model(.Anthropic), 7, .Calls, ""))?
-    let half = std.json.Value.parse(draft.message(some_model(.Anthropic), 8, .Stopped, INTERRUPTED))?
-    let brief = Brief { system: "Teach.", tools: lesson_tools() }
+    let call = std.json.Value.parse(draft.message(7, .Calls, ""))?
+    let half = std.json.Value.parse(draft.message(8, .Stopped, INTERRUPTED))?
+    let brief = Brief { system: "Teach.", tools: lesson_tools(), thinking: "off", most: 500, session: "" }
     let first = std.json.Value.parse(learner_message("Hello", 1).raw)?
     let result = std.json.Value.parse(tool_message(draft.calls()[0], "Recorded.", false, 8))?
     let request = reply_request(some_model(.Anthropic), "sk-ant-x", brief, [first.clone(), call.clone(), result, half.clone()])
@@ -345,7 +345,7 @@ test "times and pauses" {
     assert iso_time(1_787_616_000_007) == "2026-08-25T00:00:00.007Z"
     let minute: u64 = 60_000
     let messages: Vec<Message> = [learner_message("one", 1_787_616_000_000), learner_message("two", 1_787_616_000_000 + minute), learner_message("three", 1_787_616_000_000 + 3 * 24 * 60 * minute)]
-    let told = with_times(messages, 0)
+    let told = for_tutor(messages, 0)
     assert told.len() == 5
     assert message_text(told[0]).starts_with("[Keating time note: sent Tuesday, August 25, 2026 at 00:00; first message in this conversation.]")
     assert message_text(told[3]).ends_with("3 days after the previous message.]")

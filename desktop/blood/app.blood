@@ -161,6 +161,8 @@ pub struct App {
     /// The model of the last lesson as it was kept, until the servers are known that it may be on.
     remembered: str,
     setup: Setup,
+    /// How long a tutor thinks in a new lesson, one of `LEVELS`.
+    thinking: str,
     theme: Theme,
     sums: SumFont,
     desk: Desk,
@@ -189,14 +191,13 @@ pub fn shortcuts() -> Vec<str> {
     all
 }
 
-/// `opening` is asked of the host as soon as it runs. `system` is what the tutor is told, and `remembered` the model
-/// that was used last, as JSON. `folders` were read before.
-pub fn App.new(move known: Vec<Provider>, move opening: Vec<HostCall>, system: str, remembered: str, theme: Theme, folders: Vec<str>, move sums: SumFont, zone: i64) -> App {
-    let model = read_model(std.json.Value.parse(remembered) ?? .Null, known)
+/// `opening` is asked of the host as soon as it runs. `system` is what the tutor is told.
+pub fn App.new(move known: Vec<Provider>, move opening: Vec<HostCall>, system: str, before: Remembered, move sums: SumFont, zone: i64) -> App {
+    let model = read_model(std.json.Value.parse(before.model) ?? .Null, known)
     App {
         known, zone, page: .Lesson, broken: "", ready: false, rows: [], lessons: std.Map.new(), pieces: std.Map.new(), open: "", dropping: "", fields: std.Map.new(),
         work: Work.new(), running: [], problems: std.Map.new(), keys: .None, lasting: true, setup: Setup.new(),
-        remembered: if model.is_some() { "" } else { remembered.clone() }, model, theme, sums, desk: Desk.new(folders), study: Study.new(), recall: .None, looking: "", notice: "", dark: false, system: system.clone(), needed: std.Map.new(), sequence: 0, opening, credential_orders: 0, full_screen: false, closing: false,
+        remembered: if model.is_some() { "" } else { before.model.clone() }, model, thinking: before.thinking.clone(), theme: before.theme, sums, desk: Desk.new(before.folders), study: Study.new(), recall: .None, looking: "", notice: "", dark: false, system: system.clone(), needed: std.Map.new(), sequence: 0, opening, credential_orders: 0, full_screen: false, closing: false,
     }
 }
 
@@ -221,6 +222,12 @@ pub fn App.colours(a: App) -> Colours {
 pub fn App.current_model(a: App) -> Option<Model> {
     if a.lessons.get_view_str(a.open) is .Some(lesson) { if lesson.model is .Some(own) { if a.as_now(own) is .Some(model) { return .Some(model.clone()) } } }
     a.as_now(a.model.clone()?)
+}
+
+/// How long the tutor thinks in the lesson on the screen.
+pub fn App.current_thinking(a: App) -> str {
+    let own: str = if a.lessons.lookup_str(a.open) is .Some(lesson) { lesson.thinking() } else { "" }
+    if own.is_empty() { a.thinking.clone() } else { own }
 }
 
 /// A model as it can be asked now: its key may be gone, or its server have moved.
@@ -310,8 +317,9 @@ pub fn App.begin_reply(mut a: App, id: str) -> Vec<Act> {
     let lesson = a.lessons.lookup_str(id) ?? { return [] }
     if a.reply_in(id).is_some() { return [] }
     let .Some(model) = a.current_model() else { return a.want_key("") }
-    if lesson.model != .Some(model.clone()) {
+    if lesson.model != .Some(model.clone()) || lesson.thinking().is_empty() {
         lesson.model = .Some(model.clone())
+        if lesson.thinking().is_empty() { lesson.think(a.thinking) }
         a.lessons.insert(id.clone(), lesson)
     }
     let _ = a.problems.remove(id)
@@ -335,8 +343,8 @@ priv fn App.send_question(mut a: App, id: str, key: Option<str>) -> Vec<Act> {
     let results: Vec<str> = []
     for message in lesson.messages { if message.done is .Some(done) { if !done.result.is_empty() { results.push(done.result.clone()) } } }
     [.Order { order: .Reply { ask: Asking {
-        lesson: id.clone(), number: running.number, model, provider, key: secret, brief: Brief { system: a.system.clone(), tools: lesson_tools() },
-        messages: with_times(lesson.messages, a.zone), results,
+        lesson: id.clone(), number: running.number, provider, key: secret,
+        brief: Brief { system: a.system.clone(), tools: lesson_tools(), thinking: lesson.thinking(), most: model.longest, session: id.clone() }, messages: for_tutor(lesson.messages, a.zone), model, results,
     } } }]
 }
 

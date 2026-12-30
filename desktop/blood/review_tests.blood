@@ -311,7 +311,7 @@ priv fn deck_json(id: str, title: str, cards: Vec<(str, f64)>) -> std.json.Value
 /// An app that knows these decks, and what is kept of them.
 priv fn app_with(decks: Vec<std.json.Value>, mut shelf: Shelf) -> App {
     for one in decks { shelf.keep([Record { store: DECKS, id: text_at(one, "id"), json: one.encode() }]) }
-    let a = App.new([], [], "", "", .Light, [], SumFont.none(), 0)
+    let a = App.new([], [], "", Remembered { theme: .Light }, SumFont.none(), 0)
     a.study = study_with(shelf, NOON.to_f64())
     a.ready = true
     let _ = a.keep_time(after(0))

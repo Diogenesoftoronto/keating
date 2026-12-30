@@ -99,7 +99,7 @@ pub fn iso_time(at: u64) -> str {
 }
 
 pub fn Lesson.new(id: str, at: u64) -> Lesson {
-    Lesson { id: id.clone(), title: UNTITLED, created: iso_time(at), changed: iso_time(at), model: .None, messages: [], rest: [("parentSessionId", "null"), ("thinkingLevel", "\"off\"")] }
+    Lesson { id: id.clone(), title: UNTITLED, created: iso_time(at), changed: iso_time(at), model: .None, messages: [], rest: [("parentSessionId", "null")] }
 }
 
 /// The fields of a kept lesson that this app writes itself.
@@ -158,6 +158,17 @@ pub fn Lesson.add(mut l: Lesson, move message: Message) {
 priv fn Lesson.kept(l: Lesson, name: str) -> Option<str> {
     for (field, value) in l.rest { if field == name { return .Some(value.clone()) } }
     .None
+}
+
+/// How long its tutor thinks before it answers, one of `LEVELS`. Empty when nobody has said.
+pub fn Lesson.thinking(l: Lesson) -> str {
+    let level: str = (std.json.Value.parse(l.kept("thinkingLevel") ?? "") ?? std.json.Value.Null).as_str() ?? ""
+    if one_of(level, LEVELS) { level } else { "" }
+}
+
+pub fn Lesson.think(mut l: Lesson, level: str) {
+    l.rest.retain { one => one.0 != "thinkingLevel" }
+    l.rest.push(("thinkingLevel", json_text(level)))
 }
 
 /// What has to be kept, whole and as an entry in the list, as changes of the store.

@@ -1,8 +1,10 @@
 // Servers of the learner's own: added, asked, found again after a restart, and removed with everything kept of them.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { after, before, test } from "node:test";
-import { filesWith, killAll, photograph, start, startKeyring, steps, until } from "./support/app.mjs";
+import { dataFolder, filesWith, killAll, photograph, start, startKeyring, steps, until } from "./support/app.mjs";
 import { startServer } from "./support/model-server.mjs";
 import { withStore } from "./support/store.mjs";
 
@@ -24,7 +26,7 @@ before(async () => {
 	// The web app keeps the key of a server beside it.
 	await withStore(folder, (store) => store.put("custom-providers", [{
 		id: "Old-One", name: "Cellar", type: "openai-completions", baseUrl: `${cellar.address}/v1`, apiKey: "old-key", other: "Another app knows this.",
-		models: [{ id: "phi", name: "Phi", api: "openai-completions", provider: "Cellar", baseUrl: `${cellar.address}/v1`, reasoning: false, input: ["text"], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 8192, maxTokens: 4096 }],
+		models: [{ id: "phi", name: "Phi", api: "openai-completions", provider: "Cellar", baseUrl: `${cellar.address}/v1`, reasoning: true, input: ["text"], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 8192, maxTokens: 4096 }],
 	}]));
 });
 after(async () => { killAll(); attic?.stop(); cellar?.stop(); await keyring?.stop(); });
@@ -35,6 +37,25 @@ step("a server that another Keating app has kept can teach at once, with its key
 	await ask("Who are you?");
 	await app.reads("The cellar answers.");
 	assert.deepEqual(cellar.asked.map((one) => [one.key, one.body?.model]), [["Bearer old-key", "phi"]]);
+});
+
+step("a learner says how long the tutor thinks", async () => {
+	assert.equal(cellar.asked[0].body.reasoning_effort, "medium");
+	// A limit is the server's own affair.
+	assert.deepEqual([cellar.asked[0].body.max_tokens, cellar.asked[0].body.max_completion_tokens], [undefined, undefined]);
+	await app.use("button", "Settings");
+	await app.use("button", "Change how long your tutor thinks, now Medium");
+	await app.find("radio button", "High");
+	assert.deepEqual((await app.parts()).filter((part) => part.role === "radio button").map((part) => part.name).slice(0, 5), ["Off", "Minimal", "Low", "Medium", "High"]);
+	await photograph("thinking-light");
+	await app.use("radio button", "High");
+	await app.reads("Thinking is set to high.");
+	await app.find("button", "Change how long your tutor thinks, now High");
+	await app.use("button", "Back to the lesson");
+	await ask("Think hard.");
+	await until("the second question to arrive", () => cellar.asked.length === 2);
+	assert.equal(cellar.asked[1].body.reasoning_effort, "high");
+	await app.find("button", "Send");
 });
 
 step("a learner adds a server, and Keating asks it for its models", async () => {
@@ -76,7 +97,9 @@ step("a lesson goes on with another model", async () => {
 	await ask("And you?");
 	await app.reads("This is large-70b. Tides follow the moon.");
 	const last = attic.asked.at(-1);
-	assert.deepEqual([last.key, last.body.model, last.body.messages.filter(({ role }) => role !== "system").map(({ role }) => role)], ["Bearer attic-key", "large-70b", ["user", "assistant", "user"]]);
+	assert.deepEqual([last.key, last.body.model, last.body.messages.filter(({ role }) => role !== "system").map(({ role }) => role)], ["Bearer attic-key", "large-70b", ["user", "assistant", "user", "assistant", "user"]]);
+	// This one does not think first, and an unknown field could be refused.
+	assert.equal(last.body.reasoning_effort, undefined);
 });
 
 step("after the next start the server, its key and the choice are there", async () => {
@@ -88,9 +111,12 @@ step("after the next start the server, its key and the choice are there", async 
 	assert.equal(inKeyring(`server:${mine.id}`), "attic-key");
 	const [old] = kept.filter((one) => one.name === "Cellar");
 	assert.deepEqual([old.apiKey, old.other], ["old-key", "Another app knows this."]);
+	const [lesson] = await withStore(folder, (store) => store.all("sessions"));
+	assert.equal(lesson.thinkingLevel, "high");
 	await open();
-	// New lessons get the tutor of the last one.
+	// New lessons get the tutor of the last one, and its thinking.
 	await app.find("button", "large-70b, choose another tutor");
+	assert.equal(JSON.parse(readFileSync(join(dataFolder, "blood-app.json"), "utf8")).thinking, "high");
 	await app.use("button", "Who are you?");
 	await app.reads("This is large-70b. Tides follow the moon.");
 	await ask("Once more?");

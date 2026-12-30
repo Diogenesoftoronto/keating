@@ -1,0 +1,250 @@
+/// A lesson on its way to a model: its messages as a provider takes them, and the room they leave for the answer.
+namespace keating
+
+@derive(Copy, Eq, Show)
+pub enum Voice { Learner, Tutor, Tool }
+
+/// A piece of what was said.
+pub enum Bit {
+    Words { text: str },
+    Picture { kind: str, data: str },
+    /// What a model thought before it wrote. With the seal its provider knows it again.
+    Thought { text: str, seal: str, hidden: bool },
+    /// Something the tutor wanted done. `arguments` is JSON.
+    Call { id: str, name: str, arguments: str, seal: str },
+}
+
+/// A message without anything that this model or its provider would refuse.
+pub struct Utterance {
+    voice: Voice,
+    bits: Vec<Bit>,
+    /// Of a tool: the call that it answers, its name, and whether it failed.
+    call: str = "",
+    tool: str = "",
+    failed: bool = false,
+}
+
+const NO_PICTURE: str = "(image omitted: model does not support images)"
+const NO_TOOL_PICTURE: str = "(tool image omitted: model does not support images)"
+const NO_RESULT: str = "No result provided"
+/// The longest id of a call that every provider takes.
+const LONGEST_ID: u64 = 40
+/// Mistral takes ids of exactly this many letters and digits.
+const MISTRAL_ID: u64 = 9
+
+/// The messages of a lesson for this model. Replies that broke off are left out, and every call gets an answer.
+pub fn heard(messages: Vec<std.json.Value>, model: Model) -> Vec<Utterance> {
+    let all: Vec<Utterance> = []
+    let renamed: std.Map<str, str> = std.Map.new()
+    // The calls of the last reply that nothing has answered yet, by id and name.
+    let waiting: Vec<(str, str)> = []
+    for message in messages {
+        let role = text_at(message, "role")
+        if one_of(role, ["user", "assistant"]) { give_up(mut waiting, mut all) }
+        match role {
+            "user" => all.push(Utterance { voice: .Learner, bits: bits_of(message, model.sees, NO_PICTURE) }),
+            "assistant" if is_whole(message) => {
+                let own = model.wrote(message)
+                let bits: Vec<Bit> = []
+                for part in parts_of(message) {
+                    match text_at(part, "type") {
+                        "text" => bits.push(.Words { text: text_at(part, "text") }),
+                        "thinking" => {
+                            let (text, seal, hidden) = (text_at(part, "thinking"), text_at(part, "thinkingSignature"), is_on(part, "redacted"))
+                            let blank = js_trim(text).is_empty()
+                            // Thoughts mean something only to the model that had them. For another they are words.
+                            if own { if hidden || !seal.is_empty() || !blank { bits.push(.Thought { text, seal, hidden }) } }
+                            else if !blank && !hidden { bits.push(.Words { text }) }
+                        },
+                        "toolCall" => {
+                            let (id, name) = (text_at(part, "id"), text_at(part, "name"))
+                            let new: str = if own { id.clone() } else { model.call_id(id, 0) }
+                            // Two short ids must not be the same.
+                            for attempt in 1..10 {
+                                if own || !(renamed.keys().any({ other => other != id && renamed.lookup_str(other) == .Some(new.clone()) })) { break }
+                                new = model.call_id(id, attempt)
+                            }
+                            renamed.insert(id, new.clone())
+                            waiting.push((new.clone(), name.clone()))
+                            let given = field_of(part, "arguments")
+                            bits.push(.Call { id: new, name, arguments: if given.is_null() { "{}" } else { given.encode() }, seal: if own { text_at(part, "thoughtSignature") } else { "" } })
+                        },
+                        _ => {},
+                    }
+                }
+                all.push(Utterance { voice: .Tutor, bits })
+            },
+            "toolResult" => {
+                let given = text_at(message, "toolCallId")
+                let call: str = renamed.lookup_str(given) ?? given
+                if !waiting.any({ one => one.0 == call }) { continue }
+                waiting.retain { one => one.0 != call }
+                all.push(Utterance { voice: .Tool, bits: bits_of(message, model.sees, NO_TOOL_PICTURE), call, tool: text_at(message, "toolName"), failed: is_on(message, "isError") })
+            },
+            _ => {},
+        }
+    }
+    give_up(mut waiting, mut all)
+    all
+}
+
+/// Answers the calls that nothing has answered. A provider refuses a lesson with one that hangs in the air.
+priv fn give_up(mut waiting: Vec<(str, str)>, mut all: Vec<Utterance>) {
+    for (call, tool) in waiting { all.push(Utterance { voice: .Tool, bits: [.Words { text: NO_RESULT.clone() }], call: call.clone(), tool: tool.clone(), failed: true }) }
+    waiting.clear()
+}
+
+/// Whether a kept reply can be shown to a model. One that broke off may stop in the middle of a call.
+priv fn is_whole(message: std.json.Value) -> bool { !one_of(text_at(message, "stopReason"), ["error", "aborted"]) }
+
+/// Whether this model wrote a reply. Some answer to `claude-x` as `claude-x-20260901`.
+priv fn Model.wrote(m: Model, message: std.json.Value) -> bool {
+    let id = text_at(message, "model")
+    text_at(message, "provider") == m.provider && text_at(message, "api") == m.dialect.api() && (id == m.id || id.starts_with("${m.id}-20"))
+}
+
+/// The words and pictures of a message. One sentence stands for all pictures in a row that a model cannot see.
+priv fn bits_of(message: std.json.Value, sees: bool, instead: str) -> Vec<Bit> {
+    let all: Vec<Bit> = []
+    let omitted = false
+    for part in parts_of(message) {
+        match text_at(part, "type") {
+            "text" => {
+                all.push(.Words { text: text_at(part, "text") })
+                omitted = false
+            },
+            "image" if sees => all.push(.Picture { kind: text_at(part, "mimeType"), data: text_at(part, "data") }),
+            "image" => {
+                if !omitted { all.push(.Words { text: instead.clone() }) }
+                omitted = true
+            },
+            _ => {},
+        }
+    }
+    all
+}
+
+/// Only the words among these pieces.
+pub fn texts_of(bits: Vec<Bit>) -> Vec<str> {
+    let all: Vec<str> = []
+    for bit in bits { if bit is .Words { text } { all.push(text.clone()) } }
+    all
+}
+
+/// The parts of a message's content. Older ones are only a text.
+pub fn parts_of(message: std.json.Value) -> Vec<std.json.Value> {
+    let content = field_of(message, "content")
+    if content.as_str() is .Some(text) { return [std.json.Value.parse("{\"type\":\"text\",\"text\":${json_text(text)}}") ?? .Null] }
+    let all: Vec<std.json.Value> = []
+    for i in 0..content.len() { if content.at_view(i) is .Some(part) { all.push(part.to_owned()) } }
+    all
+}
+
+/// The words of a kept message.
+pub fn message_text(message: std.json.Value) -> str {
+    std.text.join([text_at(part, "text") for part in parts_of(message) if text_at(part, "type") == "text"], "\n")
+}
+
+/// The id of a call that another model made, as this one's provider takes it. `attempt` is above 0 when the one before
+/// was taken.
+priv fn Model.call_id(m: Model, id: str, attempt: u64) -> str {
+    if m.dialect == .Anthropic { return plain_id(id, 64) }
+    if m.provider == "mistral" {
+        let letters = ""
+        for char in id.chars() { if char < 128 && std.text.is_ascii_alnum(char.to_u8()) { letters.push_char(char) } }
+        if attempt == 0 && letters.len() == MISTRAL_ID { return letters }
+        let seed: str = if letters.is_empty() { id.clone() } else { letters }
+        return cut_to(id_hash(if attempt == 0 { seed } else { "$seed:$attempt" }), MISTRAL_ID)
+    }
+    // OpenAI's newer interface has two ids for a call. They are kept with a line between them and can be very long.
+    if !id.contains("|") { return if m.provider == "openai" { cut_to(id, LONGEST_ID) } else { id.clone() } }
+    let halves = id.split("|")
+    let (first, second) = (plain_id(halves[0], 512), plain_id(std.text.join(halves[1..].to_vec(), "|"), 512))
+    let whole: str = if second.is_empty() { first.clone() } else { "${first}_$second" }
+    if whole.len() <= LONGEST_ID { return whole }
+    let hash = cut_to(id_hash(id), 8)
+    "${cut_to(first, LONGEST_ID - hash.len() - 1)}_$hash"
+}
+
+/// The hash that the web app's library shortens ids with, in base 36.
+priv fn id_hash(id: str) -> str {
+    let first: u32 = 0xdeadbeef
+    let second: u32 = 0x41c6ce57
+    for char in id.chars() {
+        let units: Vec<u32> = if char > 0xffff { [0xd800 + ((char - 0x10000) >> 10), 0xdc00 + ((char - 0x10000) & 0x3ff)] } else { [char] }
+        for unit in units {
+            first = (first ^ unit).wrapping_mul(2_654_435_761)
+            second = (second ^ unit).wrapping_mul(1_597_334_677)
+        }
+    }
+    first = (first ^ (first >> 16)).wrapping_mul(2_246_822_507) ^ (second ^ (second >> 13)).wrapping_mul(3_266_489_909)
+    second = (second ^ (second >> 16)).wrapping_mul(2_246_822_507) ^ (first ^ (first >> 13)).wrapping_mul(3_266_489_909)
+    "${base_36(second)}${base_36(first)}"
+}
+
+/// An id of letters, digits, lines and hyphens, and not too long.
+priv fn plain_id(id: str, most: u64) -> str {
+    let all = ""
+    for char in id.chars() {
+        if all.len() == most { break }
+        // Letters beyond the first 65,536 are two in the web app.
+        if char < 128 && (std.text.is_ascii_alnum(char.to_u8()) || char == '_' || char == '-') { all.push_char(char) } else { all.push(if char > 0xffff && all.len() + 1 < most { "__" } else { "_" }) }
+    }
+    all
+}
+
+// ---- The room that is left ----
+
+/// Near enough for all languages that are written with letters.
+const LETTERS_PER_TOKEN: u64 = 4
+const LETTERS_PER_PICTURE: u64 = 4800
+/// Kept free, because a guess can be too low.
+const RESERVE: u64 = 4096
+
+/// How many tokens the answer may have: `wanted`, but no more than fits beside the question.
+pub fn room_for(model: Model, brief: Brief, messages: Vec<std.json.Value>, wanted: u64) -> u64 {
+    if model.context == 0 { return std.num.max(wanted, 1) }
+    let used = tokens_of(brief, messages) + RESERVE
+    std.num.min(wanted, if model.context > used { model.context - used } else { 1 })
+}
+
+/// About how large the question is. A provider has counted everything up to its last answer.
+priv fn tokens_of(brief: Brief, messages: Vec<std.json.Value>) -> u64 {
+    let latest: f64 = -1.0
+    let from: u64 = 0
+    let size: u64 = 0
+    for at in 0..messages.len() {
+        let time = number_at(messages[at], "timestamp")
+        if text_at(messages[at], "role") == "assistant" && time >= latest && is_whole(messages[at]) {
+            let usage = field_of(messages[at], "usage")
+            let total = count_at(usage, "totalTokens")
+            if total == 0 { total = count_at(usage, "input") + count_at(usage, "output") + count_at(usage, "cacheRead") + count_at(usage, "cacheWrite") }
+            if total > 0 {
+                from = at + 1
+                size = total
+            }
+        }
+        latest = std.num.max(latest, time)
+    }
+    if from == 0 {
+        let tools = json_list([fields_json([("name", json_text(tool.name)), ("description", json_text(tool.about)), ("parameters", tool.schema.clone())]) for tool in brief.tools])
+        size = tokens_in(js_len(brief.system)) + (if brief.tools.is_empty() { 0 } else { tokens_in(js_len(tools)) })
+    }
+    for at in from..messages.len() { size += tokens_in(letters_in(messages[at])) }
+    size
+}
+
+priv fn tokens_in(letters: u64) -> u64 { (letters + LETTERS_PER_TOKEN - 1) / LETTERS_PER_TOKEN }
+
+priv fn letters_in(message: std.json.Value) -> u64 {
+    let count: u64 = 0
+    for part in parts_of(message) {
+        count += match text_at(part, "type") {
+            "text" => js_len(text_at(part, "text")),
+            "thinking" => js_len(text_at(part, "thinking")),
+            "toolCall" => js_len(text_at(part, "name")) + js_len(field_of(part, "arguments").encode()),
+            _ => LETTERS_PER_PICTURE,
+        }
+    }
+    count
+}

@@ -5,19 +5,6 @@ namespace keating
 @derive(Copy, Eq, Show)
 pub enum Dialect { Anthropic, OpenAi }
 
-/// What is special about a model.
-@derive(Copy, Eq, Show)
-pub struct Manners {
-    /// It can think before it answers.
-    thinks: bool = false,
-    /// It can see pictures.
-    sees: bool = false,
-    /// Its limit goes by the older of two names, `max_tokens`.
-    old_limit: bool = false,
-    /// It wants to read its own thoughts again, or that there were none.
-    rereads: bool = false,
-}
-
 /// One model that can be asked.
 @derive(Eq, Show)
 pub struct Model {
@@ -29,9 +16,14 @@ pub struct Model {
     base: str,
     /// How much it can read, 0 when nobody says.
     context: u64,
-    /// How much it may write in one reply.
+    /// How much it may write in one reply. 0 leaves that to its server.
     longest: u64,
-    manners: Manners,
+    /// It can think before it answers.
+    thinks: bool,
+    /// It can see pictures.
+    sees: bool,
+    /// What its provider wants to hear with every question besides the key.
+    headers: Vec<(str, str)>,
     /// How all Keating apps keep it, as JSON.
     kept: str,
 }
@@ -103,16 +95,11 @@ pub fn model_in(value: std.json.Value, provider: str, base: str) -> Option<Model
     let dialect: Dialect = if !base.is_empty() { .OpenAi } else {
         match text_at(value, "api") { "anthropic-messages" => .Anthropic, "openai-completions" => .OpenAi, _ => { return .None } }
     }
-    let habits = field_of(value, "compat")
     let longest = number_at(value, "maxTokens").to_u64()
     .Some(Model {
         provider: provider.clone(), name: if name.is_empty() { id.clone() } else { cut_to(name, 200) }, id, dialect, base: address, context: number_at(value, "contextWindow").to_u64(),
         longest: if longest == 0 { USUAL_REPLY } else { std.num.min(longest, LONGEST_REPLY) },
-        manners: Manners {
-            thinks: is_on(value, "reasoning"), sees: texts_at(value, "input").contains("image"), old_limit: text_at(habits, "maxTokensField") == "max_tokens",
-            rereads: is_on(habits, "requiresReasoningContentOnAssistantMessages"),
-        },
-        kept: value.encode(),
+        thinks: is_on(value, "reasoning"), sees: texts_at(value, "input").contains("image"), headers: [], kept: value.encode(),
     })
 }
 
@@ -131,7 +118,10 @@ pub fn read_providers(catalogue: std.json.Value, environment: Vec<(str, str)>) -
         for at in 0..list.len() {
             let .Some(value) = list.at_view(at) else { continue }
             if !usual.is_empty() && !is_for_lessons(id, text_at(value, "id")) { continue }
-            if model_in(value, id, usual) is .Some(model) { models.push(model.clone()) }
+            let .Some(model) = model_in(value, id, usual) else { continue }
+            let own = field_of(value, "headers")
+            if own is .Object { keys, .. } { model.headers = [(keys[i].clone(), text_at(own, keys[i])) for i in 0..keys.len()] }
+            models.push(model)
         }
         if models.is_empty() { continue }
         let other = named_address(id, environment)
@@ -208,9 +198,17 @@ pub fn Provider.probe(p: Provider, key: str) -> Probe {
     if one_of(p.id, PUBLIC_LISTS) { Probe { like, key: .None, list } } else { Probe { like, key: list, list: .None } }
 }
 
+/// What the catalogue says about a server rather than about one of its models.
+const OF_THE_SERVER: [str; 11] = [
+    "supportsStore", "supportsDeveloperRole", "supportsStrictMode", "supportsUsageInStreaming", "supportsFinishReason", "maxTokensField", "requiresToolResultName",
+    "sendSessionAffinityHeaders", "sessionAffinityFormat", "supportsEagerToolInputStreaming", "supportsCacheControlOnTools",
+]
+
 /// The models in a provider's list, the newest first. They are asked as `like` is.
 pub fn read_models(answer: str, like: Model) -> Vec<Model> {
     let list = field_of(std.json.Value.parse(answer) ?? .Null, "data")
+    let known = field_of(std.json.Value.parse(like.kept) ?? .Null, "compat")
+    let habits = fields_json([(name.clone(), field_of(known, name).encode()) for name in OF_THE_SERVER if !field_of(known, name).is_null()])
     let found: Vec<(f64, Model)> = []
     for i in 0..list.len() {
         let .Some(one) = list.at_view(i) else { continue }
@@ -220,9 +218,9 @@ pub fn read_models(answer: str, like: Model) -> Vec<Model> {
         let context = std.num.max(number_at(one, "max_input_tokens"), number_at(one, "context_length"))
         let kept = "{\"id\":${json_text(id)},\"name\":${json_text(if name.is_empty() { id.clone() } else { cut_to(name, 200) })},\"api\":\"${like.dialect.api()}\",\"provider\":${json_text(like.provider)},"
             .concat("\"baseUrl\":${json_text(like.base)},\"reasoning\":false,\"input\":[\"text\"],\"cost\":{\"input\":0,\"output\":0,\"cacheRead\":0,\"cacheWrite\":0},")
-            .concat("\"contextWindow\":${number_text(context)},\"maxTokens\":${number_text(number_at(one, "max_tokens"))}}")
+            .concat("\"contextWindow\":${number_text(context)},\"maxTokens\":${number_text(number_at(one, "max_tokens"))},\"compat\":$habits}")
         let .Some(model) = model_in(std.json.Value.parse(kept) ?? .Null, like.provider, "") else { continue }
-        found.push((number_at(one, "created"), Model { manners: Manners { old_limit: like.manners.old_limit, rereads: like.manners.rereads }, ..model }))
+        found.push((number_at(one, "created"), Model { headers: like.headers.clone(), ..model }))
     }
     // Anthropic's list has the newest first. The others say when a model was made, or its name does.
     if like.dialect == .OpenAi { found.sort_by { one, other => if one.0 != other.0 { other.0.to_u64().cmp(one.0.to_u64()) } else { other.1.id.cmp(one.1.id) } } }
@@ -249,5 +247,5 @@ pub fn read_model(value: std.json.Value, known: Vec<Provider>) -> Option<Model> 
     if known[place].models.is_empty() { return .None }
     let like = known[place].models.find({ one => one.dialect.api() == api }) ?? known[place].models[0].clone()
     let model = model_in(std.json.Value.parse(with_fields(value, [("api", "\"${like.dialect.api()}\""), ("baseUrl", json_text(like.base))])) ?? .Null, like.provider, "")?
-    .Some(Model { kept: value.encode(), manners: Manners { thinks: model.manners.thinks, sees: model.manners.sees, old_limit: like.manners.old_limit, rereads: like.manners.rereads }, ..model })
+    .Some(Model { kept: value.encode(), headers: like.headers.clone(), ..model })
 }

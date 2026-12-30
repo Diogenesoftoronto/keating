@@ -10,6 +10,7 @@ const FIRST_CHOICES: [str; 3] = ["anthropic", "openai", "google"]
 pub const MOST_MODELS: u64 = 40
 /// The row that says who teaches.
 pub const TEACHING: str = "teaching"
+pub const THINKING: str = "thinking"
 const MAX_KEY: u64 = 4096
 
 /// How a key stands, or a server.
@@ -45,6 +46,8 @@ pub enum SettingWish {
     /// Open a row, or close it.
     Row { name: str },
     Choose { model: Model },
+    /// Say how long a tutor thinks.
+    Think { level: str },
     /// Keep the key that was pasted. Without a provider, Keating finds out whose it is.
     KeepKey { provider: str },
     TryKey { provider: str },
@@ -164,6 +167,15 @@ pub fn App.on_setting_wish(mut a: App, move wish: SettingWish, moment: Moment) -
             if a.has_key(name) { [] } else { [.Focus { key: key_field(name) }] }
         },
         .Choose { model } => a.choose_model(model),
+        .Think { level } => {
+            if a.lessons.lookup_str(a.open) is .Some(lesson) {
+                lesson.think(level)
+                a.lessons.insert(a.open.clone(), lesson)
+            }
+            a.thinking = level.clone()
+            a.setup.row = ""
+            [.Remember, a.tell_change("Thinking is set to ${level_words(level).lower()}."), .Focus { key: "$THINKING:manage" }]
+        },
         .KeepKey { provider } => a.keep_key(provider),
         .TryKey { provider } => a.try_key(provider),
         .Drop { key } => {

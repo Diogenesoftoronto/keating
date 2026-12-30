@@ -48,7 +48,7 @@ pub fn refusal_words(provider: str, model: str, status: u64, said: str) -> str {
     let value = std.json.Value.parse(said) ?? .Null
     let first = if value.is_array() { value.at(0) ?? std.json.Value.Null } else { value.clone() }
     let problem = field_of(first, "error")
-    let words = cut_to(if problem.as_str() is .Some(text) { text } else { text_at(problem, "message") }, 400)
+    let words = error_words(problem)
     let reason = if words.is_empty() { "" } else { " It says: $words" }
     if status == 401 || status == 403 { return "$provider does not accept your key. Look at it in Settings.$reason" }
     if status == 404 { return "$provider has no model $model for your key.$reason" }
@@ -71,7 +71,7 @@ pub fn now_ms() -> u64 needs { std.sys.Clock } { std.num.max(std.sys.Clock.wall(
 
 /// Asks for one message and puts it together. The second result is why it is not whole.
 priv fn receive(ask: Asking, news: std.sync.Channel<News>) -> (Draft, Ending, str) needs { Web, std.sys.Clock, Window } {
-    let draft = Draft.new()
+    let draft = Draft.new(ask.model)
     let status: u64 = 0
     let refused = std.bytes.Bytes.new()
     let shown: u64 = 0
@@ -88,7 +88,7 @@ priv fn receive(ask: Asking, news: std.sync.Channel<News>) -> (Draft, Ending, st
                         if refused.len() < MAX_FAILURE { refused.push_bytes(bytes) }
                         continue
                     }
-                    draft.take(ask.model.dialect, bytes, mut rest)
+                    draft.take(bytes, mut rest)
                     let now = std.sys.Clock.now()
                     if now - shown >= SHOW_NS {
                         shown = now
@@ -98,7 +98,7 @@ priv fn receive(ask: Asking, news: std.sync.Channel<News>) -> (Draft, Ending, st
                 .End => break,
             }
         }
-        draft.finish(ask.model.dialect, mut rest)
+        draft.finish(mut rest)
         return if status != 200 { (draft, .Failed, refusal_words(ask.provider, ask.model.name, status, std.text.from_utf8_lossy(refused.view_of()))) } else { (draft, draft.ending(), draft.problem()) }
     } catch { problem => problem }
     (draft, if trouble == .Stopped { .Stopped } else { .Failed }, trouble.words(ask.provider))
@@ -116,11 +116,13 @@ priv fn use_tool(call: ToolCall, ask: Asking) -> (str, bool) {
 priv fn reply(move ask: Asking, news: std.sync.Channel<News>) needs { Web, std.sys.Clock, Window } {
     for _ in 0..MAX_ROUNDS {
         let (draft, ending, problem) = receive(ask, news)
-        let message = draft.message(ask.model, now_ms(), ending, if ending is .Failed | .Stopped { problem } else { "" })
+        let message = draft.message(now_ms(), ending, if ending is .Failed | .Stopped { problem } else { "" })
         tell(news, .Reply { lesson: ask.lesson.clone(), what: .Said { message: message.clone() } })
-        if ending != .Calls { break }
+        // Some servers end a reply with a call as any other. In one that was cut off a call may lack its end.
+        let calls: Vec<ToolCall> = if ending is .Whole | .Calls { draft.calls() } else { [] }
+        if calls.is_empty() { break }
         ask.messages.push(std.json.Value.parse(message) ?? .Null)
-        for call in draft.calls() {
+        for call in calls {
             let (text, failed) = use_tool(call, ask)
             let result = tool_message(call, text, failed, now_ms())
             ask.messages.push(std.json.Value.parse(result) ?? .Null)

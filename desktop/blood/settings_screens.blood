@@ -65,7 +65,28 @@ priv fn App.teaching_section(a: App) -> Part {
         state.push(a.manage_button(TEACHING, if words.is_empty() { "Choose" } else { "Change" }, "Change who teaches${if words.is_empty() { "" } else { ", now $words" }}"))
         if open { more = a.model_choice(mine) }
     }
-    section_of("Your tutor", "", [setting_line("teaching", .Message, "Teaching", "new lessons", "A lesson keeps the model it started with. What you choose here also teaches in the lesson that is open.", state, more)])
+    section_of("Your tutor", "", [
+        setting_line("teaching", .Message, "Teaching", "new lessons", "A lesson keeps the model it started with. What you choose here also teaches in the lesson that is open.", state, more),
+        a.thinking_line(mine),
+    ])
+}
+
+/// What the learner reads for a level of thinking, in the words of the web app.
+pub fn level_words(level: str) -> str { match level { "minimal" => "Minimal", "low" => "Low", "medium" => "Medium", "high" => "High", "xhigh" => "Extra high", "max" => "Maximum", _ => "Off" } }
+
+priv fn App.thinking_line(a: App, mine: Option<Model>) -> Part {
+    let facts = if mine is .Some(model) { std.json.Value.parse(model.kept) ?? .Null } else { std.json.Value.Null }
+    let levels: Vec<str> = if mine.is_some() { levels_of(facts) } else { [level.clone() for level in LEVELS] }
+    // What a model does not have becomes the next that it has.
+    let level: str = if mine.is_some() { nearest_level(facts, a.current_thinking()) } else { a.current_thinking() }
+    let (state, more): (Vec<Part>, Vec<Part>) = if levels.len() < 2 { ([label(if level == "off" { "This model does not think first" } else { level_words(level) }, "value")], []) } else {
+        let chips = [Part { key: "level:$one", ..chip(level_words(one), one == level, setting_wish(.Think { level: one.clone() })) } for one in levels]
+        (
+            [label(level_words(level), "value"), a.manage_button(THINKING, "Change", "Change how long your tutor thinks, now ${level_words(level)}")],
+            if a.setup.row == THINKING { [Part { kind: .Wrap, x: 8.0, y: 8.0, name: "Thinking", parts: chips }] } else { [] },
+        )
+    }
+    setting_line("thinking", .Bulb, "Thinking", "new lessons", "How long your tutor thinks before it answers. A longer thought can make a better answer. It also takes more time and costs more.", state, more)
 }
 
 priv fn App.model_choice(a: App, mine: Option<Model>) -> Vec<Part> {
@@ -75,10 +96,10 @@ priv fn App.model_choice(a: App, mine: Option<Model>) -> Vec<Part> {
     for (provider, model) in found {
         let chosen = mine is .Some(now) && now.id == model.id && now.provider == model.provider
         let inside: Vec<Part> = [Part { kind: .Row, look: "dot", down: .Centre }, line_of(model.name, "")]
-        if model.manners.sees { inside.push(Part { look: "soft", ..icon(.Image, 13) }) }
+        if model.sees { inside.push(Part { look: "soft", ..icon(.Image, 13) }) }
         inside.push(Part { down: .Centre, lines: 1, ..label(provider, "meta") })
         rows.push(Part {
-            key: "model:${model.provider}:${model.id}", kind: .Radio, look: "option pick", chosen, name: "${model.name}, $provider${if model.manners.sees { ", sees pictures" } else { "" }}",
+            key: "model:${model.provider}:${model.id}", kind: .Radio, look: "option pick", chosen, name: "${model.name}, $provider${if model.sees { ", sees pictures" } else { "" }}",
             wish: setting_wish(.Choose { model: model.clone() }), parts: [row("gap8", inside)],
         })
     }
