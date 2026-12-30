@@ -27,6 +27,18 @@ pub fn work<T: Send + 'static>(work: impl Future<Output = T> + Send + 'static, c
     cx.background_executor().spawn(running)
 }
 
+/// The same for work that ends whether or not anybody still waits for it, such as what a learner did a moment ago.
+pub fn work_to_the_end<T: Send + 'static>(work: impl Future<Output = T> + Send + 'static, cx: &App) -> Task<T> {
+    let working = cx.keating().runtime.spawn(work);
+    cx.background_executor().spawn(async move {
+        match working.await {
+            Ok(result) => result,
+            Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
+            Err(_) => std::future::pending().await,
+        }
+    })
+}
+
 struct Running<T>(JoinHandle<T>);
 
 impl<T> Future for Running<T> {
