@@ -1,23 +1,9 @@
-import { createP2PStorageBackend, joinSwarm, P2PStore, type Mutation, type StorageBackendLike, type SwarmFactory } from "@keating/p2p-core";
+import { createP2PStorageBackend, P2PStore, type Mutation, type StorageBackendLike, type SwarmFactory } from "@keating/p2p-core";
+import { joinInBackground } from "../../src/join-in-background.js";
 import type { HostEvent, HostService } from "./host.js";
 
 /** The page shows how many devices are connected; more often than this tells a person nothing. */
 const STATS_INTERVAL_MS = 2_000;
-
-/**
- * Announces this device in the background. Waiting for the network here would
- * keep the learner's own lessons from opening on a train.
- */
-const joinInBackground: SwarmFactory = async (topic, replicate) => {
-	const swarm = await joinSwarm(topic, replicate);
-	void swarm.ready().catch(() => {});
-	return {
-		get peerCount() { return swarm.peerCount; },
-		ready: async () => {},
-		destroy: () => swarm.destroy(),
-		onPeerChange: (listener) => swarm.onPeerChange(listener),
-	};
-};
 
 /** Keeps the store on this computer: nothing is announced and no other device is looked for. */
 const stayAlone: SwarmFactory = () => ({ peerCount: 0, ready: async () => {}, destroy: async () => {}, onPeerChange: () => () => {} });

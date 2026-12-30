@@ -7,6 +7,7 @@ import type { ChangelogEntry, DecisionRecord } from "./documents.js";
 import { kindOfTitle, readMessage, shortTitle } from "./messages.js";
 import { introQuote, itemQuote, itemTitle, itemWorth, lowerFirst, notesByNumber } from "./notes.js";
 import type { Someone } from "./people.js";
+import { isTop } from "./places.js";
 import { reasonsBehind, strengthOf, type Note } from "./reasons.js";
 import { versionLabel, type ReleaseRecord } from "./releases.js";
 import { decisionReasoning } from "./decisions.js";
@@ -22,6 +23,9 @@ const LEAST = 2;
 const UNSEEN = 0.5;
 /** Reading every message closely takes time that a very long history does not need. */
 const MOST_READ = 700;
+
+/** Harm that was done. A regression test is none, and neither is one that never happened or is to be kept away. */
+const SERIOUS = /(?<!\b(?:no|not|never|without|any|avoid\w*|prevent\w*|against|future) (?:(?:an?|the|further|future|new|more|such|this|that) )?)\b(?:regress(?:ion|ed)(?![- ](?:tests?|testing|suites?|specs?|checks?|coverage)\b)|cve-\d|vulnerab\w*|data loss|corrupt(?:s|ed|ion)?|outage|deadlock)\b/i;
 
 /** A moment on its way, with what it is worth. */
 interface Candidate {
@@ -103,7 +107,7 @@ export function buildMoments(material: Material, sources: Sources, bounds: Reado
   const known = activity.reduce((sum, { weeks }) => sum + weeks.reduce((all, [, count]) => all + count, 0), 0);
   const wanted = Math.min(MOST_MOMENTS, Math.max(8, Math.round(Math.sqrt(Math.max(real.length, known)) * 0.9)));
   const chosen = choose(candidates, wanted - 1, bounds);
-  const first = history.complete || (activity.length && material.root) ? fromBeginning(changes, sources) : null;
+  const first = history.complete || (activity.length && material.root) ? fromBeginning(changes, sources, index.repo.subpath ? "The folder appears" : "The first commit") : null;
   if (first) {
     const same = chosen.findIndex(({ change }) => change === first.change);
     // The first commit can matter for more than being the first.
@@ -176,7 +180,7 @@ export function buildMoments(material: Material, sources: Sources, bounds: Reado
     const version = releaseIn(change, versions);
     // Something broke when a fix says so, and it weighs more when it could have cost people their data or their safety.
     const isIncident = change.kind === "bug" || change.kind === "security";
-    const isSerious = isIncident && /\b(?:regress(?:ion|ed)|cve-\d|vulnerab\w*|data loss|corrupt(?:s|ed|ion)?|outage|deadlock)\b/i.test(text);
+    const isSerious = isIncident && SERIOUS.test(text);
     const isRewrite = (change.replaced > 0.45 && change.added > 100 && change.kind !== "undo") || (/\b(?:rewr(?:ite|ote|itten)|overhaul|redesign|from scratch)\b/i.test(change.title) && size > 400);
     if (isSerious) score += 0.6;
     if (undone) { if (undone.share + change.share < 0.0001 && strength === 0) return null; score += 1.6; }
@@ -241,7 +245,8 @@ export function buildMoments(material: Material, sources: Sources, bounds: Reado
   /** How far a version is from the last one that mattered as much. */
   function sinceThen(release: ReleaseRecord, all: readonly ReleaseRecord[]): string {
     const { commits, timeOf, from, isRead } = material;
-    const before = all.filter(({ time }) => time < release.time);
+    // By its place, because two versions can come out on one day.
+    const before = all.slice(0, all.indexOf(release));
     const earlier = before.filter(({ weight }) => weight === "major").at(-1) ?? before.filter(({ weight }) => weight === "minor").at(-1);
     const since = earlier?.time ?? from;
     const isKnown = isRead(since, release.time);
@@ -261,7 +266,7 @@ export function reasonsOf(change: Change, material: Material, sources: Sources, 
   // One line of the changelog among many that a change settled is a detail of it.
   const notes = numbers.flatMap((number) => noted.get(number) ?? []).map((note, _, all) => ({ ...note, weight: 0.9 / Math.sqrt(all.length) }));
   const reasoning = reasonsBehind({
-    commit: change.commit, kind: change.kind, commits: change.messages.slice(1).map(({ commit }) => commit), pull: change.discussion, issues: settled, sessions: history.sessions, notes, part: part === "." ? null : part, left: leftOf(change, to),
+    commit: change.commit, kind: change.kind, commits: change.messages.slice(1).map(({ commit }) => commit), pull: change.discussion, issues: settled, sessions: history.sessions, notes, part: part !== null && isTop(index, part) ? null : part, left: leftOf(change, to),
   }, sources);
   return { ...reasoning, settled, notes };
 }
@@ -292,7 +297,7 @@ const slug = (text: string) => { const plain = text.replace(/\.[a-z]+$/i, "").re
 
 /** Paths of the modules a change did most to: code first, then tests and documents, and the top of the repository last. */
 export function modulesOf(change: Change, index: Material["index"], most = 4): string[] {
-  const lines = [...change.modules].map(([module, { added, removed, files }]) => ({ path: index.modules[module]!.path, order: index.modules[module]!.path === "." ? 2 : index.modules[module]!.kind === "source" ? 0 : 1, lines: added + removed + files }));
+  const lines = [...change.modules].map(([module, { added, removed, files }]) => ({ path: index.modules[module]!.path, order: isTop(index, index.modules[module]!.path) ? 2 : index.modules[module]!.kind === "source" ? 0 : 1, lines: added + removed + files }));
   const total = lines.reduce((sum, one) => sum + one.lines, 0) || 1;
   return lines.filter((one) => one.lines / total > 0.06).sort((a, b) => a.order - b.order || b.lines - a.lines || compareText(a.path, b.path)).slice(0, most).map(({ path }) => path);
 }
@@ -304,7 +309,7 @@ function pathsOf(change: Change, index: Material["index"]): string[] {
 }
 
 /** The first commit, with the first words anyone wrote about the project. */
-function fromBeginning(changes: readonly Change[], sources: Sources): Candidate | null {
+function fromBeginning(changes: readonly Change[], sources: Sources, name: string): Candidate | null {
   const change = changes.find(({ commit }) => commit?.parents === 0) ?? changes[0];
   if (!change?.commit) return null;
   const { problem, reasons, turnedDown } = reasonsBehind({ commit: change.commit }, sources);
@@ -312,7 +317,7 @@ function fromBeginning(changes: readonly Change[], sources: Sources): Candidate 
   const title = readMessage(change.commit.message);
   return {
     kind: "beginning", id: "beginning", score: Infinity, time: change.time, change, problem: told.length ? problem : null, reasons: told, turnedDown: told.length ? turnedDown : [],
-    title: title.isRoutine || title.title.split(/\s+/).length < 3 ? "The first commit" : `The first commit: ${shortTitle(lowerFirst(title.title), 42)}`,
+    title: title.isRoutine || title.title.split(/\s+/).length < 3 ? name : `${name}: ${shortTitle(lowerFirst(title.title), 42)}`,
     sources: [sources.commit(change.commit)], people: change.makers.filter(({ kind }) => kind !== "bot").map((person) => ({ person, part: "made" as const })),
   };
 }

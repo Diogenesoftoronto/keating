@@ -70,7 +70,8 @@ function tourStep(stop: TourStop, shown: ReadonlySet<string>, stops: readonly To
   if (!file) return undefined;
   const edges = stop.next.flatMap(({ to, via, line }) => {
     const target = stops.find((other) => other.id === to);
-    if (!target) return [];
+    // A tour goes from the file that describes a package to where its code begins, also when no line of that file says so.
+    if (!target || (stop.kind === "layout" && line === undefined)) return [];
     // A stop this video skips is still worth naming, as something outside it.
     const name = shown.has(to) ? to : leadSymbol(target) ?? label(target.path);
     return [{ to: name, ...(label(via) ? { label: label(via) } : {}), ...(line === undefined ? {} : { line }) }];
@@ -160,12 +161,12 @@ function whereabouts(repository: string, visited: readonly TourStop[]): string {
     : `This part of ${repository} crosses ${tops.length > 3 ? "several folders" : `${tops.slice(0, -1).join(", ")} and ${tops.at(-1)}`}.`;
 }
 
-/** What leads to some stops from outside them. */
+/** What leads to the first of some stops from outside them. What leads to a later one is not on the way in. */
 function arrival(visited: readonly TourStop[], stops: readonly TourStop[]): string {
   const known = new Set(visited.map((stop) => stop.id));
   for (const stop of stops) {
     const name = leadSymbol(stop);
-    const way = known.has(stop.id) || !name ? undefined : stop.next.find((edge) => known.has(edge.to) && /^(?:calls|creates|runs|starts|uses|imports|loads|mounts|opens)\s/.test(edge.via));
+    const way = known.has(stop.id) || !name ? undefined : stop.next.find((edge) => edge.to === visited[0]!.id && /^(?:calls|creates|runs|starts|uses|imports|loads|mounts|opens)\s/.test(edge.via));
     if (way) return `We get here from \`${name}\`, which ${way.via}.`;
   }
   return "";

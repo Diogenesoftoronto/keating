@@ -55,18 +55,18 @@ function dateIn(text: string): string | null {
 
 const headingsOf = (path: string, text: string): Heading[] => /\.rst$/i.test(path) ? restructuredHeadings(text) : markdownHeadings(text);
 /** Numbers as documents write them: `#12`, `:pr:`12``, `GH-12`, or a link. */
-const namedIn = (text: string): string[] => { const { closes, mentions } = numbersIn(text.replace(/:(?:pr|issue|gh|ghpr|pull|ticket|user)s?:`#?(\d+)`/gi, " #$1 ")); return [...closes, ...mentions]; };
+const namedIn = (text: string, home: string | null): string[] => { const { closes, mentions } = numbersIn(text.replace(/:(?:pr|issue|gh|ghpr|pull|ticket|user)s?:`#?(\d+)`/gi, " #$1 "), home); return [...closes, ...mentions]; };
 
 const CHANGELOG = /^(?:changelog|changes|history|news|release[-_ ]?notes?|releases)(?:\.(?:md|markdown|rst|txt))?$/i;
 
-/** The versions of every changelog in the repository, the main one first, each newest first as written. */
-export function readChangelogs(files: FileTexts): ChangelogEntry[] {
+/** The versions of every changelog in the repository, the main one first, each newest first as written. `home` as in `readMessage`. */
+export function readChangelogs(files: FileTexts, home: string | null = null): ChangelogEntry[] {
   const paths = [...files.keys()].filter((path) => CHANGELOG.test(baseName(path)) && !/(?:^|\/)(?:node_modules|vendor|fixtures?|tests?|examples?)\//i.test(path))
     .sort((a, b) => a.split("/").length - b.split("/").length || compareText(a, b)).slice(0, 20);
-  return paths.flatMap((path) => readChangelog(path, withoutReferences(files.get(path)!)));
+  return paths.flatMap((path) => readChangelog(path, withoutReferences(files.get(path)!), home));
 }
 
-function readChangelog(path: string, text: string): ChangelogEntry[] {
+function readChangelog(path: string, text: string, home: string | null): ChangelogEntry[] {
   const lines = splitLines(text);
   const headings = headingsOf(path, text);
   const found: ChangelogEntry[] = [];
@@ -79,7 +79,7 @@ function readChangelog(path: string, text: string): ChangelogEntry[] {
     const intro = lines.slice(heading.line, Math.min(heading.endLine, (next?.line ?? Infinity) - 1, heading.line + 6)).join("\n");
     const pending = isOpen || /^\s*(?:unreleased|tbd|in development)\b/im.test(intro);
     const items = listItems(lines, heading.line + 1, heading.endLine).map((item): ChangelogItem => ({
-      ...item, under: plainLine(inside.filter(({ line }) => line < item.line).at(-1)?.title ?? labelAbove(lines, item.line, heading.line), 80), numbers: namedIn(item.text),
+      ...item, under: plainLine(inside.filter(({ line }) => line < item.line).at(-1)?.title ?? labelAbove(lines, item.line, heading.line), 80), numbers: namedIn(item.text, home),
     }));
     const end = Math.min(items[0]?.line ?? Infinity, next?.line ?? Infinity, heading.endLine + 1, heading.line + 80) - 1;
     const said = lines.slice(heading.line, end).join("\n");

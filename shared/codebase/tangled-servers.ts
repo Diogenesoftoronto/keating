@@ -5,10 +5,12 @@
  * that holds a repository, can be somebody's own small machine.
  */
 import type { SentCommit } from "./forge-diff.js";
-import { ask, isObject, isoTime, readBytes, textOf, type FetchLike, type FetchResponse, type Json } from "./http.js";
+import { ask, isObject, isoTime, readBytes, readRefusal, textOf, type FetchLike, type FetchResponse, type Json } from "./http.js";
+import { cleanWords } from "./plain.js";
 import { isDid, isTangledHandle } from "./ref.js";
 import { commitId, notUnderstood, type Server } from "./servers.js";
 import { RepoSourceError, type RepoCommit } from "./source.js";
+import { plainLine, plainName } from "./story/text.js";
 
 /** A server and the names of its methods. A knot has them under `org.tangled.git`. */
 export interface GitServer extends Server {
@@ -45,7 +47,7 @@ function parseCommit(value: unknown, server: Server): TangledCommit {
   const person = (sent: unknown) => isObject(sent) ? { name: sent.name, email: sent.email, date: sent.when } : {} as Json;
   const [author, committer] = [person(value.author), person(value.committer)];
   return {
-    sha, subject: subject.trim(), body: textOf(rest.join("\n")), author: textOf(author.name), date: isoTime(committer.date) ?? isoTime(author.date),
+    sha, subject: plainLine(subject), body: textOf(cleanWords(rest.join("\n"))), author: plainName(author.name), date: isoTime(committer.date) ?? isoTime(author.date),
     sent: { sha, message, author, committer, parents: (Array.isArray(value.parents) ? value.parents : []).flatMap((parent) => commitId(parent) ?? []) },
   };
 }
@@ -98,11 +100,12 @@ export function createTangledServers(label: string, send: FetchLike = (url, init
   const nothing: Readonly<Record<Missing, string>> = { repository: noRepository, ref: `${label} has no such branch, tag or commit.`, path: `${label} has no such file or folder at this commit.` };
 
   const request = async (server: Server, url: string, body: string | undefined, missing: Missing, said: string, signal?: AbortSignal): Promise<FetchResponse> => {
-    const response = await ask(send, url, { ...server, signal, ...(body === undefined ? {} : { body }) });
+    const response = await ask(send, url, { ...server, signal, ...(server.host === TANGLED.host ? {} : { redirect: "error" }), ...(body === undefined ? {} : { body }) });
     if (response.ok) return response;
     const { status } = response;
+    const why = await readRefusal(response, { ...server, signal });
     let error = "";
-    try { error = String((JSON.parse(await response.text()) as Json).error); } catch { /* Not every refusal comes with a reason. */ }
+    try { error = String((JSON.parse(why) as Json).error); } catch { /* Not every refusal comes with a reason. */ }
     if (error.endsWith("TooLarge") || status === 413) throw new RepoSourceError({ code: "too_large" }, `${label} is too large to download into a page.`);
     if (status === 401 || status === 403 || status === 451) throw new RepoSourceError({ code: "forbidden" }, `${server.who} does not allow reading ${label}.`);
     if (status === 404 || status === 400) {

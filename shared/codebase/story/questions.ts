@@ -14,6 +14,7 @@ import type { CodebaseStory, StoryMoment, StoryQuote, StorySource } from "../sto
 import type { Citation, CodebaseIndex, CodebaseQuestion, CodebaseQuestionPayload, QuestionDifficulty, QuestionQuote } from "../types.js";
 import { BECAUSE, codeShare, FASTER, LACK, NO_TROUBLE, spoken, tellsBefore, TROUBLE } from "./cues.js";
 import { readability, sentencesOf } from "./text.js";
+import { isTop } from "./places.js";
 import { likeness, topics } from "./topics.js";
 import { DAY, monthOf, tick, upper } from "./words.js";
 
@@ -239,7 +240,7 @@ class Asker {
   private setting(own: Subject): string {
     const [module] = own.modules;
     if (own.isDecision) return `In ${monthOf(own.time)} this was decided: ${quoted(bareTitle(own))}.`;
-    return `In ${monthOf(own.time)} this change was ${own.isUndo ? "taken back" : "made"}${module && module !== "." ? ` in ${tick(module)}` : ""}: ${quoted(bareTitle(own))}.`;
+    return `In ${monthOf(own.time)} this change was ${own.isUndo ? "taken back" : "made"}${module && !isTop(this.index, module) ? ` in ${tick(module)}` : ""}: ${quoted(bareTitle(own))}.`;
   }
 
   private told({ source }: StoryQuote, rest: string): string {
@@ -305,7 +306,7 @@ class Asker {
       const [module] = own.modules;
       const prompt = said === trouble ? `Something was wrong: ${quoted(said.text)} Which change was the answer to it?` : `This was said about one of these changes: ${quoted(said.text)} Which one was it?`;
       found.push(this.choose("change", own, prompt, { level: "analysis", difficulty: "medium", value: said === trouble ? 1.9 : 1.5 }, { text: own.title, quote: said.quote }, wrong.map(({ text }) => ({ text })), random,
-        () => `It was ${own.isDecision ? "decided" : "made"} in ${monthOf(own.time)}${module && module !== "." && !own.isDecision ? `, in ${tick(module)}` : ""}. ${own.about}`.trim()));
+        () => `It was ${own.isDecision ? "decided" : "made"} in ${monthOf(own.time)}${module && !isTop(this.index, module) && !own.isDecision ? `, in ${tick(module)}` : ""}. ${own.about}`.trim()));
     }
     return found;
   }

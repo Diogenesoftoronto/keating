@@ -34,12 +34,14 @@ export function AskPanel({ open, close, sheet, ...conversation }: AskPanelProps)
 	const before = useRef<HTMLElement | null>(null);
 	useEffect(() => {
 		if (!open) return;
-		setStarted(true);
+		if (!started) return setStarted(true);
 		before.current = document.activeElement as HTMLElement | null;
-	}, [open]);
+		// The panel and not its text field, so that a phone does not bring up its keyboard before anybody wants to type.
+		if (!panel.current!.contains(before.current)) panel.current!.focus({ preventScroll: true });
+	}, [open, started]);
 	if (!started) return null;
 	const leave = () => { close(); before.current?.focus?.(); };
-	return <aside ref={panel} className="cb-ask" data-sheet={sheet || undefined} hidden={!open} aria-label="Ask Keating" onKeyDown={(event) => { if (event.key === "Escape" && !event.defaultPrevented && !(event.target as HTMLElement).closest("[role=menu],dialog")) leave(); }}>
+	return <aside ref={panel} tabIndex={-1} className="cb-ask" data-sheet={sheet || undefined} hidden={!open} aria-label="Ask Keating" onKeyDown={(event) => { if (event.key === "Escape" && !event.defaultPrevented && !(event.target as HTMLElement).closest("[role=menu],dialog")) leave(); }}>
 		<header><b>Ask Keating</b><span ref={setHead} /><IconButton size="sm" label="Close" glyph="x" onClick={leave} /></header>
 		<Suspense fallback={<Loading label="Opening the conversation" />}><CodeTutor {...conversation} head={head} /></Suspense>
 	</aside>;

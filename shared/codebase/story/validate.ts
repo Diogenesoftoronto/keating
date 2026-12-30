@@ -64,7 +64,7 @@ const story = shape({
   takingPart: shape({
     guide: nullable(isSafeRepoPath), conduct: nullable(isSafeRepoPath), decisions: nullable(quote), owners: list(shape({ paths: plain(text(400)), people: list(isId, 32, 1) }), 24), firstIssues: list(sourceId, 12),
   }),
-});
+}, { folder: isSafeRepoPath });
 
 const isInOrder = (times: readonly string[]) => times.every((time, at) => at === 0 || Date.parse(times[at - 1]!) <= Date.parse(time));
 
@@ -113,8 +113,8 @@ export function validateCodebaseStory(value: unknown): value is CodebaseStory {
  * modules by their place in the index, so a story kept from an index that was
  * built in another way would say of one file what is true of another.
  */
-export function isStoryOf({ repo, files, modules: parts }: CodebaseIndex, { repo: told, people: everyone, moments, threads, pulse, direction }: CodebaseStory): boolean {
+export function isStoryOf({ repo, files, modules: parts }: CodebaseIndex, { repo: told, folder = "", people: everyone, moments, threads, pulse, direction }: CodebaseStory): boolean {
   const paths = new Set(parts.map(({ path }) => path));
-  return told.sha === repo.sha && pulse.files.length === files.length && (pulse.modules.length === 0 || pulse.modules.length === parts.length)
+  return told.sha === repo.sha && folder === repo.subpath && pulse.files.length === files.length && (pulse.modules.length === 0 || pulse.modules.length === parts.length)
     && [...everyone.flatMap(({ areas }) => areas), ...[...moments, ...threads].flatMap(({ modules: named }) => named), ...direction.parts.map(({ module }) => module)].every((path) => paths.has(path));
 }

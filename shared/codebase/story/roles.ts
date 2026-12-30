@@ -94,7 +94,8 @@ export function readRoles({ activity, changes, history, index, people, root, sea
       const { id, name, handle, url, kind } = one;
       return {
         id, name, handle, url, kind, roles,
-        areas: [...own.areas].filter(([module]) => module < index.modules.length).map(([module, count]) => ({ path: index.modules[module]!.path, count })).sort((a, b) => (a.path === "." ? 1 : 0) - (b.path === "." ? 1 : 0) || b.count - a.count || compareText(a.path, b.path)).slice(0, 4).map(({ path }) => path),
+        // Everybody here knows the folder that all of it is about.
+        areas: [...own.areas].filter(([module]) => module < index.modules.length && index.modules[module]!.path !== index.repo.subpath).map(([module, count]) => ({ path: index.modules[module]!.path, count })).sort((a, b) => (a.path === "." ? 1 : 0) - (b.path === "." ? 1 : 0) || b.count - a.count || compareText(a.path, b.path)).slice(0, 4).map(({ path }) => path),
         since: Number.isFinite(one.first) ? new Date(one.first).toISOString() : null, latest: Number.isFinite(one.latest) ? new Date(one.latest).toISOString() : null,
       };
     },

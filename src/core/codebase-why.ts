@@ -261,7 +261,7 @@ const linkTo = (forge: RepoIdentity["kind"], kind: Linked["kind"], number: numbe
 
 /** What a message names. Only GitHub numbers its pull requests and issues in the way they are read here. */
 function linksIn(message: string, gitHub: string | null): Linked[] {
-  const { pull, closes } = readMessage(message);
+  const { pull, closes } = readMessage(message, gitHub?.replace(/^https:\/\//, ""));
   return gitHub ? [...(pull ? [linkTo("github", "pull", pull, `${gitHub}/pull/${pull}`)] : []), ...closes.map((number) => linkTo("github", "issue", number, `${gitHub}/issues/${number}`))] : [];
 }
 

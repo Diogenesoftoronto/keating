@@ -9,7 +9,7 @@ Keating is open source under the MPL 2.0. It runs in a browser at https://chat.k
 - A topic: https://chat.keating.help/ asks what you already think, then teaches from there, with quizzes, flashcards, diagrams and interactive pages.
 - A codebase: https://chat.keating.help/code reads a public repository from GitHub, Tangled or Radicle. It makes a course, a map, films and questions that the code settles, shows who made the project and why, and goes through a change with you before you merge it.
 - A paper: https://chat.keating.help/papers opens a paper from arXiv, bioRxiv, medRxiv, PubMed Central, OpenReview, the ACL Anthology, a DOI or a PDF. It asks for your guess first, keeps sources and figures beside the text, and asks questions that the paper's own words settle. An open index offers papers grouped by question.
-- A course: https://chat.keating.help/courses holds courses to take at your own pace or with other people.
+- A course: https://chat.keating.help/learn drafts a short course from a topic, the text of a paper or a repository, and you decide what stays in it. https://chat.keating.help/courses holds courses to build and take with other people.
 - A lesson or a codebase can also be played, in Recess and in the games of the arcade.
 
 You can read a codebase or a paper and answer its questions without an account. A conversation with the tutor needs an account, a model key of your own or a model on your device.
@@ -42,6 +42,7 @@ Put `https://chat.keating.help/code/` in front of a repository's address. A pape
 - Read a paper: https://docs.keating.help/read-a-paper/
 - Check what you took from a paper: https://docs.keating.help/check-a-paper/
 - Use quizzes and practice: https://docs.keating.help/quizzes-and-practice/
+- Take a course at your own pace: https://docs.keating.help/self-paced-courses/
 - Work with courses and sharing: https://docs.keating.help/courses-and-sharing/
 - Study together and continue privately: https://docs.keating.help/study-rooms/
 - Play games made from your lesson: https://docs.keating.help/study-games/

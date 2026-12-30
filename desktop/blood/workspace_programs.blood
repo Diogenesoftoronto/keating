@@ -1,4 +1,4 @@
-/// Programs that the page's tools run for the learner, in the workspace and with the learner's own rights.
+/// Programs that a tutor runs for the learner, in the workspace and with the learner's own rights.
 namespace keating
 
 const MAX_RUNNING: u64 = 8
@@ -13,7 +13,7 @@ const MAX_TIMEOUT_MS: f64 = 1_800_000.0
 const USUAL_TIMEOUT_MS: f64 = 120_000.0
 /// Input that a program has not taken yet.
 const MAX_INPUT: u64 = 65536
-/// How long a wish of the page, or output, may wait while a program runs.
+/// How long a wish of the tutor, or output, may wait while a program runs.
 const LOOK_NS: u64 = 20_000_000
 /// Enough of a program's output for one look. Whoever writes without end must not keep us from stopping it.
 const READS_A_LOOK: u64 = 32
@@ -210,7 +210,7 @@ priv fn Output.text(o: Output, ended: bool) -> str {
     std.text.from_utf8_lossy(bytes[..whole])
 }
 
-/// What the page is told about a program, as JSON.
+/// What the tutor is told about a program, as JSON.
 priv fn Program.report(p: Program, now: u64, with_output: bool) -> str {
     let ended = p.ended.is_some()
     let (code, signal) = match p.exit {
@@ -225,7 +225,7 @@ priv fn Program.report(p: Program, now: u64, with_output: bool) -> str {
         .concat("\"command\":${json_text(p.command)},\"args\":[$args],\"durationMs\":$milliseconds,\"signal\":$signal,\"stdoutTruncated\":${p.stdout.cut},\"stderrTruncated\":${p.stderr.cut}}")
 }
 
-/// Everything the page may ask about programs that were started before. `.None` when `request` is answered
+/// Everything a tutor may ask about programs that were started before. `.None` when `request` is answered
 /// once the program has ended.
 pub fn Programs.answer(mut p: Programs, request: str, operation: str, payload: std.json.Value, now: u64) -> Option<str> fails { Refused } {
     if operation == "process.list" { return .Some("[${std.text.join([one.report(now, false) for one in p.all], ",")}]") }
@@ -286,10 +286,10 @@ priv fn look_after(order: ProgramOrder, programs: std.sync.Mutex<Programs>, news
     let started = try std.sys.spawn_io(order.command, options)
     let .Ok(child) = move started else {
         programs.with { all => all.forget(order.id) }
-        tell(news, .Answered { side: .Desktop, text: answer_error(order.request, "The program could not be started.") })
+        tell(news, .Answered { errand: order.request.clone(), answer: "", problem: "The program could not be started." })
         return
     }
-    if order.kept { tell(news, .Answered { side: .Desktop, text: answer_ok(order.request, "{\"processId\":\"${order.id}\"}") }) }
+    if order.kept { tell(news, .Answered { errand: order.request.clone(), answer: "{\"processId\":\"${order.id}\"}", problem: "" }) }
     if order.close_input { child.close_stdin() }
     let deadline = std.sys.Clock.now() + order.timeout_ms * 1_000_000
     let killed = false
@@ -314,7 +314,7 @@ priv fn look_after(order: ProgramOrder, programs: std.sync.Mutex<Programs>, news
     let now = std.sys.Clock.now()
     let (report, waiting) = programs.with { all => all.end(order.id, exit ?? .Unknown, now, order.kept) }
     if !order.kept { waiting.push(order.request.clone()) }
-    for request in waiting { tell(news, .Answered { side: .Desktop, text: answer_ok(request, report) }) }
+    for request in waiting { tell(news, .Answered { errand: request.clone(), answer: report.clone(), problem: "" }) }
 }
 
 /// Writes down how a program ended. The results are its last report and the requests that waited for it.

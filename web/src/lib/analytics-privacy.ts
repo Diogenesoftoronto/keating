@@ -35,7 +35,20 @@ const PRIVATE_ROUTE_PATTERNS: ReadonlyArray<[RegExp, string]> = [
 	[/^\/api\/courses\/join\/[^/]+/i, "/api/courses/join/:token"],
 	[/^\/courses\/[^/]+/i, "/courses/:courseId"],
 	[/^\/usage\/evolution\/[^/]+/i, "/usage/evolution/:evolutionId"],
+	[/^\/learn\/[^/]+/i, "/learn/:courseId"],
+	[/^\/u\/[^/]+/i, "/u/:did"],
+	[/^\/review\/sessions\/[^/]+/i, "/review/sessions/:sessionId"],
 ];
+
+/** Routes whose whole rest says what somebody is reading, however many segments that takes. */
+const READING_ROUTE_PATTERNS: ReadonlyArray<[RegExp, string]> = [
+	[/^\/code\/[^/]/i, "/code/:repository"],
+	[/^\/codebases\/(?!index\.json$)[^/]/i, "/codebases/:repository"],
+	[/^\/papers\/(?!index\.json$)[^/]/i, "/papers/:paper"],
+];
+/** Where the pages for repositories and papers ask for them. A knot or a seed can be anybody's own server, and is known by its paths. */
+const SOURCE_HOST = /(?:^|\.)(?:github\.com|githubusercontent\.com|tangled\.org|radicle\.(?:network|garden|xyz)|arxiv\.org|doi\.org|crossref\.org|datacite\.org|biorxiv\.org|medrxiv\.org|europepmc\.org|ebi\.ac\.uk|ncbi\.nlm\.nih\.gov|aclanthology\.org|openreview\.net)$/i;
+const SOURCE_PATH = /^\/(?:xrpc|api\/v1\/repos)\//i;
 
 /**
  * Invite routes inside any text, matched on its decoded reading with `\` for `/` and separators
@@ -142,7 +155,7 @@ function privatePath(pathname: string): string | null {
 	for (const [pattern, replacement] of PRIVATE_ROUTE_PATTERNS) {
 		if (pattern.test(route)) return [replacement, ...segments.slice(replacement.split("/").length)].join("/");
 	}
-	return null;
+	return READING_ROUTE_PATTERNS.find(([pattern]) => pattern.test(route))?.[1] ?? null;
 }
 
 const LOCAL_ORIGIN = "https://keating.invalid";
@@ -151,7 +164,7 @@ const DOUBLED_ROOT = /^[/\\]{2}/;
 
 /** How many literal route words a masked path starts with, when it starts with a private route. */
 function leadingRouteWords(parts: string[]): number {
-	for (const [, replacement] of PRIVATE_ROUTE_PATTERNS) {
+	for (const [, replacement] of [...PRIVATE_ROUTE_PATTERNS, ...READING_ROUTE_PATTERNS]) {
 		const words = replacement.split("/").filter(Boolean);
 		if (words.every((word, index) => (word.startsWith(":") ? parts[index] === word : parts[index]?.toLowerCase() === word))) return words.length - 1;
 	}
@@ -316,6 +329,8 @@ export function sanitizeAnalyticsProperties(properties: Properties): Properties 
 	for (const key of PAGE_URL_KEYS) {
 		if (typeof sanitized[key] === "string" && sanitized[key] !== "$direct") sanitized[key] = analyticsUrl(sanitized[key]);
 	}
+	// The title of a page whose address is masked names the same thing.
+	if ([sanitized.$current_url, sanitized.$pathname].some((page) => typeof page === "string" && page.includes("/:"))) delete sanitized.title;
 	return mapStrings(sanitized, eventText) as Properties;
 }
 
@@ -329,11 +344,19 @@ export function sanitizePostHogEvent(event: CaptureResult | null): CaptureResult
 	};
 }
 
+/** A request for a repository or a paper, without which one it is. Null when it is for something else. */
+function maskedSource(name: string): string | null {
+	const url = URL.canParse(name) ? new URL(name) : null;
+	if (!url) return null;
+	if (SOURCE_HOST.test(url.hostname)) return `${url.origin}/:source`;
+	return SOURCE_PATH.test(url.pathname) ? "https://:server/:source" : null;
+}
+
 export function sanitizeReplayRequest<T extends { name?: string }>(request: T): T {
 	const sanitized = {
 		...request,
 		// The same fallback as event text: a name the URL reading leaves alone can still carry an invite route.
-		...(request.name ? { name: maskInvites(String(analyticsUrl(request.name))) } : {}),
+		...(request.name ? { name: maskedSource(request.name) ?? maskInvites(String(analyticsUrl(request.name))) } : {}),
 	} as T & Record<string, unknown>;
 	delete sanitized.requestHeaders;
 	delete sanitized.responseHeaders;

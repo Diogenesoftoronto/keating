@@ -125,7 +125,6 @@ const WEIGHED = words(
   String.raw`\b(?:it|this) could (?:also |instead |just |equally )?have been (?:done|made|written|built|solved|fixed|implemented|handled|a|an)\b`,
   String.raw`\b(?:another|a different|a second|the other|one|a third) (?:possible )?(?:options?|approach|possibility|idea|solution|alternative|route|design) (?:here )?(?:is|was|would|could|might)\b`,
   String.raw`\banother way (?:to \w+ (?:this|it|that) )?(?:is|was|would|could|might)\b`,
-  String.raw`\b(?:we|i) (?:first |initially |originally |also |briefly |had )*(?:tried|thought about|thought of|toyed with|experimented with|looked (?:at|into)|played with|attempted|wanted to|started (?:with|out))\b.{3,220}\b(?:but|however|unfortunately|didn['’]?t|did not|turned out|proved|which (?:would|made|meant|was|broke))\b`,
   String.raw`\b(?:decided|decision|chose|opted|elected|agreed|preferred) (?:not to|against|to not)\b`,
   String.raw`\bruled (?:it |that |this |them )?out\b`,
   String.raw`\b(?:was|were|been|we|i) (?:\w+ )?(?:rejected|dismissed|discarded|abandoned) (?:it |this |that |them )?(?:because|since|as |in favou?r of)`,
@@ -134,17 +133,22 @@ const WEIGHED = words(
   String.raw`\b(?:that|this|it|which|doing so) would have (?:\w+ly )?(?:required|meant|needed|forced|made (?:it|the)|added|doubled|cost|broken|been (?:too|much|more|a lot))\b`,
   String.raw`\b(?:is|was|were|not|['’]t) (?:not |really )*worth (?:it|the|doing|adding|having|keeping)\b`,
 );
+/** An attempt that came to nothing. Only of whoever made the change does it say what they turned down, and not of what they could not test or write down. */
+const TRIED = /\b(?:we|i) (?:first |initially |originally |also |briefly |had )*(?:tried|thought about|thought of|toyed with|experimented with|looked (?:at|into)|played with|attempted|wanted to|started (?:with|out))\b(?!.{0,60}\b(?:tests?|specs?|docs|documentation|reproduc\w+)\b).{3,220}\b(?:but|however|unfortunately|didn['’]?t|did not|turned out|proved|which (?:would|made|meant|was|broke))\b/i;
 /** "Alternatives" and "Considered options" are what forms and records call them. */
 export const OPTIONS_SECTION = /\b(?:alternatives?|considered options|options considered|other (?:options|approaches|solutions|ideas)|rejected|what else)\b/i;
 
-export const wasWeighed = (said: string): boolean => WEIGHED.test(said);
+/** `byMaker`: written by somebody who had a part in the change. What users tried on their own was never up for decision. */
+export const wasWeighed = (said: string, byMaker = true): boolean => WEIGHED.test(said) || (byMaker && TRIED.test(said));
 /** Finds the words that tell of an alternative, so that a long sentence is cut around them. */
-export const WEIGHED_CUE = WEIGHED;
+export const WEIGHED_CUE = words(WEIGHED.source, TRIED.source);
 
 /* ── Neither ─────────────────────────────────────────────────────────────── */
 
 /** Talk about the work rather than about the reason for it. */
 export const ASIDE = /\b(?:invasive (?:change|commit|patch|refactor\w*)|(?:big|huge|large|giant) (?:commit|diff|patch|pr)|a bit (?:strange|weird|odd|ugly|hacky|gross)|(?:i|we) (?:never|haven['’]?t|have not|didn['’]?t) (?:investigat|look|test|try|bother)\w*|i (?:have )?no idea|left (?:for|as an)|(?:in|for) (?:a )?(?:follow[- ]?up|subsequent|later|future) (?:commits?|prs?|patch\w*|change|work)|(?:next|previous|last|following) commit|locally|blocked (?:by|on|locally)|let me know|please (?:review|let|merge|see|note|check|feel)|thanks?|thank you|lgtm|my first|first (?:pr|contribution|time)|sorry|feel free|happy to|i(?:'ve| have) (?:read|added|updated|tested|run|also|signed)|tests? (?:pass|passing|added|are included)|todo|wip|screenshots?|steps to reproduce|expected behaviou?r|actual behaviou?r|to reproduce|this pr is|code of conduct|contributing guide|(?:on|in) my (?:machine|system|laptop)|ping|bump(?:ing)?|reviewers?|merge conflicts?|rebased?|not sure|any (?:thoughts|feedback|ideas)|what do you think|hope this|hi all|hello|figure (?:something|it|this|that) out|at (?:the )?very least|suggested by|(?:not|n['’]t) intended to|(?:i['’]m|i am) not (?:too |very |really |so |entirely |completely )*(?:happy|convinced|fond|proud|a fan)|the easiest thing to do|(?:impact|change) (?:analysis|detection)|no (?:functional|behaviou?r(?:al)?|application|source|code|api|user-facing|visible|intended) (?:\w+ )?changes?|no \w+ (?:symbols?|code|files?|behaviou?r) (?:was |were |has |have )?(?:changed|touched)|(?:discuss(?:ion|ions|ed)|details?|context|background) (?:\w+ ){0,5}(?:in|at|on|under|see) (?:#|gh-)\d+)\b|^(?:hi|hey|note|nb|ps|edit|update|disclaimer)\b/i;
+/** A remark on something else, or on words that a quote beginning like this leaves out. */
+export const BESIDE = /^\W*(?:(?:but|however|also|besides|btw|by the way|in addition|additionally|nb|ps)\b|note(?: that\b|:))/i;
 /** The words of a form that nobody filled in. */
 export const TEMPLATE = /\b(?:a clear and concise description|add any other context|ex\. i['’]m always frustrated|is your feature request related|(?:please )?(?:describe|explain|include|provide|list|link to|tick|check|delete|replace|fill) (?:the|your|any|all|this|in|here|below|options|a)\b.{0,60}\b(?:here|below|above|applicable|relevant|issue|change|section|template|proposed)|what kind of change does this|before (?:submitting|opening|creating)|if applicable|for example: ?$)/i;
 /** What goes along with a change and gives no reason for it: how it was checked, and its documents. */

@@ -14,6 +14,7 @@ keating-cases = { path = "crates/cases" }
 keating-contracts = { path = "crates/contracts" }
 keating-core = { path = "crates/core" }
 keating-kit = { path = "crates/kit" }
+keating-store = { path = "crates/store" }
 serde = { version = "1", features = ["derive"] }
 # The web app counts on the order of fields and on exact numbers, and so does everything that reads its data.
 serde_json = { version = "1", features = ["float_roundtrip", "preserve_order", "raw_value"] }

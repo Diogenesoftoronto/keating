@@ -293,5 +293,10 @@ describe("the overview", () => {
 		expect(words).not.toMatch(/\d+ (?:commits?|changes?|pull requests?|issues?|lines?)/);
 		expect(words.indexOf("Wren")).toBeLessThan(words.indexOf("Ovid"));
 		expect(words).toContain("written with AI coding agents");
+		expect(words).not.toContain("No commit names");
+		// As on Radicle: a name in the commits, and an account that nothing ties to it.
+		const [wren, ovid, ...rest] = STORY.people;
+		const apart = { ...STORY, people: [{ ...wren!, handle: null }, { ...ovid!, roles: ["maintains" as const] }, ...rest] };
+		expect(text(renderToStaticMarkup(<DeskProvider value={deskWith({ story: apart })}><People /></DeskProvider>))).toContain("No commit names this account, so it may belong to someone who is listed here under another name: Ovid Marsh");
 	});
 });

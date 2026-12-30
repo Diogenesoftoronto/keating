@@ -101,10 +101,6 @@ in
     exec = "bun scripts/docs-site/build.ts";
     before = [ "devenv:processes:caddy" ];
   };
-  tasks."keating:docs-screenshots" = {
-    description = "Recapture all current documentation screenshots, update guides and rebuild docs";
-    exec = "bun scripts/docs-site/capture.ts";
-  };
   tasks."keating:blog-site-install" = {
     description = "Install the standalone blog dependencies";
     exec = "bun install --cwd scripts/blog-site --frozen-lockfile";

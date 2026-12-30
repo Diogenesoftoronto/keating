@@ -3,15 +3,14 @@
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { createInterface } from "node:readline";
+import { fileURLToPath } from "node:url";
 
 const home = process.env.HOME;
 export const dataFolder = join(process.env.XDG_CONFIG_HOME, "@keating/desktop");
 const browserLog = join(home, "browser.log");
 
 export const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-/** What the page under `origin` has told about `name`. */
-export const reported = (origin, name) => until(`the page's report "${name}"`, async () => (await (await fetch(`${origin}/reports`)).json())[name]);
 
 /** Asks again and again until there is an answer. */
 export async function until(what, ask, ms = 20_000) {
@@ -22,13 +21,6 @@ export async function until(what, ask, ms = 20_000) {
 		if (Date.now() > end) throw new Error(`Waited ${ms} ms for ${what}.`);
 		await pause(50);
 	}
-}
-
-/** Runs `code` in the page of an app that was started with `KEATING_TEST_PAGE: "remote"`. */
-export async function inPage(origin, code) {
-	const { value, error } = await (await fetch(`${origin}/run`, { method: "POST", body: code })).json();
-	if (error !== undefined) throw new Error(error);
-	return value;
 }
 
 /** Starts a keyring for this test run only. An open one keeps its entries when it is started again, open or not. */
@@ -45,26 +37,58 @@ export async function startKeyring({ open }) {
 /** The addresses the system's browser was given. */
 export const browsed = () => (existsSync(browserLog) ? readFileSync(browserLog, "utf8").split("\n").filter(Boolean) : []);
 
-/** Everything the app of this test run started that still runs, web view included. */
+/** Every file of the learner that holds `text` as it is. */
+export function filesWith(text) {
+	return readdirSync(dataFolder, { recursive: true, withFileTypes: true })
+		.filter((entry) => entry.isFile()).map((entry) => join(entry.parentPath, entry.name))
+		.filter((path) => readFileSync(path).includes(text));
+}
+
+/** Tests of which each needs the ones before: after the first that fails, the others say so and end at once. */
+export function steps(test) {
+	let failed = "";
+	return (name, body) => test(name, async () => {
+		if (failed) throw new Error(`"${failed}" failed before.`);
+		try { await body(); } catch (error) { failed = name; throw error; }
+	});
+}
+
+/** Everything the app of this test run started that still runs. */
 export function running(folder) {
 	const lines = [];
 	for (const pid of readdirSync("/proc").filter((name) => /^\d+$/.test(name))) {
 		try {
 			const line = readFileSync(`/proc/${pid}/cmdline`, "utf8").replaceAll("\0", " ").trim();
 			const ours = readFileSync(`/proc/${pid}/environ`, "utf8").split("\0").includes(`HOME=${home}`);
-			if (ours && (line.startsWith(folder) || /WebKit(Web|Network|GPU)Process|xdg-dbus-proxy|bwrap|sleep 60\d/.test(line))) lines.push(`${pid} ${line.slice(0, 160)}`);
+			if (ours && line.startsWith(folder)) lines.push(`${pid} ${line.slice(0, 160)}`);
 		} catch { /* It ended while we looked. */ }
 	}
 	return lines;
 }
 
-/** The web view's processes need a moment to notice that their app is gone. What still runs after it, stays. */
-export async function leftBehind(folder) {
-	for (let waited = 0; waited < 2000 && running(folder).length > 0; waited += 50) await pause(50);
-	return running(folder);
+export const tool = (...args) => execFileSync("xdotool", args, { encoding: "utf8" }).trim();
+
+/** Takes a photograph of the whole screen. */
+export function photograph(name) {
+	const folder = process.env.PHOTOS;
+	if (!folder) return;
+	mkdirSync(folder, { recursive: true });
+	execFileSync("import", ["-window", "root", join(folder, `${name}.png`)]);
 }
 
-export const tool = (...args) => execFileSync("xdotool", args, { encoding: "utf8" }).trim();
+/** Reads the window as a screen reader does. */
+function startReader() {
+	const child = spawn("python3", [fileURLToPath(new URL("screen_reader.py", import.meta.url))], { stdio: ["pipe", "pipe", "inherit"] });
+	const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+	const ask = async (question) => { child.stdin.write(`${JSON.stringify(question)}\n`); return JSON.parse((await lines.next()).value); };
+	return { stop: () => child.stdin.end(), parts: (pid) => ask({ pid }), press: (number) => ask({ press: number }) };
+}
+
+const started = [];
+/** Ends every app that a failed test has left behind. */
+export const killAll = () => { for (const app of started) app.kill(); };
+
+const matches = (wanted, words) => (wanted instanceof RegExp ? wanted.test(words) : words === wanted);
 
 export async function start(folder, { env = {}, args = [] } = {}) {
 	const bin = join(home, "bin");
@@ -78,45 +102,78 @@ export async function start(folder, { env = {}, args = [] } = {}) {
 	const ended = new Promise((resolve) => child.once("exit", (code, signal) => resolve(signal ?? code)));
 	let over = false;
 	void ended.then(() => { over = true; });
-	return {
+	const reader = startReader();
+	const app = {
 		pid: child.pid,
 		ended,
 		errors: () => errors,
 		async window() {
 			return until("the window", () => {
 				if (over) throw new Error("The app ended.");
-				return tool("search", "--onlyvisible", "--name", "^Keating$").split("\n")[0];
+				return tool("search", "--onlyvisible", "--name", "Keating$").split("\n")[0];
 			});
 		},
-		/** The address of the server this app started. */
-		async origin() {
-			return until("the server", async () => {
-				const { port } = JSON.parse(readFileSync(join(dataFolder, "blood-app.json"), "utf8"));
-				const origin = `http://127.0.0.1:${port}`;
-				return (await fetch(`${origin}/api/courses/session`)).ok && origin;
+		/** Every part that can be seen. */
+		parts: () => reader.parts(child.pid),
+		/** All words that can be read, one part a line. */
+		async words() { return (await app.parts()).map((part) => part.text ?? part.name).filter(Boolean).join("\n"); },
+		/** The part with this role and name. Names and words may be given as patterns. */
+		async find(role, name, ms = 15_000) {
+			let last = [];
+			try {
+				return await until(`${role} ${name}`, async () => {
+					last = await app.parts();
+					return last.find((part) => part.role === role && (matches(name, part.name) || (part.text !== undefined && matches(name, part.text))));
+				}, ms);
+			} catch (error) {
+				throw new Error(`${error.message} There is:\n${last.map((part) => `  ${part.role} "${part.name}" ${part.text ? JSON.stringify(part.text) : ""} ${part.states.join(" ")}`).join("\n")}`);
+			}
+		},
+		/** Waits until these words are on the screen. */
+		reads: (words, ms) => until(`the words ${words}`, async () => matches(words, await app.words()) || (typeof words === "string" && (await app.words()).includes(words)), ms),
+		/** Brings the keyboard to a part with the Tab key, as somebody does who uses no mouse. */
+		async focus(role, name, key = "Tab") {
+			await app.find(role, name);
+			for (let count = 0; count < 60; count += 1) {
+				const part = await app.find(role, name);
+				if (part.states.includes("focused")) return part;
+				await app.press(key);
+			}
+			throw new Error(`The Tab key does not lead to ${role} ${name}.`);
+		},
+		/** Uses a button, as a screen reader does for somebody. */
+		async use(role, name) {
+			return until(`${role} ${name} to be usable`, async () => {
+				const part = await app.find(role, name);
+				return part.states.includes("sensitive") && (await reader.press(part.number)) && part;
 			});
+		},
+		async type(text) {
+			tool("windowfocus", "--sync", await app.window());
+			tool("type", "--delay", "4", text);
 		},
 		async press(...keys) {
-			tool("windowfocus", "--sync", await this.window());
+			tool("windowfocus", "--sync", await app.window());
 			tool("key", ...keys);
 		},
 		/** Asks the window to close, as a click on its cross does. */
 		async close() {
-			execFileSync(join(folder, "../ask_to_close"), [await this.window()]);
-			return this.end();
+			execFileSync(join(folder, "../ask_to_close"), [await app.window()]);
+			return app.end();
 		},
 		async end(ms = 15_000) {
 			const result = await Promise.race([ended, pause(ms).then(() => "still running")]);
-			if (result === "still running") process.kill(-child.pid, "SIGKILL");
+			app.kill();
 			return result;
 		},
+		/** Ends whatever is left of it. For the end of a test that has failed. */
+		kill() {
+			reader.stop();
+			if (!over) process.kill(-child.pid, "SIGKILL");
+			child.unref();
+			child.stderr.destroy();
+		},
 	};
-}
-
-/** Takes a photograph of the whole screen. */
-export function photograph(name) {
-	const folder = process.env.PHOTOS;
-	if (!folder) return;
-	mkdirSync(folder, { recursive: true });
-	execFileSync("import", ["-window", "root", join(folder, `${name}.png`)]);
+	started.push(app);
+	return app;
 }

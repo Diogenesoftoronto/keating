@@ -1,7 +1,7 @@
 /** Stretches of time in which the work had one character. */
 import { compareText } from "../hash.js";
 import { sentenceList } from "../modules.js";
-import { isSafeRepoPath } from "../source.js";
+import { isSafeRepoPath, isUnderSubpath } from "../source.js";
 import { stepStart } from "../story-time.js";
 import type { StoryEra, StoryMoment, StoryPulse, StoryReasonKind } from "../story-types.js";
 import type { ModuleInfo, ModuleKind } from "../types.js";
@@ -9,6 +9,7 @@ import { classifyPath } from "../classify.js";
 import type { Change, Material } from "./changes.js";
 import { kindFromLabels, kindOfTitle } from "./messages.js";
 import type { Someone } from "./people.js";
+import { isTop } from "./places.js";
 import type { ReleaseRecord } from "./releases.js";
 import { counted, DAY, endOfPath, MIDWEEK, shareInWords, span, tick, upper } from "./words.js";
 
@@ -166,9 +167,9 @@ export function nameEras(material: Material, pulse: StoryPulse, stretches: reado
     return {
       at, from, to, isRead, gone: gone[at]!, commits, automatic: own.length && isRead ? 1 - own.filter(byPeople).length / own.length : 0,
       told: isRead ? own.filter(byPeople).map(({ kind }) => kind) : listedIn(at),
-      modules: [...here.modules].filter(([module]) => index.modules[module]!.path !== ".").sort((a, b) => b[1] - a[1] || a[0] - b[0]),
+      modules: [...here.modules].filter(([module]) => !isTop(index, index.modules[module]!.path)).sort((a, b) => b[1] - a[1] || a[0] - b[0]),
       kinds: [...here.kinds].sort((a, b) => b[1] - a[1] || KINDS.indexOf(a[0]) - KINDS.indexOf(b[0])),
-      appeared: [...index.modules.keys()].filter((module) => index.modules[module]!.path !== "." && starts.length > 0 && starts[module]! >= first && starts[module]! < end).sort((a, b) => (here.modules.get(b) ?? 0) - (here.modules.get(a) ?? 0) || a - b),
+      appeared: [...index.modules.keys()].filter((module) => !isTop(index, index.modules[module]!.path) && starts.length > 0 && starts[module]! >= first && starts[module]! < end).sort((a, b) => (here.modules.get(b) ?? 0) - (here.modules.get(a) ?? 0) || a - b),
       known: [...index.modules.keys()].filter((module) => starts.length > 0 && starts[module]! < first && (starts[module]! >= 0 || !history.complete)),
       versions: releases.filter(({ time }) => isIn(at)(time)),
     };
@@ -377,6 +378,8 @@ function goneIn({ commits, history, today, index, timeOf }: Material, bounds: Re
   const alive = new Set([...index.files.map(({ path }) => path), ...index.skipped.flatMap(({ paths }) => paths)].flatMap(above));
   const folders = new Map<string, { last: number; files: Set<string>; moved: Set<string>; lines: number; taken: number; commits: number }>();
   commits.forEach((commit, at) => commit.files?.forEach(({ path, additions, deletions }, file) => {
+    // What was moved into the folder that is told about says nothing of the place it is from.
+    if (!isUnderSubpath(path, index.repo.subpath)) return;
     const highest = above(path).find((folder) => folder && !alive.has(folder));
     if (!isSafeRepoPath(highest) || classifyPath(path).category !== "source") return;
     // The log is newest first, so the first commit seen is the last that touched it.
