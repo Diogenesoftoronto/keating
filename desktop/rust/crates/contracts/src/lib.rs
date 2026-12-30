@@ -9,6 +9,7 @@ pub mod attachment_text;
 pub mod chat_home;
 pub mod document;
 mod fields;
+pub mod help;
 pub mod json;
 pub mod learner_response;
 pub mod learning;

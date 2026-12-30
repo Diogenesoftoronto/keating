@@ -130,6 +130,27 @@ impl Answer {
 }
 
 impl Question {
+    /// An answer in the words that the learner saw, for a record that somebody may read later.
+    pub fn in_words(&self, answer: &Answer) -> String {
+        let label = |id: &String| {
+            let choice = self.choices.iter().flatten().find(|choice| choice.id == *id);
+            choice.map_or(id, |choice| &choice.label).clone()
+        };
+        match answer {
+            Answer::Text { answer } => answer.clone(),
+            Answer::Choice { option_ids, .. } => option_ids.iter().map(label).collect::<Vec<_>>().join(", "),
+            Answer::Blanks { answers } => answers.join(", "),
+            Answer::Order { items } => items.join(" → "),
+            Answer::Rows { rows } => {
+                let row = |row: &Row| {
+                    let chosen = if row.option_id.is_empty() { "no answer".to_owned() } else { label(&row.option_id) };
+                    format!("{}: {chosen}", row.item)
+                };
+                rows.iter().map(row).collect::<Vec<_>>().join("; ")
+            }
+        }
+    }
+
     /// Reads the saved text of an answer. Rows and gaps can hold commas of their
     /// own, so the question decides where one value ends. When a text can be read
     /// in more than one way, the one that agrees with the key is taken: it may
@@ -309,4 +330,26 @@ pub fn pieces(prompt: &str) -> Vec<Piece<'_>> {
     }
     pieces.extend((done < prompt.len()).then(|| Piece::Text(&prompt[done..])));
     pieces
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn an_answer_is_told_in_the_words_on_the_screen() {
+        let question = json!({
+            "id": "a", "prompt": "Which is it?", "kind": "matching", "items": ["Tides", "Seasons"],
+            "choices": [{ "id": "moon", "label": "The Moon" }, { "id": "tilt", "label": "The tilt of the Earth" }],
+        });
+        let question = Question::read(&question).unwrap();
+        let row = |item: &str, id: &str| Row { item: item.into(), option_id: id.into(), reason: None };
+        let rows = Answer::Rows { rows: vec![row("Tides", "moon"), row("Seasons", "")] };
+        assert_eq!(question.in_words(&rows), "Tides: The Moon; Seasons: no answer");
+        let chosen = Answer::Choice { option_ids: vec!["tilt".into(), "gone".into()], text: None };
+        assert_eq!(question.in_words(&chosen), "The tilt of the Earth, gone");
+        assert_eq!(question.in_words(&Answer::Order { items: vec!["a".into(), "b".into()] }), "a → b");
+    }
 }
