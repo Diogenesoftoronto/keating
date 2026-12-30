@@ -168,6 +168,7 @@ Then find out what you understood:
 2. **Ask why.** `keating codebase why src/order.ts:isLarge` tells why a function is there and why it changed, in the words of whoever wrote it. It reads them from the history of the project you are in. Use a file and a name of your own.
 3. **Read a change.** `keating codebase diff . HEAD` explains the last commit and asks you about it. Without `HEAD` it takes what you have not committed yet.
 4. **Take the course.** `keating codebase course .` puts it all together: lessons, exercises, and checkpoints that say what you should be able to do by then.
+5. **Hear its story.** `keating codebase story .` tells who makes the project, why it is the way it is, and where it is going, in the words of the people who were there.
 
 To learn it step by step, open `keating tui` in the project and press Ctrl+G. The page shows the parts of the project, its story and a course. Your answers are marked there, and questions come back when they are due. Type a question on any of its pages, and the tutor gets the lines you are looking at.
 

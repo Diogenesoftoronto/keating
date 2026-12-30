@@ -97,7 +97,7 @@ test("two questions of a checkpoint with the same words keep an answer and a cre
 	const asked = set.activities.find((one) => one.kind === "question")!;
 	const twice = { ...set, activities: ["one", "two"].map((id) => ({ ...asked, id })) };
 	await recordCheckpoint(repo, twice, { set: set.id, purpose: "show", at: NOW, endedAt: NOW + 1, credits: { one: 0, two: 1 } }, { one: "src/cli.ts", two: "src/format.ts" });
-	const [{ answers, partialCredits }] = await (await kept()).getQuizResults(topicOf(repo)) as [{ answers: Record<string, string>; partialCredits: Record<string, number> }];
-	expect(Object.values(answers).sort()).toEqual(["src/cli.ts", "src/format.ts"]);
-	expect(Object.values(partialCredits).sort()).toEqual([0, 1]);
+	const [result] = await (await kept()).getQuizResults(topicOf(repo));
+	expect(Object.values(result!.answers!).sort()).toEqual(["src/cli.ts", "src/format.ts"]);
+	expect(Object.values(result!.partialCredits!).sort()).toEqual([0, 1]);
 });

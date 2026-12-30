@@ -29,6 +29,7 @@ export {
   type AskedSession, type CheckpointPlace, type ReadRecordFile, type ReadSessionsOptions, type RecordAddress, type RecordedCheckpoint, type RecordedSession, type RecordFile, type RecordsHome,
 } from "./entire.js";
 export { clip, plainText } from "./plain.js";
+export { subjectOf, titleOfSubject } from "./subject.js";
 export {
   arrange, atlasPlate, buildAtlas, linkKey, plateCaption,
   type Atlas, type AtlasDoor, type AtlasKind, type AtlasLibrary, type AtlasLink, type AtlasNeighbour, type AtlasNode, type AtlasPlate, type AtlasProof,
@@ -53,8 +54,8 @@ export {
   type RepoFileEntry, type RepoSource, type RepoSourceErrorDetail,
 } from "./source.js";
 export { buildQuestions, type BuildQuestionsOptions } from "./questions.js";
-export { searchCodebase, type SearchOptions } from "./search.js";
-export { buildTour, type BuildTourOptions } from "./tour.js";
+export { searchCodebase, searchSteps, type SearchOptions } from "./search.js";
+export { buildTour, notTakenApart, type BuildTourOptions } from "./tour.js";
 export { validateChangeWalkthrough, validateCodebaseIndex, validateCodebaseTour, validateQuestionBank } from "./validate.js";
 export { asShown, authorsWords, headingOf, isSilent, isTold, saysMore, shortNumber, silenceOf, tellApart, tellOnce, titleOf, whatWasSaid, whyChange, whyReview, type CutQuote, type Evidence, type Said, type SaidOptions, type ToldChange, type WhyChange } from "./why/changes.js";
 export { declaredAt, type Declared } from "./why/declaration.js";

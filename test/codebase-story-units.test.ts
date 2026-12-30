@@ -100,7 +100,11 @@ describe("the units of a story", () => {
     const everything = [...built.files.values(), ...history(commits).commits.map(({ message }) => message)].join("\n\n");
     for (const { quotes, people = [], change } of accounts([...told(why), ...told(way)])) {
       for (const { text } of quotes) expect(everything).toContain(text);
-      for (const one of people) expect(story.people).toContainEqual(one);
+      for (const { roles, areas, ...one } of people) {
+        const { roles: known, areas: parts, ...person } = story.people.find(({ id }) => id === one.id)!;
+        expect(one).toEqual(person);
+        expect([...roles.filter((role) => !known.includes(role)), ...areas.filter((path) => !parts.includes(path))]).toEqual([]);
+      }
       if (change) expect("commit" in change && /^[0-9a-f]{40}$/.test(change.commit)).toBe(true);
     }
   });

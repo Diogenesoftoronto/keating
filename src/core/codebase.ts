@@ -4,17 +4,17 @@ import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { join, relative, resolve } from "node:path";
 
 import {
-  buildChangeQuestions, buildChangeWalkthrough, buildCodebaseIndex, buildCourse, buildQuestions, buildStory, buildStoryQuestions, buildTour, changeName, courseLessons, createHistoryReader, createRepoSource, findCourseChange, FORGES, forgeLink, isCommitName,
-  isForge, isStoryOf, parseRepoRef, plainText, QUESTION_DIFFICULTIES, repoAddress, RepoSourceError, searchCodebase, studyTime, titleOf, validateCodebaseIndex, validateCodebaseStory, withChange,
+  buildChangeQuestions, buildChangeWalkthrough, buildCodebaseIndex, buildCourse, buildQuestions, buildStory, buildStoryQuestions, buildStoryUnits, buildTour, changeName, CODEBASE_ANALYSER_VERSION, courseLessons, createHistoryReader, createRepoSource, findCourseChange, FORGES, forgeLink, isCommitName,
+  isForge, isStoryOf, parseRepoRef, plainText, QUESTION_DIFFICULTIES, repoAddress, RepoSourceError, searchCodebase, studyTime, titleOf, titleOfSubject, validateCodebaseIndex, validateCodebaseStory, withChange,
   type BuiltIndex, type ChangeFacts, type ChangeSource, type ChangeWalkthrough, type CodebaseCourse, type CodebaseIndex, type CodebaseStory, type CodebaseTour, type FetchLike, type IndexProgress, type QuestionBank, type QuestionKind, type RepoChange, type RepoChangeRequest, type RepoDescription, type RepoRef,
   type RepoSource, type SearchResult, type SkipReason, type StoryChange,
 } from "../../shared/codebase/index.js";
 import { topicSlug } from "../../shared/pedagogy/topic-slug.js";
-import { languageName } from "../../shared/codebase/tour.js";
+import { languageName, notTakenApart } from "../../shared/codebase/tour.js";
 import { changesIn, courseToMarkdown } from "./codebase-course.js";
 import { changesToMarkdown, dayOf, lineWords, quizToMarkdown, shortId, tourToMarkdown, type PageOptions } from "./codebase-markdown.js";
 import { createLocalSource, findCommit } from "./codebase-source.js";
-import { changeToSee, readFolderHistory, storyToMarkdown, tellStory } from "./codebase-story.js";
+import { changeToSee, readFolderHistory, storyToMarkdown, tellStory, type FolderHistory } from "./codebase-story.js";
 import { setIn, tellReason, whyCommitted, whyProposed, type ChangeReason } from "./codebase-why.js";
 import { codebasesDir, keatingRoot } from "./paths.js";
 import { color } from "./theme.js";
@@ -189,7 +189,9 @@ export interface ReadOptions {
 
 export async function read(cwd: string, place: Place, { ref = null, isNew = false, beside }: ReadOptions, { progress, watch, signal, now }: ReadingTools): Promise<BuiltIndex> {
   const path = heldPath(cwd, place, ref);
-  const held = await readHeld(path);
+  const found = await readHeld(path);
+  // What an older Keating made of the same commit says other things. Its files are still the files.
+  const held = found?.index.analyser === CODEBASE_ANALYSER_VERSION ? found : null;
   const built = (one: Held): BuiltIndex => ({ index: one.index, repository: one.repository, files: new Map(one.files), blobs: new Map(one.blobs) });
   // A commit never changes, and a forge need not be asked twice in an hour.
   if (held && place.link && (/^[0-9a-f]{40}$/.test(ref ?? "") ? held.index.repo.sha === ref : !isNew && now() - held.at < HOUR)) return built(held);
@@ -200,7 +202,7 @@ export async function read(cwd: string, place: Place, { ref = null, isNew = fals
       await hold(path, { ...held, at: now() });
       return built(held);
     }
-    const known = new Map([...(held ? [built(held)] : []), ...(beside ? [beside] : [])].flatMap(({ blobs, files }) => [...blobs].flatMap(([file, blob]) => files.has(file) ? [[blob, files.get(file)!] as const] : [])));
+    const known = new Map([...(found ? [built(found)] : []), ...(beside ? [beside] : [])].flatMap(({ blobs, files }) => [...blobs].flatMap(([file, blob]) => files.has(file) ? [[blob, files.get(file)!] as const] : [])));
     const result = await buildCodebaseIndex(source, {
       known, signal, onProgress: (report) => {
         const { phase, filesDone, filesTotal } = report;
@@ -271,7 +273,9 @@ export function mixOf({ languages, lines }: CodebaseIndex["stats"]): string {
 
 function tellIndex({ stats, modules, entryPoints, files, skipped, license, repo, readme, dependencies }: CodebaseIndex, { strong, wrap }: Voice): string[] {
   const parts = modules.filter(({ kind }) => kind === "source").sort((a, b) => b.lines - a.lines || a.path.localeCompare(b.path, "en"));
-  const central = files.map((file, at) => ({ file, at })).filter(({ file }) => file.category === "source" && file.rank > 0).sort((a, b) => b.file.rank - a.file.rank || a.at - b.at).slice(0, 5);
+  const used = new Set(files.flatMap(({ imports }) => imports.map(({ to }) => to)));
+  const unread = notTakenApart({ stats });
+  const central = files.map((file, at) => ({ file, at })).filter(({ file, at }) => file.category === "source" && used.has(at)).sort((a, b) => b.file.rank - a.file.rank || a.at - b.at).slice(0, 5);
   /** A name, and what there is to say about it on the lines below. */
   const row = (name: string, about: string) => [`  ${plainText(name)}`, ...(about ? wrap(about, "    ") : [])];
   return [
@@ -279,6 +283,7 @@ function tellIndex({ stats, modules, entryPoints, files, skipped, license, repo,
     ...(readme?.summary ? wrap(readme.summary) : []),
     "", ...wrap(`${stateOf(repo)}. ${license?.spdx ? `Licence: ${license.spdx}.` : license ? `Its licence is in ${license.path}.` : repo.subpath ? "" : "It names no licence."}`),
     ...wrap(`${counted(stats.analysedFiles, "file")} with ${counted(stats.lines, "line")} of code and tests${stats.languages.length ? `, ${mixOf(stats)}` : ""}.`),
+    ...(unread ? wrap(`Keating cannot take ${unread} apart yet. It finds text in these files, but it does not know what they hold or what they use.`) : []),
     ...(entryPoints.length ? ["", strong("Where it starts"), ...entryPoints.slice(0, 5).flatMap(({ file, line, reason }) => row(`${files[file]!.path}${line ? `:${line}` : ""}`, reason))] : []),
     ...(parts.length ? ["", strong("What it is made of"), ...parts.slice(0, MOST_PARTS).flatMap(({ path, purpose, files: count }) => row(`${path === "." ? "the top folder" : path} (${counted(count, "file")})`, purpose))] : []),
     ...(parts.length > MOST_PARTS ? [`  And ${counted(parts.length - MOST_PARTS, "smaller part")}.`] : []),
@@ -290,7 +295,7 @@ function tellIndex({ stats, modules, entryPoints, files, skipped, license, repo,
 
 function tellTour({ stops }: CodebaseTour, index: CodebaseIndex, { strong, wrap }: Voice): string[] {
   return [
-    strong(`A tour of ${index.repo.name} in ${counted(stops.length, "stop")}`), `${stateOf(index.repo)}.`,
+    strong(`A tour of ${titleOfSubject(index.repo)} in ${counted(stops.length, "stop")}`), `${stateOf(index.repo)}.`,
     ...stops.flatMap(({ title, path, startLine, endLine, why }, at) => ["", ...wrap(`${at + 1}. ${title}`).map(strong), ...wrap(`${path}, ${lineWords(startLine, endLine)}`, "   "), ...wrap(why, "   ")]),
   ];
 }
@@ -299,7 +304,7 @@ const tallied = ({ questions }: QuestionBank) => QUESTION_DIFFICULTIES.flatMap((
 
 function tellCourse({ units }: CodebaseCourse, index: CodebaseIndex, { strong, wrap }: Voice): string[] {
   return [
-    strong(`A course in ${index.repo.name}: ${counted(units.length, "unit")}, ${studyTime(...units)}`), `${stateOf(index.repo)}.`,
+    strong(`A course in ${index.repo.subpath ? `${index.repo.subpath} of ` : ""}${index.repo.name}: ${counted(units.length, "unit")}, ${studyTime(...units)}`), `${stateOf(index.repo)}.`,
     ...units.flatMap((unit, at) => ["", ...wrap(`${at + 1}. ${unit.title}`).map(strong), ...wrap(`You will be able to ${unit.outcome}.`, "   "), `   ${counted(unit.lessons.length, "lesson")}, ${studyTime(unit)}`]),
   ];
 }
@@ -397,10 +402,25 @@ export async function withRealChange(course: CodebaseCourse, { index, repository
 
 /* How it came to be */
 
+/** The story of a folder, from what git keeps about it, and where the project is on a forge. */
+export async function storyInFolder({ index, files }: BuiltIndex, folder: string, { ref }: Pick<Options, "ref">, { now, progress }: ReadingTools): Promise<FolderHistory & { story: CodebaseStory }> {
+  const past = await readFolderHistory(folder, { ref, now, onCommits: (count) => progress(`Reading its history, ${counted(count, "commit")}`) }).finally(() => progress(null));
+  // A folder that the repository around it ignores is a project of its own.
+  const story = past.subpath === index.repo.subpath ? buildStory(index, files, past.history) : null;
+  if (!story?.coverage.commits) throw new Error(`No commit has changed ${folder}, so nothing is on record of how it came to be.`);
+  return { ...past, story };
+}
+
+/** The story that was told of this very commit before, when there is one. */
+export async function keptStory(folder: string, index: CodebaseIndex): Promise<CodebaseStory | null> {
+  const kept = await readFile(join(folder, "story.json"), "utf8").then((text): unknown => JSON.parse(text)).catch(() => null);
+  return validateCodebaseStory(kept) && isStoryOf(index, kept) ? kept : null;
+}
+
 /** The story of a repository on a forge, which is asked for it once an hour at most, and only when it has enough answers left. */
-export async function storyOnForge({ index, files, repository }: BuiltIndex, told: string, { fetch, token, now, progress }: ReadingTools): Promise<CodebaseStory> {
-  const kept = await readFile(told, "utf8").then((text): unknown => JSON.parse(text)).catch(() => null);
-  if (validateCodebaseStory(kept) && isStoryOf(index, kept) && now() - Date.parse(kept.readAt) < HOUR) return kept;
+export async function storyOnForge({ index, files, repository }: BuiltIndex, out: string, { fetch, token, now, progress }: ReadingTools): Promise<CodebaseStory> {
+  const kept = await keptStory(out, index);
+  if (kept && now() - Date.parse(kept.readAt) < HOUR) return kept;
   const reader = createHistoryReader({ ...index.repo, host: repository.host }, { fetch, token, now })!;
   progress("Reading how it came to be");
   try {
@@ -410,9 +430,23 @@ export async function storyOnForge({ index, files, repository }: BuiltIndex, tol
   } finally { progress(null); }
 }
 
+/**
+ * The story as far as a course can have it for nothing. A folder has its past
+ * with it. A forge is not asked for one, because that takes many questions, so
+ * there the story has to have been told before. Null when there is none.
+ */
+async function storyAtHand(built: BuiltIndex, { folder }: Place, out: string, options: Options, tools: CodebaseTools): Promise<CodebaseStory | null> {
+  if (folder === null) return keptStory(out, built.index);
+  // A folder that nothing is on record about gets a course all the same.
+  return storyInFolder(built, folder, options, tools).then(({ story }) => story, () => null);
+}
+
 /* The commands */
 
 type Run = (context: { cwd: string; place: Place; rest: readonly string[]; options: Options; tools: CodebaseTools; voice: Voice }) => Promise<void>;
+
+/** Why there may be so little to say about a repository. */
+const unreadIn = ({ index }: BuiltIndex): string => { const name = notTakenApart(index); return name ? ` Most of it is ${name}, and that is not among the languages it can read yet.` : ""; };
 
 /** A path as seen from here, or all of it when it is somewhere else. */
 const shown = (cwd: string, path: string) => { const near = relative(cwd, path); return /^\.\.(?:[\\/]|$)/.test(near) ? path : near; };
@@ -430,6 +464,7 @@ const RUN: Readonly<Record<Command, Run>> = {
     const built = await read(cwd, place, { ref: options.ref }, tools);
     const tour = buildTour(built.index, built.files);
     if (options.json) return tools.say(JSON.stringify(tour));
+    if (!tour.stops.length) throw new Error(`There is nothing in ${place.name} to stop at on a tour.${unreadIn(built)}`);
     const [saved] = await save(folderFor(cwd, built.index, options.out), { "tour.md": tourToMarkdown(tour, built.index, pageOptions(built)) });
     for (const line of tellTour(tour, built.index, voice)) tools.say(line);
     tools.say(`\nWith the code of every stop: ${shown(cwd, saved!)}`);
@@ -439,7 +474,7 @@ const RUN: Readonly<Record<Command, Run>> = {
     const built = await read(cwd, place, { ref: options.ref }, tools);
     const bank = buildQuestions(built.index, built.files, { count, seed, ...(kind ? { kinds: [kind] } : {}), tour: buildTour(built.index, built.files) });
     if (options.json) return tools.say(JSON.stringify(bank));
-    if (!bank.questions.length) throw new Error(`There is too little code in ${place.name} to ask ${kind ? "questions of this kind" : "anything"} about it.`);
+    if (!bank.questions.length) throw new Error(`There is too little code in ${place.name} that Keating can take apart to ask ${kind ? "questions of this kind" : "anything"} about it.${unreadIn(built)}`);
     const [page, data] = await save(folderFor(cwd, built.index, options.out), { "quiz.md": quizToMarkdown(bank, pageOptions(built)), "quiz.json": `${JSON.stringify(bank, null, 2)}\n` });
     tools.say(voice.strong(`${counted(bank.questions.length, "question")} about ${built.index.repo.name}: ${tallied(bank)}`));
     tools.say(`${stateOf(built.index.repo)}.\n\nThe questions, with all answers at the end: ${shown(cwd, page!)}\nThe same as data: ${shown(cwd, data!)}`);
@@ -449,22 +484,28 @@ const RUN: Readonly<Record<Command, Run>> = {
     const built = await read(cwd, place, { ref: options.ref }, tools);
     const { index, files } = built;
     const tour = buildTour(index, files);
-    const { course, history, trouble } = await withRealChange(buildCourse(index, files, { tour, seed, questions: buildQuestions(index, files, { tour, seed }) }), built, place, options, tools);
+    const out = folderFor(cwd, index, options.out);
+    const story = await storyAtHand(built, place, out, options, tools);
+    // Its lessons say why their code is the way it is, and two units of their own tell the rest.
+    const told = story && { story, units: buildStoryUnits(story, index, buildStoryQuestions(story, index, { seed }), files) };
+    const { course, history, trouble } = await withRealChange(buildCourse(index, files, { tour, seed, questions: buildQuestions(index, files, { tour, seed }), ...told }), built, place, options, tools);
     if (options.json) return tools.say(JSON.stringify(course));
-    if (!course.units.length) throw new Error(`There is too little code in ${place.name} for a course. ${again("tour", place.name)} shows what there is.`);
+    if (!course.units.some(({ kind }) => kind !== "story")) throw new Error(`There is too little code in ${place.name} that Keating can take apart for a course.${unreadIn(built)} ${again("tour", place.name)} shows what there is.`);
     const commit = (sha: string) => { const page = place.link && forgeLink(built.repository, { commit: sha }); return page ? `[commit \`${shortId(sha)}\`](${page})` : `\`git show ${shortId(sha)}\``; };
-    const [page, data] = await save(folderFor(cwd, index, options.out), { "course.md": courseToMarkdown(course, built, { ...pageOptions(built), commit, history }), "course.json": `${JSON.stringify(course, null, 2)}\n` });
+    const [page, data] = await save(out, { "course.md": courseToMarkdown(course, built, { ...pageOptions(built), commit, history }), "course.json": `${JSON.stringify(course, null, 2)}\n` });
     for (const line of tellCourse(course, index, voice)) tools.say(line);
     if (trouble) tools.say(["", ...voice.wrap(`${trouble} So the last unit asks you to look for a change yourself.`)].join("\n"));
     tools.say(`\nThe whole course, with all answers at the end: ${shown(cwd, page!)}\nThe same as data: ${shown(cwd, data!)}`);
+    if (!story && place.link) tools.say(`To have why it exists and where it is going in it as well, run ${again("story", place.name)} and then this again.`);
     if (place.link) tools.say(`In the browser it checks your answers and shows what you still know later. Run keating web, and open /code/${repoAddress(place.link)}?view=course there.`);
   },
   async story({ cwd, place, options, tools, voice }) {
     const built = await read(cwd, place, { ref: options.ref }, tools);
     const { index, files } = built;
     const out = folderFor(cwd, index, options.out);
-    const past = place.folder === null ? null : await readFolderHistory(place.folder, { ref: options.ref, now: tools.now, onCommits: (count) => tools.progress(`Reading its history, ${counted(count, "commit")}`) }).finally(() => tools.progress(null));
-    const story = past ? buildStory(index, files, past.history) : await storyOnForge(built, join(out, "story.json"), tools);
+    const past = place.folder === null ? null : await storyInFolder(built, place.folder, options, tools);
+    const story = past?.story ?? await storyOnForge(built, out, tools);
+    if (!story.coverage.commits) throw new Error([`Nothing can be told of how ${titleOfSubject(index.repo)} came to be.`, ...story.coverage.gaps].join(" "));
     if (options.json) return tools.say(JSON.stringify(story));
     const questions = buildStoryQuestions(story, index, { seed: options.seed });
     const home = past?.home;
@@ -472,11 +513,11 @@ const RUN: Readonly<Record<Command, Run>> = {
     const address = home ? { ...home, kind: home.forge, name: home.repo } : built.repository;
     const change = (one: StoryChange) => pushed && "commit" in one ? pushed.get(one.commit) ?? null : forgeLink(address, one) ?? null;
     const [page, data] = await save(out, { "story.md": storyToMarkdown(story, index, questions, { ...pageOptions(built), change }), "story.json": `${JSON.stringify(story)}\n` });
-    for (const line of tellStory(story, index.repo.kind, voice)) tools.say(line);
+    for (const line of tellStory(story, index.repo, voice)) tools.say(line);
     tools.say(`\nThe whole story, with the words it rests on${questions.length ? ` and ${counted(questions.length, "question")} to check yourself` : ""}: ${shown(cwd, page!)}\nThe same as data: ${shown(cwd, data!)}`);
     const example = changeToSee(story, place.folder !== null);
     if (example) tools.say(`See what one of these changes did: ${again("diff", place.name)} ${example}`);
-    if (home) tools.say(`Read what people said about it on ${FORGES[home.forge].name} as well: ${again("story", repoAddress(home))}`);
+    if (home) tools.say(`Read what people said about it on ${FORGES[home.forge].name} as well: ${again("story", index.repo.subpath ? `${forgeLink(address)}/tree/HEAD/${index.repo.subpath}` : repoAddress(home))}`);
   },
   async search({ cwd, place, rest, options, tools, voice }) {
     const query = rest.join(" ").trim();
@@ -484,7 +525,7 @@ const RUN: Readonly<Record<Command, Run>> = {
     const { index, files } = await read(cwd, place, { ref: options.ref }, tools);
     const results = searchCodebase(index, query, { files, limit: options.limit ?? RESULTS });
     if (options.json) return tools.say(JSON.stringify(results));
-    if (!results.length) return tools.say(`Nothing in ${index.repo.name} matches ${plainText(query)}.`);
+    if (!results.length) return tools.say(`Nothing in ${titleOfSubject(index.repo)} matches ${plainText(query)}.`);
     for (const line of tellPlaces(results, voice)) tools.say(line);
   },
   async diff({ cwd, place, rest, options, tools, voice }) {

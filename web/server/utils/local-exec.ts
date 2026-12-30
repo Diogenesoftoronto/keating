@@ -41,6 +41,18 @@ export function assertLoopbackRequest(event: H3Event): void {
     }
 }
 
+/**
+ * A website can make a name of its own point at this computer. Its requests then
+ * come from here, with an origin that matches, but they still carry that name.
+ */
+export function assertLoopbackHost(event: H3Event): void {
+    if (/^(?:localhost|[^:/]+\.localhost|127(?:\.\d{1,3}){3}|\[::1\])$/i.test(getRequestURL(event).hostname)) return;
+    throw createError({
+        statusCode: 403,
+        statusMessage: "This is only available at localhost.",
+    });
+}
+
 function requestOrigin(event: H3Event): string {
     const url = getRequestURL(event);
     return `${url.protocol}//${url.host}`;
@@ -81,6 +93,7 @@ export async function requireLocalExec(event: H3Event): Promise<string> {
         });
     }
     assertLoopbackRequest(event);
+    assertLoopbackHost(event);
     assertTrustedBrowserRequest(event);
     const root = localExecProjectRoot();
     if (!root) {

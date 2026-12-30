@@ -38,7 +38,7 @@ function screen(renderer: CliRenderer, maker: StudyPageMaker, options: { env?: T
   return stage;
 }
 
-const overview = (rows: number): StudyPage => overviewPage({ now: NOW, title: "jotter", index, atlas, course, record: undefined, story: undefined, trouble: null, due: { questions: 3, fresh: 40 }, cardsDue: 4, isOnForge: false, rows });
+const overview = (rows: number): StudyPage => overviewPage({ now: NOW, index, atlas, course, record: undefined, story: undefined, trouble: null, due: { questions: 3, fresh: 40 }, cardsDue: 4, isOnForge: false, rows });
 const long = (): StudyPage => {
   const lines = linesAt(files, { path: "src/notebook.ts", startLine: 1, endLine: 41 })!;
   return { id: "code", title: "Code", explains: true, blocks: [{ kind: "words", text: "A line that is too long goes on in the next row, with a mark in the margin." }, { kind: "gap" }, codeBlock(index, lines, new Map([[8, "here"]]))], rows: [{ id: "next", label: "Next step" }] };

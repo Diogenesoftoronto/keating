@@ -1,0 +1,345 @@
+/// The interactive parts of a lesson: where they stand in a reply, and what is in them. `source.blood` reads the
+/// language in which a tutor writes them.
+namespace keating
+
+/// What the first line of a document says about it.
+pub struct DocumentHeader { id: str, revision: u64, retention: str }
+
+pub struct Choice { id: str, label: str }
+
+pub struct Question {
+    id: str,
+    prompt: str,
+    /// `choice`, `multi_select`, `true_false`, `ordering`, `matching`, `classification`, `fill_in`, `blanks`, `slider`, `short_answer`, `transfer` or `text`.
+    kind: str,
+    header: str,
+    choices: Option<Vec<Choice>>,
+    items: Vec<str>,
+    /// What each gap says while it is empty. `.None` when the question has no list of gaps.
+    blanks: Option<Vec<str>>,
+    hint: str,
+    allow_text: bool,
+    several: bool,
+    reasons: bool,
+    correct: str,
+    corrects: Vec<str>,
+    matches: Vec<str>,
+    explanation: str,
+    rubric: str,
+    least: f64,
+    most: f64,
+    step: f64,
+    /// A sum that only an exact check can grade.
+    sum: bool,
+}
+
+pub struct Card { id: str, front: str, back: str }
+
+/// One step of a plan. `depth` counts the steps it is part of.
+pub struct PlanStep { id: str, title: str, detail: str, after: Vec<str>, minutes: f64, outcomes: Vec<str>, depth: u64 }
+
+/// One part of a document.
+pub enum Node {
+    Words { id: str, markdown: str },
+    Callout { id: str, markdown: str, tone: str, title: str },
+    Questions { id: str, topic: str, intro: str, questions: Vec<Question> },
+    Quiz { id: str, title: str, exam: bool, questions: Vec<Question> },
+    Deck { id: str, title: str, topic: str, cards: Vec<Card> },
+    Plan { id: str, title: str, overview: str, steps: Vec<PlanStep> },
+    Map { id: str, title: str, source: str },
+    Picture { id: str, title: str, alt: str, address: str },
+    Notes { id: str, title: str, words: str, hint: str },
+    /// Something that only Keating's other apps draw.
+    Elsewhere { id: str, component: str, title: str },
+}
+
+pub struct Document {
+    id: str,
+    revision: u64,
+    title: str,
+    description: str,
+    nodes: Vec<Node>,
+    /// The document as every Keating app writes it.
+    json: str,
+}
+
+/// A piece of a reply.
+pub enum Segment {
+    Prose { text: str },
+    /// `whole` when nothing more of it is to come.
+    Activity { document: Document, whole: bool },
+    /// The tutor made a mistake in it. `message` is for the tutor.
+    Broken { message: str },
+}
+
+/// The hash that Keating's documents are named with (FNV-1a over the units of a JavaScript text), in base 36.
+pub fn short_hash(text: str) -> str {
+    let hash: u32 = 2_166_136_261
+    for char in text.chars() {
+        if char > 0xffff {
+            let rest = char - 0x10000
+            hash = (hash ^ (0xd800 + (rest >> 10))).wrapping_mul(16_777_619)
+            hash = (hash ^ (0xdc00 + (rest & 0x3ff))).wrapping_mul(16_777_619)
+        } else { hash = (hash ^ char).wrapping_mul(16_777_619) }
+    }
+    base_36(hash)
+}
+
+priv fn base_36(number: u32) -> str {
+    if number == 0 { return "0" }
+    let left = number
+    let digits: Vec<u8> = []
+    while left > 0 {
+        let digit = (left % 36).to_u8()
+        digits.push(if digit < 10 { '0' + digit } else { 'a' + (digit - 10) })
+        left = left / 36
+    }
+    digits.reverse()
+    std.text.from_utf8_lossy(digits)
+}
+
+priv fn is_document_id(id: str) -> bool {
+    let bytes = std.bytes.of_str(id)
+    if bytes.is_empty() || bytes.len() > MAX_CONTRACT_ID || !std.text.is_ascii_alnum(bytes[0]) { return false }
+    for byte in bytes { if !(std.text.is_ascii_alnum(byte) || byte == '.' || byte == '_' || byte == '-') { return false } }
+    true
+}
+
+/// `header` is what follows the name of the fence, `None` when nothing does. `at` is where the fence starts, and
+/// `scope` names the lesson and the message, so that the same name in two replies makes two documents.
+pub fn document_header(header: Option<str>, scope: str, at: u64) -> DocumentHeader {
+    let declared = ""
+    let retention = "ephemeral"
+    let revision: u64 = 0
+    let words = header.clone() ?? ""
+    for token in js_words(words) {
+        let .Some(sign) = (try token.find("=")).ok() else { continue }
+        let value = token[sign + 1..].clone()
+        match token[..sign] {
+            "id" => { declared = if is_document_id(value) { value } else { "" } },
+            "lifecycle" => { retention = if one_of(value, ["resumable", "workspace"]) { value } else { "ephemeral" } },
+            "revision" => { revision = safe_number(value) },
+            _ => {},
+        }
+    }
+    let id = if declared.is_empty() { "openui-${short_hash("$scope:$words:$at")}" } else { cut_to("openui-${short_hash("$scope:$at")}-$declared", MAX_CONTRACT_ID) }
+    DocumentHeader { id, revision, retention }
+}
+
+/// A number that JavaScript can hold exactly, 0 for anything else.
+priv fn safe_number(text: str) -> u64 {
+    if text.len() > 16 || !std.bytes.of_str(text).all({ byte => std.text.is_ascii_digit(byte) }) { return 0 }
+    let number = std.num.parse_u64(text) ?? 0
+    if number > 9_007_199_254_740_991 { 0 } else { number }
+}
+
+const DOCUMENT_FENCES: [str; 5] = ["openui", "openui-lang", "keating-ui", "ui-document", "openui-json"]
+
+/// A document as it stands in a reply, not yet read. `whole` when it has an end.
+pub struct Block { header: DocumentHeader, source: str, is_json: bool, whole: bool }
+
+/// A reply cut where its documents begin and end.
+pub enum Cut { Words { text: str }, Card { block: Block } }
+
+/// Where a document starts in a reply.
+struct Fence { start: u64, body: u64, name: str, header: Option<str> }
+
+/// The first document after `from`. A fence counts wherever it stands in its line, as in the other apps.
+priv fn next_fence(text: str, from: u64) -> Option<Fence> {
+    let at = from
+    while (try text.find_from("```", at)).ok() is .Some(start) {
+        let .Some(end) = (try text.find_from("\n", start)).ok() else { return .None }
+        let line = text[start + 3..end].clone()
+        if line.ends_with("\r") { line = line[..line.len() - 1].clone() }
+        let name_end = line.skip_bytes(0) { byte => byte != ' ' && byte != '\t' }
+        let name = line[..name_end].clone()
+        if one_of(name, DOCUMENT_FENCES) && !line.contains("\r") {
+            let rest_at = line.skip_bytes(name_end) { byte => byte == ' ' || byte == '\t' }
+            let header: Option<str> = if name_end < line.len() { .Some(line[rest_at..].clone()) } else { .None }
+            return .Some(Fence { start, body: end + 1, name, header })
+        }
+        at = start + 1
+    }
+    .None
+}
+
+/// Where the document ends and the text goes on. Fences inside of texts in quotes do not count.
+priv fn closing_fence(text: str, body: u64) -> Option<(u64, u64)> {
+    let bytes = std.bytes.of_str(text)
+    let at = body
+    while at < bytes.len() {
+        if bytes[at] == '"' {
+            at += 1
+            while at < bytes.len() && bytes[at] != '"' { at += if bytes[at] == '\\' { 2 } else { 1 } }
+            at += 1
+            continue
+        }
+        if at == body || bytes[at - 1] == '\n' {
+            let mark = at
+            while mark < bytes.len() && mark < at + 3 && bytes[mark] == ' ' { mark += 1 }
+            let end = mark
+            while end < bytes.len() && bytes[end] == '`' { end += 1 }
+            if end - mark >= 3 {
+                while end < bytes.len() && (bytes[end] == ' ' || bytes[end] == '\t') { end += 1 }
+                if end + 1 < bytes.len() && bytes[end] == '\r' && bytes[end + 1] == '\n' { end += 1 }
+                if end >= bytes.len() || bytes[end] == '\n' { return .Some((if at == body { at } else { at - 1 }, std.num.min(end + 1, bytes.len()))) }
+            }
+        }
+        at += 1
+    }
+    .None
+}
+
+/// The statements of a document that have come whole.
+priv fn committed(program: str) -> str {
+    let depth: u64 = 0
+    let quoted = false
+    let escaped = false
+    let whole: u64 = 0
+    let bytes = std.bytes.of_str(program)
+    for i in 0..bytes.len() {
+        let byte = bytes[i]
+        if quoted {
+            if escaped { escaped = false } else if byte == '\\' { escaped = true } else if byte == '"' { quoted = false }
+            continue
+        }
+        match byte {
+            '"' => { quoted = true },
+            '(' | '[' | '{' => { depth += 1 },
+            ')' | ']' | '}' => {
+                if depth == 0 { break }
+                depth -= 1
+            },
+            '\n' if depth == 0 => { whole = i + 1 },
+            _ => {},
+        }
+    }
+    program[..whole].trim_end()
+}
+
+/// Cuts a reply. `scope` is `<lesson>:<message>`.
+pub fn cut_reply(text: str, scope: str) -> Vec<Cut> {
+    let all: Vec<Cut> = []
+    let from: u64 = 0
+    while next_fence(text, from) is .Some(fence) {
+        if fence.start > from { all.push(.Words { text: text[from..fence.start].clone() }) }
+        let closing = closing_fence(text, fence.body)
+        let (end, next) = closing ?? (text.len(), text.len())
+        let source = text[fence.body..std.num.max(end, fence.body)].clone()
+        let is_json = js_trim(source).starts_with("{") || (fence.name != "openui" && fence.name != "openui-lang")
+        let header = document_header(fence.header, scope, js_len(text[..fence.start]))
+        all.push(.Card { block: Block { header, source, is_json, whole: closing.is_some() } })
+        from = next
+        if closing.is_none() { break }
+    }
+    if from < text.len() { all.push(.Words { text: text[from..].clone() }) }
+    all
+}
+
+/// Takes a reply apart. `at` is the time of the reply, and `running` says that more of it may come.
+pub fn split_reply(text: str, scope: str, at: str, running: bool) -> Vec<Segment> {
+    let all: Vec<Segment> = []
+    for cut in cut_reply(text, scope) {
+        match cut {
+            .Words { text: words } => if !words.trim().is_empty() { all.push(.Prose { text: words.clone() }) },
+            .Card { block } => all.push(read_block(block, at, running)),
+        }
+    }
+    all
+}
+
+priv fn read_block(block: Block, at: str, running: bool) -> Segment {
+    let Block { header, source: program, is_json, whole } = block
+    let coming = Document { id: header.id.clone(), revision: header.revision, title: "", description: "", nodes: [], json: "" }
+    if is_json {
+        if !whole && running { return .Activity { document: coming, whole: false } }
+        let given = std.json.Value.parse(program.trim()) ?? .Null
+        if !given.is_object() || !(given.get_view("nodes") is .Some(_)) { return .Broken { message: "The OpenUI JSON document is invalid." } }
+        return .Activity { document: read_document(given, header), whole: true }
+    }
+    // A reply that ended without closing the document may still have said everything.
+    let lenient = !whole && running
+    let source = if whole { program.trim_end() } else if lenient { committed(program) } else { program.trim_end() }
+    match try compile_source(source, header, at, lenient) {
+        .Ok(json) => .Activity { document: read_document(std.json.Value.parse(json) ?? .Null, header), whole: !lenient },
+        .Err(problem) => if lenient { .Activity { document: coming, whole: false } } else { .Broken { message: problem.message.clone() } },
+    }
+}
+
+priv fn texts_at(value: std.json.Value, name: str) -> Vec<str> {
+    let .Some(list) = value.get_view(name) else { return [] }
+    let all: Vec<str> = []
+    for i in 0..list.len() { if (list.at_view(i) ?? std.json.Value.Null).as_str() is .Some(text) { all.push(text) } }
+    all
+}
+
+priv fn each_at<T>(value: std.json.Value, name: str, read: std.json.Value -> T) -> Vec<T> {
+    let .Some(list) = value.get_view(name) else { return [] }
+    let all: Vec<T> = []
+    for i in 0..list.len() { if list.at_view(i) is .Some(item) { all.push(read(item)) } }
+    all
+}
+
+priv fn read_question(q: std.json.Value) -> Question {
+    let choices: Option<Vec<Choice>> = if q.get_view("choices") is .Some(_) { .Some(each_at(q, "choices", { one => Choice { id: text_at(one, "id"), label: text_at(one, "label") } })) } else { .None }
+    let blanks: Option<Vec<str>> = if q.get_view("blanks") is .Some(_) { .Some(each_at(q, "blanks", { one => text_at(one, "placeholder") })) } else { .None }
+    let kind = text_at(q, "kind")
+    Question {
+        id: text_at(q, "id"), prompt: text_at(q, "prompt"), kind: if kind.is_empty() && choices.is_none() { "text" } else { kind.clone() }, header: text_at(q, "header"),
+        choices, items: texts_at(q, "items"), blanks, hint: text_at(q, "hint"), allow_text: is_on(q, "allowText"),
+        several: is_on(q, "multiSelect") || kind == "multi_select", reasons: is_on(q, "requireReasons"), correct: text_at(q, "correctAnswer"),
+        corrects: texts_at(q, "correctAnswers"), matches: texts_at(q, "correctMatches"), explanation: text_at(q, "explanation"), rubric: text_at(q, "rubric"),
+        least: number_at(q, "min"), most: if q.get_view("max") is .Some(_) { number_at(q, "max") } else { 100.0 },
+        step: if number_at(q, "step") > 0.0 { number_at(q, "step") } else { 1.0 }, sum: q.get_view("mathProblem") is .Some(_),
+    }
+}
+
+priv fn add_steps(mut all: Vec<PlanStep>, value: std.json.Value, name: str, depth: u64) {
+    let .Some(list) = value.get_view(name) else { return }
+    for i in 0..list.len() {
+        let .Some(one) = list.at_view(i) else { continue }
+        all.push(PlanStep {
+            id: text_at(one, "id"), title: text_at(one, "title"), detail: text_at(one, "detail"), after: texts_at(one, "dependsOn"),
+            minutes: number_at(one, "estimatedMinutes"), outcomes: texts_at(one, "outcomes"), depth,
+        })
+        if depth < 8 { add_steps(mut all, one, "children", depth + 1) }
+    }
+}
+
+priv fn read_node(node: std.json.Value) -> Node {
+    let id = text_at(node, "id")
+    let title = text_at(node, "title")
+    match text_at(node, "type") {
+        "markdown" => .Words { id, markdown: text_at(node, "markdown") },
+        "callout" => .Callout { id, markdown: text_at(node, "markdown"), tone: text_at(node, "tone"), title },
+        "question-group" => .Questions { id, topic: text_at(node, "topic"), intro: text_at(node, "intro"), questions: each_at(node, "questions", read_question) },
+        "question" => .Questions { id: id.clone(), topic: "", intro: "", questions: [read_question(node)] },
+        "quiz" => .Quiz { id, title, exam: text_at(node, "mode") == "exam", questions: each_at(node, "questions", read_question) },
+        "deck" => .Deck { id, title, topic: text_at(node, "topic"), cards: each_at(node, "cards", { one => Card { id: text_at(one, "id"), front: text_at(one, "front"), back: text_at(one, "back") } }) },
+        "study-plan" => {
+            let steps: Vec<PlanStep> = []
+            add_steps(mut steps, node, "items", 0)
+            .Plan { id, title, overview: text_at(node, "overview"), steps }
+        },
+        "concept-map" => .Map { id, title, source: text_at(node, "source") },
+        "image" => .Picture { id, title, alt: text_at(node, "alt"), address: text_at(field_of(node, "resource"), "uri") },
+        "notes" => .Notes { id, title, words: text_at(node, "value"), hint: text_at(node, "placeholder") },
+        "elsewhere" => .Elsewhere { id, component: text_at(node, "component"), title },
+        other => .Elsewhere { id, component: other, title },
+    }
+}
+
+/// Reads a document that is written as JSON. Its name and revision are those of the reply it stands in.
+pub fn read_document(value: std.json.Value, header: DocumentHeader) -> Document {
+    Document {
+        id: header.id.clone(), revision: header.revision, title: text_at(value, "title"), description: text_at(value, "description"),
+        nodes: each_at(value, "nodes", read_node), json: value.encode(),
+    }
+}
+
+pub fn Node.id(n: Node) -> str {
+    match n {
+        .Words { id, .. } | .Callout { id, .. } | .Questions { id, .. } | .Quiz { id, .. } | .Deck { id, .. } | .Plan { id, .. } | .Map { id, .. } | .Picture { id, .. }
+            | .Notes { id, .. } | .Elsewhere { id, .. } => id.clone(),
+    }
+}

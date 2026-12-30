@@ -10,14 +10,13 @@ import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { join } from "node:path";
 
 import {
-  buildChangeQuestions, buildChangeWalkthrough, buildCourse, buildQuestions, buildStory, buildStoryQuestions, buildStoryUnits, buildTour, CODEBASE_ANALYSER_VERSION, COURSE_SCHEMA_VERSION, isStoryOf, repoAddress, validateCodebaseCourse,
+  buildChangeQuestions, buildChangeWalkthrough, buildCourse, buildQuestions, buildStoryQuestions, buildStoryUnits, buildTour, CODEBASE_ANALYSER_VERSION, COURSE_SCHEMA_VERSION, isStoryOf, repoAddress, validateCodebaseCourse,
   validateCodebaseStory, validateCodebaseTour, validateQuestionBank, withReasons, withUnits,
   type BuiltIndex, type ChangeWalkthrough, type CodebaseCourse, type CodebaseIndex, type CodebaseQuestion, type CodebaseStory, type CodebaseTour, type IndexProgress, type QuestionBank, type RepoCommit, type RepoDescription, type RepoRef,
 } from "../../shared/codebase/index.js";
 import { changesIn } from "./codebase-course.js";
 import type { ChangeReason } from "./codebase-why.js";
-import { compare, explain, findPlace, folderFor, read, storyOnForge, withRealChange, type Place, type ReadingTools } from "./codebase.js";
-import { readFolderHistory } from "./codebase-story.js";
+import { compare, explain, findPlace, folderFor, read, storyInFolder, storyOnForge, withRealChange, type Place, type ReadingTools } from "./codebase.js";
 import { keatingRoot } from "./paths.js";
 import { KEATING_VERSION } from "./version.js";
 
@@ -117,9 +116,8 @@ async function withStory(cwd: string, place: Place, built: BuiltIndex, lessons: 
   const troubles: string[] = [];
   let { course } = lessons;
   try {
-    const told = place.folder === null
-      ? await storyOnForge(built, join(folderFor(cwd, index, undefined), "story.json"), tools)
-      : buildStory(index, files, (await readFolderHistory(place.folder, { now: tools.now })).history);
+    const told = place.folder === null ? await storyOnForge(built, folderFor(cwd, index, undefined), tools) : (await storyInFolder(built, place.folder, {}, tools)).story;
+    if (!told.coverage.commits) throw new Error([`Nothing is on record of how ${index.repo.name} came to be.`, ...told.coverage.gaps].join(" "));
     story = { story: told, questions: buildStoryQuestions(told, index) };
     course = withUnits(withReasons(course, told), buildStoryUnits(told, index, story.questions, files));
   } catch (error) { troubles.push((explain(error, place) as Error).message); }

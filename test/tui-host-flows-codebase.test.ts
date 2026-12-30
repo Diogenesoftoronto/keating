@@ -187,7 +187,7 @@ describe("the overview", () => {
     const one = await open({ height: 80 });
     await one.start();
     const shown = await one.frame();
-    for (const part of ["Jotter keeps short notes", "What it is made of", "notebook.ts", "Where it starts", "Who makes it, and why", "Mira Olsen started it", "3 February 2026"]) expect(shown).toContain(part);
+    for (const part of ["Jotter keeps short notes", "What it is made of", "notebook.ts", "Where it starts", "Who makes it, and why", "Mira Olsen started it", "package.json:3"]) expect(shown).toContain(part);
     expect(one.screen.current!.rows.map(({ id }) => id)).toEqual(["next", "course", "practice", "parts", "story", "find", "change", "another"]);
   });
 

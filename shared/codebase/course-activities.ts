@@ -4,13 +4,14 @@
  * on the seed and its own subject, so an activity stays the same when the code
  * around it changes.
  */
-import { baseName, isExamplePath } from "./classify.js";
+import { baseName, homeOf, isExamplePath } from "./classify.js";
 import { hide, isFunction, same, SCRIPTS, wordOf, type Body, type Call, type CourseCode, type Site } from "./course-code.js";
 import type {
   ArrangeActivity, CardsActivity, ExplainActivity, ImpactActivity, QuestionActivity, ReadActivity, TraceActivity, TraceStep, WireActivity, WireEdge,
 } from "./course-types.js";
 import { compareText, seededRandom, shortHash, shuffled } from "./hash.js";
 import { lineAt } from "./lex.js";
+import { subjectOf } from "./subject.js";
 import type { Citation, CodebaseQuestion, TourStop } from "./types.js";
 
 export interface Maker {
@@ -352,7 +353,8 @@ export function impact(maker: Maker, site: Site, of: "source" | "test" = "source
   if (site.symbol.parent || name.length < 3 || !(kind === "function" || kind === "class" || kind === "struct" || kind === "trait" || kind === "interface" || kind === "enum" || kind === "type" || kind === "macro")) return null;
   const users = reader.users(site);
   const using = new Set(users.map(({ file }) => file));
-  const fits = (file: number) => file !== site.file && files[file]!.category === of && (of === "test" || !isExamplePath(files[file]!.path)) && !/(?:^|[/.])(?:index|mod|__init__)\.\w+$|\.d\.ts$/.test(files[file]!.path);
+  const home = homeOf(files, reader.index.repo.subpath);
+  const fits = (file: number) => file !== site.file && files[file]!.category === of && (of === "test" || !isExamplePath(files[file]!.path, home)) && !/(?:^|[/.])(?:index|mod|__init__)\.\w+$|\.d\.ts$/.test(files[file]!.path);
   const real = users.filter(({ file }) => fits(file));
   if (!real.length) return null;
   const definer = files[site.file]!;
@@ -695,7 +697,7 @@ export function readingOfReadme(maker: Maker): ReadActivity | null {
   while (at >= 0 && end < lines.length && lines[end]!.trim()) end += 1;
   const from = Math.max(1, end - 39);
   const citation = reader.cite(file, from, end);
-  return citation && { id: idOf("read", readme.path), kind: "read", stopId: null, title: `${repo.name} in its own words`, why: "This is how the project introduces itself. Look for what it does, and for whom.", symbols: [], citation };
+  return citation && { id: idOf("read", readme.path), kind: "read", stopId: null, title: `${subjectOf(repo)} in its own words`, why: "This is how the project introduces itself. Look for what it does, and for whom.", symbols: [], citation };
 }
 
 /** Lines that set the project up, which show nothing of what it does. */
@@ -736,7 +738,7 @@ export function readingOfExample(maker: Maker): ReadActivity | null {
       while (from > 0 && open - from < 5 && lines[from - 1]!.trim() && !/^\s*(?:#|```|~~~|[-*]\s*$|<)/.test(lines[from - 1]!)) from -= 1;
       while (!lines[from]!.trim()) from += 1;
       const citation = reader.cite(file, from + 1, at + 1);
-      return citation && { id: idOf("read", readme!.path, "example"), kind: "read", stopId: null, title: `${code(repo.name)} in use`, why: "This example is the README's own. Before you look at any code, say what goes in and what comes out. The rest of the course is about what happens in between.", symbols: [], citation };
+      return citation && { id: idOf("read", readme!.path, "example"), kind: "read", stopId: null, title: `${repo.subpath ? subjectOf(repo) : code(repo.name)} in use`, why: "This example is the README's own. Before you look at any code, say what goes in and what comes out. The rest of the course is about what happens in between.", symbols: [], citation };
     }
     open = -1;
   }

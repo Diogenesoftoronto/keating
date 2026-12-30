@@ -1,4 +1,4 @@
-import { buildStoryQuestions, unitActivities, type CodebaseCourse, type CodebaseIndex, type CodebaseQuestion, type CodebaseStory, type QuestionBank, type QuestionDifficulty, type QuestionKind } from "./index.js";
+import { unitActivities, type CodebaseCourse, type CodebaseQuestion, type QuestionBank, type QuestionDifficulty, type QuestionKind } from "./index.js";
 import { reservedQuestions } from "./course-progress.js";
 import { dueQuestions, isDue, type CodebaseProgress } from "./progress.js";
 
@@ -27,11 +27,6 @@ export const ROUND_SIZE = 6;
 /** Answers that decide how hard the next questions are. */
 const RECENT_ANSWERS = 8;
 const LEVELS: Record<QuestionDifficulty, number> = { easy: 0, medium: 1, hard: 2 };
-
-/** The questions about the code, and those about the reasons people gave for it, once their record has been read. */
-export function withReasons(bank: QuestionBank, index: CodebaseIndex, story: CodebaseStory | undefined): QuestionBank {
-  return story ? { ...bank, questions: [...bank.questions, ...buildStoryQuestions(story, index, { seed: bank.seed })] } : bank;
-}
 
 /**
  * What practice may ask: everything but the questions a checkpoint is still

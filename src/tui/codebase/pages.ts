@@ -8,6 +8,7 @@ import { passMark, studyTime, type AccountActivity, type CodeActivity, type Code
 import { courseStanding, isBegun, type CourseRecord, type CourseStanding, type NextStep, type UnitStanding } from "../../../shared/codebase/course-progress.js";
 import { capital, inWords, outcomeWords, stepKind, stepSubject, unitWords, whenOpens, withoutCodeSpans } from "../../../shared/codebase/course-words.js";
 import type { CodebaseStory, StoryBasis, StoryMoment, StoryPerson, StoryQuote } from "../../../shared/codebase/story-types.js";
+import { notTakenApart } from "../../../shared/codebase/tour.js";
 import type { ChangeStep, ChangeWalkthrough, Citation, CodebaseIndex, IndexProgress, QuestionQuote, SearchResult } from "../../../shared/codebase/types.js";
 import { ROLES } from "../../core/codebase-course.js";
 import { dayOf, shortId } from "../../core/codebase-markdown.js";
@@ -160,7 +161,6 @@ export function troublePage(title: string, message: string): StudyPage {
 
 export interface OverviewFacts {
   readonly now: Date;
-  readonly title: string;
   readonly index: CodebaseIndex;
   readonly atlas: Atlas;
   /** Null while it is being made. */
@@ -207,6 +207,7 @@ export function nextWords(course: CodebaseCourse, record: CourseRecord | undefin
   }
 }
 
+const folderName = (path: string) => (path === "." ? "the top folder" : `\`${path}\``);
 const personWords = ({ name, roles }: StoryPerson) => `${name}${roles.length ? ` ${ROLES[roles[0]!]}` : ""}`;
 
 /** Who said something, in what, and when; with the address where there is one. */
@@ -221,7 +222,8 @@ export function sourceWords(story: CodebaseStory, { source }: Pick<StoryQuote, "
 const quoteFrom = (story: CodebaseStory, quote: StoryQuote): PageBlock => ({ kind: "quote", text: quote.text, from: sourceWords(story, quote) });
 
 export function overviewPage(facts: OverviewFacts): StudyPage {
-  const { index, atlas, course, record, story, trouble, due, cardsDue, now, title } = facts;
+  const { index, atlas, course, record, story, trouble, due, cardsDue, now } = facts;
+  const unread = notTakenApart(index);
   const plate = atlasPlate(atlas, "");
   const caption = plateCaption(plate);
   const standing = course ? courseStanding(course, record, now.getTime()) : null;
@@ -233,19 +235,19 @@ export function overviewPage(facts: OverviewFacts): StudyPage {
   return {
     id: "overview", title: "",
     blocks: apart(
-      [...(index.readme?.summary ? [words(index.readme.summary)] : []), quiet(factsLine(index))],
+      [...(index.readme?.summary ? [words(index.readme.summary)] : []), quiet(factsLine(index)), ...(unread ? [quiet(`Keating cannot take ${unread} apart yet, so it can say little about that code.`)] : [])],
       [heading("What it is made of", plate.rows.length > 1 ? "each part uses those below it" : ""), { kind: "drawing", draw: facts.rows < 26 ? listParts(plate) : drawParts(plate, null, facts.rows < 30) }, ...(facts.rows < 26 ? [] : [GAP]), ...(caption ? [words(caption)] : []), ...(beside.length ? [quiet(`Beside them: ${listed(beside)}.`)] : [])],
       index.entryPoints.length ? [heading("Where it starts"), ...index.entryPoints.slice(0, 3).map(({ file, line, reason }) => words(`\`${index.files[file]!.path}${line ? `:${line}` : ""}\` · ${sentence(reason)}`))] : [],
       story ? [
         heading("Who makes it, and why"),
         ...(story.purpose[0] ? [quoteFrom(story, story.purpose[0])] : []),
         ...(people.length ? [words(`${listed(people)}${makers.length > 3 ? `, and ${plural(makers.length - 3, "other")}` : ""}.`)] : []),
-        ...(story.direction.parts[0] ? [words(`Now: ${story.direction.parts[0].text}`)] : []),
+        ...(story.direction.parts[0] ? [words(`Now, in ${folderName(story.direction.parts[0].module)}: ${story.direction.parts[0].text}`)] : []),
       ] : story === undefined ? [heading("Who makes it, and why"), quiet("Reading how it came to be…")] : trouble ? [heading("Who makes it, and why"), quiet(trouble)] : [],
     ),
     rows: [
       next ? { id: "next", group: "Learn", label: next.label, detail: next.detail, hint: next.hint }
-        : { id: "course", group: "Learn", label: "The course", detail: course ? "there is too little code here for one" : "being made from the code…" },
+        : { id: "course", group: "Learn", label: "The course", detail: course ? "there is nothing here that it could ask about" : "being made from the code…" },
       ...(next && standing ? [{ id: "course", group: "Learn", label: "The course", detail: plural(course!.units.length, "unit"), hint: `${standing.shown} shown` }] : []),
       ...(due.questions || due.fresh ? [{ id: "practice", group: "Learn", label: "Practice", detail: due.fresh ? "questions the code settles" : "nothing new left to ask", hint: due.questions ? `${due.questions} due` : "" }] : []),
       ...(cardsDue ? [{ id: "cards", group: "Learn", label: "Names to remember", hint: `${cardsDue} due` }] : []),
@@ -315,7 +317,7 @@ export function storyPage(story: CodebaseStory): StudyPage {
   const source = (id: string) => story.sources.find((one) => one.id === id);
   const persons = people.filter(({ kind }) => kind === "person");
   const programs = people.filter(({ kind }) => kind !== "person").map(({ name }) => name);
-  const areas = (paths: readonly string[]) => paths.length ? ` Knows ${listed(paths.slice(0, 3).map((path) => (path === "." ? "the top folder" : `\`${path}\``)))}.` : "";
+  const areas = (paths: readonly string[]) => paths.length ? ` Knows ${listed(paths.slice(0, 3).map(folderName))}.` : "";
   const reach = [plural(coverage.commits, "commit"), coverage.pulls ? plural(coverage.pulls, "proposed change") : "", coverage.issues ? plural(coverage.issues, "issue") : ""].filter(Boolean);
   const item = (text: string) => words(text, { mark: "·", markInk: "border" });
   const issue = (id: string) => { const one = source(id); return one ? [item(`${one.title}${one.url ? `  ${one.url}` : ""}`)] : []; };
@@ -327,7 +329,7 @@ export function storyPage(story: CodebaseStory): StudyPage {
       eras.length ? [heading("How it got here"), ...eras.flatMap(({ from, to, title, summary }) => [words(`${monthOf(from)}${monthOf(to) === monthOf(from) ? "" : ` to ${monthOf(to)}`}: ${title}`, { bold: true }), words(summary, { ink: "muted" })])] : [],
       persons.length ? [heading("Who makes it", "in the order they came"), ...persons.slice(0, 12).map((one) => item(`${one.name}${one.roles.length ? ` ${listed(one.roles.map((role) => ROLES[role]))}` : ""}.${areas(one.areas)}`)),
         ...(persons.length > 12 ? [quiet(`And ${plural(persons.length - 12, "other")}.`)] : []), ...(programs.length ? [quiet(`Programs that wrote or updated parts of it: ${listed(programs)}.`)] : [])] : [],
-      threads.length || direction.parts.length ? [heading("What is happening now"), ...direction.parts.slice(0, 5).map(({ text }) => item(text)), ...threads.filter(({ open }) => open).slice(0, 4).map(({ title }) => item(title))] : [],
+      threads.length || direction.parts.length ? [heading("What is happening now"), ...direction.parts.slice(0, 5).map(({ module, text }) => item(`${folderName(module)}: ${text}`)), ...threads.filter(({ open }) => open).slice(0, 4).map(({ title }) => item(title))] : [],
       direction.planned.length || direction.wanted.length ? [heading("What comes next"), ...direction.planned.slice(0, 3).map((quote) => quoteFrom(story, quote)), ...direction.wanted.slice(0, 3).flatMap(issue)] : [],
       foundations.length ? [heading("What it rests on"), ...foundations.slice(0, 6).map(({ id, title, url }) => item(`${title ?? id}  ${url}`))] : [],
       takingPart.guide || takingPart.decisions || takingPart.firstIssues.length ? [heading("Joining in"), ...(takingPart.guide ? [item(`Read \`${takingPart.guide}\` before you change anything.`)] : []), ...(takingPart.decisions ? [quoteFrom(story, takingPart.decisions)] : []), ...takingPart.firstIssues.slice(0, 3).flatMap(issue)] : [],

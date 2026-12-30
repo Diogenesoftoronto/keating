@@ -2,36 +2,21 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { RepoRef } from "../../../../shared/codebase/index.js";
 import { codePath, progressKey } from "../../keating/codebase/address";
 import { createTexts, explainFailure, openCodebase, openProgress, updateCodebase, type OpenFailure, type OpenStage } from "../../keating/codebase/library";
-import { emptyProgress, type CodebaseProgress } from "../../keating/codebase/progress";
-import { changeProgress, type SavedCodebase } from "../../keating/codebase/store";
+import { afterUpdate, emptyProgress } from "../../keating/codebase/progress";
+import { ProgressKeeper, type KeptProgress, type ProgressChange } from "../../keating/codebase/progress-keeper";
+import type { SavedCodebase } from "../../keating/codebase/store";
 
 export type Opening =
 	| { status: "opening"; stage: OpenStage }
 	| { status: "failed"; failure: OpenFailure; retry(): void }
 	| { status: "ready"; codebase: SavedCodebase };
 
-/** What a learner has done, as this tab shows it, and a way to change it that leaves in place what another tab wrote. */
-export function useKeptProgress(saved?: CodebaseProgress) {
-	const [progress, setProgress] = useState(saved);
-	const latest = useRef(progress);
-	latest.current = progress;
-	const show = useCallback((next: CodebaseProgress) => { latest.current = next; setProgress(next); }, []);
-	const change = useCallback((next: (progress: CodebaseProgress) => CodebaseProgress) => {
-		const before = latest.current;
-		if (!before) return;
-		const changed = next(before);
-		if (changed === before) return;
-		show(changed);
-		changeProgress(before.key, (stored = before) => next(stored)).then((stored) => { if (latest.current === changed) show(stored); }, () => { /* It is remembered for this visit. */ });
-	}, [show]);
-	return { progress, latest, show, change };
-}
-
 /** Opens a repository and keeps the learner's progress with it. */
 export function useCodebase(ref: RepoRef) {
 	const address = codePath(ref);
 	const [opening, setOpening] = useState<Opening>({ status: "opening", stage: { kind: "looking" } });
-	const { progress, latest, show, change } = useKeptProgress();
+	const [kept, setKept] = useState<KeptProgress>();
+	const keeper = useRef<ProgressKeeper | undefined>(undefined);
 	const [attempt, setAttempt] = useState(0);
 
 	useEffect(() => {
@@ -42,7 +27,7 @@ export function useCodebase(ref: RepoRef) {
 			const key = progressKey(ref, codebase.repo);
 			const saved = await openProgress(key);
 			if (signal.aborted) return;
-			show(saved ?? emptyProgress(key, codebase.repo.sha, Date.now()));
+			keeper.current = new ProgressKeeper(saved ?? emptyProgress(key, codebase.repo.sha, Date.now()), setKept);
 			setOpening({ status: "ready", codebase });
 		}).catch((error: unknown) => {
 			if (signal.aborted) return;
@@ -52,6 +37,8 @@ export function useCodebase(ref: RepoRef) {
 		// The address names everything a reference holds that decides what is opened.
 	}, [address, attempt]);
 
+	const change = useCallback((next: ProgressChange) => { void keeper.current?.change(next); }, []);
+
 	const codebase = opening.status === "ready" ? opening.codebase : undefined;
 	const [updating, setUpdating] = useState<{ stage: OpenStage; cancel(): void } | { failure: OpenFailure }>();
 	const update = useCallback(async () => {
@@ -60,16 +47,16 @@ export function useCodebase(ref: RepoRef) {
 		const cancel = () => controller.abort();
 		setUpdating({ stage: { kind: "indexing", progress: null }, cancel });
 		try {
-			const next = await updateCodebase(codebase, latest.current, { signal: controller.signal, onProgress: (step) => setUpdating({ stage: { kind: "indexing", progress: step }, cancel }) });
-			if (next.progress) show(next.progress);
-			setOpening({ status: "ready", codebase: next.codebase });
+			const next = await updateCodebase(codebase, { signal: controller.signal, onProgress: (step) => setUpdating({ stage: { kind: "indexing", progress: step }, cancel }) });
+			if (next.repo.sha !== codebase.repo.sha) change((current) => afterUpdate(current, next.documents.updates[0]!, Date.now()));
+			setOpening({ status: "ready", codebase: next });
 			setUpdating(undefined);
-			return next.codebase;
+			return next;
 		} catch (error) {
 			setUpdating(controller.signal.aborted ? undefined : { failure: explainFailure(error, ref) });
 		}
-	}, [codebase]);
+	}, [codebase, change]);
 
 	const texts = useMemo(() => codebase && createTexts(codebase.repo), [codebase?.repo.sha, codebase?.key]);
-	return { opening, codebase, progress, texts, change, update, updating };
+	return { opening, codebase, progress: kept?.progress, isKept: kept?.isKept ?? true, texts, change, update, updating };
 }

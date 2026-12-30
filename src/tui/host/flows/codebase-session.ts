@@ -206,7 +206,7 @@ export class StudySession implements Study {
     while (true) {
       const studied = this.studied!;
       const answer = await this.show(() => overviewPage({
-        now: new Date(this.now()), title: studied.title, index: studied.copy.index, atlas: studied.atlas, course: studied.course, record: studied.progress.course,
+        now: new Date(this.now()), index: studied.copy.index, atlas: studied.atlas, course: studied.course, record: studied.progress.course,
         story: studied.story === undefined ? undefined : studied.story?.story ?? null, trouble: studied.trouble, due: studied.due, cardsDue: cards.length,
         isOnForge: studied.copy.place.folder === null, rows: view.codebase.height,
       }));
@@ -232,7 +232,7 @@ export class StudySession implements Study {
     if (this.studied!.course?.units.length) return studyCourse(this, goesOn);
     await this.waitForLessons();
     if (this.studied!.course?.units.length) return studyCourse(this, goesOn);
-    if (this.studied!.course) await this.tell("Course", [{ kind: "words", text: "There is too little code here to ask fair questions about. Its parts and its story are there to read." }]);
+    if (this.studied!.course) await this.tell("Course", [{ kind: "words", text: `${this.studied!.course.promise} Its parts and its story are there to read.` }]);
   }
 
   /** The course is still being made: says so until it is there or the learner goes back. */

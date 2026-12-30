@@ -1,7 +1,8 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { KeatingGlyph } from "../../design-system/glyphs";
 import { Button, Kbd, Sheet } from "../../design-system/kit";
-import { findInside } from "../../keating/codebase/find";
+import { findInside, type Found } from "../../keating/codebase/find";
+import { inTurns } from "../../keating/codebase/steps";
 import { findByName } from "../../keating/codebase/tree";
 import { CodeSpans } from "../lesson/CodeSpans";
 import { useDesk } from "./desk";
@@ -26,15 +27,15 @@ const MOST_BYTES = 6_000_000;
 
 const fileName = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 
-/** Goes to a file, a name, a place that answers a question or a line of text without leaving the keyboard. */
-export function Finder({ open, onClose }: { open: boolean; onClose(): void }) {
+/** Goes to a file, a name, a place that answers a question or a line of text without leaving the keyboard. `onGo` hears that something was chosen, before it opens. */
+export function Finder({ open, onClose, onGo }: { open: boolean; onClose(): void; onGo(): void }) {
 	const desk = useDesk();
 	const { navigator: { index }, texts, tour } = desk;
 	const [query, setQuery] = useState("");
 	const [chosen, setChosen] = useState(0);
 	const [held, setHeld] = useState<ReadonlyMap<string, string>>(new Map());
 	const [reading, setReading] = useState(false);
-	const [inside, setInside] = useState<{ query: string } & ReturnType<typeof findInside>>();
+	const [inside, setInside] = useState<{ query: string } & Found>();
 	const id = useId();
 	const input = useRef<HTMLInputElement>(null);
 	const list = useRef<HTMLDivElement>(null);
@@ -50,18 +51,22 @@ export function Finder({ open, onClose }: { open: boolean; onClose(): void }) {
 	const names = useMemo(() => wanted ? findByName(index, wanted, 12) : [], [index, wanted]);
 	useEffect(() => {
 		if (!open || !wanted) return setInside(undefined);
-		const timer = setTimeout(() => setInside({ query: wanted, ...findInside(index, held, wanted, names) }), PAUSE);
-		return () => clearTimeout(timer);
+		const controller = new AbortController();
+		const timer = setTimeout(async () => {
+			const found = await inTurns(findInside(index, held, wanted, names), controller.signal);
+			if (found) setInside({ query: wanted, ...found });
+		}, PAUSE);
+		return () => { clearTimeout(timer); controller.abort(); };
 	}, [open, wanted, index, held, names]);
 	const groups = useMemo((): Group[] => {
-		const go = (action: () => void) => () => { onClose(); action(); };
+		const go = (action: () => void) => () => { onClose(); onGo(); action(); };
 		if (!wanted) return [{ title: "In the course", rows: tour.stops.slice(0, 8).map((stop) => ({ key: stop.id, glyph: "route", name: stop.title, detail: stop.path, open: go(() => desk.openStop(stop.id)) })) }];
 		return [
 			{ title: "Names", rows: names.map((match) => ({ key: `${match.kind}:${match.path}:${match.name}:${match.startLine ?? 0}`, glyph: match.kind === "file" ? "doc" : "code", name: match.name, detail: match.detail, open: go(() => desk.open(match.startLine ? { path: match.path, startLine: match.startLine, endLine: match.endLine } : { path: match.path })) })) },
 			{ title: "Places about this", rows: (inside?.places ?? []).map(({ path, startLine, endLine, symbol, preview }) => ({ key: `about:${path}:${startLine}:${symbol ?? ""}`, glyph: "target", name: symbol ?? fileName(path), detail: `${path}:${startLine} · ${preview}`, open: go(() => desk.open({ path, startLine, endLine })) })) },
 			{ title: "Lines with this text", rows: (inside?.lines ?? []).map(({ path, line, text }) => ({ key: `text:${path}:${line}`, glyph: "search", name: text, detail: `${path}:${line}`, open: go(() => desk.open({ path, startLine: line, endLine: line })) })) },
 		];
-	}, [wanted, names, inside, tour, onClose, desk]);
+	}, [wanted, names, inside, tour, onClose, onGo, desk]);
 	const rows = groups.flatMap((group) => group.rows);
 	const position = Math.min(chosen, Math.max(0, rows.length - 1));
 	useEffect(() => setChosen(0), [wanted]);

@@ -45,6 +45,40 @@ describe("PostHog analytics privacy", () => {
 		}
 	});
 
+	test("says that somebody read code or a paper, and never which", () => {
+		for (const [path, masked] of [
+			["/code/someone/private-name", "/code/:repository"],
+			["/code/github.com/someone/private-name/pull/12/files", "/code/:repository"],
+			["/code/rad:zPrivateName", "/code/:repository"],
+			["/Code/https://tangled.org/someone.example/private-name", "/code/:repository"],
+			["//code/someone/private-name/", "/code/:repository"],
+			["/c%6Fde/someone%2Fprivate-name", "/code/:repository"],
+			["/papers/arxiv/private-name", "/papers/:paper"],
+			["/papers/doi/10.1000/private-name", "/papers/:paper"],
+			["/codebases/radicle.network/private-name/course.json", "/codebases/:repository"],
+			["/learn/private-name", "/learn/:courseId"],
+			["/u/did:plc:private-name", "/u/:did"],
+			["/review/sessions/private-name", "/review/sessions/:sessionId"],
+		] as const) {
+			for (const address of [path, `${path}?view=map&path=private-name#L12`, `https://chat.keating.help${path.replace(/^\/\//, "/")}?view=map`]) {
+				expect([address, analyticsUrl(address)]).toEqual([address, address.startsWith("https:") ? `https://chat.keating.help${masked}` : masked]);
+				const event = sanitizeAnalyticsProperties({ $current_url: address, $pathname: path, title: "someone/private-name, a course", $elements_chain: `a:attr__href="${path}"`, next: address });
+				expect(JSON.stringify({ ...event, $elements_chain: "" })).not.toContain("private-name");
+				expect("title" in event).toBe(false);
+			}
+		}
+		for (const path of ["/code", "/code/", "/papers", "/papers/", "/papers/index.json", "/codebases/index.json", "/learn", "/review/latest-commit", "/codes/x"]) expect(analyticsPath(path)).toBe(path);
+		expect(sanitizeAnalyticsProperties({ $current_url: "https://keating.help/pricing", title: "Pricing" }).title).toBe("Pricing");
+	});
+
+	test("records that a source was asked, and not for what", () => {
+		for (const name of ["https://api.github.com/repos/someone/private-name/git/trees/abc?recursive=1", "https://raw.githubusercontent.com/someone/private-name/abc/a.ts", "https://arxiv.org/pdf/private-name", "https://doi.org/10.1000/private-name", "https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=private-name"])
+			expect(sanitizeReplayRequest({ name }).name).toBe(`${new URL(name).origin}/:source`);
+		for (const name of ["https://knot.private-name.example/xrpc/sh.tangled.repo.tree?repo=private-name", "https://seed.private-name.example/api/v1/repos/rad:zPrivate/commits"])
+			expect(sanitizeReplayRequest({ name }).name).toBe("https://:server/:source");
+		expect(sanitizeReplayRequest({ name: "https://keating.help/api/papers/pdf?address=private-name" }).name).toBe("https://keating.help/api/papers/pdf");
+	});
+
 	test("masks every spelling of a private path that the app's router accepts", () => {
 		const root = createRootRoute();
 		const routes = ["/s/$shareId", "/courses/join/$token", "/rooms/join/$token", "/courses/$courseId", "/usage/evolution/$evolutionId"];

@@ -9,6 +9,7 @@ import { isBot } from "./accounts.js";
 import type { Material } from "./changes.js";
 import type { ChangelogEntry } from "./documents.js";
 import { itemQuote, itemWorth, withoutReference } from "./notes.js";
+import { seenFrom } from "./places.js";
 import { isSameQuote, type Sources } from "./sources.js";
 import { fitQuote, plainLine, quoteAround, readability, readable, sentencesOf, withoutReferences } from "./text.js";
 import { readTrends } from "./trends.js";
@@ -52,7 +53,7 @@ function readPlans({ files, index, changes }: Material, sources: Sources, change
   const found: StoryQuote[] = [];
   const add = (text: string | null | undefined, source: () => string) => { if (text && found.length < MOST_PLANNED && !found.some((quote) => isSameQuote(quote, { text }))) found.push({ text, source: source() }); };
 
-  const roadmaps = [...files.keys()].filter((path) => ROADMAP.test(baseName(path)) && path.split("/").length <= 3 && !/(?:^|\/)(?:node_modules|vendor|fixtures?|tests?|examples?)\//i.test(path)).sort((a, b) => Number(!/road/i.test(a)) - Number(!/road/i.test(b)) || a.split("/").length - b.split("/").length || compareText(a, b));
+  const roadmaps = [...files.keys()].filter((path) => ROADMAP.test(baseName(path)) && seenFrom(index.repo.subpath, path).split("/").length <= 3 && !/(?:^|\/)(?:node_modules|vendor|fixtures?|tests?|examples?)\//i.test(path)).sort((a, b) => Number(!/road/i.test(a)) - Number(!/road/i.test(b)) || a.split("/").length - b.split("/").length || compareText(a, b));
   for (const path of [...roadmaps.slice(0, 2), ...(index.readme ? [index.readme.path] : [])]) {
     for (const { text, line, endLine, title } of comingIn(files, path, roadmaps.includes(path))) add(text, () => sources.lines("document", path, line, endLine, title));
   }

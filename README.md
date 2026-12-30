@@ -112,10 +112,10 @@ Without a model connected, the app offers to connect one first. `keating login` 
 
 ```bash
 cd my-project
-NITRO_HOST=127.0.0.1 keating web      # then open http://localhost:3000
+keating web      # then open http://localhost:3000
 ```
 
-This serves the web app together with the files of the project you are in. **It has no password.** With `NITRO_HOST=127.0.0.1` only this computer can reach it. Without that, everybody on your network can open it and read the files of the project.
+This serves the web app together with the files of the project you are in. Only this computer can reach it. **It has no password**, so with `--listen=0.0.0.0` everybody on your network can open it and read the files of the project.
 
 `keating web` needs Keating from npm, pnpm or Bun, or a checkout that you have built. [Operations](docs/operations.md#serving-the-web-agent) says who can reach what, and how to let the tutor run code on the server or in a sandbox.
 

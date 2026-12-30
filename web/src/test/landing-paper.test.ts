@@ -17,7 +17,7 @@ const page = paper.pages[PAPER.page - 1]!;
 it("names the paper, its authors and its licence as the index does", () => {
   expect(entry).toMatchObject({ key: PAPER.key, title: PAPER.title, venue: PAPER.venue, year: PAPER.year, pages: PAPER.pages, source: PAPER.source });
   expect(entry.licence).toMatchObject(PAPER.licence);
-  expect(PAPER.authors).toBe(`${entry.authors[0]} and ${entry.authors.length - 1} others`);
+  expect<string>(PAPER.authors).toBe(`${entry.authors[0]} and ${entry.authors.length - 1} others`);
   expect(readerPath("paper", PAPER.source)).toEqual({ path: PAPER.address });
   expect(pageAddress(13)).toBe("/papers/doi/10.1371/journal.pone.0088329?page=13");
 });

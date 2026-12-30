@@ -73,7 +73,7 @@ learner, the sessions, and the evening they all share.
 ## Documentation visual coverage
 
 The learner guides show pictures of the running apps. The
-[capture notes](../scripts/docs-site/README.md#screenshot-contract) say what a
+[capture notes](../scripts/docs-site/README.md#pictures) say what a
 picture and its caption need, and where its source is recorded. The
 [terminal guide](../docs/sacred-tui.md#component-workshop-and-still-frames) has
 stills of its own.

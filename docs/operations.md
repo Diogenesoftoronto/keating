@@ -11,7 +11,7 @@ This page is for two kinds of reader.
 
 ```bash
 cd my-project
-NITRO_HOST=127.0.0.1 keating web
+keating web
 ```
 
 Then open <http://localhost:3000>. `keating web 8080` uses another port, and `--root=PATH` another folder.
@@ -27,10 +27,10 @@ node ./bin/keating.js web
 
 ### Who can reach it
 
-**`keating web` listens on every network interface of the computer.** It has no password, and no option to change that. `NITRO_HOST=127.0.0.1` in front of it, as above, keeps it to this computer. Without that, anybody who can reach the computer over the network can:
+**Only the computer it runs on.** `keating web` has no password, and no option to add one. `--listen=0.0.0.0` opens it on every network interface, and `NITRO_HOST` does the same. Then anybody who can reach the computer over the network can:
 
 - open the app and use it. Their chats and their keys stay in their own browser, not in yours.
-- read the files in your project folder, up to 2 MiB each. `/api/project-files/` leaves out only `.git`, `node_modules` and what the `.gitignore` and `.ignore` at the top of that folder name. A `.env` file that no such line names can be read. With `--no-ignore`, the ignored files can be read too.
+- read the files in your project folder, up to 2 MiB each. `/api/project-files/` leaves out `.git`, `node_modules` and what the `.gitignore` and `.ignore` at the top of that folder name. With `--no-ignore`, the ignored files can be read too. Files that hold secrets by custom, such as `.env`, `.npmrc`, private keys and the folders `.ssh` and `.aws`, are never handed out. A secret in any other file is.
 - in [remote mode](#remote-mode), give work to your runtime. The server adds your token for whoever asks.
 - use the other parts of the server, such as sharing a chat, which it then stores.
 
@@ -54,12 +54,12 @@ In the default mode there are no native programs, no Docker, no access to the re
 ### Host mode
 
 ```bash
-NITRO_HOST=127.0.0.1 keating web --host --allow-local-exec --root=/srv/my-project
+keating web --host --allow-local-exec --root=/srv/my-project
 ```
 
 The tutor can then run commands, and list, read, write and edit files in the project folder. `--host` alone is not enough: without `--allow-local-exec`, the app shows "Host execution unavailable". `--allow-local-exec` in another mode still lets the tutor run commands and write files on this computer.
 
-- Requests from another computer are refused, and so are requests from another website in your browser.
+- Requests from another computer are refused, and so are requests from another website in your browser. The page has to be open at `localhost`.
 - Files, and the folder a command starts in, must be inside the project folder. A link that leads out of it is refused.
 - A command is stopped after 30 seconds, or after as long as the tutor asks for, at most 120. Of each output stream, 512 KiB are kept.
 
@@ -69,7 +69,7 @@ The tutor can then run commands, and list, read, write and edit files in the pro
 
 ```bash
 export KEATING_WEB_REMOTE_AUTH_TOKEN=...   # stays on the server
-NITRO_HOST=127.0.0.1 keating web --remote \
+keating web --remote \
   --remote-provider=microsandbox \
   --remote-endpoint=http://127.0.0.1:8787
 ```

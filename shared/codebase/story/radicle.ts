@@ -132,7 +132,7 @@ export function createRadicleHistoryReader({ id, host, sha }: RadicleHistoryTarg
       const accounts = accountsByName(clues);
       for (const commit of [...commits, ...beginnings]) commit.handle ??= accounts.get(commit.author) ?? null;
 
-      const some = (what: string, read: number, all: number | null) => read && (all ?? 0) > read ? [`Of ${inFigures(all!)} ${what}, only the latest ${inFigures(read)} were read.`] : [];
+      const some = (what: string, read: number, all: number | null) => (all ?? 0) <= read || missed.has(`its ${what}`) ? [] : [read ? `Of ${inFigures(all!)} ${what}, only the latest ${inFigures(read)} were read.` : `The seed counts ${inFigures(all!)} ${what} and sent none of them.`];
       return {
         commits, complete: log.complete, discussions, releases: releasesIn(about.tags, commits, (commit) => radicleUrl(id, home, { commit })), sessions: [],
         readAt: new Date(now()).toISOString(), accounts: called.pages, ...(keepers.length ? { keepers } : {}), ...(beginnings.length ? { beginnings } : {}),
