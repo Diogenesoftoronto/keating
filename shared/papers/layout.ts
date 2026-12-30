@@ -22,6 +22,8 @@ interface Line {
   font: string;
   /** Every word of it is in one font. */
   uniform: boolean;
+  /** The largest letters of a word in it, where most of the line is in a smaller type: code, inside a sentence. */
+  tallest?: number;
   raised: Array<[number, number]>;
   lowered: Array<[number, number]>;
   /** Parts of it stand above each other, as in a fraction, so that no row of letters says it. */
@@ -72,6 +74,7 @@ const JUST_AN_ADDRESS = /^(?:doi:?\s*)?(?:https?:\/\/\S+|10\.\d{4,9}\/\S+)$/i;
 /** Some publishers' fonts give their signs the codes of other letters. */
 const MISCODED = new Map([["þ", "+"], ["¼", "="], ["ð", "("], ["Þ", ")"], ["=", "/"]]);
 const MATHS = /[=≤≥<>∑∫∏√∂∞≈∝∼→←×÷±−∈∀∃·⋅∇λσμθαβγδεφψω]/;
+const MATHS_LETTER = /[\u{1d400}-\u{1d7ff}\u210e]/u;
 /** Signs that hold what stands over, under or beside them, and codes for which a file does not say what they look like. */
 const SPREADS = /[√∑∫∏\u0000-\u001f\uE000-\uF8FF\uFFFD]/;
 
@@ -126,6 +129,11 @@ function decoded(pages: readonly PageText[]): readonly PageText[] {
   const body = commonest(all.map((run) => [run.font, run.text.length] as const));
   const plain = (run: TextRun): TextRun => run.font === body ? run : { ...run, text: run.text.replace(/[þ¼ðÞ=]/g, (sign) => MISCODED.get(sign)!) };
   return pages.map((page) => ({ ...page, runs: page.runs.map(plain) }));
+}
+
+/** Letters that a formula has from the mathematical alphabets, as the plain letters they are: a screen reader says those, and every font has them. */
+function plainLetters(pages: readonly PageText[]): readonly PageText[] {
+  return pages.map((page) => page.runs.some((run) => MATHS_LETTER.test(run.text)) ? { ...page, runs: page.runs.map((run) => ({ ...run, text: run.text.replace(new RegExp(MATHS_LETTER, "gu"), (letter) => letter.normalize("NFKC")) })) } : page);
 }
 
 /** Accents that a file draws as signs of their own, over or under a letter, and what makes each a part of that letter. */
@@ -229,6 +237,8 @@ function lineOf(runs: TextRun[]): Line {
   const worded = main.filter((run) => /\p{L}{2}/u.test(run.text));
   line.font = commonest((worded.length ? worded : main).map((run) => [run.font, run.text.length] as const))!;
   line.uniform = worded.every((run) => run.font === line.font);
+  const tallest = Math.max(size, ...runs.filter((run) => near(run.y, y, 0.02 * size) && /\p{L}{3}/u.test(run.text)).map((run) => run.size));
+  if (tallest > size) line.tallest = tallest;
   return line;
 }
 
@@ -362,7 +372,8 @@ function breaks(block: readonly Line[], line: Line, column: Column | undefined, 
   const size = Math.max(line.size, last.size);
   // A row of cells, or a formula drawn in pieces.
   if (step < 0.45 * size) return false;
-  if (step > Math.max(pitch * 1.32, 1.5) * size || !near(line.size, last.size, size * 0.07)) return true;
+  const [tall, above] = [line.tallest ?? line.size, last.tallest ?? last.size];
+  if (step > Math.max(pitch * 1.32, 1.5) * size || (!near(line.size, last.size, size * 0.07) && !near(tall, above, tall * 0.07))) return true;
   const ended = ENDS_SENTENCE.test(last.text);
   if ((ended && CAPTION.test(line.text)) || BULLET.test(line.text)) return true;
   if (!column) return false;
@@ -561,6 +572,8 @@ function readFront(sheet: Sheet, body: Style, marked: ReadonlySet<string>): void
   const flow = sheet.drafts.filter((draft) => draft.column !== MARGIN);
   const begins = (draft: Draft) => {
     const text = words(draft);
+    // Where many authors work takes up as much room as a paragraph does.
+    if (/^1\s*\p{Lu}/u.test(text) && (text.match(/\b(?:Universit|Institut|Department|School|Hospital|Centre|Center|Laborator|College|Foundation|Museum)/g)?.length ?? 0) > 2) return false;
     return MAIN.test(named(text)) || marked.has(letters(text)) || /^(?:abstract|summary)\b/i.test(text)
       || (isProse(draft, body) && text.length > 260) || (text.length > 420 && !isGrid(draft));
   };
@@ -581,6 +594,16 @@ function readFront(sheet: Sheet, body: Style, marked: ReadonlySet<string>): void
   sheet.drafts = [title, ...sheet.drafts.filter((draft) => alive(draft) && draft !== title && (draft.column === MARGIN || foot(draft) > top(title)))];
   for (const draft of sheet.drafts) if (!draft.kind && draft.column !== MARGIN && foot(draft) <= start + 2) draft.kind = "byline";
   const order = (draft: Draft) => draft.kind === "title" ? 0 : draft.kind === "byline" ? 1 : 2;
+  // The last line of the addresses is often short enough to fit in the first column.
+  for (const [at, draft] of sheet.drafts.entries()) {
+    const wide = sheet.drafts[at - 1];
+    const line = draft.lines[0]!;
+    if (draft.kind !== "byline" || draft.column !== 0 || draft.lines.length > 1 || wide?.kind !== "byline" || wide.column !== ACROSS || !/^1\s*\p{Lu}/u.test(words(wide)) || !/^\p{L}/u.test(line.text)) continue;
+    if (!near(line.size, sizeOf(wide), 0.07 * line.size) || line.y - wide.lines.at(-1)!.y > 1.5 * line.size) continue;
+    wide.lines.push(line);
+    draft.lines = [];
+  }
+  sheet.drafts = sheet.drafts.filter(alive);
   const names = sheet.drafts.filter((draft) => draft.kind === "byline");
   for (const draft of names) draft.lines = draft.lines.map((line, at, all) => nameLine(line, all[at + 1]));
   // Authors may stand side by side, each with an address. What crosses the columns comes before or after all of them.
@@ -601,8 +624,19 @@ function readCaptions(sheet: Sheet, body: Style): void {
     // The first row of a table may follow its caption as closely as the next line would.
     const row = draft.lines.findIndex((line, at) => at > 0 && draft.lines[at + 1] && Math.abs(draft.lines[at + 1]!.y - line.y) < 0.75 * line.size);
     if (row > 0) sheet.drafts.splice(at + 1, 0, { lines: draft.lines.splice(row), column: draft.column });
-    if (/table/i.test(label) || isBody(draft, body)) continue;
     const { size } = draft.lines[0]!;
+    if (/table/i.test(label)) {
+      // The second line of its title, set in the middle under the first. A row of cells has others beside it.
+      const next = sheet.drafts[at + 1];
+      const line = next?.lines[0];
+      if (next && line && !next.kind && next.lines.length === 1 && (next.column === draft.column || draft.column === ACROSS) && line.y - draft.lines.at(-1)!.y < 1.6 * size && near(line.size, size, 0.07 * size) && line.font === draft.lines.at(-1)!.font
+        && /^\p{Ll}/u.test(line.text) && !ENDS_SENTENCE.test(words(draft)) && !sheet.drafts.some((other) => other !== next && other.lines.some((beside) => near(beside.y, line.y, 0.5 * size)))) {
+        draft.lines.push(line);
+        next.lines = [];
+      }
+      continue;
+    }
+    if (isBody(draft, body)) continue;
     const follows = (next: Draft) => alive(next) && !next.kind && near(next.lines[0]!.size, size, 0.07 * size) && !captionLabel(words(next)) && !isGrid(next);
     // Its first sentence may be set apart from the rest, and the rest may go on in the next column.
     for (const next of sheet.drafts.slice(at + 1)) {
@@ -785,7 +819,7 @@ function bareReferences(sheets: readonly Sheet[], body: Style): Draft | undefine
 const KEPT_HYPHEN = /(?:^|[^\p{L}])(?:self|non|well|high|low|semi|cross|long|short|large|small|two|three|four|five|half|full|quasi|[a-z])$/iu;
 
 /** What often stands after a hyphen, behind a word of its own: "rule-based", "task-specific". */
-const SECOND_HALF = /^(?:aware|based|controlled|dependent|dimensional|directed|driven|free|frequency|generated|layer|level|matched|order|rated|related|reported|scale|shaped|specific|term|trained|tuned|weighted)$/i;
+const SECOND_HALF = /^(?:assisted|associated|aware|based|blinded|centred|centered|confined|controlled|dependent|dimensional|directed|driven|free|frequency|funded|generated|guided|induced|initiated|layer|level|matched|mediated|order|oriented|paced|rated|recorded|related|reported|scale|shaped|specific|sponsored|term|trained|tuned|weighted)$/i;
 
 /** What often stands before one: "slow-flowing", "single-subject". It is one only when the rest is a word too. */
 const FIRST_HALF = /^(?:fast|multi|single|slow)$/i;
@@ -838,6 +872,35 @@ function written(drawn: readonly Line[], vocabulary: Vocabulary): Written {
   const out: Written = { text: first!.text, ...(first!.raised.length ? { raised: [...first!.raised] } : {}), ...(first!.lowered.length ? { lowered: [...first!.lowered] } : {}) };
   for (const line of rest) append(out, line, vocabulary);
   return out;
+}
+
+/** Fonts in which every letter is as wide as the next, and how wide that is for its height. */
+function typewriters(pages: readonly PageText[]): ReadonlyMap<string, number> {
+  const out = new Map<string, number>();
+  for (const [font, runs] of grouped(pages.flatMap((page) => page.runs).filter((run) => run.text.length > 2 && run.size >= 1), (run) => run.font)) {
+    const widths = runs.map((run) => run.width / (run.text.length * run.size));
+    if (new Set(runs.map((run) => run.text)).size > 2 && widths[0]! > 0.4 && widths.every((width) => near(width, widths[0]!, 0.004))) out.set(font, widths[0]!);
+  }
+  return out;
+}
+
+/** Lines of a program, as far as they go on from the first of `drafts`: several in such a font, which is not that of the text. */
+function listingOf(drafts: readonly Draft[], body: Style, fixed: ReadonlyMap<string, number>): Draft[] {
+  const [first] = drafts;
+  const { font, size } = first!.lines[0]!;
+  if (font === body.font || !fixed.has(font)) return [];
+  const same = (draft: Draft) => !draft.kind && draft.column === first!.column && draft.lines.every((line) => line.uniform && line.font === font && near(line.size, size, 0.05 * size));
+  let end = 0;
+  while (drafts[end] && same(drafts[end]!) && (end === 0 || Math.abs(top(drafts[end]!) - foot(drafts[end - 1]!)) < 2 * size)) end += 1;
+  return drafts.slice(0, end).flatMap((draft) => draft.lines).length > 2 ? drafts.slice(0, end) : [];
+}
+
+/** A program as it stands on the page: every line on its own, set in as far as it is there. */
+function asPrinted(lines: readonly Line[], fixed: ReadonlyMap<string, number>): string {
+  const left = Math.min(...lines.map((line) => line.x));
+  const rows: Line[][] = [];
+  for (const line of lines) if (rows.length && near(line.y, rows.at(-1)![0]!.y, 0.3 * line.size)) rows.at(-1)!.push(line); else rows.push([line]);
+  return rows.map((row) => row.reduce((text, line) => text.padEnd(Math.round((line.x - left) / (fixed.get(line.font)! * line.size))) + line.text, "")).join("\n");
 }
 
 const tidy = (value: number) => Math.round(value * 10) / 10;
@@ -924,7 +987,7 @@ function joinParagraphs(pages: PaperPage[], vocabulary: Vocabulary, body: Style)
   for (const page of pages) {
     page.blocks = page.blocks.filter((block) => {
       if (block.kind !== "paragraph" && block.kind !== "reference") {
-        if (block.kind === "heading" || block.kind === "equation") open = undefined;
+        if (block.kind === "heading" || block.kind === "equation" || block.kind === "listing") open = undefined;
         if (block.kind === "item") open = { block, page };
         return true;
       }
@@ -965,7 +1028,7 @@ function levelled(bookmarks: readonly Bookmark[]): readonly Bookmark[] {
 
 /** Reads a whole document: what is a heading on one page depends on what ordinary text looks like on the others. */
 export function readLayout(pages: readonly PageText[], contents: readonly Bookmark[] = []): PaperPage[] {
-  const read = mended(decoded(accented(pages))).map((page) => ({ page, lines: linesOf(page.runs) }));
+  const read = mended(decoded(accented(plainLetters(pages)))).map((page) => ({ page, lines: linesOf(page.runs) }));
   const every = read.flatMap(({ lines }) => lines);
   if (every.length === 0) return pages.map(({ number, width, height }) => ({ number, width, height, blocks: [] }));
 
@@ -975,6 +1038,7 @@ export function readLayout(pages: readonly PageText[], contents: readonly Bookma
   withoutFurniture(read, body);
   const all = read.flatMap(({ lines }) => lines);
   const vocabulary = vocabularyOf(all);
+  const fixed = typewriters(pages);
 
   // Left and right pages can have their margins on different sides.
   const sides = [0, 1].map((side) => columnsOf(read.filter(({ page }) => page.number % 2 === side).flatMap(({ lines }) => lines), body, true));
@@ -1050,10 +1114,17 @@ export function readLayout(pages: readonly PageText[], contents: readonly Bookma
         queue.unshift(...entries);
         continue;
       }
+      const listing = listingOf([draft, ...queue], body, fixed);
+      if (listing.length) {
+        queue.splice(0, listing.length - 1);
+        const whole: Draft = { ...draft, lines: listing.flatMap((part) => part.lines) };
+        blocks.push({ kind: "listing", text: asPrinted(whole.lines, fixed), box: boxOf(whole) });
+        continue;
+      }
       const text = words(draft);
       const mark = marks.get(page.number)?.get(letters(text));
       if (!draft.kind) {
-        const small = sizeOf(draft) < body.size * 0.93 && (top(draft) > lowest || top(draft) > page.height * 0.75) && !isGrid(draft) && !(inMethods && text.length > 70 && wording(text).share > 0.36);
+        const small = Math.max(sizeOf(draft), ...draft.lines.map((line) => line.tallest ?? 0)) < body.size * 0.93 && (top(draft) > lowest || top(draft) > page.height * 0.75) && !isGrid(draft) && !(inMethods && text.length > 70 && wording(text).share > 0.36);
         if (draft.column === MARGIN || JUST_AN_ADDRESS.test(text) || (page.number === 1 && !near(sizeOf(draft), body.size, 0.3) && IMPRINT.test(text))) draft.kind = "note";
         else if (mark || (looksLikeHeading(draft, body) && (!inReferences || MAIN.test(named(text)) || styleOf(draft.lines[0]!) === main.style))) {
           draft.kind = "heading";

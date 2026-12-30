@@ -243,6 +243,40 @@ describe("readLayout", () => {
     expect(all.find(({ kind }) => kind === "table")!.box.height).toBeLessThan(60);
   });
 
+  test("keeps the lines of a program apart, set in as they are printed, and goes on with the text after it", () => {
+    const code = (text: string, row: number, depth = 0): TextRun => ({ ...run(text, 70 + depth * 4 * 4.8, 224 + row * 10, 8, "code"), width: text.length * 4.8 });
+    const read = readLayout([page(1, [...set(prose(120, 8), 60, 80, 460).runs, code("choose a card", 0), code("if the answer is right:", 1), code("wait longer", 2, 1), code("ask again", 3), ...set(prose(121, 6), 60, 280, 460).runs])]);
+    expect(kinds(read)).toEqual(["paragraph", "listing", "paragraph"]);
+    expect(read[0]!.blocks[1]!.text).toBe("choose a card\nif the answer is right:\n    wait longer\nask again");
+  });
+
+  test("a sentence that names a file in small typewriter letters stays one sentence", () => {
+    const line = (y: number, parts: Array<[string, boolean]>) => { let x = 60; return parts.map(([text, code]) => { const one = { ...run(text, x, y, code ? 8 : 10, code ? "code" : "serif") }; x += one.width; return one; }); };
+    const read = readLayout([page(1, [...set(prose(122, 20), 60, 80, 460).runs, ...set("The answers are kept as they were given and the shorter list of sixteen is", 60, 640, 460).runs,
+      ...line(652, [["results/final/sixteen-answers.json", true], [" and the rules stay in ", false], ["docs/study/rules-as-used.json.", true]]), ...set(prose(123, 3), 60, 664, 460).runs])]);
+    expect(read[0]!.blocks.map(({ text }) => text).join("|")).toContain("of sixteen is results/final/sixteen-answers.json and the rules stay in docs/study/rules-as-used.json.");
+    expect(kinds(read)).not.toContain("note");
+  });
+
+  test("a title of a table that goes on in the middle of the next line is read to its end", () => {
+    const cells = [["Model", "Size", "Fit"], ["Final", "23", "0.67"], ["Basic", "8", "0.61"]].flatMap((row, at) => row.map((cell, column) => run(cell, 80 + column * 120, 330 + at * 12, 8)));
+    const title = "Table 1: The rules answer for faults that were found and were never meant to make any safe-";
+    const read = readLayout([page(1, [run(title, 70, 300), run("guards into claims.", 200, 312), ...cells, ...set(prose(124, 14), 60, 400, 230).runs, ...set(prose(125, 14), 320, 400, 230).runs])]);
+    expect(read[0]!.blocks.find(({ kind }) => kind === "caption")?.text).toBe(title.replace(/-$/, "guards into claims."));
+    expect(kinds(read)).toContain("table");
+  });
+
+  test("letters from the mathematical alphabets are read as the plain letters they are", () => {
+    const read = readLayout([page(1, set(`The chance \u{1d445} of recall falls with the delay \u{1d461}. ${prose(126, 6)}`, 60, 80, 460).runs)]);
+    expect(read[0]!.blocks[0]!.text).toStartWith("The chance R of recall falls with the delay t. ");
+  });
+
+  test("the addresses of many authors belong to them, however long they are", () => {
+    const places = Array.from({ length: 9 }, (_, at) => `${at + 1} Department of Memory, University of ${["Hull", "Oslo", "Bonn"][at % 3]}, ${["Britain", "Norway", "Germany"][at % 3]}`).join(", ");
+    const read = readLayout([page(1, [run("How we forget what we learn", 60, 80, 20, "bold"), run("Ann Lee, Bo Berg and Cy Diaz", 60, 110), ...set(places, 60, 130, 460, { size: 8 }).runs, run("Abstract", 60, 220, 12, "bold"), ...set(prose(127, 12), 60, 240, 460).runs])]);
+    expect(kinds(read)).toEqual(["title", "byline", "byline", "heading1", "paragraph"]);
+  });
+
   test("gives every footnote a block of its own", () => {
     const read = readLayout([page(1, [...set(prose(97, 12), 60, 100, 460).runs, run("1", 60, 685, 5), run("Mostly papers and pages.", 63, 688, 8), run("2", 60, 695, 5), run("Not every one of them.", 63, 698, 8)])]);
     expect(read[0]!.blocks.filter(({ kind }) => kind === "note").map(({ text }) => text)).toEqual(["1Mostly papers and pages.", "2Not every one of them."]);

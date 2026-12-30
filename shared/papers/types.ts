@@ -36,6 +36,8 @@ export interface Box { x: number; y: number; width: number; height: number }
 
 export const BLOCK_KINDS = [
   "title", "byline", "heading", "paragraph", "item", "caption", "reference",
+  // Lines of a program, each on a line of its own in `text`.
+  "listing",
   // Shown as a picture of the page.
   "figure", "table", "equation",
   // Footnotes, margins and imprint.

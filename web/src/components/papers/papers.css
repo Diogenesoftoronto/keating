@@ -85,6 +85,7 @@ nav[data-wide=false] > div > .rd-row :is(span, details) { display: none; }
 .pp-text p[data-kind=item] { margin-block: .35em; padding-inline-start: 1.4em; text-indent: -1.1em; }
 .pp-text p[data-kind=caption] { margin-block: .3em 1.6em; color: var(--ink-soft); font-size: .82em; line-height: 1.5; }
 .pp-text p[data-kind=reference] { margin-block: .4em; padding-inline-start: 1.6em; text-indent: -1.6em; font-size: .82em; line-height: 1.5; }
+.pp-text p[data-kind=listing] { padding: .7em .9em; border: 1px solid var(--line-soft); border-radius: .1923rem; background: var(--paper-deep); font: .74em/1.6 var(--mono-body); white-space: pre-wrap; }
 .pp-text p[data-kind=note] { margin-block: .4em; color: var(--k-ink-faint); font: .68em/1.5 var(--font-ui); }
 .pp-text :is(sup, sub) { font-size: .7em; line-height: 0; }
 .pp-text mark { color: inherit; background: var(--pp-mark); }
