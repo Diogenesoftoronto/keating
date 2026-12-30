@@ -4,6 +4,8 @@ use std::borrow::Cow;
 
 use gpui::{FontFallbacks, SharedString};
 
+use crate::look::{Choices, Typeface};
+
 macro_rules! faces {
     ($($name:literal)*) => {
         [$(Cow::Borrowed(include_bytes!(concat!("../assets/fonts/", $name, ".ttf")).as_slice())),*]
@@ -42,7 +44,7 @@ pub struct Fonts {
     pub display: SharedString,
     /// Program text.
     pub code: SharedString,
-    /// Long passages to read.
+    /// What the tutor writes. The learner chooses it.
     pub reading: SharedString,
     /// The pen: the tutor's questions, and notes in a margin.
     pub margin: SharedString,
@@ -51,7 +53,8 @@ pub struct Fonts {
 }
 
 impl Fonts {
-    pub(crate) fn new(dyslexia_font: bool, high_contrast: bool) -> Self {
+    pub(crate) fn new(choices: &Choices) -> Self {
+        let Choices { dyslexia_font, high_contrast, reply_typeface, .. } = *choices;
         let atkinson = "Atkinson Hyperlegible";
         let ui = match () {
             () if dyslexia_font => atkinson,
@@ -64,7 +67,12 @@ impl Fonts {
             mono: brand("JetBrains Mono").into(),
             display: brand("Space Mono").into(),
             code: "Monaspace Neon".into(),
-            reading: brand("Literata").into(),
+            reading: match reply_typeface {
+                Typeface::Serif => brand("Literata"),
+                Typeface::Sans => ui,
+                Typeface::Mono => brand("JetBrains Mono"),
+            }
+            .into(),
             // The pen is thin, so it gives way when the learner asked for more contrast.
             margin: if high_contrast { ui } else { brand("Keating Margin") }.into(),
             broadside: brand("Keating Broadside").into(),

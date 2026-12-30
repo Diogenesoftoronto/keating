@@ -6,7 +6,7 @@ use std::collections::HashSet;
 
 use unicode_normalization::UnicodeNormalization;
 
-use crate::text::trim;
+use crate::text::{is_space, trim};
 
 /// Words joined by hyphens. A name in the Latin script gets the ASCII key that
 /// is already stored for it; one with letters of another script keeps them.
@@ -21,6 +21,21 @@ pub fn slug(name: &str) -> String {
 pub fn key(name: &str) -> String {
     let slug = slug(name);
     if slug.is_empty() { trim(name).to_lowercase() } else { slug }
+}
+
+/// A topic's name as a heading. Only first letters change, so "DNA" and "newton's" stay.
+pub fn title(name: &str) -> String {
+    let mut is_first = true;
+    let mut title = String::with_capacity(name.len());
+    for letter in trim(name).chars() {
+        if is_first && letter.is_lowercase() {
+            title.extend(letter.to_uppercase());
+        } else {
+            title.push(letter);
+        }
+        is_first = letter == '-' || is_space(letter);
+    }
+    title
 }
 
 /// `c++` and `c#` are not `c`.

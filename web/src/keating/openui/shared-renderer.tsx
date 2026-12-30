@@ -512,7 +512,8 @@ function Quiz({ documentId, documentRevision, node, receipt, disabled, onAction 
 			setSkipped((current) => current.includes(response.questionId) ? current.filter((id) => id !== response.questionId) : current);
 		}
 	};
-	const answers = node.questions.flatMap((question) => responses[question.id] ? [{ questionId: question.id, answer: answerForQuizResponse(responses[question.id]!) }] : []);
+	// A question reports its empty answer as soon as it is shown. One that was skipped has none.
+	const answers = node.questions.flatMap((question) => responses[question.id] && !skipped.includes(question.id) ? [{ questionId: question.id, answer: answerForQuizResponse(responses[question.id]!) }] : []);
 	const answerText = Object.fromEntries(answers.map((answer) => [answer.questionId, answer.answer]));
 	const resolved = node.questions.filter((question) => ready[question.id] || skipped.includes(question.id)).length;
 	const canSubmit = resolved === node.questions.length;

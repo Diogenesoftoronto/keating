@@ -13,6 +13,7 @@ use serde_json::Value;
 use super::{list, number, text};
 use crate::{
     question::Verdict,
+    srs::{self, Rating},
     text::{is_blank, trim},
     time, topic,
 };
@@ -258,16 +259,10 @@ pub fn evidence(feedback: &[Value], quizzes: &[Value], checks: &[Value], reviews
         let note = check["misconception"].as_str().map(str::to_owned);
         Some(Evidence { note, assisted, ..make(check, Kind::Diagnostic, check["score"].as_f64()?, weight) })
     });
-    let reviews = reviews.iter().map(|review| {
-        let score = match review["rating"].as_f64() {
-            Some(0.0) => 0.05,
-            Some(1.0) => 0.45,
-            Some(2.0) => 0.75,
-            _ => 0.9,
-        };
-        // Recalling over a longer time says more.
-        let weight = 0.3 + (number(review, "previousIntervalDays").max(0.0) / 21.0).min(0.7);
-        make(review, Kind::Review, score, weight)
+    let reviews = reviews.iter().filter_map(|review| {
+        let rating = Rating::deserialize(&review["rating"]).ok()?;
+        let (score, weight) = srs::evidence(rating, number(review, "previousIntervalDays"));
+        Some(make(review, Kind::Review, score, weight))
     });
     feedback.chain(quizzes).chain(checks).chain(reviews).collect()
 }

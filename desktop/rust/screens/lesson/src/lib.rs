@@ -1,11 +1,8 @@
-//! The lesson: what the learner and the tutor say, the activities between them,
-//! and the list of lessons beside it.
+//! The first screen of the app: a lesson, and the list of all lessons beside it.
 
-mod composer;
-mod connect;
+mod first_run;
 mod list;
 mod screen;
-mod transcript;
 
 use gpui::AppContext as _;
 use keating_frame::Screen;
@@ -13,7 +10,7 @@ use keating_kit::Glyph;
 
 pub use screen::LessonScreen;
 
-/// The first screen of the app. Its place names a lesson; without a name it opens the last one.
+/// Its place names a lesson; without a name it opens the last one.
 pub const SCREEN: Screen = Screen {
     path: "lesson",
     name: "Lesson",

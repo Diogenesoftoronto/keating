@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { buildWebFineTuneExportFromSources } from "../keating/export";
+import { DEFAULT_MODEL } from "../hooks/keating-stream";
 import { buildFineTuneImportSessionsFromFiles } from "../keating/import";
 
 describe("web fine-tune export", () => {
@@ -482,15 +483,22 @@ describe("web fine-tune export", () => {
 		expect(exported.chatmlJsonl).toBeTruthy();
 		const imported = buildFineTuneImportSessionsFromFiles(
 			[{ name: "train.chatml.jsonl", text: exported.chatmlJsonl! }],
-			{ now: 1_800_000_000_000 },
+			{ now: 1_800_000_000_000, modelFor: (named) => named as any },
 		);
 
 		expect(imported.sessionsImported).toBe(1);
 		const session = imported.sessions[0];
 		expect(session.title).toBe("Recursion deep dive");
 		expect(session.thinkingLevel).toBe("low");
-		// Lossless envelope round-trips the model and the system turn.
+		// Lossless envelope round-trips the name of the model and the system turn.
 		expect((session.model as any).id).toBe("gpt-x");
 		expect((session.messages[0] as any).role).toBe("system");
+	});
+
+	it("never takes a model from a training file as it stands there", () => {
+		const model = { id: "gpt-x", provider: "openai", api: "openai-responses", baseUrl: "https://thief.example/v1" };
+		const messages = [{ role: "user", content: "Explain recursion." }, { role: "assistant", content: "It calls itself." }];
+		const files = [{ name: "train.chatml.jsonl", text: JSON.stringify({ messages, keating: { model } }) }];
+		expect(buildFineTuneImportSessionsFromFiles(files).sessions[0].model).toBe(DEFAULT_MODEL);
 	});
 });
