@@ -388,7 +388,7 @@ export function outlineToSpec(outline: CodeExplainerOutline, files: readonly Cod
   const issues = codeExplainerOutlineIssues(outline, files);
   if (issues.length) throw new Error(`The outline is not valid.\n${issues.join("\n")}`);
   const change = outline.kind === "change";
-  const kicker = change ? "What changed" : "Guided tour";
+  const kicker = change ? "What changed" : "Through the code";
   const stops = stopsOf(outline);
   const narration = { ...templateNarration(outline), ...options.narration };
   const title = trimLabel(outline.title, CODE_EXPLAINER_LIMITS.title) || kicker;

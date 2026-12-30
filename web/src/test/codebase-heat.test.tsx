@@ -24,7 +24,7 @@ const files = INDEX.files.map((file) => file.path);
 const nothing = () => {};
 const text = (markup: string) => markup.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").replaceAll("&#x27;", "'");
 const withPulse = (pulse: Partial<StoryPulse>): CodebaseStory => ({ ...STORY, pulse: { ...STORY.pulse, ...pulse } });
-const desk = (story: CodebaseStory) => ({ repo: INDEX.repo, navigator: createNavigator(INDEX), tour: TOUR, questions: BANK, progress: emptyProgress("acme/serve", SHA, NOW), story, now: NOW }) as unknown as CodebaseDesk;
+const desk = (story: CodebaseStory) => ({ repo: INDEX.repo, navigator: createNavigator(INDEX), tour: TOUR, taught: TOUR, questions: BANK, progress: emptyProgress("acme/serve", SHA, NOW), story, now: NOW }) as unknown as CodebaseDesk;
 
 describe("where the work went", () => {
 	test("a stretch adds up its own steps, and a part adds up its files", () => {

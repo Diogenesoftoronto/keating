@@ -16,7 +16,7 @@ const progress = withStopRead(emptyProgress("acme/serve", SHA, NOW), TOUR.stops[
 const nothing = () => {};
 const level = (props: Partial<MapLevelProps> = {}) => renderToStaticMarkup(<MapLevel map={map} id="" space={PLATE_SPACE} small={PLATE_SPACE} unit={1} states={mapProgress(map.atlas, TOUR, BANK, progress, NOW)}
 	open={nothing} chooseLine={nothing} mode="links" stations={[]} read={new Set(Object.keys(progress.stops))} openStop={nothing} {...props} />);
-const desk = { repo: INDEX.repo, navigator: createNavigator(INDEX), tour: TOUR, questions: BANK, progress, now: NOW } as unknown as CodebaseDesk;
+const desk = { repo: INDEX.repo, navigator: createNavigator(INDEX), tour: TOUR, taught: TOUR, questions: BANK, progress, now: NOW } as unknown as CodebaseDesk;
 const text = (markup: string) => markup.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
 
 describe("a level on the page", () => {

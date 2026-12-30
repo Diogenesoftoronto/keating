@@ -1,7 +1,7 @@
 /** The course of a repository, taken in a real browser from its first page to its last question. */
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import {
-	buildCodebaseIndex, buildCourse, buildQuestions, buildTour, courseChange, courseLessons, createMemorySource, createRepoSource, lessonOfStop, passMark, targetOf, withChange,
+	buildCodebaseIndex, buildCourse, buildQuestions, buildTour, courseChange, courseLessons, createMemorySource, createRepoSource, lessonOfStop, passMark, stopsTaught, targetOf, withChange,
 	type ArrangeActivity, type CheckedActivity, type CodeActivity, type CodebaseCourse, type CourseUnit, type FetchLike, type LocatedRepo, type QuestionActivity, type QuestionQuote,
 } from "../../../shared/codebase/index.js";
 import { madeGitHub } from "../../../test/fixtures/codebase/made-github";
@@ -123,6 +123,8 @@ test.concurrent("a course begins on the first page, and a checkpoint that went w
 	await learner.sit(other!);
 	await at.getByRole("heading", { name: /^Shown: / }).waitFor();
 	await at.getByRole("navigation", { name: "The course" }).getByText(`1 of ${course.units.length} units shown`).waitFor();
+	await at.goto(new URL("/code/", at.url()).href);
+	await at.getByRole("region", { name: "Carry on" }).getByText(`1 of ${course.units.length} units shown`).waitFor();
 	expect(problems).toEqual([]);
 	await opened.close();
 });
@@ -253,6 +255,33 @@ test.concurrent("a link to a stop of the old tour opens the lesson that reads it
 const stepsOf = <Kind extends CodeActivity["kind"]>(kind: Kind) => courseLessons(course).flatMap(({ unit, lesson }) => lesson.activities.flatMap((one) => one.kind === kind ? [{ unit, lesson, step: one as Extract<CodeActivity, { kind: Kind }> }] : []));
 const at = (step: { lesson: { id: string }; step: { id: string } }) => page({ lesson: step.lesson.id, step: step.step.id });
 const isHinted = (one: CodeActivity): one is QuestionActivity => one.kind === "question" && one.question.kind !== "bug-hunt" && one.question.question.hint !== undefined;
+
+test("only what a lesson reads is marked as part of the course", async () => {
+	const { tour } = kept.codebase.documents;
+	const read = stopsTaught(course, tour);
+	const inCourse = [...new Set(read.map((stop) => stop.path))];
+	// The tour goes to more places than the lessons do.
+	const other = tour.stops.find((stop) => !inCourse.includes(stop.path))!;
+	const opened = await visit(`/code/acme/jotter?${new URLSearchParams({ view: "files", path: other.path })}`);
+	const { page: at, problems } = opened;
+	const files = at.getByRole("tree", { name: "Files" });
+	await files.getByRole("treeitem", { name: other.path.split("/").at(-1), exact: true }).waitFor();
+	const about = (path: string) => at.getByRole("article", { name: `About ${path}` });
+	await about(other.path).waitFor();
+	expect(await about(other.path).getByRole("heading", { name: "In the course" }).count()).toBe(0);
+	const closed = files.locator('[aria-expanded="false"]');
+	while (await closed.count()) await closed.first().click();
+	const marked = await files.locator('[role="treeitem"]:has([aria-label="in the course"])').evaluateAll((rows) => rows.map((row) => (row as HTMLElement).title));
+	expect(marked.sort()).toEqual(inCourse.sort());
+
+	await at.keyboard.press("/");
+	const finder = at.getByRole("dialog");
+	await finder.getByText("In the course", { exact: true }).waitFor();
+	for (const { title } of read.slice(0, 8)) expect(await finder.getByText(plain(title)).count(), title).toBeGreaterThan(0);
+	expect(await finder.getByText(plain(other.title)).count()).toBe(0);
+	expect(problems).toEqual([]);
+	await opened.close();
+});
 
 test("an answer says truly what helped with it", async () => {
 	const questions = stepsOf("question");
@@ -464,6 +493,7 @@ test("a pasted link to GitHub becomes a course, and the next visit asks nobody f
 	hub.since();
 	opened = await opened.later("/code/", MONDAY + HOUR);
 	learner = learnerOn(opened);
+	await opened.page.getByRole("region", { name: "Carry on" }).getByText(/^0 of \d+ units shown/).waitFor();
 	await opened.page.getByRole("region", { name: "Carry on" }).getByRole("link", { name: /^acme\/jotter/ }).click();
 	await opened.page.getByRole("button", { name: "Go on with the course" }).click();
 	await opened.page.getByRole("navigation", { name: "The course" }).waitFor();

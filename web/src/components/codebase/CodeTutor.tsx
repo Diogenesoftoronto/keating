@@ -105,7 +105,7 @@ function Tutor({ access, conversation, taken }: { access: string; conversation: 
 	const about = `codebase:${repositoryKey(repo)}${change ? `#${change.change.number ?? change.change.to}` : ""}`;
 	const [stays] = useState(() => arriveAt(about, repo.sha, Date.now()));
 	const host = useMemo((): TutorHost => ({
-		hasMovedOn: stays.length > 1, navigator: desk.navigator, tour: desk.tour, questions: desk.questions, texts: desk.texts, change, history: historyOf(desk.repo),
+		hasMovedOn: stays.length > 1, navigator: desk.navigator, tour: desk.tour, taught: desk.taught, questions: desk.questions, texts: desk.texts, change, history: historyOf(desk.repo),
 		...(desk.readStory ? { story: () => latest.current.desk.readStory!() } : {}),
 		progress: () => latest.current.desk.progress,
 		sight: () => ({ view: latest.current.conversation.view, ...latest.current.conversation.sight, picked: latest.current.conversation.looking, inside: latest.current.desk.inside?.current }),
@@ -117,7 +117,7 @@ function Tutor({ access, conversation, taken }: { access: string; conversation: 
 			return round.map((question) => question.question.prompt);
 		},
 		...(desk.keepFilm ? { keepFilm: (film) => latest.current.desk.keepFilm!(film) } : {}),
-	}), [desk.repo, desk.navigator, desk.tour, desk.questions, desk.texts, desk.readStory === undefined, desk.keepFilm === undefined, change]);
+	}), [desk.repo, desk.navigator, desk.tour, desk.taught, desk.questions, desk.texts, desk.readStory === undefined, desk.keepFilm === undefined, change]);
 	const name = [repositoryName(repo), change && changeName(repo.kind, change.change)].filter(Boolean).join(", ");
 	const document = useMemo((): AgentDocument => ({
 		id: about, home: { name, page: window.location.pathname }, chat, intent: stance, keyProvider: access === "account" ? undefined : access,

@@ -1,6 +1,6 @@
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { useLocation, useNavigate, useParams, useSearch } from "@tanstack/react-router";
-import { isForge, lessonOfStop, type ChangeWalkthrough, type RepoRef, type StoryChange } from "../../../shared/codebase/index.js";
+import { isForge, lessonOfStop, stopsTaught, type ChangeWalkthrough, type RepoRef, type StoryChange } from "../../../shared/codebase/index.js";
 import { AskPanel } from "../components/codebase/AskPanel";
 import { MapPanes } from "../components/codebase/atlas/MapPanes";
 import { ChangeFilm } from "../components/codebase/ChangeFilm";
@@ -108,8 +108,8 @@ function Workspace({ codebase, link, search, state }: { codebase: SavedCodebase;
 	const history = useStoryOf(codebase, view === "overview");
 	const { story } = history;
 	const askedFilms = useAskedFilms(codebase.key);
-	// Practice and the arcade have to know which questions the checkpoints of the course keep for themselves, and there is a film for each of its units.
-	const made = useCourse(codebase, link, view === "course" || view === "practice" || view === "films" || playing);
+	// Practice and the arcade have to know which questions the checkpoints of the course keep for themselves, there is a film for each of its units, and the files and the map mark what it reads.
+	const made = useCourse(codebase, link, (view !== "overview" && view !== "changes") || playing || finding);
 	// A story that is kept with the copy is found in a moment, and an address can lead to one of its units.
 	const taught = made.status === "ready" && history.status !== "looking" ? made.course : undefined;
 	const everyQuestion = useMemo(() => bankWithStory(questions, index, story), [questions, index, story]);
@@ -161,8 +161,9 @@ function Workspace({ codebase, link, search, state }: { codebase: SavedCodebase;
 	const isAsked = useRef(false);
 	const review = useCallback((next: StoryChange) => void navigate({ to: "/code/$", params: { _splat: codeSplat({ ...wholeRepository(link), ...("pull" in next ? next : { ref: next.commit }) }) } }), [navigate, link]);
 
+	const read = useMemo(() => ({ stops: taught ? stopsTaught(taught, tour) : [] }), [taught, tour]);
 	const desk = useMemo((): CodebaseDesk => ({
-		repo: codebase.repo, navigator, texts: texts!, tour, questions: bank, progress: progress!, story, readStory: history.ask, inside, now, help,
+		repo: codebase.repo, navigator, texts: texts!, tour, taught: read, questions: bank, progress: progress!, story, readStory: history.ask, inside, now, help,
 		open(location) {
 			setRequest((count) => count + 1);
 			const where: CodebaseSearch = { path: location.path, ...(location.startLine ? { lines: linesParam({ startLine: location.startLine, endLine: location.endLine ?? location.startLine }) } : {}) };
@@ -190,7 +191,7 @@ function Workspace({ codebase, link, search, state }: { codebase: SavedCodebase;
 		ask: (asked) => setAsking((current) => ({ open: true, request: asked, count: current.count + 1 })),
 		markRead: (id) => change((current) => withStopRead(current, id, Date.now())),
 		answered: (question, credit, helped) => change((current) => withAnswer(current, question, credit, Date.now(), helped)),
-	}), [codebase, index, navigator, texts, tour, bank, progress, story, history.ask, now, help, view, here, search.module, search.film, narrow, go, start, review, change, askedFilms.films, askedFilms.keep]);
+	}), [codebase, index, navigator, texts, tour, read, bank, progress, story, history.ask, now, help, view, here, search.module, search.film, narrow, go, start, review, change, askedFilms.films, askedFilms.keep]);
 
 	// Where the tabs do not all fit, the chosen one is brought into sight.
 	useLayoutEffect(() => {

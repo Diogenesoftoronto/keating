@@ -11,7 +11,7 @@ import { shortHash } from "./hash.js";
 import { splitLines } from "./lex.js";
 import { isSafeRepoPath } from "./source.js";
 import { STORY_BASES, STORY_ROLES } from "./story-types.js";
-import { MUTATION_OPERATORS, type Citation, type CodebaseIndex, type FileTexts, type QuestionCode } from "./types.js";
+import { MUTATION_OPERATORS, type Citation, type CodebaseIndex, type CodebaseTour, type FileTexts, type QuestionCode, type TourStop } from "./types.js";
 import { citation, integer, isCommitId, isTimestamp, isWebAddress, list, nullable, oneOf, prose, shape, text, validateQuestionBank, words, type Check } from "./validate.js";
 
 export interface LineRange {
@@ -195,6 +195,13 @@ export function lessonOfStop(course: CodebaseCourse, stopId: string): { unit: Co
     if (found) return { unit, lesson, activity: found.id };
   }
   return null;
+}
+
+/** The stops that a lesson reads, in the order of the course. The tour has more of them than the lessons have room for. */
+export function stopsTaught(course: CodebaseCourse, tour: Pick<CodebaseTour, "stops">): TourStop[] {
+  const stops = new Map(tour.stops.map((stop) => [stop.id, stop]));
+  const read = new Set(courseLessons(course).flatMap(({ lesson }) => lesson.activities.flatMap((activity) => activity.kind === "read" ? activity.stopId ?? [] : [])));
+  return [...read].flatMap((id) => stops.get(id) ?? []);
 }
 
 /** Credit from 0 to 1 for picking some of a set: what was found, less what was picked wrongly. */

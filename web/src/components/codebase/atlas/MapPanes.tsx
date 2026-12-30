@@ -44,7 +44,7 @@ export interface MapPanesProps {
 /** The map of the repository, and beside it what there is to say about the part in view. */
 export function MapPanes({ at = "", file, hideMargin }: MapPanesProps) {
 	const desk = useDesk();
-	const { navigator: { index }, tour, questions, progress, story, now } = desk;
+	const { navigator: { index }, taught, questions, progress, story, now } = desk;
 	const narrow = useMediaQuery(NARROW);
 	const map = codebaseMap(index);
 	const node = map.atlas.locate(at);
@@ -59,11 +59,11 @@ export function MapPanes({ at = "", file, hideMargin }: MapPanesProps) {
 	const [stored, setHere] = useState(fresh);
 	const here = stored.id === id ? stored : fresh;
 	const change = (next: Partial<Here>) => setHere({ ...here, ...next });
-	const states = useMemo(() => mapProgress(map.atlas, tour, questions, progress, now), [map, tour, questions, progress, now]);
-	const stations = useMemo(() => stationsOn(map.atlas, id, tour), [map, id, tour]);
+	const states = useMemo(() => mapProgress(map.atlas, taught, questions, progress, now), [map, taught, questions, progress, now]);
+	const stations = useMemo(() => stationsOn(map.atlas, id, taught), [map, id, taught]);
 	const read = useMemo(() => new Set(Object.keys(progress.stops)), [progress.stops]);
 	const quiz = useMemo(() => blankMap(plate), [plate]);
-	const mode: MapMode = here.blank && quiz ? "blank" : (shown === "route" && tour.stops.length) || (shown === "heat" && record) ? shown : "links";
+	const mode: MapMode = here.blank && quiz ? "blank" : (shown === "route" && taught.stops.length) || (shown === "heat" && record) ? shown : "links";
 	const heat = useMemo(() => (mode === "heat" && record ? { heat: record, step, when: stretchName(record, story!, step) } : undefined), [mode, record, story, step]);
 
 	const right = plate.rows.flat().filter((box) => here.chosen[box.id] === box.name).length;
@@ -102,7 +102,7 @@ export function MapPanes({ at = "", file, hideMargin }: MapPanesProps) {
 	const main = <section className="ca" aria-label="Map of the repository">
 		{!file && <header className="ca-head">
 			{trail}
-			<Segmented label="What the map shows" size="sm" value={mode} onChange={show} options={[{ value: "links", label: "What uses what" }, ...(record ? [{ value: "heat" as const, label: "What is changing" }] : []), ...(tour.stops.length ? [{ value: "route" as const, label: "The course" }] : []), ...(quiz ? [{ value: "blank" as const, label: "Name the parts" }] : [])]} />
+			<Segmented label="What the map shows" size="sm" value={mode} onChange={show} options={[{ value: "links", label: "What uses what" }, ...(record ? [{ value: "heat" as const, label: "What is changing" }] : []), ...(taught.stops.length ? [{ value: "route" as const, label: "The course" }] : []), ...(quiz ? [{ value: "blank" as const, label: "Name the parts" }] : [])]} />
 			<p className="ca-caption"><CodeSpans text={caption} /></p>
 		</header>}
 		<MapStage map={map} id={id} reader={file?.reader(trail)} states={states} mode={mode} stations={stations} read={read} blank={blank} heat={heat} start={nothingYet ? plate.doors.find((door) => plate.rows.flat().some((box) => box.id === door.box))?.box : undefined} narrow={narrow}

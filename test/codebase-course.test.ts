@@ -8,7 +8,7 @@ import { arrange, callOrder, impact, longestChain, reading, readingOfExample, tr
 import { CourseCode, type Site } from "../shared/codebase/course-code.js";
 import { literalArguments, tryIt } from "../shared/codebase/course-try.js";
 import {
-  arrowKey, buildCourse, courseLessons, courseProblems, givesAway, gradeArrange, gradeImpact, gradeWire, isChecked, lessonOfStop, minutesFor, overlaps, passMark, restsOn, shows, studyTime, unitActivities, validateCodebaseCourse,
+  arrowKey, buildCourse, courseLessons, courseProblems, givesAway, gradeArrange, gradeImpact, gradeWire, isChecked, lessonOfStop, minutesFor, overlaps, passMark, restsOn, shows, stopsTaught, studyTime, unitActivities, validateCodebaseCourse,
   type ArrangeActivity, type CheckedActivity, type CodeActivity, type CodebaseCourse, type CourseUnit, type TraceActivity,
 } from "../shared/codebase/course.js";
 import { seededRandom, shortHash } from "../shared/codebase/hash.js";
@@ -279,6 +279,10 @@ describe("a tour and a question bank", () => {
       if (unit.kind === "part") expect(unit.modules).toContain(stop.module);
     }
     expect(lessonOfStop(course, "nowhere")).toBeNull();
+    // What is marked as part of the course is what a lesson reads, and nothing else.
+    expect(stopsTaught(course, tour).map(({ id }) => id).sort()).toEqual(read.map(({ stop }) => stop.id).sort());
+    expect(stopsTaught(course, tour)[0]).toEqual(read[0]!.stop);
+    expect(stopsTaught(course, { stops: [] })).toEqual([]);
     // The film of a unit shows what its lessons have the learner read.
     expect(course.units.flatMap((unit) => unit.film ?? []).sort()).toEqual(read.map(({ stop }) => stop.id).sort());
     // Of a tour made for the repository, lessons read most.

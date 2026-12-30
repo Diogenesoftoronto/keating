@@ -42,7 +42,7 @@ export function PartNote({ map, node, record, chooseLinks, takeBlank }: { map: C
 	const questions = useMemo(() => questionsIn(map.atlas, node, desk.questions), [map, node, desk.questions]);
 	const inside = useMemo(() => node.files.map((position) => index.files[position]!), [node, index]);
 	const paths = useMemo(() => new Set(inside.map((file) => file.path)), [inside]);
-	const stops = desk.tour.stops.filter((stop) => paths.has(stop.path));
+	const stops = desk.taught.stops.filter((stop) => paths.has(stop.path));
 	const key = useMemo(() => [...inside].filter((file) => file.category === "source").sort((a, b) => b.rank - a.rank).slice(0, KEY_FILES), [inside]);
 	const named = desk.progress.questions[blankMapId(node.id)];
 	const name = fullName(node);
@@ -60,7 +60,7 @@ export function PartNote({ map, node, record, chooseLinks, takeBlank }: { map: C
 		</div>
 		{named && <p className="cb-faint"><KeatingGlyph name={named.right ? "check" : "quiz"} size={13} /> {named.right ? "You named every part here" : "You have not named every part here yet"}, {ago(named.answeredAt, desk.now)}{isDue(named, desk.now) ? ". It is due again" : ""}.</p>}
 		{desk.story && (whole ? <StandingOut /> : <PartStory id={node.id} />)}
-		{stops.length > 0 && <section><h4>In the course <span>{stops.length}</span></h4><ul className="cb-links">{stops.slice(0, SHOWN).map((stop) => <li key={stop.id}><button type="button" onClick={() => desk.openStop(stop.id)}><span>{desk.progress.stops[stop.id] && <KeatingGlyph name="check" size={12} label="Read" />} {desk.tour.stops.indexOf(stop) + 1}. <CodeSpans text={stop.title} /></span></button></li>)}</ul></section>}
+		{stops.length > 0 && <section><h4>In the course <span>{stops.length}</span></h4><ul className="cb-links">{stops.slice(0, SHOWN).map((stop) => <li key={stop.id}><button type="button" onClick={() => desk.openStop(stop.id)}><span>{desk.progress.stops[stop.id] && <KeatingGlyph name="check" size={12} label="Read" />} {desk.taught.stops.indexOf(stop) + 1}. <CodeSpans text={stop.title} /></span></button></li>)}</ul></section>}
 		{key.length > 0 && <section><h4>Start with</h4><ul className="cb-links">{key.map((file) => <li key={file.path}><button type="button" onClick={() => desk.open({ path: file.path })}><span>{file.path}</span>{file.summary && <small><CodeSpans text={file.summary} /></small>}</button></li>)}</ul></section>}
 		<Neighbours title="Used by" found={plate.usedBy} choose={chooseLinks} />
 		<Neighbours title="Uses" found={plate.uses} choose={chooseLinks} />
