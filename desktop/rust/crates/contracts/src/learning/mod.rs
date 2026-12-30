@@ -17,6 +17,7 @@ pub mod plans;
 pub mod profile;
 pub mod queue;
 pub mod round;
+pub mod shown;
 pub mod state;
 pub mod usage;
 pub mod words;
