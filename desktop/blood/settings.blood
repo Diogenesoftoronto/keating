@@ -215,7 +215,7 @@ pub fn App.on_setting_wish(mut a: App, move wish: SettingWish, moment: Moment) -
         .DropModel { server, model } => {
             let .Some(whole) = a.server(server) else { return [] }
             whole.models.retain { one => text_at(std.json.Value.parse(one) ?? .Null, "id") != model }
-            a.put_server(whole, false)
+            a.put_server(whole)
         },
     }
 }
@@ -420,7 +420,7 @@ priv fn App.keep_server(mut a: App) -> Vec<Act> {
     let (name, key) = (server.key_name(), a.field("server-key").trim())
     a.setup.form = .None
     a.setup.row = name.clone()
-    let acts = a.put_server(server, !key.is_empty())
+    let acts = a.put_server(server)
     if key.is_empty() { acts.append_move(a.ask_server(server)) } else { acts.push(a.unlock(.Keep { key: name.clone(), field: "server-key" }, .Set { id: name.clone(), value: key })) }
     acts.push(.Focus { key: "$name:manage" })
     acts
@@ -429,9 +429,9 @@ priv fn App.keep_server(mut a: App) -> Vec<Act> {
 /// A model that the server named says where it answers. One that the learner added does not.
 priv fn is_by_hand(model: str) -> bool { text_at(std.json.Value.parse(model) ?? .Null, "baseUrl").is_empty() }
 
-/// Takes a server in as it is now, and keeps it. `forgets` says that the key which the web app left beside it is old.
-priv fn App.put_server(mut a: App, server: Server, forgets: bool) -> Vec<Act> {
-    let .Some(whole) = read_server(std.json.Value.parse(server.json(forgets)) ?? .Null) else { return [] }
+/// Takes a server in as it is now, and keeps it.
+priv fn App.put_server(mut a: App, server: Server) -> Vec<Act> {
+    let .Some(whole) = read_server(std.json.Value.parse(server.json()) ?? .Null) else { return [] }
     let at = a.known.find_index { one => if one.server is .Some(other) { other.id == whole.id } else { false } } ?? a.known.len()
     if at < a.known.len() { a.known[at] = whole.provider() } else { a.known.push(whole.provider()) }
     let acts = a.keep([Record { store: SERVERS, id: whole.id.clone(), json: whole.kept.clone() }], SETTINGS)
@@ -459,7 +459,7 @@ pub fn App.on_served(mut a: App, server: str, models: Vec<str>, problem: str) ->
     whole.models.append_move(mine)
     let (state, words): (KeyState, str) = if models.is_empty() { (.Unclear, "This server named no models. Add them by hand.") } else { (.Good, "") }
     a.setup.tried.insert(whole.key_name(), (state, words))
-    let acts = a.put_server(whole, false)
+    let acts = a.put_server(whole)
     if a.page == .Settings { acts.push(a.tell_change("${whole.name} has ${counted(whole.models.len(), "model")}.")) }
     acts
 }
@@ -471,7 +471,7 @@ priv fn App.add_model(mut a: App, server: str) -> Vec<Act> {
     if id.is_empty() || id.len() > 200 || whole.models.any({ one => text_at(std.json.Value.parse(one) ?? .Null, "id") == id }) { return [] }
     a.fields.insert(field, "")
     whole.models.push(model_by_hand(id))
-    a.put_server(whole, false)
+    a.put_server(whole)
 }
 
 /// Takes in the servers that the store has. The model of the last lesson may be on one of them.

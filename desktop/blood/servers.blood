@@ -50,14 +50,13 @@ pub fn read_server(value: std.json.Value) -> Option<Server> {
     })
 }
 
-/// What the store keeps. `forgets` says that the key beside it is out of date.
-pub fn Server.json(s: Server, forgets: bool) -> str {
+/// What the store keeps. A key that the web app has left there stays, also when the learner gives this app another one,
+/// because that app still reads it there.
+pub fn Server.json(s: Server) -> str {
     let old = std.json.Value.parse(s.kept) ?? .Null
     let changes: Vec<(str, str)> = [("id", json_text(s.id)), ("name", json_text(s.name)), ("type", json_text(s.kind)), ("baseUrl", json_text(s.address)), ("models", json_list(s.models))]
     if s.kind == "gateway" && text_at(old, "gatewayKind").is_empty() { changes.push(("gatewayKind", "\"generic\"")) }
-    let gone: Vec<str> = []
-    if forgets { gone.push("apiKey") }
-    if s.kind != "gateway" { gone.push("gatewayKind") }
+    let gone: Vec<str> = if s.kind == "gateway" { [] } else { ["gatewayKind"] }
     with_fields(without(old, gone), changes)
 }
 

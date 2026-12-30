@@ -63,6 +63,13 @@ test "a key goes to the provider that it is certainly from" {
     assert [provider_of_key(key) ?? "?" for key in ["sk-0123456789abcdef", "hello", ""]] == ["?", "?", "?"]
 }
 
+test "a key goes only where nobody can read it on the way" {
+    let problems: Vec<str> = []
+    for address in ["https://api.example.org/v1", "http://127.0.0.1:8080", "http://localhost", "http://[::1]:1/v1"] { if !may_hold_key(address) { problems.push(address.clone()) } }
+    for address in ["http://api.example.org", "http://192.0.2.1", "http://localhost.example.org", "https://ada:secret@example.org", "ftp://example.org", "example.org", ""] { if may_hold_key(address) { problems.push(address.clone()) } }
+    expect_none(problems)
+}
+
 test "the model of a lesson is asked where its provider is, whatever the lesson says" {
     provide { std.sys.SystemFs } {
         let known = catalogue([])
@@ -134,7 +141,36 @@ test "a server that does not answer as it should says why" {
     }
     assert problems == ["Keating could not reach this server", "This server wants a key, or refused the one it got", "This server does not answer like a model server", "0 models"]
     assert all == ["GET /models authorization: Bearer secret", "GET /v1/models authorization: Bearer secret"]
+    // Whoever writes the whole address knows where the list is.
+    provide { Web.Recorded(.Null) } {
+        let _ = Server { address: "http://192.0.2.1:1234/v1/", ..server.clone() }.find_models(1, "") ?? []
+        assert WebHand.asked() == ["GET /v1/models"]
+    }
 }
+
+test "a server needs a name of its own and an address without secrets" {
+    provide { std.sys.SystemFs } {
+        let a = settings_with([])
+        let _ = a.read_servers(std.json.Value.parse("[$CELLAR]")?)
+        let problems: Vec<str> = []
+        for (name, address, wanted) in [
+            ("Attic", "http://192.0.2.7:8000", ""), ("", "http://192.0.2.7:8000", "Give the server a name"), ("Cellar", "http://192.0.2.7:8000", "You have a server with this name"),
+            ("anthropic", "http://192.0.2.7:8000", "Keating has a provider with this name"), ("openai-codex", "http://192.0.2.7:8000", "Keating has a provider with this name"),
+            ("a::b", "http://192.0.2.7:8000", "Choose a name without two colons"), ("Attic", "192.0.2.7:8000", "Write the whole address"), ("Attic", "ftp://192.0.2.7", "Write the whole address"),
+            ("Attic", "http://ada:secret@192.0.2.7:8000", "Leave the name and the password out"),
+        ] {
+            let said = Server { name: name.clone(), address: address.clone(), ..Server.new("fresh", "vllm") }.problem(a.known)
+            if said.is_empty() != wanted.is_empty() || !said.starts_with(wanted) { problems.push("$name $address: $said") }
+        }
+        expect_none(problems)
+        // A server may keep its own name.
+        let .Some(cellar) = a.server("Cellar-1") else { return std.test.fail_msg("not read") }
+        assert cellar.problem(a.known).is_empty()
+    }
+}
+
+/// A server as the web app keeps it, with its key, and with something that this app does not know.
+const CELLAR: str = r#"{"id":"Cellar-1","name":"Cellar","type":"vllm","baseUrl":"http://192.0.2.9:8000","apiKey":"cellar-key","shelf":"left","models":[{"id":"deep","name":"Deep","provider":"Cellar","api":"openai-completions","baseUrl":"http://192.0.2.9:8000/v1","contextWindow":8192,"maxTokens":4096}]}"#
 
 /// The settings of a learner who has these keys.
 priv fn settings_with(keys: Vec<str>) -> App needs { std.sys.Fs } {
@@ -186,8 +222,8 @@ test "a key stays in its field until it is kept" {
         // The first key brings the first tutor.
         assert (if a.current_model() is .Some(model) { model.id.clone() } else { "nobody" }) == "deepseek-v4-flash"
         // Something that is no key is not kept at all.
-        a.fields.insert("key", "two words")
-        assert a.on_setting_sent("key").is_empty() && a.field("key") == "two words"
+        a.fields.insert("key", "sk-ant-1 and more")
+        assert a.on_setting_sent("key").is_empty() && a.field("key") == "sk-ant-1 and more"
     }
 }
 
@@ -240,6 +276,56 @@ test "what was pasted is forgotten when the learner leaves the settings" {
     }
 }
 
+test "a server that the web app has kept stays whole, with the key that app needs" {
+    provide { std.sys.SystemFs } {
+        let a = settings_with([])
+        let _ = a.read_servers(std.json.Value.parse("[$CELLAR]")?)
+        // The key in the keyring counts, and without one that of the web app does.
+        for (own, wanted) in [("", "cellar-key"), ("newer-key", "newer-key")] {
+            let value: Option<str> = if own.is_empty() { .None } else { .Some(own.clone()) }
+            let asked = a.on_key_news(.Question { server: "Cellar-1" }, .Value { value })
+            let .Order { order: .Question { key, .. } } = asked[0] else { return std.test.fail_msg("not asked") }
+            assert key == wanted
+        }
+        let _ = a.on_setting_wish(.ChangeServer { id: "Cellar-1" }, after(0))
+        a.fields.insert("server-key", "newer-key")
+        let acts = a.on_setting_wish(.KeepServer, after(0))
+        assert acts.any({ act => act is .Unlock { order: CredentialOrder { call: .Set { id: "server:cellar-1", value: "newer-key" }, .. } } })
+        let kept = stored(acts)
+        assert kept.contains("\"apiKey\":\"cellar-key\"") && kept.contains("\"shelf\":\"left\"") && !kept.contains("newer-key")
+    }
+}
+
+test "a lesson asks once at a time, with the key that the web app has left when there is no other" {
+    provide { std.sys.SystemFs } {
+        for (own, wanted) in [("", "cellar-key"), ("newer-key", "newer-key")] {
+            let a = settings_with([])
+            let _ = a.read_servers(std.json.Value.parse("[$CELLAR]")?)
+            a.lessons.insert("one", Lesson.new("one", 1))
+            a.pieces.insert("one", [])
+            a.open = "one"
+            assert a.begin_reply("one").len() == 1 && a.begin_reply("one").is_empty() && a.running.len() == 1
+            let value: Option<str> = if own.is_empty() { .None } else { .Some(own.clone()) }
+            let acts = a.on_news(.Unlocked { purpose: .Ask { lesson: "one" }, answer: .Value { value } }, after(0))
+            let .Order { order: .Reply { ask } } = acts[0] else { return std.test.fail_msg("not asked") }
+            assert ask.key == wanted && ask.model.base == "http://192.0.2.9:8000/v1"
+        }
+    }
+}
+
+test "the model of the last lesson comes back when its server has been read" {
+    provide { std.sys.SystemFs } {
+        let a = settings_with([])
+        let .Some(cellar) = read_server(std.json.Value.parse(CELLAR)?) else { return std.test.fail_msg("not read") }
+        a.remembered = cellar.provider().models[0].kept.clone()
+        // The keys are known before the servers are. Nobody else may take the place meanwhile.
+        let _ = a.on_key_news(.Look, .Names { ids: ["anthropic"] })
+        assert a.current_model().is_none() && a.kept_model().contains("Cellar")
+        let _ = a.read_servers(std.json.Value.parse("[$CELLAR]")?)
+        assert (if a.current_model() is .Some(model) { model.id.clone() } else { "nobody" }) == "deep"
+    }
+}
+
 test "a server of the learner's own is kept, asked, changed and removed" {
     provide { std.sys.SystemFs } {
         let a = settings_with([])
@@ -272,13 +358,18 @@ test "a server of the learner's own is kept, asked, changed and removed" {
         // Asked again, it names others. What the learner added stays.
         let _ = a.on_served("fresh", [found.replace("small", "tiny")], "")
         assert [model.id.clone() for model in provider_named(a.known, "Attic").models] == ["tiny", "large"]
+        // When it has that one too, it says itself what it can do.
+        let _ = a.on_served("fresh", [found.replace("small", "large")], "")
+        assert [(model.id.clone(), model.context) for model in provider_named(a.known, "Attic").models] == [("large", 8192)]
+        a.fields.insert("model-id:fresh", "huge")
+        let _ = a.on_setting_sent("model-id:fresh")
         // At another address there may be other models.
         let _ = a.on_setting_wish(.ChangeServer { id: "fresh" }, after(0))
         assert a.field("server-name") == "Attic" && a.field("server-key").is_empty()
         a.fields.insert("server-address", "http://192.0.2.8:8000/v1/")
         let _ = a.on_setting_wish(.KeepServer, after(0))
         let moved = provider_named(a.known, "Attic").models
-        assert moved.len() == 1 && moved[0].id == "large" && moved[0].base == "http://192.0.2.8:8000/v1"
+        assert moved.len() == 1 && moved[0].id == "huge" && moved[0].base == "http://192.0.2.8:8000/v1"
         let gone = a.on_setting_wish(.DropForGood { key: "server:fresh" }, after(0))
         assert find_provider(a.known, "Attic").is_none() && stored(gone).contains("{\"type\":\"del\",\"store\":\"custom-providers\",\"key\":\"fresh\"}")
         assert gone.any({ act => act is .Unlock { order: CredentialOrder { call: .Delete { id: "server:fresh" }, .. } } })
