@@ -90,8 +90,15 @@ const NOT_PROSE = /^(?:#{1,6}(?:\s|$)|<h[1-6]|[-*+]\s|\d+[.)]\s|[|>]|:::|import\
 
 /** Lines read of a paragraph. Nobody quotes more of one. */
 const MOST_LINES = 60;
-/** A tag on a line of its own, whose text stands indented on the next one. */
-const OPENS_A_BLOCK = /^\s*<(?:p|div|center|h[1-6]|blockquote)\b[^>]*>\s*$/i;
+/** HTML that goes on up to the next empty line, and in which text may stand indented. */
+const OPENS_HTML = /^\s*<(?:p|div|center|h[1-6]|blockquote|section|header)\b/i;
+
+/** Tables laid out in HTML, which hold sponsors and pictures, and tags that go on over several lines keep their lines and lose what stands on them. */
+function withoutLayout(text: string): string {
+  const blank = (part: string) => part.replace(/[^\n]/g, " ");
+  return text.replace(/<table\b[^>]*>[\s\S]*?<\/table>/gi, blank)
+    .replace(/<\/?[a-z][\w-]*\s[^<>`]*>/gi, (tag) => tag.includes("\n") && !/\n\s*\n/.test(tag) ? blank(tag) : tag);
+}
 
 /** A paragraph joined into one line, and the lines it stands on. */
 export interface Paragraph {
@@ -105,8 +112,11 @@ export interface Paragraph {
  * row, list, table, quote or raw HTML, each with its lines.
  */
 export function proseParagraphs(text: string, limit: number): Paragraph[] {
-  const lines = splitLines(text);
+  const lines = splitLines(withoutLayout(text));
   const isProse = proseLines(lines);
+  let isHtml = false;
+  /** A heading in HTML ends with its tag, which can be some lines further down. */
+  let isHeading = false;
   const found: Paragraph[] = [];
   const paragraph: string[] = [];
   const close = (after: number) => {
@@ -115,7 +125,7 @@ export function proseParagraphs(text: string, limit: number): Paragraph[] {
     const words = plainWords(withoutTags(paragraph.slice(0, MOST_LINES).join(" "))).replace(/\s+/g, " ").trim();
     paragraph.length = 0;
     // A row of links is navigation, not a description.
-    if (words && /[.!?:]|\w+\s+\w+\s+\w+\s+\w+/.test(words) && !/^(?:[^.]{1,40}[|•·]){2}/.test(words)) found.push({ words, startLine, endLine: after });
+    if (words && (/[.!?:]|\w+\s+\w+\s+\w+\s+\w+/.test(words) || (words.match(/(?<![\w'’])[a-z]{2,}/g)?.length ?? 0) > 4) && !/^(?:[^.]{1,40}[|•·]){2}/.test(words)) found.push({ words, startLine, endLine: after });
   };
   /** Whether a quoted line or two are the motto that many projects have under their title, and not a note, a poem or somebody's words. */
   const isMotto = (at: number) => {
@@ -128,8 +138,11 @@ export function proseParagraphs(text: string, limit: number): Paragraph[] {
     const written = lines[at]!.slice(0, MAX_PROSE).trim();
     const line = isMotto(at) ? written.replace(/^>\s*/, "") : written;
     const words = plainWords(withoutTags(line));
-    const isPlain = isProse[at] && /[A-Za-zÀ-￿]{2}/.test(words) && !NOT_PROSE.test(line) && !/^ {0,3}(?:=+|-{2,}|~{3,})\s*$/.test(lines[at + 1] ?? "")
-      && (paragraph.length > 0 || !/^\s{2,}/.test(lines[at]!) || line.startsWith("<") || OPENS_A_BLOCK.test(lines[at - 1] ?? ""));
+    if (!written) isHtml = isHeading = false; else if (isProse[at] && OPENS_HTML.test(line)) isHtml = true;
+    if (isHtml && /<h[1-6]\b/i.test(line)) isHeading = true;
+    const isPlain = isProse[at] && !isHeading && /[A-Za-zÀ-￿]{2}/.test(words) && !NOT_PROSE.test(line) && !/^ {0,3}(?:=+|-{2,}|~{3,})\s*$/.test(lines[at + 1] ?? "")
+      && (paragraph.length > 0 || isHtml || !/^\s{2,}/.test(lines[at]!) || line.startsWith("<"));
+    if (/<\/h[1-6]>/i.test(line)) isHeading = false;
     if (isPlain) paragraph.push(line); else close(at);
   }
   close(lines.length);
@@ -141,32 +154,60 @@ export function openingParagraph(text: string): string {
 }
 
 /** A name that is also such a word, as in "Click is a Python package", is followed by what the thing is. */
-const isPointer = (words: string): boolean => /^(?:(?:see|note|check|visit|read|click|looking|want|warning|important|download|latest|follow|join)\b(?! (?:is|are) (?:an?|the)\b)|(?:please|make sure|be sure|if you|for (?:more|the)|to (?:install|get|run)|this (?:readme|page|document)|welcome|english|deprecated|you can|located|available (?:at|on|from))\b)/i.test(words) || /https?:\/\/\S+$/.test(words) || (/:$/.test(words) && !/\b(?:is|are) (?:an?|the)\b/.test(words)) || words.length < 20;
+const isPointer = (words: string): boolean => /^(?:(?:see|note|check|visit|read|click|looking|want|warning|important|download|latest|follow|join)\b(?! (?:is|are) (?:an?|the)\b)|(?:please|make sure|be sure|if you|for (?:more|the)|to (?:install|get|run|build)|this (?:readme|page|document)|welcome|english|deprecated|you can|located|available (?:at|on|from))\b)/i.test(words) || /https?:\/\/\S+$/.test(words) || (/:$/.test(words) && !/\b(?:is|are) (?:an?|the)\b/.test(words)) || IS_NEWS.test(words);
+/** News, notes in brackets and the sayings of others. */
+const IS_NEWS = /^(?:(?:we['’]re|we are|i['’]m|i am)\s(?:\w+\s)?(?:excited|happy|proud|pleased|thrilled|delighted|glad|hiring|looking\sfor|moving)\b|(?:update|edit|news)\b[\s:(]*(?:\d|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b|:)|meetings?\s(?:are|is|minutes)\b|work in progress\b|(?:still |currently )?under (?:active |heavy )?development\b|\(|["“][^"“”]*["”])/i;
+/** Too short to say anything, unless it is a sentence of its own: "Little git extras." */
+const isShort = (words: string): boolean => words.length < 20 && !(/[.!]$/.test(words) && words.split(/\s+/).length > 2);
 /** "Welcome to Mustermann." before a sentence that says what Mustermann is. */
 const WELCOME = /^Welcome to [^.!]{1,80}[.!] +(?=[A-Z`"'“])/;
 const SAYS_WHAT = /\b(?:is|are|provides?|implements?|helps?|lets?|makes?|enables?|offers?|contains?|aims?|brings?|gives?|for)\b/i;
+/** Headings of the parts that say what the thing is. */
+const ABOUT = /\b(?:about|overview|introduction|intro|what|why|description|summary|pitch|features?|goals?|motivation|background|purpose)\b/i;
+/** Headings of the parts about getting it, building it, its news and its people. What stands there is about that, and not about the thing. */
+const ELSEWHERE = /\b(?:(?:un)?install\w*|set ?up|usage|us(?:e|ing)|start(?:ed|ing)|quick ?start|build\w*|compil\w+|requirements?|prerequisites?|dependenc\w+|versions?|support\w*|sponsor\w*|backers?|fund\w*|donat\w*|contribut\w*|develop(?:ment|ing)|test(?:s|ing)?|licen[cs]\w*|copyright|releas\w+|available|change ?log|changes|news|announc\w*|updates?|upgrad\w*|migrat\w*|download\w*|documentation|docs|links?|resources|community|contact|credits?|authors?|maintainers?|acknowledge?ments?|thanks|commands?|examples?|config\w*|faq|questions|screen ?(?:shots?|casts?)|demos?|meta|status|contents|security|roadmap|meetings?)\b/i;
+
+/** Whether a paragraph opens with the name of the thing and goes on to say what that is. */
+function namesIt(names: readonly string[]): (words: string) => boolean {
+  const known = [...new Set(names.flatMap((name) => { const whole = name.split(/\s*[:|–—]\s|\s-\s/)[0]!.trim(); return [whole, whole.split(/\s+/)[0]!]; }))].filter((name) => name.length > 1 && !/^(?:the|an?|this|my|your)$/i.test(name));
+  if (!known.length) return () => false;
+  const spelled = known.map((name) => name.replace(/[^\w\s]/g, (sign) => /[-.]/.test(sign) ? "[-. ]?" : `\\${sign}`).replace(/_/g, "[-_ ]?").replace(/\s+/g, "\\s+"));
+  const opens = new RegExp(`^(?:the )?["'\`“]?(?:${spelled.join("|")})["'\`”]?(?: \\([^)]{1,60}\\))?,?(?: \\w+ly)? (?:is|are|provides?|implements?|helps?|lets?|makes?|enables?|offers?|contains?|aims?|brings?|gives?|turns?|reads?|runs?)\\b`, "i");
+  return (words) => opens.test(words);
+}
 
 /**
  * The paragraphs that say what the thing is, the first of them being the one to
- * quote: one of the first two that is not a pointer elsewhere, or else the first
- * that describes something. What directly follows it is kept when it goes on
- * describing.
+ * quote: the one its package describes itself with too, one of the first two under
+ * the title that is not a pointer elsewhere, or else one that opens with its name,
+ * or the first that describes something. What directly follows it is kept when it
+ * goes on describing. None when the document only tells how to get and use it.
  */
-export function describingParagraphs(text: string): Paragraph[] {
-  const paragraphs = proseParagraphs(text, 8).map((paragraph) => ({ ...paragraph, words: paragraph.words.replace(WELCOME, "") }));
-  const first = paragraphs.slice(0, 2).find(({ words }) => !isPointer(words)) ?? paragraphs.find(({ words }) => !isPointer(words) && SAYS_WHAT.test(words)) ?? paragraphs[0];
+export function describingParagraphs(text: string, name = "", description = ""): Paragraph[] {
+  const paragraphs = proseParagraphs(text, 12).map((paragraph) => ({ ...paragraph, words: paragraph.words.replace(WELCOME, "") }));
+  const headings = markdownHeadings(text);
+  const title = headings[0]?.level === 1 ? headings[0] : undefined;
+  const sectionOf = ({ startLine }: Paragraph): string => { const last = headings.filter(({ line }) => line < startLine).at(-1); return !last || last === title ? "" : last.title; };
+  const isAbout = (paragraph: Paragraph) => !ELSEWHERE.test(sectionOf(paragraph));
+  const isDescribing = ({ words }: Paragraph) => !isPointer(words) && !isShort(words);
+  const opening = paragraphs.filter((paragraph) => { const section = sectionOf(paragraph); return !section || (ABOUT.test(section) && !ELSEWHERE.test(section)); });
+  const opens = namesIt([name, title?.title ?? ""]);
+  const letters = (words: string) => words.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+  const own = letters(description);
+  const first = (own.length > 15 ? paragraphs.find(({ words }) => letters(words).startsWith(own)) : undefined) ?? opening.slice(0, 2).find(isDescribing) ?? paragraphs.find((paragraph) => isDescribing(paragraph) && opens(paragraph.words))
+    ?? paragraphs.slice(0, 8).find((paragraph) => isAbout(paragraph) && isDescribing(paragraph) && SAYS_WHAT.test(paragraph.words)) ?? opening.find(({ words }) => !isPointer(words));
   if (!first) return [];
   const found = [first];
   for (const next of paragraphs.slice(paragraphs.indexOf(first) + 1)) {
-    if (found.length === 3 || next.startLine - found.at(-1)!.endLine > 2 || next.endLine - first.startLine >= 12 || isPointer(next.words) || !SAYS_WHAT.test(next.words)) break;
+    if (found.length === 3 || next.startLine - found.at(-1)!.endLine > 2 || next.endLine - first.startLine >= 12 || !isDescribing(next) || !SAYS_WHAT.test(next.words)) break;
     found.push(next);
   }
   return found;
 }
 
 /** The first of them, as a text of its own. */
-export function describingParagraph(text: string): string {
-  return (describingParagraphs(text)[0]?.words ?? "").replace(/:$/, ".");
+export function describingParagraph(text: string, name = "", description = ""): string {
+  return (describingParagraphs(text, name, description)[0]?.words ?? "").replace(/:$/, ".");
 }
 
 export function analyseDocument(text: string, language: string): FileFacts {

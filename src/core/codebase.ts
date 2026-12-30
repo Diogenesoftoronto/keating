@@ -5,7 +5,7 @@ import { homedir } from "node:os";
 import { join, relative, resolve } from "node:path";
 
 import {
-  buildChangeQuestions, buildChangeWalkthrough, buildCodebaseIndex, buildCourse, buildQuestions, buildStory, buildStoryQuestions, buildStoryUnits, buildTour, changeName, CODEBASE_ANALYSER_VERSION, courseLessons, createHistoryReader, createRepoSource, findCourseChange, FORGES, forgeLink, isCommitName,
+  aboutOf, buildChangeQuestions, buildChangeWalkthrough, buildCodebaseIndex, buildCourse, buildQuestions, buildStory, buildStoryQuestions, buildStoryUnits, buildTour, changeName, CODEBASE_ANALYSER_VERSION, courseLessons, createHistoryReader, createRepoSource, findCourseChange, FORGES, forgeLink, isCommitName,
   isForge, isStoryOf, parseRepoRef, plainText, QUESTION_DIFFICULTIES, repoAddress, RepoSourceError, searchCodebase, sourceBefore, studyTime, titleOf, titleOfSubject, validateCodebaseIndex, validateCodebaseStory, withChange, withTalk,
   type BuiltIndex, type ChangeFacts, type ChangeSource, type ChangeWalkthrough, type CodebaseCourse, type CodebaseIndex, type CodebaseStory, type CodebaseTour, type FetchLike, type HistoryReader, type IndexProgress, type QuestionBank, type QuestionKind, type RepoChange, type RepoChangeRequest, type RepoDescription, type RepoRef,
   type RepoSource, type RepositoryHistory, type SearchResult, type SkipReason, type StoryChange,
@@ -288,16 +288,17 @@ export function mixOf({ languages, lines }: CodebaseIndex["stats"]): string {
   return `${main}${few.length ? `, with a little ${few.join(" and ")}` : ""}`;
 }
 
-function tellIndex({ stats, modules, entryPoints, files, skipped, license, repo, readme, dependencies }: CodebaseIndex, { strong, wrap }: Voice): string[] {
+function tellIndex({ stats, modules, entryPoints, files, skipped, license, repo, readme, packages, dependencies }: CodebaseIndex, { strong, wrap }: Voice): string[] {
   const parts = modules.filter(({ kind }) => kind === "source").sort((a, b) => b.lines - a.lines || a.path.localeCompare(b.path, "en"));
   const used = new Set(files.flatMap(({ imports }) => imports.map(({ to }) => to)));
   const unread = notTakenApart({ stats });
+  const about = aboutOf({ readme, packages, repo });
   const central = files.map((file, at) => ({ file, at })).filter(({ file, at }) => file.category === "source" && used.has(at)).sort((a, b) => b.file.rank - a.file.rank || a.at - b.at).slice(0, 5);
   /** A name, and what there is to say about it on the lines below. */
   const row = (name: string, about: string) => [`  ${plainText(name)}`, ...(about ? wrap(about, "    ") : [])];
   return [
     strong(`${repo.name}${repo.owner ? `, by ${repo.owner}` : ""}${repo.subpath ? `, folder ${repo.subpath}` : ""}`),
-    ...(readme?.summary ? wrap(readme.summary) : []),
+    ...(about ? wrap(about) : []),
     "", ...wrap(`${stateOf(repo)}. ${license?.spdx ? `Licence: ${license.spdx}.` : license ? `Its licence is in ${license.path}.` : repo.subpath ? "" : "It has no licence file."}`),
     ...wrap(`${counted(stats.analysedFiles, "file")} with ${counted(stats.lines, "line")} of code and tests${stats.languages.length ? `, ${mixOf(stats)}` : ""}.`),
     ...(unread ? wrap(`Keating cannot take ${unread} apart yet. It finds text in these files, but it does not know what they hold or what they use.`) : []),

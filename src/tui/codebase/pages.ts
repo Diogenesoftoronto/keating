@@ -8,6 +8,7 @@ import { passMark, studyTime, type AccountActivity, type CodeActivity, type Code
 import { courseStanding, isBegun, type CourseRecord, type CourseStanding, type NextStep, type UnitStanding } from "../../../shared/codebase/course-progress.js";
 import { capital, inWords, outcomeWords, stepKind, stepSubject, unitWords, whenOpens, withoutCodeSpans } from "../../../shared/codebase/course-words.js";
 import type { CodebaseStory, StoryBasis, StoryMoment, StoryPerson, StoryQuote } from "../../../shared/codebase/story-types.js";
+import { aboutOf } from "../../../shared/codebase/readme.js";
 import { languageName, notTakenApart } from "../../../shared/codebase/tour.js";
 import type { ChangeStep, ChangeWalkthrough, Citation, CodebaseIndex, IndexProgress, QuestionQuote, SearchResult } from "../../../shared/codebase/types.js";
 import { ROLES } from "../../core/codebase-course.js";
@@ -239,7 +240,7 @@ export function overviewPage(facts: OverviewFacts): StudyPage {
   return {
     id: "overview", title: "",
     blocks: apart(
-      [...(index.readme?.summary ? [words(index.readme.summary)] : []), quiet(factsLine(index)), ...(unread ? [quiet(`Keating cannot take ${unread} apart yet, so it can say little about that code.`)] : [])],
+      [...(aboutOf(index) ? [words(aboutOf(index))] : []), quiet(factsLine(index)), ...(unread ? [quiet(`Keating cannot take ${unread} apart yet, so it can say little about that code.`)] : [])],
       [heading("What it is made of", plate.rows.length > 1 ? "each part uses those below it" : ""), { kind: "drawing", draw: facts.rows < 26 ? listParts(plate) : drawParts(plate, null, facts.rows < 30) }, ...(facts.rows < 26 ? [] : [GAP]), ...(caption ? [words(caption)] : []), ...(beside.length ? [quiet(`Beside them: ${listed(beside)}.`)] : [])],
       index.entryPoints.length ? [heading("Where it starts"), ...index.entryPoints.slice(0, 3).map(({ file, line, reason }) => words(`\`${index.files[file]!.path}${line ? `:${line}` : ""}\` · ${sentence(reason)}`))] : [],
       story ? [

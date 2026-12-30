@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { FORGES, isForge, type LocatedRepo, type StoryMoment } from "../../../../../shared/codebase/index.js";
+import { aboutOf, FORGES, isForge, type LocatedRepo, type StoryMoment } from "../../../../../shared/codebase/index.js";
 import { KeatingGlyph, type GlyphName } from "../../../design-system/glyphs";
 import { Button, Eyebrow, Loading } from "../../../design-system/kit";
 import { WHOLE_FILM } from "../../../keating/codebase/films";
@@ -46,7 +46,7 @@ function Beginning({ codebase, study, due }: Pick<OverviewPanesProps, "codebase"
 	const { index } = desk.navigator;
 	const { story } = desk;
 	const [first, ...others] = story?.purpose ?? [];
-	const says = codebase.description ?? index.readme?.summary;
+	const says = codebase.description ?? aboutOf(index);
 	// Until the course has been made, nothing says that there is too little code for one.
 	const hasCourse = !study || study.course.units.length > 0;
 	return <header className="cs-beginning" data-part="what">
