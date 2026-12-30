@@ -7,7 +7,8 @@ import { readFile } from "node:fs/promises";
 import { DEFAULT_KEATING_CONFIG, configPath, loadKeatingConfig, writeKeatingConfig } from "../core/config.js";
 import { learnerStatePath } from "../core/paths.js";
 import { learnerProfileEnvironment, withLearnerProfileArgs } from "../core/learner-profile-selection.js";
-import { feedbackOnlyTopics, loadLearnerState, recordFeedback, updateLearnerState } from "../core/learner-state.js";
+import { learnerReportLines } from "../core/learner-report.js";
+import { loadLearnerState, recordFeedback, updateLearnerState } from "../core/learner-state.js";
 import {
   animateTopicArtifact,
   autoImproveArtifact,
@@ -1104,22 +1105,9 @@ async function runSelectedCommand(rawArgs: string[]): Promise<void> {
     }
     case "learner-state": {
       await ensureProjectScaffold(cwd);
-      const statePath = learnerStatePath(cwd);
-      const state = await loadLearnerState(statePath);
-      const upCount = state.feedback.filter((f) => f.signal === "thumbs-up").length;
-      const downCount = state.feedback.filter((f) => f.signal === "thumbs-down").length;
-      const confusedCount = state.feedback.filter((f) => f.signal === "confused").length;
-      console.log(`${bold("primary", "Learner Profile")}`);
-      console.log(`  Sessions: ${state.sessions?.length ?? 0}`);
-      console.log(`  Topics covered: ${state.coveredTopics.length}`);
-      for (const t of state.coveredTopics.slice(-10)) console.log(`    - ${t.slug} (${t.domain})`);
-      const feedbackTopics = feedbackOnlyTopics(state);
-      if (feedbackTopics.length > 0) {
-        console.log(`  Feedback-only topics: ${feedbackTopics.length}`);
-        for (const topic of feedbackTopics.slice(-10)) console.log(`    - ${topic.slug} (${topic.domain})`);
-      }
-      console.log(`  Feedback: 👍${upCount} 👎${downCount} 🤔${confusedCount}`);
-      console.log(`  Misconceptions identified: ${state.identifiedMisconceptions.length}`);
+      const state = await loadLearnerState(learnerStatePath(cwd));
+      console.log(bold("primary", "Learner record"));
+      for (const line of learnerReportLines(state)) console.log(line && `  ${line}`);
       return;
     }
     case "timeline": {

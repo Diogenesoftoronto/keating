@@ -22,7 +22,8 @@ import {
 import { promptEvolutionSummary } from "../../core/prompt-evolution.js";
 import { learnerStatePath } from "../../core/paths.js";
 import { resolveTopic } from "../../core/topics.js";
-import { feedbackOnlyTopics, loadLearnerState, recordFeedback, recordSessionEnd, recordSessionStart, updateLearnerState } from "../../core/learner-state.js";
+import { loadLearnerState, recordFeedback, recordSessionEnd, recordSessionStart, updateLearnerState } from "../../core/learner-state.js";
+import { learnerReportLines } from "../../core/learner-report.js";
 import { DEFAULT_PI_PROVIDER, loadKeatingConfig } from "../../core/config.js";
 import {
   envWithProviderAliases,
@@ -372,25 +373,10 @@ export default function hyperteacher(pi: any): void {
   });
 
   pi.registerCommand("learner-state", {
-    description: "Show the learner's profile and session history.",
+    description: "Show what is on record about you: answers, reactions, misconceptions and sessions.",
     handler: async (_args: string[], ctx: any) => {
-      const statePath = learnerStatePath(ctx.cwd);
-      const state = await loadLearnerState(statePath);
-      const upCount = state.feedback.filter((f) => f.signal === "thumbs-up").length;
-      const downCount = state.feedback.filter((f) => f.signal === "thumbs-down").length;
-      const confusedCount = state.feedback.filter((f) => f.signal === "confused").length;
-      const feedbackTopics = feedbackOnlyTopics(state);
-      const lines = [
-        `Sessions: ${state.sessions?.length ?? 0}`,
-        `Topics covered: ${state.coveredTopics.length}`,
-        ...state.coveredTopics.slice(-10).map((t) => ` - ${t.slug} (${t.domain})`),
-        ...(feedbackTopics.length > 0
-          ? [`Feedback-only topics: ${feedbackTopics.length}`, ...feedbackTopics.slice(-10).map((topic) => ` - ${topic.slug} (${topic.domain})`)]
-          : []),
-        `Feedback: 👍${upCount} 👎${downCount} 🤔${confusedCount}`,
-        `Misconceptions identified: ${state.identifiedMisconceptions.length}`,
-      ];
-      ctx.ui.setEditorText(lines.join("\n"));
+      const state = await loadLearnerState(learnerStatePath(ctx.cwd));
+      ctx.ui.setEditorText(learnerReportLines(state).join("\n"));
       info(ctx, "Learner profile loaded.");
     }
   });

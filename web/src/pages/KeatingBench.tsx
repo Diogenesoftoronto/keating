@@ -210,6 +210,9 @@ type BenchRow = ModelAggregate & RankResult & {
 	/** Average share right over the graded checks, 0 to 100. Null before the first. */
 	right: number | null;
 	interval: ScoreInterval;
+	/** What the ranking reads: the average above and how many checks it rests on. */
+	score: number;
+	signals: number;
 };
 
 const reactionLabels: Record<FeedbackSignal, string> = { "thumbs-up": "helped", "thumbs-down": "did not help", confused: "confusing" };

@@ -71,11 +71,11 @@ async function reviewDueCards(deps: ReviewDeps, dueCards: readonly TuiReviewCard
 /** No card is due, but some topics probably need another look: make cards for one, then review them. */
 async function reviewFadingTopic(deps: ReviewDeps, topics: TuiReviewDashboard["dueTopics"]): Promise<void> {
   const { cwd, surface, dialogs } = deps;
-  const topic = await chooseFrom(dialogs, "Fading topics · an estimate from your local history, not proven mastery", topics, (candidate, index) => ({
+  const topic = await chooseFrom(dialogs, "Topics to look at again · it has been a while since you answered anything on them", topics, (candidate, index) => ({
     option: `${index + 1}. ${candidate.title}`,
     row: {
       label: candidate.title,
-      detail: candidate.estimatedRetention === null ? "marked confusing" : `perhaps ${Math.round(candidate.estimatedRetention * 100)}% kept`,
+      detail: candidate.masteryEstimate === null ? "you said it was confusing" : `${Math.round(candidate.masteryEstimate * 100)}% right then${candidate.basis ? `, ${candidate.basis}` : ""}`,
       hint: `${Math.floor(candidate.daysSinceLastSeen)}d ago`,
     },
   }));
@@ -102,7 +102,7 @@ export async function showReview(deps: ReviewDeps): Promise<void> {
       id: `review-empty-${Date.now()}`,
       kind: "notice",
       title: "Nothing due",
-      body: next ? `The next of ${cards(dashboard.cards.length)} comes back ${formatDueIn(next.srs.dueAt, now)}.` : "No card is saved and no topic is fading.",
+      body: next ? `The next of ${cards(dashboard.cards.length)} comes back ${formatDueIn(next.srs.dueAt, now)}.` : "No card is saved, and no topic has waited long enough.",
     });
   } catch (error) {
     appendEntry({ id: `review-error-${Date.now()}`, kind: "error", title: "Review unavailable", body: `${sanitizeDiagnostic(error)}\n\nNothing else was changed. The schedule is kept in .keating/state/tui-review.json.` });
