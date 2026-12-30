@@ -14,8 +14,8 @@ export interface TextRange { start: number; end: number }
 
 /**
  * A turn the web or mobile app wrote for the learner: card answers, a finished
- * quiz, or a result shared from an interactive page. It repeats questions,
- * reference answers and grading instructions.
+ * quiz, a result shared from an interactive page, or a request behind a button.
+ * It repeats questions, reference answers and grading instructions.
  */
 const ACTIVITY_REPORT = [
 	/^\s*<keating-learner-response\b/,
@@ -23,6 +23,9 @@ const ACTIVITY_REPORT = [
 	/^I finished the quiz on [^\n]*\. Score: \d[^\n]* guide what to study next\.\s*$/,
 	/^(?:I'm submitting my work on the interactive assignment|I finished the interactive exercise|Here is what I found in the interactive page) “[^\n]*”\.\n\nResult: /,
 	/^I finished the [^\n]* quiz: \d+\/\d+ correct(?: \(\d+% with partial credit\)\.|(?:, \d+ for you to judge)?\.\n)/,
+	/^I need help with "[^\n]*" level questions on "[^\n]*"\. Please generate targeted review material for this area\.\s*$/,
+	/^Please reframe question "[^\n]*" in "[^\n]*" mode for "[^\n]*"\.\s*$/,
+	/^I'm ready for the next question\.\s*$/,
 	/^Here are my answers(?: about [^\n]*)?:\n\n- [\s\S]*\n\nUse these to pitch the next step at the right level\.\s*$/,
 ];
 

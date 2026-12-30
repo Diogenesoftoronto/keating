@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import type { AppendMessage } from "@assistant-ui/react";
 import type { QuizResult } from "../components/QuizRenderer";
+import { learnerWords } from "../../../shared/learner-words.js";
 import type { Quiz } from "../keating/core";
+import { NEXT_QUESTION_PROMPT } from "../keating/judgement/next-question-suggestions";
 import {
   canonicalActionReceiptId,
   LearnerDeliveryQueue,
@@ -204,6 +206,13 @@ describe("quiz conversation text", () => {
     expect(quizRemediationText({})).toBeNull();
     expect(quizReframeText({ questionId: "q1", mode: "visual" })).toBe('Please reframe question "q1" in "visual" mode for "this topic".');
     expect(quizReframeText({ mode: "visual" })).toBeNull();
+  });
+
+  test("a request behind a button is not read as the learner's own words", () => {
+    for (const content of [quizRemediationText({ level: "Apply", slug: "s" }), quizReframeText({ questionId: "q1", mode: "visual" }), NEXT_QUESTION_PROMPT]) {
+      expect(learnerWords({ content })).toBe("");
+    }
+    expect(learnerWords({ content: "I need help with ratios." })).toBe("I need help with ratios.");
   });
 });
 
