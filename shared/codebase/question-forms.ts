@@ -777,7 +777,7 @@ export class Examiner {
     return this.one({
       kind: "structure", form: "imports", about: path, value: 5.5, difficulty: has ? "medium" : "easy", level: "comprehension", place: { file, startLine: edge.line, endLine: edge.line }, citations: [this.at(file, edge.line)],
       prompt: random() < 0.5 ? `Which of these files does ${this.path(file)} take something from?` : `You are reading ${this.path(file)}. Which of these files does it use directly?`,
-      explanation: `Line ${edge.line} of ${this.path(file)} brings in ${taken} from it.${has ? " The dependence never runs the other way round." : ""}`,
+      explanation: `Line ${edge.line} of ${this.path(file)} brings in ${taken} from it.${has && !users.has(edge.to) ? " The dependence never runs the other way round." : ""}`,
     }, this.path(edge.to), wrong.map((at) => this.path(at)), random);
   }
 

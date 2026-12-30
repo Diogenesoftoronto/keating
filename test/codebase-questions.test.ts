@@ -166,6 +166,17 @@ test("a folder is no wrong answer when a folder in it is the right one, or when 
   expect(read("src/base/deep", true)).not.toContain("-src/app");
 });
 
+test("two files that need each other are not said to need each other one way only", async () => {
+  const uses = (name: string, ...from: string[]) => `${from.map((one) => `import { ${one} } from "./${one}.js";\n`).join("")}\nexport function ${name}(a: number): number {\n  return ${from.map((one) => `${one}(a)`).join(" + ") || "a"};\n}\n`;
+  const explained = async (...back: string[]) => {
+    const { index, files } = await build({ "src/walk.ts": uses("walk", "step"), "src/step.ts": uses("step", ...back), "src/run.ts": uses("run", "walk"), "src/jump.ts": uses("jump", "walk"), "src/rest.ts": uses("rest") });
+    const examiner = new Examiner(projectOf(index, files), "seed", index.files.map((_, at) => at));
+    return examiner.dependsOnFile(index.files.findIndex(({ path }) => path === "src/walk.ts"))!.question.explanation;
+  };
+  expect(await explained()).toContain("The dependence never runs the other way round.");
+  expect(await explained("walk")).not.toContain("other way round");
+});
+
 async function changesTo(path: string, text: string) {
   const { index, files } = await build({ [path]: text });
   const project = projectOf(index, files);
