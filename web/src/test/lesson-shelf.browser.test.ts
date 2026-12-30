@@ -45,8 +45,11 @@ test("lessons fill the browser's store, make room, and stay readable in the tab 
 		expect(await shelf(page, (lessons) => lessons.answer(-1, "y".repeat(4_000)))).toBe(1);
 		expect(await shelf(page, (lessons) => lessons.kept())).toBeLessThan(count / 2);
 
-		// The tab beside still has the lessons that moved, open or not, and goes on from there.
-		for (const id of [2, 700]) expect(await beside.evaluate(`window.shelf.read(${id})`)).toEqual(["first"]);
+		// The tab beside still has the lessons that moved, open or not, and goes on from there. The browser tells it a moment later.
+		for (const id of [2, 700]) {
+			await beside.waitForFunction(`window.shelf.read(${id}).length > 0`);
+			expect(await beside.evaluate(`window.shelf.read(${id})`)).toEqual(["first"]);
+		}
 		expect(await shelf(beside, (lessons) => lessons.answer(2, "second"))).toBe(2);
 		expect(await shelf(page, (lessons) => lessons.read(2))).toEqual(["first", "second"]);
 		await page.reload();

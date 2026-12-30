@@ -37,7 +37,12 @@ const press = ({ page }: PaperVisit, name: string | RegExp) => page.getByRole("b
 async function readTo(visit: PaperVisit, section: string) {
 	const end = visit.page.getByRole("group", { name: `After ${section}` });
 	await end.scrollIntoViewIfNeeded();
-	await visit.page.waitForTimeout(100);
+	// The page has seen it as well by then: its own observer is older, so it is called first.
+	await end.evaluate((node: Element) => new Promise<void>((seen) => new IntersectionObserver((entries, observer) => {
+		if (!entries.at(-1)!.isIntersecting) return;
+		observer.disconnect();
+		seen();
+	}).observe(node)));
 	await visit.pass(READING);
 	return end;
 }

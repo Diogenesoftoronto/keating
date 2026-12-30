@@ -7,7 +7,7 @@ import { DECLARED_PROFILE_CHANGED_EVENT, DECLARED_PROFILE_STORAGE_KEY, loadDecla
 import { STANDARD_KIT, STANDARD_LOOK, publishBotLook } from "./bot-look";
 import type { HabitsCommand, HabitsDispatchResult, HabitsMode, HabitsSnapshot } from "./contracts";
 import { collectQuestionEvidence, HABIT_EVIDENCE_EVENTS } from "./evidence";
-import { admitPrivateStudy, applyHabitsCommand, createHabitsState, habitsCommandId, habitsSnapshot, isLookCommand, migrateHabitsState, reconcileHabits, type HabitsState, type PrivateStudyEvidence } from "./engine";
+import { admitPrivateStudy, applyHabitsCommand, createHabitsState, habitsCommandId, habitsSnapshot, isLookCommand, joinHabits, migrateHabitsState, reconcileHabits, type HabitsState, type PortableHabits, type PrivateStudyEvidence } from "./engine";
 
 const STORE = "settings";
 /** Names the store's keys, receipts included. The saved state carries its own schema version. */
@@ -90,6 +90,42 @@ export class HabitsRepository {
     this.options.publish?.(look, equippedKit);
   }
 
+  /** The bot with what it earned, owns and wears, for a file the learner keeps. Null when nothing is saved yet. */
+  async pack(): Promise<PortableHabits | null> {
+    const saved = await this.options.backend().get<unknown>(STORE, PREFIX + encodeURIComponent(this.options.scope()));
+    if (saved === null) return null;
+    const { seed: _seed, ...bot } = habitState(saved);
+    return bot;
+  }
+
+  /** Gives the bot here what it earned on another device, as `pack` wrote it there. Returns a way back. */
+  async unpack(mode: HabitsMode, value: unknown): Promise<() => Promise<void>> {
+    const other = habitState({ ...Object(value), seed: "" });
+    const scope = this.options.scope();
+    const key = PREFIX + encodeURIComponent(scope);
+    const before = await this.options.backend().get<unknown>(STORE, key);
+    const receipts: string[] = [];
+    await this.update(scope, mode, async (state, tx) => {
+      for (const crate of other.crates) {
+        // A crate has the id of the answer that earned it. Its receipt says that it was here before, opened or not.
+        const receiptKey = `${key}:receipt:${encodeURIComponent(crate.id)}`;
+        if (!safeId(crate.id) || await tx.get(STORE, receiptKey) !== null) continue;
+        await tx.set(STORE, receiptKey, { accepted: true });
+        receipts.push(receiptKey);
+        state.crates.push(crate);
+      }
+      joinHabits(state, other);
+    });
+    return async () => {
+      await this.options.backend().transaction([STORE], "readwrite", async tx => {
+        for (const receiptKey of receipts) await tx.delete(STORE, receiptKey);
+        if (before === null) await tx.delete(STORE, key);
+        else await tx.set(STORE, key, before);
+      });
+      await this.peek();
+    };
+  }
+
   async read(mode: HabitsMode, sessionId?: string): Promise<HabitsSnapshot> {
     const scope = this.options.scope();
     const seed = await this.update(scope, mode, async state => ({
@@ -166,6 +202,16 @@ export function readHabits(mode: HabitsMode, sessionId?: string): Promise<Habits
 
 function announce() {
   if (typeof window !== "undefined") window.dispatchEvent(new Event(HABITS_CHANGED));
+}
+
+export function packHabits(): Promise<PortableHabits | null> {
+  return repository.pack();
+}
+
+export async function unpackHabits(value: unknown): Promise<() => Promise<void>> {
+  const undo = await repository.unpack(readMode(), value);
+  announce();
+  return async () => { await undo(); announce(); };
 }
 
 export async function dispatchHabits(mode: HabitsMode, command: HabitsCommand, sessionId?: string): Promise<HabitsDispatchResult> {

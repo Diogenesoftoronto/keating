@@ -37,6 +37,8 @@ export interface KeatingPortableImportResult extends KeatingStorageImportResult 
 	sessions: number;
 	/** Papers, repositories and courses the learner worked on. */
 	studied: number;
+	/** The file had the learner's bot in it. */
+	bot: boolean;
 	sandboxFilesImported: number;
 	sandboxSnapshotsImported: number;
 	sandboxCommitsImported: number;
@@ -50,6 +52,7 @@ export function describeKeatingPortableImport(imported: KeatingPortableImportRes
 	const artifacts = imported.lessonPlans + imported.lessonMaps + imported.animations + imported.verifications + imported.benchmarks
 		+ imported.evolutions + imported.promptEvolutions + imported.improvements + imported.quizResults;
 	return `Imported ${count(imported.sessions, "session")}, progress in ${count(imported.studied, "paper, codebase or course", "papers, codebases and courses")}, ${count(imported.feedback, "feedback record")}, ${count(artifacts, "artifact")}, ${count(imported.goals, "goal")}, and ${count(imported.sandboxCommitsImported, "sandbox commit")}.${
+		imported.bot ? " Your bot has what it earned there." : ""}${
 		imported.olderSandboxLeftOut ? " The code history in this file was left out. An earlier version of Keating kept it in a way that cannot be read any more." : ""}`;
 }
 
@@ -164,6 +167,7 @@ export async function importKeatingPortableDataBundle(bundle: KeatingPortableDat
 		...storageResult,
 		sessions: chats.length,
 		studied,
+		bot: Boolean(parsed.learning?.bot),
 		sandboxFilesImported: sandboxResult?.filesImported ?? 0,
 		sandboxSnapshotsImported: sandboxResult?.snapshotsImported ?? 0,
 		sandboxCommitsImported: sandboxResult?.commitsImported ?? 0,

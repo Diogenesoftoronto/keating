@@ -62,8 +62,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Lessons take much less of the browser's room, and older ones make way before it is full. After some 390 lessons, new answers used to be refused.
 - An export from an early version of Keating comes in again. Its sandbox code history cannot be read any more and is left out; your chats and records are not.
 - A repository you studied stays listed at `/code` when its code is not on this device, such as after an import, and you can have what you did there forgotten.
-- An export holds your progress in papers, codebases and courses, and the answers inside your lessons. An import brings in the whole file or nothing.
+- An export holds your progress in papers, codebases and courses, the answers inside your lessons, and your robot with what it earned and wears. An import brings in the whole file or nothing.
 - You can delete a flashcard deck, and forget what you did with a paper or a repository, not only its files.
+- You can remove a goal you made with the tutor, in Settings → Learning → Your profile, under What Keating is told. Until now it came up in every new chat for good.
 - Two tabs on one paper no longer undo each other's notes and answers.
 - Cards you rate inside a lesson in the terminal come back in its review.
 - Messages with files from older web chats can be read in the terminal after a sync.
