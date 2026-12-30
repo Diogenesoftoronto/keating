@@ -23,6 +23,8 @@ pub enum News {
     Models { provider: str, models: Vec<Model>, problem: str },
     /// Something in the workspace is done. `answer` is JSON.
     Answered { errand: str, answer: str, problem: str },
+    /// The reader has something to say about a codebase. They are counted.
+    Code { codebase: u64, what: CodeNews },
 }
 
 /// What the app wanted of its credentials.
@@ -51,6 +53,12 @@ pub enum Act {
     /// Ask a provider.
     Order { order: WebOrder },
     StopReply { number: u64 },
+    /// Look something up in a codebase.
+    Read { order: ReadOrder },
+    /// Codebases before this one are not wanted any more.
+    StopReading { codebase: u64 },
+    /// Let the learner choose a folder.
+    ChooseFolder,
     /// Open an address in the system's browser.
     Browse { address: str },
     Copy { text: str },
@@ -107,6 +115,8 @@ pub enum Wish {
     Match { key: str, row: u64, choice: str },
     MoveRow { key: str, row: u64, up: bool },
     HandIn { document: str, node: str },
+    /// Something with the codebase that is open.
+    Code { wish: CodeWish },
 }
 
 /// When something happens, and a name that nothing has yet.
@@ -119,7 +129,7 @@ pub struct Running { lesson: str, number: u64, text: str, stopping: bool }
 pub enum ModelList { Coming, Known { models: Vec<Model> }, Failed { problem: str } }
 
 @derive(Copy, Eq, Show)
-pub enum Page { Lesson, Settings }
+pub enum Page { Lesson, Code, Settings }
 
 /// What the app asked the host for.
 enum Needed { Store, Rows, Lesson { id: str }, Kept, Credentials }
@@ -160,6 +170,8 @@ pub struct App {
     /// The model for the next lesson.
     model: Option<Model>,
     theme: Theme,
+    sums: SumFont,
+    desk: Desk,
     /// Whether the learner's desktop is dark.
     priv dark: bool,
     priv system: str,
@@ -172,15 +184,15 @@ pub struct App {
 }
 
 /// The keys that reach the app wherever the keyboard is.
-pub fn shortcuts() -> Vec<str> { ["Ctrl+N", "Ctrl+comma", "F11", "Ctrl+Q", "Ctrl+W", "Escape"] }
+pub fn shortcuts() -> Vec<str> { ["Ctrl+N", "Ctrl+O", "Ctrl+,", "F11", "Ctrl+Q", "Ctrl+W", "Escape"] }
 
 /// `opening` is asked of the host as soon as it runs. `system` is what the tutor is told, and `model` the one that
-/// was used last.
-pub fn App.new(move known: Vec<Provider>, move opening: Vec<HostCall>, system: str, model: Option<Model>, theme: Theme, zone: i64) -> App {
+/// was used last. `folders` were read before.
+pub fn App.new(move known: Vec<Provider>, move opening: Vec<HostCall>, system: str, model: Option<Model>, theme: Theme, folders: Vec<str>, move sums: SumFont, zone: i64) -> App {
     App {
         known, zone, page: .Lesson, broken: "", ready: false, rows: [], lessons: std.Map.new(), pieces: std.Map.new(), open: "", dropping: "", fields: std.Map.new(),
         answers: std.Map.new(), touched: std.Map.new(), running: [], problems: std.Map.new(), keys: .None, lasting: true, key_problem: "", key_provider: "",
-        models: std.Map.new(), model: model.clone(), theme, dark: false, system: system.clone(), needed: std.Map.new(), sequence: 0, opening, credential_orders: 0, full_screen: false, closing: false,
+        models: std.Map.new(), model: model.clone(), theme, sums, desk: Desk.new(folders), dark: false, system: system.clone(), needed: std.Map.new(), sequence: 0, opening, credential_orders: 0, full_screen: false, closing: false,
     }
 }
 
@@ -191,6 +203,7 @@ pub fn App.field(a: App, name: str) -> str { a.fields.lookup_str(name) ?? "" }
 /// What the desktop calls the window.
 pub fn App.window_title(a: App) -> str {
     if a.page == .Settings { return "Settings · Keating" }
+    if a.page == .Code { return if a.desk.codebase is .Some(codebase) { "${codebase.name} · Keating" } else { "Read code · Keating" } }
     if a.lessons.get_view_str(a.open) is .Some(lesson) { "${lesson.title} · Keating" } else { "Keating" }
 }
 
@@ -268,11 +281,7 @@ priv fn App.add(mut a: App, id: str, move message: Message) -> Vec<Act> {
 priv fn App.begin_reply(mut a: App, id: str) -> Vec<Act> {
     let lesson = a.lessons.lookup_str(id) ?? { return [] }
     if a.reply_in(id).is_some() { return [] }
-    let .Some(model) = a.current_model() else {
-        a.page = .Settings
-        a.key_problem = "Keating needs a key before your tutor can answer."
-        return [.Focus { key: "key" }]
-    }
+    let .Some(model) = a.current_model() else { return a.want_key("") }
     if lesson.model != .Some(model.clone()) {
         lesson.model = .Some(model.clone())
         a.lessons.insert(id.clone(), lesson)
@@ -300,23 +309,32 @@ priv fn App.send_question(mut a: App, id: str, key: Option<str>) -> Vec<Act> {
     } } }]
 }
 
+/// Leads to where a key can be given. `more` is said behind the reason.
+pub fn App.want_key(mut a: App, more: str) -> Vec<Act> {
+    a.page = .Settings
+    a.key_problem = "Keating needs a key before your tutor can answer.$more"
+    [.Focus { key: "key" }]
+}
+
 /// Sends what the learner has written.
 priv fn App.ask(mut a: App, moment: Moment) -> Vec<Act> {
     let words = a.field("ask").trim()
     if words.is_empty() || !a.ready { return [] }
-    if a.current_model().is_none() {
-        a.page = .Settings
-        a.key_problem = "Keating needs a key before your tutor can answer. Your question stays where it is."
-        return [.Focus { key: "key" }]
-    }
+    if a.current_model().is_none() { return a.want_key(" Your question stays where it is.") }
     if a.reply_in(a.open).is_some() { return [] }
-    if a.open.is_empty() {
-        a.lessons.insert(moment.fresh.clone(), Lesson.new(moment.fresh, moment.at))
-        a.pieces.insert(moment.fresh.clone(), [])
-        a.open = moment.fresh.clone()
-    }
     a.fields.insert("ask", "")
-    let id = a.open.clone()
+    let lesson = a.open.clone()
+    a.say(lesson, words, moment)
+}
+
+/// Puts words of the learner into a lesson and opens it. Without `lesson` it is a new one. The tutor answers.
+pub fn App.say(mut a: App, lesson: str, words: str, moment: Moment) -> Vec<Act> {
+    let id = if lesson.is_empty() { moment.fresh.clone() } else { lesson.clone() }
+    if lesson.is_empty() {
+        a.lessons.insert(id.clone(), Lesson.new(id, moment.at))
+        a.pieces.insert(id.clone(), [])
+    }
+    a.open = id.clone()
     let acts = a.add(id, learner_message(words, moment.at))
     acts.append_move(a.begin_reply(id))
     acts.push(.Reveal { key: "thread:$id" })
@@ -328,11 +346,7 @@ priv fn App.hand_in(mut a: App, document: str, node: str, moment: Moment) -> Vec
     let id = a.open.clone()
     let lesson = a.lessons.lookup_str(id) ?? { return [] }
     if a.reply_in(id).is_some() || lesson.submission(document, node).is_some() { return [] }
-    if a.current_model().is_none() {
-        a.page = .Settings
-        a.key_problem = "Keating needs a key before your tutor can answer."
-        return [.Focus { key: "key" }]
-    }
+    if a.current_model().is_none() { return a.want_key("") }
     for segments in a.pieces.lookup_str(id) ?? [] {
         for segment in segments {
             let .Activity { document: found, .. } = segment else { continue }
@@ -351,6 +365,7 @@ priv fn App.hand_in(mut a: App, document: str, node: str, moment: Moment) -> Vec
                 acts.append_move(a.begin_reply(id))
                 // What was right stands on the card now, and the tutor's words will follow below.
                 acts.push(.Reveal { key: "thread:$id" })
+                acts.push(.Focus { key: "ask" })
                 return acts
             }
         }
@@ -437,7 +452,9 @@ priv fn App.on_wish(mut a: App, move wish: Wish, moment: Moment) -> Vec<Act> {
         },
         .AskAgain => {
             let id = a.open.clone()
-            a.begin_reply(id)
+            let acts = a.begin_reply(id)
+            acts.push(.Focus { key: "ask" })
+            acts
         },
         .OpenSettings => {
             a.page = .Settings
@@ -502,6 +519,7 @@ priv fn App.on_wish(mut a: App, move wish: Wish, moment: Moment) -> Vec<Act> {
             []
         },
         .HandIn { document, node } => a.hand_in(document, node, moment),
+        .Code { wish: about } => a.on_code_wish(move about, moment),
     }
 }
 
@@ -593,6 +611,12 @@ priv fn App.on_sent(mut a: App, wish: Wish, moment: Moment) -> Vec<Act> {
     match wish {
         .Write { field } if field == "ask" => a.ask(moment),
         .Write { field } if field == "key" => a.keep_key(),
+        .Write { field } if field == "code-ask" => a.ask_about_code(moment),
+        .Write { field } if field == "code-search" => a.search_code(),
+        .Write { field } if field == "folder" => {
+            let folder = a.field("folder")
+            a.open_codebase(folder)
+        },
         _ => [],
     }
 }
@@ -616,11 +640,17 @@ pub fn App.on_event(mut a: App, mut painter: Painter, event: Event, moment: Mome
             []
         },
         .Link { address } => browse(address),
+        .Picked { part, first, last } => {
+            if painter.wish(part) is .Code { wish: .Mark } { a.desk.marked = (first, last) }
+            []
+        },
+        .Chose { path } => a.open_codebase(path),
         .Key { name } => match name {
             "Ctrl+N" => a.on_wish(.NewLesson, moment),
-            "Ctrl+comma" => a.on_wish(if a.page == .Settings { .CloseSettings } else { .OpenSettings }, moment),
+            "Ctrl+O" => a.on_wish(.Code { wish: .Show }, moment),
+            "Ctrl+," => a.on_wish(if a.page == .Settings { .CloseSettings } else { .OpenSettings }, moment),
             "Escape" => {
-                if !a.dropping.is_empty() { a.on_wish(.KeepLesson, moment) } else if a.page == .Settings { a.on_wish(.CloseSettings, moment) } else { [] }
+                if !a.dropping.is_empty() { a.on_wish(.KeepLesson, moment) } else if a.page == .Settings { a.on_wish(.CloseSettings, moment) } else if a.page == .Code { a.on_wish(.Code { wish: .Back }, moment) } else { [] }
             },
             "F11" => {
                 a.full_screen = !a.full_screen
@@ -669,6 +699,7 @@ pub fn App.on_news(mut a: App, move news: News, moment: Moment) -> Vec<Act> {
             [.Remember]
         },
         .Answered { .. } => [],
+        .Code { codebase, what } => a.on_code_news(codebase, what),
         .HostGone => {
             if a.closing { return [.Quit] }
             a.broken = "Part of Keating stopped working. Close this window and start it again."

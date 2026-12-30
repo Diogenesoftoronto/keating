@@ -318,15 +318,17 @@ priv fn words_in(part: Part) -> Vec<str> {
     all
 }
 
+priv fn prose_part(source: str) -> Part { markdown(source, SumFont.none()) }
+
 test "Markdown becomes parts" {
-    assert words_in(markdown("A **bold** *word* and `code`, a [link](https://example.org/a).\n\nNext.")) == ["A bold word and code, a link. [2 4 b; 7 4 i; 16 4 c; 24 4 l https://example.org/a]", "Next."]
-    assert words_in(markdown("1. one\n2. two\n   - in\n\nend")) == ["1.", "one", "2.", "two", "•", "in", "end"]
-    assert words_in(markdown("| a | b |\n|---|--:|\n| 1 | 2 |")) == ["a", "b", "1", "2"]
-    assert words_in(markdown("```rust\nlet x = 1;\n```"))[0].starts_with("let x = 1; [0 3 k")
-    assert words_in(markdown("[bad](javascript:alert(1))")) == ["bad"]
+    assert words_in(prose_part("A **bold** *word* and `code`, a [link](https://example.org/a).\n\nNext.")) == ["A bold word and code, a link. [2 4 b; 7 4 i; 16 4 c; 24 4 l https://example.org/a]", "Next."]
+    assert words_in(prose_part("1. one\n2. two\n   - in\n\nend")) == ["1.", "one", "2.", "two", "•", "in", "end"]
+    assert words_in(prose_part("| a | b |\n|---|--:|\n| 1 | 2 |")) == ["a", "b", "1", "2"]
+    assert words_in(prose_part("```rust\nlet x = 1;\n```"))[0].starts_with("let x = 1; [0 3 k")
+    assert words_in(prose_part("[bad](javascript:alert(1))")) == ["bad"]
     // Sums, and prices, which are none.
-    assert words_in(markdown("so $$x^2$$ and `$$y$$`")) == ["so x² and $$y$$ [3 3 i; 11 3 c]"]
-    assert words_in(markdown("It costs $$5 or $$6.")) == ["It costs $$5 or $$6."]
+    assert words_in(prose_part("so $$x^2$$ and `$$y$$`")) == ["so x² and $$y$$ [3 3 i; 11 3 c]"]
+    assert words_in(prose_part("It costs $$5 or $$6.")) == ["It costs $$5 or $$6."]
     assert sum_words(r"\frac{a+b}{2} \approx \sqrt{\pi} \cdot x_{10}^{-1}") == "(a + b)/2 ≈ √π · x₁₀⁻¹"
 }
 

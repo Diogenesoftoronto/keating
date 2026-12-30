@@ -27,7 +27,7 @@ use tokio::{
 use crate::keeper::{Keeper, Service};
 
 /// The store takes blocks of up to 15 MiB, with the names around the value. The Electron app has the same limit.
-const MAX_VALUE: usize = 14 * 1024 * 1024;
+pub(crate) const MAX_VALUE: usize = 14 * 1024 * 1024;
 /// So much is written in one step, unless a single batch is larger.
 const MAX_STEP: usize = 4 * 1024 * 1024;
 const FIRST_PAUSE: Duration = Duration::from_secs(2);

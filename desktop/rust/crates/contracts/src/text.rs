@@ -51,6 +51,22 @@ pub fn hash(text: &str) -> String {
     number::base36(text.encode_utf16().fold(2_166_136_261, mix))
 }
 
+/// How many letters have to be added, taken away or changed to make one text out of the other, in UTF-16 units.
+pub fn distance(left: &str, right: &str) -> usize {
+    let right: Vec<_> = right.encode_utf16().collect();
+    let mut row: Vec<_> = (0..=right.len()).collect();
+    for (count, letter) in left.encode_utf16().enumerate() {
+        let mut before = row[0];
+        row[0] = count + 1;
+        for (place, other) in right.iter().enumerate() {
+            let changed = before + usize::from(letter != *other);
+            before = row[place + 1];
+            row[place + 1] = changed.min(before + 1).min(row[place] + 1);
+        }
+    }
+    row[right.len()]
+}
+
 /// The order in which JavaScript sorts texts.
 pub fn compare(left: &str, right: &str) -> Ordering {
     left.encode_utf16().cmp(right.encode_utf16())
@@ -110,6 +126,15 @@ mod tests {
         assert_eq!(trim("\u{85}a\u{200b}"), "\u{85}a\u{200b}");
         assert_eq!(words(" a\u{a0}b\n\nc ").collect::<Vec<_>>(), ["a", "b", "c"]);
         assert!(is_blank(" \u{feff}") && !is_blank("\u{85}"));
+    }
+
+    #[test]
+    fn counts_the_letters_between_two_texts() {
+        for (left, right, count) in
+            [("", "", 0), ("", "abc", 3), ("abc", "", 3), ("kitten", "sitting", 3), ("flaw", "lawn", 2), ("a😀", "a", 2)]
+        {
+            assert_eq!(distance(left, right), count, "{left} {right}");
+        }
     }
 
     #[test]

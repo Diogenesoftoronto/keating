@@ -1,0 +1,5 @@
+//! Every screen of the app, in the order of the menu. The first one opens at the start.
+
+use keating_frame::Screen;
+
+pub static SCREENS: &[Screen] = &[keating_screen_lesson::SCREEN];

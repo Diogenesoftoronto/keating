@@ -53,7 +53,7 @@ test("without its store the app says so in its window", async () => {
 	writeFileSync(join(other, "resources/node"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
 	const app = await start(other);
 	await app.reads(/Part of Keating stopped working\./);
-	photograph("start-failed");
+	await photograph("start-failed");
 	process.kill(app.pid, "SIGTERM");
 	assert.equal(await app.end(), 0, app.errors());
 });

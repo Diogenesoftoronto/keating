@@ -14,7 +14,7 @@ use crate::{
 /// of an emoji, which no Rust text can hold, becomes the sign for a letter that
 /// cannot be shown. That is also how a browser draws it.
 pub fn parse(text: &str) -> serde_json::Result<Value> {
-    serde_json::from_str(&whole_letters(text)).map(plain_numbers)
+    serde_json::from_str(&whole_letters(text)).map(plain)
 }
 
 /// `JSON.stringify`.
@@ -74,12 +74,13 @@ pub fn number(number: f64) -> Value {
     Number::from_f64(number).map_or(Value::Null, Value::Number)
 }
 
-fn plain_numbers(value: Value) -> Value {
+/// The same value with every number as JavaScript has it.
+pub(crate) fn plain(value: Value) -> Value {
     match value {
         Value::Number(ref written) => written.as_f64().map_or(value, number),
-        Value::Array(items) => items.into_iter().map(plain_numbers).collect(),
+        Value::Array(items) => items.into_iter().map(plain).collect(),
         Value::Object(fields) => {
-            Value::Object(fields.into_iter().map(|(name, item)| (name, plain_numbers(item))).collect::<Map<_, _>>())
+            Value::Object(fields.into_iter().map(|(name, item)| (name, plain(item))).collect::<Map<_, _>>())
         }
         _ => value,
     }

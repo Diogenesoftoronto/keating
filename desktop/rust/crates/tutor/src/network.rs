@@ -10,16 +10,21 @@ use std::{
 
 use keating_contracts::{
     message::{Message, StopReason},
-    model::Model,
+    model::{Model, ThinkingLevel},
 };
 use keating_core::failure::{Failure, Result};
-use reqwest::{Client, Response, header::HeaderMap};
+use reqwest::{
+    Client, Response,
+    header::{AUTHORIZATION, HeaderMap},
+    redirect::{self, Policy},
+};
 use tokio::time::{Instant, sleep, sleep_until};
 
 use crate::{
     answer::Change,
     answers::{Answers, Boxed, Live, Step},
     clock, names,
+    notorganic::{self, Account, Obstacle},
     provider::{self, Incoming, Request},
     trouble::{OWN_WORDS, Trouble},
 };
@@ -31,6 +36,7 @@ const SILENCE_LIMIT: Duration = Duration::from_secs(600);
 const MOST_BYTES: usize = 64 << 20;
 /// An error page needs no more.
 const MOST_ERROR_BYTES: usize = 64 << 10;
+const MOST_REDIRECTS: usize = 5;
 
 /// A key or a token. It never shows in a debug output.
 #[derive(Clone)]
@@ -98,6 +104,7 @@ pub struct Direct {
     keys: Arc<dyn Keys>,
     patience: Patience,
     next: Mutex<Instant>,
+    account: Option<Account>,
 }
 
 /// An attempt that did not bring a whole answer.
@@ -128,8 +135,14 @@ pub fn failure(model: &Model, sentence: &str) -> Message {
 
 impl Direct {
     pub fn new(keys: Arc<dyn Keys>, patience: Patience) -> Result<Self> {
-        let client = Client::builder().connect_timeout(CONNECT_LIMIT).read_timeout(SILENCE_LIMIT).build();
-        Ok(Self { client: client.map_err(Failure::hidden)?, keys, patience, next: Mutex::new(Instant::now()) })
+        let client = Client::builder().connect_timeout(CONNECT_LIMIT).read_timeout(SILENCE_LIMIT);
+        let client = client.redirect(Policy::custom(to_the_same_host)).build().map_err(Failure::hidden)?;
+        Ok(Self { client, keys, patience, next: Mutex::new(Instant::now()), account: None })
+    }
+
+    /// Lets the learner's account at Not Organic be asked too.
+    pub fn with_account(self, account: Account) -> Self {
+        Self { account: Some(account), ..self }
     }
 
     async fn turn(&self) {
@@ -142,9 +155,18 @@ impl Direct {
         sleep_until(start).await;
     }
 
-    async fn request(&self, step: &Step) -> Result<Request> {
-        let key = self.keys.key(step.model.provider()).await?;
-        provider::request(&step.ask(), key.as_ref().map(Key::reveal))
+    /// `id` names the answer. For Not Organic all attempts at it are one request.
+    async fn request(&self, step: &Step, id: &str) -> Result<Request, Broken> {
+        if step.model.provider() == notorganic::ID {
+            let request = match &self.account {
+                Some(account) => account.request(step, id).await,
+                None => Err(Obstacle::SignedOut),
+            };
+            return request.map_err(|obstacle| Broken { incoming: None, error: obstacle.error(), pause: None });
+        }
+        let key = self.keys.key(step.model.provider()).await;
+        let request = key.and_then(|key| provider::request(&step.ask(), key.as_ref().map(Key::reveal)));
+        request.map_err(|failure| Broken::unasked(&failure))
     }
 
     /// One attempt. What changes is held back until there is something to read,
@@ -152,6 +174,7 @@ impl Direct {
     async fn attempt(&self, step: &Step, request: Request, live: &mut Held<'_>) -> Result<Message, Broken> {
         let mut incoming = Incoming::new(&step.ask(), clock::now()).map_err(|failure| Broken::unasked(&failure))?;
         let body = serde_json::to_vec(&request.body).unwrap_or_default();
+        let used = request.headers.get(AUTHORIZATION).cloned();
         let sent = self.client.post(&request.url).headers(request.headers).body(body).send().await;
         let mut response = match sent {
             Ok(response) => response,
@@ -159,7 +182,13 @@ impl Direct {
         };
         if !response.status().is_success() {
             let (status, pause) = (response.status().as_u16(), pause(response.headers()));
-            let page = page(&mut response).await;
+            let support = notorganic::support_id(response.headers());
+            let mut page = page(&mut response).await;
+            if let (Some(account), Some(used)) = (&self.account, used)
+                && step.model.provider() == notorganic::ID
+            {
+                page = account.refused(&used, status, support.as_deref(), page).await;
+            }
             let error = incoming.refusal(status, &page);
             return Err(Broken::off(incoming, error, pause));
         }
@@ -195,13 +224,15 @@ impl Direct {
 impl Answers for Direct {
     fn answer<'a>(&'a self, step: Step, live: &'a mut dyn Live) -> Boxed<'a, Message> {
         Box::pin(async move {
+            let step = fitted(step);
+            let id = format!("keating_{}", notorganic::new_id());
             let mut attempt = 0;
             let mut answer = loop {
                 let mut held = Held { live: &mut *live, tools: &step, changes: Some(Vec::new()) };
                 self.turn().await;
-                let outcome = match self.request(&step).await {
+                let outcome = match self.request(&step, &id).await {
                     Ok(request) => self.attempt(&step, request, &mut held).await,
-                    Err(failure) => Err(Broken::unasked(&failure)),
+                    Err(broken) => Err(broken),
                 };
                 let broken = match outcome {
                     Ok(message) => {
@@ -211,7 +242,8 @@ impl Answers for Direct {
                     Err(broken) => broken,
                 };
                 attempt += 1;
-                let trouble = Trouble::of(&broken.error).after(broken.pause);
+                let own = notorganic::trouble(step.model.provider(), &broken.error);
+                let trouble = own.unwrap_or_else(|| Trouble::of(&broken.error)).after(broken.pause);
                 let is_last = attempt >= self.patience.attempts;
                 if held.is_empty_handed() && trouble.may_pass && !is_last {
                     let pause = self.patience.pause(attempt - 1, trouble.pause);
@@ -232,6 +264,30 @@ impl Answers for Direct {
             answer
         })
     }
+}
+
+/// What a few models want, whoever offers them.
+fn fitted(mut step: Step) -> Step {
+    match (step.model.provider(), step.model.api(), step.model.id()) {
+        // It can only write the likeliest word.
+        (notorganic::ID, _, "flint") => step.temperature = Some(0.0),
+        // They always think, and then they take no temperature.
+        (_, "openai-responses", "gpt-6-luna" | "gpt-6.1-sol") => {
+            step.temperature = None;
+            step.thinking = step.thinking.max(ThinkingLevel::Low);
+        }
+        _ => {}
+    }
+    step
+}
+
+/// A server can send a request on to another address of its own. A key goes to nobody else.
+fn to_the_same_host(attempt: redirect::Attempt<'_>) -> redirect::Action {
+    let host = |url: &reqwest::Url| url.host_str().map(str::to_owned);
+    let is_safe = attempt.previous().last().is_some_and(|before| {
+        host(before) == host(attempt.url()) && (before.scheme() == "http" || attempt.url().scheme() == "https")
+    });
+    if is_safe && attempt.previous().len() <= MOST_REDIRECTS { attempt.follow() } else { attempt.stop() }
 }
 
 /// Holds changes back until the first one that a learner can see.
@@ -275,8 +331,8 @@ fn pause(headers: &HeaderMap) -> Option<Duration> {
     Duration::try_from_secs_f64(seconds.max(0.0)).ok()
 }
 
-/// What came with a refusal, as far as it is worth reading.
-async fn page(response: &mut Response) -> String {
+/// A short page, or as much of a long one as is worth reading.
+pub(crate) async fn page(response: &mut Response) -> String {
     let mut page = Vec::new();
     while let Ok(Some(bytes)) = response.chunk().await {
         page.extend_from_slice(&bytes);

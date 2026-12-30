@@ -4,7 +4,7 @@
 
 use std::{
     collections::{HashMap, HashSet},
-    sync::Arc,
+    sync::{Arc, Mutex as Lock, PoisonError},
 };
 
 use keating_contracts::{
@@ -12,10 +12,11 @@ use keating_contracts::{
     session_list::{Query, newest_first},
 };
 use keating_core::failure::{Result, told};
-use serde_json::json;
-use tokio::sync::{Mutex, mpsc, watch};
+use serde_json::{Value, json};
+use tokio::sync::{Mutex, mpsc, oneshot, watch};
 
 use crate::{
+    checkpoint::{self, Checkpoint, More},
     new_id, now, now_millis,
     writer::{Change, Reply, Saving, Writer},
 };
@@ -42,6 +43,8 @@ enum Job {
         id: String,
         reply: Reply,
     },
+    /// Tells whether there was something to add.
+    Recover(Box<Checkpoint>, oneshot::Sender<Result<bool>>),
 }
 
 /// A handle that can be cloned.
@@ -52,7 +55,11 @@ pub struct Sessions {
     writer: Writer,
     /// What a search looks through, as it was when each conversation was last changed. Filled by the first search.
     texts: Arc<Mutex<HashMap<String, Text>>>,
+    opened: Opened,
 }
+
+/// Which conversations were read in this run. Somebody may hold them open, and saves them as a whole.
+type Opened = Arc<Lock<HashSet<String>>>;
 
 struct Text {
     last_modified: String,
@@ -64,8 +71,10 @@ impl Sessions {
         newest_first(&mut entries);
         let (list, shown) = watch::channel(Arc::new(entries.clone()));
         let (jobs, waiting) = mpsc::unbounded_channel();
+        let opened = Opened::default();
         let clerk = Clerk {
             writer: writer.clone(),
+            opened: opened.clone(),
             entries,
             list,
             changed: HashSet::new(),
@@ -73,7 +82,7 @@ impl Sessions {
             titles: HashMap::new(),
         };
         tokio::spawn(clerk.work(waiting));
-        Self { jobs, list: shown, writer, texts: Arc::default() }
+        Self { jobs, list: shown, writer, texts: Arc::default(), opened }
     }
 
     fn hand_in(&self, job: impl FnOnce(Reply) -> Job) -> Saving {
@@ -88,6 +97,11 @@ impl Sessions {
     }
 
     pub async fn get(&self, id: &str) -> Result<Option<Session>> {
+        self.opened.lock().unwrap_or_else(PoisonError::into_inner).insert(id.to_owned());
+        self.read(id).await
+    }
+
+    async fn read(&self, id: &str) -> Result<Option<Session>> {
         self.writer.read(SESSIONS, id).await
     }
 
@@ -110,7 +124,7 @@ impl Sessions {
     /// Makes a new conversation out of one, up to an answer or with all of it.
     /// The answer is known by its time.
     pub async fn fork(&self, id: &str, answer: Option<i64>) -> Result<Session> {
-        let source = self.get(id).await?.ok_or_else(|| told(GONE))?;
+        let source = self.read(id).await?.ok_or_else(|| told(GONE))?;
         let is_branch = |entry: &&SessionSummary| entry.parent() == Some(id) && !entry.is_alternative();
         let sibling = self.list.borrow().iter().filter(is_branch).count() + 1;
         let fork = source.fork(answer, sibling, &new_id(), &now()).map_err(told)?;
@@ -132,7 +146,7 @@ impl Sessions {
             let is_known = |text: &Text| text.last_modified == entry.last_modified();
             if !query.is_empty() && !texts.get(entry.id()).is_some_and(is_known) {
                 // It was changed since, or it is so old that its entry does not have the text.
-                let session = self.get(entry.id()).await?.map(|session| session.summary());
+                let session = self.read(entry.id()).await?.map(|session| session.summary());
                 texts.extend(session.and_then(Text::of));
             }
             if query.finds(entry, texts.get(entry.id()).map(|text| text.text.as_str())) {
@@ -145,6 +159,13 @@ impl Sessions {
     /// Gives back the memory that searching took. The next search fills it again.
     pub async fn end_search(&self) {
         self.texts.lock().await.clear();
+    }
+
+    /// Adds what only the page of the Electron app has of a conversation. True when there was something.
+    pub(crate) async fn recover(&self, checkpoint: Checkpoint) -> Result<bool> {
+        let (reply, answer) = oneshot::channel();
+        let _ = self.jobs.send(Job::Recover(Box::new(checkpoint), reply));
+        answer.await.unwrap_or(Ok(false))
     }
 
     pub(crate) fn load(&self, entries: Vec<SessionSummary>) {
@@ -164,6 +185,7 @@ const GONE: &str = "This conversation does not exist any more.";
 /// Does one job after the other.
 struct Clerk {
     writer: Writer,
+    opened: Opened,
     entries: Vec<SessionSummary>,
     list: watch::Sender<List>,
     /// Saved in this run: what the store says about them can be older.
@@ -184,6 +206,17 @@ impl Clerk {
                 Job::Save(session, reply) => (self.save(*session), reply),
                 Job::Rename { id, title, by_model, reply } => (self.rename(id, title, by_model).await, reply),
                 Job::Remove { id, reply } => (self.remove(&id), reply),
+                Job::Recover(checkpoint, reply) => {
+                    let saving = self.recover(*checkpoint).await;
+                    tokio::spawn(async move {
+                        let result = match saving {
+                            Ok(Some(saving)) => saving.await.map(|()| true),
+                            other => other.map(|_| false),
+                        };
+                        reply.send(result)
+                    });
+                    continue;
+                }
             };
             let changes = match result {
                 Ok(changes) => changes,
@@ -245,6 +278,52 @@ impl Clerk {
         self.show();
         let mark = json!({ "id": id, "removedAt": now_millis() });
         Ok(vec![Change::remove(SESSIONS, id), Change::remove(SUMMARIES, id), Change::put(REMOVED, id, &mark)?])
+    }
+
+    async fn recover(&mut self, checkpoint: Checkpoint) -> Result<Option<Saving>> {
+        let id = checkpoint.id.as_str();
+        let copy_id = format!("{id}~{}", checkpoint.saved_at);
+        for id in [id, &copy_id] {
+            if self.writer.read::<Value>(REMOVED, id).await?.is_some() {
+                return Ok(None);
+            }
+        }
+        let Some(saved) = self.writer.read::<Session>(SESSIONS, id).await? else {
+            // Everything that could be saved was saved, so what is missing was removed.
+            let is_lost = checkpoint::was_refused(&checkpoint.start());
+            return is_lost.then(|| self.save(checkpoint.whole())).transpose().map(|changes| self.write(changes));
+        };
+        let copies = self.entries.iter().filter(|entry| entry.id().starts_with(&format!("{id}~")));
+        for copy in [id.to_owned()].into_iter().chain(copies.map(|entry| entry.id().to_owned())).collect::<Vec<_>>() {
+            let Some(mut copy) = self.writer.read::<Session>(SESSIONS, &copy).await? else { continue };
+            match checkpoint.more_than(copy.messages()) {
+                More::Nothing => return Ok(None),
+                More::Apart => {}
+                More::After(messages) => {
+                    checkpoint.update(&mut copy, messages);
+                    if !checkpoint::was_refused(&copy) {
+                        return Ok(None);
+                    }
+                    let opened = self.opened.clone();
+                    let opened = opened.lock().unwrap_or_else(PoisonError::into_inner);
+                    if !opened.contains(copy.id()) {
+                        let changes = self.save(copy)?;
+                        return Ok(self.write(Some(changes)));
+                    }
+                }
+            }
+        }
+        let title = format!("{} (recovered)", saved.title());
+        let mut copy = saved.fork(None, 1, &copy_id, saved.last_modified()).map_err(told)?;
+        checkpoint.update(&mut copy, checkpoint.messages.clone());
+        let last_modified = copy.last_modified().to_owned();
+        copy.rename(&title, false, &last_modified);
+        let changes = if checkpoint::was_refused(&copy) { Some(self.save(copy)?) } else { None };
+        Ok(self.write(changes))
+    }
+
+    fn write(&self, changes: Option<Vec<Change>>) -> Option<Saving> {
+        changes.map(|changes| self.writer.write(changes))
     }
 
     fn show(&mut self) {

@@ -1,0 +1,274 @@
+/// The screens for reading a codebase. What happens on them is in `desk.blood`.
+namespace keating
+
+const CODE_WIDTH: u32 = 912
+const SIDE_WIDTH: u32 = 268
+/// Nobody reads a longer list.
+const MAX_LISTED: u64 = 120
+
+priv fn going(move to: Spot) -> Wish { .Code { wish: .Go { to } } }
+
+priv fn going_to(place: CodePlace) -> Wish { going(.File { place: place.clone() }) }
+
+/// A box of the map opens the level inside of it, or its file.
+priv fn CodeBox.wish(b: CodeBox) -> Wish { going(if b.is_file { .File { place: CodePlace { path: b.path.clone() } } } else { .Map { id: b.id.clone() } }) }
+
+priv fn CodeBox.size(b: CodeBox) -> str { if b.is_file { counted(b.lines, "line") } else { counted(b.files, "file") } }
+
+/// A row that leads somewhere, with smaller words below.
+priv fn way(words: str, below: str, move wish: Wish) -> Part {
+    let parts: Vec<Part> = [line_of(words, "")]
+    if !below.is_empty() { parts.push(Part { lines: 2, ..inline_text(below, "small soft").unmarkable() }) }
+    Part { kind: .Button, look: "row", name: if below.is_empty() { words.clone() } else { "$words. ${below.replace("`", "")}" }, wish, parts: [column("gap2", parts)] }
+}
+
+/// A part of a page with a name of its own. `.None` when nothing belongs to it.
+priv fn section(name: str, move parts: Vec<Part>) -> Option<Part> {
+    if parts.is_empty() { return .None }
+    let whole: Vec<Part> = [Part { look: "label", ..heading(name, "", 2) }]
+    whole.append_move(parts)
+    .Some(column("gap4", whole).with_key(name))
+}
+
+pub fn App.code_page(a: App, painter: Painter) -> Part {
+    let .Some(codebase) = a.desk.codebase else { return a.code_door() }
+    let parts: Vec<Part> = [a.code_header(codebase)]
+    if !a.desk.problem.is_empty() { parts.push(text(a.desk.problem, "note failed").with_key("problem")) }
+    parts.push(match a.desk.spot {
+        .Overview => overview_page(codebase),
+        .Map { .. } => a.map_page(codebase),
+        .File { .. } | .Stop { .. } => a.file_page(codebase, painter),
+        .Search { query } => finds_page(query, a.desk.found),
+    })
+    parts.push(a.code_composer())
+    column("", parts).growing()
+}
+
+// ---- Without a codebase ----
+
+priv fn App.code_door(a: App) -> Part {
+    let parts: Vec<Part> = [
+        heading("Which code would you like to read?", "headline", 1),
+        text("Keating looks through a folder and shows you how its parts hang together. Nothing of it leaves this computer until you ask your tutor about it.", "reading soft"),
+    ]
+    if a.desk.reading is .Some((done, total)) {
+        parts.push(column("card hard gap12", [
+            line_of(a.desk.directory, "strong"),
+            Part { kind: .Busy, across: .Start, name: "Reading the folder" },
+            label(if total == 0 { "Looking for files" } else { "${grouped(done)} of ${counted(total, "file")} read" }, "small soft"),
+            row("", [button("Stop", "plain", .Code { wish: .Leave })]),
+        ]).with_key("reading"))
+    } else {
+        parts.push(column("card hard gap12", [
+            row("gap8", [
+                Part { key: "folder", grows: .Wide, ..field(.Field, "Folder", "The path of a folder", a.field("folder"), .Write { field: "folder" }) },
+                Part { off: a.field("folder").trim().is_empty(), ..button("Open it", "accent", .Code { wish: .Open { directory: a.field("folder") } }) },
+            ]),
+            row("", [labelled_button(.Folder, "Choose a folder", "plain", .Code { wish: .Choose })]),
+        ]).with_key("door"))
+        if !a.desk.problem.is_empty() { parts.push(text(a.desk.problem, "note failed").with_key("problem")) }
+        let before = [way(folder, "", .Code { wish: .Open { directory: folder.clone() } }).with_key(folder) for folder in a.desk.recent]
+        if section("Read before", before) is .Some(list) { parts.push(list.clone()) }
+    }
+    Part { key: "code-door", kind: .Middle, widest: 560, grows: .Both, parts: [Part { down: .Centre, ..column("gap16 page", parts) }] }
+}
+
+// ---- With one ----
+
+priv fn App.code_header(a: App, codebase: Codebase) -> Part {
+    let at_map = a.desk.spot is .Map { .. }
+    let parts: Vec<Part> = [
+        Part { down: .Centre, off: a.desk.before.is_empty(), ..icon_button(.Left, "Back", "round quiet", .Code { wish: .Back }) },
+        Part { down: .Centre, ..line_of(codebase.name, "strong") },
+        chip("Overview", a.desk.spot == .Overview, going(.Overview)),
+        chip("Map", at_map, going(.Map { id: "" })),
+        Part { key: "code-search", width: 190, down: .Centre, ..field(.Field, "Search this code", "Search this code", a.field("code-search"), .Write { field: "code-search" }) },
+        Part { down: .Centre, ..icon_button(.Folder, "Read another folder", "round quiet", .Code { wish: .Leave }) },
+    ]
+    parts[2].down = .Centre
+    parts[3].down = .Centre
+    row("header gap8", parts).with_key("code-header")
+}
+
+/// A page of its own that can be longer than the window.
+priv fn long_page(key: str, name: str, move parts: Vec<Part>) -> Part {
+    Part { key: key.clone(), kind: .Scroll, grows: .Both, name: name.clone(), parts: [Part { kind: .Middle, widest: CODE_WIDTH, look: "desk", parts: [column("gap16", parts)] }] }
+}
+
+priv fn overview_page(codebase: Codebase) -> Part {
+    let facts: Vec<str> = [std.text.join(codebase.languages, ", "), counted(codebase.files, "file"), counted(codebase.lines, "line")]
+    if !codebase.licence.is_empty() { facts.push("${codebase.licence} licence") }
+    if !codebase.commit.is_empty() { facts.push("commit ${codebase.commit}${if codebase.changed { " with changes since" } else { "" }}") }
+    let parts: Vec<Part> = [column("gap6", [heading(codebase.title, "title", 1), text(std.text.join(facts, " · "), "hint")])]
+    if !codebase.summary.is_empty() { parts.push(inline_text(codebase.summary, "reading")) }
+    let starts: Vec<Part> = []
+    if !codebase.tour.is_empty() { starts.push(labelled_button(.Route, "Take the tour", "accent", going(.Stop { at: 0 })).with_key("tour")) }
+    starts.push(labelled_button(.Shapes, "Look at the map", "plain", going(.Map { id: "" })).with_key("map"))
+    parts.push(row("gap8", starts))
+    let doors = [way(door.place.address(), door.reason, going_to(door.place)) for door in codebase.doors]
+    if section("Where it starts", doors) is .Some(list) { parts.push(list.clone()) }
+    let stops: Vec<Part> = []
+    for i in 0..codebase.tour.len() { stops.push(way("${i + 1}. ${codebase.tour[i].title.replace("`", "")}", codebase.tour[i].place.words(), going(.Stop { at: i }))) }
+    if section("The tour, stop by stop", stops) is .Some(list) { parts.push(list.clone()) }
+    if !codebase.libraries.is_empty() { parts.push(column("gap4", [label("Libraries it needs", "label"), text(std.text.join(codebase.libraries, ", "), "small")])) }
+    if codebase.left > 0 { parts.push(text("${counted(codebase.left, "file")} left out: pictures, copies of libraries and other files that nothing can be learned from.", "small soft")) }
+    long_page("overview", "Overview", parts)
+}
+
+/// A small button for a part of the codebase that is not drawn.
+priv fn small_way(b: CodeBox) -> Part {
+    let shown = if b.path.is_empty() { b.name.clone() } else { b.path.clone() }
+    Part { hint: b.purpose.replace("`", ""), ..button(shown, "chip", b.wish()) }.with_key(b.id)
+}
+
+priv fn some_ways(boxes: Vec<CodeBox>) -> Vec<Part> {
+    if boxes.is_empty() { return [] }
+    [Part { kind: .Wrap, look: "gap6", parts: [small_way(b) for b in boxes] }]
+}
+
+priv fn box_part(b: CodeBox) -> Part {
+    let inside: Vec<Part> = [line_of(b.name, "strong")]
+    if !b.purpose.is_empty() { inside.push(Part { lines: 2, ..inline_text(b.purpose, "small soft").unmarkable() }) }
+    inside.push(label(b.size(), "hint"))
+    Part {
+        key: b.id.clone(), kind: .Button, look: "box", x: b.x, y: b.y, width: b.width.trunc().to_u32(), height: b.height.trunc().to_u32(), name: "${b.name}, ${b.size()}. ${b.purpose.replace("`", "")}",
+        hint: b.path.clone(), wish: b.wish(), parts: [column("gap4", inside)],
+    }
+}
+
+priv fn App.map_page(a: App, codebase: Codebase) -> Part {
+    let .Some(map) = a.desk.map else { return column("", []).growing() }
+    // The way in from the outermost level, which has no name of its own.
+    let trail: Vec<Part> = [button(codebase.name, "quiet", going(.Map { id: "" }))]
+    for (id, name) in map.trail { if !id.is_empty() { trail.push(button(name, "quiet", going(.Map { id: id.clone() }))) } }
+    let parts: Vec<Part> = []
+    if !map.here.id.is_empty() {
+        parts.push(Part { kind: .Wrap, look: "gap6", parts: trail })
+        parts.push(heading(map.here.name, "title", 1))
+        if !map.here.purpose.is_empty() { parts.push(inline_text(map.here.purpose, "reading")) }
+    }
+    if !map.caption.is_empty() { parts.push(inline_text(map.caption, "reading soft")) }
+    let drawn: Vec<str> = ["size ${number_text(map.width)} ${number_text(map.height)}"]
+    let circles = false
+    for link in map.links {
+        let colour: str = if link.circular { "amberDeep" } else { "inkSoft" }
+        circles = circles || link.circular
+        drawn.push("line $colour 1.3 ${link.path}")
+        drawn.push("fill $colour ${link.tips}")
+    }
+    parts.push(Part { key: "drawing:${map.here.id}", kind: .Sideways, parts: [Part { kind: .Canvas, name: "Map", shapes: std.text.join(drawn, "\n"), parts: [box_part(b) for b in map.boxes] }] })
+    if !map.links.is_empty() {
+        parts.push(label("An arrow leads from a part to what it uses.${if circles { " An amber one closes a circle: both parts need each other." } else { "" }}", "hint"))
+    }
+    for (name, boxes) in [("Also in here", map.beside.clone()), ("It uses", map.uses.clone()), ("Used by", map.used_by.clone())] {
+        if section(name, some_ways(boxes)) is .Some(list) { parts.push(list.clone()) }
+    }
+    if !map.libraries.is_empty() { parts.push(column("gap4", [label("Libraries it needs", "label"), text(std.text.join(map.libraries, ", "), "small")])) }
+    long_page("map:${map.here.id}", "Map", parts)
+}
+
+priv fn finds_page(query: str, found: Vec<CodeFind>) -> Part {
+    let parts: Vec<Part> = [heading(if found.is_empty() { "Nothing found for “$query”" } else { "Found for “$query”" }, "title", 1)]
+    if found.is_empty() { parts.push(text("Try the name of a function or a file, or fewer words.", "reading soft")) }
+    let rows: Vec<Part> = []
+    for i in 0..found.len() {
+        let one = found[i]
+        rows.push(way(if one.name.is_empty() { one.place.address() } else { "${one.name} · ${one.place.address()}" }, one.words.replace("`", ""), going_to(one.place)).with_key("find$i"))
+    }
+    if !rows.is_empty() { parts.push(column("gap4", rows)) }
+    long_page("finds", "What was found", parts)
+}
+
+// ---- A file ----
+
+/// The tour's words about these lines, and the way to the stops around this one.
+priv fn stop_card(codebase: Codebase, at: u64) -> Part {
+    let stop = codebase.tour[at]
+    let last = at + 1 == codebase.tour.len()
+    column("visit gap6", [
+        row("gap8", [
+            Part { down: .Centre, ..label("Stop ${at + 1} of ${codebase.tour.len()}", "label").growing_wide() },
+            Part { off: at == 0, ..icon_button(.Left, "The stop before", "round quiet", going(.Stop { at: if at == 0 { 0 } else { at - 1 } })) },
+            if last { labelled_button(.Check, "End the tour", "plain", going(.Overview)) } else { labelled_button(.Right, "Next stop", "accent", going(.Stop { at: at + 1 })) }.with_key("next"),
+        ]),
+        inline_text(stop.title, "heading2"),
+        inline_text(stop.why, "reading"),
+    ]).with_key("stop")
+}
+
+priv fn uses_list(uses: Vec<CodeUse>) -> Vec<Part> {
+    let all: Vec<Part> = []
+    for one in uses {
+        if all.len() == MAX_LISTED { break }
+        // The line that asks for a file is in the file that uses it.
+        all.push(way(one.place.path, std.text.join(one.names, ", "), going_to(one.place)).with_key(one.place.path))
+    }
+    all
+}
+
+priv fn App.file_page(a: App, codebase: Codebase, painter: Painter) -> Part {
+    let .Some(file) = a.desk.file else { return column("", []).growing() }
+    let place = a.desk.place() ?? CodePlace { path: file.path.clone() }
+    let key = "code:${file.path}"
+    let version = 1 + place.first * 10_000_000 + place.last
+    let code = if painter.has(key, version) { Part { kind: .Kept, key } } else {
+        Part {
+            key, version, kind: .Code, grows: .Both, name: "The code of ${file.path}", words: file.text.clone(), marks: file.marks.clone(), least: place.first.to_f64(), most: place.last.to_f64(),
+            wish: .Code { wish: .Mark },
+        }
+    }
+    let main: Vec<Part> = []
+    if a.desk.spot is .Stop { at } { if at < codebase.tour.len() { main.push(stop_card(codebase, at)) } }
+    main.push(row("gap8", [
+        Part { down: .Centre, ..line_of(file.path, "mono") },
+        Part { down: .Centre, ..label(counted(file.lines, "line"), "hint") },
+        button("On the map", "quiet", going(.Map { id: file.around.clone() })),
+    ]).with_key("path"))
+    main.push(code)
+    if file.cut { main.push(label("This file is very long. Keating shows its beginning.", "hint")) }
+
+    let side: Vec<Part> = []
+    if !file.summary.is_empty() { side.push(inline_text(file.summary, "small")) }
+    let names: Vec<Part> = []
+    for one in file.symbols {
+        if names.len() == MAX_LISTED { break }
+        let place = CodePlace { path: file.path.clone(), first: one.first, last: one.last }
+        let row_ = way(if one.parent.is_empty() { one.name.clone() } else { "${one.parent}.${one.name}" }, one.about, going_to(place))
+        names.push(row_.with_key("${one.name}:${one.first}"))
+    }
+    if file.symbols.len() > names.len() { names.push(label("and ${counted(file.symbols.len() - names.len(), "more name")}", "hint")) }
+    if section("In this file", names) is .Some(list) { side.push(list.clone()) }
+    for (name, uses) in [("It uses", file.uses.clone()), ("Used by", file.used_by.clone())] {
+        if section(name, uses_list(uses)) is .Some(list) { side.push(list.clone()) }
+    }
+    let parts: Vec<Part> = [column("file gap8", main).growing()]
+    if !side.is_empty() { parts.push(Part { key: "side:${file.path}", look: "side", kind: .Scroll, width: SIDE_WIDTH, grows: .High, name: "About this file", parts: [column("gap16 beside", side)] }) }
+    Part { grows: .Both, ..row("", parts) }.with_key("file")
+}
+
+// ---- Asking about it ----
+
+/// What goes to the tutor with a question, in words.
+priv fn App.goes_along(a: App) -> str {
+    let place = a.desk.subject()
+    if place is .Some(subject) {
+        let lines = if a.desk.file is .Some(file) { file.lines } else { 0 }
+        if subject.first == 0 && lines > MAX_LINES_ASKED { return "The first $MAX_LINES_ASKED lines go with your question. Mark lines to ask about them." }
+        if subject.first == 0 { return "This file goes with your question. Mark lines to ask about them only." }
+        return if subject.last <= subject.first { "Line ${subject.first} goes with your question." } else { "Lines ${subject.first} to ${subject.last} go with your question." }
+    }
+    if a.desk.spot is .Map { .. } { "What this map shows goes with your question." } else { "What Keating knows of this codebase goes with your question." }
+}
+
+priv fn App.code_composer(a: App) -> Part {
+    let lesson = a.lessons.lookup_str(a.desk.lesson)
+    let busy = lesson.is_some() && a.reply_in(a.desk.lesson).is_some()
+    let above: Vec<Part> = [Part { down: .Centre, ..line_of(if busy { "Your tutor is still answering your last question." } else { a.goes_along() }, "small soft") }]
+    if lesson is .Some(open) {
+        above.push(Part { hint: open.title.clone(), ..button("See the lesson", "quiet", .OpenLesson { id: open.id.clone() }) }.with_key("lesson"))
+        above.push(button("Ask in a new lesson", "quiet", .Code { wish: .Apart }).with_key("apart"))
+    }
+    let editor = Part { key: "code-ask", sends: true, tallest: 140, grows: .Wide, ..field(.Editor, "Your question about the code", "Ask your tutor about this code", a.field("code-ask"), .Write { field: "code-ask" }) }
+    let send = Part { off: busy || !a.ready || a.field("code-ask").trim().is_empty(), down: .End, ..icon_button(.Send, "Ask about this code", "send", .Code { wish: .Ask }) }
+    Part { key: "code-foot", kind: .Middle, widest: CODE_WIDTH, look: "foot", parts: [column("composer", [row("gap8 above", above), row("gap8", [editor, send])])] }
+}
