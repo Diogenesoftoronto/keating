@@ -359,6 +359,8 @@ function telling(project: Project, main: readonly number[]): Talk {
 }
 
 const FEW_FILES = 3;
+/** The word a name of several begins with: `compile` of `compileTrust`, `parse_` of `parse_url`. */
+const firstWord = (name: string) => /^[#_]*(?:[A-Z]?[a-z]{4,}(?=[A-Z_])|[a-z]{4,}(?=_))_?/.exec(name)?.[0];
 /** Lines of a type whose fields are still looked up. Where each of them is explained, a dozen fields fill hundreds. */
 const LONGEST_TYPE = 2000;
 /** The part of all a project's branches that makes a function worth a stop however the calls run, and fewest of them that say anything. */
@@ -380,6 +382,8 @@ class Guide {
   private program: Program | undefined;
   private readonly calledWithin = new Map<number, Map<string, number>>();
   private readonly reached = new Map<string, number>();
+  private readonly topics = new Map<IndexedSymbol, number>();
+  private readonly commonWords = new Map<number, string | undefined>();
   private outside: ReadonlyMap<number, ReadonlyMap<string, number>> | undefined;
   private readonly ways = new WeakMap<Draft, Array<{ to: Declared; line: number; share: number }>>();
 
@@ -512,6 +516,8 @@ class Guide {
 
   /** From 0 to 5: how much a declaration is about what the README talks about. */
   private topic(symbol: IndexedSymbol): number {
+    const known = this.topics.get(symbol);
+    if (known !== undefined) return known;
     const { names, words } = this.talk;
     // `get` in an example may be anybody's; `Query.get` is this one when the class is named as well.
     const name = symbol.name.replace(/^[#_]+|[!?=]$/g, "");
@@ -519,7 +525,9 @@ class Guide {
     const named = isOwn ? names.get(name) ?? 0 : 0;
     const about = (text: string) => Math.max(0, ...wordsOf(text).map((word) => Math.min(2, (words.get(rootOf(word)) ?? 0) / 2)));
     // `WordIndex.lookUp` is about words as well, though its class says so.
-    return (named ? 2 + Math.min(2, named / 2) : about(symbol.name)) + about(symbol.parent ?? "") / 2;
+    const value = (named ? 2 + Math.min(2, named / 2) : about(symbol.name)) + about(symbol.parent ?? "") / 2;
+    this.topics.set(symbol, value);
+    return value;
   }
 
   /** How strongly the way goes on through a declaration: by how much of what lies ahead hangs on it, when much lies ahead at all. */
@@ -597,16 +605,26 @@ class Guide {
     return names;
   }
 
+  /** The word that most functions of a file begin with, if there is one: `editor` in a file with `editorInsertRow` and `editorSave`. */
+  private commonWord(file: number): string | undefined {
+    if (this.commonWords.has(file)) return this.commonWords.get(file);
+    const words = this.project.symbols(file).filter(isCallable).map(({ name }) => firstWord(name));
+    const count = new Map<string, number>();
+    for (const word of words) if (word !== undefined) count.set(word, (count.get(word) ?? 0) + 1);
+    const [common] = [...count].find(([, times]) => times * 2 > words.length) ?? [];
+    this.commonWords.set(file, common);
+    return common;
+  }
+
   /** The second of a kind teaches little: `Set.parse` after `Get.parse`, or `compileTrust` after `compileETag`. */
   private isLike(file: number, symbol: IndexedSymbol, others: readonly Draft[]): boolean {
-    const callables = this.project.symbols(file).filter(isCallable);
+    if (!others.length) return false;
     // Where most names of a file begin with the same word, the next one tells them apart: `editorInsertRow`.
-    const begin = (name: string) => /^[#_]*(?:[A-Z]?[a-z]{4,}(?=[A-Z_])|[a-z]{4,}(?=_))_?/.exec(name)?.[0];
-    const prefix = begin(symbol.name);
-    const isPrefix = prefix !== undefined && callables.filter(({ name }) => begin(name) === prefix).length * 2 > callables.length;
-    const first = (name: string) => begin(isPrefix && name.startsWith(prefix) ? name.slice(prefix.length) : name);
-    const start = first(symbol.name);
-    return others.some(({ lead, file: at }) => lead !== undefined && isCallable(lead) === isCallable(symbol) && (lead.name === symbol.name || (at === file && start !== undefined && first(lead.name) === start)));
+    const word = firstWord(symbol.name);
+    const passed = word !== undefined && word === this.commonWord(file) ? word : "";
+    const kind = (name: string) => firstWord(name.startsWith(passed) ? name.slice(passed.length) : name);
+    const own = kind(symbol.name);
+    return others.some(({ lead, file: at }) => lead !== undefined && isCallable(lead) === isCallable(symbol) && (lead.name === symbol.name || (at === file && own !== undefined && kind(lead.name) === own)));
   }
 
   /** The best thing to show in a file, or null when all it has was shown or says little. */
