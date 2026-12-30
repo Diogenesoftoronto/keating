@@ -187,12 +187,26 @@ impl Change {
         if is_made { Document::read(json) } else { None }
     }
 
-    /// What it does, for a list of changes. `plan` is the plan before it.
-    fn summary(&self, plan: &Document) -> String {
+    /// The items that it adds.
+    pub fn items(&self) -> &[Item] {
+        match self {
+            Self::CompleteItem { .. } => &[],
+            Self::InsertPrerequisite { item, .. } => std::slice::from_ref(item),
+            Self::ExpandItem { children, .. } => children,
+        }
+    }
+
+    /// The title of the item that it is about. `plan` is the plan before it.
+    pub fn about<'a>(&'a self, plan: &'a Document) -> &'a str {
         let id = self.target();
         let plans =
             plan.nodes.iter().filter_map(|node| if let Node::StudyPlan(plan) = node { Some(plan) } else { None });
-        let title = plans.flat_map(|plan| plan.all_items()).find(|item| item.id == id).map_or(id, |item| &item.title);
+        plans.flat_map(|plan| plan.all_items()).find(|item| item.id == id).map_or(id, |item| &item.title)
+    }
+
+    /// What it did, for a list of changes. `plan` is the plan before it.
+    fn summary(&self, plan: &Document) -> String {
+        let title = self.about(plan);
         match self {
             Self::CompleteItem { .. } => format!("Marked \"{title}\" as done"),
             Self::InsertPrerequisite { item, .. } => format!("Added \"{}\" before \"{title}\"", item.title),
@@ -304,6 +318,12 @@ async fn save_proposals(store: &Store, mut all: Vec<Value>) -> Result<()> {
 pub fn proposal(store: &Store, id: &str) -> Option<Proposal> {
     let saved = saved_proposals(store).into_iter().find(|proposal| proposal["id"] == id)?;
     serde_json::from_value(saved).ok()
+}
+
+/// Every change that waits for the learner, the oldest first.
+pub fn waiting(store: &Store) -> Vec<Proposal> {
+    let saved = saved_proposals(store).into_iter().filter_map(|saved| serde_json::from_value(saved).ok());
+    saved.filter(|proposal: &Proposal| proposal.status == Status::Pending).collect()
 }
 
 /// The learner agrees to a proposed change, or does not. A change that no
