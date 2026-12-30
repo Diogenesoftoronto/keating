@@ -111,7 +111,7 @@ const CONVERSATION: Readonly<Record<string, string>> = {
 			{reader.footer({ session: "s", reply: "", draft: "", failed: false, busy: false, send })}
 		</section>;`,
 	"src/components/ChatsAbout.tsx": "export const ChatsAbout = () => null;",
-	"src/components/documents/tutor-access.tsx": `export const useTutorAccess = () => ["account", () => undefined]; export const TutorAccessPrompt = () => null;`,
+	"src/components/documents/tutor-access.tsx": `export const useTutorAccess = () => ["account", () => undefined]; export const useAskedBefore = () => undefined; export const TutorAccessPrompt = () => null;`,
 	"src/hooks/useKeatingAgent.tsx": "export const useKeatingAgent = ({ document }) => { window.tutorPrompt = document.prompt; return { chatPanelRef: { current: null }, dialogs: null }; };",
 };
 

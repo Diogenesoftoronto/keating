@@ -185,7 +185,7 @@ pub fn inline_text(source: str, look: str) -> Part {
 }
 
 /// A whole text.
-pub fn markdown(source: str) -> Part {
+pub fn markdown(source: str, with: SumFont) -> Part {
     let sums: Vec<(str, bool)> = []
     let text = take_sums(source, mut sums)
     let writer = Writer { levels: [Level { kind: .Page, parts: [] }] }
@@ -218,7 +218,7 @@ pub fn markdown(source: str) -> Part {
                     // The lesson's title is the page's own heading.
                     writer.put(marked(read_inline(mut inlines, span.slice(batch.text), false, sums), look, std.num.min(level + 1, 6).to_u32()))
                 },
-                .Para { text: span, .. } => writer.put(paragraph(mut inlines, span.slice(batch.text), sums)),
+                .Para { text: span, .. } => writer.put(paragraph(mut inlines, span.slice(batch.text), sums, with)),
                 .Rule => writer.put(Part { kind: .Row, look: "rule" }),
                 .Code { info, text: span } => writer.put(code_block(std.text.from_utf8_lossy(span.slice(batch.text)), std.text.from_utf8_lossy(info.slice(batch.text)))),
                 .Raw { text: span } => writer.put(text_of_tags(std.text.from_utf8_lossy(span.slice(batch.text)))),
@@ -235,18 +235,15 @@ pub fn markdown(source: str) -> Part {
 priv fn text_of_tags(source: str) -> Part { text(source.trim(), "mono soft") }
 
 /// A paragraph. One that is only a sum gets a place of its own.
-priv fn paragraph(mut inlines: md.Inlines, source: [u8], sums: Vec<(str, bool)>) -> Part {
+priv fn paragraph(mut inlines: md.Inlines, source: [u8], sums: Vec<(str, bool)>, with: SumFont) -> Part {
     let words = std.text.from_utf8_lossy(source).trim()
     if words.len() == 3 {
         for char in words.chars() {
-            if char >= FIRST_SUM && (char - FIRST_SUM).to_u64() < sums.len() { return display_sum(sums[(char - FIRST_SUM).to_u64()].0) }
+            if char >= FIRST_SUM && (char - FIRST_SUM).to_u64() < sums.len() { return sum_drawing(sums[(char - FIRST_SUM).to_u64()].0, with) }
         }
     }
     marked(read_inline(mut inlines, source, false, sums), "reading", 0)
 }
-
-/// A sum on a line of its own.
-priv fn display_sum(source: str) -> Part { Part { across: .Centre, ..text(sum_words(source), "sum") } }
 
 priv fn side_of(align: md.Align) -> Stand {
     match align { .Right => .End, .Center => .Centre, .None | .Left => .All }
@@ -265,12 +262,13 @@ priv fn table(mut inlines: md.Inlines, source: [u8], layout: md.TableLayout, col
             cells.push(cell(mut inlines, bytes, "cell", side_of(head[i].align), sums))
         }
     }
-    Part { kind: .Sideways, parts: [Part { kind: .Table, look: "table", columns: head.len().to_u32(), parts: cells }] }
+    Part { kind: .Sideways, parts: [Part { kind: .Table, look: "table", across: .Start, columns: head.len().to_u32(), parts: cells }] }
 }
 
 priv fn cell(mut inlines: md.Inlines, source: [u8], look: str, side: Stand, sums: Vec<(str, bool)>) -> Part {
     let words = marked(read_inline(mut inlines, source, true, sums), "", 0)
     words.across = side
+    words.widest = 44
     column(look, [words])
 }
 
@@ -287,12 +285,10 @@ priv fn tone_letter(tone: syntax.Tone) -> str {
     }
 }
 
-/// A piece of a program. `info` names its language.
-pub fn code_block(source: str, info: str) -> Part {
-    let code = source.trim_end()
-    let language = std.text.join([word.clone() for word in info.split_whitespace()][..std.num.min(info.split_whitespace().len(), 1)].to_vec(), "")
+/// The colours of a program's words. `info` names its language.
+pub fn code_marks(code: str, info: str) -> str {
     let marks = Marks.new()
-    let lexer = syntax.start(language)
+    let lexer = syntax.start(info)
     let start: u64 = 0
     for line in code.split("\n") {
         let spans: Vec<syntax.Span> = []
@@ -300,7 +296,15 @@ pub fn code_block(source: str, info: str) -> Part {
         for span in spans { marks.add(start + span.start, span.end - span.start, tone_letter(span.tone), "") }
         start += line.len() + 1
     }
-    let words = Part { kind: .Text, words: code.clone(), marks: marks.finish(), selects: true }
+    marks.finish()
+}
+
+/// A piece of a program. The first word of `info` names its language.
+pub fn code_block(source: str, info: str) -> Part {
+    let code = source.trim_end()
+    let named = info.split_whitespace()
+    let language: str = if named.is_empty() { "" } else { named[0].clone() }
+    let words = Part { kind: .Text, words: code.clone(), marks: code_marks(code, language), selects: true }
     let copy = icon_button(.Copy, "Copy this code", "round quiet", .Copy { text: code })
     copy.across = .End
     copy.down = .Start

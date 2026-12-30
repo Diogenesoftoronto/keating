@@ -1,9 +1,12 @@
 //! A model that the learner changes and that answers at once.
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::{MAX_MARKDOWN, expression::Expression};
-use crate::fields::{Fields, any_text, are_distinct, flag, id, number, record, some, text, within};
+use crate::{
+    fields::{Fields, any_text, are_distinct, flag, id, number, record, some, text, within},
+    json, text,
+};
 
 const MAX_PARTS: usize = 8;
 
@@ -15,6 +18,8 @@ pub struct Simulation {
     pub brief: Option<String>,
     pub parameters: Vec<Parameter>,
     pub readouts: Vec<Readout>,
+    /// Made from the parameters and the readouts. Saved settings belong to exactly this model.
+    pub(crate) signature: String,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -67,7 +72,8 @@ impl Parameter {
 
 impl Simulation {
     pub(super) fn read(fields: &Fields) -> Option<Self> {
-        let parameters = fields.get("parameters", Parameter::read_some)?;
+        let model = json!({"parameters": fields.raw("parameters")?, "readouts": fields.raw("readouts")?});
+        let parameters = Parameter::read_some(&model["parameters"])?;
         let names: Vec<_> = parameters.iter().map(|parameter| parameter.id.as_str()).collect();
         let readout = |value: &Value| {
             record(value, |fields| {
@@ -81,12 +87,13 @@ impl Simulation {
                 })
             })
         };
-        let readouts = fields.get("readouts", some(MAX_PARTS, readout))?;
+        let readouts = some(MAX_PARTS, readout)(&model["readouts"])?;
         are_distinct(readouts.iter().map(|readout| readout.id.as_str())).then_some(())?;
         Some(Self {
             id: fields.get("id", id)?,
             title: fields.get("title", text(512))?,
             brief: fields.maybe("brief", any_text(MAX_MARKDOWN))?,
+            signature: text::hash(&json::stable(&model)),
             readouts,
             parameters,
         })

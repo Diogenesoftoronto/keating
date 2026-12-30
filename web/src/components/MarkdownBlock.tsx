@@ -81,7 +81,7 @@ export function normalizeLatexDelimiters(content: string): string {
 				inlineTicks === 0
 				&& line[index] === "\\"
 				&& line[index - 1] !== "\\"
-				&& "()[]".includes(line[index + 1] ?? "")
+				&& "()[]".includes(line[index + 1] ?? " ")
 			) {
 				normalized += "$$";
 				index += 2;

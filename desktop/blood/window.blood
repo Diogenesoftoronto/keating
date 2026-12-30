@@ -26,6 +26,7 @@ shareable extern service WindowApi {
     fn say(part: u32, what: i32, text: [u8]) -> () = "kw_say"
     fn set(part: u32, what: i32, number: f64) -> () = "kw_set"
     fn focus(part: u32) -> () = "kw_focus"
+    fn choose() -> () = "kw_choose"
     fn show(part: u32) -> () = "kw_show"
 }
 
@@ -37,6 +38,8 @@ const KW_LINK: i32 = 6
 const KW_KEY: i32 = 7
 const KW_THEME: i32 = 8
 const KW_CLOSE: i32 = 9
+const KW_PICKED: i32 = 10
+const KW_CHOSE: i32 = 11
 
 /// What the window reports.
 pub enum Event {
@@ -56,6 +59,10 @@ pub enum Event {
     Theme { dark: bool },
     /// The learner closed the window, or the system wants the app to end.
     Close,
+    /// These lines of a program are marked now, 0 for none.
+    Picked { part: u32, first: u64, last: u64 },
+    /// The folder that was chosen after `Window.choose`, empty for none.
+    Chose { path: str },
 }
 
 /// How large the window is. `filled` when it takes the whole screen.
@@ -93,8 +100,10 @@ pub shareable service Window {
     fn colours(colours: Colours)
     /// Puts the keyboard into a part.
     fn focus(part: u32)
-    /// Scrolls to a part. A scroll itself goes to its end.
+    /// Scrolls to a part. A scroll itself goes to its end, and a program to the lines that are lit.
     fn reveal(part: u32)
+    /// Lets the learner choose a folder.
+    fn choose()
     fn copy(text: str)
     /// Lets a screen reader say something that nobody has the focus on.
     fn announce(text: str)
@@ -135,6 +144,11 @@ pub layer Window.System: Window needs { WindowApi } {
             KW_KEY => .Key { name: event_text(len) },
             KW_THEME => .Theme { dark: number != 0.0 },
             KW_CLOSE => .Close,
+            KW_PICKED => {
+                let lines = event_text(len).split(" ")
+                .Picked { part, first: std.num.parse_u64(lines[0]) ?? 0, last: std.num.parse_u64(lines[lines.len() - 1]) ?? 0 }
+            },
+            KW_CHOSE => .Chose { path: event_text(len) },
             _ => .Quiet,
         }
     }
@@ -151,6 +165,7 @@ pub layer Window.System: Window needs { WindowApi } {
     fn colours(colours: Colours) { WindowApi.colours(colours.lines(), if colours.dark { 1 } else { 0 }) }
     fn focus(part: u32) { WindowApi.focus(part) }
     fn reveal(part: u32) { WindowApi.show(part) }
+    fn choose() { WindowApi.choose() }
     fn copy(text: str) { WindowApi.copy(text) }
     fn announce(text: str) { WindowApi.announce(text) }
     fn full_screen(on: bool) { WindowApi.full_screen(if on { 1 } else { 0 }) }

@@ -1,0 +1,32 @@
+[package]
+name = "keating-app"
+description = "Keating's desktop app: its window, its start and its end."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "keating"
+path = "src/main.rs"
+
+[features]
+# Lets a program on this computer drive the window. Never part of a released app.
+driver = ["keating-frame/driver", "keating-screen-lesson/driver"]
+
+[dependencies]
+dirs = "7"
+gpui.workspace = true
+keating-core.workspace = true
+keating-frame.workspace = true
+keating-kit.workspace = true
+keating-screen-lesson.workspace = true
+keating-store.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

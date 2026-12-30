@@ -43,7 +43,7 @@ step("with a locked keyring a key lasts until the app ends, and the learner read
 	// The system asks for the password. This learner does not give it, and is not asked again.
 	const dialog = () => { try { return tool("search", "--onlyvisible", "--class", "gcr-prompter").split("\n")[0]; } catch { return ""; } };
 	await until("the system's dialog", dialog);
-	photograph("keyring-locked");
+	await photograph("keyring-locked");
 	// It listens to keys a moment after it can be seen. One that comes too early leaves it stuck.
 	await until("the dialog to close", async () => {
 		await pause(700);
@@ -57,7 +57,7 @@ step("with a locked keyring a key lasts until the app ends, and the learner read
 	await app.press("Return");
 	await app.reads(/Anthropic does not accept your key/);
 	await app.reads(/keyring is locked or missing/);
-	photograph("key-until-closing");
+	await photograph("key-until-closing");
 	assert.equal(dialog(), "", "nobody asks twice");
 	assert.deepEqual(filesWith("sk-ant-only-for-now"), []);
 	assert.equal(await app.close(), 0, app.errors());

@@ -16,10 +16,15 @@ driver = ["gpui/driver"]
 
 [dependencies]
 gpui.workspace = true
+ratex-katex-fonts = "0.1.16"
+ratex-layout = "0.1.16"
+ratex-parser = "0.1.16"
+ratex-types = "0.1.16"
 serde_json.workspace = true
 smallvec = "1"
 
 [dev-dependencies]
+keating-cases.workspace = true
 gpui = { workspace = true, features = ["driver"] }
 
 [[example]]

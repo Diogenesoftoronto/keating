@@ -8,6 +8,8 @@ use keating_contracts::message::{Message, StopReason};
 use regex::Regex;
 use serde::Serialize;
 
+use crate::notorganic;
+
 /// Marks an answer whose error is a sentence of Keating's and not a provider's text.
 pub const OWN_WORDS: &str = "__keatingOwnWords";
 
@@ -15,7 +17,7 @@ pub const OWN_WORDS: &str = "__keatingOwnWords";
 #[serde(rename_all = "kebab-case")]
 pub enum Kind {
     Aborted,
-    /// The key or the sign-in was refused, or there is none.
+    /// The key was refused, or there is none.
     Auth,
     Billing,
     ContextLength,
@@ -28,8 +30,12 @@ pub enum Kind {
     RateLimit,
     Safety,
     Server,
+    /// The learner has to sign in to Not Organic, or has to do it again.
+    SignIn,
     Timeout,
     Unknown,
+    /// The learner's wallet at Not Organic wants attention. After that the same question can be asked again.
+    Wallet,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -92,8 +98,11 @@ impl Trouble {
             StopReason::Aborted => Some(Self::of("aborted")),
             StopReason::Error => {
                 let error = message.error().unwrap_or("Assistant response failed");
-                let trouble = Self::of(error);
-                Some(if message.get(OWN_WORDS) == true { trouble.told(error) } else { trouble })
+                let own = notorganic::trouble(message.model().0, error);
+                Some(own.unwrap_or_else(|| {
+                    let trouble = Self::of(error);
+                    if message.get(OWN_WORDS) == true { trouble.told(error) } else { trouble }
+                }))
             }
             _ => None,
         }
@@ -274,11 +283,11 @@ impl Trouble {
     /// Whether the learner can try the same question again without changing anything first.
     pub fn is_worth_a_retry(&self) -> bool {
         use Kind::*;
-        !matches!(self.kind, Auth | Billing | ProviderBilling | ContextLength | InvalidRequest | Safety)
+        !matches!(self.kind, Auth | SignIn | Billing | ProviderBilling | ContextLength | InvalidRequest | Safety)
     }
 }
 
-fn says_our_bill_is_open(error: &str) -> bool {
+pub(crate) fn says_our_bill_is_open(error: &str) -> bool {
     error.contains("keating_hosted_inkling_billing")
         || (error.contains("Access is blocked due to billing status")
             && error.contains("https://tinker.thinkingmachines.ai/billing/"))

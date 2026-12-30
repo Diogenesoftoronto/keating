@@ -118,8 +118,6 @@ test "lessons are named, listed and counted as in the web app" {
             let all = cases_of("session-metadata", call)
             assert all.len() > 5
             for (messages, _, wanted) in all {
-                // Words marked as an attachment or a quotation are only ever written by the web app.
-                if messages.encode().contains("attachment name=") || messages.encode().contains("keating-quotes") || messages.encode().contains("keating-review-notice") { continue }
                 let entry_ = field_of(field_of(std.json.Value.parse(lesson_of(messages).save().params)?, "mutations").at(1)?, "value")
                 let got = field_of(entry_, field)
                 if !same(got, wanted, true) { problems.push("$call ${short(messages.encode())}\n    wanted ${short(wanted.encode())}\n    got    ${short(got.encode())}") }
@@ -129,12 +127,70 @@ test "lessons are named, listed and counted as in the web app" {
     }
 }
 
+/// Where `mine` makes something else of a text than a recorded function does.
+priv fn other_words(name: str, call: str, mine: (str) -> str) -> Vec<str> needs { std.sys.Fs } {
+    let all = cases_of(name, call)
+    let problems: Vec<str> = if all.len() > 5 { [] } else { ["$call: there are only ${all.len()} cases."] }
+    for (text, _, wanted) in all {
+        let got = mine(text.as_str() ?? "")
+        if got != (wanted.as_str() ?? "") { problems.push("$call ${short(text.encode())}\n    wanted ${short(wanted.encode())}\n    got    ${short(json_text(got))}") }
+    }
+    problems
+}
+
 test "what a card sent reads the same as in the web app" {
+    provide { std.sys.SystemFs } { expect_none(other_words("learner-response", "learnerResponseReviewText", { text => learner_message(text, 1).readable() })) }
+}
+
+/// A piece of a message as the web app describes it.
+priv fn piece_words(piece: std.json.Value) -> str {
+    if text_at(piece, "type") == "text" { return "words ${text_at(piece, "text")}" }
+    let file = field_of(piece, "file")
+    let pages = count_at(file, "pages")
+    "${text_at(file, "name")} | ${text_at(file, "type")} | ${text_at(file, "kind")}${if pages == 0 { "" } else { ", ${counted(pages, "page")}" }} | ${text_at(file, "warning")}"
+}
+
+test "files in a message are read as in the web app" {
     provide { std.sys.SystemFs } {
-        let problems: Vec<str> = []
-        for (text, _, wanted) in cases_of("learner-response", "learnerResponseReviewText") {
-            let got = learner_message(text.as_str() ?? "", 1).readable()
-            if got != (wanted.as_str() ?? "") { problems.push("${short(text.encode())}\n    wanted ${short(wanted.encode())}\n    got    ${short(json_text(got))}") }
+        let problems = other_words("attachment-markup", "decodeAttachmentsForSearch", files_for_search)
+        for (text, _, wanted) in cases_of("attachment-text", "attachmentSegments") {
+            let got = [match piece { .Words { text: words } => "words $words", .File { file } => "${file.name} | ${file.media} | ${file.detail} | ${file.warning}" } for piece in message_pieces(text.as_str() ?? "")]
+            let all: Vec<str> = []
+            for i in 0..wanted.len() { all.push(piece_words(wanted.at(i)?)) }
+            // An empty message is one empty text there, and here too.
+            if got != all { problems.push("${short(text.encode())}\n    wanted ${short(json_texts(all))}\n    got    ${short(json_texts(got))}") }
+        }
+        expect_none(problems)
+    }
+}
+
+test "a file that this app writes is read again" {
+    for (name, body) in [("src/plan.ts:1-2", "1  a < b\n2  \"</attachment>\""), ("a \"b\" & c.ts", "1  <attachment name=\"x\" type=\"y\">"), ("plain.ts", "")] {
+        let written = attachment(name, SOURCE_TYPE, body)
+        let pieces = message_pieces("$written\nWhy?")
+        assert pieces.len() == 2
+        assert pieces[0] is .File { file } && file.name == name && file.media == SOURCE_TYPE
+        assert pieces[1] is .Words { text } && text == "Why?"
+        assert files_for_search(written).contains(body)
+    }
+    for place in [CodePlace { path: "src/a:b.ts" }, CodePlace { path: "src/a.ts", first: 3, last: 3 }, CodePlace { path: "src/a:7.ts", first: 3, last: 12 }] { assert read_place(place.address()) == place }
+}
+
+test "quoted passages are read as in the web app" {
+    provide { std.sys.SystemFs } {
+        let problems = other_words("passage-quote", "passageQuoteSummaryText", quotes_in_short)
+        problems.append_move(other_words("passage-quote", "passageQuoteDisplayText", without_anchors))
+        problems.append_move(other_words("passage-quote", "learnerTextForModel", quotes_for_model))
+        problems.append_move(other_words("passage-quote", "normalizeQuoteComment", tidy_comment))
+        for (text, _, wanted) in cases_of("passage-quote", "parseQuotedTurn") {
+            let all: Vec<str> = [text_at(wanted, "question")]
+            all.append_move(each_at(wanted, "quotes", { quote => "${source_name(field_of(quote, "source")) ?? ""} | ${text_at(quote, "exact")} | ${text_at(quote, "comment")}" }))
+            let got: Vec<str> = [""]
+            if read_quoted(text.as_str() ?? "") is .Some(turn) {
+                got[0] = turn.question.clone()
+                for quote in turn.quotes { got.push("${quote.from} | ${quote.exact} | ${quote.comment}") }
+            }
+            if got != all { problems.push("parseQuotedTurn ${short(text.encode())}\n    wanted ${short(json_texts(all))}\n    got    ${short(json_texts(got))}") }
         }
         expect_none(problems)
     }

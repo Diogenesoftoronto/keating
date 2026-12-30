@@ -68,10 +68,11 @@ export function running(folder) {
 
 export const tool = (...args) => execFileSync("xdotool", args, { encoding: "utf8" }).trim();
 
-/** Takes a photograph of the whole screen. */
-export function photograph(name) {
+/** Takes a photograph of the whole screen, once everything has found its place. */
+export async function photograph(name) {
 	const folder = process.env.PHOTOS;
 	if (!folder) return;
+	await pause(900);
 	mkdirSync(folder, { recursive: true });
 	execFileSync("import", ["-window", "root", join(folder, `${name}.png`)]);
 }
@@ -158,7 +159,7 @@ export async function start(folder, { env = {}, args = [] } = {}) {
 		},
 		/** Asks the window to close, as a click on its cross does. */
 		async close() {
-			execFileSync(join(folder, "../ask_to_close"), [await app.window()]);
+			execFileSync(process.env.ASK_TO_CLOSE, [await app.window()]);
 			return app.end();
 		},
 		async end(ms = 15_000) {
