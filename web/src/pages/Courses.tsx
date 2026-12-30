@@ -258,6 +258,10 @@ function CourseLibrary({ account }: { account: CoursesAccount }) {
           <ButtonLink variant="ghost" to="/learn">
             Study it at your own pace
           </ButtonLink>
+          A whole repository?
+          <ButtonLink variant="ghost" to="/code">
+            Learn its code
+          </ButtonLink>
           <small>Courses keep lessons, sources, notes, cards and teacher review together</small>
         </footer>
       </main>

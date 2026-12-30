@@ -206,6 +206,7 @@
   max-width: 62rem;
   margin: auto;
   padding: 0.88rem clamp(0.7rem, 3vw, 2.2rem);
+  font-family: var(--font-ui);
 }
 .cw-cards,
 .cw-empty {
@@ -270,7 +271,7 @@
 .cw-empty {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
   align-items: center;
-  border-block: 1px solid var(--line);
+  border-top: 1px solid var(--line);
 }
 .cw-empty .courses-blocks { padding: .72rem; font: .625rem/1.5 var(--font-ui); }
 .cw-state { margin-block: 1rem; }
