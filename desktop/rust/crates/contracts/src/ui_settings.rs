@@ -1,0 +1,80 @@
+//! What a learner chose about the interface, kept under one name in the web
+//! app's local storage. The Rust version of the part of
+//! `web/src/keating/ui-settings.ts` that this app uses. Choices it does not
+//! know stay as they are.
+
+use serde_json::{Map, Value};
+
+/// The name in the local storage.
+pub const UI_SETTINGS: &str = "keating_ui_settings";
+
+/// The typeface of what the tutor writes.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ReplyTypeface {
+    #[default]
+    Serif,
+    Sans,
+    Mono,
+}
+
+impl ReplyTypeface {
+    pub const ALL: [Self; 3] = [Self::Serif, Self::Sans, Self::Mono];
+
+    fn key(self) -> &'static str {
+        match self {
+            Self::Serif => "serif",
+            Self::Sans => "sans",
+            Self::Mono => "mono",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct UiSettings {
+    pub reply_typeface: ReplyTypeface,
+    /// Shows which tools the tutor used.
+    pub show_tool_ui: bool,
+    /// Shows what the model thought.
+    pub show_reasoning: bool,
+    /// Shows it open.
+    pub auto_expand_reasoning: bool,
+    /// Everything as it is stored.
+    all: Map<String, Value>,
+}
+
+impl Default for UiSettings {
+    fn default() -> Self {
+        Self::read(&Value::Null)
+    }
+}
+
+impl UiSettings {
+    /// Reads what is stored. Anything that is wrong counts as not chosen.
+    pub fn read(stored: &Value) -> Self {
+        let is = |name: &str, usual: bool| stored[name].as_bool().unwrap_or(usual);
+        let typeface = stored["replyTypeface"].as_str();
+        Self {
+            reply_typeface: ReplyTypeface::ALL
+                .into_iter()
+                .find(|known| Some(known.key()) == typeface)
+                .unwrap_or_default(),
+            show_tool_ui: is("showToolUi", false),
+            show_reasoning: is("showReasoning", true),
+            auto_expand_reasoning: is("autoExpandReasoning", false),
+            all: stored.as_object().cloned().unwrap_or_default(),
+        }
+    }
+
+    /// As the web app stores it.
+    pub fn to_value(&self) -> Value {
+        let mut all = self.all.clone();
+        let chosen: [(&str, Value); 4] = [
+            ("replyTypeface", self.reply_typeface.key().into()),
+            ("showToolUi", self.show_tool_ui.into()),
+            ("showReasoning", self.show_reasoning.into()),
+            ("autoExpandReasoning", self.auto_expand_reasoning.into()),
+        ];
+        all.extend(chosen.map(|(name, value)| (name.to_owned(), value)));
+        Value::Object(all)
+    }
+}

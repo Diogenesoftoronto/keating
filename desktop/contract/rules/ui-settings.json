@@ -1,0 +1,12 @@
+{
+  "about": "What a learner chose about the interface, as it is read from the local storage.",
+  "module": "desktop/test/support/settings.ts",
+  "cases": [
+    {"call":"chosen","args":[null],"result":{"replyTypeface":"serif","showToolUi":false,"showReasoning":true,"autoExpandReasoning":false}},
+    {"call":"chosen","args":[{}],"result":{"replyTypeface":"serif","showToolUi":false,"showReasoning":true,"autoExpandReasoning":false}},
+    {"call":"chosen","args":[{"replyTypeface":"mono","showToolUi":true,"showReasoning":false,"autoExpandReasoning":true}],"result":{"replyTypeface":"mono","showToolUi":true,"showReasoning":false,"autoExpandReasoning":true}},
+    {"call":"chosen","args":[{"replyTypeface":"sans","schemaVersion":3,"unknown":1}],"result":{"replyTypeface":"sans","showToolUi":false,"showReasoning":true,"autoExpandReasoning":false}},
+    {"call":"chosen","args":[{"replyTypeface":"comic","autoExpandReasoning":"yes"}],"result":{"replyTypeface":"serif","showToolUi":false,"showReasoning":true,"autoExpandReasoning":false}},
+    {"call":"chosen","args":[{"replyTypeface":null,"showToolUi":null,"showReasoning":null}],"result":{"replyTypeface":"serif","showToolUi":false,"showReasoning":true,"autoExpandReasoning":false}}
+  ]
+}
