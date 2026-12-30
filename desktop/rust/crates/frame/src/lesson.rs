@@ -241,10 +241,25 @@ impl Lesson {
         known == Some(News::Saved)
     }
 
+    /// Asks for the links in every answer again. A screen that looks references up somewhere else calls it when it
+    /// has found them, and gives the text back as it is until then.
+    pub fn cite_again(&self, cx: &mut Context<Self>) {
+        for row in &self.rows {
+            if let Row::Reply(reply) = row {
+                reply.update(cx, |reply, cx| reply.cite_again(cx));
+            }
+        }
+    }
+
     /// From now on this desk prepares the tutor. The screen beside the lesson was opened anew, and its tools with it.
-    fn change_desk(&mut self, desk: Arc<dyn Desk>, citations: Option<Rc<dyn Citations>>) {
+    fn change_desk(&mut self, desk: Arc<dyn Desk>, citations: Option<Rc<dyn Citations>>, cx: &mut Context<Self>) {
         *self.desk.0.lock().unwrap_or_else(PoisonError::into_inner) = desk;
         self.citations = citations;
+        for row in &self.rows {
+            if let Row::Reply(reply) = row {
+                reply.update(cx, |reply, cx| reply.cite_with(self.citations.clone(), cx));
+            }
+        }
     }
 
     fn hear(&mut self, event: Event, cx: &mut Context<Self>) {
@@ -589,7 +604,7 @@ impl Lessons {
         if let Some(lesson) = lessons.read(cx).open.iter().find(|lesson| lesson.read(cx).id() == id).cloned() {
             if let Some(subject) = beside {
                 let desk = crate::models::desk(id, beside, cx);
-                lesson.update(cx, |lesson, _| lesson.change_desk(desk, subject.citations.clone()));
+                lesson.update(cx, |lesson, cx| lesson.change_desk(desk, subject.citations.clone(), cx));
             }
             return Task::ready(Ok(Some(lesson)));
         }
