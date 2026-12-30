@@ -78,7 +78,7 @@ impl PlanPage {
             behind.update(cx, |behind, cx| behind.catch_up(revision, cx));
             return;
         }
-        let known = Known { work: plan.work.clone(), grades: Vec::new() };
+        let known = Known { work: plan.work.clone(), grades: Vec::new(), session: plan.session.clone() };
         let activity = cx.new(|cx| Activity::new(known, window, cx));
         let behind = cx.new(|cx| Behind::new(&plan.session, self.id.clone(), GONE, cx));
         self._watching.extend([
@@ -99,10 +99,11 @@ impl PlanPage {
     /// Gives the activity what the lesson has.
     fn take(&mut self, is_new: bool, cx: &mut Context<Self>) {
         let work = self.behind.as_ref().and_then(|behind| behind.read(cx).work(cx)).cloned();
+        let session = self.entry(cx).map(|plan| plan.session.clone()).unwrap_or_default();
         let (Some(work), Some(activity)) = (work, &self.activity) else { return };
         if is_new || work.document.revision > self.revision {
             self.revision = work.document.revision;
-            activity.update(cx, |activity, cx| activity.take(Known { work, grades: Vec::new() }, cx));
+            activity.update(cx, |activity, cx| activity.take(Known { work, grades: Vec::new(), session }, cx));
         }
     }
 

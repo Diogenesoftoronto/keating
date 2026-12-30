@@ -20,9 +20,9 @@ use keating_contracts::{
 use keating_kit::{ActiveLook as _, Dress as _, Glyph, button, dress, rem, words};
 
 use super::{
-    desk::{Desk, Drawn, Kind},
+    desk::{Desk, Drawn, Kind, Said},
     fitted::fitted,
-    hold::{self, Held, Holding, glide},
+    hold::{Held, Holding, glide, keys},
     pen::{Tints, at, picture, zoom},
 };
 use paint::Paint;
@@ -81,7 +81,7 @@ impl Kind for Board {
 
     fn note(&self) -> Option<Note> {
         let (hint, is_solved) = (self.run.hint(), self.is_solved());
-        let words = if self.run.is_checked() { hint } else { format!("{hint} {}", hold::KEYS) };
+        let words = if self.run.is_checked() { hint } else { format!("{hint} {}", keys("one")) };
         Some(Note { words, tone: if is_solved { Tone::Good } else { Tone::Plain } })
     }
 
@@ -251,8 +251,14 @@ impl Holding for Board {
         }
     }
 
-    fn put(&mut self, item: usize, place: Place) -> Option<String> {
-        self.run.put(item, place)
+    fn put(
+        desk: &mut Desk<Self>,
+        item: usize,
+        place: Place,
+        _: &mut Window,
+        _: &mut Context<Desk<Self>>,
+    ) -> Option<Said> {
+        desk.kind.run.put(item, place).map(Said::from)
     }
 }
 

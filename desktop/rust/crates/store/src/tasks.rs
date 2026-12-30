@@ -22,6 +22,7 @@ use keating_contracts::{
         work,
     },
     document::{Document, Node, task::Task},
+    learning::homework::without_twins,
     message::Role,
     openui::{self, Part, Scope, State},
     text, time,
@@ -216,9 +217,11 @@ impl Tasks {
                 replies.push(Reply { text: said.join("\n\n"), at });
             }
         }
-        for record in shown {
-            let is_it = record["sessionId"] == session && record["component"] == "task" && record["nodeId"] == *task.id;
-            let Some(id) = record["documentId"].as_str().filter(|_| is_it) else { continue };
+        let is_it = |record: &Value| {
+            record["sessionId"] == session && record["component"] == "task" && record["nodeId"] == *task.id
+        };
+        for record in without_twins(shown.into_iter().filter(is_it).collect()) {
+            let Some(id) = record["documentId"].as_str() else { continue };
             if given.iter().any(|(_, work)| work.document.id == id) {
                 continue;
             }

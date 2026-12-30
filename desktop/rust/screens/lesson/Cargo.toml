@@ -19,11 +19,11 @@ keating-chat.workspace = true
 keating-contracts.workspace = true
 keating-frame.workspace = true
 keating-kit.workspace = true
-
-[dev-dependencies]
-keating-core.workspace = true
-keating-screen-lesson = { path = ".", features = ["driver"] }
-keating-store.workspace = true
 keating-tutor.workspace = true
 serde_json.workspace = true
+
+[dev-dependencies]
+keating-core = { workspace = true, features = ["fake"] }
+keating-screen-lesson = { path = ".", features = ["driver"] }
+keating-store.workspace = true
 tokio.workspace = true

@@ -338,7 +338,13 @@ impl Learning {
 
     /// All records of a kind.
     pub async fn all(&self, kind: &str) -> Result<Vec<Value>> {
-        self.change(&[kind], |desk| Ok(desk.cloned(kind))).await
+        self.some(kind, |_| true).await
+    }
+
+    /// The records of a kind that are wanted.
+    pub(crate) async fn some(&self, kind: &str, is_wanted: impl Fn(&Value) -> bool) -> Result<Vec<Value>> {
+        let wanted = |desk: &mut Desk| desk.all(kind).into_iter().filter(|record| is_wanted(record)).cloned().collect();
+        self.change(&[kind], |desk| Ok(wanted(desk))).await
     }
 
     pub async fn get(&self, kind: &str, id: &str) -> Result<Option<Value>> {

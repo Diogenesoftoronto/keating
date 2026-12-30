@@ -169,8 +169,9 @@ fn a_learner_finds_a_lesson_again() {
 
 `theatre.connect()` gives the learner a key, so that a chat can begin. In the place of `Script`, `Play` has a tutor that also uses
 tools, and `stage::last_answer(cx)` is what it said last. `Theatre::with(|store| Services { .. }, &SCREENS)` has more than a tutor:
-an account (`Services::at` with `keating_tutor::fake::FakeNotOrganic`), a search of the web, a workspace. `theatre.visited` has the
-pages that the app opened in the browser, and `theatre.finish(task)` waits for a task of the app.
+an account (`Services::at` with `keating_tutor::fake::FakeNotOrganic`), a search of the web, a workspace, or tutors that run on this
+computer (`.with_offline(fake.open())` with `keating_core::offline::fake::FakeOffline`, which has small files and a server for their
+download). `theatre.visited` has the pages that the app opened in the browser, and `theatre.finish(task)` waits for a task of the app.
 
 `photograph_both` writes `library-light.png` and `library-dark.png` to `$KEATING_PICTURES`. `studio.choose` tries more
 contrast, larger text, the reading typeface and the other two colour schemes. The features of a screen's tests come from
@@ -198,7 +199,7 @@ The app starts one Node process (`desktop/contract/host`) for what is not writte
 - the learner's store, a Hyperbee that other devices of the learner can follow
 - the local web server, for the parts of Keating that are only there
 - Needle, the search in earlier lessons
-- the offline Julia tutor
+- Julia, the judge that runs on this computer
 
 A second one reads codebases (`desktop/contract/reader`). It starts when a learner first looks at one.
 
@@ -210,6 +211,9 @@ A second one reads codebases (`desktop/contract/reader`). It starts when a learn
   the client id of another program. An API key works. Such a sign-in stays where it is, for the Electron app, and the card for a key
   says so.
 - A model server on the learner's own computer can be used without a key.
+- A tutor that runs on this computer reads only 4096 tokens. It gets short instructions of its own and as much of the lesson as
+  fits, and it answers in words: no activities, tools or searches. It is not asked for a title either, so the lesson keeps the words of
+  its first question. A question to one that is not downloaded yet leads to its download.
 
 ## What is not there yet
 

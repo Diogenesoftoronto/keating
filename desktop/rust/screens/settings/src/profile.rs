@@ -21,7 +21,9 @@ use keating_contracts::{
     pursuit::{self, Status as Stage},
     time,
 };
-use keating_frame::{ActiveKeating as _, Place, change_profile, clear_profile, go, now, profile, sentence, stay, work};
+use keating_frame::{
+    AGES, ActiveKeating as _, LANGUAGES, Place, change_profile, clear_profile, go, now, profile, sentence, stay, work,
+};
 use keating_kit::{
     ActiveLook as _, Dress as _, Glyph, Status, button, choice, confirm, dress, heading, hint, icon, named, note, rem,
     segmented, select, text_area, text_field, words,
@@ -93,41 +95,6 @@ const TEXTS: [(&str, &str); 3] = [
 ];
 
 const PRONOUNS: [&str; 7] = ["she/her", "he/him", "they/them", "she/they", "he/they", "Any pronouns", "Use my name"];
-const LANGUAGES: [&str; 33] = [
-    "Arabic",
-    "Bengali",
-    "Cantonese",
-    "Dutch",
-    "English",
-    "Farsi",
-    "French",
-    "German",
-    "Greek",
-    "Gujarati",
-    "Hebrew",
-    "Hindi",
-    "Indonesian",
-    "Italian",
-    "Japanese",
-    "Korean",
-    "Malay",
-    "Mandarin Chinese",
-    "Polish",
-    "Portuguese",
-    "Punjabi",
-    "Romanian",
-    "Russian",
-    "Somali",
-    "Spanish",
-    "Swahili",
-    "Tagalog",
-    "Tamil",
-    "Thai",
-    "Turkish",
-    "Ukrainian",
-    "Urdu",
-    "Vietnamese",
-];
 const NOT_ANSWERED: &str = "Not answered";
 /// Something that is not in the list. No answer looks like this.
 const OTHER: &str = "\u{0}other";
@@ -520,18 +487,8 @@ impl Profile {
     // The parts.
 
     fn identity(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let ages = [
-            ("under-13", "Under 13"),
-            ("13-17", "13–17"),
-            ("18-24", "18–24"),
-            ("25-34", "25–34"),
-            ("35-49", "35–49"),
-            ("50-64", "50–64"),
-            ("65-plus", "65 or older"),
-            ("prefer-not-to-say", "Prefer not to say"),
-        ];
         let pronouns = self.listed("pronouns", "Pronouns", &PRONOUNS, "Something else…", cx);
-        let age = self.menu("ageBand", "Age range", &ages, cx);
+        let age = self.menu("ageBand", "Age range", &AGES, cx);
         let mut answers = vec![
             beside([
                 self.line(

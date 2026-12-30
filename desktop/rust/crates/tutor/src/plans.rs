@@ -216,8 +216,8 @@ impl Change {
 }
 
 /// Changes a plan, or proposes it to a learner who wants to be asked. `id` is
-/// the name of the plan's document, or the one that the tutor gave the plan
-/// when it wrote it into this lesson.
+/// the name of the plan's document, or one that the tutor gave the plan or the
+/// activity around it when it wrote them into this lesson.
 pub async fn revise(store: &Store, session: &str, id: &str, change: Change) -> Result<Outcome> {
     let Some(plan) = find(store, Some(session), id).await? else { return Ok(Outcome::NoPlan) };
     let now = clock::now();
@@ -245,11 +245,18 @@ pub async fn revise(store: &Store, session: &str, id: &str, change: Change) -> R
     Ok(Outcome::Proposed(proposal))
 }
 
+/// The name that the tutor gave an activity in the line that opens it. Keating calls the document
+/// `openui-<place>-<name>`.
+fn given_name(document: &str) -> Option<&str> {
+    Some(document.strip_prefix("openui-")?.split_once('-')?.1)
+}
+
 /// The plan as the learner sees it now.
 async fn find(store: &Store, session: Option<&str>, id: &str) -> Result<Option<Work>> {
     let is_it = |document: &Document| {
         let mut plans = document.nodes.iter().filter(|node| matches!(node, Node::StudyPlan(_)));
-        plans.any(|plan| document.id == id || plan.id() == id)
+        let is_called_so = document.id == id || given_name(&document.id) == Some(id);
+        plans.any(|plan| is_called_so || plan.id() == id)
     };
     let session = match session {
         Some(session) => store.sessions().get(session).await?,
@@ -387,8 +394,10 @@ limits = StudyPlan("limits", "Limits", [{id: "a", title: "Intuition"}, {id: "b",
         ] });
         store.sessions().save(serde_json::from_value(lesson).unwrap()).await.unwrap();
 
-        // By the name that the tutor gave it. The learner has finished the first item.
+        // By the names that the tutor gave it. The learner has finished the first item.
         let plan = find(&store, Some("lesson"), "limits").await.unwrap().unwrap();
+        assert_eq!(find(&store, Some("lesson"), "way").await.unwrap().unwrap().document.id, plan.document.id);
+        assert!(find(&store, Some("lesson"), "ay").await.unwrap().is_none());
         let deed = Deed::CompletePlanItem { item_id: "a".to_owned(), completed: true };
         let plan = plan.after("limits", &deed, "2026-01-01T00:00:00.000Z", None).unwrap();
         store.activities().keep(&plan).await.unwrap();

@@ -8,11 +8,12 @@ use regex::Regex;
 use serde::Serialize;
 use serde_json::{Value, json};
 
+use super::{number, text};
 use crate::{
     activity::{Attachment, Deed, ReceiptState, TaskWork, Work, keep::TaskDraft},
     document::{Document, Node, Task, task::SubmissionFormat},
     json,
-    text::{compare, cut, is_blank, length, trim},
+    text::{compare_names, cut, is_blank, length, trim},
     time,
 };
 
@@ -63,6 +64,34 @@ pub fn presentations(document: &Document, session: &str, now: i64) -> Vec<Value>
         record
     };
     shown.map(record).collect()
+}
+
+/// Each activity once. The web app could record a reply twice: under the name that it had while the tutor wrote it,
+/// and moments later under the one that it kept, in which the learner worked. The rule of
+/// `web/src/keating/openui/presentation-twins.ts`.
+pub fn without_twins(mut records: Vec<Value>) -> Vec<Value> {
+    const MOMENTS: f64 = 5000.0;
+    static NAME: LazyLock<Regex> = LazyLock::new(|| Regex::new("^openui-[a-z0-9]+-?").expect("the pattern is right"));
+    let family = |record: &Value| {
+        let [session, kind, node, document] =
+            ["sessionId", "component", "nodeId", "documentId"].map(|field| text(record, field));
+        [session, kind, node, &NAME.replace(document, "")].join("\0")
+    };
+    let mut families: HashMap<String, Vec<&Value>> = HashMap::new();
+    for record in records.iter().filter(|record| !text(record, "sessionId").is_empty()) {
+        families.entry(family(record)).or_default().push(record);
+    }
+    let is_replaced = |record: &Value| {
+        let moment = |record| (number(record, "createdAt"), text(record, "id"));
+        families.get(&family(record)).into_iter().flatten().any(|other| {
+            text(other, "documentId") != text(record, "documentId")
+                && moment(other) > moment(record)
+                && moment(other).0 - moment(record).0 <= MOMENTS
+        })
+    };
+    let mut replaced = records.iter().map(is_replaced).collect::<Vec<_>>().into_iter();
+    records.retain(|_| replaced.next() == Some(false));
+    records
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -296,7 +325,7 @@ pub fn assignments(evidence: &[Evidence], said: &HashMap<String, Vec<Said>>, now
     all.sort_by(|left, right| {
         let order =
             |entry: &Assignment| (!entry.is_overdue, entry.due_at.unwrap_or(i64::MAX), Reverse(entry.presented_at));
-        order(left).cmp(&order(right)).then_with(|| compare(&left.task.title, &right.task.title))
+        order(left).cmp(&order(right)).then_with(|| compare_names(&left.task.title, &right.task.title))
     });
     all
 }

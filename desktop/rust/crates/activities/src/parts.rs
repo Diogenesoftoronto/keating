@@ -77,13 +77,22 @@ pub(crate) fn finished(title: &'static str, detail: impl Into<SharedString>, cx:
 
 /// The title of a part, with an icon in front and something small at its end.
 pub(crate) fn part_title(glyph: Glyph, title: impl Into<SharedString>, end: Option<String>, cx: &App) -> Div {
+    title_row(glyph, heading(4, title, cx), end, cx)
+}
+
+/// The same above a field. The field says the name itself, so a screen reader does not hear it twice.
+pub(crate) fn field_title(glyph: Glyph, title: impl Into<SharedString>, end: Option<String>, cx: &App) -> Div {
+    title_row(glyph, div().ui(0.625, cx).font_weight(dress::SEMIBOLD).child(title.into()), end, cx)
+}
+
+fn title_row(glyph: Glyph, title: impl IntoElement + Styled, end: Option<String>, cx: &App) -> Div {
     div()
         .group(glyph::HOST)
         .flex()
         .items_center()
         .gap(rem(0.3))
         .child(div().flex_none().text_color(cx.colours().green_deep).child(icon(glyph).size(13.0)))
-        .child(heading(4, title, cx).flex_1().min_w_0().text_size(rem(0.625)).line_height(relative(1.4)))
+        .child(title.flex_1().min_w_0().text_size(rem(0.625)).line_height(relative(1.4)))
         .children(end.map(|end| fact(end, cx).flex_none()))
 }
 

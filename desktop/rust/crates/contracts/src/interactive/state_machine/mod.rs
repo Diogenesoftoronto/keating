@@ -3,7 +3,9 @@
 //! finds its mistake. The Rust version of
 //! `web/src/components/interactive-replies/state-machine`.
 
+mod canvas;
 mod report;
+mod route;
 mod run;
 
 use std::{
@@ -14,6 +16,8 @@ use std::{
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
+pub use canvas::{Canvas, Measure, Words};
+pub use route::Route;
 pub use run::{Arrow, Held, InputLine, MachineRun, Target};
 
 use crate::fields::{Fields, are_distinct, list, one_of, open, some, text, trimmed};
@@ -110,6 +114,8 @@ pub enum Icon {
 /// An event that leads from one state to another. No event leads from a state to two others.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Transition {
+    /// It stays the same wherever the learner lets it lead.
+    pub id: usize,
     /// Nothing while the learner has drawn the arrow but put no event on it.
     pub event: Option<usize>,
     pub from: usize,
@@ -190,8 +196,11 @@ impl StateMachine {
 
             let task = fields.get("mode", one_of)?;
             let transitions = |rules: &[Rule], is_given| {
-                let one = |rule: &Rule| Transition { event: Some(rule.event), from: rule.from, to: rule.to, is_given };
-                rules.iter().map(one).collect::<Vec<_>>()
+                let one = |(id, rule): (usize, &Rule)| {
+                    let Rule { event, from, to, .. } = *rule;
+                    Transition { id, event: Some(event), from, to, is_given }
+                };
+                rules.iter().enumerate().map(one).collect::<Vec<_>>()
             };
             let right = transitions(&answer, true);
             let is_passed =

@@ -8,6 +8,7 @@ use keating_kit::{Glyph, app_bar, icon_button, rem};
 
 use crate::{
     NEW,
+    first_run::{self, FirstRun, Over},
     list::{List, ListEvent},
 };
 
@@ -15,6 +16,8 @@ pub struct LessonScreen {
     list: Entity<List>,
     is_list_open: bool,
     chat: Entity<Chat>,
+    /// Somebody new sees this in the place of everything else.
+    first_run: Option<Entity<FirstRun>>,
 }
 
 impl LessonScreen {
@@ -33,7 +36,7 @@ impl LessonScreen {
             }
         })
         .detach();
-        let mut screen = Self { list, is_list_open: true, chat };
+        let mut screen = Self { list, is_list_open: true, chat, first_run: None };
         let sessions = cx.keating().store.sessions().list().borrow().clone();
         let last = || session_list::latest(&sessions, None).map(|session| session.id().to_owned());
         match detail {
@@ -43,6 +46,19 @@ impl LessonScreen {
                 None => screen.begin(window, cx),
             },
             id => screen.open(id.to_owned(), window, cx),
+        }
+        if matches!(detail, NEW | "") && first_run::is_wanted(cx) {
+            let first_run = cx.new(|cx| FirstRun::new(window, cx));
+            cx.subscribe_in(&first_run, window, |screen, _, Over(goal), window, cx| {
+                screen.first_run = None;
+                screen.chat.update(cx, |chat, cx| match goal {
+                    Some(goal) => chat.propose(goal, window, cx),
+                    None => chat.focus(window, cx),
+                });
+                cx.notify();
+            })
+            .detach();
+            screen.first_run = Some(first_run);
         }
         screen
     }
@@ -68,6 +84,9 @@ impl LessonScreen {
 
 impl Render for LessonScreen {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(first_run) = &self.first_run {
+            return div().size_full().child(first_run.clone());
+        }
         let is_list_open = self.is_list_open;
         let title = self.chat.read(cx).title(cx).unwrap_or_else(|| "New lesson".into());
         let models = self.chat.update(cx, |chat, cx| chat.model_menu(cx));

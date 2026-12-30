@@ -2,7 +2,7 @@
 
 use gpui::{AnyView, App, Context, Entity, IntoElement, Render, Window, div, prelude::*};
 use keating_contracts::model::ThinkingLevel;
-use keating_frame::{ActiveKeating as _, Place, go, models, ui_settings};
+use keating_frame::{ActiveKeating as _, Place, go, models, offline, ui_settings};
 use keating_kit::{ActiveLook as _, Dress as _, Status, button, choice, dress, rem, select};
 
 use crate::{
@@ -32,9 +32,12 @@ pub(crate) fn open(_: &mut Window, cx: &mut App) -> AnyView {
 impl Jobs {
     fn pick(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let picker = cx.new(|cx| Picker::new(window, cx));
-        cx.subscribe(&picker, |jobs, _, event, cx| {
+        cx.subscribe_in(&picker, window, |jobs, _, event, window, cx| {
             if let PickerEvent::Picked(model) = event {
                 models::set_standard(Some(model), cx);
+                if offline::is_missing(model, cx) {
+                    go(Place::new(crate::SCREEN.path, "models.offline"), window, cx);
+                }
             }
             jobs.picker = None;
             cx.notify();
@@ -61,7 +64,8 @@ impl Render for Jobs {
             let id = key.rsplit("::").next().unwrap_or(key);
             status(Status::Bad, format!("{id} can't be asked now. Until it can, another model teaches."), cx)
         });
-        let is_connected = !models::offered(cx).is_empty();
+        // A tutor that can only be downloaded is offered too.
+        let is_connected = now.is_some() && !models::offered(cx).is_empty();
         let act = if is_connected {
             button("change-teaching", "Change")
                 .line()

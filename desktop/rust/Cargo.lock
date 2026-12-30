@@ -4308,6 +4308,7 @@ dependencies = [
  "keating-core",
  "keating-frame",
  "keating-kit",
+ "keating-store",
  "serde_json",
 ]
 

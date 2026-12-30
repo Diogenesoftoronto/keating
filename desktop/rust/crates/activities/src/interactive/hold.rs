@@ -16,7 +16,7 @@ use gpui::{
 use keating_contracts::document::chart::{Area, Point};
 
 use super::{
-    desk::{Desk, Kind},
+    desk::{Desk, Kind, Said},
     pen::{at, distance, zoom},
 };
 
@@ -27,9 +27,10 @@ const REACH: f32 = 24.0;
 /// How long a thing takes to its place.
 const GLIDE: Duration = Duration::from_millis(170);
 
-/// How to do it with the keyboard, for the note beside a board.
-pub(crate) const KEYS: &str =
-    "Without dragging: press Enter on one, choose its place with the arrow keys, and press Enter again.";
+/// How to do it with the keyboard, for the note beside a board. `what` is the thing to begin with.
+pub(crate) fn keys(what: &str) -> String {
+    format!("Without dragging: press Enter on {what}, choose its place with the arrow keys, and press Enter again.")
+}
 
 /// Where a drawing stands in the window, and how large a pixel of the web app is there.
 #[derive(Clone, Default)]
@@ -95,6 +96,16 @@ impl<T, P> Held<T, P> {
             _ => None,
         }
     }
+
+    /// Whether it was picked up to stay in the hand, and has not been moved yet by the pointer.
+    pub fn is_waiting(&self) -> bool {
+        matches!(self.hand, Hand::Keys | Hand::Pointer { is_pressed: false, has_moved: false, .. })
+    }
+
+    /// Whether it is at the pointer.
+    pub fn is_dragged(&self) -> bool {
+        matches!(self.hand, Hand::Pointer { has_moved: true, .. })
+    }
 }
 
 /// A kind with things that can be put somewhere else.
@@ -120,11 +131,30 @@ pub(crate) trait Holding: Kind {
     fn stops(&self, thing: Self::Thing) -> Vec<Self::Place> {
         self.places(thing)
     }
+    /// The place where nothing else is, for a thing that can lie anywhere. Its middle is there.
+    fn anywhere(&self, _thing: Self::Thing, _middle: Point) -> Option<Self::Place> {
+        None
+    }
+    /// The place a little to one side of another one, for the arrow keys with Shift.
+    fn beside(&self, _thing: Self::Thing, _place: Option<Self::Place>, _way: [f32; 2]) -> Option<Self::Place> {
+        None
+    }
+    /// What to do with a thing that the keyboard has picked up.
+    fn help(&self, _thing: Self::Thing) -> &'static str {
+        "Choose a place with the arrow keys and press Enter."
+    }
     /// How far the pointer is from a place for this thing. Nothing when it is too far away to let go of it there.
     fn distance(&self, thing: Self::Thing, place: Self::Place, pointer: Point) -> Option<f32>;
     /// A place in words, such as `Step 2`.
     fn words(&self, thing: Self::Thing, place: Self::Place) -> String;
-    fn put(&mut self, thing: Self::Thing, place: Self::Place) -> Option<String>;
+    /// Whoever takes something off the board that has the keyboard gives the keyboard to something else.
+    fn put(
+        desk: &mut Desk<Self>,
+        thing: Self::Thing,
+        place: Self::Place,
+        window: &mut Window,
+        cx: &mut Context<Desk<Self>>,
+    ) -> Option<Said>;
 }
 
 impl<K: Holding> Desk<K> {
@@ -173,10 +203,10 @@ impl<K: Holding> Desk<K> {
                     watching.update(cx, |desk, cx| desk.release(window, cx)).ok();
                 }
             });
-            window.on_mouse_event(move |event: &MouseDownEvent, phase, _, cx| {
+            window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
                 if phase == DispatchPhase::Capture {
                     let is_here = event.button == MouseButton::Left && bounds.contains(&event.position);
-                    let is_taken = desk.update(cx, |desk, cx| desk.press(is_here, cx)).unwrap_or(false);
+                    let is_taken = desk.update(cx, |desk, cx| desk.press(is_here, window, cx)).unwrap_or(false);
                     if is_taken {
                         cx.stop_propagation();
                     }
@@ -214,8 +244,13 @@ impl<K: Holding> Desk<K> {
         let far = |place| Some((self.kind.distance(thing, place, pointer)?, place));
         let places = if is_near { self.kind.places(thing) } else { vec![] };
         let nearest = places.into_iter().filter_map(far).min_by(|one, two| one.0.total_cmp(&two.0));
+        let place = nearest.map(|(_, place)| place).or_else(|| {
+            let Area { width, height, .. } = self.kind.area(thing).filter(|_| is_near)?;
+            let corner = self.kind.held()?.corner(width, height)?;
+            self.kind.anywhere(thing, Point { x: corner.x + width / 2.0, y: corner.y + height / 2.0 })
+        });
         if let Some(held) = self.kind.hand() {
-            held.place = nearest.map(|(_, place)| place);
+            held.place = place;
         }
         cx.notify();
     }
@@ -228,16 +263,16 @@ impl<K: Holding> Desk<K> {
             return;
         }
         if *has_moved {
-            return self.put_down(cx);
+            return self.put_down(window, cx);
         }
         let thing = *thing;
         self.picked_up(thing, window, cx);
     }
 
     /// The pointer pressed somewhere. Whether that put down what it held.
-    fn press(&mut self, is_here: bool, cx: &mut Context<Self>) -> bool {
+    fn press(&mut self, is_here: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
         match self.kind.held() {
-            Some(Held { hand: Hand::Pointer { is_pressed: false, .. }, .. }) if is_here => self.put_down(cx),
+            Some(Held { hand: Hand::Pointer { is_pressed: false, .. }, .. }) if is_here => self.put_down(window, cx),
             Some(_) => self.leave(cx),
             None => return false,
         }
@@ -246,7 +281,7 @@ impl<K: Holding> Desk<K> {
 
     fn pick_up_or_put_down(&mut self, thing: K::Thing, window: &mut Window, cx: &mut Context<Self>) {
         if self.kind.held().is_some() {
-            return self.put_down(cx);
+            return self.put_down(window, cx);
         }
         let place = self.kind.place(thing);
         *self.kind.hand() = Some(Held { thing, place, hand: Hand::Keys, _keyboard: None });
@@ -258,15 +293,27 @@ impl<K: Holding> Desk<K> {
         if let Some(held) = self.kind.hand() {
             held._keyboard = focus.map(|focus| cx.on_blur(&focus, window, |desk, _, cx| desk.leave(cx)));
         }
-        let name = self.kind.name(thing);
-        self.tell(Some(format!("{name}, picked up. Choose a place with the arrow keys and press Enter.")), cx);
+        let words = format!("{}, picked up. {}", self.kind.name(thing), self.kind.help(thing));
+        self.tell(Some(words), cx);
     }
 
     fn steer(&mut self, thing: K::Thing, event: &KeyDownEvent, cx: &mut Context<Self>) {
         let Some(held) = self.kind.held().filter(|held| held.thing == thing) else { return };
-        let stops = self.kind.stops(thing);
+        let (key, stops) = (event.keystroke.key.as_str(), self.kind.stops(thing));
+        let way = match key {
+            _ if !event.keystroke.modifiers.shift => None,
+            "left" => Some([-1.0, 0.0]),
+            "right" => Some([1.0, 0.0]),
+            "up" => Some([0.0, -1.0]),
+            "down" => Some([0.0, 1.0]),
+            _ => None,
+        };
+        if let Some(place) = way.and_then(|way| self.kind.beside(thing, held.place, way)) {
+            cx.stop_propagation();
+            return self.aim(thing, place, cx);
+        }
         let (now, last) = (stops.iter().position(|stop| Some(*stop) == held.place), stops.len().saturating_sub(1));
-        let next = match event.keystroke.key.as_str() {
+        let next = match key {
             "right" | "down" => now.map_or(0, |now| if now == last { 0 } else { now + 1 }),
             "left" | "up" => now.map_or(last, |now| if now == 0 { last } else { now - 1 }),
             "home" => 0,
@@ -278,7 +325,13 @@ impl<K: Holding> Desk<K> {
             _ => return,
         };
         cx.stop_propagation();
-        let Some(place) = stops.get(next).copied() else { return };
+        if let Some(place) = stops.get(next) {
+            self.aim(thing, *place, cx);
+        }
+    }
+
+    /// The keyboard chose a place.
+    fn aim(&mut self, thing: K::Thing, place: K::Place, cx: &mut Context<Self>) {
         if let Some(held) = self.kind.hand() {
             (held.place, held.hand) = (Some(place), Hand::Keys);
         }
@@ -286,9 +339,9 @@ impl<K: Holding> Desk<K> {
         self.tell(Some(words), cx);
     }
 
-    fn put_down(&mut self, cx: &mut Context<Self>) {
+    fn put_down(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(held) = self.kind.hand().take() else { return };
-        match held.place.and_then(|place| self.kind.put(held.thing, place)) {
+        match held.place.and_then(|place| K::put(self, held.thing, place, window, cx)) {
             Some(said) => self.moved(Some(said), cx),
             None => self.say_left(held.thing, cx),
         }

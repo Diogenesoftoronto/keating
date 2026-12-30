@@ -76,6 +76,18 @@ pub fn compare(left: &str, right: &str) -> Ordering {
     left.encode_utf16().cmp(right.encode_utf16())
 }
 
+/// The order in which a learner looks for names: `localeCompare` for letters of
+/// English, digits and marks. Other letters come after them.
+pub fn compare_names(left: &str, right: &str) -> Ordering {
+    const MARKS: &str = " _-,;:!?.'\"()[]{}@*/\\&#%`^+<=>|~$";
+    let letters = |text: &str| text.chars().flat_map(char::to_lowercase).collect::<Vec<_>>();
+    let place = |letter: &char| (MARKS.find(*letter).unwrap_or(MARKS.len()), *letter);
+    let (left_letters, right_letters) = (letters(left), letters(right));
+    let order = left_letters.iter().map(place).cmp(right_letters.iter().map(place));
+    // The same name in other letters: a small one comes before the capital.
+    order.then_with(|| right.cmp(left))
+}
+
 /// Replaces halves of surrogate pairs in a JSON text by U+FFFD, as Node does
 /// when it turns text into bytes. JavaScript can cut an emoji in two, JSON then
 /// writes the half as `\ud83c`, and Rust's text cannot hold it.

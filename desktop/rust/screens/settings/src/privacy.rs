@@ -3,7 +3,7 @@
 use gpui::{AnyElement, AnyView, App, IntoElement, SharedString, Window, div, prelude::*, relative};
 use keating_frame::{ActiveKeating as _, Place, browse, go, models};
 use keating_kit::{ActiveLook as _, Dress as _, Glyph, button, hint, rem, words};
-use keating_tutor::notorganic;
+use keating_tutor::{notorganic, offline};
 
 use crate::{
     interface::Page,
@@ -32,6 +32,7 @@ fn teacher(cx: &App) -> String {
     let Some((model, _)) = models::chosen(cx) else { return "Your teaching model’s provider".to_owned() };
     match model.provider() {
         notorganic::ID => notorganic::NAME.to_owned(),
+        offline::ID => "Nobody. Your tutor runs on this computer.".to_owned(),
         id => match keating_tutor::models::provider(id) {
             Some(provider) => provider.name.clone(),
             None => format!("Your own server {id}"),
