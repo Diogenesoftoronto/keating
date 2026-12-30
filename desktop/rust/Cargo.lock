@@ -4292,6 +4292,7 @@ dependencies = [
  "keating-frame",
  "keating-kit",
  "keating-screen-lesson",
+ "keating-screen-settings",
  "keating-store",
  "tempfile",
  "tokio",
@@ -4395,6 +4396,18 @@ dependencies = [
  "keating-kit",
  "keating-screen-lesson",
  "keating-tutor",
+ "serde_json",
+]
+
+[[package]]
+name = "keating-screen-settings"
+version = "0.0.0"
+dependencies = [
+ "gpui-kit",
+ "keating-contracts",
+ "keating-frame",
+ "keating-kit",
+ "keating-screen-settings",
  "serde_json",
 ]
 

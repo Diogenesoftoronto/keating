@@ -1,0 +1,238 @@
+//! Every single setting by name, and the row that shows it.
+
+use gpui::{
+    AnyElement, App, FocusHandle, Global, IntoElement, RenderOnce, ScrollHandle, SharedString, Window, canvas, div,
+    point, prelude::*, px, relative,
+};
+use keating_kit::{ActiveLook as _, Dress as _, Status, dress, hint, rem, status_dot, switch, words};
+
+/// What the search and the row know about a setting.
+pub struct Setting {
+    pub id: &'static str,
+    pub section: &'static str,
+    pub label: &'static str,
+    pub help: &'static str,
+    pub keywords: &'static str,
+    pub scope: &'static str,
+}
+
+const fn setting(
+    section: &'static str,
+    id: &'static str,
+    label: &'static str,
+    help: &'static str,
+    keywords: &'static str,
+    scope: &'static str,
+) -> Setting {
+    Setting { id, section, label, help, keywords, scope }
+}
+
+const DEVICE: &str = "this device";
+const PROFILE: &str = "your profile";
+
+/// The words are those of the web app, in `web/src/components/settings/search`.
+pub static ROWS: &[Setting] = &[
+    setting(
+        "display",
+        "theme",
+        "Theme",
+        "Paper is light, Terminal is dark. System follows your computer.",
+        "Appearance colour color mode scheme night midnight phosphor",
+        DEVICE,
+    ),
+    setting(
+        "display",
+        "reply-typeface",
+        "Reply typeface",
+        "Choose the typeface for Keating’s chat replies.",
+        "reading serif sans mono font",
+        DEVICE,
+    ),
+    setting(
+        "display",
+        "text-size",
+        "Text size",
+        "Change the size of text across Keating.",
+        "large larger accessibility zoom bigger",
+        PROFILE,
+    ),
+    setting("display", "contrast", "Higher contrast", "Strengthen text and border contrast.", "accessibility", PROFILE),
+    setting(
+        "display",
+        "reading-typeface",
+        "Dyslexia-friendly reading",
+        "Uses Atkinson Hyperlegible everywhere.",
+        "accessibility font reading typeface",
+        PROFILE,
+    ),
+    setting(
+        "motion",
+        "motion-mode",
+        "Motion",
+        "Your system setting always wins when it asks for less motion.",
+        "reduce motion accessibility animation",
+        PROFILE,
+    ),
+    setting(
+        "getting-around",
+        "display-link",
+        "Tune the interface",
+        "Choose your display preferences.",
+        "get started",
+        "",
+    ),
+    setting("getting-around", "docs-link", "Documentation", "Open the Keating guides.", "help", ""),
+    setting("getting-around", "keys", "Keys", "What each key does in Keating.", "keyboard shortcuts", ""),
+];
+
+/// The setting that somebody was led to. Its row is marked and scrolled to.
+pub(crate) struct Sought {
+    pub id: SharedString,
+    pub focus: FocusHandle,
+    pub page: ScrollHandle,
+    pub is_reached: bool,
+}
+
+impl Global for Sought {}
+
+/// One setting: its name, what it does, and the control beside it.
+#[derive(IntoElement)]
+pub(crate) struct Row {
+    id: &'static str,
+    label: SharedString,
+    help: SharedString,
+    scope: &'static str,
+    why: Option<SharedString>,
+    control: Option<AnyElement>,
+    toggle: Option<(bool, Toggle)>,
+    below: Vec<AnyElement>,
+}
+
+type Toggle = std::rc::Rc<dyn Fn(bool, &mut Window, &mut App)>;
+
+/// The row of a setting in [`ROWS`].
+#[track_caller]
+pub(crate) fn row(id: &'static str) -> Row {
+    let setting = ROWS.iter().find(|setting| setting.id == id).unwrap_or_else(|| panic!("{id} is no setting"));
+    Row {
+        id,
+        label: setting.label.into(),
+        help: setting.help.into(),
+        scope: setting.scope,
+        why: None,
+        control: None,
+        toggle: None,
+        below: Vec::new(),
+    }
+}
+
+impl Row {
+    pub fn control(mut self, control: impl IntoElement) -> Self {
+        self.control = Some(control.into_any_element());
+        self
+    }
+
+    /// A setting that is on or off. A press on its words changes it as well.
+    pub fn switch(mut self, is_on: bool, act: impl Fn(bool, &mut Window, &mut App) + 'static) -> Self {
+        self.toggle = Some((is_on, std::rc::Rc::new(act)));
+        self
+    }
+}
+
+impl RenderOnce for Row {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let of = cx.colours();
+        let sought = cx.try_global::<Sought>().filter(|sought| sought.id == self.id);
+        let (focus, is_sought) = (sought.map(|sought| sought.focus.clone()), sought.is_some());
+        let (control, press) = match self.toggle {
+            Some((is_on, act)) => {
+                let press = act.clone();
+                let control =
+                    switch(self.id, self.label.clone(), is_on, move |is_on, window, cx| act(is_on, window, cx));
+                (Some(control.bare().into_any_element()), Some((is_on, press)))
+            }
+            None => (self.control, None),
+        };
+        let about = div()
+            .id("about")
+            .flex_1()
+            .min_w(rem(10.5))
+            .when_some(press, |this, (is_on, act)| {
+                this.cursor_pointer().on_click(move |_, window, cx| act(!is_on, window, cx))
+            })
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_x(rem(0.35))
+                    .child(div().ui(0.625, cx).font_weight(dress::SEMIBOLD).child(self.label.clone()))
+                    .child(div().mono(0.49, cx).text_color(of.ink_soft).child(self.scope)),
+            )
+            .child(words(self.help).ui(0.56, cx).line_height(relative(1.45)).text_color(of.ink_soft));
+        // The control has the name. Said twice, it would only be in the way of whoever listens.
+        div()
+            .id(self.id)
+            .relative()
+            .when_some(focus, |this, focus| this.track_focus(&focus))
+            .p(rem(0.55))
+            .flex()
+            .flex_col()
+            .gap(rem(0.4))
+            .when(is_sought, |this| this.bg(of.wash).child(arrival()))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_x(rem(0.6))
+                    .gap_y(rem(0.35))
+                    .child(about)
+                    .children(control.map(|control| div().flex_none().max_w_full().child(control))),
+            )
+            .children(self.why.map(|why| hint(why, cx)))
+            .children(self.below)
+    }
+}
+
+/// Scrolls the page to the row it stands in, once.
+pub(crate) fn arrival() -> impl IntoElement {
+    let measure = |bounds: gpui::Bounds<gpui::Pixels>, window: &mut Window, cx: &mut App| {
+        let Some(sought) = cx.try_global::<Sought>().filter(|sought| !sought.is_reached) else { return };
+        let page = &sought.page;
+        let (top, view) = (bounds.origin.y, page.bounds());
+        let is_visible = top >= view.top() && bounds.bottom() <= view.bottom();
+        if !is_visible {
+            // A little of what stands above stays visible, so that nobody thinks the page begins here.
+            let y = page.offset().y - (top - view.top()) + px(24.0);
+            page.set_offset(point(px(0.0), y.min(px(0.0)).max(-page.max_offset().y)));
+            window.refresh();
+        }
+        cx.global_mut::<Sought>().is_reached = true;
+    };
+    canvas(measure, |_, (), _, _| {}).absolute().size_full()
+}
+
+/// Rows that belong together, in one card.
+pub(crate) fn rows(rows: impl IntoIterator<Item = AnyElement>, cx: &App) -> impl IntoElement {
+    let of = cx.colours();
+    let rows = rows.into_iter().enumerate();
+    div().flex().flex_col().framed(of.line).bg(of.card).children(
+        rows.map(|(index, row)| div().when(index > 0, |this| this.border_t_1().border_color(of.line_soft)).child(row)),
+    )
+}
+
+/// Under every section that needs no button to save.
+pub(crate) fn saved_hint(cx: &App) -> impl IntoElement {
+    status(Status::Good, "Saved as you change it", cx)
+}
+
+pub(crate) fn status(status: Status, sentence: impl Into<SharedString>, cx: &App) -> impl IntoElement {
+    let of = cx.colours();
+    div()
+        .flex()
+        .items_center()
+        .gap(rem(0.38))
+        .child(status_dot(status, cx))
+        .child(words(sentence).mono(0.5048, cx).text_color(of.ink_soft).line_height(relative(1.4)))
+}
