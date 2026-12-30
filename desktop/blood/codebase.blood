@@ -1,0 +1,192 @@
+/// A learner's codebase, as the reader (`reader/reader.ts`) describes it.
+namespace keating
+
+/// Lines of a file. `first` is 0 for the file as a whole.
+@derive(Eq, Show)
+pub struct CodePlace { path: str, first: u64 = 0, last: u64 = 0 }
+
+/// The part of the code that the tour visits next.
+pub struct CodeStop { title: str, why: str, place: CodePlace }
+
+/// Where the program starts, or what others may use of it.
+pub struct CodeDoor { place: CodePlace, reason: str }
+
+pub struct Codebase {
+    directory: str,
+    name: str,
+    title: str,
+    summary: str,
+    /// The commit it was read at, and whether files have changed since.
+    commit: str,
+    changed: bool,
+    licence: str,
+    files: u64,
+    lines: u64,
+    languages: Vec<str>,
+    doors: Vec<CodeDoor>,
+    libraries: Vec<str>,
+    /// Files that were not read, because nothing can be learned from them.
+    left: u64,
+    tour: Vec<CodeStop>,
+}
+
+/// A folder, a file, or a group of them on the map.
+pub struct CodeBox {
+    id: str,
+    is_file: bool,
+    name: str,
+    path: str,
+    purpose: str,
+    files: u64,
+    lines: u64,
+    /// How often it uses the part that the map shows, or is used by it.
+    count: u64,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+}
+
+/// A line between two boxes, and the tips that say which of them uses the other. Both are written as in SVG.
+pub struct CodeLink { path: str, tips: str, circular: bool }
+
+/// One level of the map, laid out.
+pub struct CodeMap {
+    here: CodeBox,
+    caption: str,
+    width: f64,
+    height: f64,
+    /// The boxes around this one, from the outside in: their ids and names.
+    trail: Vec<(str, str)>,
+    boxes: Vec<CodeBox>,
+    links: Vec<CodeLink>,
+    /// What belongs here and would only crowd the drawing.
+    beside: Vec<CodeBox>,
+    uses: Vec<CodeBox>,
+    used_by: Vec<CodeBox>,
+    libraries: Vec<str>,
+}
+
+/// Something with a name in a file.
+pub struct CodeSymbol { name: str, kind: str, parent: str, about: str, first: u64, last: u64 }
+
+/// Another file that a file uses, or that uses it, and the line that says so.
+pub struct CodeUse { place: CodePlace, names: Vec<str> }
+
+pub struct CodeFile {
+    path: str,
+    summary: str,
+    lines: u64,
+    text: str,
+    /// The colours of the words, as `Marks` writes them.
+    marks: str,
+    /// Whether the end of a very long file is missing.
+    cut: bool,
+    /// The box of the map that it is in.
+    around: str,
+    symbols: Vec<CodeSymbol>,
+    uses: Vec<CodeUse>,
+    used_by: Vec<CodeUse>,
+}
+
+/// Something that a search has found.
+pub struct CodeFind { place: CodePlace, name: str, words: str }
+
+priv fn place_at(value: std.json.Value, first: str, last: str) -> CodePlace {
+    let line = count_at(value, first)
+    CodePlace { path: text_at(value, "path"), first: line, last: std.num.max(line, count_at(value, last)) }
+}
+
+pub fn read_codebase(v: std.json.Value) -> Codebase {
+    Codebase {
+        directory: text_at(v, "directory"), name: text_at(v, "name"), title: text_at(v, "title"), summary: text_at(v, "summary"), commit: text_at(v, "commit"), changed: is_on(v, "changed"), licence: text_at(v, "licence"),
+        files: count_at(v, "files"), lines: count_at(v, "lines"), languages: each_at(v, "languages", { one => text_at(one, "name") }),
+        doors: each_at(v, "doors", { one => CodeDoor { place: place_at(one, "line", "line"), reason: text_at(one, "reason") } }),
+        libraries: texts_at(v, "libraries"), left: count_at(v, "left"),
+        tour: each_at(v, "tour", { one => CodeStop { title: text_at(one, "title"), why: text_at(one, "why"), place: place_at(one, "startLine", "endLine") } }),
+    }
+}
+
+priv fn read_box(v: std.json.Value) -> CodeBox {
+    CodeBox {
+        id: text_at(v, "id"), is_file: text_at(v, "kind") == "file", name: text_at(v, "name"), path: text_at(v, "path"), purpose: text_at(v, "purpose"), files: count_at(v, "files"),
+        lines: count_at(v, "lines"), count: count_at(v, "count"), x: number_at(v, "x"), y: number_at(v, "y"), width: number_at(v, "width"), height: number_at(v, "height"),
+    }
+}
+
+pub fn read_code_map(v: std.json.Value) -> CodeMap {
+    CodeMap {
+        here: read_box(v), caption: text_at(v, "caption"), width: number_at(v, "width"), height: number_at(v, "height"),
+        trail: each_at(v, "trail", { one => (text_at(one, "id"), text_at(one, "name")) }), boxes: each_at(v, "boxes", read_box),
+        links: each_at(v, "links", { one => CodeLink { path: text_at(one, "d"), tips: text_at(one, "tips"), circular: is_on(one, "circular") } }), beside: each_at(v, "beside", read_box),
+        uses: each_at(v, "uses", read_box), used_by: each_at(v, "usedBy", read_box), libraries: texts_at(v, "libraries"),
+    }
+}
+
+priv fn read_uses(v: std.json.Value, name: str) -> Vec<CodeUse> {
+    each_at(v, name, { one => CodeUse { place: place_at(one, "line", "line"), names: texts_at(one, "names") } })
+}
+
+pub fn read_code_file(v: std.json.Value) -> CodeFile {
+    let text = text_at(v, "text")
+    CodeFile {
+        path: text_at(v, "path"), summary: text_at(v, "summary"), lines: count_at(v, "lines"), marks: code_marks(text, text_at(v, "syntax")), text, cut: is_on(v, "cut"), around: text_at(v, "place"),
+        symbols: each_at(v, "symbols", { one => CodeSymbol {
+            name: text_at(one, "name"), kind: text_at(one, "kind"), parent: text_at(one, "parent"), about: text_at(one, "doc"), first: count_at(one, "line"), last: count_at(one, "endLine"),
+        } }),
+        uses: read_uses(v, "uses"), used_by: read_uses(v, "usedBy"),
+    }
+}
+
+pub fn read_finds(v: std.json.Value) -> Vec<CodeFind> {
+    let all: Vec<CodeFind> = []
+    for i in 0..v.len() {
+        if v.at_view(i) is .Some(one) { all.push(CodeFind { place: place_at(one, "startLine", "endLine"), name: text_at(one, "symbol"), words: text_at(one, "preview") }) }
+    }
+    all
+}
+
+/// These lines of a file, whole.
+pub fn CodeFile.excerpt(f: CodeFile, first: u64, last: u64) -> str {
+    let all: Vec<str> = []
+    let number: u64 = 0
+    for line in f.text.split("\n") {
+        number += 1
+        if number > last { break }
+        if number >= first { all.push(line.clone()) }
+    }
+    std.text.join(all, "\n")
+}
+
+/// "src/main.ts, lines 12 to 20", as a person says it.
+pub fn CodePlace.words(p: CodePlace) -> str {
+    if p.first == 0 { p.path.clone() } else if p.last <= p.first { "${p.path}, line ${p.first}" } else { "${p.path}, lines ${p.first} to ${p.last}" }
+}
+
+/// "src/main.ts:12-20", as programmers write it.
+pub fn CodePlace.address(p: CodePlace) -> str {
+    if p.first == 0 { p.path.clone() } else if p.last <= p.first { "${p.path}:${p.first}" } else { "${p.path}:${p.first}-${p.last}" }
+}
+
+/// Reads what `address` has written.
+pub fn read_place(address: str) -> CodePlace {
+    let parts = address.split(":")
+    let behind = parts[parts.len() - 1].clone()
+    let lines = behind.split("-")
+    let first = std.num.parse_u64(lines[0]) ?? 0
+    if parts.len() < 2 || first == 0 || lines.len() > 2 { return CodePlace { path: address.clone() } }
+    CodePlace { path: address[..address.len() - behind.len() - 1].clone(), first, last: if lines.len() == 2 { std.num.parse_u64(lines[1]) ?? first } else { first } }
+}
+
+/// 12345 as "12,345".
+pub fn grouped(number: u64) -> str {
+    let digits = "$number"
+    let out = ""
+    for i in 0..digits.len() {
+        if i > 0 && (digits.len() - i) % 3 == 0 { out.push(",") }
+        out.push(digits[i..i + 1])
+    }
+    out
+}
+
+pub fn counted(number: u64, one: str) -> str { if number == 1 { "1 $one" } else { "${grouped(number)} ${one}s" } }

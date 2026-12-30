@@ -1,5 +1,7 @@
 {
   "key": "doi:10.1371/journal.pone.0078273",
+  "writer": { "name": "Claude", "is": "model", "on": "2026-12-29" },
+  "readers": [],
   "field": "Linguistics",
   "level": 2,
   "summary": "Words for the same thing usually sound nothing alike across languages: a dog is chien in French and inu in Japanese. Yet the little “Huh?” that asks someone to say something again looked surprisingly similar in published accounts of many languages. Written sources say little about how such words really sound, so the authors studied it in recordings of everyday talk in ten languages, and asked whether it is a word at all and why it sounds as it does.",
@@ -148,7 +150,7 @@
         "Sound and meaning are linked by accident, so languages should not share words",
         "Yet the word that asks for a repeat is much alike in the languages recorded",
         "It is also fitted to each language, so it is a learnt word and not a reflex",
-        "A learnt word that is alike everywhere needs a reason outside our genes",
+        "A learnt word that is alike across languages needs another explanation",
         "The shared demands of conversation offer one, by pulling forms together"
       ],
       "why": "The likeness is a puzzle only against the first step. Showing that the word is learnt closes off the easy answer, and only then is another cause needed.",

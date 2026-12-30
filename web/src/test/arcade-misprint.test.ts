@@ -66,6 +66,15 @@ describe("What the press can print", () => {
     expect(print.lead).toBeUndefined();
   });
 
+  test("a wrong line is wrong in what it says and not in its grammar", () => {
+    const article = printFromChoice(question({ kind: "cloze", prompt: "Fill in: “`user` is a ____ and not the data.”", answer: "promise", distractors: ["async function", "request"] }))!;
+    expect(article.wrongs).toEqual(["`user` is an async function and not the data.", "`user` is a request and not the data."]);
+    const formula = printFromChoice(question({ kind: "cloze", prompt: "Fill in: “This is an ____ law.”", answer: "$F = ma$", distractors: ["hour"] }))!;
+    expect(formula.right).toBe("This is an $F = ma$ law.");
+    const names = printFromChoice(question({ kind: "cloze", prompt: "Fill in: “The ____ was the spark.”", answer: "assassination", distractors: ["alliance system", "Fritz Fischer"] }))!;
+    expect(names.wrongs).toEqual(["The alliance system was the spark."]);
+  });
+
   test("other questions print their answer under them, and kinds with no true line are left out", () => {
     expect(printFromChoice(question({ kind: "example", prompt: "Which is an example of mitosis?", answer: "healing a cut", distractors: ["sperm"] })))
       .toMatchObject({ lead: "Which is an example of mitosis?", right: "healing a cut", wrongs: ["sperm"] });
@@ -76,6 +85,7 @@ describe("What the press can print", () => {
     const prints = printTexts(content([
       { type: "claim", id: "c", skill: "discrimination", truth: "**Anaphase** pulls the chromatids apart.", falsehoods: ["x"] },
       question({ id: "same", kind: "cloze", prompt: "Fill in: “____ pulls the chromatids apart.”", answer: "Anaphase", distractors: ["Prophase"] }),
+      question({ id: "cut", kind: "cloze", prompt: "Fill in: “…____ the chromatids apart.”", answer: "pulls", distractors: ["pushes"] }),
       question({ id: "new", kind: "cloze", prompt: "Fill in: “____ forms two nuclei.”", answer: "Telophase", distractors: ["Prophase"] }),
     ]));
     expect(prints.map(print => print.itemId)).toEqual(["c", "new"]);
@@ -214,6 +224,15 @@ describe("Misprint", () => {
     const twice = misprintMark(once, right[1]);
     expect(twice.phase).toBe("proved");
     expect(twice.events.map(event => event.type)).toEqual(["wrongline", "shown"]);
+  });
+
+  test("an empty line of a listing costs nothing, and the lines after it keep their numbers", () => {
+    const spaced = [1, 2, 3].map(at => ({ ...fault(`f${at}`), lines: ["", "a = 1", "b = 2", "return a"], wrong: 2 }));
+    let state = createMisprint(content(spaced), { seed: 5 });
+    if (state.phase !== "proof") state = misprintNext(state);
+    expect(misprintMark(state, 0)).toBe(state);
+    expect(misprintMark(state, 1)).toMatchObject({ tried: [1], ink: state.ink - 1 });
+    expect(misprintMark(state, 2).checks[0]).toMatchObject({ picked: "Line 12: b = 2", right: "Line 12: b = 3", ok: true });
   });
 
   test("a proof's clock warns, then shows the misprint", () => {

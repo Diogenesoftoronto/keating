@@ -33,6 +33,12 @@ export interface TuiEffectHandlers {
   finishOnboarding(outcome: TuiOnboardingResult): void;
   moveHomeSelection(direction: -1 | 1): void;
   chooseHomeSelection(): void;
+  moveStudySelection(direction: -1 | 1): void;
+  scrollStudy(direction: -1 | 1, by: "page" | "line"): void;
+  turnStudyPage(direction: -1 | 1): void;
+  pickStudyRow(place: number): void;
+  chooseStudySelection(): void;
+  leaveStudyPage(): void;
   invoke(command: TuiHostCommand): void;
 }
 
@@ -57,6 +63,12 @@ export function applyTuiEffect(effect: TuiInteractionEffect, handlers: TuiEffect
     case "onboarding-finish": return handlers.finishOnboarding(effect.outcome);
     case "home-move": return handlers.moveHomeSelection(effect.direction);
     case "home-choose": return handlers.chooseHomeSelection();
+    case "study-move": return handlers.moveStudySelection(effect.direction);
+    case "study-scroll": return handlers.scrollStudy(effect.direction, effect.by);
+    case "study-side": return handlers.turnStudyPage(effect.direction);
+    case "study-pick": return handlers.pickStudyRow(effect.place);
+    case "study-choose": return handlers.chooseStudySelection();
+    case "study-back": return handlers.leaveStudyPage();
     case "invoke": return handlers.invoke(effect.command);
   }
 }

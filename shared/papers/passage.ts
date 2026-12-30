@@ -14,7 +14,8 @@ function folded(text: string): { text: string; at: number[] } {
   let index = 0;
   for (const char of text) {
     for (const plain of char.normalize("NFKD").toLowerCase()) {
-      if (/[\p{L}\p{N}]/u.test(plain)) { out += plain; for (let unit = 0; unit < plain.length; unit += 1) at.push(index); }
+      // A lone "ˆ" is an accent, whether or not the file drew it over its letter.
+      if (/[\p{L}\p{N}]/u.test(plain) && !/\p{Lm}/u.test(plain)) { out += plain; for (let unit = 0; unit < plain.length; unit += 1) at.push(index); }
     }
     index += char.length;
   }

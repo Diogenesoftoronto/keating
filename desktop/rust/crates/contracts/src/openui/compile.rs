@@ -716,13 +716,17 @@ fn question(parent: &str, item: &Props, place: usize, is_quiz: bool) -> Result<V
         choices.into_iter().map(|choice| json!({"id": choice.id, "label": choice.label})).collect::<Value>()
     });
     let is_multiple = item.flag("multiSelect").or((kind == "multi_select").then_some(true));
+    // Rows to put in order bring their key with them.
+    let (order, key) = if kind == "ordering" { (key, None) } else { (None, key) };
     let question = with(
-        json!({"id": id, "prompt": prompt, "kind": kind}),
+        json!({"id": id, "prompt": prompt}),
         [
             ("mathProblem", problem.map(|problem| problem.json())),
+            ("kind", Some(kind.into())),
             words("header"),
             ("choices", choices),
             ("items", items),
+            ("correctAnswers", order),
             ("blanks", item.list("blanks").map(|blanks| blanks.iter().map(blank).collect())),
             words("hint"),
             flag("allowText"),

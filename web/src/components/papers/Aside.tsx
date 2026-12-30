@@ -59,9 +59,9 @@ export function Aside({ open, close, tab, onTab, access, grant, request, count, 
 		<header><b>Keating</b>{access && <small>only you see this chat{provider || access !== "account" ? ` · via ${provider || access}` : ""}</small>}<span ref={setHead} hidden={shown !== "chat"} /><IconButton size="sm" label="Close Keating" glyph="x" onClick={close} /></header>
 		<Tabs label="Beside the paper" items={tabs.map((entry) => ({ ...entry, id: `pp-${entry.id}` }))} value={`pp-${shown}`} onChange={(id) => onTab(id.slice(3) as AsideTab)} />
 		<div className="pp-chat" role="tabpanel" id="pp-chat" aria-labelledby="pp-chat-tab" hidden={shown !== "chat"}>
-			{access === undefined ? <Loading label="Opening the conversation" /> : !access ? <TutorAccessPrompt title="Read freely. Sign in to think it through with Keating." grant={grant}>
+			{access === undefined ? <Loading label="Opening the conversation" /> : !access ? <TutorAccessPrompt title="Read freely. Sign in to think it through with Keating." request={request} grant={grant}>
 				The paper, your notes and the questions about it are open to everyone, and stay on this device. Talking with Keating needs an account or your own model key.
-			</TutorAccessPrompt> : started && <Suspense fallback={<Loading label="Opening the conversation" />}><PaperTutor key={access} access={access} request={request} count={count} sight={sight} pose={pose} onProvider={setProvider} keepReading={close} chat={chat} onChat={onChat} head={head} /></Suspense>}
+			</TutorAccessPrompt> : started && <Suspense fallback={<Loading label="Opening the conversation" />}><PaperTutor key={access} access={access} request={request} count={count} sight={sight} pose={pose} onProvider={setProvider} chat={chat} onChat={onChat} head={head} /></Suspense>}
 		</div>
 		<div className="pp-notes" role="tabpanel" id="pp-notes" aria-labelledby="pp-notes-tab" hidden={shown !== "notes"}>
 			{attempt && <form onSubmit={(event) => { event.preventDefault(); keep(); }}>

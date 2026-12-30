@@ -43,6 +43,7 @@ function Entry({ entry, position, progress }: { entry: IndexedPaper; position: n
 		<div className="pp-entry-size">
 			<span>{LEVELS[entry.level]}</span>
 			<span>{plural(entry.pages, "page")}, {readingMinutes(entry.words)} min · {plural(entry.questions, "question")}</span>
+			{entry.readers.length > 0 && <span>Compared with the paper by {entry.readers.length === 1 ? "a person" : `${entry.readers.length} people`}</span>}
 			<a href={entry.licence.url} target="_blank" rel="noreferrer">{entry.licence.name}</a>
 			{entry.code.flatMap((address) => codeLink(address) ?? []).slice(0, 1).map((code) => <a key={code.to} href={code.to}>Its code</a>)}
 			{started && <b>{said(summary) || "You made a guess"}</b>}
@@ -73,8 +74,11 @@ function TakeIt({ index }: { index: OpenPaperIndex }) {
 		} catch { setFailed(true); }
 		setDone(undefined);
 	};
+	const byModel = index.papers.filter((paper) => paper.writer.is === "model").length;
+	const compared = index.papers.filter((paper) => paper.readers.length > 0).length;
 	return <section className="pp-take" aria-labelledby="pp-take"><h2 id="pp-take">The index is yours too</h2>
 		<p>{index.about}</p>
+		<p>{byModel ? `An AI model wrote what it says about ${byModel === index.papers.length ? "" : `${byModel} of `}these ${plural(index.papers.length, "paper")}, and the questions on them. ` : ""}{compared ? `A person has compared that with the paper for ${compared} of them.` : "No person has compared any of that with the papers yet."} If you know one of these papers, the guide says how you can.</p>
 		<p>Its text is under <a href={index.licence.url} target="_blank" rel="noreferrer">{index.licence.name}</a>. The papers keep their own licences, each checked at its source.</p>
 		<div className="pp-actions"><Button glyph="down" busy={done !== undefined} onClick={() => void take()}>{done === undefined ? "Download the whole index" : `Gathering ${done} of ${index.papers.length}`}</Button><ButtonLink href={HOW_TO_ADD} target="_blank" rel="noreferrer" variant="ghost" glyph="plus">How to add a paper</ButtonLink></div>
 		{failed && <p role="alert">The index could not be gathered. Try again when you are connected.</p>}
@@ -108,7 +112,7 @@ export function Papers() {
 	const progress = (entry: IndexedPaper) => shelf.records.find((record) => [entry.key, ...entry.also].some((key) => record.keys.includes(key)));
 	const groups = (index?.groups ?? []).map((group) => ({ group, papers: group.papers.flatMap((slug) => index!.papers.find((paper) => paper.slug === slug && (!field || paper.field === field)) ?? []) })).filter(({ papers }) => papers.length > 0);
 	return <div className="pp-gallery">
-		<AppBar title="Papers" subtitle="Read research, and check what you took from it"><ButtonLink href="/chat" glyph="message" data-collapse="">Chat</ButtonLink></AppBar>
+		<AppBar isSection title="Papers" subtitle="Read research, and check what you took from it" />
 		<main>
 			<header className="pp-hero"><h1>Read any paper</h1>
 				<p>Paste a link. Keating opens the paper with its sections, sources and figures at hand. You guess what it found, read, and answer questions that its own words settle.</p>

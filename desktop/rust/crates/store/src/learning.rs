@@ -1,0 +1,677 @@
+//! The learner's work: goals, decks and reviews, answers and quiz results,
+//! feedback, and the record of the learner themselves. The operations of
+//! `KeatingStorage` in `web/src/keating/storage.ts`; the rules behind them are in
+//! `keating_contracts::learning`.
+//!
+//! The web app keeps this in the database `keating-db` of its page. Here every
+//! store of that database is one of the learner's store, under the name
+//! `keating-db/<store>` and with the same records.
+
+use std::{
+    collections::{BTreeMap, HashMap},
+    sync::Arc,
+};
+
+use keating_contracts::{
+    learning::{
+        cards::{Deck, Outcome},
+        goals,
+        state::{self, Belief, Work},
+        words::{self, Signal},
+    },
+    message::{Message, Role},
+    question::Grade,
+    srs::Rating,
+};
+use keating_core::failure::{Failure, Result, told};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use tokio::sync::{Mutex, watch};
+
+use crate::writer::{Change, Writer};
+
+const PREFIX: &str = "keating-db/";
+
+/// The stores of `keating-db`.
+pub const KINDS: [&str; 21] = [
+    GOALS,
+    QUIZ_RESULTS,
+    QUESTION_CHECKS,
+    DECKS,
+    CARD_REVIEWS,
+    FEEDBACK,
+    LEARNER_STATE,
+    "lesson-plans",
+    "lesson-maps",
+    "animations",
+    "verifications",
+    "benchmarks",
+    "evolutions",
+    "policies",
+    "prompt-evolutions",
+    "improvements",
+    "openui-presentations",
+    "teaching-draft-receipts",
+    "turn-judgements",
+    "judgement-labels",
+    "_meta",
+];
+pub const GOALS: &str = "goals";
+pub const QUIZ_RESULTS: &str = "quiz-results";
+pub const QUESTION_CHECKS: &str = "question-checks";
+pub const DECKS: &str = "decks";
+pub const CARD_REVIEWS: &str = "card-reviews";
+pub const FEEDBACK: &str = "feedback";
+pub const LEARNER_STATE: &str = "learner-state";
+/// What the learner's record is made from.
+const EVIDENCE: [&str; 5] = [FEEDBACK, QUIZ_RESULTS, QUESTION_CHECKS, CARD_REVIEWS, LEARNER_STATE];
+/// Where it shows what a conversation was about.
+const TOPICS: [&str; 6] = ["lesson-plans", "lesson-maps", DECKS, QUIZ_RESULTS, QUESTION_CHECKS, CARD_REVIEWS];
+/// What goes with a conversation when the learner removes it.
+const OF_SESSIONS: [&str; 3] = ["turn-judgements", "judgement-labels", "teaching-draft-receipts"];
+
+/// The records of one store by their names.
+type Shelf = BTreeMap<String, Value>;
+
+/// A handle that can be cloned.
+#[derive(Clone)]
+pub struct Learning {
+    /// The stores that were needed so far.
+    shelves: Arc<Mutex<HashMap<String, Shelf>>>,
+    writer: Writer,
+    changes: watch::Sender<u64>,
+    /// Milliseconds since 1970.
+    clock: Clock,
+}
+
+pub(crate) type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
+
+/// The learner's work while it is changed. The changes are written together, or
+/// none of them.
+pub struct Desk<'a> {
+    shelves: &'a HashMap<String, Shelf>,
+    changed: BTreeMap<(String, String), Value>,
+    /// The moment of the change, in milliseconds since 1970.
+    pub now: i64,
+}
+
+/// A record that was removed leaves a mark, so that no import brings it back.
+pub(crate) fn is_removed(record: &Value) -> bool {
+    record.get("removedAt").is_some()
+}
+
+/// The name of a record in its store.
+pub(crate) fn name_of(kind: &str, record: &Value) -> Option<String> {
+    record[if kind == "_meta" { "key" } else { "id" }].as_str().map(str::to_owned)
+}
+
+impl Desk<'_> {
+    pub fn get(&self, kind: &str, id: &str) -> Option<&Value> {
+        self.saved(kind, id).filter(|record| !is_removed(record))
+    }
+
+    /// The record, or the mark that it was removed.
+    pub(crate) fn saved(&self, kind: &str, id: &str) -> Option<&Value> {
+        let changed = self.changed.get(&(kind.to_owned(), id.to_owned()));
+        changed.or_else(|| self.shelves.get(kind)?.get(id))
+    }
+
+    /// All records of a kind, in the order of their names.
+    pub fn all(&self, kind: &str) -> Vec<&Value> {
+        let saved = self.shelves.get(kind).into_iter().flatten();
+        let mut records: BTreeMap<&str, &Value> = saved.map(|(id, record)| (id.as_str(), record)).collect();
+        records.extend(
+            self.changed.iter().filter(|((of, _), _)| of == kind).map(|((_, id), record)| (id.as_str(), record)),
+        );
+        records.into_values().filter(|record| !is_removed(record)).collect()
+    }
+
+    fn cloned(&self, kind: &str) -> Vec<Value> {
+        self.all(kind).into_iter().cloned().collect()
+    }
+
+    pub fn put(&mut self, kind: &str, record: Value) {
+        let Some(id) = name_of(kind, &record) else { return };
+        // Every write makes the store larger for ever, so what is there already is not written again.
+        if self.saved(kind, &id) != Some(&record) {
+            self.changed.insert((kind.to_owned(), id), record);
+        }
+    }
+
+    pub fn remove(&mut self, kind: &str, id: &str) {
+        if self.get(kind, id).is_some() {
+            let name = if kind == "_meta" { "key" } else { "id" };
+            self.changed.insert((kind.to_owned(), id.to_owned()), json!({ name: id, "removedAt": self.now }));
+        }
+    }
+
+    /// A name for a new record, as the web app makes them.
+    pub fn new_id(&self) -> String {
+        let id = crate::new_id().replace('-', "");
+        format!("{}-{}", self.now, &id[..9])
+    }
+
+    /// The learner's record with everything that follows from the work.
+    fn state(&self, change: impl FnOnce(&mut Value)) -> Value {
+        let mut state = state::normalize(self.get(LEARNER_STATE, state::ID).unwrap_or(&Value::Null));
+        // Its name in the store says nothing about the learner.
+        state.as_object_mut().and_then(|state| state.shift_remove("id"));
+        change(&mut state);
+        let [feedback, quizzes, checks, reviews] =
+            [FEEDBACK, QUIZ_RESULTS, QUESTION_CHECKS, CARD_REVIEWS].map(|kind| self.cloned(kind));
+        state::refresh(&state, Work { feedback: &feedback, quizzes: &quizzes, checks: &checks, reviews: &reviews })
+    }
+
+    /// Changes the learner's record and brings it up to date.
+    pub(crate) fn update_state(&mut self, change: impl FnOnce(&mut Value)) {
+        let mut state = self.state(change);
+        state["id"] = state::ID.into();
+        self.put(LEARNER_STATE, state);
+    }
+
+    /// What a conversation was about by a given time: the last topic that was planned, answered or reviewed in it.
+    fn topic_of(&self, session: &str, by: f64) -> Option<String> {
+        let work = TOPICS.iter().flat_map(|kind| self.all(kind));
+        let work = work.filter(|entry| {
+            let topic = entry["topic"].as_str().unwrap_or_default();
+            entry["sessionId"] == session && time(entry) <= by && !topic.trim().is_empty() && topic != "general"
+        });
+        work.reduce(|last, entry| if time(entry) >= time(last) { entry } else { last })
+            .and_then(|entry| entry["topic"].as_str())
+            .map(str::to_owned)
+    }
+}
+
+fn time(record: &Value) -> f64 {
+    record["createdAt"].as_f64().unwrap_or_default()
+}
+
+/// What the learner answered in a quiz.
+#[derive(Debug, Clone, Default)]
+pub struct Quiz {
+    /// The quiz has given the result a name already.
+    pub id: Option<String>,
+    pub topic: Option<String>,
+    pub score: f64,
+    pub partial_credit: Option<f64>,
+    pub questions: usize,
+    /// The other fields of a result: `answers`, `partialCredits`, `timing`, `pendingGradeQuestionIds` …
+    pub details: serde_json::Map<String, Value>,
+}
+
+/// How the learner found a reply.
+#[derive(Debug, Clone, Default)]
+pub struct Reaction<'a> {
+    pub topic: &'a str,
+    /// What they wrote with it.
+    pub comment: Option<&'a str>,
+    pub message: Option<&'a str>,
+    /// The reply itself, to know later what was meant.
+    pub reply: Option<Value>,
+}
+
+impl Learning {
+    pub(crate) fn new(writer: Writer, clock: Clock) -> Self {
+        Self { shelves: Arc::default(), writer, changes: watch::Sender::default(), clock }
+    }
+
+    /// Counts the changes, for whoever shows something of it.
+    pub fn changes(&self) -> watch::Receiver<u64> {
+        self.changes.subscribe()
+    }
+
+    /// Reads and changes records. Whatever `work` changes is written together
+    /// when it is done, and nothing of it when it fails. `kinds` names every
+    /// store that it uses.
+    pub async fn change<T>(&self, kinds: &[&str], work: impl FnOnce(&mut Desk) -> Result<T>) -> Result<T> {
+        let shelves = &mut *self.shelves.lock().await;
+        let missing = kinds.iter().filter(|kind| !shelves.contains_key(**kind)).map(|kind| async move {
+            let records: Vec<Value> = self.writer.read_all(&format!("{PREFIX}{kind}")).await?;
+            let shelf: Shelf =
+                records.into_iter().filter_map(|record| Some((name_of(kind, &record)?, record))).collect();
+            Ok::<_, Failure>(((*kind).to_owned(), shelf))
+        });
+        for shelf in join_all(missing.collect()).await {
+            shelves.extend([shelf?]);
+        }
+        let mut desk = Desk { shelves, changed: BTreeMap::new(), now: (self.clock)() };
+        let result = work(&mut desk)?;
+        let changed = desk.changed;
+        if changed.is_empty() {
+            return Ok(result);
+        }
+        let changes =
+            changed.iter().map(|((kind, id), record)| Change::put(format!("{PREFIX}{kind}"), id.as_str(), record));
+        // Handed in while nobody else can change anything, so the order on the disk is the order here.
+        let written = self.writer.write(changes.collect::<Result<_>>()?);
+        for ((kind, id), record) in changed {
+            shelves.entry(kind).or_default().insert(id, record);
+        }
+        self.changes.send_modify(|count| *count += 1);
+        written.await?;
+        Ok(result)
+    }
+
+    /// Gives back the memory of everything that was read. It is read again when it is needed.
+    pub(crate) async fn rest(&self) {
+        self.shelves.lock().await.clear();
+    }
+
+    /// All records of a kind.
+    pub async fn all(&self, kind: &str) -> Result<Vec<Value>> {
+        self.change(&[kind], |desk| Ok(desk.cloned(kind))).await
+    }
+
+    pub async fn get(&self, kind: &str, id: &str) -> Result<Option<Value>> {
+        self.change(&[kind], |desk| Ok(desk.get(kind, id).cloned())).await
+    }
+
+    pub async fn put(&self, kind: &str, record: Value) -> Result<()> {
+        self.change(&[kind], |desk| {
+            desk.put(kind, record);
+            Ok(())
+        })
+        .await
+    }
+
+    pub async fn remove(&self, kind: &str, id: &str) -> Result<()> {
+        self.change(&[kind], |desk| {
+            desk.remove(kind, id);
+            Ok(())
+        })
+        .await
+    }
+
+    /// Changes something that says how well the learner knows their topics, and brings their record up to date.
+    async fn change_evidence<T>(&self, others: &[&str], work: impl FnOnce(&mut Desk) -> Result<T>) -> Result<T> {
+        self.change(&[&EVIDENCE, others].concat(), |desk| {
+            let result = work(desk)?;
+            desk.update_state(|_| {});
+            Ok(result)
+        })
+        .await
+    }
+
+    /// What Keating knows of the learner, with the topics as their work shows them now.
+    pub async fn learner_state(&self) -> Result<Value> {
+        self.change(&EVIDENCE, |desk| Ok(desk.state(|_| {}))).await
+    }
+
+    /// Goals, the one that was changed last first.
+    pub async fn goals(&self) -> Result<Vec<Value>> {
+        let mut goals = self.all(GOALS).await?;
+        let changed = |goal: &Value| goal["updatedAt"].as_f64().unwrap_or_default();
+        goals.sort_by(|left, right| changed(right).total_cmp(&changed(left)));
+        Ok(goals)
+    }
+
+    pub async fn save_goal(&self, mut goal: Value, session: Option<&str>) -> Result<Value> {
+        self.change(&[GOALS], |desk| {
+            if goal["sessionId"].is_null() {
+                set(&mut goal, "sessionId", session);
+            }
+            goal["updatedAt"] = desk.now.into();
+            desk.put(GOALS, goal.clone());
+            Ok(goal)
+        })
+        .await
+    }
+
+    /// Moves a step of a goal as it is saved now. `status` is `not_started`, `in_progress` or `done`.
+    pub async fn set_goal_step(&self, goal: &str, step: &str, status: &str) -> Result<Value> {
+        self.change(&[GOALS], |desk| {
+            let mut goal = desk.get(GOALS, goal).cloned().ok_or_else(|| told("This goal does not exist any more."))?;
+            goals::advance(&mut goal, step, status, desk.now);
+            desk.put(GOALS, goal.clone());
+            Ok(goal)
+        })
+        .await
+    }
+
+    pub async fn save_quiz(&self, quiz: Quiz, session: Option<&str>) -> Result<Value> {
+        self.change_evidence(&[], |desk| {
+            let id = quiz.id.unwrap_or_else(|| desk.new_id());
+            let topic = quiz.topic.filter(|topic| !topic.is_empty()).unwrap_or_else(|| "general".to_owned());
+            let number = keating_contracts::json::number;
+            let mut record = json!({ "id": id, "topic": topic, "createdAt": desk.now, "score": number(quiz.score) });
+            set(&mut record, "partialCreditPoints", quiz.partial_credit.map(number));
+            record["totalQuestions"] = quiz.questions.into();
+            for (name, value) in quiz.details {
+                record[&name] = value;
+            }
+            set(&mut record, "sessionId", session);
+            desk.put(QUIZ_RESULTS, record.clone());
+            Ok(record)
+        })
+        .await
+    }
+
+    /// Saves the tutor's grades for open answers of a quiz, and gives back those
+    /// that reached one. A score that was worked out from the key is never replaced.
+    pub async fn grade_quiz(&self, result: &str, grades: &[Grade], session: Option<&str>) -> Result<Vec<Grade>> {
+        self.change_evidence(&[], |desk| {
+            if let Some(quiz) = desk.get(QUIZ_RESULTS, result).cloned() {
+                let quiz = with_grades(quiz, grades);
+                let reached = |grade: &&Grade| {
+                    list(&quiz, "openEndedGrades").any(|saved| saved["questionId"] == grade.question_id)
+                };
+                let reached = grades.iter().filter(reached).cloned().collect();
+                desk.put(QUIZ_RESULTS, quiz);
+                return Ok(reached);
+            }
+            // A quiz in a lesson keeps every answer as a check of its own.
+            let grade_of = |check: &Value| {
+                let question = quiz_answer(check, result, session)?;
+                grades.iter().rev().find(|grade| grade.question_id == question).cloned()
+            };
+            let answers = desk.cloned(QUESTION_CHECKS).into_iter().filter_map(|check| Some((grade_of(&check)?, check)));
+            let mut answers: Vec<_> = answers.collect();
+            answers.sort_by(|(_, left), (_, right)| time(right).total_cmp(&time(left)));
+            let Some((_, newest)) = answers.first().cloned() else { return Ok(Vec::new()) };
+            let is_same_try = |check: &Value| {
+                time(check) == time(&newest) && check["source"]["documentId"] == newest["source"]["documentId"]
+            };
+            let mut reached = Vec::new();
+            for (grade, check) in answers {
+                if is_same_try(&check) && check["grading"] != "auto" {
+                    desk.put(QUESTION_CHECKS, graded(check, grade.verdict.credit(), None));
+                    reached.push(grade);
+                }
+            }
+            Ok(reached)
+        })
+        .await
+    }
+
+    /// Keeps the answer to a single question. `check` has the topic, the question, the answer and how it was graded.
+    pub async fn save_check(&self, mut check: Value, session: Option<&str>) -> Result<Value> {
+        self.change_evidence(&[], |desk| {
+            if check["id"].is_null() {
+                check["id"] = desk.new_id().into();
+            }
+            if let Some(score) = check["score"].as_f64() {
+                check["score"] = keating_contracts::json::number(score.clamp(0.0, 1.0));
+            }
+            if check["createdAt"].is_null() {
+                check["createdAt"] = desk.now.into();
+            }
+            if check["sessionId"].is_null() {
+                set(&mut check, "sessionId", session);
+            }
+            desk.put(QUESTION_CHECKS, check.clone());
+            Ok(check)
+        })
+        .await
+    }
+
+    /// Saves the tutor's grade for an answer. Nothing when the answer is not there.
+    pub async fn grade_check(&self, id: &str, score: f64, misconception: Option<&str>) -> Result<Option<Value>> {
+        self.change_evidence(&[], |desk| {
+            let check = desk.get(QUESTION_CHECKS, id).cloned().map(|check| graded(check, score, misconception));
+            if let Some(check) = &check {
+                desk.put(QUESTION_CHECKS, check.clone());
+            }
+            Ok(check)
+        })
+        .await
+    }
+
+    /// Decks as they are on the screen. One that this version cannot read is left out.
+    pub async fn decks(&self) -> Result<Vec<Deck>> {
+        Ok(self.all(DECKS).await?.into_iter().filter_map(|deck| Deck::deserialize(deck).ok()).collect())
+    }
+
+    pub async fn save_deck(&self, mut deck: Deck) -> Result<Deck> {
+        self.change(&[DECKS], |desk| {
+            deck.updated_at = desk.now;
+            desk.put(DECKS, json!(deck));
+            Ok(deck)
+        })
+        .await
+    }
+
+    /// The learner rated a card. The schedule that is saved now counts, not the one on the screen.
+    pub async fn review_card(&self, deck: &str, card: &str, rating: Rating, session: Option<&str>) -> Result<Outcome> {
+        self.change_evidence(&[DECKS], |desk| {
+            let now = desk.now;
+            let gone = || told("This card does not exist any more.");
+            let mut deck = Deck::deserialize(desk.get(DECKS, deck).ok_or_else(gone)?).map_err(Failure::hidden)?;
+            let card = deck.cards.iter_mut().find(|known| known.id == card).ok_or_else(gone)?;
+            let outcome = card.srs.review(rating, now);
+            let mut review = json!({
+                "id": desk.new_id(),
+                "deckId": deck.id,
+                "cardId": card.id,
+                "topic": deck.topic,
+                "slug": deck.slug,
+                "rating": rating,
+                "appliedIntervalDays": keating_contracts::json::number(outcome.applied_interval_days),
+                "easeAfter": outcome.next.ease,
+                "previousIntervalDays": keating_contracts::json::number(card.srs.interval_days),
+                "nextDueAt": outcome.next.due_at,
+                "repetitionsAfter": outcome.next.reps,
+                "lapsesAfter": outcome.next.lapses,
+                "isLapse": outcome.is_lapse,
+                "createdAt": now,
+            });
+            set(&mut review, "sessionId", session);
+            card.srs = outcome.next.clone();
+            card.updated_at = now;
+            deck.updated_at = now;
+            desk.put(DECKS, json!(deck));
+            desk.put(CARD_REVIEWS, review);
+            Ok(outcome)
+        })
+        .await
+    }
+
+    /// The learner rated a reply.
+    pub async fn save_feedback(&self, signal: Signal, reaction: Reaction<'_>, session: Option<&str>) -> Result<()> {
+        self.change(&EVIDENCE, |desk| {
+            let mut entry = json!({
+                "id": desk.new_id(),
+                "topic": reaction.topic,
+                "signal": signal,
+                "createdAt": desk.now,
+                "source": "explicit",
+                "topicSource": "session-title",
+            });
+            set(&mut entry, "evidence", reaction.comment);
+            set(&mut entry, "sessionId", session);
+            set(&mut entry, "messageId", reaction.message);
+            set(&mut entry, "referent", reaction.reply);
+            desk.put(FEEDBACK, entry);
+            let now = desk.now;
+            desk.update_state(|state| state["lastSessionAt"] = now.into());
+            Ok(())
+        })
+        .await
+    }
+
+    /// Reads the learner's remarks in a conversation, such as "I'm lost", as
+    /// reactions to what it was teaching. `title` is its title once somebody chose
+    /// one. A remark waits while the conversation has no topic: every save reads
+    /// all of its messages again. The result counts what was new.
+    pub async fn save_remarks(&self, messages: &[Message], session: &str, title: Option<&str>) -> Result<usize> {
+        let remarks = messages.iter().filter(|message| message.role() == Role::User).filter_map(|message| {
+            let own = words::of_message(message);
+            Some((words::signal(&own)?, words::evidence(&own), message.timestamp()))
+        });
+        let remarks: Vec<_> = remarks.collect();
+        if remarks.is_empty() {
+            return Ok(0);
+        }
+        self.change(&[&EVIDENCE[..], &TOPICS].concat(), |desk| {
+            let mut known: Vec<Value> = desk.cloned(FEEDBACK);
+            known.retain(|entry| entry["source"] == "turn-analysis");
+            let mut count = 0;
+            for (signal, evidence, said_at) in remarks {
+                let is_known = known.iter().any(|entry| {
+                    let is_same_time = said_at.is_some_and(|said_at| time(entry) == said_at as f64);
+                    entry["evidence"] == evidence
+                        && match entry["sessionId"].as_str() {
+                            Some(of) => is_same_time || (said_at.is_none() && of == session),
+                            // Earlier versions kept neither the conversation nor the time, only when it was saved.
+                            None => said_at.is_none_or(|said_at| said_at as f64 <= time(entry)),
+                        }
+                });
+                let worked = desk.topic_of(session, said_at.map_or(f64::INFINITY, |said_at| said_at as f64));
+                let source = if worked.is_some() { "turn-analysis" } else { "session-title" };
+                let topic = worked.or_else(|| Some(title?.trim().to_owned()).filter(|title| !title.is_empty()));
+                let (false, Some(topic)) = (is_known, topic) else { continue };
+                let entry = json!({
+                    "id": desk.new_id(),
+                    "topic": topic,
+                    "signal": signal,
+                    "createdAt": said_at.unwrap_or(desk.now),
+                    "source": "turn-analysis",
+                    "evidence": evidence,
+                    "sessionId": session,
+                    "topicSource": source,
+                });
+                desk.put(FEEDBACK, entry.clone());
+                known.push(entry);
+                count += 1;
+            }
+            if count > 0 {
+                let now = desk.now;
+                desk.update_state(|state| state["lastSessionAt"] = now.into());
+            }
+            Ok(count)
+        })
+        .await
+    }
+
+    /// What the learner wants to see more or less of: `focus`, `maintain` or `low`, for a `deck`, `verification` or `topic`.
+    pub async fn prioritize(&self, kind: &str, target: &str, priority: &str) -> Result<()> {
+        self.change(&EVIDENCE, |desk| {
+            let now = desk.now;
+            desk.update_state(|state| state::prioritize(state, kind, target, priority, now));
+            Ok(())
+        })
+        .await
+    }
+
+    /// Remembers something about the learner, and gives it back as it is kept.
+    pub async fn remember(&self, belief: Belief<'_>) -> Result<Value> {
+        self.change(&EVIDENCE, |desk| {
+            let (id, now) = (desk.new_id(), desk.now);
+            let mut kept = Err("Learner profile belief was not saved.");
+            desk.update_state(|state| kept = state::remember(state, belief, &id, now));
+            kept.map_err(told)
+        })
+        .await
+    }
+
+    /// Forgets what Keating knows about the learner. Evidence of their work is no statement about them, and stays.
+    pub async fn forget_beliefs(&self) -> Result<()> {
+        self.change(&EVIDENCE, |desk| {
+            desk.update_state(|state| state["profileBeliefs"] = json!([]));
+            Ok(())
+        })
+        .await
+    }
+
+    /// The learner opened a conversation.
+    pub async fn begin_visit(&self, session: Option<&str>) -> Result<()> {
+        self.change(&EVIDENCE, |desk| {
+            let now = desk.now;
+            desk.update_state(|state| state::begin_visit(state, session, now));
+            Ok(())
+        })
+        .await
+    }
+
+    /// The learner left a conversation.
+    pub async fn end_visit(&self, session: Option<&str>) -> Result<()> {
+        self.change(&[LEARNER_STATE], |desk| {
+            let mut state = state::normalize(desk.get(LEARNER_STATE, state::ID).unwrap_or(&Value::Null));
+            if state::end_visit(&mut state, session, desk.now) {
+                state["id"] = state::ID.into();
+                desk.put(LEARNER_STATE, state);
+            }
+            Ok(())
+        })
+        .await
+    }
+
+    /// Removes what was kept about the tutor's answers in a conversation that
+    /// the learner removed. Their answers, reviews and goals stay.
+    pub async fn remove_session(&self, session: &str) -> Result<()> {
+        self.change(&OF_SESSIONS, |desk| {
+            for kind in OF_SESSIONS {
+                let of_session = desk.all(kind).into_iter().filter(|record| record["sessionId"] == session);
+                for id in of_session.filter_map(|record| name_of(kind, record)).collect::<Vec<_>>() {
+                    desk.remove(kind, &id);
+                }
+            }
+            Ok(())
+        })
+        .await
+    }
+}
+
+/// Runs all of them at the same time.
+async fn join_all<T>(futures: Vec<impl Future<Output = T>>) -> Vec<T> {
+    let mut futures: Vec<_> = futures.into_iter().map(Box::pin).collect();
+    let mut results: Vec<Option<T>> = futures.iter().map(|_| None).collect();
+    std::future::poll_fn(|context| {
+        for (future, result) in futures.iter_mut().zip(&mut results) {
+            if result.is_none()
+                && let std::task::Poll::Ready(done) = future.as_mut().poll(context)
+            {
+                *result = Some(done);
+            }
+        }
+        if results.iter().all(Option::is_some) { std::task::Poll::Ready(()) } else { std::task::Poll::Pending }
+    })
+    .await;
+    results.into_iter().flatten().collect()
+}
+
+fn set(record: &mut Value, field: &str, value: Option<impl Into<Value>>) {
+    if let Some(value) = value {
+        record[field] = value.into();
+    }
+}
+
+fn list<'a>(record: &'a Value, field: &str) -> impl Iterator<Item = &'a Value> {
+    record[field].as_array().into_iter().flatten()
+}
+
+fn graded(mut check: Value, score: f64, misconception: Option<&str>) -> Value {
+    check["score"] = keating_contracts::json::number(score.clamp(0.0, 1.0));
+    check["grading"] = "model".into();
+    match misconception.map(str::trim).filter(|misconception| !misconception.is_empty()) {
+        Some(misconception) => check["misconception"] = misconception.into(),
+        None => drop(check.as_object_mut().and_then(|check| check.shift_remove("misconception"))),
+    }
+    check
+}
+
+fn with_grades(mut quiz: Value, grades: &[Grade]) -> Value {
+    let mut saved: Vec<Value> = list(&quiz, "openEndedGrades").cloned().collect();
+    for grade in grades.iter().filter(|grade| quiz["partialCredits"].get(&grade.question_id).is_none()) {
+        match saved.iter_mut().find(|known| known["questionId"] == grade.question_id) {
+            Some(known) => *known = json!(grade),
+            None => saved.push(json!(grade)),
+        }
+    }
+    let waits = |id: &&Value| !saved.iter().any(|grade| grade["questionId"] == **id);
+    let pending: Vec<_> = list(&quiz, "pendingGradeQuestionIds").filter(waits).cloned().collect();
+    quiz["openEndedGrades"] = saved.into();
+    quiz["pendingGradeQuestionIds"] = pending.into();
+    quiz
+}
+
+/// Which question of a quiz a saved answer belongs to. Older answers say it
+/// only in their names, and those count within the same conversation.
+fn quiz_answer(check: &Value, result: &str, session: Option<&str>) -> Option<String> {
+    if check["quiz"].is_object() {
+        return (check["quiz"]["resultId"] == result)
+            .then(|| check["quiz"]["questionId"].as_str().map(str::to_owned))?;
+    }
+    let node = check["source"]["nodeId"].as_str()?;
+    let is_it = format!("{node}-result") == result && check["sessionId"].as_str() == session;
+    is_it.then(|| check["id"].as_str()?.rsplit(':').next().map(str::to_owned))?
+}

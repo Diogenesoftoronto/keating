@@ -60,8 +60,8 @@ const DOES = new RegExp([
 const NAMES_IT = /^(?:An?|The) (?!.*\b(?:is|are|was|were|must|not)\b)/;
 /** How a sentence starts that tells what a function does not do, or what is wrong with it. */
 const ASIDE = /^(?:No|Not|Other|Personal|But|And|Because|Since|Also|Mutants)\b|^(?:The|An?) .*\b(?:is|are) not\b/;
-/** A sentence that stops where an example or a list begins, and words that help no learner. */
-const UNFIT = /(?<!-)\b(?:like|the|an?|following)$|\b(?:shit\w*|fuck\w*|crap\w*|damn\w*|bullshit)\b/i;
+/** A sentence that stops where an example or a list begins. */
+const UNFIT = /(?<!-)\b(?:like|the|an?|following)$/i;
 
 interface Imported {
   target: Declared;

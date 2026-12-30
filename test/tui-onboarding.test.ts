@@ -7,7 +7,6 @@ import { spansWidth } from "../src/tui/chrome.js";
 import {
   KEATING_RESOURCES,
   TOUR_GUTTER,
-  hasOnboardingState,
   loadTuiOnboardingState,
   markTuiOnboardingSeen,
   navigateTuiOnboarding,
@@ -36,12 +35,11 @@ describe("TUI keyboard-first onboarding", () => {
     expect(text).toContain("OpenAI Codex");
     expect(text).toContain("Ctrl+P");
     expect(text).toContain("@path/to/file");
+    expect(text).toContain("`/codebase`");
     expect(text).toContain("/settings");
     expect(text).toContain("prompts, skills, extensions, tools, and packages");
-    expect(text).toContain("Choose the display name");
-    expect(text).toContain("built-in learner portrait");
+    expect(text).toContain("Choose the name shown in the side panel");
     expect(text).toContain("keating profile --name=");
-    expect(text).toContain("--image=./portrait.png");
     expect(text).toContain(KEATING_RESOURCES.home);
     expect(text).toContain(KEATING_RESOURCES.tutorial);
     expect(text).toContain(KEATING_RESOURCES.repository);
@@ -71,7 +69,6 @@ describe("TUI keyboard-first onboarding", () => {
       expect(await loadTuiOnboardingState(cwd)).toEqual({ schemaVersion: 1 });
       expect(shouldShowTuiOnboarding(await loadTuiOnboardingState(cwd), { hasSavedSession: false })).toBe(true);
       await markTuiOnboardingSeen(cwd, "3.9.0");
-      expect(await hasOnboardingState(cwd)).toBe(true);
       const completed = await loadTuiOnboardingState(cwd);
       expect(completed).toMatchObject({ schemaVersion: 1, lastSeenVersion: "3.9.0", completedAt: expect.any(String) });
       expect(shouldShowTuiOnboarding(completed, { version: "3.9.0" })).toBe(false);
@@ -79,7 +76,6 @@ describe("TUI keyboard-first onboarding", () => {
         expect((await stat(join(cwd, ".keating", "state", "tui-onboarding.json"))).mode & 0o777).toBe(0o600);
       }
       await resetTuiOnboarding(cwd);
-      expect(await hasOnboardingState(cwd)).toBe(false);
       expect(shouldShowTuiOnboarding(await loadTuiOnboardingState(cwd))).toBe(true);
     } finally {
       await rm(cwd, { recursive: true, force: true });
@@ -141,7 +137,7 @@ describe("tour pages", () => {
     expect(tourProgress(0, 2, 20, "ascii").map((span) => span.text)).toEqual(["===== ", "----- "]);
     expect(tourKeys(0, 8)).toBe("Space next · Esc skip");
     expect(tourKeys(3, 8)).toBe("Space next · ← back · Esc skip");
-    expect(tourKeys(7, 8)).toBe("Space name and portrait · ← back · Esc start asking");
+    expect(tourKeys(7, 8)).toBe("Space your name · ← back · Esc start asking");
     expect(TOUR_GUTTER).toBeGreaterThan(0);
   });
 });

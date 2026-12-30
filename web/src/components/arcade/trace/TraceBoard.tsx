@@ -13,6 +13,8 @@ import "./trace.css";
 /** How long the pulse takes over a finished circuit, and how long the lamp stays up after it. */
 const REPLAY_MS = 950, LIT_MS = 2100;
 const END_MS = 900;
+/** What 1rem is when the learner has asked for no other text size, in pixels. */
+const READING_SIZE = 20.8;
 
 interface Layout { boxes: ReadonlyMap<number, Box>; battery: Point; lamp: Point; field: { w: number; h: number } }
 
@@ -56,7 +58,8 @@ export default function TraceBoard({ content, seed, level, running, timed, calm,
     const measure = () => {
       const boxes = new Map([...cards.current].map(([id, card]) => [id, { x: card.offsetLeft, y: card.offsetTop, w: card.offsetWidth, h: card.offsetHeight }]));
       const pin = (element: HTMLElement, x: number, y: number) => ({ x: element.offsetLeft + element.offsetWidth * x, y: element.offsetTop + element.offsetHeight * y });
-      setWidth(root.clientWidth);
+      // In the pixels of the standard reading size: larger text needs the room of fewer cards.
+      setWidth(root.clientWidth * READING_SIZE / parseFloat(getComputedStyle(document.documentElement).fontSize));
       if (boxes.size) setLayout({ boxes, battery: pin(battery.current!, .28, .94), lamp: pin(lamp.current!, 1.18, .78), field: { w: root.clientWidth, h: root.clientHeight } });
     };
     measure();

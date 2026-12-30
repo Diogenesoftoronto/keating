@@ -1,0 +1,176 @@
+/// Drawings: maps of how things hang together, and sums. Blood's own packages `mermaid` and `math.tex` find out where
+/// everything goes. `native/window.h` says how a drawing is written down.
+namespace keating
+
+/// The typeface for sums, with the measures that typesetting needs. Without it a sum is written in plain words.
+pub struct SumFont { font: Option<math.tex.MathFont> }
+
+const SUM_FACE: str = "Noto Sans Math"
+const SUM_SIZE: f32 = 19.0
+
+pub fn SumFont.none() -> SumFont { SumFont { font: .None } }
+
+/// Reads the font file that came with the app.
+pub fn SumFont.read(bytes: [u8]) -> SumFont { SumFont { font: (try math.tex.parse_font(bytes)).ok() } }
+
+/// What is drawn, one shape after the other.
+struct Sketch { lines: Vec<str> }
+
+/// A measure with at most two digits behind the point.
+priv fn measure(x: f32) -> str {
+    let out = ""
+    std.text.push_f64_trimmed(mut out, if x.is_finite() { x.to_f64() } else { 0.0 }, 2)
+    out
+}
+
+priv fn Sketch.finish(s: Sketch, name: str) -> Part { Part { kind: .Picture, shapes: std.text.join(s.lines, "\n"), name: name.clone() } }
+
+// ---- Maps ----
+
+/// Keating's colours by the part they play in a map. While a map is laid out, each is a shade of its own.
+const ROLES: [str; 10] = ["ink", "inkSoft", "paper", "line", "card", "strongLine", "inkSoft", "paperDeep", "line", "paper"]
+
+priv fn shade(role: u64) -> color.Rgba { color.Rgba.new((role + 1).to_f32() / 64.0, 0.0, 0.0, 1.0) }
+
+/// The colour that a shade stands for. An author's own colours could not be read in both themes, so `usual` counts there.
+priv fn colour_of(c: color.Rgba, usual: str) -> str {
+    for role in 0..ROLES.len() { if c == shade(role) { return ROLES[role].clone() } }
+    usual.clone()
+}
+
+priv fn map_style() -> mermaid.Style {
+    mermaid.Style {
+        text: shade(0), muted: shade(1), surface: shade(2), surface_border: shade(3), node_fill: shade(4), node_border: shade(5), line: shade(6), cluster_fill: shade(7),
+        cluster_border: shade(8), label_bg: shade(9), font_pt: 13.5, edge_font_pt: 12.0, title_font_pt: 15.0, max_width: 700.0, padding: 6.0, stroke_width: 1.2,
+    }
+}
+
+/// How wide words are in a usual typeface, near enough to lay a map out.
+struct UsualMeasure {}
+
+priv fn width_of(text: str) -> f32 {
+    let width: f32 = 0.0
+    for char in text.chars() {
+        width += if char >= 0x1100 { 1.0 } else if char == 'i' || char == 'l' || char == 'j' || char == 't' || char == 'f' || char == 'r' || char == 'I' || char == ' ' || char == '.' || char == ',' { 0.33 }
+            else if char == 'm' || char == 'w' || char == 'M' || char == 'W' || (char >= 'A' && char <= 'Z') { 0.76 } else { 0.58 }
+    }
+    width
+}
+
+impl mermaid.TextMeasure for UsualMeasure {
+    fn measure_line(m: UsualMeasure, text: str, font: mermaid.FontSpec) -> mermaid.TextBox { mermaid.TextBox { w: width_of(text) * font.size_pt, h: font.size_pt * 1.4 } }
+    fn measure_wrap(m: UsualMeasure, text: str, font: mermaid.FontSpec, max_w: f32) -> mermaid.TextBox {
+        let whole = width_of(text) * font.size_pt
+        if whole <= max_w { return mermaid.TextBox { w: whole, h: font.size_pt * 1.4 } }
+        mermaid.TextBox { w: max_w, h: font.size_pt * 1.4 * (whole / max_w).ceil(), wrapped: true }
+    }
+}
+
+priv fn Sketch.rect(mut s: Sketch, x: f32, y: f32, w: f32, h: f32, radius: f32, colour: str) {
+    let r = std.num.min((radius * 100.0).to_i32(), (std.f32.min(w, h) * 50.0).to_i32()).to_f32() / 100.0
+    let (across, down) = (measure(w - r * 2.0), measure(h - r * 2.0))
+    let (back, up) = (measure(r * 2.0 - w), measure(r * 2.0 - h))
+    let round = measure(r)
+    let path = if r <= 0.0 { "M${measure(x)} ${measure(y)}h${measure(w)}v${measure(h)}h${measure(0.0 - w)}z" } else {
+        "M${measure(x + r)} ${measure(y)}h${across}a$round $round 0 0 1 $round ${round}v${down}a$round $round 0 0 1 -$round ${round}h${back}a$round $round 0 0 1 -$round -${round}v${up}a$round $round 0 0 1 $round -${round}z"
+    }
+    s.lines.push("fill $colour $path")
+}
+
+priv fn Sketch.stroke(mut s: Sketch, one: mermaid.Stroke) {
+    let path = match one.kind {
+        .Line => "M${measure(one.p0.x)} ${measure(one.p0.y)}L${measure(one.p1.x)} ${measure(one.p1.y)}",
+        .QuadBezier => "M${measure(one.p0.x)} ${measure(one.p0.y)}Q${measure(one.ctrl.x)} ${measure(one.ctrl.y)} ${measure(one.p1.x)} ${measure(one.p1.y)}",
+        .Arc => {
+            // An arc has its middle, its first and last angle, and its radius.
+            let (x, y, first, last, r) = (one.p0.x, one.p0.y, one.ctrl.x, one.ctrl.y, one.p1.x)
+            let sweep = last - first
+            let round = measure(r)
+            if sweep.abs() >= 6.28 {
+                "M${measure(x - r)} ${measure(y)}a$round $round 0 1 0 ${measure(r * 2.0)} 0a$round $round 0 1 0 ${measure(0.0 - r * 2.0)} 0"
+            } else {
+                let large: str = if sweep.abs() > std.f32.PI { "1" } else { "0" }
+                let way: str = if sweep >= 0.0 { "1" } else { "0" }
+                "M${measure(x + r * first.cos())} ${measure(y + r * first.sin())}A$round $round 0 $large $way ${measure(x + r * last.cos())} ${measure(y + r * last.sin())}"
+            }
+        },
+    }
+    let kind: str = if one.dash_period > 0.05 { "dashes" } else { "line" }
+    s.lines.push("$kind ${colour_of(one.color, "inkSoft")} ${measure(one.width)} $path")
+}
+
+priv fn name_in_map(nodes: [mermaid.LayoutNode], id: mermaid.NodeId) -> str {
+    for node in nodes { if node.id == id { return std.text.join(node.lines, " ") } }
+    ""
+}
+
+/// What a map says, for somebody who cannot see it.
+priv fn map_words(scene: mermaid.Scene) -> str {
+    let all: Vec<str> = []
+    for edge in scene.edges {
+        let label_ = std.text.join(edge.label_lines, " ")
+        all.push("${name_in_map(scene.nodes, edge.from)} ${if label_.is_empty() { "leads to" } else { label_ }} ${name_in_map(scene.nodes, edge.to)}")
+    }
+    if all.is_empty() { all = [std.text.join(node.lines, " ") for node in scene.nodes] }
+    std.text.join(all, ". ")
+}
+
+/// Draws a map that is written in the language of Mermaid. `.None` when that cannot be read.
+pub fn map_drawing(source: str) -> Option<Part> {
+    let scene = try { mermaid.layout_with(mermaid.parse(source)?, map_style(), UsualMeasure {})? } catch { _ => return .None }
+    let sketch = Sketch { lines: ["size ${measure(scene.width)} ${measure(scene.height)}"] }
+    for level in 0..4u8 {
+        for fill in scene.fills {
+            match fill {
+                .Rect { x, y, w, h, radius, corners, color: c, layer } if layer == level && w > 0.0 && h > 0.0 => {
+                    let round: f32 = match corners { .Sharp => 0.0, .Rounded => radius, .Capsule | .Circle => std.f32.min(w, h) }
+                    sketch.rect(x, y, w, h, round, colour_of(c, "accentSurface"))
+                },
+                .Tris { from, len, color: c, layer } if layer == level => {
+                    let path = ""
+                    for i in from..from + len {
+                        let at = i.to_u64()
+                        if at >= scene.tris.len() { break }
+                        let one = scene.tris[at]
+                        path.push("M${measure(one.a.x)} ${measure(one.a.y)}L${measure(one.b.x)} ${measure(one.b.y)}L${measure(one.c.x)} ${measure(one.c.y)}z")
+                    }
+                    if !path.is_empty() { sketch.lines.push("fill ${colour_of(c, "accentSurface")} $path") }
+                },
+                _ => {},
+            }
+        }
+    }
+    for level in 0..4u8 { for one in scene.strokes { if one.layer == level && one.width > 0.0 { sketch.stroke(one) } } }
+    for one in scene.labels {
+        if one.text.trim().is_empty() { continue }
+        let (side, x) = match one.align { .Left => ("start", one.x), .Center => ("middle", one.x + one.w * 0.5), .Right => ("end", one.x + one.w) }
+        sketch.lines.push("words ${colour_of(one.color, "ink")} ${measure(one.font.size_pt)} ${measure(x)} ${measure(one.y + one.h * 0.5)} $side ${one.text.replace("\n", " ")}")
+    }
+    .Some(Part { kind: .Sideways, parts: [Part { across: .Centre, ..sketch.finish(map_words(scene)) }] })
+}
+
+// ---- Sums ----
+
+/// Typesets a sum on a line of its own. What cannot be typeset is written in plain words.
+pub fn sum_drawing(source: str, with: SumFont) -> Part {
+    let plain = Part { across: .Centre, ..text(sum_words(source), "sum") }
+    if with.font is .Some(font) {
+        let set = try { math.tex.typeset_font(source, math.tex.LayoutOptions.display(SUM_SIZE), font)? } catch { _ => return plain }
+        // The line on which the signs stand counts from below there, and from above here.
+        let (margin, base) = (2.0f32, set.height + 2.0)
+        let sketch = Sketch { lines: ["size ${measure(set.width + margin * 2.0)} ${measure(set.height + set.depth + margin * 2.0)}", "face $SUM_FACE"] }
+        for item in set.items {
+            match item {
+                .Glyph { x, y, size, glyph_id, .. } => sketch.lines.push("glyph ink ${measure(size)} ${measure(x + margin)} ${measure(base - y)} $glyph_id"),
+                .Rule { x, y, width, height } => sketch.rect(x + margin, base - y - height, width, height, 0.0, "ink"),
+                .Line { x0, y0, x1, y1, thickness } => sketch.lines.push("line ink ${measure(thickness)} M${measure(x0 + margin)} ${measure(base - y0)}L${measure(x1 + margin)} ${measure(base - y1)}"),
+                .Text { x, y, size, byte_off, byte_len } => {
+                    let words = std.text.from_utf8_lossy(std.bytes.of_str(set.text)[byte_off.to_u64()..(byte_off + byte_len).to_u64()])
+                    sketch.lines.push("base ink ${measure(size)} ${measure(x + margin)} ${measure(base - y)} ${words.replace("\n", " ")}")
+                },
+            }
+        }
+        return Part { kind: .Sideways, parts: [Part { across: .Centre, ..sketch.finish(sum_words(source)) }] }
+    }
+    plain
+}

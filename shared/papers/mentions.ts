@@ -63,10 +63,12 @@ const isNote = (text: string, [start, end]: readonly [number, number]) => /^[\d,
 export function mentionReader(pages: readonly PaperPage[]): MentionReader {
   const references = readReferences(pages);
   const figures = new Map(readFigures(pages).reverse().map((figure) => [figure.label, figure]));
-  const numbered = new Map(references.filter((one) => one.number).map((one) => [one.number!, one]));
+  // A supplement can begin its own list at 1 again. The text means the first.
+  const numbered = new Map(references.filter((one) => one.number).reverse().map((one) => [one.number!, one]));
   const byName = new Map<string, Reference[]>();
   for (const reference of references) for (const name of reference.names) byName.set(name, [...(byName.get(name) ?? []), reference]);
-  const written = pages.flatMap((page) => page.blocks.filter((block) => block.kind === "paragraph"));
+  const listed = references[0]?.page ?? Infinity;
+  const written = pages.filter((page) => page.number <= listed).flatMap((page) => page.blocks.filter((block) => block.kind === "paragraph"));
   const count = (of: (block: Block) => number) => written.reduce((sum, block) => sum + of(block), 0);
   // Raised numbers also stand by the names of authors, for where they work. So a paper that uses brackets at all uses them for its sources.
   const brackets = count((block) => block.text.match(BRACKETED)?.length ?? 0);
@@ -87,8 +89,8 @@ export function mentionReader(pages: readonly PaperPage[]): MentionReader {
     const add = (start: number, end: number, kind: Mention["kind"], to: { page: number; block: number; text: string } | undefined) => {
       if (to && !found.some((other) => start < other.end && end > other.start)) found.push({ start, end, kind, page: to.page, block: to.block, text: to.text });
     };
-    for (const match of text.matchAll(/\b(Fig(?:ure|s)?\.?|Table|Box|Algorithm|Scheme)\s+([A-Z]?\d{1,3}|[IVX]{1,4})/g)) {
-      const figure = figures.get(`${/^fig/i.test(match[1]!) ? "Figure" : match[1]!} ${match[2]}`);
+    for (const match of text.matchAll(/\b([Ff]ig(?:ure|s)?\.?|[Tt]able|Box|Algorithm|Scheme)\s+([A-Z]?\d{1,3}|[IVX]{1,4})/g)) {
+      const figure = figures.get(`${/^fig/i.test(match[1]!) ? "Figure" : match[1]!.replace(/^t/, "T")} ${match[2]}`);
       add(match.index, match.index + match[0].length, "figure", figure && { ...figure, text: figure.caption });
     }
     const numbers = (from: number, list: string) => {

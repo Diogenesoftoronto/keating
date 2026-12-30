@@ -241,13 +241,41 @@ describe("what files say about each other", () => {
     const found = Object.fromEntries(index.entryPoints.map(({ file: at, kind, name }) => [index.files[at]!.path, `${kind} ${name}`]));
     expect(found).toEqual({
       "tool/bin/run.js": "bin tool", "web/src/start.ts": "convention index.html", "cmd/serve/main.go": "main-function serve",
-      "app/src/main/java/org/x/PetController.java": "convention PetController", "job/__main__.py": "convention job", "examples/demo.py": "main-function demo",
+      "app/src/main/java/org/x/PetController.java": "convention PetController", "job/__main__.py": "convention job",
     });
     // A page leads to its script, and a compiled command to its source.
     expect(named(index, file(index, "web/index.html").imports.map(({ to }) => to))).toEqual(["web/src/start.ts"]);
     expect(named(index, file(index, "tool/bin/run.js").imports.map(({ to }) => to))).toEqual(["tool/src/main.ts"]);
-    // Examples show the project in use, so they come last.
-    expect(index.files[index.entryPoints.at(-1)!.file]!.path).toBe("examples/demo.py");
+  });
+
+  test("examples and type declarations are where to start only when there is nothing else", async () => {
+    const entries = async (files: Record<string, string>) => { const { index } = await buildCodebaseIndex(createMemorySource({ files, name: "pack" })); return index.entryPoints.map(({ file, kind }) => `${kind} ${index.files[file]!.path}`).sort(); };
+    const example = { "examples/show.js": "#!/usr/bin/env node\nconst { pack } = require(\"../\");\nconsole.log(pack(\"ab\"));\n" };
+    const types = { "typings/index.d.ts": "export function pack(text: string): string;\n" };
+    const code = { "index.js": "exports.pack = (text) => text;\n" };
+    expect(await entries({ ...example, ...types, ...code, "package.json": `{ "name": "pack", "main": "index.js", "types": "typings/index.d.ts" }` })).toEqual(["exports index.js"]);
+    expect(await entries({ ...types, "package.json": `{ "name": "pack", "types": "typings/index.d.ts" }` })).toEqual(["exports typings/index.d.ts"]);
+    expect(await entries(example)).toEqual(["main-function examples/show.js"]);
+  });
+
+  test("among several libraries the one named after the project comes first", async () => {
+    const library = (name: string) => ({ [`${name}/${name}.gemspec`]: `Gem::Specification.new do |s|\n  s.name = "${name}"\n  s.version = "1.0"\nend\n`, [`${name}/lib/${name}.rb`]: `require "${name}/more"\n\nmodule ${name[0]!.toUpperCase()}${name.slice(1)}\n  def self.run(text)\n    text\n  end\nend\n`, [`${name}/lib/${name}/more.rb`]: "MORE = 1\n" });
+    const entries = async (name: string) => { const { index } = await buildCodebaseIndex(createMemorySource({ files: { ...library("aides"), ...library("pattern") }, name })); return index.entryPoints.map((entry) => entry.name); };
+    expect(await entries("pattern")).toEqual(["pattern", "aides"]);
+    expect(await entries("aides")).toEqual(["aides", "pattern"]);
+  });
+
+  test("a C library without a folder for its headers is entered through the one named after it", async () => {
+    const entries = async (files: Record<string, string>) => { const { index } = await buildCodebaseIndex(createMemorySource({ files, name: "cKit" })); return index.entryPoints.map(({ file, kind, reason }) => `${kind} ${index.files[file]!.path}: ${reason}`).sort(); };
+    const files = {
+      "ckit.h": "#ifndef CKIT_H\n#define CKIT_H\nCKIT_PUBLIC(int) ckit_read(const char *text);\n#endif\n",
+      "ckit.c": "#include \"ckit.h\"\n\nint ckit_read(const char *text) {\n  return text ? 1 : 0;\n}\n",
+      "extra.h": "int extra(void);\n", "extra.c": "#include \"ckit.h\"\n#include \"extra.h\"\n\nint extra(void) {\n  return ckit_read(\"\");\n}\n",
+      "fuzzing/run.c": "#include \"../ckit.h\"\n\nint main(void) {\n  return ckit_read(\"a\");\n}\n",
+    };
+    expect(await entries(files)).toEqual(["exports ckit.c: What `ckit.h` declares is written here.", "exports ckit.h: Programs that use this library write `#include \"ckit.h\"`."]);
+    // A program that happens to have such a header starts where it starts.
+    expect((await entries({ ...files, "start.c": "#include \"ckit.h\"\n\nint main(void) {\n  return ckit_read(\"a\");\n}\n" })).map((entry) => entry.split(":")[0])).toEqual(["main-function start.c"]);
   });
 
   test("a Rust file with a `fn main` is a program only where Cargo builds one", async () => {

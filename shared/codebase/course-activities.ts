@@ -4,7 +4,7 @@
  * on the seed and its own subject, so an activity stays the same when the code
  * around it changes.
  */
-import { baseName, homeOf, isExamplePath } from "./classify.js";
+import { baseName, homeOf, isExamplePath, spokenName } from "./classify.js";
 import { hide, isFunction, same, SCRIPTS, wordOf, type Body, type Call, type CourseCode, type Site } from "./course-code.js";
 import type {
   ArrangeActivity, CardsActivity, ExplainActivity, ImpactActivity, QuestionActivity, ReadActivity, TraceActivity, TraceStep, WireActivity, WireEdge,
@@ -606,7 +606,7 @@ export function whoCalls(maker: Maker, site: Site, scope: readonly number[]): Qu
   const random = chance(maker, id);
   const [right] = shuffled(callers.filter(({ caller }) => caller.symbol.name !== name), random);
   if (!right) return null;
-  const label = (one: Site) => `${code(nameOf(maker, one))} in ${code(baseName(pathOf(maker, one.file)))}`;
+  const label = (one: Site) => `${code(nameOf(maker, one))} in ${code(spokenName(pathOf(maker, one.file)))}`;
   const calling = new Set(callers.map(({ caller }) => caller.symbol.name));
   const labels = [label(right.caller)];
   // Functions beside the caller make the best wrong choices, then those of the files around it.
@@ -678,7 +678,7 @@ export function reading(maker: Maker, site: Site): ReadActivity | null {
   const calls = new Set(reader.calls(site).map(({ name }) => name).filter((name) => !DULL.test(name)));
   const ends = reader.exits(site).length;
   return {
-    id: idOf("read", keyOf(maker, site)), kind: "read", stopId: null, title: reader.isNameless(site) ? `What ${code(baseName(pathOf(maker, site.file)))} exports` : `${code(nameOf(maker, site))} in ${code(baseName(pathOf(maker, site.file)))}`, symbols: [site.symbol.name], citation,
+    id: idOf("read", keyOf(maker, site)), kind: "read", stopId: null, title: reader.isNameless(site) ? `What ${code(spokenName(pathOf(maker, site.file)))} exports` : `${code(nameOf(maker, site))} in ${code(spokenName(pathOf(maker, site.file)))}`, symbols: [site.symbol.name], citation,
     why: `${users > 1 ? `${NUMBERS[users] ?? users} other files rely on ${code(nameOf(maker, site))}. ` : ""}As you read, look for ${calls.size ? `what it hands to ${listed([...calls].slice(0, 3).map(code))}` : "what goes in and what comes back"}.${ends ? " Then find where it gives up with an error, and why." : ""}`,
   };
 }

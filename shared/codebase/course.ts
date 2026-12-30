@@ -18,7 +18,7 @@ import {
   COURSE_SCHEMA_VERSION, SMALLEST_SET, type ChangeActivity, type CheckedActivity, type CheckpointSet, type CodeActivity, type CodebaseCourse, type CourseUnit, type CourseUnitKind, type PlacedUnit,
   type QuestionActivity, type TraceActivity,
 } from "./course-types.js";
-import { baseName } from "./classify.js";
+import { spokenName } from "./classify.js";
 import { distancesFrom } from "./graph.js";
 import { shortHash } from "./hash.js";
 import { notTakenApart } from "./tour.js";
@@ -602,7 +602,7 @@ class Planner {
     const big = modules.map((_, at) => at).filter((at) => inside(at).reduce((sum, file) => sum + files[file]!.code, 0) >= 60).sort((a, b) => weight(b) - weight(a) || a - b);
     if (big.length >= Math.min(3, wanted) && (big.length > 1 || wanted === 1)) return inwards(big.slice(0, wanted).map((at) => ({ label: folder(modules[at]!.path), module: modules[at]!.path, files: inside(at) })));
     const rich = this.#sources.filter((file) => files[file]!.code >= 40 && this.#code.functions(file).length >= 3);
-    return inwards((rich.length ? rich : this.#sources.slice(0, 1)).slice(0, wanted).map((file) => ({ label: baseName(files[file]!.path), module: this.#modulePath(file), files: [file] })));
+    return inwards((rich.length ? rich : this.#sources.slice(0, 1)).slice(0, wanted).map((file) => ({ label: spokenName(files[file]!.path), module: this.#modulePath(file), files: [file] })));
   }
 
   #part({ label, module, files }: Part): Draft {

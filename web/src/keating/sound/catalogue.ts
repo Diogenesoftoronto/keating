@@ -150,7 +150,7 @@ export const CUES = {
 	"kit.crate.open.uncommon": { category: "companion", level: -4.5, layers: [file("crate"), ...notes([0, 4, 7], { at: 0.35, every: 0.11 })], cooldown: 500, voices: 1 },
 	"kit.crate.open.rare": { category: "companion", level: -5, layers: [file("crate"), ...notes([0, 4, 7, 12], { at: 0.35, every: 0.1 }), file("bell", { at: 0.68, gain: -9 })], cooldown: 500, voices: 1 },
 	"kit.crate.open.masterwork": { category: "companion", level: -6, layers: [file("crate"), ...notes([-12, 0, 4, 7, 12, 16], { at: 0.35, every: 0.1 }), file("bell", { at: 0.88, gain: -6 })], cooldown: 500, voices: 1 },
-	"kit.unlock": { category: "companion", level: -4, layers: [file("lock"), ...notes([7, 12], { at: 0.32, every: 0.1 })], cooldown: 300 },
+	"kit.unlock": { category: "companion", level: -4, layers: [file("lock"), ...notes([7, 12], { at: 0.16, every: 0.1 })], cooldown: 300 },
 	"kit.paint": { category: "companion", level: 0.5, layers: [file("brush")], cooldown: 200, voices: 2 },
 } satisfies Record<string, Cue>;
 export type CueId = keyof typeof CUES;

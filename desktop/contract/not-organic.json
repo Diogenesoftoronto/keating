@@ -1,0 +1,22 @@
+{
+  "about": "How Keating signs in to Not Organic, and the models there. Written by desktop/scripts/record-not-organic.ts.",
+  "issuer": "https://api.notorganic.info",
+  "authorizationUrl": "https://id.notorganic.info/authorize",
+  "accountPage": "https://id.notorganic.info/account",
+  "clientId": "http://127.0.0.1:53693",
+  "redirectUri": "http://127.0.0.1:53693/notorganic/callback",
+  "scope": "wallet:read usage:read billing:checkout web:search web:fetch infer:image infer:text realtime:connect extraction:run sync:key:read sync:read sync:write",
+  "lessonScopes": ["infer:text","web:search","judgement:evaluate"],
+  "mostCostMicrousd": 100000,
+  "models": [
+    {"id":"gpt-6-luna","name":"GPT-6 Luna","api":"openai-responses","provider":"notorganic","baseUrl":"https://api.notorganic.info/v1","reasoning":true,"thinkingLevelMap":{"off":"none","minimal":"low","xhigh":"xhigh","max":"max"},"input":["text","image"],"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0},"contextWindow":1050000,"maxTokens":128000,"compat":{"supportsLongCacheRetention":false}},
+    {"id":"gpt-6.1-sol","name":"GPT-6.1 Sol","api":"openai-responses","provider":"notorganic","baseUrl":"https://api.notorganic.info/v1","reasoning":true,"thinkingLevelMap":{"off":null,"minimal":null,"xhigh":"xhigh","max":"max"},"input":["text","image"],"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0},"contextWindow":1050000,"maxTokens":128000},
+    {"id":"gpt-6-astra","name":"GPT-6 Astra","api":"openai-responses","provider":"notorganic","baseUrl":"https://api.notorganic.info/v1","reasoning":true,"thinkingLevelMap":{"off":null,"minimal":null,"xhigh":"xhigh","max":"max"},"input":["text","image"],"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0},"contextWindow":1050000,"maxTokens":128000},
+    {"id":"inkling-2-small","name":"Inkling 2 Small","contextWindow":262144,"maxTokens":16384,"api":"openai-completions","provider":"notorganic","baseUrl":"https://api.notorganic.info/v1","reasoning":true,"compat":{"supportsDeveloperRole":false},"input":["text","image"],"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0}},
+    {"id":"inkling","name":"Inkling","contextWindow":262144,"maxTokens":16384,"api":"openai-completions","provider":"notorganic","baseUrl":"https://api.notorganic.info/v1","reasoning":true,"compat":{"supportsDeveloperRole":false},"input":["text","image"],"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0}},
+    {"id":"flint","name":"Flint (preview)","contextWindow":12288,"maxTokens":4096,"api":"openai-completions","provider":"notorganic","baseUrl":"https://api.notorganic.info/v1","reasoning":false,"input":["text"],"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0},"compat":{"supportsDeveloperRole":false,"supportsReasoningEffort":false,"supportsUsageInStreaming":true,"supportsStore":false,"maxTokensField":"max_completion_tokens"}},
+    {"id":"balanced","name":"Inkling Small","contextWindow":256000,"maxTokens":16384,"api":"openai-completions","provider":"notorganic","baseUrl":"https://api.notorganic.info/v1","reasoning":true,"compat":{"supportsDeveloperRole":false},"input":["text"],"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0}},
+    {"id":"mercury-2","name":"Mercury 2","reasoning":true,"input":["text"],"contextWindow":128000,"maxTokens":50000,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0},"thinkingLevelMap":{"off":"instant","minimal":"low","xhigh":"high","max":"high"},"compat":{"supportsDeveloperRole":false,"supportsStore":false,"maxTokensField":"max_completion_tokens"},"api":"openai-completions","provider":"notorganic","baseUrl":"https://api.notorganic.info/v1"},
+    {"id":"mercury-3","name":"Mercury 3","reasoning":true,"input":["text"],"contextWindow":1000000,"maxTokens":131072,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0},"thinkingLevelMap":{"off":"instant","minimal":"low","xhigh":"high","max":"high"},"compat":{"supportsDeveloperRole":false,"supportsStore":false,"maxTokensField":"max_completion_tokens"},"api":"openai-completions","provider":"notorganic","baseUrl":"https://api.notorganic.info/v1"}
+  ]
+}

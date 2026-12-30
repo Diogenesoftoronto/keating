@@ -13,6 +13,7 @@ import { Panes } from "../components/codebase/Panes";
 import { PracticeRoundView, type PracticeRound } from "../components/codebase/PracticeView";
 import { Unkept } from "../components/codebase/Unkept";
 import { AuthorsWords, prepareReview, ReviewWhy, useReview } from "../components/codebase/WhyNote";
+import { useAskedBefore } from "../components/documents/tutor-access";
 import { CodeSpans } from "../components/lesson/CodeSpans";
 import { AppBar, Button, Chip } from "../design-system/kit";
 import { useMediaQuery } from "../hooks/use-media-query";
@@ -73,7 +74,8 @@ function Review({ link, search, reviewed, kept, keeper }: { link: RepoRef; searc
 	const [request, setRequest] = useState(0);
 	const [picked, setPicked] = useState<CodeRange>();
 	const [round, setRound] = useState<PracticeRound>();
-	const [asking, setAsking] = useState<{ open: boolean; request?: AskRequest; count: number; chat?: string }>({ open: search.chat !== undefined, count: 0, chat: search.chat });
+	const before = useAskedBefore<AskRequest>();
+	const [asking, setAsking] = useState<{ open: boolean; request?: AskRequest; count: number; chat?: string }>({ open: before !== undefined || search.chat !== undefined, request: before?.request, count: before?.request ? 1 : 0, chat: search.chat });
 	const navigator = useMemo(() => createNavigator(newer.index), [newer]);
 	const texts = useMemo(() => createTexts(repo, newer.texts), [newer]);
 	const [home, whole] = [repositoryName(repo), wholeRepository(link)];

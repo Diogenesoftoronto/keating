@@ -292,7 +292,7 @@
 				"uniqueMatches": true,
 				"items": [
 					"Free choice of methods lowers trust",
-					"Fields with small studies have fewer true findings",
+					"Where studies are small, a finding is less likely to be true",
 					"Screening huge numbers of links does badly",
 					"Strong interests in a field lower trust"
 				],
@@ -320,7 +320,7 @@
 					"d",
 					"c"
 				],
-				"correctAnswer": "Free choice of methods lowers trust:b; Fields with small studies have fewer true findings:a; Screening huge numbers of links does badly:d; Strong interests in a field lower trust:c"
+				"correctAnswer": "Free choice of methods lowers trust:b; Where studies are small, a finding is less likely to be true:a; Screening huge numbers of links does badly:d; Strong interests in a field lower trust:c"
 			},
 			"passages": [
 				{

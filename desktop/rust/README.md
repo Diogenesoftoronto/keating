@@ -1,0 +1,129 @@
+# Keating's desktop app in Rust
+
+The same Keating as the Electron app in `desktop/`, without a browser inside: the window is drawn by
+[GPUI](https://github.com/zed-industries/gpui), and what the tutor does is written in Rust. It works on the same data
+folder, so a learner can change from one app to the other and back.
+
+The Electron app is what is released. This one is not finished; the lists at the end say what is missing.
+
+## The parts
+
+| Folder | What it is | Knows a window |
+| --- | --- | --- |
+| `crates/contracts` | Rules and data shared with the web app: messages, sessions, the lesson language, grading, spaced repetition | no |
+| `crates/core` | What an app does with the computer: workspace, programs, credentials, sign-in callbacks, offline models, the Node host | no |
+| `crates/store` | What the learner has: lessons, settings, keys, decks, results | no |
+| `crates/tutor` | Model providers, the conversation, the prompt, the teaching tools | no |
+| `crates/kit` | Keating's look: colours, typefaces, icons, controls, menus, sheets, prose, formulas | yes |
+| `crates/activities` | Questions, quizzes and everything else a lesson can hold besides text | yes |
+| `crates/frame` | What all screens share: the open lessons, the way from place to place, the look the learner chose | yes |
+| `screens/*` | One crate for each screen | yes |
+| `crates/app` | The program: start, one app per data folder, window, end | yes |
+| `crates/cases` | Reads the cases in `desktop/contract`. For tests only | no |
+
+Rules that exist in TypeScript too are held to calls recorded from it: `desktop/contract/rules/<name>.json`, written by
+`bun desktop/scripts/record-rules.ts <name>`, checked by `desktop/test/contract-rules.test.ts` and by the test `rules` of the
+crate. When a rule changes, record it again and read the difference.
+
+## Build, run, test
+
+On Linux the build needs a C compiler, CMake, clang, and the headers of fontconfig, freetype, xkbcommon, xcb, Wayland and ALSA.
+The window needs Vulkan; Mesa's software renderer is enough.
+
+```sh
+cd desktop/rust
+cargo run -p keating-app                                   # the app, on your own data folder
+cargo run -p keating-app -- --user-data-dir=/tmp/keating   # on another one
+cargo run -p keating-kit --features driver --example gallery   # every control in its states
+cargo test -p keating-contracts                            # one crate; the ones without a window take seconds
+```
+
+The app starts a Node program for the learner's store (`desktop/dist/host`, made by `bun scripts/stage-host.mjs` in `desktop`).
+
+Two features exist for tests and never belong in a released app: `driver` opens windows to a program on the same computer
+(`GPUI_KIT_DRIVER=stdin`, then lines such as `click label:Save`), and `fake` brings a store in memory and a model server
+that reads its answers from a list.
+
+## A new screen
+
+1. Make a crate `screens/<name>` with a GPUI view and one constant:
+
+   ```rust
+   pub const SCREEN: Screen = Screen {
+       path: "library",
+       name: "Library",
+       glyph: Glyph::Book,
+       keys: Some("secondary-l"),
+       open: |detail, window, cx| cx.new(|cx| Library::new(detail, window, cx)).into(),
+   };
+   ```
+
+2. Add it to the list in `crates/app/src/screens.rs`, and to the workspace's dependencies. The menu and the shortcut follow from that.
+3. Everywhere else, `go(Place::new("library", id), window, cx)` leads to it.
+
+A screen draws with `keating_kit` and begins with an `app_bar(…)` that ends in `everywhere(cx)`. It reads and writes through
+`cx.keating().store`. Work that waits for the disk or the network goes through `work(future, cx)`, and its failure is shown
+with `sentence(failure, "…")`. Colours come from `cx.colours()`, sizes from `rem(…)`: one `rem` of the web app's style sheets,
+so measures can be copied from there. Give everything a name for a screen reader; the tests find it by the same name.
+
+## Test it and photograph it
+
+`keating_frame::stage::Theatre` opens a screen without a window, with an empty data folder and a tutor that reads from a script:
+
+```rust
+#[test]
+fn a_learner_finds_a_lesson_again() {
+    static SCREENS: [Screen; 1] = [SCREEN];
+    let mut theatre = Theatre::new(Script(vec!["Tides follow the Moon.".into()]), &SCREENS);
+    let stage = theatre.open(Place::at("library"), size(px(1200.0), px(860.0)));
+    theatre.studio.click(&stage, "Find a lesson");
+    theatre.studio.write(&stage, "tides");
+    theatre.until(&stage, "the lesson", |window, _| !window.find_all_by_label("Tides").is_empty());
+    theatre.studio.photograph_both(&stage, "library");
+}
+```
+
+`photograph_both` writes `library-light.png` and `library-dark.png` to `$KEATING_PICTURES`. `studio.choose` tries more
+contrast, larger text, the reading typeface and the other two colour schemes. The features of a screen's tests come from
+`cargo test -p keating-screen-<name> --features driver`.
+
+## Why GPUI
+
+It was tried on what a lesson needs before anything was built on it: our own typefaces, a long column of mixed text, a field with an
+input method, a picture written to a file, and what a screen reader gets. It passed, with three things to know:
+
+- On X11 the toolkit loses its connection to an input method when the first window gets the keyboard too early, and then nobody
+  can write Chinese, Japanese or Korean. The app waits 50 milliseconds before it opens the window, but only when there is an
+  input method. Wayland is not affected.
+- It draws a variable font only at its own weight, and cannot draw the emoji font of some Linux systems. So the typefaces travel with the
+  app, one file for each weight, and on Linux also Noto Sans and Twemoji.
+- It has no letter spacing. Small capitals and the reading typeface are set a little tighter than in the web app.
+
+GPUI Kit (`gpui-kit`) brings the behaviour of controls: focus, keyboard, roles and names for screen readers, selectable Markdown. The look is ours.
+Formulas are laid out by RaTeX, a port of KaTeX.
+
+## What still answers from Node
+
+The app starts one Node process (`desktop/contract/host`) for what is not written in Rust yet:
+
+- the learner's store, a Hyperbee that other devices of the learner can follow
+- the local web server, for the parts of Keating that are only there
+- Needle, the search in earlier lessons
+- the offline Julia tutor
+
+## What differs from the Electron app
+
+- The Not Organic account needs one sign-in in this app. The Electron app keeps its session in the page, tied to a key that cannot leave it.
+  Both stay signed in beside each other.
+- Signing in with a Claude subscription is not offered. The library behind the web app does it by presenting itself as another program.
+  An API key works.
+- A model server on the learner's own computer can be used without a key.
+
+## What is not there yet
+
+- The screens for review, courses, codebases, papers, memory, progress, settings and games.
+- Most activities. A lesson shows questions, quizzes and remarks, and says so where it cannot show something.
+- Signing in with an account instead of a key.
+- Pages that the tutor writes in HTML. They cannot be drawn without a browser; they are meant to open in the learner's own.
+- Speech, and the sounds of the web app.
+- Packages to install. macOS and Windows have only been type-checked in parts.

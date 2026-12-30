@@ -93,6 +93,8 @@ pub struct Remembered {
     /// The model of the last lesson, as JSON.
     model: str,
     theme: Theme,
+    /// Folders with code that the learner has read, the last one first.
+    folders: Vec<str>,
 }
 
 const REMEMBERED_FILE: str = "blood-app.json"
@@ -116,6 +118,7 @@ pub fn read_remembered(data: str) -> Remembered needs { std.sys.Fs } {
         },
         model: if value.get_view("model") is .Some(model) { model.encode() } else { "" },
         theme: match text_at(value, "theme") { "light" => .Light, "dark" => .Dark, _ => .System },
+        folders: texts_at(value, "folders"),
     }
 }
 
@@ -123,7 +126,7 @@ pub fn write_remembered(data: str, r: Remembered) needs { std.sys.Fs } fails { s
     let size = r.size
     let theme: str = match r.theme { .System => "system", .Light => "light", .Dark => "dark" }
     let model = if r.model.is_empty() { "null" } else { r.model.clone() }
-    write_private(std.path.join(data, REMEMBERED_FILE), "{\"width\":${size.width},\"height\":${size.height},\"filled\":${size.filled},\"theme\":\"$theme\",\"model\":$model}\n")?
+    write_private(std.path.join(data, REMEMBERED_FILE), "{\"width\":${size.width},\"height\":${size.height},\"filled\":${size.filled},\"theme\":\"$theme\",\"model\":$model,\"folders\":${json_texts(r.folders)}}\n")?
 }
 
 /// What the host is asked for as soon as it runs.

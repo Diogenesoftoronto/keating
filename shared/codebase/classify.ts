@@ -108,9 +108,10 @@ const BINARY_EXTENSIONS = new Set([
 const TEST_SEGMENTS = new Set([
   "test", "tests", "__tests__", "spec", "specs", "e2e", "__mocks__", "mocks", "fixtures", "__fixtures__",
   "testdata", "test-data", "testutil", "testutils", "snapshots", "golden", "cypress", "playwright", "integration-tests",
+  "fuzz_targets", "fuzz-targets",
 ]);
 
-const TEST_FILE = /[._-](?:test|tests|spec|e2e|stories|bench)\.[a-z0-9]+$|^(?:packages\/[^/]+\/)?tests?(?:-[^/]+)?\.[cm]?[jt]sx?$|(?:^|\/)(?:test_[^/]+\.py|conftest\.py|[^/]+_test\.[cm]?[jt]sx?|[^/]+_test\.(?:go|py|rb|rs|c|cc|cpp|dart|exs)|[^/]+_spec\.rb|[^/]+(?:Test|Tests|TestCase|IT|Spec)\.(?:java|kt|kts|cs|php|swift|scala|groovy))$/;
+const TEST_FILE = /[._-](?:test|tests|spec|e2e|stories|bench)\.[a-z0-9]+$|^(?:packages\/[^/]+\/)?tests?(?:-[^/]+)?\.[cm]?[jt]sx?$|^tests?\.(?:c|cc|cpp|cxx|py|rb|php|pl|lua|sh)$|(?:^|\/)(?:test_[^/]+\.py|conftest\.py|[^/]+_test\.[cm]?[jt]sx?|[^/]+_test\.(?:go|py|rb|rs|c|cc|cpp|dart|exs)|[^/]+_spec\.rb|[^/]+(?:Test|Tests|TestCase|IT|Spec)\.(?:java|kt|kts|cs|php|swift|scala|groovy))$/;
 
 const EXAMPLE_SEGMENTS = new Set([
   "example", "examples", "sample", "samples", "demo", "demos", "playground", "playgrounds", "sandbox", "tutorial", "tutorials",
@@ -148,6 +149,16 @@ export function baseName(path: string): string {
 export function directoryOf(path: string): string {
   const slash = path.lastIndexOf("/");
   return slash < 0 ? "" : path.slice(0, slash);
+}
+
+/** Names that say nothing without a folder, because a project has several files called so. */
+const SAID_OFTEN = /^(?:index|mod|lib|main|init|__init__|__main__|page|layout|route|\+\w+)\.\w+$/;
+
+/** What people call a file when they talk about it: `engine.py`, but `benchmark/mod.rs`. */
+export function spokenName(path: string): string {
+  const name = baseName(path);
+  const folder = baseName(directoryOf(path));
+  return folder && SAID_OFTEN.test(name) ? `${folder}/${name}` : name;
 }
 
 /** Language from the file name alone; null when the name gives no hint. */
@@ -193,6 +204,9 @@ export function isExamplePath(whole: string, home = ""): boolean {
   return /^bench(?:mark)?s?(?:[_-][^/]*)?\.\w+$/i.test(path) || directories.some((segment) => EXAMPLE_SEGMENTS.has(segment.replace(/^_+/, "")) || /[\s_.-](?:examples?|samples?|demos?)$|^(?:examples?|samples?|demos?)[\s_-](?:apps?|projects?|code)$/.test(segment));
 }
 
+/** Scripts and tools kept beside a project for the people who work on it. */
+export const isHelperPath = (path: string): boolean => /(?:^|\/)(?:scripts?|tools?|hack|ci|bench\w*|dev)\//i.test(path);
+
 /**
  * Classify one path. The first rule that applies wins, in this order: vendored,
  * generated, lockfile, binary, asset, docs, test, build, config, source.
@@ -213,7 +227,9 @@ export function classifyPath(path: string): PathClass {
   if (ASSET_EXTENSIONS.has(extension)) return { category: "asset", language: null };
 
   // `test-d` holds tests of types, and `tests-` begins the name of nothing that a project is made of.
-  const inTests = directories.some((segment) => TEST_SEGMENTS.has(segment) || /^(?:tests[_-].+|test-d|type-tests)$/.test(segment));
+  const inTests = directories.some((segment) => TEST_SEGMENTS.has(segment) || /^(?:tests[_-].+|test-d|type-tests)$/.test(segment))
+    // Programs that throw random input at a library lie at the top. Deeper down, such a folder may be what a project does.
+    || (/^fuzz(?:ing|ers?)?$/.test(directories[0] ?? "") && /^(?:c|cpp|rust|go|shell)$/.test(language ?? ""));
   const isCode = language !== null && PROGRAMMING_LANGUAGES.has(language);
   if (DOC_NAMES.test(name) && !isCode) return { category: "docs", language: language ?? "text" };
   if (isCode && (inTests || TEST_FILE.test(path))) return { category: "test", language };

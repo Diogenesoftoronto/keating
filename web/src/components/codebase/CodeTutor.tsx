@@ -174,7 +174,7 @@ export default function CodeTutor(conversation: Conversation) {
 	// An update or another sign-in begins the conversation anew. What was sent before is not sent again.
 	const taken = useRef(0);
 	if (access === undefined) return <Loading label="Opening the conversation" />;
-	if (!access) return <TutorAccessPrompt title="Read freely. Sign in to talk it through." grant={grant}>
+	if (!access) return <TutorAccessPrompt title="Read freely. Sign in to talk it through." request={conversation.request} grant={grant}>
 		The course, the map, the files and practice are open to everyone. Asking your own questions needs an account or your own model key.
 	</TutorAccessPrompt>;
 	return <Tutor key={`${access}:${repo.sha}`} access={access} conversation={conversation} taken={taken} />;

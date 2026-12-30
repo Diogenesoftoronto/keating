@@ -391,6 +391,17 @@ export function createResolver(input: ResolverInput): Resolver {
     const base = joinPath(root, segments.join("/"))!;
     return [`${base}.rs`, `${base}/mod.rs`].find((path) => listed.has(path)) ?? null;
   };
+  /** Where a module is that a file names without a path, because `use super::*` brought it in: further out, or in the library of the same package. */
+  const outerModule = (from: string, here: { root: string; segments: string[] }, name: string): { root: string; segments: string[]; source: string } | null => {
+    const crate = crateOf(from);
+    if (!crate || crate.crates?.includes(name) || isStandardLibrary("rust", name)) return null;
+    for (let length = here.segments.length - 1; length >= 0; length -= 1) {
+      const segments = here.segments.slice(0, length);
+      if (rustFile(here.root, [...segments, name], from)) return { root: here.root, segments, source: from };
+    }
+    const lib = packageFile(crate);
+    return lib && rustFile(directoryOf(lib), [name], lib) ? { root: directoryOf(lib), segments: [], source: lib } : null;
+  };
   const resolveRust = (from: string, fact: ImportFact): Resolution => {
     const here = rustModule(from) ?? { root: directoryOf(from), segments: [] };
     if (fact.form === "path") {
@@ -413,8 +424,11 @@ export function createResolver(input: ResolverInput): Resolver {
       const crate = crates.filter((manifest) => manifest.name!.replace(/-/g, "_") === (first ?? fact.names[0]?.name)).sort((a, b) => a.dir.length - b.dir.length)[0];
       const lib = crate && packageFile(crate);
       if (lib) { if (first) path.shift(); root = directoryOf(lib); segments = []; source = lib; }
-      // Since the 2018 edition a bare path starts in the current module or names another crate.
-      else if (!first || !rustFile(root, [...segments, first], from)) isLocal = false;
+      // Since the 2018 edition a bare path starts with a name the current module knows, or names another crate.
+      else if (!first || !rustFile(root, [...segments, first], from)) {
+        const outer = first ? outerModule(from, here, first) : null;
+        if (outer) ({ root, segments, source } = outer); else isLocal = false;
+      }
     }
     if (!isLocal) return { matches: [], external: first ?? fact.names[0]?.name ?? "" };
     const byPath = new Map<string, ImportedName[]>();

@@ -20,12 +20,14 @@ function useReached(words: number, known: boolean, reached: () => void) {
 	useEffect(() => {
 		if (known) return;
 		let timer: ReturnType<typeof setTimeout> | undefined;
+		const missing = () => words / FASTEST * 60_000 - (performance.now() - pace.since);
 		const wait = () => {
 			timer = setTimeout(() => {
-				if (document.hidden) return wait();
+				// Nothing is read under a game that covers the page, and the time spent there still has to be read.
+				if (document.hidden || end.current?.closest("[inert]") || missing() > 0) return wait();
 				pace.since = performance.now();
 				latest.current();
-			}, Math.max(DWELL_MS, words / FASTEST * 60_000 - (performance.now() - pace.since)));
+			}, Math.max(DWELL_MS, missing()));
 		};
 		const observer = new IntersectionObserver((entries) => {
 			clearTimeout(timer);
@@ -35,6 +37,15 @@ function useReached(words: number, known: boolean, reached: () => void) {
 		return () => { clearTimeout(timer); observer.disconnect(); };
 	}, [words, known, pace]);
 	return end;
+}
+
+/** Time spent somewhere else, such as in a game over the page, is not time spent on the section behind it. */
+export function useAway(away: boolean, pace: { since: number }) {
+	useEffect(() => {
+		if (!away) return;
+		const from = performance.now();
+		return () => { pace.since += performance.now() - from; };
+	}, [away, pace]);
 }
 
 /** The end of a section: a place to stop and use what it said, for those who want to. */

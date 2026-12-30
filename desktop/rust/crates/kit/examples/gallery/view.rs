@@ -9,8 +9,8 @@ use keating_kit::gpui::{
 use keating_kit::{
     ActiveLook as _, Choices, Entry, Glyph, Scheme, Status, TextScale, app_bar, avatar, button, card, checkbox, chip,
     choice, empty, eyebrow, facts, glyph, heading, headline, hint, icon, icon_button, item, key, loading_block, menu,
-    meter, note, page, prose, prose_state, question, rem, search_field, segmented, set_look, sheet, status_dot, sub_bar,
-    switch, tabs, text_area, text_field, warning, words,
+    meter, note, page, prose, prose_state, question, rem, search_field, segmented, set_look, sheet, status_dot,
+    sub_bar, switch, tabs, text_area, text_field, warning, words,
 };
 
 const ANSWER: &str = "## Why the sky is blue

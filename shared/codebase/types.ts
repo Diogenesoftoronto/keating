@@ -374,7 +374,7 @@ export interface QuestionCode {
   /** Line number in the file of the first line of `text`. */
   startLine: number;
   language: string | null;
-  /** The lines shown with the question. For a bug hunt this is the mutated snippet, not the real file. */
+  /** The lines shown with the question. For a bug hunt this is the mutated snippet, not the real file. Elsewhere `______` may stand for what is asked about. */
   text: string;
 }
 

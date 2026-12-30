@@ -161,6 +161,26 @@ describe("what the stops say", () => {
     expect(change.why).toContain("each builds on `Command`");
     expect(change.excerpt).toContain("add: new AddCommand(),");
   });
+
+  test("a row that no file lists is shown by its shortest member and by what all of them build on", async () => {
+    const handler = (name: string, extra = "") => `<?php\nnamespace Post;\n\n/** Sends a letter by ${name.toLowerCase()}. */\nclass ${name}Handler extends BaseHandler\n{\n    private string $to;\n\n    public function __construct(string $to)\n    {\n        $this->to = $to;\n    }\n${extra}\n    protected function write(string $words): void\n    {\n        echo $this->to . $words;\n    }\n}\n`;
+    const files: Record<string, string> = {
+      "composer.json": `{ "name": "acme/post", "autoload": { "psr-4": { "Post\\\\": "src/" } } }`,
+      "src/Post.php": "<?php\nnamespace Post;\n\n/** Hands each letter to its handlers. */\nclass Post\n{\n    /** @var HandlerInterface[] */\n    private array $handlers = [];\n\n    public function add(HandlerInterface $handler): void\n    {\n        $this->handlers[] = $handler;\n    }\n\n    public function send(string $words): void\n    {\n        foreach ($this->handlers as $handler) {\n            $handler->handle($words);\n        }\n    }\n}\n",
+      "src/HandlerInterface.php": "<?php\nnamespace Post;\n\n/** What every handler can do. */\ninterface HandlerInterface\n{\n    public function handle(string $words): void;\n}\n",
+      "src/BaseHandler.php": "<?php\nnamespace Post;\n\n/** Checks a letter before it is written. */\nabstract class BaseHandler implements HandlerInterface\n{\n    public function handle(string $words): void\n    {\n        if ($words === \"\") {\n            return;\n        }\n        $this->write($words);\n    }\n\n    abstract protected function write(string $words): void;\n}\n",
+    };
+    for (const name of ["Air", "Boat", "Coach", "Drone", "Rail", "Road", "Ship", "Sledge", "Tram", "Tube", "Van", "Wire"]) files[`src/${name}Handler.php`] = handler(name, "\n    public function stamp(): string\n    {\n        return \"two\";\n    }\n");
+    files["src/PigeonHandler.php"] = handler("Pigeon");
+    const built = await build(files, "post");
+    const tour = buildTour(built.index, built.files);
+    check(built, tour);
+    // Two of them are enough to see what they have in common.
+    expect(tour.stops.filter(({ kind, path }) => kind === "module" && path !== "src/BaseHandler.php").map(({ path }) => path)).toEqual(["src/AirHandler.php", "src/BoatHandler.php"]);
+    const stop = tour.stops.find(({ kind }) => kind === "change")!;
+    expect(stop).toMatchObject({ title: "Where you would add to `src`", path: "src/PigeonHandler.php" });
+    expect(stop.why).toContain("`PigeonHandler.php`, `AirHandler.php`, `BoatHandler.php` and 10 more files in `src` are built alike: each builds on `BaseHandler`. What they share is on line 5 of `src/BaseHandler.php`. To add another, write a file beside them.");
+  });
 });
 
 describe("which places a tour stops at", () => {

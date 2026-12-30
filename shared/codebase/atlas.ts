@@ -4,7 +4,7 @@
  * between them, added up from the file graph, so each arrow can be traced to
  * the lines that make it true.
  */
-import { baseName, directoryOf } from "./classify.js";
+import { baseName, directoryOf, isHelperPath } from "./classify.js";
 import { compareText } from "./hash.js";
 import type { CodebaseIndex, EntryPoint, FileEdge, IndexedFile } from "./types.js";
 
@@ -203,7 +203,8 @@ export function buildAtlas(index: CodebaseIndex): Atlas {
   const manifests = new Map(index.packages.map((manifest) => [directoryOf(manifest.path), manifest]));
   const purposes = new Map(index.modules.map((module) => [module.path === "." ? "" : module.path, module.purpose]));
   const entered = new Set(index.entryPoints.map((entry) => entry.file));
-  const isCode = (folder: Folder) => folder.sourceLines > 0 && folder.sourceLines >= folder.lines * CODE_SHARE;
+  /** A folder with a dot before its name holds settings for a tool, even where these are scripts. */
+  const isCode = (folder: Folder) => folder.sourceLines > 0 && folder.sourceLines >= folder.lines * CODE_SHARE && !baseName(folder.path).startsWith(".");
   /** A folder that holds nothing but one other folder says nothing of its own. */
   const unwrap = (folder: Folder, into: string[]): Folder => {
     let inside = folder;
@@ -445,7 +446,10 @@ export function atlasPlate(atlas: Atlas, id: string): AtlasPlate {
     return [...grouped].map(([other, own]) => ({ node: nodes.get(other)!, links: own, count: own.reduce((sum, link) => sum + link.count, 0) }))
       .sort((a, b) => Number(a.node.role !== "code") - Number(b.node.role !== "code") || b.count - a.count || compareText(a.node.id, b.node.id));
   };
-  const entries = index.entryPoints.filter((entry) => inside.has(entry.file)).slice(0, MOST_DOORS).map((entry) => ({ entry, path: index.files[entry.file]!.path }));
+  const within = index.entryPoints.filter((entry) => inside.has(entry.file));
+  // A script kept beside the program leads into its own folder, and not into the whole.
+  const foremost = within.filter((entry) => !isHelperPath(index.files[entry.file]!.path));
+  const entries = (foremost.length ? foremost : within).slice(0, MOST_DOORS).map((entry) => ({ entry, path: index.files[entry.file]!.path }));
   const doors = entries.map(({ entry, path }): AtlasDoor => {
     const namesakes = entries.filter((other) => other.entry.name === entry.name && other.path !== path);
     const file = namesakes.some((other) => baseName(other.path) === baseName(path)) ? path : baseName(path);
@@ -543,12 +547,15 @@ export function plateCaption(plate: AtlasPlate): string {
   const biggest = boxes.reduce((best, box) => box.lines > best.lines ? box : best);
   const total = boxes.reduce((sum, box) => sum + box.lines, 0);
   const most = boxes.length > 2 && biggest.kind !== "group" && biggest.lines > total * 0.6;
-  // A library is not started by anyone. Whoever uses it comes in where it hands out what it has.
-  const isLibrary = doors[0]?.entry.kind === "exports";
-  const ways = [...new Set(doors.filter((door) => (door.entry.kind === "exports") === isLibrary && boxes.some((box) => box.id === door.box)).map((door) => door.box))].filter(isNamed).slice(0, 2);
+  // A library does not start anywhere: other programs reach for it. What is most surely where one comes in stands first.
+  const [offered, others] = [doors.filter((door) => door.entry.kind === "exports"), doors.filter((door) => door.entry.kind !== "exports")];
+  const starts = doors[0]?.entry.kind === "exports" ? [] : others;
+  // The users of a C library name its header, and not the file that does the work.
+  const headers = offered.filter((door) => door.path.endsWith(door.entry.name));
+  const ways = [...new Set((starts.length ? starts : headers.length ? headers : offered).filter((door) => boxes.some((box) => box.id === door.box)).map((door) => door.box))].filter(isNamed).slice(0, 2);
   const both = most && ways.length === 1 && ways[0] === biggest.id;
   if (most && !both) says.push(`Most of the code is in ${span(biggest.name)}.`);
-  if (ways.length) says.push(`${node.kind !== "repository" ? "It is entered through" : isLibrary ? "Its users come in through" : "The program starts in"} ${ways.map(nameOf).join(" and ")}${both ? ", which also holds most of the code" : ""}.`);
+  if (ways.length) says.push(`${node.kind !== "repository" ? "It is entered through" : starts.length ? "The program starts in" : "Other programs use it through"} ${ways.map(nameOf).join(" and ")}${both ? ", which also holds most of the code" : ""}.`);
 
   const used = new Map<string, number>();
   for (const link of links) used.set(link.to, (used.get(link.to) ?? 0) + 1);

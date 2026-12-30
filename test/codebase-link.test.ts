@@ -117,6 +117,22 @@ test("Rust: modules, and `use` paths that lead to the declaring file", () => {
   expect(external).toEqual({ "src/store.rs": ["bytes"] });
 });
 
+test("Rust: a module that `use super::*` brings in is not a package", () => {
+  const { edges, external } = link({
+    "Cargo.toml": `[package]\nname = "mini-kv"\n\n[dependencies]\nlog = "0.4"\n\n[target.'cfg(unix)'.dependencies]\nsignal-hook = { version = "0.3" }\n`,
+    "src/lib.rs": `pub mod logger;`,
+    "src/logger.rs": `pub enum Level { Low }`,
+    "src/bin/tool.rs": `use mini_kv::logger;\n\nmod commands;\n\nfn main() { logger::Level::Low; }`,
+    "src/bin/commands/mod.rs": `use super::*;\n\nmod log;\nmod signal_hook;\nmod run;`,
+    "src/bin/commands/log.rs": `pub struct LogCommand;`,
+    "src/bin/commands/signal_hook.rs": `pub struct HookCommand;`,
+    // \`logger\` is the library's own module. \`log\` and \`signal_hook\` are crates the manifest lists, whatever lies beside this file.
+    "src/bin/commands/run.rs": `use log::info;\nuse logger::Level;\nuse signal_hook::flag;\nuse unlisted::Thing;\nuse super::*;\n\npub fn run(level: Level, thing: Thing) { info(level); flag(thing); }`,
+  });
+  expect(edges).toContain("src/bin/commands/run.rs -> src/logger.rs: Level");
+  expect(external).toEqual({ "src/bin/commands/run.rs": ["log", "signal_hook", "unlisted"] });
+});
+
 test("Java and Kotlin: imports, and types of the same package", () => {
   const { edges, external, covers } = link({
     "src/main/java/org/acme/samples/App.java": `package org.acme.samples;\n\nimport java.util.List;\nimport org.acme.model.Item;\n\npublic class App {\n  Item item;\n  Shelf shelf;\n}`,

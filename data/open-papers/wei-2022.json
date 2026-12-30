@@ -1,5 +1,7 @@
 {
   "key": "arxiv:2201.11903",
+  "writer": { "name": "Claude", "is": "model", "on": "2026-12-29" },
+  "readers": [],
   "field": "Machine learning",
   "level": 1,
   "summary": "A large language model can take up a task from a few examples written into its prompt, yet it often stumbles when an answer needs several steps, as in a school word problem. This paper asks what happens when the examples show the working and not only the answer. The authors compare the two kinds of prompt on arithmetic, everyday knowledge and symbol puzzles, across models of many sizes.",

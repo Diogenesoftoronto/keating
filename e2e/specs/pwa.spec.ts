@@ -847,10 +847,10 @@ const COURSE_MATERIAL = {
 const TYPED_ANSWER = 'four eighths';
 
 const selfPacedActivity = (page: Page) => {
-  const question = page.locator('.self-paced__question', { has: page.getByLabel('Your answer') });
+  const question = page.locator('.self-paced__question', { has: page.getByLabel('Your answer', { exact: true }) });
   return {
     question,
-    answer: question.getByLabel('Your answer'),
+    answer: question.getByLabel('Your answer', { exact: true }),
     attempts: page.getByRole('list', { name: 'Your answers' }),
     run: page.locator('.self-paced__material .ch-code').getByRole('button', { name: 'Run', exact: true }),
     output: page.getByRole('region', { name: 'Snippet output' }),

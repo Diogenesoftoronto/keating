@@ -33,16 +33,23 @@ const MAX_BOOKMARKS = 600;
  */
 const SIGN_FONTS: Record<string, Record<string, string>> = {
   AdvP3D3256: { "6": "±" },
-  AdvP7DA6: { ",": "<", ".": ">", "#": "≤", "$": "≥" },
+  AdvP7DA6: { "2": "−", ",": "<", ".": ">", "#": "≤", "$": "≥" },
   AdvP7DB7: { ",": "~" },
+  AdvPS586B: { "3": "×", ",": "<" },
+  AdvP42B8DE: { "8": "↗" },
+  AdvP7CAC: { Q: "↘" },
+  AdvT377: { ß: "©" },
   AdvPi1: { "6": "×" },
   AdvPi2: { m: "μ" },
+  CMMI: { "`": "ℓ" },
   AdvP4C4E74: { "\u0001": "·", "\u0002": "−", "\u0014": "≤", "\u0015": "≥", "\u0019": "≈" },
 };
 /** The order TeX has for the same signs. Fonts made with it can lose their names and keep the places. */
-const TEX_SIGNS: Record<string, string> = { "\u0000": "−", "\u0001": "·", "\u0002": "×", "\u0003": "∗", "\u0006": "±", "\u0014": "≤", "\u0015": "≥", "\u0018": "∼", "\u0019": "≈" };
+const TEX_SIGNS: Record<string, string> = { "\u0000": "−", "\u0001": "·", "\u0002": "×", "\u0003": "∗", "\u0006": "±", "\u0014": "≤", "\u0015": "≥", "\u0018": "∼", "\u0019": "≈", "\u001c": "≪", "\u001d": "≫" };
+/** The letters of a font of signs, by its name in the file. TeX has the same letters in a font for each size. */
+const signsOf = (name = "") => SIGN_FONTS[name] ?? SIGN_FONTS[name.replace(/\d+$/, "")];
 /** All that a font of signs ever draws. */
-const ONLY_SIGNS = /^[\s,.#$6m\u0000-\u001f]+$/;
+const ONLY_SIGNS = /^[\s,.#$2368mQß\u0000-\u001f]+$/;
 
 /** The runs that stand upright when the page is seen this way. */
 function uprightRuns(items: readonly TextItem[], view: Matrix): TextRun[] {
@@ -79,7 +86,7 @@ async function readPageText(pdf: PdfTextSource, number: number): Promise<PageTex
 
 /** Puts the signs a page shows in place of the letters its file stores for them. */
 async function withSigns(pdf: PdfTextSource, pages: readonly PageText[]): Promise<PageText[]> {
-  const fonts = new Map<string, { page: number; signs: boolean }>();
+  const fonts = new Map<string, { page: number; signs: boolean; mark?: true }>();
   for (const { number, runs } of pages) {
     for (const { font, text } of runs) {
       if (!text.trim() && !/[\u0000-\u0008]/.test(text)) continue;
@@ -87,10 +94,12 @@ async function withSigns(pdf: PdfTextSource, pages: readonly PageText[]): Promis
       const signs = ONLY_SIGNS.test(text);
       if (!known) fonts.set(font, { page: number, signs });
       else if (!signs) known.signs = false;
+      // A mark all by itself is a sign among the letters of a formula.
+      if (text.trim() === "`") fonts.get(font)!.mark = true;
     }
   }
   const names = new Map<string, string>();
-  const doubtful = [...fonts].filter(([, { signs }]) => signs);
+  const doubtful = [...fonts].filter(([, { signs, mark }]) => signs || mark);
   for (const number of new Set(doubtful.map(([, { page }]) => page))) {
     try {
       const page = await pdf.getPage(number);
@@ -99,7 +108,7 @@ async function withSigns(pdf: PdfTextSource, pages: readonly PageText[]): Promis
     } catch { /* Without its name a font keeps the letters the file has. */ }
   }
   const plain = (run: TextRun): TextRun => {
-    const signs = SIGN_FONTS[names.get(run.font) ?? ""];
+    const signs = signsOf(names.get(run.font));
     const text = [...run.text].map((letter) => signs?.[letter] ?? TEX_SIGNS[letter] ?? letter).join("");
     return text === run.text ? run : { ...run, text };
   };

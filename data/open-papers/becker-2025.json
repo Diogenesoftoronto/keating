@@ -1,5 +1,7 @@
 {
   "key": "arxiv:2507.09089",
+  "writer": { "name": "Claude", "is": "model", "on": "2026-12-29" },
+  "readers": [],
   "field": "Software engineering",
   "level": 2,
   "summary": "Many programmers now work with AI tools, but small made-up tasks cannot show what happens in large projects that people know well. Counting lines of code or finished changes can mislead too. The authors had 16 experienced open-source developers work on real tasks from their own projects, let chance decide for each task whether AI was allowed, and measured how long each one took.",
@@ -26,6 +28,7 @@
     "Extended Discussion": "Lists readings of the study that its evidence does not support and compares it with other studies.",
     "Factor Analysis": "Goes through each possible cause of the result and weighs the evidence for and against it.",
     "Empirical Strategy": "Sets out the statistical model, the intervals around the estimates and checks on both.",
+    "Other Analysis": "Checks that chance divided the tasks evenly, and gives results for each developer, each activity and the forecasts.",
     "Open-Source Development and AI Tooling Primers": "Explains how open-source projects work and what the AI tools do.",
     "Recruitment and Onboarding": "Gives the messages, instructions, training and questions used with the developers, and describes who they were."
   },
@@ -103,7 +106,7 @@
     {
       "id": "carry-over",
       "kind": "passage",
-      "ask": "Which case do the authors say their results leave room for a large speedup in?",
+      "ask": "In which of these cases would a large speedup from AI still fit what the authors found?",
       "options": [
         "A developer building a small new program in unfamiliar territory",
         "A maintainer mending a part of an old project they wrote themselves",

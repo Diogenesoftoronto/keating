@@ -88,6 +88,11 @@ export function restructuredHeadings(text: string): Heading[] {
 /** Headings, list items, tables, quotes, link definitions and directives. */
 const NOT_PROSE = /^(?:#{1,6}(?:\s|$)|<h[1-6]|[-*+]\s|\d+[.)]\s|[|>]|:::|import\s|export\s|\[[^\]]+\]:|={2,}|-{2,}|\.\.\s|:\w+:)/i;
 
+/** Lines read of a paragraph. Nobody quotes more of one. */
+const MOST_LINES = 60;
+/** A tag on a line of its own, whose text stands indented on the next one. */
+const OPENS_A_BLOCK = /^\s*<(?:p|div|center|h[1-6]|blockquote)\b[^>]*>\s*$/i;
+
 /** A paragraph joined into one line, and the lines it stands on. */
 export interface Paragraph {
   words: string;
@@ -106,7 +111,8 @@ export function proseParagraphs(text: string, limit: number): Paragraph[] {
   const paragraph: string[] = [];
   const close = (after: number) => {
     const startLine = after - paragraph.length + 1;
-    const words = paragraph.join(" ").replace(/\s+/g, " ").trim();
+    // Read as one text, because a link may begin on one line and end on the next.
+    const words = plainWords(withoutTags(paragraph.slice(0, MOST_LINES).join(" "))).replace(/\s+/g, " ").trim();
     paragraph.length = 0;
     // A row of links is navigation, not a description.
     if (words && /[.!?:]|\w+\s+\w+\s+\w+\s+\w+/.test(words) && !/^(?:[^.]{1,40}[|•·]){2}/.test(words)) found.push({ words, startLine, endLine: after });
@@ -123,8 +129,8 @@ export function proseParagraphs(text: string, limit: number): Paragraph[] {
     const line = isMotto(at) ? written.replace(/^>\s*/, "") : written;
     const words = plainWords(withoutTags(line));
     const isPlain = isProse[at] && /[A-Za-zÀ-￿]{2}/.test(words) && !NOT_PROSE.test(line) && !/^ {0,3}(?:=+|-{2,}|~{3,})\s*$/.test(lines[at + 1] ?? "")
-      && (paragraph.length > 0 || !/^\s{2,}/.test(lines[at]!) || line.startsWith("<"));
-    if (isPlain) paragraph.push(words); else close(at);
+      && (paragraph.length > 0 || !/^\s{2,}/.test(lines[at]!) || line.startsWith("<") || OPENS_A_BLOCK.test(lines[at - 1] ?? ""));
+    if (isPlain) paragraph.push(line); else close(at);
   }
   close(lines.length);
   return found.slice(0, limit);
@@ -134,7 +140,10 @@ export function openingParagraph(text: string): string {
   return proseParagraphs(text, 1)[0]?.words ?? "";
 }
 
-const isPointer = (words: string): boolean => /^(?:see|please|note|check|visit|read|click|if you|for (?:more|the)|looking|to (?:install|get|run)|this (?:readme|page|document)|welcome|want|english|warning|important|deprecated|you can|located|available (?:at|on|from)|download|latest|follow|join)\b/i.test(words) || /https?:\/\/\S+$/.test(words) || (/:$/.test(words) && !/\b(?:is|are) (?:an?|the)\b/.test(words)) || words.length < 20;
+/** A name that is also such a word, as in "Click is a Python package", is followed by what the thing is. */
+const isPointer = (words: string): boolean => /^(?:(?:see|note|check|visit|read|click|looking|want|warning|important|download|latest|follow|join)\b(?! (?:is|are) (?:an?|the)\b)|(?:please|make sure|be sure|if you|for (?:more|the)|to (?:install|get|run)|this (?:readme|page|document)|welcome|english|deprecated|you can|located|available (?:at|on|from))\b)/i.test(words) || /https?:\/\/\S+$/.test(words) || (/:$/.test(words) && !/\b(?:is|are) (?:an?|the)\b/.test(words)) || words.length < 20;
+/** "Welcome to Mustermann." before a sentence that says what Mustermann is. */
+const WELCOME = /^Welcome to [^.!]{1,80}[.!] +(?=[A-Z`"'“])/;
 const SAYS_WHAT = /\b(?:is|are|provides?|implements?|helps?|lets?|makes?|enables?|offers?|contains?|aims?|brings?|gives?|for)\b/i;
 
 /**
@@ -144,7 +153,7 @@ const SAYS_WHAT = /\b(?:is|are|provides?|implements?|helps?|lets?|makes?|enables
  * describing.
  */
 export function describingParagraphs(text: string): Paragraph[] {
-  const paragraphs = proseParagraphs(text, 8);
+  const paragraphs = proseParagraphs(text, 8).map((paragraph) => ({ ...paragraph, words: paragraph.words.replace(WELCOME, "") }));
   const first = paragraphs.slice(0, 2).find(({ words }) => !isPointer(words)) ?? paragraphs.find(({ words }) => !isPointer(words) && SAYS_WHAT.test(words)) ?? paragraphs[0];
   if (!first) return [];
   const found = [first];

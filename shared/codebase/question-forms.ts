@@ -4,6 +4,7 @@
  * said not to call another does not so much as mention its name.
  */
 import { directoryOf } from "./classify.js";
+import { GAP } from "./course-types.js";
 import { closing } from "./fields.js";
 import { seededRandom, shuffled } from "./hash.js";
 import { innerFunctions, type Inner } from "./inner.js";
@@ -78,6 +79,8 @@ function wordCount(text: string, name: string): number {
 }
 /** Declarations to pick wrong choices from; those further off are no more likely to be mistaken for the right one. */
 const MOST_NEAR = 300;
+/** Lines shown up to a gap that a question asks about. */
+const MOST_LEADING = 20;
 const lineRange = (startLine: number, endLine: number) => startLine === endLine ? `line ${startLine}` : `lines ${startLine} to ${endLine}`;
 /** What to say when the learner may choose more than one. */
 const ALL_THAT_FIT = "Choose all that fit.";
@@ -457,21 +460,70 @@ export class Examiner {
   outcomes(on: Declared): Candidate[] {
     const guards = this.guards(on);
     const near = [...guards.flatMap(({ outcome, otherwise }) => otherwise ? [outcome, otherwise] : [outcome]), ...this.returns(on)];
+    const loops = /\b(?:for|foreach|while|loop|until|do)\b|\.each\b/.test(this.ownCode(on));
     return guards.slice(0, 3).flatMap((guard) => {
       const about = `${this.key(on)} ${guard.condition}`;
       if (guards.filter(({ condition }) => condition === guard.condition).length > 1) return [];
       const random = this.random("outcome", about);
       const elsewhere = this.wrong(on.file, random, (one) => isCallable(one.symbol) && !sameSymbol(one, on)).flatMap((one) => [...this.guards(one).map(({ outcome }) => outcome), ...this.returns(one)]);
       const { language } = this.project.file(on.file);
-      const wrong = [...new Set([...(guard.otherwise ? [guard.otherwise] : []), ...shuffled([...new Set(near)], random).slice(0, 2), ...shuffled(usualOutcomes(language, guard.outcome), random), ...near, ...elsewhere])].filter((outcome) => outcome !== guard.outcome && !(isNothing(outcome, language) && isNothing(guard.outcome, language)));
+      const code = this.leadingTo(on, guard);
+      /** Whether something can stand where the lines shown have their gap: something does, and after a `return` it is what comes back. */
+      const fits = (outcome: string) => (loops || !IN_LOOPS.has(outcome)) && (!code || (outcome !== GOES_ON && (!guard.otherwise || outcome.startsWith("It returns `"))));
+      // What the lines above the gap already say is no surprise, so it comes last.
+      const isSeen = (outcome: string) => { const said = /`(.*)`/.exec(outcome)?.[1]; return code !== undefined && said !== undefined && new RegExp(`\\b(?:return|throw|raise)\\s+(?:new\\s+)?${escaped(said)}(?![\\w$])`).test(code.text); };
+      const others = [...new Set(near)].filter((outcome) => outcome !== guard.outcome);
+      // Handing back what it was given is a mistake to think of where there is little else to choose from.
+      const given = (parametersOf(on.symbol, language) ?? []).filter((name) => /^[a-z_]\w*$/i.test(name)).map((name) => `It returns ${tick(name)}.`);
+      const wrong = [...new Set([...(guard.otherwise ? [guard.otherwise] : []), ...shuffled(others, random).slice(0, 2), ...shuffled(usualOutcomes(language, guard.outcome), random), ...others, ...elsewhere, ...given])]
+        .filter((outcome) => outcome !== guard.outcome && !(isNothing(outcome, language) && isNothing(guard.outcome, language)) && fits(outcome)).sort((a, b) => Number(isSeen(a)) - Number(isSeen(b)));
+      // Beside one particular error, just any error is no choice of its own.
+      const fails = wrong.findIndex((outcome) => FAILS.test(outcome));
+      if (fails >= 0 && wrong.slice(0, 3).some((outcome) => /^It (?:raises|throws) `/.test(outcome))) wrong.splice(fails, 1);
       const made = this.one({
         kind: "read", form: "outcome", about, subjects: [this.key(on)], value: 8 + (new Set(near).size > 2 ? 1 : 0), difficulty: "medium", level: "comprehension", place: { file: on.file, startLine: guard.line, endLine: guard.endLine }, citations: [this.at(on.file, guard.line, guard.endLine)],
         prompt: `${this.name(on)} checks ${tick(guard.condition)} on line ${guard.line} of ${this.path(on.file)}. What happens when that is ${guard.when ? "true" : "not true"}?`,
         explanation: `${guard.endLine > guard.line ? `Lines ${guard.line} and ${guard.outcomeLine}` : `Line ${guard.line}`} of ${this.path(on.file)} ${guard.endLine > guard.line ? "say" : "says"} so.${guard.isLast ? " Nothing below it runs in that case." : ""}`,
-        hint: `Read ${this.name(on)} from line ${on.symbol.line}.`,
+        hint: code ? `Ask yourself what ${this.name(on)} can still do when that is ${guard.when ? "true" : "not true"}.` : `Read ${this.name(on)} from line ${on.symbol.line}.`,
+        ...(code ? { code } : {}),
       }, guard.outcome, wrong, random);
       return made ? [made] : [];
     });
+  }
+
+  /** A function down to a condition in it, with what the condition leads to left blank. Undefined when its lines are too long to show. */
+  private leadingTo(on: Declared, { hidden, conditionEnd, line, outcomeLine }: Guard): CodebaseQuestion["code"] {
+    const { path, language } = this.project.file(on.file);
+    const [text, lines] = [this.project.text(on.file), this.project.lines(on.file)];
+    let from = Math.max(on.symbol.line, Math.min(line, language === "python" ? this.belowDocstring(on) : on.symbol.line));
+    if (outcomeLine - from >= MOST_LEADING) {
+      from = outcomeLine - MOST_LEADING + 1;
+      // A stretch out of a longer function had better begin where one begins: below a gap, or else with a statement of the outermost block in view.
+      const first = lines.slice(from - 1, Math.min(line, from + MOST_LEADING / 2));
+      const indent = (one: string) => /^[ \t]*[^\s})\].,;:?&|+*<>=-]/.test(one) ? /^\s*/.exec(one)![0].length : Infinity;
+      const blank = first.findIndex((one) => !one.trim());
+      from += Math.max(0, blank >= 0 && blank + 1 < first.length ? blank + 1 : first.map(indent).indexOf(Math.min(...first.map(indent))));
+    }
+    let shown = "";
+    let done = this.project.analysis(on.file)!.lineStarts[from - 1]!;
+    for (const [at, end] of hidden) { shown += `${text.slice(done, at)}${GAP}`; done = end; }
+    // Ruby says what happens before it says when.
+    shown = `${shown}${text.slice(done, Math.max(done, conditionEnd))}`.replace(/\r\n?/g, "\n");
+    return shown.split("\n").some((one) => one.length > 400) ? undefined : { path, startLine: from, language, text: shown };
+  }
+
+  /** The first line of a Python function that runs. What its docstring says of the result is not for a question to tell. */
+  private belowDocstring(on: Declared): number {
+    const code = this.code(on);
+    const start = this.project.analysis(on.file)!.lineStarts[on.symbol.line - 1]!;
+    const signed = Math.max(0, closing(code, code.indexOf("(")));
+    const head = /:[ \t]*\n/.exec(code.slice(signed));
+    if (!head) return on.symbol.line;
+    const body = signed + head.index + head[0].length;
+    const quoted = /^\s*[rRuU]?("""|'''|"|')/.exec(this.project.text(on.file).slice(start + body, start + body + 200));
+    if (!quoted) return on.symbol.line;
+    const next = code.slice(body + quoted[0].length).search(/\w/);
+    return next < 0 ? on.symbol.line : this.lineAt(on.file, start + body + quoted[0].length + next);
   }
 
   /** Conditions of a function that settle at once what happens. */
@@ -502,7 +554,7 @@ export class Examiner {
       if (!done || said.length < 3 || said.length > 90 || /\n/.test(said) || /\berr\b\s*!=\s*nil|:=|\blet\b|^\(.*\)$/.test(said) || !balanced(body.slice(...condition))) return;
       if ((statement === "return" && namesResults) || (/^break\b/.test(statement) && leavesSwitch(body, condition[0]))) return;
       const line = this.lineAt(file, from + condition[0]);
-      found.push({ condition: said, when, outcome: done, line, outcomeLine: this.lineAt(file, from + outcome[0]), endLine: this.lineAt(file, from + end), ...(/^(?:return|throw|raise)\b/.test(statement) && !isCaught ? { isLast: true } : {}) });
+      found.push({ condition: said, when, outcome: done, conditionEnd: from + condition[1], hidden: [[from + outcome[0], from + outcome[1]]], line, outcomeLine: this.lineAt(file, from + outcome[0]), endLine: this.lineAt(file, from + end), ...(/^(?:return|throw|raise)\b/.test(statement) && !isCaught ? { isLast: true } : {}) });
     };
     // `return a if b else c`, `return b ? a : c`
     for (const match of body.matchAll(/^[ \t]*return[ \t]+([^\n;]+?);?[ \t]*$/gm)) {
@@ -510,10 +562,11 @@ export class Examiner {
       const [condition, yes, no] = chosenBetween(match[1]!, language) ?? [];
       if (!condition || !yes || !no) continue;
       const slice = ([a, b]: readonly [number, number]) => `return ${text.slice(start + a, start + b).trim()}`;
+      const place = ([a, b]: readonly [number, number]): readonly [number, number] => { const inside = text.slice(start + a, start + b); return [start + a + inside.length - inside.trimStart().length, start + a + inside.trimEnd().length]; };
       const [first, other] = [outcomeOf(slice(yes)), outcomeOf(slice(no))];
       const said = text.slice(start + condition[0], start + condition[1]).trim();
       const line = this.lineAt(file, start);
-      if (first && other && first !== other && said.length >= 3 && said.length <= 90) found.push({ condition: said, when: true, outcome: first, otherwise: other, line, outcomeLine: line, endLine: line });
+      if (first && other && first !== other && said.length >= 3 && said.length <= 90) found.push({ condition: said, when: true, outcome: first, otherwise: other, conditionEnd: start + condition[1], hidden: [place(yes), place(no)].sort((a, b) => a[0] - b[0]), line, outcomeLine: line, endLine: line });
     }
     // `return x if y`, `raise Z unless y`
     if (language === "ruby") {
@@ -1127,9 +1180,13 @@ export class Examiner {
   }
 }
 
-interface Guard { condition: string; when: boolean; outcome: string; /** What happens in the other case, when the same line says so. */ otherwise?: string; line: number; outcomeLine: number; endLine: number; /** Nothing below it runs. */ isLast?: true }
+interface Guard { condition: string; /** Where the condition ends in the file. */ conditionEnd: number; when: boolean; outcome: string; /** What happens in the other case, when the same line says so. */ otherwise?: string; /** Where the file says what happens, in order. */ hidden: ReadonlyArray<readonly [start: number, end: number]>; line: number; outcomeLine: number; endLine: number; /** Nothing below it runs. */ isLast?: true }
 const GOES_ON = "It carries on with the line below.";
 const NOTHING = "It returns at once, with nothing to hand back.";
+/** An error of no particular kind. */
+const FAILS = /^It (?:raises|throws) an error\.$/;
+const [LEAVES, SKIPS] = ["It leaves the loop.", "It skips the rest of this round of the loop."] as const;
+const IN_LOOPS: ReadonlySet<string> = new Set([LEAVES, SKIPS]);
 
 /** What might as well have happened, and is ruled out by what does. */
 function usualOutcomes(language: string | null, right: string): string[] {
@@ -1195,8 +1252,8 @@ function outcomeOf(statement: string): string | null {
     case "return": return !rest ? NOTHING : /^err(?:or)?$/.test(rest) ? null : `It returns ${tick(rest)}.`;
     case "throw": return rest ? `It throws ${tick(rest.replace(/^new\s+/, ""))}.` : null;
     case "raise": return rest ? `It raises ${tick(rest)}.` : null;
-    case "break": return rest ? null : "It leaves the loop.";
-    default: return rest ? null : "It skips the rest of this round of the loop.";
+    case "break": return rest ? null : LEAVES;
+    default: return rest ? null : SKIPS;
   }
 }
 

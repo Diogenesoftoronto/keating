@@ -7,10 +7,6 @@
 	},
 	"sections": [
 		{
-			"title": "Abstract",
-			"page": 1
-		},
-		{
 			"title": "Author summary",
 			"page": 1,
 			"says": "Puts the problem and the aim in a few sentences."
