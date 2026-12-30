@@ -53,6 +53,11 @@ fn every_address_of_the_web_app_leads_somewhere() {
         ("persona", "teaching"),
         ("local-recall", "recall"),
         ("models.web-search", "web-search"),
+        ("offline-tutor", "offline"),
+        ("data", "privacy"),
+        ("ui-privacy", "privacy"),
+        ("diagnostics", "health"),
+        ("diagnostics-developer", "developer"),
     ] {
         assert_eq!(resolve(address).section.id, section, "{address:?}");
     }

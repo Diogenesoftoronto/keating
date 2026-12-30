@@ -5,7 +5,7 @@ use gpui::{AnyView, App, Window};
 use keating_kit::Glyph;
 
 use crate::{
-    account, developer, getting_around, health, interface, jobs, memory, privacy, profile, providers,
+    account, developer, getting_around, health, interface, jobs, memory, offline, privacy, profile, providers,
     rows::{ROWS, Setting},
     teaching, web_search, your_data,
 };
@@ -126,6 +126,14 @@ const MODELS: Group = Group {
             aliases: &[],
             keywords: "",
             open: providers::open,
+            status: None,
+        },
+        Section {
+            id: "offline",
+            title: "Offline tutor",
+            aliases: &["offline-tutor"],
+            keywords: "on this device local download without connection internet no account MiniCPM Gemma Bonsai",
+            open: offline::open,
             status: None,
         },
         Section { id: "account", title: "Your account", aliases: &[], keywords: "", open: account::open, status: None },
