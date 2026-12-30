@@ -22,6 +22,7 @@ keating-screen-lesson = { path = "screens/lesson" }
 keating-screen-papers = { path = "screens/papers" }
 keating-screen-review = { path = "screens/review" }
 keating-screen-settings = { path = "screens/settings" }
+keating-sound = { path = "crates/sound" }
 keating-store = { path = "crates/store" }
 keating-tutor = { path = "crates/tutor" }
 serde = { version = "1", features = ["derive"] }
@@ -48,6 +49,10 @@ debug = "line-tables-only"
 [profile.dev.package."*"]
 debug = false
 opt-level = 1
+
+# It calculates every sample itself, and must be done with it at once.
+[profile.dev.package.keating-sound]
+opt-level = 2
 
 [profile.release]
 codegen-units = 1

@@ -1,0 +1,24 @@
+{
+  "about": "Which sound belongs to an event, how a note moves, what the learner chose about sound, and where a recording begins to be heard.",
+  "module": "desktop/test/support/sounds.ts",
+  "cases": [
+    {"call":"resolves","args":[["quiz.correct"," Quiz.Correct ","question.correct","question.incorrect","question.partly","arcade.trace.combo","arcade.trace.wire","arcade.sort.move","arcade.bookmoth.win","arcade.new.done","kit.crate.open.common","kit.crate.open.rare","kit.something","companion.dance","chat.failed","course.activity.finished","reader.passage.save","weather.rain","weather","","arcade","quiz","live.error","paper.complete","constructor","arcade.constructor","arcade.trace.start","recess.lose"]],"result":["quiz.correct","quiz.correct","quiz.correct","quiz.wrong","quiz.partial","arcade.combo","arcade.trace.wire","arcade.move","arcade.win","arcade.complete","kit.crate.open","kit.crate.open.rare","kit","companion","chat.error","course.activity.complete","reader.passage.save",null,null,null,"arcade",null,"chat.error","quiz.complete",null,"arcade","arcade.start","arcade.lose"]},
+    {"call":"transposes","args":[[[0,0],[0,1],[0,2],[0,3],[0,5],[0,6],[7,1],[7,3],[12,-1],[-5,1],[-5,2],[-7,1],[-7,5],[4,1.5],[0,-0.5],[19,12],[3,0]]],"result":[0,2,2,4,4,7,9,9,12,-3,-3,-6,-2,7,0,31,3]},
+    {"call":"gains","args":[null],"result":{"settings":{"muted":false,"essentialOnly":false,"volume":70,"levels":{"interface":80,"learning":80,"companion":80,"games":80,"music":80}},"master":1,"levels":[1,1,1,1,1]}},
+    {"call":"gains","args":[null,false],"result":{"settings":{"muted":true,"essentialOnly":false,"volume":70,"levels":{"interface":80,"learning":80,"companion":80,"games":80,"music":80}},"master":0,"levels":[1,1,1,1,1]}},
+    {"call":"gains","args":[null,true],"result":{"settings":{"muted":false,"essentialOnly":false,"volume":70,"levels":{"interface":80,"learning":80,"companion":80,"games":80,"music":80}},"master":1,"levels":[1,1,1,1,1]}},
+    {"call":"gains","args":[{},false],"result":{"settings":{"muted":false,"essentialOnly":false,"volume":70,"levels":{"interface":80,"learning":80,"companion":80,"games":80,"music":80}},"master":1,"levels":[1,1,1,1,1]}},
+    {"call":"gains","args":[{"muted":true,"volume":35}],"result":{"settings":{"muted":true,"essentialOnly":false,"volume":35,"levels":{"interface":80,"learning":80,"companion":80,"games":80,"music":80}},"master":0,"levels":[1,1,1,1,1]}},
+    {"call":"gains","args":[{"muted":"yes","essentialOnly":true,"volume":140,"levels":{"games":0,"music":-3,"learning":"loud","companion":33.4,"interface":99.5}}],"result":{"settings":{"muted":false,"essentialOnly":true,"volume":100,"levels":{"interface":100,"learning":80,"companion":33,"games":0,"music":0}},"master":2.0408163265306123,"levels":[1.5625,1,0.17015624999999998,0,0]}},
+    {"call":"gains","args":[{"volume":0,"levels":null}],"result":{"settings":{"muted":false,"essentialOnly":false,"volume":0,"levels":{"interface":80,"learning":80,"companion":80,"games":80,"music":80}},"master":0,"levels":[1,1,1,1,1]}},
+    {"call":"gains","args":["loud",false],"result":{"settings":{"muted":true,"essentialOnly":false,"volume":70,"levels":{"interface":80,"learning":80,"companion":80,"games":80,"music":80}},"master":0,"levels":[1,1,1,1,1]}},
+    {"call":"gains","args":[[],false],"result":{"settings":{"muted":false,"essentialOnly":false,"volume":70,"levels":{"interface":80,"learning":80,"companion":80,"games":80,"music":80}},"master":1,"levels":[1,1,1,1,1]}},
+    {"call":"begins","args":[[[240,0.03],[40,0.9]],1000],"result":0.237},
+    {"call":"begins","args":[[[240,0.2],[40,0.9]],1000],"result":0},
+    {"call":"begins","args":[[[20,0],[40,0.4]],1000],"result":0.017},
+    {"call":"begins","args":[[[50,0]],1000],"result":0},
+    {"call":"begins","args":[[[1,0.5]],1000],"result":0},
+    {"call":"begins","args":[[[1111,0.01],[700,-0.3],[13,1]],44100],"result":0.021943},
+    {"call":"begins","args":[[[1323,0.02],[22,0.9]],22050],"result":0.056864}
+  ]
+}
