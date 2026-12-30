@@ -172,6 +172,22 @@ describe("readLayout", () => {
     expect(read.map((entry) => entry.blocks.map((block) => block.text).join(" "))).toEqual(pages.map((_, at) => prose(80 + at, 6)));
   });
 
+  test("puts names in a row apart, drops the sign of a register behind one, and keeps their numbers raised", () => {
+    const read = readLayout([page(1, [run("What a page says about its authors", 100, 60, 18, "bold"),
+      run("Ada ExampleID", 100, 100), run("1", 165, 96, 6), run("Ben Sample", 230, 100), run("2", 280, 96, 6), run("Cy Third", 340, 100), run("Abstract", 60, 130, 12, "bold"), ...set(prose(91, 8), 60, 150, 460).runs])]);
+    const names = read[0]!.blocks[1]!;
+    expect(names).toMatchObject({ kind: "byline", text: "Ada Example1, Ben Sample2, Cy Third" });
+    expect(names.raised!.map(([start, end]) => names.text.slice(start, end))).toEqual(["1", "2"]);
+  });
+
+  test("reads the authors before an address that is as wide as both columns", () => {
+    const [first, ...rest] = paper().pages;
+    const wide = "1 Institute for the Study of Examples, University of Somewhere, Some Town, Some Country, and other places besides";
+    const runs = [...first!.runs.filter(({ text }) => text !== "Ada Example" && text !== "Ben Sample"), run("Ada Example and Ben Sample", 60, 115, 11), run(wide, 60, 135, 8)];
+    const names = readLayout([{ ...first!, runs }, ...rest])[0]!.blocks.filter(({ kind }) => kind === "byline").map(({ text }) => text);
+    expect(names).toEqual(["Ada Example and Ben Sample", wide]);
+  });
+
   test("finds a title that is no larger than the text", () => {
     const read = readLayout([page(1, [run("A TITLE LIKE ANY OTHER LINE", 200, 80, 10, "bold"), run("ADA EXAMPLE AND BEN SAMPLE", 200, 104), run("Introduction", 60, 140, 10, "bold"), ...set(prose(90, 8), 60, 156, 460).runs])]);
     expect(read[0]!.blocks.slice(0, 3)).toMatchObject([{ kind: "title", text: "A TITLE LIKE ANY OTHER LINE" }, { kind: "byline" }, { kind: "heading", text: "Introduction" }]);

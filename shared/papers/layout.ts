@@ -530,6 +530,20 @@ function captionLabel(text: string): string | undefined {
 
 // ── The first page ──────────────────────────────────────────────────────────
 
+/** Names in a row, with only room between them, get a comma. The letters of the ORCID sign behind a name go. */
+function nameLine(line: Line, next: Line | undefined): Line {
+  const [out, seen] = [{ ...line, text: "" }, [0]];
+  for (let at = 0; at < line.text.length; at++) {
+    const sign = /\p{Ll}$/u.test(line.text.slice(0, at)) && /^ID(?!\p{L})/u.test(line.text.slice(at));
+    if (!sign) out.text += line.text[at];
+    seen.push(out.text.length);
+    if (sign) seen.push(out.text.length), at++;
+  }
+  if (next && near(next.y, line.y, 0.3 * line.size) && next.x > line.right && /\p{L}[\d*∗†‡§]*$/u.test(out.text) && /^\p{Lu}/u.test(next.text)) out.text += ",";
+  const moved = (spans: Line["raised"]) => spans.map(([start, end]): [number, number] => [seen[start]!, seen[end]!]);
+  return { ...out, raised: moved(line.raised), lowered: moved(line.lowered) };
+}
+
 /** Finds the title, and gives what stands between it and the first section to the byline. */
 function readFront(sheet: Sheet, body: Style, marked: ReadonlySet<string>): void {
   const flow = sheet.drafts.filter((draft) => draft.column !== MARGIN);
@@ -555,7 +569,12 @@ function readFront(sheet: Sheet, body: Style, marked: ReadonlySet<string>): void
   sheet.drafts = [title, ...sheet.drafts.filter((draft) => alive(draft) && draft !== title && (draft.column === MARGIN || foot(draft) > top(title)))];
   for (const draft of sheet.drafts) if (!draft.kind && draft.column !== MARGIN && foot(draft) <= start + 2) draft.kind = "byline";
   const order = (draft: Draft) => draft.kind === "title" ? 0 : draft.kind === "byline" ? 1 : 2;
-  sheet.drafts.sort((a, b) => order(a) - order(b) || (a.kind === "byline" ? a.column - b.column || top(a) - top(b) : 0));
+  const names = sheet.drafts.filter((draft) => draft.kind === "byline");
+  for (const draft of names) draft.lines = draft.lines.map((line, at, all) => nameLine(line, all[at + 1]));
+  // Authors may stand side by side, each with an address. What crosses the columns comes before or after all of them.
+  const across = names.filter((draft) => draft.column === ACROSS).map(top);
+  const band = (draft: Draft) => across.filter((y) => y <= top(draft)).length;
+  sheet.drafts.sort((a, b) => order(a) - order(b) || (a.kind === "byline" ? band(a) - band(b) || a.column - b.column || top(a) - top(b) : 0));
 }
 
 // ── Pictures ────────────────────────────────────────────────────────────────
