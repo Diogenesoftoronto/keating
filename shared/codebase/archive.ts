@@ -124,7 +124,7 @@ export async function readArchive(response: FetchResponse, options: ArchiveOptio
   let filled = 0;
   let ended = false;
   /** The entry being read, and how much of it and of the padding after it is still to come. */
-  let entry: { name: string; type: string; size: number } | undefined;
+  let entry: { name: string; type: string; size: number; runs: boolean } | undefined;
   let content: Uint8Array | null = null;
   let left = 0;
   let padding = 0;
@@ -149,7 +149,9 @@ export async function readArchive(response: FetchResponse, options: ArchiveOptio
     const size = !extended && next.size !== undefined ? next.size : octal(header, 124, 12);
     if (!Number.isSafeInteger(size) || size < 0 || (extended && size > MAX_NAME_BYTES)) throw broken();
     const name = (!extended && next.path) || `${folder ? `${folder}/` : ""}${decoder.decode(field(header, 0, 100))}`;
-    entry = { name, type, size };
+    // Only whether its owner may run it. The other rights are those of whoever packed it.
+    const runs = Boolean(octal(header, 100, 8) & 0o100);
+    entry = { name, type, size, runs };
     if (!extended) next = {};
     left = type === "2" || type === "1" || type === "5" ? 0 : size;
     padding = (BLOCK - (left % BLOCK)) % BLOCK;
@@ -157,7 +159,7 @@ export async function readArchive(response: FetchResponse, options: ArchiveOptio
     if (!extended && (type === "0" || type === "7")) {
       const path = name.startsWith(prefix) ? name.slice(prefix.length) : "";
       if (!isSafeRepoPath(path) || !isUnderSubpath(path, subpath)) entry = undefined;
-      else if (size <= limits.heldFile && heldBytes + size <= limits.held && ANALYSED.has(classifyPath(path).category)) content = new Uint8Array(size);
+      else if (size <= limits.heldFile && heldBytes + size <= limits.held && ANALYSED.has(classifyPath(path, runs).category)) content = new Uint8Array(size);
     }
     if (left === 0) finish();
   };
@@ -165,7 +167,7 @@ export async function readArchive(response: FetchResponse, options: ArchiveOptio
     const bytes = content;
     content = null;
     if (!entry) return;
-    const { name, type, size } = entry;
+    const { name, type, size, runs } = entry;
     entry = undefined;
     if (type === "x") { next = { ...next, ...paxRecords(bytes!, decoder) }; return; }
     if (type === "L") { next = { ...next, path: decoder.decode(field(bytes!, 0, bytes!.length)) }; return; }
@@ -176,7 +178,7 @@ export async function readArchive(response: FetchResponse, options: ArchiveOptio
     // Links are listed, never followed.
     if (type === "2" || type === "1") { add(path, { path, size: 0, link: true }); return; }
     if (type !== "0" && type !== "7") return;
-    add(path, { path, size });
+    add(path, { path, size, ...(runs ? { runs: true } : {}) });
     if (!bytes || bytes.subarray(0, BINARY_WITHIN).includes(0)) return;
     heldBytes += bytes.length;
     held.set(path, bytes);

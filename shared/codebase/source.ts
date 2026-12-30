@@ -25,6 +25,8 @@ export interface RepoFileEntry {
   blob?: string;
   /** A symbolic link or submodule: listed so it can be reported, never read. */
   link?: true;
+  /** Marked as a program that can be run, as git remembers it. That tells a script without an ending from a file of data. */
+  runs?: true;
 }
 
 export interface RepoCommit {
@@ -171,7 +173,7 @@ export function createMemorySource(input: MemorySourceInput): RepoSource {
     },
     async listFiles() {
       return [...files].filter(([path]) => isUnderSubpath(path, subpath))
-        .map(([path, text]) => ({ path, size: utf8Length(text) }));
+        .map(([path, text]) => ({ path, size: utf8Length(text), ...(text.startsWith("#!") ? { runs: true as const } : {}) }));
     },
     async readText(path) {
       const text = files.get(path);

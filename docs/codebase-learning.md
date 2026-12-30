@@ -154,7 +154,7 @@ To add a repository, read its license file, add a row to `GALLERY_PICKS`, and ru
 
 ## Limits
 
-- At most 1,500 files, 300 KB of one file and 30 MB of text. In a larger repository Keating begins with the README, the manifests and the files at the front, and goes on with what those import. The page says what is missing. A link to one folder opens only that folder.
+- At most 1,500 files, 300 KB of one file and 30 MB of text. Of the longer files up to eight are read, each up to 1 MB, when they are the project's own code. In a larger repository Keating begins with the README, the manifests and the files at the front, and goes on with what those import. The page says what is missing. A link to one folder opens only that folder.
 - An index stays under 1.5 MB. The least important symbols are dropped to keep it there.
 - Generated, vendored and binary files, lock files, pictures, links and submodules are never read.
 - Keating reads code and does not run it. A call that is decided while the program runs, through a registry or a name in a string, is missing from the map.

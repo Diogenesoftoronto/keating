@@ -136,16 +136,16 @@ describe("GitHub source", () => {
     expect((await failure(createGitHubSource({ owner: "karpathy", repo: "micrograd" }, { fetch }).listFiles())).detail).toEqual({ code: "tree_truncated", directories: ["arch", "net"] });
   });
 
-  test("limits a listing to a folder and keeps repository paths; links are marked", async () => {
+  test("limits a listing to a folder and keeps repository paths; links and what may be run are marked", async () => {
     const { fetch } = fakeFetch({
       [`${API}/commits/HEAD`]: { body: recording.api[`${API}/commits/HEAD`] },
       [`${API}/git/trees/${recording.sha}:docs/a%20b?recursive=1`]: { body: { sha: "x", truncated: false, tree: [
         { path: "x.md", mode: "100644", type: "blob", sha: recording.sha, size: 4 }, { path: "in", mode: "040000", type: "tree" },
-        { path: "link", mode: "120000", type: "blob", size: 3 }, { path: "sub", mode: "160000", type: "commit" }, { path: "../evil", mode: "100644", type: "blob", size: 1 },
+        { path: "link", mode: "120000", type: "blob", size: 3 }, { path: "sub", mode: "160000", type: "commit" }, { path: "../evil", mode: "100644", type: "blob", size: 1 }, { path: "make", mode: "100755", type: "blob", size: 9 },
       ] } },
     });
     expect(await createGitHubSource({ owner: "karpathy", repo: "micrograd", subpath: "docs/a b" }, { fetch }).listFiles()).toEqual([
-      { path: "docs/a b/x.md", size: 4, blob: recording.sha }, { path: "docs/a b/link", size: 3, link: true }, { path: "docs/a b/sub", size: 0, link: true },
+      { path: "docs/a b/x.md", size: 4, blob: recording.sha }, { path: "docs/a b/link", size: 3, link: true }, { path: "docs/a b/sub", size: 0, link: true }, { path: "docs/a b/make", size: 9, runs: true },
     ]);
   });
 
@@ -268,6 +268,9 @@ describe("in-memory source", () => {
     expect((await createMemorySource({ files: Object.fromEntries(Object.entries(files).reverse()) }).describe()).sha).toBe(sha);
     expect((await createMemorySource({ files: { ...files, "src/a.ts": "export const a = 2;\n" } }).describe()).sha).not.toBe(sha);
     expect((await failure(source.readText("nope.ts"))).detail).toEqual({ code: "not_found", what: "path" });
+  });
+  test("takes a text for a program when its first line says what runs it", async () => {
+    expect(await createMemorySource({ files: { "bin/tides": "#!/bin/sh\n", "data/tides": "3 5 8\n" } }).listFiles()).toEqual([{ path: "bin/tides", size: 10, runs: true }, { path: "data/tides", size: 6 }]);
   });
   test("limits itself to a subpath", async () => expect(await paths(createMemorySource({ files, subpath: "/src/" }))).toEqual(["src/a.ts"]));
 });

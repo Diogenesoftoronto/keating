@@ -228,7 +228,7 @@ export function createGitHubSource(target: GitHubTarget, options: GitHubSourceOp
         const path = full(entry.path);
         if (entry.type === "tree" || !isSafeRepoPath(path)) return [];
         const link = entry.type === "commit" || entry.mode === "120000";
-        return [{ path, size: Number(entry.size) || 0, ...(isSha(entry.sha) ? { blob: entry.sha } : {}), ...(link ? { link: true as const } : {}) }];
+        return [{ path, size: Number(entry.size) || 0, ...(isSha(entry.sha) ? { blob: entry.sha } : {}), ...(link ? { link: true as const } : {}), ...(entry.mode === "100755" ? { runs: true as const } : {}) }];
       });
     },
 

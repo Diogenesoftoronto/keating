@@ -156,7 +156,7 @@
       {
         "heading": "What is read, and what is left out",
         "paragraphs": ["There are limits, because the whole lesson has to fit in a browser. A large repository is read in rounds: what the files read so far import comes first in the next round. Every group that was left out is listed with its count, so you can see what the lesson does not cover."],
-        "bullets": ["At most 1,500 files, 300 KB of one file and 30 MB of text in all.", "The finished index stays under 1.5 MB. The least important symbols of a very large repository are dropped to keep it there.", "Left out: generated and vendored files, lock files, binary files, pictures and other assets, links, submodules, and files that are too large or cannot be read."],
+        "bullets": ["At most 1,500 files, 300 KB of one file and 30 MB of text in all. Up to eight longer files of the project's own code are read too, each up to 1 MB.", "The finished index stays under 1.5 MB. The least important symbols of a very large repository are dropped to keep it there.", "Left out: generated and vendored files, lock files, binary files, pictures and other assets, links, submodules, and files that are too large or cannot be read."],
         "links": [{"label": "Which files are read", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/shared/codebase/select.ts"}]
       },
       {

@@ -148,20 +148,22 @@ A module is a folder of files that belong together. A folder with very little in
 | `name` | The command, the package, the script or the convention |
 | `reason` | The evidence in a sentence: "package.json declares the `keating` command" |
 
-A manifest often names a file that only exists once the project is built. Keating goes from there to the source, by the `outDir` and `rootDir` of the compiler's settings. Where there are several programs, the one that the README shows comes first.
+A manifest often names a file that only exists once the project is built. Keating goes from there to the source, by the `outDir` and `rootDir` of the compiler's settings.
+
+What comes first is what a stranger should open first. A program that the README runs or that has the name of the project counts for more than a tool beside it, and what lies in a folder of tests, examples, benchmarks or helpers counts for less. In a library it is the file that its users import. A header in C says only what there is, so the file with the functions that tests and examples call most follows it. Where nothing says where a project starts, it is the file that the most tests use.
 
 ## Limits
 
 | Limit | Default | What happens above it |
 | --- | --- | --- |
 | `maxFiles` | 1,500 | The files that matter least are not read |
-| `maxFileBytes` | 300,000 | The file is not read. Hand-written files are smaller. |
+| `maxFileBytes` | 300,000 | The file is not read, as it is nearly always data or a bundle. Up to eight very long files of the project's own code are, each up to 1 MB: those nearest to the top. `imgui.cpp` and `lodash.js` hold the work of a whole project. |
 | `maxTotalBytes` | 30,000,000 | As for `maxFiles` |
 | `maxIndexBytes` | 1,500,000 | The least important symbols lose their details, and then go |
 
 `buildCodebaseIndex(source, { limits })` takes others. They are written into the index.
 
-Some files are never read: those that a tool wrote (`generated`), code of others (`vendored`), `lockfile`, `binary`, `asset`, and `link` for symbolic links and submodules. A file that a tool wrote is known by its place, by its name or by a comment at its top that says so. A top folder called `coverage`, `target` or `out` is read when nothing in it looks like the output of a tool.
+Some files are never read: those that a tool wrote (`generated`), code of others (`vendored`), `lockfile`, `binary`, `asset`, and `link` for symbolic links and submodules. A file that a tool wrote is known by its place, by its name or by a comment at its top that says so. A top folder called `coverage`, `target` or `out` is read when nothing in it looks like the output of a tool. A folder such as `deps` or `contrib` holds the code of others when somebody's licence lies further down in it. A file whose name has no ending is read when it may be run and its first line says by what.
 
 When there is more than fits, three quarters of the room is for source. Tests get at most 15% of it, documents and settings 12%, and examples 3%. What they leave over goes to source. Within a group the README and the manifests at the top come first, then files whose name says that something starts there, and files near the top before those far down. Files are read in rounds, and a file that many of those read so far import moves forward. `skipped` says what was left out, as `too-large`, `over-file-budget`, `over-byte-budget` or `unreadable`.
 

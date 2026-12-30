@@ -1,6 +1,6 @@
 /** A folder on this computer as a source: what is listed, what is never handed out, and which commit or id it goes by. */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { appendFileSync, mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import fc from "fast-check";
@@ -72,6 +72,23 @@ describe("a folder that git looks after", () => {
     expect(files.index.files.map(({ path }) => path)).toContain("docs/größe.md");
     const { index } = await buildCodebaseIndex(createMemorySource({ files: Object.fromEntries(files.files) }));
     expect(index.files.map(({ hash }) => hash)).toEqual(files.index.files.map(({ hash }) => hash));
+  });
+
+  test("says which of its files may be run, with git and without", async () => {
+    const root = join(home, "tides");
+    makeRepository(root, [{ on: "2025-05-01T09:00:00Z", message: "Start", files: { "data/tides": "3 5 8\n", "README.md": "# Tides\n" } }]);
+    write(root, { "bin/tides": "#!/bin/sh\necho high\n" });
+    chmodSync(join(root, "bin/tides"), 0o755);
+    const running = async (source: RepoSource) => (await source.listFiles()).flatMap(({ path, runs }) => runs ? [path] : []);
+    expect(await running(createLocalSource(root))).toEqual(["bin/tides"]);
+    git(root, ["add", "bin/tides"]);
+    git(root, ["-c", "user.name=Mira Olsen", "-c", "user.email=mira@example.org", "commit", "-q", "-m", "Tell the tide"]);
+    expect(await running(createLocalSource(root))).toEqual(["bin/tides"]);
+    expect(await running(createLocalSource(root, { ref: "HEAD" }))).toEqual(["bin/tides"]);
+    const { index } = await buildCodebaseIndex(createLocalSource(root));
+    expect(index.files.map(({ path, language }) => `${path} ${language}`)).toEqual(["README.md markdown", "bin/tides shell"]);
+    rmSync(join(root, ".git"), { recursive: true });
+    expect(await running(createLocalSource(root))).toEqual(["bin/tides"]);
   });
 
   test("written in the encoding of an older editor keeps its accents, in the folder and at a commit", async () => {

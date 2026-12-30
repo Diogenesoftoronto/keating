@@ -49,6 +49,7 @@ export const ANALYSED_LANGUAGES = [
 
 /** Languages that lay a page out rather than say what a program does. */
 const PAGE_LANGUAGES = /^(?:html|css|scss|less|template)$/;
+export const isPageLanguage = (language: string): boolean => PAGE_LANGUAGES.test(language);
 
 /** The language that a repository is mostly written in, when there is no way to take that apart: nothing is known then of what its code holds and calls. */
 export function unreadLanguage(languages: ReadonlyArray<{ language: string; lines: number }>): string | null {
@@ -68,7 +69,7 @@ const DOCUMENT_LANGUAGES = new Set(["markdown", "restructuredtext", "asciidoc", 
 const DATA_LANGUAGES = new Set(["json", "yaml", "toml", "ini", "xml"]);
 
 const VENDORED_SEGMENTS = new Set([
-  "node_modules", "vendor", "vendored", "third_party", "third-party", "thirdparty", "bower_components", "jspm_packages",
+  "node_modules", "vendor", "vendored", "third_party", "third-party", "thirdparty", "3rdparty", "3rd-party", "3rd_party", "externals", "bower_components", "jspm_packages",
   "pods", "carthage", "godeps", "site-packages", ".venv", "venv", "virtualenv", ".yarn", ".pnpm", ".bundle",
 ]);
 
@@ -108,15 +109,19 @@ const BINARY_EXTENSIONS = new Set([
 const TEST_SEGMENTS = new Set([
   "test", "tests", "__tests__", "spec", "specs", "e2e", "__mocks__", "mocks", "fixtures", "__fixtures__",
   "testdata", "test-data", "testutil", "testutils", "snapshots", "golden", "cypress", "playwright", "integration-tests",
-  "fuzz_targets", "fuzz-targets",
+  "fuzz_targets", "fuzz-targets", "test-d", "test-dts", "test-types", "type-tests",
 ]);
+/** `tests-` begins the name of nothing that a project is made of. In .NET a project of tests is named after the one it tests: `Acme.Json.Tests`. */
+const TEST_FOLDER = /^tests[_-].+$|^(?:unit|integration|functional|e2e|end-to-end|smoke|acceptance|regression)[_-]?tests?$|\.(?:unit|integration|functional|e2e|smoke|acceptance|regression|system|performance|perf|component|architecture)?tests?$|\.test(?:console|apps?|sites?|host|projects?|util\w*|common|data|assets|support|helpers|objects?)$/;
 
 const TEST_FILE = /[._-](?:test|tests|spec|e2e|stories|bench)\.[a-z0-9]+$|^(?:packages\/[^/]+\/)?tests?(?:-[^/]+)?\.[cm]?[jt]sx?$|^tests?\.(?:c|cc|cpp|cxx|py|rb|php|pl|lua|sh)$|(?:^|\/)(?:test_[^/]+\.py|conftest\.py|[^/]+_test\.[cm]?[jt]sx?|[^/]+_test\.(?:go|py|rb|rs|c|cc|cpp|dart|exs)|[^/]+_spec\.rb|[^/]+(?:Test|Tests|TestCase|IT|Spec)\.(?:java|kt|kts|cs|php|swift|scala|groovy))$/;
 
 const EXAMPLE_SEGMENTS = new Set([
   "example", "examples", "sample", "samples", "demo", "demos", "playground", "playgrounds", "sandbox", "tutorial", "tutorials",
-  "benchmark", "benchmarks", "benches", "bench", "jmh", "docs", "doc", "website",
+  "benchmark", "benchmarks", "benches", "bench", "jmh", "docs", "doc", "website", "docs_src", "docs-src", "doc_src",
 ]);
+/** A class that says in its name that it only measures or shows the others. */
+const EXAMPLE_CLASS = /[a-z\d](?:Benchmarks?|Examples?|Samples?|Demo)\.(?:java|kt|kts|scala|cs|swift|php)$/;
 
 const DOC_NAMES = /^(?:readme|license|licence|copying|notice|authors|contributors|changelog|changes|history|news|contributing|code_of_conduct|security|support|maintainers|codeowners|governance|roadmap|todo|unlicense|patents|citation)(?:[.-][a-z0-9._-]*)?$/i;
 
@@ -138,7 +143,9 @@ export interface PathClass {
 
 function extensionOf(name: string): string {
   const dot = name.lastIndexOf(".");
-  return dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
+  const ending = name.slice(dot + 1);
+  // A script may be called after what it checks: `lists the 0.x versions`.
+  return dot > 0 && /^[\w+~-]+$/.test(ending) ? ending.toLowerCase() : "";
 }
 
 export function baseName(path: string): string {
@@ -201,7 +208,7 @@ export function isExamplePath(whole: string, home = ""): boolean {
   // Below `src/main/java` the directories spell a package name, such as `org.springframework.samples`.
   const directories = path.toLowerCase().replace(/((?:^|\/)src\/\w+\/(?:java|kotlin|scala|groovy)\/).*/, "$1").split("/").slice(0, -1);
   // A benchmark lying at the very top measures the project; one among the sources may be what the project does.
-  return /^bench(?:mark)?s?(?:[_-][^/]*)?\.\w+$/i.test(path) || directories.some((segment) => EXAMPLE_SEGMENTS.has(segment.replace(/^_+/, "")) || /[\s_.-](?:examples?|samples?|demos?)$|^(?:examples?|samples?|demos?)[\s_-](?:apps?|projects?|code)$/.test(segment));
+  return /^bench(?:mark)?s?(?:[_-][^/]*)?\.\w+$/i.test(path) || EXAMPLE_CLASS.test(path) || directories.some((segment) => EXAMPLE_SEGMENTS.has(segment.replace(/^_+/, "")) || /[\s_.-](?:examples?|samples?|demos?)$|^(?:examples?|samples?|demos?)[\s_-](?:apps?|projects?|code)$/.test(segment));
 }
 
 /** Scripts and tools kept beside a project for the people who work on it. */
@@ -209,9 +216,10 @@ export const isHelperPath = (path: string): boolean => /(?:^|\/)(?:scripts?|tool
 
 /**
  * Classify one path. The first rule that applies wins, in this order: vendored,
- * generated, lockfile, binary, asset, docs, test, build, config, source.
+ * generated, lockfile, binary, asset, docs, test, build, config, source. `runs`
+ * says that the file is marked as a program, which a script without an ending is.
  */
-export function classifyPath(path: string): PathClass {
+export function classifyPath(path: string, runs = false): PathClass {
   const directories = path.toLowerCase().split("/");
   const name = directories.pop() ?? "";
   const extension = extensionOf(name);
@@ -226,8 +234,7 @@ export function classifyPath(path: string): PathClass {
   if (BINARY_EXTENSIONS.has(extension) || name === ".ds_store") return { category: "binary", language: null };
   if (ASSET_EXTENSIONS.has(extension)) return { category: "asset", language: null };
 
-  // `test-d` holds tests of types, and `tests-` begins the name of nothing that a project is made of.
-  const inTests = directories.some((segment) => TEST_SEGMENTS.has(segment) || /^(?:tests[_-].+|test-d|type-tests)$/.test(segment))
+  const inTests = directories.some((segment) => TEST_SEGMENTS.has(segment) || TEST_FOLDER.test(segment))
     // Programs that throw random input at a library lie at the top. Deeper down, such a folder may be what a project does.
     || (/^fuzz(?:ing|ers?)?$/.test(directories[0] ?? "") && /^(?:c|cpp|rust|go|shell)$/.test(language ?? ""));
   const isCode = language !== null && PROGRAMMING_LANGUAGES.has(language);
@@ -245,9 +252,9 @@ export function classifyPath(path: string): PathClass {
   if (/[\w-]\.(?:config|conf|setup)\.[cm]?[jt]s$/.test(name) || /^\.[a-z0-9_-]+rc(?:\.[cm]?js)?$/.test(name)) return { category: "config", language };
   if (isCode) return { category: "source", language };
   if (name.startsWith(".") || language !== null) return { category: "config", language };
-  // No extension and no known name: a script when it sits where scripts live, otherwise an unidentified file.
+  // No extension and no known name: a script when it can be run or sits where scripts live, otherwise an unidentified file.
   const inScripts = directories.some((segment) => segment === "bin" || segment === "scripts" || segment === "exe" || segment === "hooks" || segment === "libexec");
-  return { category: !extension && inScripts ? "source" : "asset", language: null };
+  return { category: runs || (inScripts && !extension) ? inTests ? "test" : "source" : "asset", language: null };
 }
 
 /** What a program writes above its output. A sentence that only speaks of generated code does not start like that. */
