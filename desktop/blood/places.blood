@@ -10,8 +10,6 @@ const SECRET_BYTES: u64 = 32
 pub struct Places {
     /// Everything the learner has.
     data: str,
-    /// What may be thrown away.
-    cache: str,
     /// What came with the program, in a folder beside it.
     resources: str,
 }
@@ -23,11 +21,11 @@ pub struct CannotStart { message: str }
 /// Finds the folders. They need not exist yet.
 pub fn find_places() -> Places needs { std.sys.Env, std.sys.Process } fails { CannotStart } {
     let program = std.sys.Process.self_path() ?? ""
-    let (.Some(config), .Some(cache)) = (std.sys.config_dir(), std.sys.cache_dir()) else {
+    let .Some(config) = std.sys.config_dir() else {
         fail CannotStart { message: "Keating cannot find your home folder. Set HOME and start it again." }
     }
     let folder = std.path.parent(program) ?? "."
-    Places { data: std.path.join(config, DATA_FOLDER), cache: std.path.join(cache, DATA_FOLDER), resources: std.path.join(folder, "resources") }
+    Places { data: std.path.join(config, DATA_FOLDER), resources: std.path.join(folder, "resources") }
 }
 
 /// Makes a folder that only this user can open. One that is already there stays as it is.
@@ -79,28 +77,23 @@ priv fn set_variable(mut all: Vec<(str, str)>, name: str, value: str) {
     all.push((name.clone(), value.clone()))
 }
 
-/// What the local web server finds in its environment: the app's own, and the settings of the desktop app.
-pub fn server_environment(parent: Vec<(str, str)>, data: str, port: u16) -> Vec<(str, str)> {
-    let all = [(name.clone(), value.clone()) for (name, value) in parent if name != "KEATING_USER_SECRET"]
-    // Public settings of the account service. Somebody who starts the app from a terminal may set others.
-    for (name, value) in [("NOTORGANIC_ENABLED", "true"), ("NOTORGANIC_ISSUER", "https://api.notorganic.info"), ("NOTORGANIC_MAX_COST_MICROUSD", "100000")] {
-        if !(all.any { at => at.0 == name }) { set_variable(mut all, name, value) }
-    }
-    set_variable(mut all, "NITRO_HOST", "127.0.0.1")
-    set_variable(mut all, "NITRO_PORT", "$port")
-    set_variable(mut all, "KEATING_COURSES_STORAGE_DIR", std.path.join(data, "nitro/courses"))
-    set_variable(mut all, "KEATING_COURSES_PEAR_STORAGE_DIR", std.path.join(data, "nitro/courses-pear"))
-    all
-}
-
-/// The variables the host process itself gets. The secret and the server's settings go over its input.
+/// The variables the host process gets. The learner's secret goes over its input.
 pub fn host_environment(parent: Vec<(str, str)>) -> Vec<str> {
     ["$name=$value" for (name, value) in parent if one_of(name, ["PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "TMPDIR", "TZ", "XDG_RUNTIME_DIR"])]
 }
 
-/// What the app remembers from one start to the next, in a file of its own beside the learner's.
+/// Which colours the learner wants.
 @derive(Copy, Eq, Show)
-pub struct Remembered { port: u16 = 0, size: Size = Size {} }
+pub enum Theme { System, Light, Dark }
+
+/// What the app remembers from one start to the next, in a file of its own beside the learner's.
+@derive(Eq, Show)
+pub struct Remembered {
+    size: Size,
+    /// The model of the last lesson, as JSON.
+    model: str,
+    theme: Theme,
+}
 
 const REMEMBERED_FILE: str = "blood-app.json"
 
@@ -112,43 +105,28 @@ priv fn number_in(value: std.json.Value, name: str, low: u64, high: u64) -> Opti
 /// Reads what the last run wrote. Nothing in it is worth stopping for, so a damaged file counts as none.
 pub fn read_remembered(data: str) -> Remembered needs { std.sys.Fs } {
     let value = try {
-        std.json.Value.parse(std.text.from_utf8_lossy(std.sys.Fs.read_regular_bounded_nofollow(std.path.join(data, REMEMBERED_FILE), 4096)?))?
+        std.json.Value.parse(std.text.from_utf8_lossy(std.sys.Fs.read_regular_bounded_nofollow(std.path.join(data, REMEMBERED_FILE), 16384)?))?
     } catch { std.sys.IoError { .. } | std.json.Bad { .. } => .Null }
     let usual = Size {}
     Remembered {
-        port: (number_in(value, "port", 1024, 65535) ?? 0).to_u16(),
         size: Size {
             width: (number_in(value, "width", 400, 16384) ?? usual.width.to_u64()).to_i32(),
             height: (number_in(value, "height", 300, 16384) ?? usual.height.to_u64()).to_i32(),
-            filled: if value.get_view("filled") is .Some(filled) { filled.as_bool() ?? false } else { false },
+            filled: is_on(value, "filled"),
         },
+        model: if value.get_view("model") is .Some(model) { model.encode() } else { "" },
+        theme: match text_at(value, "theme") { "light" => .Light, "dark" => .Dark, _ => .System },
     }
 }
 
 pub fn write_remembered(data: str, r: Remembered) needs { std.sys.Fs } fails { std.sys.IoError } {
     let size = r.size
-    write_private(std.path.join(data, REMEMBERED_FILE), "{\"port\":${r.port},\"width\":${size.width},\"height\":${size.height},\"filled\":${size.filled}}\n")?
+    let theme: str = match r.theme { .System => "system", .Light => "light", .Dark => "dark" }
+    let model = if r.model.is_empty() { "null" } else { r.model.clone() }
+    write_private(std.path.join(data, REMEMBERED_FILE), "{\"width\":${size.width},\"height\":${size.height},\"filled\":${size.filled},\"theme\":\"$theme\",\"model\":$model}\n")?
 }
 
-/// A port of this computer's own address that nothing uses. The last one is asked for first, because what a
-/// page stores belongs to its address, port included.
-pub fn choose_port(last: u16) -> u16 needs { std.sys.Net } fails { std.sys.IoError } {
-    let fd = if last == 0 { std.sys.Net.listen(std.sys.SocketAddr.localhost(0), .{})? } else {
-        match try std.sys.Net.listen(std.sys.SocketAddr.localhost(last), .{}) {
-            .Ok(open) => open,
-            .Err(_) => std.sys.Net.listen(std.sys.SocketAddr.localhost(0), .{})?,
-        }
-    }
-    defer std.sys.Net.close_quiet(move fd)
-    std.sys.Net.local_port(fd)?
-}
-
-/// What the host is asked for before a page can be shown. `workspace` is the learner's folder.
-pub fn opening_calls(places: Places, workspace: str, secret: str, port: u16, parent: Vec<(str, str)>) -> Vec<HostCall> {
-    let variables = ["${json_text(name)}:${json_text(value)}" for (name, value) in server_environment(parent, places.data, port)]
-    [
-        HostCall { method: "needle.open", params: "{\"workspace\":${json_text(workspace)}}" },
-        HostCall { method: "store.open", params: "{\"directory\":${json_text(std.path.join(places.data, "p2p"))},\"secret\":\"$secret\",\"label\":\"desktop:linux\"}" },
-        HostCall { method: "server.start", params: "{\"entry\":${json_text(std.path.join(places.resources, "nitro/server/index.mjs"))},\"environment\":{${std.text.join(variables, ",")}}}" },
-    ]
+/// What the host is asked for as soon as it runs.
+pub fn opening_calls(places: Places, secret: str) -> Vec<HostCall> {
+    [HostCall { method: "store.open", params: "{\"directory\":${json_text(std.path.join(places.data, "p2p"))},\"secret\":\"$secret\",\"label\":\"desktop:linux\"}" }]
 }

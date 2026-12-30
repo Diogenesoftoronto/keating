@@ -18,7 +18,7 @@ import { CODEBASE_SCHEMA_VERSION, type CodebaseIndex, type CodebaseTour, type Fi
 import { MAX_EXCERPT_LINES, MAX_EXCERPT_TEXT } from "./validate.js";
 
 export interface BuildTourOptions {
-  /** Most stops to make; by default 8 to 20, by the size of the repository. */
+  /** Most stops to make; by default 10 to 20, by the size of the repository. */
   maxStops?: number;
 }
 
@@ -183,7 +183,7 @@ function orient(project: Project): Draft | null {
   const size = first ? `Most of it is ${languageName(first.language)}: ${plural(first.files, "file")} and ${first.lines.toLocaleString("en-US")} lines.` : "";
   const unread = notTakenApart(index);
   return {
-    kind: "orientation", file, startLine: start + 1, endLine: end + 1, title: `What ${tick(repo.name)} is for`,
+    kind: "orientation", file, startLine: start + 1, endLine: end + 1, title: `What ${tick(repo.subpath || repo.name)} is for`,
     opening: [summary && !/[.!?…]["')\]]*$/.test(summary) ? `${summary}.` : summary, size, unread ? `Keating cannot take ${unread} apart yet, so this tour shows only what stands around that code.` : "", license?.spdx ? `Anyone may use it under the ${license.spdx} licence.` : ""].filter(Boolean), closing: [],
   };
 }

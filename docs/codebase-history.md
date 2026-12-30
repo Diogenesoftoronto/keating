@@ -2,7 +2,7 @@
 
 Code shows what it does. It rarely shows why it is there. The people who made it often wrote that down when they made it: in a commit message, in a pull request, in the issue that started it, or in what they asked an AI assistant to do. Keating finds those words and shows them beside the code, with who wrote them and when.
 
-This guide is about the reason behind one place: a file, some lines, or one change. The code is in [`shared/codebase/why`](../shared/codebase/why). The story of a whole repository, with its people and turning points, is told by [`shared/codebase/story`](../shared/codebase/story). Both use the same rules for finding a reason, so they do not disagree.
+This guide is about the reason behind one place: a file, some lines, or one change. [Learn a codebase](codebase-learning.md) is about the rest. The code is in [`shared/codebase/why`](../shared/codebase/why). The story of a whole repository, with its people and turning points, is told by [`shared/codebase/story`](../shared/codebase/story). Both use the same rules for finding a reason, so they do not disagree.
 
 What people wrote is what they meant to do. The code is what they did. A learner needs both, and Keating never shows the first as proof of the second.
 

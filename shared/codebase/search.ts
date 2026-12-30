@@ -268,10 +268,11 @@ function ownersOf({ symbols }: IndexedFile, lines: readonly string[]): Int32Arra
   return owners;
 }
 
-function placesFor(index: CodebaseIndex, files: FileTexts | undefined, asked: Query): Place[] {
+function* placesFor(index: CodebaseIndex, files: FileTexts | undefined, asked: Query): Generator<void, Place[]> {
   const places: Place[] = [];
   const terms = termsOf(asked);
-  index.files.forEach((file, at) => {
+  for (const [at, file] of index.files.entries()) {
+    yield;
     const folder = file.path.slice(0, file.path.lastIndexOf("/") + 1);
     const [around, itself] = [new Array<number>(terms).fill(0), new Array<number>(terms).fill(0)];
     const own = new Set<number>();
@@ -313,7 +314,7 @@ function placesFor(index: CodebaseIndex, files: FileTexts | undefined, asked: Qu
       hear(symbol.parent, IN_PARENT, asked, said);
       places.push({ file: at, symbol, isImport: false, said, own: named, hits: within });
     });
-  });
+  }
   return places;
 }
 
@@ -408,18 +409,32 @@ function resultOf(index: CodebaseIndex, files: FileTexts | undefined, asked: Que
   return { ...named, ...range, preview: symbol.doc && answers(symbol.doc) > answers(head) ? symbol.doc : head };
 }
 
+/** Places weighed between two steps of a search. */
+const WEIGHED_AT_ONCE = 200;
+
 /** Ranked places for a question, best first. Every range lies inside its file, so a result can be cited as it is. */
-export function searchCodebase(index: CodebaseIndex, query: string, { files, limit = 20 }: SearchOptions = {}): SearchResult[] {
+export function searchCodebase(index: CodebaseIndex, query: string, options: SearchOptions = {}): SearchResult[] {
+  const steps = searchSteps(index, query, options);
+  for (;;) {
+    const step = steps.next();
+    if (step.done) return step.value;
+  }
+}
+
+/** The same search in small steps, for a page that has to answer to its reader in between, or to give up when the question changes. */
+export function* searchSteps(index: CodebaseIndex, query: string, { files, limit = 20 }: SearchOptions = {}): Generator<void, SearchResult[]> {
   const asked = readQuery(query);
   if (!asked || !(limit >= 1)) return [];
-  const places = placesFor(index, files, asked);
+  const places = yield* placesFor(index, files, asked);
   const weights = weightsOf(places, index.files.reduce((sum, { symbols }) => sum + symbols.length + 1, 0), asked);
   const full = asked.words.reduce((total, _, term) => total + weights[term]!, 0);
   const average = index.files.reduce((sum, { rank }) => sum + rank, 0) / index.files.length;
   const home = homeOf(index.files, index.repo.subpath);
   const kinds = index.files.map(({ category, language, path }) => category === "test" ? 0.6 : isExamplePath(path, home) ? 0.7 : category !== "source" || language === "html" ? 0.75 : 1);
 
-  const found = places.map((place) => {
+  const found: Array<{ place: Place; window: Place["hits"]; score: number }> = [];
+  for (const [at, place] of places.entries()) {
+    if (at % WEIGHED_AT_ONCE === 0) yield;
     const file = index.files[place.file]!;
     const { sum, window } = bestLines(place, weights);
     const met = new Map<number, number>();
@@ -427,8 +442,9 @@ export function searchCodebase(index: CodebaseIndex, query: string, { files, lim
     const answered = asked.words.reduce((total, _, term) => total + weights[term]! * Math.min(1, Math.max(place.said[term]!, met.get(term) ?? 0)), 0);
     const score = (sum * (full ? 0.25 + 0.75 * answered / full : 1) + nameBonus(file, place, window, asked, weights))
       * kinds[place.file]! * (place.isImport ? 0.4 : !place.symbol ? 0.85 : place.symbol.exported ? 1.15 : 1) * (1 + 0.3 * file.rank / (file.rank + average || 1));
-    return { place, window, score };
-  }).sort((a, b) => b.score - a.score);
+    found.push({ place, window, score });
+  }
+  found.sort((a, b) => b.score - a.score);
   // One file should not fill the list: each further place in it counts for less.
   const taken = new Map<number, number>();
   const ranked = found.map(({ score, ...rest }) => {

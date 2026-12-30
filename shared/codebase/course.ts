@@ -21,6 +21,7 @@ import { distancesFrom } from "./graph.js";
 import { shortHash } from "./hash.js";
 import { notTakenApart } from "./tour.js";
 import type { CodebaseStory } from "./story-types.js";
+import { subjectOf, titleOfSubject } from "./subject.js";
 import type { CodebaseIndex, CodebaseTour, FileTexts, QuestionBank, TourStop } from "./types.js";
 
 export * from "./course-types.js";
@@ -206,8 +207,8 @@ class Planner {
     const unread = notTakenApart(this.#index);
     return {
       schemaVersion: COURSE_SCHEMA_VERSION, repo: { owner: repo.owner, name: repo.name, sha: repo.sha }, seed: this.#maker.seed,
-      title: `${repo.name}, from the inside`,
-      promise: units.length ? `When you finish, you can explain how ${repo.name} works, find your way in its code, tell what a change would touch, and plan one yourself.` : unread ? `Most of ${repo.name} is ${unread}, which Keating cannot take apart yet. So there are no questions about it that its code could settle.` : `There is too little code in ${repo.name} to ask fair questions about.`,
+      title: `${titleOfSubject(repo)}, from the inside`,
+      promise: units.length ? `When you finish, you can explain how ${subjectOf(repo)} works, find your way in its code, tell what a change would touch, and plan one yourself.` : unread ? `Most of ${subjectOf(repo)} is ${unread}, which Keating cannot take apart yet. So there are no questions about it that its code could settle.` : `There is too little code in ${subjectOf(repo)} to ask fair questions about.`,
       units,
     };
   }
@@ -445,11 +446,11 @@ class Planner {
     const own = readingOfReadme(maker);
     const lay = [...pool("wire"), ...pool("files")];
     return {
-      kind: "orientation", id: "orientation", title: "Find your way around", outcome: `say what ${repo.name} is for, name its main parts, and open the right file for what you need`,
+      kind: "orientation", id: "orientation", title: "Find your way around", outcome: `say what ${subjectOf(repo)} is for, name its main parts, and open the right file for what you need`,
       modules: [...new Set([".", ...parts.map((part) => part.module)])].filter((path) => modules.some((module) => module.path === path)), pool, keep: [pool("parts"), lay].flatMap((made) => made.find((one) => one !== null) ?? []),
       asks: [["find", "parts", "wire", "impact", "shape"], ["shape", "find", "impact", "parts"], ["find", "impact", "shape", "wire"]],
       lessons: [
-        { title: `What ${repo.name} is made of`, steps: [() => [...this.#stops("orientation"), own], () => [readingOfExample(maker)], () => pool("parts"), () => lay, () => this.#stops("layout")] },
+        { title: `What ${subjectOf(repo)} is made of`, steps: [() => [...this.#stops("orientation"), own], () => [readingOfExample(maker)], () => pool("parts"), () => lay, () => this.#stops("layout")] },
         {
           title: "Which file would you open?",
           steps: [

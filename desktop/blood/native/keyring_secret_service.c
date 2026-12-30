@@ -78,12 +78,12 @@ int32_t kk_open(int32_t ask) {
 	SecretCollection *place = NULL;
 	if (service) place = secret_collection_for_alias_sync(service, SECRET_COLLECTION_DEFAULT, SECRET_COLLECTION_NONE, stopper(), &error);
 	if (service && !error) {
-		if (!place && ask) place = secret_collection_create_sync(service, "Default keyring", SECRET_COLLECTION_DEFAULT, SECRET_COLLECTION_CREATE_NONE, stopper(), &error);
+		if (!place && (ask & KK_MAKE)) place = secret_collection_create_sync(service, "Default keyring", SECRET_COLLECTION_DEFAULT, SECRET_COLLECTION_CREATE_NONE, stopper(), &error);
 		if (!place) result = KK_LOCKED;
 		else if (!secret_collection_get_locked(place)) result = KK_DONE;
 		else {
 			GList objects = { .data = place };
-			result = ask && secret_service_unlock_sync(service, &objects, stopper(), NULL, &error) > 0 ? KK_DONE : KK_LOCKED;
+			result = (ask & KK_UNLOCK) && secret_service_unlock_sync(service, &objects, stopper(), NULL, &error) > 0 ? KK_DONE : KK_LOCKED;
 		}
 	}
 	g_clear_error(&error);
@@ -139,6 +139,9 @@ int32_t kk_names(const uint8_t *kind, size_t kind_len, const uint8_t *owner, siz
 
 int32_t kk_keep(const uint8_t *kind, size_t kind_len, const uint8_t *owner, size_t owner_len, const uint8_t *name, size_t name_len,
 	const uint8_t *label, size_t label_len, const uint8_t *secret, size_t secret_len) {
+	// Storing in a closed keyring would make the system ask a person who may have said no already.
+	int32_t place = kk_open(0);
+	if (place != KK_DONE) return place;
 	Call call;
 	if (!begin(&call, kind, kind_len, owner, owner_len, name, name_len)) return end(&call, KK_MISSING);
 	char *shown = g_strndup((const char *)label, label_len);

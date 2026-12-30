@@ -20,7 +20,7 @@ export const FLASK = {
   level: "src/flask", answer: "src/flask/globals.py", short: 100,
 };
 export const codebaseQuestion = "Eight of these lean on one file shorter than a hundred lines. Which one?";
-export const codebaseChoices = ["__init__.py", "app.py", "globals.py", "wrappers.py"].map(name => ({ name, id: `${FLASK.level}/${name}` }));
+export const codebaseChoices = ["__init__.py", "app.py", "globals.py", "wrappers.py"].map(name => ({ id: `${FLASK.level}/${name}`, label: name }));
 export const courseUnits = [
   "Find your way around", "Follow one call from start to end", "Inside `src/flask`", "Inside `src/flask/sansio`",
   "Inside `src/flask/json`", "How it is tested", "Make a change",

@@ -1,6 +1,7 @@
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import type { CodebaseStory } from "../../../../shared/codebase/index.js";
+import type { IndexerRequest, IndexerResults } from "../../keating/codebase/indexer.worker";
 import type { CodebaseProgress } from "../../keating/codebase/progress";
 import type { SavedCodebase } from "../../keating/codebase/store";
 import type { BrowserQuestionJudgement } from "../../keating/judgement/browser-grading";
@@ -32,6 +33,8 @@ export interface CodebaseVisit {
 	later(path: string, at: number): Promise<CodebaseVisit>;
 	/** What this device has written down about the learner and the repository. */
 	progress(key: string): Promise<CodebaseProgress>;
+	/** What the page has sent to the tutor, on a site that has one. */
+	sent(): Promise<string[]>;
 	/** The self-paced courses on this device, the latest first. */
 	courses(): Promise<StoredCourse[]>;
 	close(): Promise<void>;
@@ -50,6 +53,10 @@ export interface VisitOptions {
 	model?: Scripted;
 	/** Reads answers in words. Without it they are read as on a device where nobody set up a judge. */
 	judge?(answer: { id: string; question: string; learnerAnswer: string }): BrowserQuestionJudgement | Promise<BrowserQuestionJudgement>;
+	/** Does what the worker does that reads repositories. Without it nothing is read. */
+	indexer?(request: IndexerRequest): Promise<IndexerResults[keyof IndexerResults]> | IndexerResults[keyof IndexerResults];
+	/** What the tutor has said before, on a site that has one. */
+	replies?: Array<{ text: string; at: number }>;
 	/** Answers for addresses outside the site, by their start. Anything else outside is refused. */
 	outside?: Record<string, (url: URL) => unknown>;
 	viewport?: { width: number; height: number };
@@ -84,12 +91,36 @@ const DOUBLES: ReadonlyArray<{ asked: string; from: string; module(file: string)
 	};` },
 ];
 
+/** Asks the test wherever the page would start a worker. */
+const INDEXER = `window.Worker = class extends EventTarget {
+	terminate() {}
+	async postMessage(request) {
+		const response = await fetch("/indexer", { method: "POST", body: JSON.stringify(request) });
+		const data = response.ok ? { kind: "done", result: await response.json() } : { kind: "failed", message: await response.text() };
+		this.dispatchEvent(new MessageEvent("message", { data }));
+	}
+};`;
+
+/** The parts of a conversation that talk to a model or an account. What the codebase pages put around them is the real thing. */
+const CONVERSATION: Readonly<Record<string, string>> = {
+	"src/components/AssistantChatPanel.tsx": `
+		import { ReaderReply } from "./documents/ReaderReply";
+		const send = async (text) => { (window.sent ??= []).push(text); };
+		export const AssistantChatPanel = ({ reader }) => <section aria-label="Conversation">
+			{window.scripted.replies.map(({ text, at }) => <ReaderReply key={at} reader={reader} content={text} writtenAt={at} />)}
+			{reader.footer({ session: "s", reply: "", draft: "", failed: false, busy: false, send })}
+		</section>;`,
+	"src/components/ChatsAbout.tsx": "export const ChatsAbout = () => null;",
+	"src/components/documents/tutor-access.tsx": `export const useTutorAccess = () => ["account", () => undefined]; export const TutorAccessPrompt = () => null;`,
+	"src/hooks/useKeatingAgent.tsx": "export const useKeatingAgent = ({ document }) => { window.tutorPrompt = document.prompt; return { chatPanelRef: { current: null }, dialogs: null }; };",
+};
+
 /**
  * The pages for learning a codebase and those of self-paced courses, built as
  * they are for a visitor and opened in a real browser. The tutor is left out,
- * because it talks to a model.
+ * because it talks to a model, unless `tutor` asks for all of it but that.
  */
-export async function openCodebaseSite(): Promise<CodebaseSite> {
+export async function openCodebaseSite({ tutor = false }: { tutor?: boolean } = {}): Promise<CodebaseSite> {
 	const web = resolve(import.meta.dir, "../../..");
 	const entry = resolve(web, "src/test/codebase-site-fixture.tsx");
 	const built = await Bun.build({
@@ -107,7 +138,7 @@ export async function openCodebaseSite(): Promise<CodebaseSite> {
 			},
 		}],
 		files: {
-			[resolve(web, "src/components/codebase/CodeTutor.tsx")]: "export default () => <p>The tutor</p>;",
+			...(tutor ? Object.fromEntries(Object.entries(CONVERSATION).map(([path, code]) => [resolve(web, path), code])) : { [resolve(web, "src/components/codebase/CodeTutor.tsx")]: "export default () => <p>The tutor</p>;" }),
 			[entry]: `
 				import "../base.css";
 				import "../../styled-system/styles.css";
@@ -165,8 +196,8 @@ export async function openCodebaseSite(): Promise<CodebaseSite> {
 			const output = outputs.get(pathname);
 			if (output) return new Response(output);
 			if (pathname === "/nothing.js") return new Response("export const env = {}, Tokenizer = undefined, pipeline = undefined; export default {};", { headers: { "Content-Type": "text/javascript" } });
-			// Nothing has been prepared for this site.
-			if (/\.\w+$/.test(pathname)) return new Response(null, { status: 404 });
+			// Nothing has been prepared for this site. A page about a file is called after it.
+			if (/\.\w+$/.test(pathname) && !pathname.startsWith("/code/")) return new Response(null, { status: 404 });
 			return new Response(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Keating</title><script type="importmap">${imports}</script>${styles}<main></main><script type="module" src="/app.js"></script></html>`, { headers: { "Content-Type": "text/html" } });
 		},
 	});
@@ -174,9 +205,10 @@ export async function openCodebaseSite(): Promise<CodebaseSite> {
 	const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE });
 
 	return {
-		async visit({ path, at, kept = [], learning = [], model, judge, outside = {}, viewport = { width: 1280, height: 900 } }) {
+		async visit({ path, at, kept = [], learning = [], model, judge, indexer, replies = [], outside = {}, viewport = { width: 1280, height: 900 } }) {
 			const context = await browser.newContext({ viewport, reducedMotion: "reduce" });
-			await context.addInitScript((scripted: object) => { Object.assign(window, { scripted }); }, { model: model !== undefined, judge: judge !== undefined });
+			await context.addInitScript((scripted: object) => { Object.assign(window, { scripted }); }, { model: model !== undefined, judge: judge !== undefined, replies });
+			if (indexer) await context.addInitScript(INDEXER);
 			const problems: string[] = [];
 			const scripted = async (route: any, answer: () => string | Promise<string>) => {
 				try { await route.fulfill({ body: await answer() }); }
@@ -186,6 +218,7 @@ export async function openCodebaseSite(): Promise<CodebaseSite> {
 				const url = new URL(route.request().url());
 				if (url.pathname === "/kept.json") return route.fulfill({ json: { codebases: kept, learning } });
 				if (model && url.pathname === "/model") return scripted(route, () => model(route.request().postDataJSON()));
+				if (indexer && url.pathname === "/indexer") return scripted(route, async () => JSON.stringify(await indexer(route.request().postDataJSON())));
 				if (judge && url.pathname === "/judge") return scripted(route, async () => JSON.stringify(await judge(route.request().postDataJSON())));
 				if (url.origin === server.url.origin) return route.continue();
 				const answer = Object.entries(outside).find(([start]) => url.href.startsWith(start))?.[1](url);
@@ -208,6 +241,7 @@ export async function openCodebaseSite(): Promise<CodebaseSite> {
 					page, problems,
 					async later(next, when) { await page.close(); return open(next, when); },
 					progress: (key) => page.evaluate((key: string) => (window as unknown as { loadProgress(key: string): Promise<CodebaseProgress> }).loadProgress(key), key),
+					sent: () => page.evaluate(() => (window as unknown as { sent?: string[] }).sent ?? []),
 					courses: () => page.evaluate(() => (window as unknown as { loadCourses(): Promise<StoredCourse[]> }).loadCourses()),
 					close: () => context.close(),
 				};

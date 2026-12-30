@@ -17,6 +17,7 @@ export { createHistoryReader } from "./story/reader.js";
 export { reasonsBehind, type Behind, type Note, type Reasoning } from "./story/reasons.js";
 export { buildStoryQuestions, type BuildStoryQuestionsOptions } from "./story/questions.js";
 export { createSources, type SourceOptions, type Sources } from "./story/sources.js";
+export { buildStoryUnits } from "./story/units.js";
 export { isStoryOf, validateCodebaseStory } from "./story/validate.js";
 export { analyseFile, type FileOutline } from "./analyse/index.js";
 export { buildCodebaseIndex, type BuildIndexOptions, type BuiltIndex } from "./build.js";
@@ -28,6 +29,7 @@ export {
   type AskedSession, type CheckpointPlace, type ReadRecordFile, type ReadSessionsOptions, type RecordAddress, type RecordedCheckpoint, type RecordedSession, type RecordFile, type RecordsHome,
 } from "./entire.js";
 export { clip, plainText } from "./plain.js";
+export { subjectOf, titleOfSubject } from "./subject.js";
 export {
   arrange, atlasPlate, buildAtlas, linkKey, plateCaption,
   type Atlas, type AtlasDoor, type AtlasKind, type AtlasLibrary, type AtlasLink, type AtlasNeighbour, type AtlasNode, type AtlasPlate, type AtlasProof,
@@ -52,7 +54,7 @@ export {
   type RepoFileEntry, type RepoSource, type RepoSourceErrorDetail,
 } from "./source.js";
 export { buildQuestions, type BuildQuestionsOptions } from "./questions.js";
-export { searchCodebase, type SearchOptions } from "./search.js";
+export { searchCodebase, searchSteps, type SearchOptions } from "./search.js";
 export { buildTour, notTakenApart, type BuildTourOptions } from "./tour.js";
 export { validateChangeWalkthrough, validateCodebaseIndex, validateCodebaseTour, validateQuestionBank } from "./validate.js";
 export { asShown, authorsWords, headingOf, isSilent, isTold, saysMore, shortNumber, silenceOf, tellApart, tellOnce, titleOf, whatWasSaid, whyChange, whyReview, type CutQuote, type Evidence, type Said, type SaidOptions, type ToldChange, type WhyChange } from "./why/changes.js";

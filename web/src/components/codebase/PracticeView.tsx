@@ -73,6 +73,7 @@ export function PracticeRoundView({ round, change, start, leave }: { round: Prac
 	const right = Object.values(round.credits).filter((credit) => credit >= 1).length;
 	const total = round.questions.length;
 
+	if (!total) return <EmptyState heading="Nothing to ask here" glyph="quiz" actions={<Button onClick={leave}>Choose something else</Button>}>There are no questions about that in this version of the code.</EmptyState>;
 	if (!question) {
 		const again = composeRound(desk.questions, desk.progress, { ...round.about, now: Date.now() });
 		return <div className="cb-start" ref={card} tabIndex={-1}>

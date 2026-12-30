@@ -14,6 +14,7 @@ import { DesktopCredentialService } from "./credential-service.js";
 import { CredentialVault } from "./credential-vault.js";
 import { DesktopOAuthLifecycle } from "./oauth-lifecycle.js";
 import { registerOAuthIpc } from "./oauth-ipc.js";
+import { choosePagePort } from "./page-port.js";
 import {
 	startPackagedNitro,
 	type NitroRuntime,
@@ -23,6 +24,7 @@ import { registerNativeIpc } from "./native-ipc.js";
 import { registerOfflineIpc } from "./offline-ipc.js";
 import { OfflineModels } from "./offline-models.js";
 import { OFFLINE_MODEL } from "./offline-contract.js";
+import { joinInBackground } from "./join-in-background.js";
 import { DesktopLifecycle } from "./lifecycle.js";
 import { installDesktopPermissionPolicy } from "./permissions.js";
 import { resolveDesktopRuntimePaths } from "./runtime-paths.js";
@@ -149,6 +151,7 @@ async function getP2PStore(): Promise<P2PStore> {
 			storageDir: join(app.getPath("userData"), "p2p"),
 			userSecret,
 			label: `desktop:${process.platform}`,
+			joinSwarm: joinInBackground,
 		});
 	});
 }
@@ -253,7 +256,7 @@ async function ensurePackagedNitro(): Promise<NitroRuntime> {
 			resourcesPath: process.resourcesPath,
 			userData: app.getPath("userData"),
 		});
-		return startPackagedNitro(paths);
+		return startPackagedNitro(paths, { findPort: () => choosePagePort(app.getPath("userData")) });
 	});
 }
 

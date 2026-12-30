@@ -64,7 +64,7 @@ export function tourToMarkdown(tour: CodebaseTour, index: CodebaseIndex, options
   const order = new Map(tour.stops.map(({ id }, at) => [id, at + 1]));
   const what = index.readme?.summary;
   return page([
-    `# A tour of ${code(repo.name)}`,
+    `# A tour of ${repo.subpath ? `${code(repo.subpath)} in ` : ""}${code(repo.name)}`,
     what && prose(what),
     `${repo.dirty ? "The files as they were when this was written, with changes that were not committed." : `Commit \`${shortId(repo.sha)}\`${repo.committedAt ? ` of ${dayOf(repo.committedAt)}` : ""}.`} The ${tour.stops.length} stops build on each other, so take them in order.`,
     ...tour.stops.flatMap((stop, at) => [
@@ -111,7 +111,7 @@ export function solve({ question, citations, quotes = [], kind }: CodebaseQuesti
 }
 
 /** The questions first and all answers after them, so that nobody reads one by accident. */
-function exam(bank: QuestionBank, options: PageOptions): Array<string | false> {
+export function exam(bank: { questions: readonly CodebaseQuestion[] }, options: PageOptions): Array<string | false> {
   return [
     ...bank.questions.flatMap((one, at) => [`### ${at + 1}. ${KINDS[one.kind] ?? one.kind} (${one.difficulty})`, ...ask(one)]),
     "## Answers",

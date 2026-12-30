@@ -17,8 +17,8 @@ const usage = [
   "Modes: " + OPENUI_DIAGNOSTIC_MODES.join(", "),
   "Cues: " + OPENUI_DIAGNOSTIC_CUES.join(", "),
   "",
-  "From the repository root",
-  "  rtk bun src/cli/main.ts openui-diagnostics web/src/keating/openui/examples/november-audit.json --cue implicit-action --view unmet --limit 2",
+  "For example",
+  "  keating openui-diagnostics export.json --cue implicit-action --view unmet --limit 2",
 ].join("\n");
 
 export function runOpenUiDiagnosticCommand(args: string[]): void {

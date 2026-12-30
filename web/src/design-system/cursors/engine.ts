@@ -48,6 +48,9 @@ function topLayerRoot(node: Element): Element | null {
 	return null;
 }
 
+/** When to look again at what is under a pointer that stays still after a press: a menu closes at once, another page takes a while to arrive. */
+const RECHECK_MS = [120, 500, 1_500, 4_000];
+
 /** Switches Keating cursors on for this document. Returns the function that switches them off again. */
 export function startKeatingCursors(): () => void {
 	if (!cursorsSupported()) return () => {};
@@ -79,7 +82,7 @@ export function startKeatingCursors(): () => void {
 	const reduceQuery = window.matchMedia?.("(prefers-reduced-motion: reduce)");
 	const moving = () => html.getAttribute("data-reduce-motion") !== "true" && !reduceQuery?.matches;
 	const at = { x: 0, y: 0, held: false, inside: false, node: null as Element | null };
-	let last = "", live = false, frame = 0, idle = 0, recheck = 0, top: Element | null = null, stale = false;
+	let last = "", live = false, frame = 0, idle = 0, rechecks: number[] = [], top: Element | null = null, stale = false;
 	// What the pointer is over changes far less often than it moves: resolve once per element, held and busy state.
 	let resolved: { node: Element; held: boolean; busy: boolean; at: number; target: PixelTarget } | null = null;
 	const RESOLVE_MS = 250; // still notices an element that turns disabled or busy under a moving pointer
@@ -245,8 +248,8 @@ export function startKeatingCursors(): () => void {
 	const onUp = () => {
 		at.held = false;
 		refresh();
-		window.clearTimeout(recheck);
-		recheck = window.setTimeout(look, 120);
+		rechecks.forEach((timer) => window.clearTimeout(timer));
+		rechecks = RECHECK_MS.map((wait) => window.setTimeout(look, wait));
 	};
 	const onLeave = () => { at.inside = false; schedule(); };
 	const onOut = (e: MouseEvent) => { if (!e.relatedTarget) onLeave(); };
@@ -276,7 +279,7 @@ export function startKeatingCursors(): () => void {
 		if (frame) cancelAnimationFrame(frame);
 		if (motionFrame) cancelAnimationFrame(motionFrame);
 		window.clearTimeout(idle);
-		window.clearTimeout(recheck);
+		rechecks.forEach((timer) => window.clearTimeout(timer));
 		layer.remove();
 		style.remove();
 		html.removeAttribute("data-keating-cursors");

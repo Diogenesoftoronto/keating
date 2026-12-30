@@ -12,6 +12,8 @@ shareable extern service KeyringApi {
     fn stop() -> () = "kk_stop"
 }
 
+const KK_UNLOCK: i32 = 1
+const KK_MAKE: i32 = 2
 const KK_DONE: i32 = 0
 const KK_NOTHING: i32 = 1
 const KK_MISSING: i32 = 4
@@ -27,8 +29,8 @@ pub struct KeyringClosed {}
 
 /// One secret text for each name. Every call may wait for the learner. One task makes them, except `stop`.
 pub shareable service Keyring {
-    /// Whether the keyring is open. With `ask` the system asks the learner to open it.
-    fn is_open(ask: bool) -> bool
+    /// Whether the keyring is open. The system may ask the learner to `unlock` a locked one, or to `make` the first.
+    fn is_open(unlock: bool, make: bool) -> bool
     fn find(name: str) -> Option<str> fails { KeyringClosed }
     fn names() -> Vec<str> fails { KeyringClosed }
     fn keep(name: str, secret: str) -> () fails { KeyringClosed }
@@ -57,7 +59,7 @@ priv fn find_entry(kind: str, owner: str, name: str) -> Option<str> needs { Keyr
 
 /// The keyring of this system.
 pub layer Keyring.System: Keyring needs { KeyringApi } {
-    fn is_open(ask: bool) -> bool { KeyringApi.open(if ask { 1 } else { 0 }) == KK_DONE }
+    fn is_open(unlock: bool, make: bool) -> bool { KeyringApi.open((if unlock { KK_UNLOCK } else { 0 }) + (if make { KK_MAKE } else { 0 })) == KK_DONE }
     fn find(name: str) -> Option<str> fails { KeyringClosed } { find_entry(CREDENTIAL_KIND, APP_ID, name)? }
     fn names() -> Vec<str> fails { KeyringClosed } {
         let len: u64 = 0

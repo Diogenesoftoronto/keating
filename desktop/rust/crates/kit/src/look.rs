@@ -1,9 +1,15 @@
 //! What everything is drawn with: the web app's colours and measures, changed
 //! by what the learner asked for.
 
-use gpui::{App, Global, Hsla, Pixels, Rgba, px};
+use gpui::{App, Global, Hsla, Pixels, Rems, Rgba, px, rems};
 
 use crate::fonts::Fonts;
+
+/// One `rem` of the web app's style sheets, whose pages are set 30 % larger than usual. Measures
+/// can be copied from there as they are: `rem(0.4808)`.
+pub fn rem(web: f32) -> Rems {
+    rems(web * 1.3)
+}
 
 /// The four colour schemes of the web app.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -205,10 +211,9 @@ impl Look {
         self.choices.scheme != Scheme::Light
     }
 
-    /// The size that every measure is a part of. All sizes in the kit are in `rems`, as in the web
-    /// app's style sheets, so that everything grows with the text.
-    pub fn rem(&self) -> Pixels {
-        px(20.8 * self.scale())
+    /// The size of ordinary text. Every measure is a part of it, so that all grows together.
+    pub fn text_size(&self) -> Pixels {
+        px(16.0 * self.scale())
     }
 
     /// How much larger than usual the learner wants the text.

@@ -31,7 +31,13 @@ export interface ReleaseRecord {
 const TAG = /^(?<prefix>|.{0,80}?[^\d.])v?(?<version>\d+(?:\.\d+)+)(?<rest>[-.+_]?(?:a|b|c|rc|alpha|beta|dev|pre|preview|next|canary|snapshot|nightly|post|final|ga|release)?[\w.+-]*)$/i;
 const PRE = /(?:a|b|c|rc|alpha|beta|dev|pre|preview|next|canary|snapshot|nightly)[\d.-]*/i;
 
-interface Named { prefix: string; numbers: number[]; isPre: boolean }
+interface Named {
+  prefix: string;
+  numbers: number[];
+  isPre: boolean;
+  /** `1.2.0-3`: npm counts like this towards a version, and packages count on from one. Either way, the version without it comes first. */
+  isNumbered: boolean;
+}
 
 function parseVersion(text: string): Named | null {
   const found = TAG.exec(text.trim())?.groups;
@@ -40,7 +46,7 @@ function parseVersion(text: string): Named | null {
   if (/^[-.]?x\b|\b(?:maint(?:enance)?|branch|latest)\b/i.test(found.rest ?? "")) return null;
   const numbers = found.version!.split(".").map(Number);
   // A date such as 2024.01.05 counts the days, not the changes; the first two parts still name a release.
-  return numbers.some((part) => part > 99_999) ? null : { prefix: (found.prefix ?? "").toLowerCase().replace(/[-_/@ ]+$/, "").replace(/^(?:release|version|ver|rel)$/, ""), numbers, isPre: PRE.test(found.rest ?? "") };
+  return numbers.some((part) => part > 99_999) ? null : { prefix: (found.prefix ?? "").toLowerCase().replace(/[-_/@ ]+$/, "").replace(/^(?:release|version|ver|rel)$/, ""), numbers, isPre: PRE.test(found.rest ?? "") || /^-0\b/.test(found.rest ?? ""), isNumbered: /^-\d/.test(found.rest ?? "") };
 }
 
 const keyOf = (numbers: readonly number[]) => { const parts = [...numbers]; while (parts.length > 2 && parts.at(-1) === 0) parts.pop(); return parts.join("."); };
@@ -58,10 +64,11 @@ export function findReleases(material: Material, changelogs: readonly ChangelogE
   const prefixes = new Set(own.length ? own : [...counts].sort((a, b) => b[1] - a[1]).slice(0, 1).map(([prefix]) => prefix));
 
   const found = new Map<string, { numbers: number[]; release: HistoryRelease | null; entry: ChangelogEntry | null; time: number | null }>();
-  for (const { release, named } of tagged) {
+  for (const { release, named } of [...tagged].sort((a, b) => Number(a.named.isNumbered) - Number(b.named.isNumbered))) {
     if (named.isPre || !prefixes.has(named.prefix)) continue;
     const key = keyOf(named.numbers);
     const known = found.get(key);
+    if (known && named.isNumbered) continue;
     if (known) { known.time = Math.min(known.time!, Date.parse(release.date)); if (release.body.length > (known.release?.body.length ?? 0)) known.release = release; continue; }
     found.set(key, { numbers: named.numbers, release, entry: null, time: Date.parse(release.date) });
   }
@@ -82,18 +89,21 @@ export function findReleases(material: Material, changelogs: readonly ChangelogE
 
   const has = { major: sorted.some(({ numbers }) => numbers[0]! >= 1) };
   const seen = new Set<string>();
+  let highest = 0;
   return sorted.map(({ label, numbers, release, entry, time }, at): ReleaseRecord => {
-    const major = String(numbers[0]);
-    const minor = `${numbers[0]}.${numbers[1] ?? 0}`;
-    // Where only a part was read, the number has to say that nothing came before it.
-    const isFirst = at === 0 && (history.complete || (activity.length > 0 && isFirstNumber(numbers)));
-    const weight = numbers[0]! >= 1 && !seen.has(major) ? "major" as const : !seen.has(minor) ? "minor" as const : "patch" as const;
-    seen.add(major).add(minor);
+    const [major = 0, ...rest] = numbers;
+    const minor = `${major}.${rest[0] ?? 0}`;
+    // Nobody has to give every version a page or a tag, so the number has to say that nothing came before it.
+    const isFirst = at === 0 && isFirstNumber(numbers) && (history.complete || activity.length > 0);
+    // The first version on record can be any, and one of an older line that comes after a newer one begins nothing.
+    const weight = major > highest && (at > 0 || rest.every((part) => part === 0)) ? "major" as const : !seen.has(minor) ? "minor" as const : "patch" as const;
+    highest = Math.max(highest, major);
+    seen.add(minor);
     const items = entry?.items.length ? entry.items : release ? itemsOf(release.body) : [];
     return {
       label, numbers, time, isFirst, weight, items, change: made.get(label) ?? null, intro: entry ? entry.intro : release ? { text: readable(release.body), line: 1, endLine: 1 } : null,
       // The first version read of a longer history is only the first one that was read.
-      isMajor: isFirst || (weight === "major" && (at > 0 || history.complete)) || (weight === "minor" && numbers[0] === 0 && !(has.major && sorted.length > 40)),
+      isMajor: isFirst || (weight === "major" && (at > 0 || history.complete)) || (weight === "minor" && major === 0 && !(has.major && sorted.length > 40)),
       sources: (held) => [...(release && (release.url || release.body || !entry) ? [held.release(release)] : []), ...(entry ? [entrySource(held, entry)] : [])],
       cite: (held, item, above) => entry && (entry.intro === item || entry.items.some((one) => one === item)) ? held.lines("document", entry.path, above ?? item.line, item.endLine, `Version ${entry.version ?? label}`, new Date(time).toISOString()) : held.release(release!),
     };

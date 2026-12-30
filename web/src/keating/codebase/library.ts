@@ -4,8 +4,8 @@ import {
 } from "../../../../shared/codebase/index.js";
 import { isSameRepository, linkedFile, linkName, repositoryKey } from "./address";
 import { CodebaseOpenError, runIndexer, type BuiltCodebase, type IndexerOptions, type IndexerProgress, type ReviewedChange } from "./indexer";
-import { afterUpdate, type CodebaseProgress } from "./progress";
-import { listCodebases, loadCodebase, loadProgress, loadStory, loadText, loadTexts, saveCodebase, saveProgress, saveStory, saveTexts, snapshotId, touchCodebase, type SavedCodebase } from "./store";
+import type { CodebaseProgress } from "./progress";
+import { listCodebases, loadCodebase, loadProgress, loadStory, loadText, loadTexts, saveCodebase, saveStory, saveTexts, snapshotId, touchCodebase, type SavedCodebase } from "./store";
 
 /**
  * Opening a repository: the copy on this device first, then the gallery's
@@ -236,25 +236,22 @@ export async function openStory(codebase: SavedCodebase, options: StoryOptions =
 
 /**
  * Asks its forge whether a repository has moved on. If it has, reads it again and
- * works out what changed since the learner's copy, carrying their progress over;
- * if not, gives back the same copy.
+ * puts what changed since the learner's copy first among its updates; if not, gives
+ * back the same copy.
  */
-export async function updateCodebase(codebase: SavedCodebase, progress: CodebaseProgress | undefined, options: OpenOptions = {}): Promise<{ codebase: SavedCodebase; progress: CodebaseProgress | undefined }> {
+export async function updateCodebase(codebase: SavedCodebase, options: OpenOptions = {}): Promise<SavedCodebase> {
 	const { index, blobs, tour, questions, updates } = codebase.documents;
 	const target = targetOf(codebase.repo, { ref: codebase.ref });
-	if (!target) return { codebase, progress };
+	if (!target) return codebase;
 	const texts = await loadTexts(snapshotId(codebase.repo)).catch(() => new Map<string, string>());
 	const found = await runIndexer({ kind: "update", target, older: { index, blobs, texts: [...texts] }, tour, questions }, options);
 	if (!found) {
 		void touchCodebase(codebase.key, { checkedAt: Date.now() }).catch(() => undefined);
-		return { codebase, progress };
+		return codebase;
 	}
 	// The same commit, read again by a newer Keating, is no change to tell.
 	const news = found.codebase.index.repo.sha === index.repo.sha ? [] : [found.walkthrough];
-	const next = await keep(shelved(found.codebase, "indexed", [...news, ...updates].slice(0, KEPT_UPDATES)), found.codebase.texts);
-	const carried = progress ? afterUpdate(progress, found.walkthrough, Date.now()) : undefined;
-	if (carried) await saveProgress(carried).catch(() => undefined);
-	return { codebase: next, progress: carried };
+	return keep(shelved(found.codebase, "indexed", [...news, ...updates].slice(0, KEPT_UPDATES)), found.codebase.texts);
 }
 
 /** Changes already worked out on this visit: going back to one should not index two commits again. */
@@ -285,8 +282,7 @@ export async function recentCommits(codebase: SavedCodebase, limit: number, sign
 	return target ? createRepoSource(target).listCommits!(limit, signal) : [];
 }
 
-export const openProgress = (key: string) => loadProgress(key).catch(() => undefined);
-export const keepProgress = (progress: CodebaseProgress) => saveProgress(progress).catch(() => undefined);
+export const openProgress = (key: string): Promise<CodebaseProgress | undefined> => loadProgress(key).catch(() => undefined);
 
 export interface CodeTexts {
 	/** Text already in memory. */
@@ -398,7 +394,8 @@ export function explainFailure(error: unknown, ref: Pick<RepoRef, "forge" | "own
 		case "rate_limited": {
 			const at = detail.resetAt === null ? "in a while" : `after ${clock(detail.resetAt)}`;
 			const saved = "Repositories in the gallery, and ones you have opened before, still work.";
-			return ref.forge === "github" ? { title: "GitHub's hourly limit is used up", message: `GitHub lets one network ask 60 questions an hour without signing in. Try again ${at}. ${saved}`, retry: true }
+			// GitHub also stops whoever asks a lot at once, long before the hour is used up.
+			return ref.forge === "github" && !said.endsWith(" slow down.") ? { title: "GitHub's hourly limit is used up", message: `GitHub lets one network ask 60 questions an hour without signing in. Try again ${at}. ${saved}`, retry: true }
 				: { title: `${forge} is busy`, message: `${said} Try again ${at}. ${saved}`, retry: true };
 		}
 		case "tree_truncated":
