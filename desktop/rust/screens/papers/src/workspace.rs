@@ -229,7 +229,9 @@ impl Render for Workspace {
             };
             sheet("aside-sheet", "Keating", close).right().child(div().size_full().child(self.aside.clone()))
         });
-        let bar = app_bar(paper.title.clone()).subtitle(facts).start(back()).child(toggle).child(everywhere(cx));
+        let bar = app_bar(paper.title.clone()).start(back()).child(toggle).child(everywhere(cx));
+        // Of a file of their own there is sometimes nothing to say.
+        let bar = if facts.is_empty() { bar } else { bar.subtitle(facts) };
         div()
             .size_full()
             .flex()

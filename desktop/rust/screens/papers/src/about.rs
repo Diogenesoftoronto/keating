@@ -467,7 +467,7 @@ impl Render for About {
                     .font_weight(SEMIBOLD)
                     .child(paper.title.clone()),
             )
-            .child(words(facts).text_color(of.ink_soft));
+            .children((!facts.is_empty()).then(|| words(facts).text_color(of.ink_soft)));
         let is_narrow = window.viewport_size().width < px(820.0) * cx.look().scale();
         let (main, facts) = (self.main(window, cx), self.facts(cx));
         let body = if is_narrow {
