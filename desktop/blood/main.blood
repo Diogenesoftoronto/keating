@@ -3,8 +3,10 @@
 namespace keating
 
 const APP_ID: str = "help.keating.desktop"
+const SUM_FONT: str = "NotoSansMath-Regular.ttf"
 /// Keating's typefaces, which come with the app. Everything else is written in the system's own.
-const FONTS: [str; 7] = [
+const FONTS: [str; 8] = [
+    SUM_FONT,
     "KeatingBroadside-Regular.ttf", "KeatingMargin-Regular.ttf", "JetBrainsMono-Regular.ttf", "JetBrainsMono-Medium.ttf", "JetBrainsMono-SemiBold.ttf",
     "JetBrainsMono-Bold.ttf", "SpaceMono-Regular.ttf",
 ]
@@ -75,8 +77,11 @@ priv fn run() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Net, std
     let system = resource(places.resources, "tutor.md")?
     let model = read_model(std.json.Value.parse(remembered.model) ?? .Null, known)
     let zone = std.sys.Clock.zone_offset(std.sys.Clock.wall()) ?? 0
-    let app = App.new(known, opening_calls(places, secret), system, model, remembered.theme, zone)
-    let fonts = [std.path.join(std.path.join(places.resources, "fonts"), name) for name in FONTS]
+    let folder = std.path.join(places.resources, "fonts")
+    // Without this one the app still starts, and writes sums in plain words.
+    let sums = if move (try std.sys.Fs.read(std.path.join(folder, SUM_FONT))).ok() is .Some(bytes) { SumFont.read(bytes) } else { SumFont.none() }
+    let app = App.new(known, opening_calls(places, secret), system, model, remembered.theme, remembered.folders, move sums, zone)
+    let fonts = [std.path.join(folder, name) for name in FONTS]
     Window.open(WindowOptions { id: APP_ID, title: "Keating", size: remembered.size, fonts, shortcuts: shortcuts() })?
     defer Window.close()
     Window.colours(app.colours())
@@ -98,6 +103,9 @@ priv fn run() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Net, std
     let credentials: std.sync.Channel<CredentialOrder> = std.sync.Channel.unbounded()
     let answers: std.sync.Channel<str> = std.sync.Channel.unbounded()
     let questions: std.sync.Channel<WebOrder> = std.sync.Channel.unbounded()
+    let lookups: std.sync.Channel<ReadOrder> = std.sync.Channel.unbounded()
+    let child = std.sync.Mutex.new(ReaderChild.none())
+    let reader: Vec<str> = [std.path.join(places.resources, "node"), std.path.join(places.resources, "reader/reader.js")]
     scope {
         let doorman = fork { answer_bell(bell, stopped, news) }
         let listener = fork { Host.listen(line, news) }
@@ -106,6 +114,7 @@ priv fn run() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Net, std
         let keeper = fork { run_credentials(places.data, credentials, news, answers) }
         let runners = [fork { run_programs(orders, programs, news) } for _ in 0..MAX_RUNNING]
         let messengers = [fork { run_web(questions, news) } for _ in 0..WEB_TASKS]
+        let librarian = fork { run_reader(reader, host_environment(parent), lookups, child, news) }
         let running = true
         let closed_at: Option<u64> = .None
         while running {
@@ -126,6 +135,12 @@ priv fn run() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Net, std
                     .ToCredentials { line: text } => { let _ = answers.send(text) },
                     .Order { order } => { let _ = questions.send(move order) },
                     .StopReply { number } => Web.stop(number),
+                    .Read { order } => {
+                        if order is .Open { codebase, .. } { child.with { one => one.want(codebase) } }
+                        let _ = lookups.send(move order)
+                    },
+                    .StopReading { codebase } => child.with { one => one.want(codebase) },
+                    .ChooseFolder => Window.choose(),
                     .Browse { address } => open_in_browser(address),
                     .Copy { text } => Window.copy(text),
                     .Announce { text } => Window.announce(text),
@@ -154,6 +169,9 @@ priv fn run() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Net, std
         Window.hide()
         close_door(places.data)
         programs.with { all => all.stop_all() }
+        std.sync.Channel.close(lookups)
+        child.with { one => one.want(NO_CODEBASE) }
+        std.tasks.Task.join_ok(move librarian)
         std.sync.Channel.close(errands)
         for task in move helpers { std.tasks.Task.join_ok(move task) }
         std.sync.Channel.close(orders)
@@ -181,6 +199,8 @@ priv fn run() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Net, std
     std.sync.Channel.release(move credentials)
     std.sync.Channel.release(move answers)
     std.sync.Channel.release(move questions)
+    std.sync.Channel.release(move lookups)
+    let _ = std.sync.Mutex.into_inner(move child)
     let _ = std.sync.Mutex.into_inner(move programs)
     remember(places.data, app, remembered.size, size)
 }
@@ -189,7 +209,7 @@ priv fn run() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Net, std
 /// it, so `before` counts then. Nothing in this file is worth stopping for.
 priv fn remember(data: str, app: App, before: Size, size: Size) needs { std.sys.Fs, std.sys.Stdio } {
     let kept = if size.filled { Size { width: before.width, height: before.height, filled: true } } else { size }
-    try { write_remembered(data, Remembered { size: kept, model: if app.model is .Some(model) { model.json() } else { "" }, theme: app.theme })? } catch {
+    try { write_remembered(data, Remembered { size: kept, model: if app.model is .Some(model) { model.json() } else { "" }, theme: app.theme, folders: app.desk.recent.clone() })? } catch {
         std.sys.IoError { kind, .. } => std.sys.Stdio.eprintln("keating: the choices could not be kept: $kind."),
     }
 }
