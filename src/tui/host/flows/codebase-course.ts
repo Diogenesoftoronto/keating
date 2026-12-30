@@ -713,7 +713,7 @@ async function showSitting(session: StudySession, unit: CourseUnit, sitting: Sit
       id: `sitting:${sitting.set}:${sitting.at}`, title: "How it went",
       blocks: apart([trail(asked.map(({ id }) => (sitting.credits[id]! >= 1 ? "right" : "wrong")), null), words(title, { bold: true, ink: passed ? "success" : "text" })], [words(text)], [quiet(sentence(unitWords(now, session.now())))]),
       rows: [
-        ...revisit.map((lesson): StudyRow => ({ id: `lesson:${lesson.id}`, group: "Again", label: withoutCodeSpans(lesson.title), detail: "opened the code you missed" })),
+        ...revisit.map((lesson): StudyRow => ({ id: `lesson:${lesson.id}`, group: "Again", label: withoutCodeSpans(lesson.title), detail: "this lesson opens the code you missed" })),
         ...asked.map((activity, at): StudyRow => ({ id: activity.id, group: "Answers", label: `${at + 1}. ${withoutCodeSpans(promptWords(activity))}`, hint: sitting.credits[activity.id]! >= 1 ? "right" : sitting.credits[activity.id]! > 0 ? "partly" : "missed", ...(sitting.credits[activity.id]! < 1 ? { hintInk: "warning" as const } : {}) })),
         { id: "onward", group: "Next", label: passed ? "Go on with the course" : "Back to the unit" },
       ],
