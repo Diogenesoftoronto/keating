@@ -414,6 +414,7 @@ impl OverviewPage {
         };
         div()
             .flex()
+            .w_full()
             .justify_center()
             .px(rem(SIDE))
             .when(item + 1 == self.parts.len(), |this| this.pb(rem(5.0)))

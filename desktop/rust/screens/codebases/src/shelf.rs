@@ -3,7 +3,7 @@
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, Context, Entity, Focusable as _, IntoElement, PathPromptOptions, Render, Role, SharedString, Task,
+    AnyElement, App, Context, Entity, Focusable as _, FontWeight, HighlightStyle, IntoElement, PathPromptOptions, Render, Role, SharedString, StyledText, Task,
     Window,
     base::{self, input::InputEvent},
     component::{
@@ -295,15 +295,20 @@ impl ShelfPage {
             }
         }
         languages.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
+        let page = cx.weak_entity();
         let chips = languages.iter().map(|(language, count)| {
             let name = language.clone();
+            let page = page.clone();
             chip(SharedString::from(format!("language {language}")), language.clone())
                 .count(count)
                 .chosen(self.language.as_deref() == Some(language))
-                .on_change(cx.listener(move |page, is_chosen: &bool, _, cx| {
-                    page.language = is_chosen.then(|| name.clone());
-                    cx.notify();
-                }))
+                .on_change(move |is_chosen, _, cx| {
+                    let language = is_chosen.then(|| name.clone());
+                    let _ = page.update(cx, |page, cx| {
+                        page.language = language;
+                        cx.notify();
+                    });
+                })
         });
         let chips = (languages.len() > 1).then(|| {
             named("languages", Role::Group, "Main language")
@@ -350,11 +355,12 @@ fn entry(ready: &Ready, index: usize, is_narrow: bool, cx: &App) -> AnyElement {
     let of = cx.colours();
     let place = Place::new(crate::SCREEN.path, ready.link.clone());
     let name = if ready.owner.is_empty() { ready.name.clone() } else { format!("{}/{}", ready.owner, ready.name) };
+    let quiet = HighlightStyle { color: Some(of.ink_faint), font_weight: Some(FontWeight::NORMAL), ..Default::default() };
+    let owner = (0..name.len() - ready.name.len(), quiet);
     let title = base::Button::new(("ready", index))
-        .accessibility_label(name)
-        .flex()
-        .items_start()
+        .accessibility_label(name.clone())
         .justify_start()
+        .text_left()
         .max_w_full()
         .reading(0.8173, cx)
         .line_height(relative(1.3))
@@ -364,8 +370,7 @@ fn entry(ready: &Ready, index: usize, is_narrow: bool, cx: &App) -> AnyElement {
         .hover(|style| style.text_color(of.green_deep).border_color(of.green_deep))
         .focus_visible(|style| style.focus_line(cx))
         .on_click(move |_, window, cx| go(place.clone(), window, cx))
-        .children((!ready.owner.is_empty()).then(|| div().text_color(of.ink_faint).child(format!("{}/", ready.owner))))
-        .child(div().font_weight(dress::SEMIBOLD).child(ready.name.clone()));
+        .child(div().min_w_0().font_weight(dress::SEMIBOLD).child(StyledText::new(name).with_highlights([owner])));
     let what = div()
         .flex()
         .flex_col()
@@ -383,8 +388,11 @@ fn entry(ready: &Ready, index: usize, is_narrow: bool, cx: &App) -> AnyElement {
                 .text_color(of.ink_soft),
         );
     let shares = (ready.shares.len() > 1).then(|| {
-        let says: Vec<_> =
-            ready.shares.iter().map(|share| format!("{} {}%", share.name, (share.share * 100.0).round())).collect();
+        let says = ready.shares.iter().map(|share| match (share.share * 100.0).round() {
+            0.0 => format!("{} under 1%", share.name),
+            much => format!("{} {much}%", share.name),
+        });
+        let says: Vec<_> = says.collect();
         named(("shares", index), Role::Image, says.join(", "))
             .flex()
             .gap(px(2.0))

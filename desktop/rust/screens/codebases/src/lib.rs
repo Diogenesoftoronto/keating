@@ -50,7 +50,7 @@ pub use study::{Go, Remark, Study, StudyEvent};
 
 /// Its place names a codebase by its link, or by `folder:` and a path. Without a name it is the first page.
 pub const SCREEN: Screen = Screen {
-    path: "codebases",
+    path: "code",
     name: "Codebases",
     glyph: Glyph::Code,
     keys: Some("secondary-2"),

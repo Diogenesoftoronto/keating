@@ -7,7 +7,8 @@ use gpui::{
     AnyElement, App, Context, EventEmitter, FocusHandle, IntoElement, KeyDownEvent, MouseButton, Pixels, Render, Role,
     SharedString, Task, Window, base, div, prelude::*, px, relative,
 };
-use keating_kit::{ActiveLook as _, Dress as _, Glyph, Tip as _, button, dress, named, rem, words};
+use keating_kit::tip::Tip as _;
+use keating_kit::{ActiveLook as _, Dress as _, Glyph, button, dress, named, rem, words};
 
 use crate::{
     blocks::{self, quiet, stream},
@@ -592,7 +593,7 @@ fn part_name(index: usize, one: &Stream, is_followed: bool, cx: &mut Context<Tim
             .when(is_followed, |this| this.font_weight(dress::BOLD))
             .focus_visible(|style| style.focus_line(cx))
             .on_click(cx.listener(move |_, _, _, cx| cx.emit(TimelineEvent::Follow(next.clone()))))
-            .child(div().truncate().child(one.name.clone())),
+            .child(div().truncate().line_height(relative(1.6)).child(one.name.clone())),
     )
 }
 

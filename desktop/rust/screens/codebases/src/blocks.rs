@@ -5,7 +5,8 @@ use gpui::{
     AnyElement, App, Div, IntoElement, PathBuilder, Pixels, Role, SharedString, Window, base, canvas, div, point,
     prelude::*, px, relative,
 };
-use keating_kit::{ActiveLook as _, Dress as _, Glyph, Tip as _, button, dress, icon, named, rem, still_prose};
+use keating_kit::tip::Tip as _;
+use keating_kit::{ActiveLook as _, Dress as _, Glyph, button, dress, exact_prose, icon, named, rem};
 
 use crate::{
     data::{Action, ActionKind, Block, Declared, Fact, Line, Tone},
@@ -53,7 +54,7 @@ pub fn blocks(blocks: &[Block], page: &Page, window: &mut Window, cx: &mut App) 
 /// A paragraph that can be selected, with links that follow the page.
 pub fn text(markdown: &str, page: &Page, cx: &App) -> base::TextView {
     let go = page.go.clone();
-    still_prose(SharedString::from(format!("text {}", page.id)), markdown.to_owned(), cx)
+    exact_prose(SharedString::from(format!("text {}", page.id)), markdown.to_owned(), cx)
         .on_link_click(move |address, _, window, cx| go(address, window, cx))
 }
 

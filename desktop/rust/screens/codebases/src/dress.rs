@@ -1,6 +1,6 @@
 //! What the pages of a codebase wear besides the styles of the kit.
 
-use gpui::{App, IntoElement, SharedString, StatefulInteractiveElement as _, Styled, base, div, prelude::*, px, relative};
+use gpui::{App, IntoElement, SharedString, StatefulInteractiveElement as _, Styled, base, div, prelude::*, relative};
 use keating_kit::{ActiveLook as _, Dress as _, Glyph, Named, heading, icon, rem};
 
 /// Long passages, and the titles over them, in the typeface for reading.
@@ -50,11 +50,6 @@ pub(crate) fn forge(of: &crate::data::Forge, rest: &str, cx: &App) -> impl IntoE
 /// A part of the page that scrolls. The names of two on one page must differ.
 pub(crate) fn scrolls(id: impl Into<gpui::ElementId>) -> gpui::Stateful<gpui::Div> {
     div().id(id).size_full().overflow_y_scroll()
-}
-
-/// The thin line between two rows.
-pub(crate) fn rule(cx: &App) -> gpui::Div {
-    div().h(px(1.0)).w_full().bg(cx.colours().line_soft)
 }
 
 /// Tells how large the element is in which it stands, whenever that has changed.

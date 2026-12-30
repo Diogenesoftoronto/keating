@@ -30,7 +30,7 @@ pub use glyph::{Glyph, icon};
 pub use gpui;
 pub use look::{ActiveLook, Choices, Colours, Look, Scheme, TextScale, rem};
 pub use menu::{Entry, item, menu};
-pub use prose::{prose, prose_state, set_prose, still_prose};
+pub use prose::{exact_prose, prose, prose_state, set_prose, still_prose};
 pub use sheet::{confirm, sheet};
 pub use surface::{Status, app_bar, avatar, card, facts, key, meter, note, status_dot, sub_bar, warning};
 pub use toolkit::set_look;

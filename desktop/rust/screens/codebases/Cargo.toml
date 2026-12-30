@@ -11,11 +11,10 @@ publish.workspace = true
 workspace = true
 
 [features]
-driver = ["keating-activities/driver", "keating-frame/driver"]
+driver = ["keating-frame/driver"]
 
 [dependencies]
 gpui.workspace = true
-keating-activities.workspace = true
 keating-contracts.workspace = true
 keating-core.workspace = true
 keating-frame.workspace = true

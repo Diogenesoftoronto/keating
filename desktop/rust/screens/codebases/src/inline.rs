@@ -34,7 +34,7 @@ pub(crate) fn first_link(markdown: &str) -> Option<String> {
 fn read(markdown: &str, style: &Piece, found: &mut Vec<Piece>) {
     let mut text = String::new();
     let mut rest = markdown;
-    let mut say = |text: &mut String, found: &mut Vec<Piece>| {
+    let say = |text: &mut String, found: &mut Vec<Piece>| {
         if !text.is_empty() {
             found.push(Piece { text: std::mem::take(text), ..style.clone() });
         }

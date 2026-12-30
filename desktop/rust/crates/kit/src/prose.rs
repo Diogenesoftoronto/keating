@@ -39,6 +39,12 @@ pub fn still_prose(id: impl Into<gpui::ElementId>, markdown: impl Into<SharedStr
     dress(TextView::markdown(id, markdown).selectable(true), cx)
 }
 
+/// Shows a finished text that is Markdown to the letter. In what a tutor writes, `\(` begins a formula; here it is a
+/// bracket. For words of strangers, in which every sign with a meaning has a backslash.
+pub fn exact_prose(id: impl Into<gpui::ElementId>, markdown: impl Into<SharedString>, cx: &App) -> TextView {
+    dress(TextView::markdown(id, markdown).selectable(true), cx)
+}
+
 fn dress(view: TextView, cx: &App) -> TextView {
     let look = cx.look();
     let of = look.colours;
