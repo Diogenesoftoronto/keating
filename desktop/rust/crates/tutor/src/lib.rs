@@ -25,6 +25,7 @@ mod profile;
 pub mod prompt;
 pub mod provider;
 pub mod records;
+pub mod search;
 mod size;
 mod sse;
 pub mod titles;

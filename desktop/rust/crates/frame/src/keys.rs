@@ -1,48 +1,50 @@
-//! Which model providers the learner has connected, and the way to their keys.
+//! Whom the learner can ask: with their account at Not Organic, with a key of a provider, or on a server of their own.
 
 use std::{collections::BTreeSet, sync::Arc};
 
 use gpui::{App, AsyncApp, BorrowAppContext as _, Task};
 use keating_contracts::model::Model;
-use keating_core::failure::{Failure, Result};
-use keating_store::Store;
-use keating_tutor::{
-    answers::{Answers, Boxed},
-    models,
-    network::{Direct, Key, Keys, Patience},
+use keating_core::{
+    credentials::Persistence,
+    failure::{Failure, Result, told},
 };
+use keating_store::{Store, providers::Provider};
+use keating_tutor::{
+    models,
+    network::{Direct, Key, Patience},
+    notorganic::{self, Account, Place},
+};
+use tokio::{sync::oneshot, task::JoinSet};
 
-use crate::{ActiveKeating as _, Keating, work};
+use crate::{ActiveKeating as _, Keating, Lessons, Services, browse, work};
 
-/// What a learner can ask: providers with a key, and servers they added themselves.
+/// What a learner can ask.
 #[derive(Default, Clone)]
 pub struct Connected {
+    /// The providers with a key, and Not Organic while the learner is signed in there.
     pub keys: BTreeSet<String>,
     /// The name of each server, and its models.
     pub servers: Vec<(String, Vec<Model>)>,
+    /// What the learner may ask with their account. Nothing while they are not signed in.
+    pub account: Option<Vec<Model>>,
+    /// Somebody was not reached yet, so there may be more.
+    pub is_asking: bool,
+    /// Whether keys are still there after a restart. Without a keyring they are forgotten when the app closes.
+    pub keeps_keys: bool,
 }
 
-/// The tutor that asks the providers themselves, with the learner's keys.
-pub fn answers(store: &Store) -> Result<Arc<dyn Answers>> {
-    Ok(Arc::new(Direct::new(Arc::new(StoredKeys(store.clone())), Patience::default())?))
-}
+impl Services {
+    /// The tutor asks the providers themselves, with the learner's keys and account.
+    pub fn new(store: &Store) -> Result<Self> {
+        Self::at(Place::default(), store)
+    }
 
-/// What a server on the learner's own computer is told when they saved no key for it. Most of them need none and do not
-/// look at it, but the protocol wants one.
-const NEEDS_NONE: &str = "none";
-
-struct StoredKeys(Store);
-
-impl Keys for StoredKeys {
-    fn key<'a>(&'a self, provider: &'a str) -> Boxed<'a, Result<Option<Key>>> {
-        Box::pin(async move {
-            // The web app keeps the key of a learner's own server beside its address.
-            let servers = self.0.providers().all().await?;
-            if let Some(server) = servers.iter().find(|server| server.name == provider) {
-                return Ok(Some(Key::new(server.key_beside_it().unwrap_or(NEEDS_NONE))));
-            }
-            Ok(self.0.keys().get(provider).await?.map(Key::new))
-        })
+    /// The same with Not Organic at another place, for tests.
+    pub fn at(place: Place, store: &Store) -> Result<Self> {
+        let account = Account::at(place, Arc::new(store.clone()))?;
+        let direct = Direct::new(Arc::new(store.clone()), Patience::default())?;
+        let direct = Arc::new(direct.with_account(account.clone()));
+        Ok(Self { search: Some(direct.clone()), account: Some(account), ..Self::only(direct) })
     }
 }
 
@@ -66,34 +68,101 @@ fn then_refresh(change: Task<Result<()>>, cx: &mut App) -> Task<Result<()>> {
     })
 }
 
-/// Reads again who is connected, and draws what depends on it.
+/// Signs the learner in to Not Organic with their browser. Dropping the task gives the sign-in up.
+pub fn sign_in(invite: Option<String>, cx: &mut App) -> Task<Result<()>> {
+    let Some(account) = cx.keating().account.clone() else {
+        return Task::ready(Err(told("There is no account to sign in to here.")));
+    };
+    let (tell, page) = oneshot::channel();
+    let open = move |address: &str| {
+        // Nobody waits for the page only when the sign-in was given up.
+        tell.send(address.to_owned()).ok();
+    };
+    let signing = work(async move { account.sign_in(invite.as_deref(), open).await }, cx);
+    cx.spawn(async move |cx: &mut AsyncApp| {
+        if let Ok(page) = page.await {
+            cx.update(|cx| browse::visit(&page, cx));
+        }
+        signing.await?;
+        cx.update(refresh).await
+    })
+}
+
+pub fn sign_out(cx: &mut App) -> Task<Result<()>> {
+    let account = cx.keating().account.clone();
+    let leaving = work(async move { if let Some(account) = account { account.sign_out().await } else { Ok(()) } }, cx);
+    then_refresh(leaving, cx)
+}
+
+/// Reads again who is connected, and draws what depends on it. The task is done when that is said which is known on
+/// this computer. Who has to be asked for their models comes later: a server that is off can take its time.
 pub(crate) fn refresh(cx: &mut App) -> Task<Result<()>> {
-    let store = cx.keating().store.clone();
+    let (store, account) = (cx.keating().store.clone(), cx.keating().account.clone());
     let reading = work(
         async move {
             store.ready().await?;
-            let (keys, saved) = tokio::try_join!(store.keys().ids(), store.providers().all())?;
-            let mut servers = Vec::new();
-            for server in saved {
-                let models = match server.models {
-                    Some(models) => models,
-                    // A server that says itself what it has. While it is off there is nothing to choose.
-                    None => {
-                        models::on_server(&server.name, &server.kind, &server.base_url, None).await.unwrap_or_default()
-                    }
-                };
-                servers.push((server.name, models));
-            }
-            Ok::<_, Failure>(Connected { keys: keys.into_iter().collect(), servers })
+            let (keys, servers) = tokio::try_join!(store.keys().ids(), store.providers().all())?;
+            let account = match account {
+                Some(account) if account.is_signed_in().await => Some(account),
+                _ => None,
+            };
+            let keeps_keys = store.keys().status().await? == Persistence::Encrypted;
+            Ok::<_, Failure>((keys, servers, account, keeps_keys))
         },
         cx,
     );
     cx.spawn(async move |cx: &mut AsyncApp| {
-        let connected = reading.await?;
+        let (keys, servers, account, keeps_keys) = reading.await?;
+        let mut keys: BTreeSet<_> = keys.into_iter().filter(|name| name != notorganic::SAFE_NAME).collect();
+        if account.is_some() {
+            keys.insert(notorganic::ID.to_owned());
+        }
+        let listed = servers.iter().map(|server| (server.name.clone(), server.models.clone().unwrap_or_default()));
+        let connected = Connected {
+            keys,
+            servers: listed.collect(),
+            account: account.is_some().then(Vec::new),
+            is_asking: account.is_some() || servers.iter().any(|server| server.models.is_none()),
+            keeps_keys,
+        };
         cx.update(|cx| {
-            cx.update_global(|keating: &mut Keating, _| keating.connected = Some(connected));
-            cx.refresh_windows();
+            let asking = connected.is_asking.then(|| ask(connected.clone(), servers, account, cx));
+            // What was still being asked before this is out of date.
+            cx.update_global(|keating: &mut Keating, _| keating.asking = asking);
+            set(connected, cx);
         });
         Ok(())
     })
+}
+
+/// Asks the account and the learner's own servers for their models.
+fn ask(mut connected: Connected, servers: Vec<Provider>, account: Option<Account>, cx: &mut App) -> Task<()> {
+    let asking = async move {
+        let mut asked = JoinSet::new();
+        for (place, server) in servers.into_iter().enumerate().filter(|(_, server)| server.models.is_none()) {
+            asked.spawn(async move {
+                let key = server.key_beside_it().map(Key::new);
+                let found = models::on_server(&server.name, &server.kind, &server.base_url, key.as_ref()).await;
+                (place, found.unwrap_or_default())
+            });
+        }
+        let of_account = async { if let Some(account) = &account { account.models().await } else { Vec::new() } };
+        tokio::join!(of_account, asked.join_all())
+    };
+    let asking = work(asking, cx);
+    cx.spawn(async move |cx: &mut AsyncApp| {
+        let (of_account, of_servers) = asking.await;
+        for (place, models) in of_servers {
+            connected.servers[place].1 = models;
+        }
+        connected.account = connected.account.map(|_| of_account);
+        connected.is_asking = false;
+        cx.update(|cx| set(connected, cx));
+    })
+}
+
+fn set(connected: Connected, cx: &mut App) {
+    cx.update_global(|keating: &mut Keating, _| keating.connected = Some(connected));
+    Lessons::find_models(cx);
+    cx.refresh_windows();
 }

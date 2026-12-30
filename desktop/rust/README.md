@@ -17,6 +17,7 @@ The Electron app is what is released. This one is not finished; the lists at the
 | `crates/kit` | Keating's look: colours, typefaces, icons, controls, menus, sheets, prose, formulas | yes |
 | `crates/activities` | Questions, quizzes and everything else a lesson can hold besides text | yes |
 | `crates/frame` | What all screens share: the open lessons, the way from place to place, the look the learner chose | yes |
+| `crates/chat` | The conversation with the tutor, as a view that fills a screen or stands beside something | yes |
 | `screens/*` | One crate for each screen | yes |
 | `crates/app` | The program: start, one app per data folder, window, end | yes |
 | `crates/cases` | Reads the cases in `desktop/contract`. For tests only | no |
@@ -63,8 +64,45 @@ that reads its answers from a list.
 
 A screen draws with `keating_kit` and begins with an `app_bar(…)` that ends in `everywhere(cx)`. It reads and writes through
 `cx.keating().store`. Work that waits for the disk or the network goes through `work(future, cx)`, and its failure is shown
-with `sentence(failure, "…")`. Colours come from `cx.colours()`, sizes from `rem(…)`: one `rem` of the web app's style sheets,
+with `sentence(failure, "…")`. Links go through `browse(address, cx)`: a page of the web opens in the learner's browser, and
+nothing else opens. Colours come from `cx.colours()`, sizes from `rem(…)`: one `rem` of the web app's style sheets,
 so measures can be copied from there. Give everything a name for a screen reader; the tests find it by the same name.
+
+## A conversation beside it
+
+A screen that shows a paper, a repository or a course can have the tutor beside it, with `keating-chat`:
+
+```rust
+let (page, lesson) = place::split(detail);              // the list of lessons leads here with a lesson
+let subject = Subject {
+    about: format!("paper:{page}"),                     // the web app's name for the chats about it (`documentId`)
+    name: paper.title.clone(),
+    place: Place::new("papers", page.to_owned()),
+    tutor: Arc::new(PaperTutor { .. }),                 // implements `Beside`: a part of the prompt, and tools
+    citations: Some(Rc::new(Pages { .. })),             // implements `Citations`: `[p. 4]` opens page 4
+};
+let chat = cx.new(|cx| Chat::beside(subject, welcome, lesson, window, cx));
+```
+
+Draw `chat.clone()` in a pane under a head of your own. The rest is there: the suggestions before the first question, the last chat
+about the same thing, where the learner writes, activities, who answers.
+
+- The tutor's tools run beside the window. One that shows something sends it through a channel to the screen. Make it with
+  `tool::from_function`; text that strangers wrote is marked as a quotation in what it gives back.
+- `chat.ask(words, quotes, …)` sends something from the page, `chat.quote(quote, …)` takes lines or a passage along with the next message.
+  A click on such a quote comes back as `ChatEvent::Reveal`.
+- `chat.set_ways(…)` offers "Guide me" and "Just answer" under the field. The screen keeps the choice and hears of it as `ChatEvent::Way`.
+- `chat.suggest(…)` offers short answers, such as "Give me a hint". `chat.others("this paper", cx)` is the menu of the other chats about it.
+- The list of lessons leads back only when the screen is **named like its page in the web app**: `papers` for `/papers/…`, `code` for `/code/…`.
+
+`screens/lesson/tests/beside.rs` is a whole small screen of this kind.
+
+## A new kind of activity
+
+What an activity is, what can be done in it and what the tutor hears of it is decided in `keating_contracts::{document, activity}`.
+`crates/activities` draws it: a module with a view that implements `Working`, and an arm for its node in `Part::new`. The view
+emits an `Act` when the learner does something, and shows a thing as done only when `show` brings it back. The lesson saves the
+deed, writes it into the learner's records and tells the tutor.
 
 ## Test it and photograph it
 
@@ -82,6 +120,11 @@ fn a_learner_finds_a_lesson_again() {
     theatre.studio.photograph_both(&stage, "library");
 }
 ```
+
+`theatre.connect()` gives the learner a key, so that a chat can begin. In the place of `Script`, `Play` has a tutor that also uses
+tools, and `stage::last_answer(cx)` is what it said last. `Theatre::with(|store| Services { .. }, &SCREENS)` has more than a tutor:
+an account (`Services::at` with `keating_tutor::fake::FakeNotOrganic`), a search of the web, a workspace. `theatre.visited` has the
+pages that the app opened in the browser, and `theatre.finish(task)` waits for a task of the app.
 
 `photograph_both` writes `library-light.png` and `library-dark.png` to `$KEATING_PICTURES`. `studio.choose` tries more
 contrast, larger text, the reading typeface and the other two colour schemes. The features of a screen's tests come from
@@ -123,7 +166,7 @@ The app starts one Node process (`desktop/contract/host`) for what is not writte
 
 - The screens for review, courses, codebases, papers, memory, progress, settings and games.
 - Most activities. A lesson shows questions, quizzes and remarks, and says so where it cannot show something.
-- Signing in with an account instead of a key.
+- A way of teaching that the learner adopted from Keating's own trials. The tutor teaches in the usual one.
 - Pages that the tutor writes in HTML. They cannot be drawn without a browser; they are meant to open in the learner's own.
 - Speech, and the sounds of the web app.
 - Packages to install. macOS and Windows have only been type-checked in parts.

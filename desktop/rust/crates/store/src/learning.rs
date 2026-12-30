@@ -18,16 +18,18 @@ pub use keating_contracts::learning::{
 use keating_contracts::{
     activity::{Receipt, Refusal, Work},
     document::Document,
+    json,
     learning::{
         cards::{Deck, Outcome, Schedule},
         deeds, goals,
+        merge::{self, Merged},
         state::{self, Belief},
         words::{self, Signal},
     },
     message::{Message, Role},
     question::Grade,
     srs::Rating,
-    time,
+    text, time,
 };
 use keating_core::failure::{Failure, Result, told};
 use serde::Deserialize;
@@ -120,6 +122,11 @@ pub(crate) fn name_of(kind: &str, record: &Value) -> Option<String> {
     record[name_field(kind)].as_str().map(str::to_owned)
 }
 
+/// A short name for how a record is now.
+pub(crate) fn sum(record: &Value) -> String {
+    text::hash(&json::canonical(record))
+}
+
 fn name_field(kind: &str) -> &'static str {
     if kind == META { "key" } else { "id" }
 }
@@ -149,12 +156,29 @@ impl Desk<'_> {
         self.all(kind).into_iter().cloned().collect()
     }
 
-    pub fn put(&mut self, kind: &str, record: Value) {
-        let Some(id) = name_of(kind, &record) else { return };
+    /// Tells whether that changes something.
+    pub fn put(&mut self, kind: &str, record: Value) -> bool {
+        let Some(id) = name_of(kind, &record) else { return false };
         // Every write makes the store larger for ever, so what is there already is not written again.
-        if self.saved(kind, &id) != Some(&record) {
+        let is_new = self.saved(kind, &id) != Some(&record);
+        if is_new {
             self.changed.insert((kind.to_owned(), id), record);
         }
+        is_new
+    }
+
+    /// Adds a record from another app. When there is one with the same name,
+    /// they become one, or stand side by side. Tells whether that changes something.
+    pub(crate) fn join(&mut self, kind: &str, mut theirs: Value) -> bool {
+        let Some(id) = name_of(kind, &theirs) else { return false };
+        if let Some(ours) = self.get(kind, &id) {
+            match merge::records(kind, ours, &theirs) {
+                Merged::Ours => return false,
+                Merged::One(record) => theirs = record,
+                Merged::Both => theirs["id"] = format!("{id}~{}", sum(&theirs)).into(),
+            }
+        }
+        self.put(kind, theirs)
     }
 
     pub fn remove(&mut self, kind: &str, id: &str) {

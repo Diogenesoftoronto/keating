@@ -4,14 +4,16 @@ use std::sync::Arc;
 
 use gpui::App;
 use keating_contracts::model::{Model, ThinkingLevel};
+use keating_store::providers::Provider;
 use keating_tutor::{
-    conversation::{Brief, Desk},
-    models,
+    conversation::Desk,
+    models, notorganic,
+    prompt::{self, Surroundings},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::{ActiveKeating as _, clock};
+use crate::{ActiveKeating as _, Subject, clock};
 
 const PREFERENCES: &str = "keating_model_prefs";
 /// The web app remembers so many.
@@ -53,6 +55,20 @@ pub fn find(key: &str, cx: &App) -> Option<Model> {
     models.iter().find(|model| model.id() == id).cloned()
 }
 
+/// The model of a saved lesson, as the learner's own lists describe it. What the lesson itself says about it can come
+/// from somebody else's file, and the learner's key would go to the address in it.
+pub(crate) fn of_lesson(saved: &Model, servers: &[Provider]) -> Option<Model> {
+    if saved.provider() == notorganic::ID || models::provider(saved.provider()).is_some() {
+        return models::find(&key(saved)).cloned();
+    }
+    let server = servers.iter().find(|server| server.name == saved.provider())?;
+    let by_hand = server.models.iter().flatten().find(|model| model.id() == saved.id()).cloned();
+    let harmless = |(name, _): &(&String, &Value)| !["api", "baseUrl", "headers"].contains(&name.as_str());
+    let fields = saved.fields().iter().filter(harmless).map(|(name, value)| (name.clone(), value.clone()));
+    let model = by_hand.unwrap_or_else(|| Model::new(fields.collect()));
+    models::by_hand(&server.name, &server.kind, &server.base_url, &[model]).pop()
+}
+
 /// The model for a new lesson: the learner's standard one, else the one they used last, else the first of a
 /// provider that they connected. Nothing while there is nobody to ask.
 pub fn chosen(cx: &App) -> Option<(Model, ThinkingLevel)> {
@@ -75,9 +91,11 @@ pub fn chosen(cx: &App) -> Option<(Model, ThinkingLevel)> {
 /// Everything the learner can choose from, by provider.
 pub fn offered(cx: &App) -> Vec<(String, Vec<Model>)> {
     let Some(connected) = &cx.keating().connected else { return Vec::new() };
+    let of_account = connected.account.iter().map(|models| (notorganic::NAME.to_owned(), models.clone()));
     let with_key = models::providers().iter().filter(|provider| connected.keys.contains(&provider.id));
     let with_key = with_key.map(|provider| (provider.name.clone(), provider.models().to_vec()));
-    with_key.chain(connected.servers.iter().cloned()).collect()
+    let all = of_account.chain(with_key).chain(connected.servers.iter().cloned());
+    all.filter(|(_, models)| !models.is_empty()).collect()
 }
 
 /// Remembers a choice, so that the next lesson begins with it.
@@ -92,10 +110,14 @@ pub fn remember(model: &Model, thinking: ThinkingLevel, cx: &App) {
     drop(settings.set(PREFERENCES, &preferences));
 }
 
-/// What the tutor brings to each turn: who it is, and its tools.
-pub(crate) fn desk(_: &App) -> Arc<dyn Desk> {
-    Arc::new(Brief {
-        system: "You are Keating, a tutor. Ask before you explain. Use short sentences.".to_owned(),
-        tools: Vec::new(),
-    })
+/// What the tutor brings to each turn of a lesson: who it is, what it knows of the learner, and its tools.
+pub(crate) fn desk(session: &str, beside: Option<&Subject>, cx: &App) -> Arc<dyn Desk> {
+    let keating = cx.keating();
+    let here = Surroundings {
+        search: keating.search.clone(),
+        workspace: keating.workspace.clone(),
+        beside: beside.map(|subject| subject.tutor.clone()),
+        ..Surroundings::default()
+    };
+    prompt::desk(keating.store.clone(), session, here)
 }

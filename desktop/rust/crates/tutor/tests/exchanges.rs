@@ -190,6 +190,16 @@ fn a_refusal_without_words_names_its_number() {
     }
 }
 
+/// Pi calls such an event invalid, and nobody learns what happened.
+#[test]
+fn mistral_says_why_it_breaks_off() {
+    let model: Model = read(&json!({ "id": "m", "api": "mistral-conversations", "provider": "mistral" }));
+    let mut incoming = Incoming::new(&Ask::new(&model, &[]), 0).unwrap();
+    let error = json!({ "object": "error", "message": "Service tier capacity exceeded", "code": "3505" });
+    let said = incoming.feed(format!("data: {error}\n\n").as_bytes()).unwrap_err();
+    assert_eq!(said, "Mistral API error: Service tier capacity exceeded");
+}
+
 /// Some servers send the arguments of a tool whole, at its beginning. Pi loses them.
 #[test]
 fn arguments_that_come_whole_are_kept() {
@@ -225,4 +235,9 @@ fn openai_responses() {
 #[test]
 fn google_generative_ai() {
     hold("google-generative-ai");
+}
+
+#[test]
+fn mistral_conversations() {
+    hold("mistral-conversations");
 }

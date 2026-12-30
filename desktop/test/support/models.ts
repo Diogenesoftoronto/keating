@@ -4,6 +4,7 @@
  */
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { contractDirectory } from "./contract.js";
+import { hostedSearch } from "./search.js";
 
 export const modelsPath = `${contractDirectory}models.json`;
 
@@ -16,6 +17,8 @@ export interface ProviderEntry {
   keyPage: string;
   /** The model that a learner gets who has just connected this provider. */
   default: string;
+  /** Who searches the web for a learner with a key for this provider, and the tool that the provider runs for it. */
+  search?: Awaited<ReturnType<typeof hostedSearch>>;
   models: Model[];
 }
 
@@ -32,7 +35,7 @@ export async function offeredProviders(): Promise<ProviderEntry[]> {
   ]);
   const names = pi.builtinModels();
   const ids = [...catalog.getCloudProviderIds()].sort(picker.compareModelProviders);
-  return ids.map((id: string) => {
+  return Promise.all(ids.map(async (id: string) => {
     const models: Model[] = catalog.getCloudProviderModels(id);
     const preferred = choice.fallbackChatModelIds(id).find((wanted: string) => models.some((model) => model.id === wanted));
     const label = picker.displayModelProvider(id);
@@ -42,9 +45,10 @@ export async function offeredProviders(): Promise<ProviderEntry[]> {
       name: label === id ? names.getProvider(id)?.name ?? id : label,
       keyPage: links.tutorialApiKeyHref(id),
       default: preferred ?? models[0]!.id,
+      search: await hostedSearch(id),
       models: [...models].sort((one, other) => one.name.localeCompare(other.name) || one.id.localeCompare(other.id)),
     };
-  });
+  }));
 }
 
 /** One line for each model, so that a change can be read. */

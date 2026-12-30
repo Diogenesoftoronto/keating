@@ -8,7 +8,7 @@ use keating_contracts::{
     text,
 };
 use keating_core::failure::{Result, told};
-use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderName, HeaderValue, USER_AGENT};
+use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, HOST, HeaderMap, HeaderName, HeaderValue, USER_AGENT};
 use serde_json::Value;
 
 use crate::{
@@ -21,6 +21,7 @@ mod anthropic;
 mod completions;
 mod google;
 mod history;
+mod mistral;
 mod responses;
 
 /// What goes over the network. The key is in the headers, marked so that no
@@ -64,9 +65,12 @@ fn protocol(model: &Model) -> Result<&'static dyn Protocol> {
         "anthropic-messages" => &anthropic::Messages,
         "google-generative-ai" => &google::Gemini,
         "openai-responses" => &responses::Responses,
-        _ => return Err(told("Keating cannot speak with this model's provider yet. Choose another model.")),
+        "mistral-conversations" => &mistral::Conversations,
+        _ => return Err(told(CANNOT_SPEAK)),
     })
 }
+
+pub(crate) const CANNOT_SPEAK: &str = "Keating cannot speak with this model's provider yet. Choose another model.";
 
 /// Makes the request that asks a model.
 pub fn request(ask: &Ask, key: Option<&str>) -> Result<Request> {
@@ -153,7 +157,7 @@ impl Incoming {
     }
 }
 
-/// The headers of every request, and those that the model's entry asks for.
+/// The headers of every request, and those that the model's entry asks for. Only its address says who gets the request.
 fn headers(model: &Model, own: &[(&'static str, &str)]) -> HeaderMap {
     let mut headers = HeaderMap::new();
     headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
@@ -162,7 +166,9 @@ fn headers(model: &Model, own: &[(&'static str, &str)]) -> HeaderMap {
     let of_model = model.get("headers").as_object().into_iter().flatten();
     let of_model = of_model.filter_map(|(name, value)| Some((name.as_str(), value.as_str()?)));
     for (name, value) in own.iter().copied().chain(of_model) {
-        if let (Ok(name), Ok(value)) = (HeaderName::try_from(name), HeaderValue::try_from(value)) {
+        if let (Ok(name), Ok(value)) = (HeaderName::try_from(name), HeaderValue::try_from(value))
+            && name != HOST
+        {
             headers.insert(name, value);
         }
     }

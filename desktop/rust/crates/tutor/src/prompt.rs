@@ -15,6 +15,7 @@ use crate::{
     conversation::{Brief, Desk},
     profile,
     records::Records,
+    search::Search,
     tool::Tool,
     tools,
 };
@@ -66,6 +67,8 @@ impl Learner {
 #[derive(Clone, Default)]
 pub struct Surroundings {
     pub can_speak: bool,
+    /// Who searches the web for it. The learner can still forbid it in the settings.
+    pub search: Option<Arc<dyn Search>>,
     /// The folder in which it can read, run programs and change files.
     pub workspace: Option<Arc<Workspace>>,
     /// What the conversation is about, when a screen shows it.
@@ -142,9 +145,18 @@ Use `workspace_inspect` proactively and batch related reads in one call. Do not 
 
 /// Prepares the tutor for one lesson, with the real prompt and every tool that this app has.
 pub fn desk(store: Store, session: &str, here: Surroundings) -> Arc<dyn Desk> {
-    let mut tools = tools::of_a_lesson(&store);
+    let mut tools: Vec<_> = here.search.iter().map(tools::of_the_web).collect();
+    tools.extend(tools::of_a_lesson(&store));
     tools.extend(here.workspace.iter().flat_map(tools::of_a_workspace));
     Arc::new(LessonDesk { store, session: session.to_owned(), here, tools, records: tokio::sync::Mutex::new(None) })
+}
+
+/// Whether the learner lets the tutor search the web.
+fn may_search(settings: &Settings) -> bool {
+    let settings: Value = settings.get("keating_ui_settings").unwrap_or_default();
+    // The other one is an older name.
+    let choice = settings.get("webSearch").or_else(|| settings.get("googleGrounding"));
+    choice.is_none_or(|choice| choice != "off")
 }
 
 struct LessonDesk {
@@ -169,6 +181,9 @@ impl Desk for LessonDesk {
             }
             let learner = Learner { records: records.clone(), ..Learner::told(self.store.settings()) };
             let mut tools = self.tools.clone();
+            if !may_search(self.store.settings()) {
+                tools.retain(|tool| tool.text().name != tools::SEARCH);
+            }
             if let Some(subject) = &self.here.beside {
                 if let Some(names) = subject.keeps() {
                     tools.retain(|tool| names.contains(&&*tool.text().name));
@@ -274,6 +289,32 @@ mod tests {
         let (names, knows_folder) = brief(None).await;
         assert_eq!(names.len(), 1 + tools::of_a_lesson(&store).len() + tools::of_a_workspace(&workspace).len());
         assert!(knows_folder);
+    }
+
+    struct Nothing;
+
+    impl Search for Nothing {
+        fn search<'a>(&'a self, _: &'a str) -> Boxed<'a, Result<String>> {
+            Box::pin(async { Ok("Nothing.".to_owned()) })
+        }
+    }
+
+    #[tokio::test]
+    async fn the_tutor_may_search_the_web_until_the_learner_forbids_it() {
+        let folder = tempfile::tempdir().unwrap();
+        let store = keating_store::fake::open(folder.path());
+        let here = Surroundings { search: Some(Arc::new(Nothing)), ..Surroundings::default() };
+        let desk = desk(store.clone(), "lesson", here);
+        for (settings, may) in [
+            (json!({}), true),
+            (json!({ "webSearch": "off" }), false),
+            (json!({ "googleGrounding": "off" }), false),
+            (json!({ "webSearch": "auto", "googleGrounding": "off" }), true),
+        ] {
+            store.settings().set("keating_ui_settings", &settings).await.unwrap();
+            let first = desk.brief().await.unwrap().tools.remove(0);
+            assert_eq!(first.text().name == "client-web-search", may, "{settings}");
+        }
     }
 
     /// What the tutor is told now.

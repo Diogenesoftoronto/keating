@@ -232,6 +232,125 @@ impl<T: Clone + PartialEq + 'static> RenderOnce for Segmented<T> {
     }
 }
 
+/// One of a few ways to go on that need a sentence each.
+pub struct Door<T> {
+    value: T,
+    title: SharedString,
+    says: SharedString,
+    room: Option<AnyElement>,
+}
+
+pub fn door<T>(value: T, title: impl Into<SharedString>, says: impl Into<SharedString>) -> Door<T> {
+    Door { value, title: title.into(), says: says.into(), room: None }
+}
+
+impl<T> Door<T> {
+    /// What the learner finds behind it. It shows while this door is the chosen one.
+    pub fn room(mut self, room: impl IntoElement) -> Self {
+        self.room = Some(room.into_any_element());
+        self
+    }
+}
+
+/// A few ways to go on, of which exactly one is chosen.
+#[derive(IntoElement)]
+pub struct Doors<T: Clone + PartialEq + 'static> {
+    id: SharedString,
+    label: SharedString,
+    doors: Vec<Door<T>>,
+    value: T,
+    is_beside: bool,
+    on_change: OnChange<T>,
+}
+
+pub fn doors<T: Clone + PartialEq + 'static>(
+    id: impl Into<SharedString>,
+    label: impl Into<SharedString>,
+    doors: impl IntoIterator<Item = Door<T>>,
+    value: T,
+    on_change: impl Fn(T, &mut Window, &mut App) + 'static,
+) -> Doors<T> {
+    Doors {
+        id: id.into(),
+        label: label.into(),
+        doors: doors.into_iter().collect(),
+        value,
+        is_beside: false,
+        on_change: Rc::new(on_change),
+    }
+}
+
+impl<T: Clone + PartialEq + 'static> Doors<T> {
+    /// Side by side, not one below the other.
+    pub fn beside(mut self) -> Self {
+        self.is_beside = true;
+        self
+    }
+}
+
+impl<T: Clone + PartialEq + 'static> RenderOnce for Doors<T> {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let of = cx.colours();
+        let count = self.doors.len();
+        let doors = self.doors.into_iter().enumerate().map(|(index, door)| {
+            let is_chosen = door.value == self.value;
+            let (value, act) = (door.value, self.on_change.clone());
+            let mark = div()
+                .flex_none()
+                .size(rem(0.62))
+                .mt(rem(0.12))
+                .rounded_full()
+                .border_1()
+                .border_color(of.ink)
+                .p(px(2.0))
+                .when(is_chosen, |this| this.child(div().size_full().rounded_full().bg(of.ink)));
+            let words = div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap(rem(0.14))
+                .child(div().mono(0.65, cx).font_weight(BOLD).child(door.title.clone()))
+                .child(div().mono(0.565, cx).text_color(of.ink_soft).child(door.says.clone()));
+            div()
+                .when(self.is_beside, |this| this.flex_1().min_w_0())
+                .border_l(px(3.0))
+                .border_color(if is_chosen { of.green_deep } else { Hsla::transparent_black() })
+                .when(is_chosen, |this| this.bg(of.wash))
+                .child(
+                    base::Radio::new(ElementId::NamedInteger(self.id.clone(), index as u64))
+                        .accessibility_label(door.title)
+                        .aria_description(door.says)
+                        .checked(is_chosen)
+                        .set_position(index + 1, count)
+                        .w_full()
+                        .flex()
+                        .items_start()
+                        .gap(rem(0.45))
+                        .p(rem(0.52))
+                        .cursor_pointer()
+                        .focus_visible(|style| style.inner_focus_line(of.green_deep))
+                        .on_change(move |_, _, window, cx| act(value.clone(), window, cx))
+                        .child(mark)
+                        .child(words),
+                )
+                .children(
+                    door.room
+                        .filter(|_| is_chosen)
+                        .map(|room| div().pl(rem(1.6)).pr(rem(0.52)).pb(rem(0.52)).child(room)),
+                )
+        });
+        base::RadioGroup::new(self.id.clone())
+            .axis(if self.is_beside { Axis::Horizontal } else { Axis::Vertical })
+            .aria_label(self.label)
+            .w_full()
+            .flex()
+            .when(!self.is_beside, |this| this.flex_col())
+            .gap(rem(if self.is_beside { 0.48 } else { 0.2 }))
+            .children(doors)
+    }
+}
+
 /// Tabs over a part of the page. Draw the chosen part yourself, below.
 #[derive(IntoElement)]
 pub struct Tabs<T: Clone + PartialEq + 'static> {
