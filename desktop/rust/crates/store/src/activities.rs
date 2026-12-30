@@ -13,19 +13,25 @@ use keating_contracts::{
     openui::Activity,
 };
 use keating_core::failure::Result;
+use serde_json::{Map, Value, json};
 
 use crate::{
     join_all, now_millis,
     settings::Entry,
-    writer::{Change, Saving, Writer},
+    writer::{Change, Saving, Writer, takes},
 };
 
 pub(crate) const ACTIVITIES: &str = "local-storage/activities";
 
 /// How the names of these texts begin. All others are settings.
-const NAMES: [&str; 13] = [
+const NAMES: [&str; 18] = [
     "keating:openui-",
     "keating:plan-revision-history:",
+    "keating:claim-checks:",
+    "keating:learning-references:",
+    "keating:learning-evidence:",
+    "keating:learning-constraint-actions:",
+    "keating:self-paced-answer:",
     "keating:exam:",
     "keating:session-workspace:",
     "keating:training-",
@@ -43,6 +49,24 @@ const NAMES: [&str; 13] = [
 /// Whether a text of the page's local storage lies here, and not among the settings.
 pub(crate) fn is_of_activity(name: &str) -> bool {
     NAMES.iter().any(|start| name.starts_with(start))
+}
+
+/// A text of another app as it is kept here. Nothing when it is too large for that.
+pub(crate) fn taken(name: &str, text: &str, changed_at: i64) -> Option<Entry> {
+    let entry = |text| Entry { id: name.to_owned(), text: Some(text), changed_at };
+    // Written out, because the lengths of two states say something only in the same form.
+    let mut forms = work::written_out(name, text).into_iter().chain([text.to_owned()]).map(entry);
+    forms.find(|entry| takes(name, &json!(entry)))
+}
+
+/// Whether the first text under this name has more of the learner's work than the second.
+fn is_further(name: &str, theirs: &str, ours: &str) -> bool {
+    let deeds = |text| Work::read(text).map(|work| work.document).filter(|document| work::key(&document.id) == name);
+    match (deeds(theirs), deeds(ours)) {
+        // These have no number for it, but they grow with the work.
+        (None, None) => theirs.len() > ours.len(),
+        (theirs, ours) => theirs.map(|document| document.revision) > ours.map(|document| document.revision),
+    }
 }
 
 /// A handle that can be cloned.
@@ -93,6 +117,21 @@ impl Activities {
     pub(crate) async fn all(&self) -> Result<BTreeMap<String, String>> {
         let entries: Vec<Entry> = self.0.read_all(ACTIVITIES).await?;
         Ok(entries.into_iter().filter_map(|entry| Some((entry.id, entry.text?))).collect())
+    }
+
+    /// Adds texts from a file where there is more in them than here. Tells how many it took, and how many of all
+    /// nobody can use.
+    pub(crate) async fn join(&self, texts: Map<String, Value>) -> Result<(usize, usize)> {
+        let count = texts.len();
+        let usable = texts.iter().filter(|(name, _)| is_of_activity(name));
+        let usable = usable.filter_map(|(name, text)| taken(name, text.as_str()?, now_millis()));
+        let mut usable: Vec<_> = usable.filter_map(|entry| Some((entry.id, entry.text?))).collect();
+        let unusable = count - usable.len();
+        let here = self.texts(usable.iter().map(|(name, _)| name.clone())).await?;
+        usable.retain(|(name, text)| here.get(name).is_none_or(|here| is_further(name, text, here)));
+        let taken = usable.len();
+        self.set_all(usable).await?;
+        Ok((taken, unusable))
     }
 
     pub fn set(&self, name: &str, text: &str) -> Saving {
