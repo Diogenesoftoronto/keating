@@ -9,12 +9,13 @@ use keating_store::providers::Provider;
 use keating_tutor::{
     conversation::Desk,
     models, notorganic,
+    offline::ID as OFFLINE,
     prompt::{self, Surroundings},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-use crate::{ActiveKeating as _, Connected, Subject, clock, work};
+use crate::{ActiveKeating as _, Connected, Subject, clock, offline, work};
 
 const PREFERENCES: &str = keating_tutor::network::MODEL_PREFERENCES;
 /// The web app remembers so many.
@@ -125,6 +126,9 @@ fn find_in(key: &str, preferences: &Preferences, cx: &App) -> Option<Model> {
     let connected = cx.keating().connected.as_ref()?;
     let (provider, id) = read_key(key)?;
     let here = |models: &[Model]| models.iter().find(|model| model.id() == id).cloned();
+    if provider == OFFLINE {
+        return here(&offline::models_here(cx));
+    }
     if provider == notorganic::ID {
         // Until Not Organic has said which models there are, the usual ones can be asked.
         return here(connected.account.as_ref()?).or_else(|| here(&models::of(provider)));
@@ -148,7 +152,8 @@ pub(crate) fn of_lesson(saved: &Model, servers: &[Provider], cx: &App) -> Option
         let own = own(cx).into_iter().find(|own| own.provider == saved.provider() && own.id == saved.id())?;
         own.model(cx.keating().connected.as_ref()?)
     };
-    if saved.provider() == notorganic::ID || models::provider(saved.provider()).is_some() {
+    // A tutor on this computer keeps its lesson also when it is gone. It says then how to get it back.
+    if [notorganic::ID, OFFLINE].contains(&saved.provider()) || models::provider(saved.provider()).is_some() {
         let known = models::of(saved.provider()).iter().find(|model| model.id() == saved.id()).cloned();
         return known.or_else(of_learner);
     }
@@ -161,27 +166,33 @@ pub(crate) fn of_lesson(saved: &Model, servers: &[Provider], cx: &App) -> Option
 }
 
 /// The model for a new lesson: the learner's standard one, else the one they used last, else the first of a
-/// provider that they connected. Nothing while there is nobody to ask.
+/// provider that they connected, else a tutor on this computer. Nothing while there is nobody to ask.
 pub fn chosen(cx: &App) -> Option<(Model, ThinkingLevel)> {
     let mut preferences = preferences(cx);
     let usual = crate::ui_settings(cx).reasoning_level;
     preferences.recent_models.sort_by_key(|recent| std::cmp::Reverse(recent.timestamp));
     let recent = &preferences.recent_models;
     let standard = preferences.default_chat_model_key.as_deref();
-    let known = standard.into_iter().chain(recent.iter().map(|recent| recent.key.as_str())).find_map(|key| {
-        let thinking = recent.iter().find(|recent| recent.key == key).and_then(|recent| recent.thinking);
-        Some((find_in(key, &preferences, cx)?, thinking.unwrap_or(usual)))
-    });
-    known.or_else(|| {
-        let connected = cx.keating().connected.as_ref()?;
-        let account = connected.account.as_ref().and_then(|models| models.first().cloned());
-        let with_key = || models::first_choice(|provider| connected.keys.contains(provider));
-        let on_server = || connected.servers.iter().find_map(|(_, models)| models.first().cloned());
-        Some((account.or_else(with_key).or_else(on_server)?, usual))
-    })
+    for key in standard.into_iter().chain(recent.iter().map(|recent| recent.key.as_str())) {
+        if let Some(model) = find_in(key, &preferences, cx) {
+            let thinking = recent.iter().find(|recent| recent.key == key).and_then(|recent| recent.thinking);
+            return Some((model, thinking.unwrap_or(usual)));
+        }
+        // What was meant for a tutor on this computer goes to nobody else while nobody has looked whether it is there.
+        if !offline::is_known(cx) && read_key(key).is_some_and(|(provider, _)| provider == OFFLINE) {
+            return None;
+        }
+    }
+    let connected = cx.keating().connected.as_ref()?;
+    let account = connected.account.as_ref().and_then(|models| models.first().cloned());
+    let with_key = || models::first_choice(|provider| connected.keys.contains(provider));
+    let on_server = || connected.servers.iter().find_map(|(_, models)| models.first().cloned());
+    let on_this_computer = || offline::models_here(cx).into_iter().next();
+    Some((account.or_else(with_key).or_else(on_server).or_else(on_this_computer)?, usual))
 }
 
-/// Everything the learner can choose from, by provider. Providers that they hid are left out.
+/// Everything the learner can choose from, by provider. Providers that they hid are left out. A tutor for this
+/// computer is there before it is downloaded, and its group says so: ask [`offline::is_missing`] before you use it.
 pub fn offered(cx: &App) -> Vec<(String, Vec<Model>)> {
     let Some(connected) = &cx.keating().connected else { return Vec::new() };
     let preferences = preferences(cx);
@@ -192,6 +203,7 @@ pub fn offered(cx: &App) -> Vec<(String, Vec<Model>)> {
     let servers = connected.servers.iter().map(|(name, models)| (name.as_str(), name.as_str(), &models[..]));
     let all = account.chain(with_key).chain(servers);
     let shown = all.filter(|(id, ..)| !preferences.hidden_providers.iter().any(|hidden| hidden == id));
+    let here = offline::tutors(cx).iter().map(|(model, status)| (offline::place(status), vec![model.clone()]));
     shown
         .map(|(id, name, models)| {
             let own = preferences.custom_models.iter().filter(|own| own.provider == id);
@@ -200,6 +212,7 @@ pub fn offered(cx: &App) -> Vec<(String, Vec<Model>)> {
             (name.to_owned(), models.iter().cloned().chain(own).collect())
         })
         .filter(|(_, models): &(String, Vec<Model>)| !models.is_empty())
+        .chain(here)
         .collect()
 }
 

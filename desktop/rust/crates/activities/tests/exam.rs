@@ -61,11 +61,15 @@ fn begun(ago: u64, theatre: &mut Theatre) {
 }
 
 /// What is kept of an exam that is not handed in.
-fn kept(bench: &mut Bench) -> Option<String> {
-    let store = bench.theatre.studio.cx.update(|cx| cx.keating().store.clone());
+fn read(theatre: &mut Theatre) -> Option<String> {
+    let store = theatre.studio.cx.update(|cx| cx.keating().store.clone());
     let key = exam_key("tides", "exam");
-    let texts = bench.theatre.runtime.block_on(store.activities().texts([key.clone()])).expect("the store answers");
+    let texts = theatre.runtime.block_on(store.activities().texts([key.clone()])).expect("the store answers");
     texts.into_iter().find(|(name, _)| *name == key).map(|(_, text)| text)
+}
+
+fn kept(bench: &mut Bench) -> Option<String> {
+    read(&mut bench.theatre)
 }
 
 fn result(bench: &mut Bench) -> Option<QuizResult> {
@@ -150,10 +154,9 @@ fn an_exam_goes_on_the_next_time() {
 
 #[test]
 fn the_answers_are_locked_when_the_time_is_over() {
-    // One second is left when the lesson is opened.
-    let mut bench = Bench::after(|theatre| begun(1_799_000, theatre), exam(), px(1500.0));
+    // Five seconds are left when the lesson is opened, so that a busy computer has it on the page before they are over.
+    let mut bench = Bench::after(|theatre| begun(1_795_000, theatre), exam(), px(1500.0));
     bench.until("2 of 20");
-    std::thread::sleep(Duration::from_millis(1_000));
     bench.until("Your answers are locked. You can still read them.");
     assert!(!bench.has("Back to questions"));
     bench.click("All answers");
@@ -164,6 +167,17 @@ fn the_answers_are_locked_when_the_time_is_over() {
     bench.expect("2 answered");
     let kept = kept(&mut bench).expect("it is kept until it is handed in");
     assert!(kept.contains("It is pulled less than the Earth.") && !kept.contains("And then?"));
+}
+
+#[test]
+fn an_answer_is_kept_when_the_learner_leaves_in_the_middle_of_it() {
+    let mut bench = Bench::after(|theatre| begun(60_000, theatre), exam(), px(1200.0));
+    bench.until("2 of 20");
+    bench.click("Your answer");
+    bench.press("ctrl-end");
+    bench.write(" Both fall towards the Moon.");
+    let kept = read(&mut bench.leave()).expect("it is kept until it is handed in");
+    assert!(kept.contains("It is pulled less than the Earth. Both fall towards the Moon."), "{kept}");
 }
 
 #[test]

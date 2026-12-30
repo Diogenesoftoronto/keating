@@ -3,7 +3,9 @@
 //! finds its mistake. The Rust version of
 //! `web/src/components/interactive-replies/state-machine`.
 
+mod canvas;
 mod report;
+mod route;
 mod run;
 
 use std::{
@@ -14,6 +16,8 @@ use std::{
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
+pub use canvas::{Canvas, Measure, Words};
+pub use route::Route;
 pub use run::{Arrow, Held, InputLine, MachineRun, Target};
 
 use crate::fields::{Fields, are_distinct, list, one_of, open, some, text, trimmed};

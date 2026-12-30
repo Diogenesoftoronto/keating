@@ -22,9 +22,9 @@ export function accepted(config: unknown, changes: Change[]) {
   return changes.flatMap((change, index) => isValid(changed(config, change)) ? [index] : []);
 }
 
-export function open(config: StateMachineConfig) {
+export function open(config: StateMachineConfig, width?: number) {
   let shared: unknown = null;
-  const screen = new Screen(StateMachineBuilder, { config, onShare: (summary: any) => { shared = interactiveShare(summary); } }, { DraggableRenderer });
+  const screen = new Screen(StateMachineBuilder, { config, onShare: (summary: any) => { shared = interactiveShare(summary); } }, { DraggableRenderer }, width);
   const hasClass = (name: string) => ({ props }: Shown) => String(props.className ?? "").split(" ").includes(name);
   const canvas = () => screen.one("the canvas", ({ type }) => type === "DraggableRenderer").props;
   const snapshot = () => screen.window.keatingStateMachine.snapshot();
@@ -120,7 +120,40 @@ export function open(config: StateMachineConfig) {
     }
     return Object.entries(found).map(([arrow, places]) => `${arrow}: [${places.join(", ")}]`);
   };
-  return { screen, step, look, arrows, offers: () => offers().map(([held, target]) => [held, target] as [string, string]) };
+  /** Lets go of a state somewhere in between. */
+  const move = (id: string, x: number, y: number) => {
+    const { pos } = canvas().state;
+    screen.inside(() => canvas().onDropState({ pos: { ...pos, [id]: { x, y } } }));
+  };
+  /** Where everything stands, by its middle, in hundredths of a pixel. */
+  const places = () => {
+    const parts = drawn();
+    const { pos, width, height } = snapshot();
+    const round = (value: unknown) => Math.round(Number(value) * 100) / 100;
+    const spot = (props: any) => props.transform.match(/-?[\d.]+(e-?\d+)?/gu).slice(0, 2).map(round);
+    const numbers = (path: string) => path.match(/-?[\d.]+(e-?\d+)?/gu)!.map(round);
+    const having = (name: string) => parts.filter(({ props }) => String(props.className ?? "").split(" ").includes(name));
+    const wide = ({ props, children }: any) => [...spot(props), round(children[0].props.width)];
+    const [face] = having("sm-node-face");
+    return {
+      size: [width, height], state: [face!.props.width, face!.props.height].map(round), top: numbers(having("sm-shelf-line")[0]!.props.d)[1]! + (config.mode === "trace" ? 2 : 4),
+      shelf: having("sm-token").map(wide), states: config.states.map(({ id }) => [pos[id].x, pos[id].y].map(round)),
+      names: having("sm-node").map(({ children }) => children.filter(({ props }) => props.className === "sm-node-text").map(({ props }) => [props.children, props.fontSize])),
+      arrows: having("sm-edge").map(({ children }) => numbers(children[1].props.d)), chips: chips(parts).map(wide),
+    };
+  };
+  return { screen, step, look, arrows, move, places, offers: () => offers().map(([held, target]) => [held, target] as [string, string]) };
+}
+
+/** Where everything stands on a canvas of this width, and after each of these steps. */
+export function laid(config: StateMachineConfig, width: number, steps: ({ drop: [string, string] } | { move: [string, number, number] } | { width: number } | "Tidy layout")[]) {
+  const { screen, step, move, places } = open(config, width);
+  return changes(places, steps.map((one) => () => {
+    if (typeof one === "string") screen.press(one);
+    else if ("drop" in one) step(one.drop);
+    else if ("move" in one) move(...one.move);
+    else screen.resize(one.width);
+  }));
 }
 
 /** For each game how the machine looks, what changes with each step, and what can be dropped where in the end. */

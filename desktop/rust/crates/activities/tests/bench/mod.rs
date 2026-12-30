@@ -1,7 +1,10 @@
 //! One activity on a table, without a lesson around it. Whatever the learner does is kept at once, or refused.
 #![allow(dead_code, reason = "each file of tests uses a part of the bench")]
 
-use std::{sync::Arc, time::Duration};
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use gpui::{
     App, AppContext as _, Context, Entity, IntoElement, Pixels, Render, SharedString, Window, div, prelude::*, px, size,
@@ -27,7 +30,7 @@ pub struct Bench {
 }
 
 fn known(work: &Work) -> Known {
-    Known { work: work.clone(), grades: Vec::new() }
+    Known { work: work.clone(), grades: Vec::new(), session: "lesson".to_owned() }
 }
 
 /// A document of these nodes.
@@ -118,14 +121,19 @@ impl Bench {
     /// Waits for something that the store has to answer first.
     #[track_caller]
     pub fn until(&mut self, name: &str) {
-        for _ in 0..500 {
-            if self.has(name) {
-                return;
-            }
+        let start = Instant::now();
+        while !self.has(name) && start.elapsed() < Duration::from_secs(10) {
             self.theatre.studio.wait(&self.stage, Duration::from_millis(20));
             std::thread::sleep(Duration::from_millis(5));
         }
         self.expect(name);
+    }
+
+    /// The learner closes the window, whatever they were doing.
+    pub fn leave(self) -> Theatre {
+        let Self { mut theatre, stage } = self;
+        theatre.studio.close(stage);
+        theatre
     }
 
     pub fn table<R>(&mut self, act: impl FnOnce(&mut Table) -> R) -> R {

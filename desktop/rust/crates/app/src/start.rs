@@ -13,6 +13,7 @@ use keating_core::{
     failure::{Failure, Result, told},
     folders::{self, DataFolder, Resources},
     keyring::SystemKeyring,
+    offline::{self, Offline},
     workspace::Workspace,
 };
 use keating_frame::{ActiveKeating as _, CloseWindow, Place, Quit, Services, Theme, shell, work};
@@ -86,12 +87,20 @@ fn open() -> Result<()> {
     let is_first = !data.path().join(START).exists();
     let runtime = Runtime::new().map_err(Failure::hidden)?;
     let guard = runtime.enter();
-    let plan = Plan::new(&Resources::new(resources()), data.clone(), environment::own());
+    let parts = Resources::new(resources());
+    let plan = Plan::new(&parts, data.clone(), environment::own());
     let keyring = KeyringChoice::System(SystemKeyring::new(APP, data.path().to_owned()));
     let store = Store::open(plan, keyring);
     let workspace = Arc::new(Workspace::open(&data.path().join("workspace"), environment::own())?);
     drop(guard);
+    let offline = Offline::new(offline::Settings {
+        folder: data.offline(),
+        runner: parts.offline_runner(),
+        bundled: parts.bundled_tutor(),
+        environment: environment::own(),
+    })?;
     let services = Services { workspace: Some(workspace.clone()), ..Services::new(&store, &data)? };
+    let services = services.with_offline(offline.clone());
     let handle = runtime.handle().clone();
     let closing = store.clone();
     let last = Arc::new(OnceLock::new());
@@ -146,7 +155,8 @@ fn open() -> Result<()> {
         }
         closing.close().await
     };
-    let saved = runtime.block_on(async { tokio::time::timeout(LAST_SAVES, ending).await });
+    let ending = async { tokio::join!(tokio::time::timeout(LAST_SAVES, ending), offline.stop()).0 };
+    let saved = runtime.block_on(ending);
     let failure = match saved {
         Ok(Ok(())) => None,
         Ok(Err(failure)) => Some(failure),

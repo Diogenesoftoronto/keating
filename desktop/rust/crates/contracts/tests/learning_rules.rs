@@ -10,6 +10,7 @@ use keating_contracts::{
         anki::{self, NoteType},
         cards::{self, Card, Deck, Outcome, Schedule},
         goals, homework,
+        materials::{Saved, SavedKind},
         merge::{self, Merged},
         plans, profile,
         queue::{Priority, Queue},
@@ -351,6 +352,50 @@ fn work_that_lessons_gave() {
         }
         _ => panic!("{call} is not written in Rust"),
     });
+}
+
+#[test]
+fn activities_that_were_recorded_twice() {
+    hold("presentation-twins", |_, args, _| gives(homework::without_twins(args.get(0))));
+}
+
+/// By reading `artifactDownload` in `web/src/components/ArtifactViewer.tsx`, which nothing outside can call.
+#[test]
+fn a_saved_material_as_a_file() {
+    let file = |kind, record| {
+        let file = Saved { kind, record }.file();
+        (file.name, file.content)
+    };
+    let is = |found: (String, String), name: &str, content: &str| {
+        assert_eq!((found.0.as_str(), found.1.as_str()), (name, content));
+    };
+    let plan = |topic: &str| file(SavedKind::Plan, json!({ "topic": topic, "content": "# Tides\n" }));
+    is(plan(" Ebbe & Flut: 2. Teil "), "keating-plan-ebbe-flut-2-teil.md", "# Tides\n");
+    is(plan("Überflutung"), "keating-plan-berflutung.md", "# Tides\n");
+    is(plan("../../潮汐"), "keating-plan-artifact.md", "# Tides\n");
+    is(plan(&"ab ".repeat(40)), &format!("keating-plan-{}a.md", "ab-".repeat(21)), "# Tides\n");
+    let checks = json!({ "topic": "Proof", "checklist": "- [ ] a" });
+    is(file(SavedKind::Checklist, checks), "keating-verification-proof.md", "- [ ] a");
+    let map = |svg: Value| file(SavedKind::Map, json!({ "topic": "Sea", "mmdContent": "graph TD", "svgContent": svg }));
+    is(map(Value::Null), "keating-map-sea.mmd", "graph TD");
+    is(map("<svg/>".into()), "keating-map-sea.svg", "<svg/>");
+    let deck = json!({ "title": "Sea words", "topic": "Tides", "cards": [], "later": { "ease": 2.5 } });
+    let content = "{\n  \"title\": \"Sea words\",\n  \"topic\": \"Tides\",\n  \"cards\": [],\n  \"later\": {\n    \"ease\": 2.5\n  }\n}\n";
+    is(file(SavedKind::Deck, deck), "keating-deck-sea-words.json", content);
+    let film = |manifest: &str| {
+        file(
+            SavedKind::Animation,
+            json!({ "id": "a", "topic": "Waves", "scene": "[1]", "manifest": manifest, "createdAt": 5 }),
+        )
+    };
+    is(film(r#"{"kind":"code-explainer"}"#), "keating-film-waves.json", "[1]");
+    let whole = |manifest: &str| {
+        format!(
+            "{{\n  \"topic\": \"Waves\",\n  \"scene\": \"[1]\",\n  \"manifest\": {manifest},\n  \"createdAt\": 5\n}}\n"
+        )
+    };
+    is(film(r#"{"width":3}"#), "keating-animation-waves.json", &whole("{\n    \"width\": 3\n  }"));
+    is(film("no JSON"), "keating-animation-waves.json", &whole("\"no JSON\""));
 }
 
 #[test]

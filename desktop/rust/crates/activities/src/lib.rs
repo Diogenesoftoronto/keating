@@ -15,6 +15,7 @@
 //! is decided in `keating_contracts::activity`, not here. Everything inside the
 //! frame lies on wells and soft lines: no box inside a box.
 
+mod attached;
 mod callout;
 mod deck;
 mod exam;
@@ -32,6 +33,7 @@ mod quiz;
 mod resource;
 mod result;
 mod spans;
+mod task;
 
 use gpui::{
     AnyElement, AnyView, App, AppContext as _, Context, Entity, EventEmitter, IntoElement, Render, SharedString,
@@ -44,6 +46,7 @@ use keating_contracts::{
 };
 use keating_kit::{ActiveLook as _, Dress as _, Glyph, button, heading, hint, rem, still_prose, warning, words};
 
+pub use attached::{Attached, FilesChanged};
 use deck::DeckView;
 use exam::ExamView;
 pub use frame::{Frame, frame};
@@ -57,6 +60,8 @@ pub use question::QuestionView;
 pub use quiz::QuizView;
 use resource::ResourceView;
 pub use spans::with_code;
+use task::TaskView;
+pub use task::{Names, names};
 
 /// What the learner did with a part of an activity.
 #[derive(Clone, Debug, PartialEq)]
@@ -78,6 +83,8 @@ pub struct Known {
     pub work: Work,
     /// The tutor's grades, each with the name of the quiz that it belongs to.
     pub grades: Vec<(String, Grade)>,
+    /// The lesson that it stands in.
+    pub session: String,
 }
 
 impl Known {
@@ -177,6 +184,9 @@ impl Part {
             }
             Node::Notes(notes) => Self::live(cx.new(|cx| NotesView::new(notes.clone(), known, window, cx)), cx),
             Node::Handoff(handoff) => Self::live(cx.new(|_| HandoffView::new(handoff.clone(), known)), cx),
+            Node::Task(task) if task.diagram.is_none() => {
+                Self::live(cx.new(|cx| TaskView::new(task.clone(), known, window, cx)), cx)
+            }
             Node::ConceptMap(map) => Self::looked_at(cx.new(|cx| MapView::new(map.clone(), cx))),
             Node::Interactive(activity) => interactive::part(activity, known, cx),
             _ => ResourceView::new(node, known).map_or(Self::Still, |view| Self::live(cx.new(|_| view), cx)),

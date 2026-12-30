@@ -40,6 +40,8 @@ enum Step {
     Deed { node: String, deed: Box<Deed>, sentence: String },
     /// The tutor's lesson has it, and is saved with it.
     Heard(String),
+    /// Somebody else changed what is kept, such as the tutor a plan.
+    ReadAgain,
 }
 
 pub enum ExerciseEvent {
@@ -71,6 +73,11 @@ impl Exercise {
     /// What the tutor wrote.
     pub fn activity(&self) -> &Activity {
         &self.activity
+    }
+
+    /// The lesson that it stands in.
+    pub fn session(&self) -> &str {
+        &self.session
     }
 
     /// What the learner did. Nothing until it is read.
@@ -148,6 +155,12 @@ impl Exercise {
         }
     }
 
+    /// Shows what is kept now, after everything that the learner did before.
+    pub(crate) fn read_again(&mut self, cx: &mut Context<Self>) {
+        self.next.push_back(Step::ReadAgain);
+        self.go_on(cx);
+    }
+
     pub(crate) fn grade(&mut self, quiz: &str, grades: &[Grade], cx: &mut Context<Self>) {
         self.grades.extend(grades.iter().map(|grade| (quiz.to_owned(), grade.clone())));
         cx.emit(ExerciseEvent::Changed);
@@ -165,10 +178,16 @@ impl Exercise {
         let taking = work(
             async move {
                 // The tutor can have changed a plan since it was read here. What happens now comes after that.
-                let kept = if is_kept { store.activities().open(&activity).await? } else { None };
-                let is_later = |kept: &Work| kept.document.revision > known.document.revision;
-                let before = kept.filter(is_later).unwrap_or(known);
+                let kept = if is_kept { store.activities().open(&activity).await } else { Ok(None) };
+                let is_reading = matches!(step, Step::ReadAgain);
+                let before = match kept {
+                    Ok(Some(kept)) if is_reading || kept.document.revision > known.document.revision => kept,
+                    Err(failure) if !is_reading => return Err(failure),
+                    // When it cannot be read again, the page stays as it is. The next deed says what is wrong.
+                    _ => known,
+                };
                 match step {
+                    Step::ReadAgain => Ok(Ok(before)),
                     Step::Heard(id) => {
                         let Some(after) = before.delivered(&id, &keating_store::now()) else { return Ok(Ok(before)) };
                         if is_kept {

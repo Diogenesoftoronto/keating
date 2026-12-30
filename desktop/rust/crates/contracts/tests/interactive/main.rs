@@ -33,3 +33,40 @@ fn changes_in(looks: impl IntoIterator<Item = Value>) -> Vec<Value> {
     };
     looks.into_iter().map(new).collect()
 }
+
+/// Holds pictures to the recorded ones, of which only the first is whole. The two languages count with numbers of
+/// different lengths, so a small part of a pixel does not matter.
+#[track_caller]
+fn hold_pictures(name: &str, draw: impl Fn(&[Value]) -> Vec<Value>) {
+    let file = keating_cases::contract(&format!("rules/{name}.json"));
+    let mut wrong = vec![];
+    for (place, case) in keating_cases::list(&file["cases"]).iter().enumerate() {
+        let (drawn, recorded) = (draw(keating_cases::list(&case["args"])), keating_cases::list(&case["result"]));
+        assert_eq!(drawn.len(), recorded.len());
+        let mut expected = Map::new();
+        for (step, (drawn, new)) in drawn.iter().zip(recorded).enumerate() {
+            expected.extend(new.as_object().unwrap().clone());
+            let different = expected.iter().filter(|(part, value)| !is_near(&drawn[*part], value));
+            let different: Vec<_> =
+                different.map(|(part, value)| format!("{part}: {} for {value}", drawn[part])).collect();
+            if !different.is_empty() {
+                wrong.push(format!("case {place}, step {step}: {}", different.join("\n    ")));
+                break;
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} pictures went wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+fn is_near(found: &Value, expected: &Value) -> bool {
+    match (found, expected) {
+        (Value::Array(found), Value::Array(expected)) => {
+            found.len() == expected.len()
+                && found.iter().zip(expected).all(|(found, expected)| is_near(found, expected))
+        }
+        (Value::Number(found), Value::Number(expected)) => {
+            (found.as_f64().unwrap() - expected.as_f64().unwrap()).abs() < 0.02
+        }
+        _ => found == expected,
+    }
+}
