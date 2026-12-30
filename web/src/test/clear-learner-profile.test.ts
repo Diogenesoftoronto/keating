@@ -33,4 +33,12 @@ test("the learner sees each note about them with the words it came from, and can
 	expect(html).toContain("It may be wrong.");
 	await store.forgetTutorNote!(rowing.id);
 	expect((await store.tutorNotes!()).map(({ value }) => value)).toEqual(["Bakes"]);
+
+	// Many notes start with the latest. A failed read is said, because it is not the same as having none.
+	const many = renderToStaticMarkup(createElement(TutorNotes, { notes: Array.from({ length: 30 }, (_, index) => ({ ...rowing, id: `${index}`, value: `Note ${index}.` })), onForget: () => {} }));
+	expect(many).toContain("Note 7.");
+	expect(many).not.toContain("Note 8.");
+	expect(many).toContain("Show all 30");
+	expect(renderToStaticMarkup(createElement(TutorNotes, { notes: null, onForget: () => {}, onRetry: () => {} }))).toMatch(/could not be read.*Try again/);
+	expect(renderToStaticMarkup(createElement(TutorNotes, { notes: [], onForget: () => {} }))).toBe("");
 });

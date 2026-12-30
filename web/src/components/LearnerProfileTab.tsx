@@ -96,21 +96,39 @@ export function createLearnerProfileStore(
 	};
 }
 
-/** Notes the tutor is given about the learner, each with the words it was taken from, and a way to remove it. */
+/**
+ * Notes the tutor is given about the learner, each with the words it was taken from, and a way to remove it.
+ * Null when they could not be read: that is not the same as having none.
+ */
 export function TutorNotes({
 	notes,
 	onForget,
+	onRetry,
 }: {
-	notes: LearnerProfileBelief[];
+	notes: LearnerProfileBelief[] | null;
 	onForget: (id: string) => void;
+	onRetry?: () => void;
 }) {
+	const [all, setAll] = useState(false);
+	if (!notes)
+		return (
+			<section aria-label="Notes from your chats">
+				<h5>Notes from your chats</h5>
+				<p role="alert">They could not be read. There may be some.</p>
+				{onRetry && (
+					<Button size="sm" onClick={onRetry}>
+						Try again
+					</Button>
+				)}
+			</section>
+		);
 	if (!notes.length) return null;
 	return (
 		<section aria-label="Notes from your chats">
 			<h5>Notes from your chats</h5>
 			<p className="pf-help">Keating is told these too.</p>
 			<ul className="pf-notes">
-				{notes.map((note) => (
+				{(all ? notes : notes.slice(0, 8)).map((note) => (
 					<li key={note.id}>
 						<b>{note.value}</b>
 						<span>
@@ -130,6 +148,11 @@ export function TutorNotes({
 					</li>
 				))}
 			</ul>
+			{notes.length > 8 && (
+				<Button variant="ghost" size="sm" onClick={() => setAll(!all)}>
+					{all ? "Show the latest" : `Show all ${notes.length}`}
+				</Button>
+			)}
 		</section>
 	);
 }
@@ -239,10 +262,10 @@ export function LearnerProfileTab({
 	const [summaryOpen, setSummaryOpen] = useState(false);
 	const [confirming, setConfirming] = useState(false);
 	const [notice, setNotice] = useState("");
-	const [tutorNotes, setTutorNotes] = useState<LearnerProfileBelief[]>([]);
+	const [tutorNotes, setTutorNotes] = useState<LearnerProfileBelief[] | null>([]);
 	const readTutorNotes = useCallback(async () => {
 		// Notes that cannot be read must not close the rest of the profile.
-		setTutorNotes(await (store.tutorNotes?.() ?? Promise.resolve([])).catch(() => []));
+		setTutorNotes(await (store.tutorNotes?.() ?? Promise.resolve([])).catch(() => null));
 	}, [store]);
 	useEffect(() => {
 		void readTutorNotes();
@@ -473,6 +496,7 @@ export function LearnerProfileTab({
 							await readTutorNotes();
 						})();
 					}}
+					onRetry={() => void readTutorNotes()}
 				/>
 				<p className="pf-privacy" data-glyph-host>
 					<KeatingGlyph name="lock" size={13} /> Saved in this browser. Keating
