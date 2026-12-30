@@ -16,6 +16,7 @@ pub mod pattern;
 pub mod picture;
 pub mod prose;
 pub mod sheet;
+pub mod slider;
 #[cfg(feature = "driver")]
 pub mod studio;
 pub mod surface;
@@ -39,6 +40,7 @@ pub use menu::{Entry, item, menu};
 pub use picture::picture;
 pub use prose::{exact_prose, one_line, prose, prose_state, set_prose, still_prose};
 pub use sheet::{confirm, sheet};
+pub use slider::slider;
 pub use surface::{Status, alarm, app_bar, avatar, card, facts, key, meter, note, status_dot, sub_bar, warning};
 pub use toolkit::set_look;
 pub use viewport::Viewport;

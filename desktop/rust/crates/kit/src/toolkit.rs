@@ -81,6 +81,7 @@ pub fn set_look(choices: Choices, cx: &mut App) {
         (colours.table, colours.table_even, colours.table_head) = (of.card, of.card, of.paper_deep);
         (colours.table_head_foreground, colours.table_row_border) = (of.ink_soft, of.line_soft);
         (colours.progress_bar, colours.slider_bar) = (of.green_deep, of.green_deep);
+        colours.slider_thumb = of.green_deep;
         colours.scrollbar = of.paper.opacity(0.0);
         (colours.scrollbar_thumb, colours.scrollbar_thumb_hover) = (of.ink_faint.opacity(0.45), of.ink_faint);
         colours.skeleton = of.paper_deep;

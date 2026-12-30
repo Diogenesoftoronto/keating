@@ -149,6 +149,7 @@ impl RoundView {
 
     fn reveal(&mut self, is_revealed: bool, cx: &mut Context<Self>) {
         if self.card().is_some() {
+            keating_sound::play("flashcard.flip");
             self.is_revealed = is_revealed;
             self._ticking = None;
             cx.notify();
@@ -170,6 +171,7 @@ impl RoundView {
                         cx.notify();
                     }
                     if round.seconds_left == 0 {
+                        keating_sound::play("flashcard.flip");
                         round.is_revealed = true;
                     }
                     round.seconds_left == 0
@@ -187,6 +189,7 @@ impl RoundView {
             return;
         };
         let (deck, card, store) = (deck.id.clone(), card.id.clone(), cx.keating().store.clone());
+        keating_sound::play(keating_sound::grade(rating.into()));
         self.is_saving = true;
         let saving = work(async move { store.learning().at_once().review_card(&deck, &card, rating, None).await }, cx);
         self._saving = Some(cx.spawn(async move |this: WeakEntity<Self>, cx| {
@@ -201,6 +204,7 @@ impl RoundView {
                             running.grade(rating, &outcome, now);
                         }
                         if round.card().is_none() {
+                            keating_sound::play("flashcard.complete");
                             round.deal(now);
                         }
                         round.turn(cx);
@@ -253,7 +257,7 @@ impl RoundView {
                         round.rounds[place].take_back();
                         round.turn(cx);
                         // The learner has seen this answer already, and wants to rate it anew.
-                        round.reveal(true, cx);
+                        (round.is_revealed, round._ticking) = (true, None);
                     }
                     Err(failure) => round.fail(failure, "This rating could not be taken back. Try again."),
                 }

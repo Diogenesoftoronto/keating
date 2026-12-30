@@ -18,6 +18,7 @@ path = "src/main.rs"
 # Lets a program on this computer drive the window. Never part of a released app.
 driver = [
     "keating-frame/driver",
+    "keating-screen-arcade/driver",
     "keating-screen-codebase-course/driver",
     "keating-screen-codebase-map/driver",
     "keating-screen-codebases/driver",
@@ -33,6 +34,7 @@ gpui.workspace = true
 keating-core.workspace = true
 keating-frame.workspace = true
 keating-kit.workspace = true
+keating-screen-arcade.workspace = true
 keating-screen-codebase-course.workspace = true
 keating-screen-codebase-map.workspace = true
 keating-screen-codebases.workspace = true
@@ -40,6 +42,7 @@ keating-screen-lesson.workspace = true
 keating-screen-papers.workspace = true
 keating-screen-review.workspace = true
 keating-screen-settings.workspace = true
+keating-sound.workspace = true
 keating-store.workspace = true
 tokio.workspace = true
 

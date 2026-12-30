@@ -7,7 +7,7 @@ use keating_kit::Glyph;
 use crate::{
     account, developer, getting_around, health, interface, jobs, memory, offline, privacy, profile, providers,
     rows::{ROWS, Setting},
-    teaching, web_search, your_data,
+    sound, teaching, web_search, your_data,
 };
 
 pub struct Group {
@@ -36,7 +36,7 @@ const INTERFACE: Group = Group {
     id: "interface",
     title: "Interface",
     glyph: Glyph::Gear,
-    summary: "Display and motion",
+    summary: "Display, motion and sound",
     sections: &[
         Section {
             id: "display",
@@ -54,6 +54,7 @@ const INTERFACE: Group = Group {
             open: interface::motion,
             status: None,
         },
+        Section { id: "sound", title: "Sound", aliases: &[], keywords: "", open: sound::open, status: None },
         Section {
             id: "getting-around",
             title: "Getting around",

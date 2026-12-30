@@ -76,6 +76,7 @@ impl Aside {
         self.desk.update(cx, |desk, cx| {
             let section = desk.paper.sections.get(section).map(|section| section.id.clone()).unwrap_or_default();
             let passage = SavedPassage { quote, section, kind: SavedAs::Explained, answer: Some(answer) };
+            keating_sound::play("reader.passage.save");
             desk.change(|progress| progress.add_passage(&passage, now()), cx);
         });
         self.attempt = None;

@@ -112,6 +112,8 @@ fn open() -> Result<()> {
         furnish();
         last_things.set(keating_frame::init(store, services, SCREENS, handle, cx)).ok();
         keating_screen_papers::init(&parts, &data, cx);
+        keating_screen_arcade::init(&parts, &data, cx);
+        keating_sound::start(keating_frame::ui_settings(cx).sound);
         cx.on_action(|_: &Quit, cx| cx.quit());
         cx.on_action(|_: &CloseWindow, cx| {
             if let Some(window) = cx.active_window() {

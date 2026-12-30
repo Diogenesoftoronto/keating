@@ -120,7 +120,10 @@ pub(crate) fn follow_settings(cx: &mut App) {
     let mut changes = cx.keating().store.settings().changes();
     cx.spawn(async move |cx| {
         while changes.changed().await.is_ok() {
-            cx.update(refresh);
+            cx.update(|cx| {
+                refresh(cx);
+                keating_sound::configure(ui_settings_in(cx.keating().store.settings()).sound);
+            });
         }
     })
     .detach();

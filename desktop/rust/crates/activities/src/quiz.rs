@@ -143,7 +143,8 @@ impl QuizView {
 
     fn check_or_advance(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let view = self.questions[self.run.place()].clone();
-        if self.credit(cx).is_some() && !view.read(cx).is_checked() {
+        if let Some(credit) = self.credit(cx).filter(|_| !view.read(cx).is_checked()) {
+            keating_sound::play(keating_sound::answer(credit));
             view.update(cx, |question, cx| question.set_checked(true, cx));
             cx.notify();
         } else {
@@ -173,6 +174,7 @@ impl QuizView {
         for question in &self.questions {
             question.update(cx, |question, cx| question.set_locked(true, cx));
         }
+        keating_sound::play("quiz.complete");
         let quiz = self.run.quiz();
         cx.emit(Act { node: quiz.id.clone(), deed, sentence: format!("Completed {}", quiz.title) });
         cx.notify();

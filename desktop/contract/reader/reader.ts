@@ -26,6 +26,7 @@ import { about, destination, failureOf, forget, known, open, openFolder, Trouble
 import * as files from "./files.js";
 import type { ReadFolder } from "./folder.js";
 import { serveGallery, shelf } from "./gallery.js";
+import { codebaseGames, lessonGames } from "./games.js";
 import { answerQuestion, learn, lookedUp, type CourseDeed, type Learnt } from "./learn.js";
 import * as map from "./map.js";
 import { lookUp, note } from "./note.js";
@@ -195,6 +196,8 @@ const lasting: Record<string, Method> = {
 		if (name === "tour" || name === "questions" || name === "updates") return documents[name];
 		throw new Error("There is no such document.");
 	},
+	/** What the arcade can ask about it, or null. */
+	games: async ({ key, progress }) => codebaseGames(await known(key), record(progress)),
 	/** What stands behind the names of the views: how much is due, and how much of the course was shown. */
 	standing: async ({ key, progress }) => standing(await known(key), record(progress), Date.now()),
 	/** A page of the course: what stands behind `course:` in an address, or `stop/<id>`. */
@@ -247,7 +250,7 @@ const ofPaper = async (name: string): Promise<Method | undefined> => {
 	return Object.hasOwn(known, name) ? known[name] : undefined;
 };
 
-const methods = new Map<string, Method>([...Object.entries(simple), ...Object.entries(lasting).map(([name, method]) => [`code.${name}`, method] as const)]);
+const methods = new Map<string, Method>([...Object.entries(simple), ["games.lesson", ({ messages }) => lessonGames(messages)], ...Object.entries(lasting).map(([name, method]) => [`code.${name}`, method] as const)]);
 
 /** Jobs that can be stopped, by the name that the app gave them. */
 const running = new Map<string, AbortController>();

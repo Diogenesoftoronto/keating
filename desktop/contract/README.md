@@ -201,6 +201,8 @@ It speaks like the host: `host.ready` first, JSON lines, `close`, and it ends wh
 | `code.round` | `key`, `progress`, `about`: `kinds`, `module`, `path`, `stopId`, `only` | the questions of one round, in order |
 | `code.question` | `key`, `progress`, `id` | one of them with its code. The right answer is in it, for controls that mark each choice; what explains it comes with `code.did` |
 | `code.did` | `key`, `progress`, and one deed: `stop`, `film`, `course` (`reader/learn.ts`), `question` with `answer` and `help`, or with `credit` and `helped`; `lookedUp` and `moved` are `true` | the learner's `progress` after it, absent when nothing changed. For an answer also what is `told` about it, and the `records` for the learner's history. The names of a map are the question `map:<id>`, `map:.` for the whole |
+| `code.games` | `key`, `progress` | what the arcade can ask about it, as `GameContent` in the web app's `keating/arcade/content.ts`, or null |
+| `games.lesson` | `messages` of a lesson | the same for a lesson |
 | `code.tutor.prompt` `code.tutor.tools` | `key`, `stance`: `guide` or `answer`, `hasMovedOn` | `text`; `tools`, and `keeps`, the general ones that stay |
 | `code.tutor.use` | `key`, `name`, `arguments`, `sight`, `progress` | `text`, and `acts` for the shell to carry out |
 | `code.tutor.cite` | `key`, `markdown`, `stays`, `writtenAt` | the Markdown with citations as links: `code:`, `missing:`, and for an earlier commit its page or `past:` with the commit |

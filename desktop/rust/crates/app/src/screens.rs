@@ -7,6 +7,7 @@ pub static SCREENS: &[Screen] = &[
     keating_screen_review::SCREEN,
     keating_screen_codebases::SCREEN,
     keating_screen_papers::SCREEN,
+    keating_screen_arcade::SCREEN,
     keating_screen_settings::SCREEN,
 ];
 

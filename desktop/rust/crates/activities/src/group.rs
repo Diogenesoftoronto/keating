@@ -105,6 +105,7 @@ impl GroupView {
         let about = self.group.topic.as_ref().filter(|topic| !topic.is_empty());
         let about = about.map(|topic| format!(" about {topic}")).unwrap_or_default();
         let sentence = format!("Answered {} questions{about}", self.questions.len());
+        keating_sound::play("question.complete");
         cx.emit(Act { node: self.group.id.clone(), deed, sentence });
         cx.notify();
     }

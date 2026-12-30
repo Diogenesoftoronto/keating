@@ -20,6 +20,7 @@
  *   prompt      { key, stance }                what the tutor beside the paper is told, and the general tools it keeps
  *   tools                                      the tools it has
  *   use_tool    { key, name, input, progress, sight }
+ *   games       { key, made }                  what the arcade can ask about it, with the tutor's own questions, or null
  *
  * `paper` is what follows `/papers/` in the web app's address. Places in a text
  * count its bytes in UTF-8, because the shells are not written in JavaScript.
@@ -41,6 +42,7 @@ import { refOfKey, shelve, wholeIndex } from "../../../web/src/keating/papers/sh
 import { PaperSourceError, placeToGetIt } from "../../../web/src/keating/papers/sources.js";
 import type { PaperProgress } from "../../../web/src/keating/papers/progress.js";
 import { conversationOf, PAPER_KEEPS, paperPrompt, paperTools, type PaperSight, type PaperStance } from "../../../web/src/keating/papers/tutor.js";
+import { paperGames } from "./games.js";
 import { folderShelf } from "./paper-shelf.js";
 
 type Params = Record<string, unknown>;
@@ -395,6 +397,7 @@ export function paperMethods({ folder, bundled, tell, fetch: network = globalThi
 			const { paper } = known(params);
 			return { text: paperPrompt({ paper }, text(params.stance, "The stance") as PaperStance), keeps: PAPER_KEEPS, conversation: conversationOf(paper.key) };
 		},
+		async games(params) { return paperGames(known(params).paper, params.made); },
 		async tools() {
 			return paperTools({ paper: { pages: [] } as never, progress: () => { throw new Error(); }, sight: () => { throw new Error(); }, show() {}, pose() {} })
 				.map(({ name, description, parameters }) => ({ name, description, parameters }));

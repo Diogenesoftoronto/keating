@@ -93,6 +93,7 @@ impl DeckView {
 
     fn turn(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.is_in_play() {
+            keating_sound::play("flashcard.flip");
             (self.is_revealed, self._ticking) = (!self.is_revealed, None);
             // The keys from 1 to 4 rate it now.
             window.focus(&self.card, cx);
@@ -121,6 +122,9 @@ impl DeckView {
                     }
                     deck.left = deck.left.saturating_sub(TICK);
                     deck.is_revealed = deck.left.is_zero();
+                    if deck.is_revealed {
+                        keating_sound::play("flashcard.flip");
+                    }
                     cx.notify();
                     deck.is_revealed
                 });
@@ -135,6 +139,7 @@ impl DeckView {
         let (true, true) = (self.is_revealed, self.is_in_play()) else { return };
         let now = keating_frame::now();
         let Some(review) = keating_contracts::time::format(now).and_then(|now| review(rating, &now)) else { return };
+        keating_sound::play(keating_sound::grade(rating.into()));
         self.ratings.push(CardRating {
             card_id: self.deck.cards[self.place].id.clone(),
             rating: rating.into(),
@@ -164,6 +169,7 @@ impl DeckView {
             count => format!(" with {count} difficult recalls"),
         };
         let sentence = format!("Completed {} flashcards on {}{difficult}", self.ratings.len(), self.deck.topic);
+        keating_sound::play("flashcard.complete");
         cx.emit(Act { node: self.deck.id.clone(), deed, sentence });
         cx.notify();
     }

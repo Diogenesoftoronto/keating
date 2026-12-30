@@ -46,6 +46,7 @@ impl Check {
             return;
         }
         self.desk.update(cx, |desk, cx| {
+            keating_sound::play("reader.passage.save");
             desk.change(|progress| progress.set_retold(&text, now()), cx);
             desk.record_answer(ASKED, &text, None, false, cx);
         });

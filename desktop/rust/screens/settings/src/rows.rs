@@ -76,6 +76,56 @@ pub static ROWS: &[Setting] = &[
         PROFILE,
     ),
     setting(
+        "sound",
+        "sound",
+        "Sound",
+        "Clicks, notes and game sounds. Voices and videos keep their own controls.",
+        "mute silence quiet noise audio flashcard sounds",
+        DEVICE,
+    ),
+    setting(
+        "sound",
+        "sound-essential",
+        "What plays",
+        "Essential only keeps how an answer went, a finished reply and errors.",
+        "fewer sounds clicks",
+        DEVICE,
+    ),
+    setting(
+        "sound",
+        "sound-volume",
+        "Volume",
+        "How loud Keating’s sounds are together.",
+        "louder quieter level",
+        DEVICE,
+    ),
+    setting(
+        "sound",
+        "sound-interface",
+        "Interface sounds",
+        "Sending and receiving messages, turning cards, saving passages.",
+        "volume click typewriter flashcard",
+        DEVICE,
+    ),
+    setting(
+        "sound",
+        "sound-learning",
+        "Answer sounds",
+        "How an answer went, a graded card, a finished quiz or lesson.",
+        "volume correct wrong progress feedback flashcard",
+        DEVICE,
+    ),
+    setting(
+        "sound",
+        "sound-companion",
+        "Companion sounds",
+        "Keating being picked up, set down and fitted with parts.",
+        "volume robot beep",
+        DEVICE,
+    ),
+    setting("sound", "sound-games", "Game sounds", "What you hear in the study games.", "volume arcade", DEVICE),
+    setting("sound", "sound-music", "Music", "Short tunes when a course or game ends.", "volume", DEVICE),
+    setting(
         "profile",
         "pf-find-name",
         "What should Keating call you?",
@@ -394,6 +444,12 @@ pub(crate) fn row(id: &'static str) -> Row {
 impl Row {
     pub fn control(mut self, control: impl IntoElement) -> Self {
         self.control = Some(control.into_any_element());
+        self
+    }
+
+    /// Why the setting changes nothing now, while there is a reason.
+    pub fn why(mut self, why: Option<&'static str>) -> Self {
+        self.why = why.map(Into::into);
         self
     }
 

@@ -99,6 +99,8 @@ describe("opening", () => {
 
 		const { text } = await ask("prompt", { key: paper.key, stance: "learn" });
 		expect(text).toContain("Keating: A Metaharness");
+		const games = await ask("games", { key: paper.key, made: [] });
+		expect(games).toMatchObject({ id: "paper:keating:metaharness", origin: "paper", items: expect.arrayContaining([expect.objectContaining({ source: { page: expect.any(Number), quote: expect.any(String) } })]) });
 		await expect(ask("find", { key: "arxiv:1", query: "x" })).rejects.toThrow("not open");
 	}, READING);
 

@@ -23,6 +23,7 @@ mod reading;
 mod rows;
 mod screen;
 mod servers;
+mod sound;
 mod teaching;
 mod web_search;
 mod your_data;

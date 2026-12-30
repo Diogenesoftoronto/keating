@@ -270,6 +270,19 @@ describe("the reader of codebases", () => {
 		if (heat) expect(heat.when.length === heat.steps && heat.captions.length === heat.steps && Object.values(heat.shades).every((shades: any) => shades.length === heat.steps)).toBe(true);
 	});
 
+	test("makes questions for the arcade of a lesson and of a repository", async () => {
+		const taught = "**Mitosis** produces two identical daughter cells, whereas **meiosis** produces four genetically different gametes.\n\n1. **Prophase** condenses the chromosomes.\n2. **Metaphase** lines them up in the middle.\n3. **Anaphase** pulls the sister chromatids apart.\n4. **Telophase** forms two new nuclei.";
+		const lesson = await app.request("games.lesson", { messages: [{ role: "user", content: "What is mitosis?" }, { role: "assistant", content: [{ type: "text", text: taught }] }] });
+		expect(lesson).toMatchObject({ origin: "chat", items: expect.arrayContaining([expect.objectContaining({ type: "sequence" })]) });
+		expect(await app.request("games.lesson", { messages: [] })).toBeNull();
+
+		await begin();
+		const { key, emptyProgress } = await app.request("code.open", { link: "github.com/karpathy/micrograd" });
+		const games = await app.request("code.games", { key, progress: emptyProgress });
+		expect(games).toMatchObject({ id: "repository:karpathy/micrograd", origin: "repository" });
+		expect(games.items.length).toBeGreaterThan(4);
+	});
+
 	test("gives a tutor its prompt and its tools, and turns citations into links", async () => {
 		const folder = await garden();
 		await begin();

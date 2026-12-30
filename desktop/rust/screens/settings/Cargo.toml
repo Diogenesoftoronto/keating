@@ -19,6 +19,7 @@ keating-contracts.workspace = true
 keating-core.workspace = true
 keating-frame.workspace = true
 keating-kit.workspace = true
+keating-sound.workspace = true
 keating-store.workspace = true
 keating-tutor.workspace = true
 serde_json.workspace = true

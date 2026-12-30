@@ -6,7 +6,7 @@
 use serde::Deserialize as _;
 use serde_json::{Map, Value};
 
-use crate::model::ThinkingLevel;
+use crate::{model::ThinkingLevel, sound::SoundSettings};
 
 /// The name in the local storage.
 pub const UI_SETTINGS: &str = "keating_ui_settings";
@@ -45,6 +45,10 @@ pub struct UiSettings {
     pub auto_expand_reasoning: bool,
     /// Lets the tutor look something up on the web.
     pub may_search: bool,
+    /// Mute, volumes and what plays, for every sound that Keating makes by itself.
+    pub sound: SoundSettings,
+    /// Sparks, confetti and the like. Without them the games are calm.
+    pub visual_effects: bool,
     /// Everything as it is stored.
     all: Map<String, Value>,
 }
@@ -72,6 +76,8 @@ impl UiSettings {
             show_reasoning: is("showReasoning", true),
             auto_expand_reasoning: is("autoExpandReasoning", false),
             may_search: search.is_none_or(|search| search != "off"),
+            sound: SoundSettings::read(&stored["sound"], &stored["flashcardSoundEnabled"]),
+            visual_effects: is("visualEffects", true),
             all: stored.as_object().cloned().unwrap_or_default(),
         }
     }
@@ -79,13 +85,15 @@ impl UiSettings {
     /// As the web app stores it.
     pub fn to_value(&self) -> Value {
         let mut all = self.all.clone();
-        let chosen: [(&str, Value); 6] = [
+        let chosen: [(&str, Value); 8] = [
             ("replyTypeface", self.reply_typeface.key().into()),
             ("reasoningLevel", self.reasoning_level.name().into()),
             ("showToolUi", self.show_tool_ui.into()),
             ("showReasoning", self.show_reasoning.into()),
             ("autoExpandReasoning", self.auto_expand_reasoning.into()),
             ("webSearch", if self.may_search { "auto" } else { "off" }.into()),
+            ("sound", serde_json::to_value(&self.sound).unwrap_or_default()),
+            ("visualEffects", self.visual_effects.into()),
         ];
         all.extend(chosen.map(|(name, value)| (name.to_owned(), value)));
         Value::Object(all)

@@ -75,6 +75,8 @@ pub struct Lesson {
     put_off: Vec<Message>,
     /// A model is asked for a title once, whatever comes of it.
     has_asked_for_title: bool,
+    /// Words of the tutor have arrived since it began to work.
+    is_replying: bool,
     _hearing: Task<()>,
 }
 
@@ -142,6 +144,7 @@ impl Lesson {
             news: HashMap::new(),
             put_off: Vec::new(),
             has_asked_for_title: false,
+            is_replying: false,
             _hearing: hearing,
         };
         for message in messages {
@@ -203,7 +206,13 @@ impl Lesson {
         cx.notify();
     }
 
+    /// The learner says something.
     pub fn send(&mut self, message: Message, cx: &mut Context<Self>) {
+        keating_sound::play("chat.send");
+        self.deliver(message, cx);
+    }
+
+    fn deliver(&mut self, message: Message, cx: &mut Context<Self>) {
         self.trouble = None;
         for message in self.put_off.drain(..) {
             self.conversation.send(message);
@@ -236,7 +245,7 @@ impl Lesson {
         let known = self.news.get(&news.id).copied();
         if known.is_none() {
             self.news.insert(news.id.clone(), News::Sent);
-            self.ask(&news.text, cx);
+            self.deliver(Message::typed(&news.text, crate::clock::now()), cx);
         }
         known == Some(News::Saved)
     }
@@ -264,9 +273,12 @@ impl Lesson {
 
     fn hear(&mut self, event: Event, cx: &mut Context<Self>) {
         match event {
-            Event::Working => self.mood = Mood::Working,
+            Event::Working => (self.mood, self.is_replying) = (Mood::Working, false),
             Event::Waiting(trouble, pause) => self.mood = Mood::Waiting(trouble, pause),
             Event::Added(message) => {
+                if message.role() == Role::ToolResult && !message.is_tool_error() {
+                    keating_sound::play("chat.tool.complete");
+                }
                 self.add(message, false, cx);
                 self.save(cx);
             }
@@ -278,6 +290,10 @@ impl Lesson {
                 self.mood = Mood::Working;
                 if let Some(Row::Reply(reply)) = self.rows.last() {
                     reply.update(cx, |reply, cx| reply.change(&change, cx));
+                    if !self.is_replying && reply.read(cx).message().texts().any(|text| !text.is_empty()) {
+                        self.is_replying = true;
+                        keating_sound::play("chat.reply.start");
+                    }
                 }
                 if self.saved_at.elapsed() >= SAVE_EVERY {
                     self.save(cx);
@@ -303,6 +319,13 @@ impl Lesson {
                     crate::keys::refresh(cx).detach_and_log_err(cx);
                 }
                 (self.mood, self.trouble) = (Mood::Resting, trouble);
+                // Who stopped the tutor knows it already.
+                match &self.trouble {
+                    Some(trouble) if trouble.kind == Kind::Aborted => {}
+                    Some(_) => keating_sound::play("chat.error"),
+                    None if self.is_replying => keating_sound::play("chat.reply.complete"),
+                    None => {}
+                }
                 self.save(cx);
                 self.save_remarks(cx);
                 self.ask_for_title(cx);

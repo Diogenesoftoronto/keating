@@ -167,6 +167,7 @@ impl Read {
         let written = text.read(cx).value().trim().to_owned();
         let Some(part) = self.paper.sections.get(*section).filter(|_| !written.is_empty()) else { return };
         let Some(quote) = self.desk.read(cx).quote(part.page, *section, &part.title) else { return };
+        keating_sound::play("reader.passage.save");
         let passage = SavedPassage { quote, section: part.id.clone(), kind: SavedAs::Explained, answer: Some(written) };
         self.desk.update(cx, |desk, cx| desk.change(|progress| progress.add_passage(&passage, now()), cx));
         self.saying = None;

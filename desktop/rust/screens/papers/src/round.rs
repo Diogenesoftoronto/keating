@@ -124,6 +124,7 @@ impl Questions {
             (is_fresh, helped)
         });
         self.was_fresh = is_fresh && helped;
+        keating_sound::play(keating_sound::answer(credit));
         self.credits.insert(asked.id, credit);
         if let Some(card) = &self.card {
             card.update(cx, |card, cx| {

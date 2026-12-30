@@ -8,6 +8,7 @@ use gpui::{
 use keating_kit::{
     ActiveLook as _, AloudExt as _, Dress as _, Entry, Glyph, dress, icon_button, item, menu, named, page, rem,
 };
+use keating_sound::Hush;
 
 use crate::{ActiveKeating as _, Keating, Place, look};
 
@@ -27,6 +28,9 @@ pub struct Shell {
     trouble: Option<SharedString>,
     focus: FocusHandle,
     _appearance: Subscription,
+    /// Nothing sounds while the learner is in another program.
+    hush: Option<Hush>,
+    _activation: Subscription,
     _trouble: Task<()>,
 }
 
@@ -38,6 +42,9 @@ impl Shell {
         let this = cx.weak_entity();
         cx.update_global(|keating: &mut Keating, _| keating.shell = this);
         let appearance = cx.observe_window_appearance(window, |_, _, cx| look::refresh(cx));
+        let activation = cx.observe_window_activation(window, |shell, window, _| {
+            shell.hush = (!window.is_window_active()).then(keating_sound::hush);
+        });
         let mut trouble = cx.keating().store.trouble();
         let watching = cx.spawn(async move |this: WeakEntity<Self>, cx| {
             while trouble.changed().await.is_ok() {
@@ -59,6 +66,8 @@ impl Shell {
             before: Vec::new(),
             trouble: None,
             focus: cx.focus_handle(),
+            hush: None,
+            _activation: activation,
             _appearance: appearance,
             _trouble: watching,
         }
@@ -122,6 +131,8 @@ impl Render for Shell {
         page(cx)
             .track_focus(&self.focus)
             .key_context("Keating")
+            .capture_any_mouse_down(|_, _, _| keating_sound::touched())
+            .capture_key_down(|_, _, _| keating_sound::touched())
             .on_action(cx.listener(|shell, open: &Open, window, cx| shell.go(Place::at(open.0.clone()), window, cx)))
             .on_action(|_: &Larger, _, cx| look::resize(Some(1), cx))
             .on_action(|_: &Smaller, _, cx| look::resize(Some(-1), cx))

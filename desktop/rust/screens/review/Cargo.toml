@@ -22,6 +22,7 @@ keating-contracts.workspace = true
 keating-core.workspace = true
 keating-frame.workspace = true
 keating-kit.workspace = true
+keating-sound.workspace = true
 keating-store.workspace = true
 keating-tutor.workspace = true
 rusqlite = { version = "0.44.0", default-features = false, features = ["bundled", "collation", "serialize"] }

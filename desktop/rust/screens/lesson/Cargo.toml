@@ -25,5 +25,6 @@ serde_json.workspace = true
 [dev-dependencies]
 keating-core = { workspace = true, features = ["fake"] }
 keating-screen-lesson = { path = ".", features = ["driver"] }
+keating-sound.workspace = true
 keating-store.workspace = true
 tokio.workspace = true
