@@ -117,6 +117,11 @@ impl SortRun {
         self.order.iter().copied().filter(|item| self.place(*item) == Place::Tray).collect()
     }
 
+    /// The items to place in this round, wherever they are now. After a check there are none until the next try.
+    pub fn in_round(&self) -> &[usize] {
+        if self.is_checked { &[] } else { &self.order }
+    }
+
     /// The items in a zone, in their order.
     pub fn zone(&self, zone: usize) -> &[usize] {
         &self.now.zones[zone]
