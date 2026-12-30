@@ -299,10 +299,10 @@ When a change makes another index, tour or question of an unchanged repository, 
 | A method that is called on | Is followed in | And not in |
 | --- | --- | --- |
 | the object itself, or a class or module by its name | every language that has them | |
-| a variable made from a class, or a parameter with a type | all of them but Ruby | Ruby |
-| a field, written `this.store` or `self.store` | TypeScript, Python, Go, Rust, Java, C#, Swift | PHP, Ruby |
-| a field, written without `this` | | Java, Kotlin, C#, Swift, C++ |
-| a parameter whose type is an interface or a trait | Java, Kotlin, C#, PHP, Swift, and `<T: Trait>` in Rust. A tour goes on from there to a class that keeps the promise. | TypeScript, Go, and `dyn` and `impl` in Rust |
+| a variable made from a class, or a parameter with a type | all of them. In Ruby, which writes no types, a variable that every line sets to a new object of one class. | a parameter in Ruby |
+| a field, written `this.store`, `self.store`, `$this->store` or `@store` | TypeScript, Python, Go, Rust, Java, C#, Swift; PHP, where the field is declared with one type; Ruby, as for a variable | a field in Ruby that comes in from outside, and one in PHP without a type |
+| a field, written without `this` | Java, Kotlin, C#, Swift and C++, unless the method gives that name to something of its own | a field that a class inherits |
+| a value whose type is an interface or a trait | TypeScript, Java, Go, Kotlin, C#, PHP, Swift, and in Rust `<T: Trait>`, `dyn`, `impl` and the same in a `Box`, `Rc` or `Arc`. A tour goes on from there to a class that keeps the promise. | an interface in TypeScript that is written out where it is used, `{ read(): string }` |
 
 ## Tests
 

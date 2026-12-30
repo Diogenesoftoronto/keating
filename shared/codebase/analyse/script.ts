@@ -413,6 +413,24 @@ export function analyseScript(source: SourceText): FileFacts {
     return [...parts, code.slice(start, to).trim()].filter(Boolean);
   };
 
+  /** The methods an interface lists. A method that it lists in several forms is one. */
+  const scanPromises = (open: number, parent: string, exported: boolean): void => {
+    const close = afterPair(source, open) - 1;
+    const known = new Set<string>();
+    for (let at = skipSpace(code, open + 1); at < close; at = skipSpace(code, at)) {
+      const start = at;
+      const name = matchAt(/(?!new\b)([A-Za-z_$][\w$]*)\??\s*(?=[(<])/y, code, at)?.[1];
+      for (; at < close; at += 1) {
+        if (";,".includes(code[at]!)) break;
+        if (code[at] === "\n" && !/[:|&=>(,]\s*$/.test(code.slice(Math.max(start, at - 40), at)) && !/^\s*(?:[|&:]|=>|extends\b|\?)/.test(code.slice(at, at + 200))) break;
+        if ("([{".includes(code[at]!)) at = afterPair(source, at) - 1; else if (code[at] === "<") at = Math.max(at, afterAngles(source, at) - 1);
+      }
+      if (name && !known.has(name)) outline.add({ name, kind: "method", at: start, end: at, head: at, docAt: start, parent, exported });
+      if (name) known.add(name);
+      if (at < close) at += 1;
+    }
+  };
+
   const scanStatement = (from: number, end: number, scope: Scope): number => {
     let at = from;
     const docAt = at;
@@ -468,7 +486,7 @@ export function analyseScript(source: SourceText): FileFacts {
       while (open < code.length && code[open] !== "{" && code[open] !== ";") open = code[open] === "<" ? Math.max(open + 1, afterAngles(source, open)) : code[open] === "(" || code[open] === "[" ? afterPair(source, open) : open + 1;
       const close = code[open] === "{" ? afterPair(source, open) : open;
       declare(word === "class" ? "class" : "interface", name, start, close, scope, { head: open, docAt, exported });
-      if (word === "class" && code[open] === "{") scanMembers(open, name, exported || scope.exported === true || ambient);
+      if (code[open] === "{") { if (word === "class") scanMembers(open, name, exported || scope.exported === true || ambient); else scanPromises(open, name, exported); }
       if (byDefault) exportedAs.set(name, "default");
       return close;
     }

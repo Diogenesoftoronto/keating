@@ -1,5 +1,5 @@
 /** Functions written inside a function: what they do happens when somebody calls them, not when the function around them runs. */
-import { closing } from "./project.js";
+import { closing } from "./fields.js";
 
 export interface Inner {
   /** Offsets in the code of the function around it, from where its own code starts. */

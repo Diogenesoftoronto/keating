@@ -4,10 +4,11 @@
  * said not to call another does not so much as mention its name.
  */
 import { directoryOf } from "./classify.js";
+import { closing } from "./fields.js";
 import { seededRandom, shuffled } from "./hash.js";
 import { innerFunctions, type Inner } from "./inner.js";
 import { aboutSymbol, sentenceList, tick } from "./modules.js";
-import { canLeaveOut, closing, doing, doingIt, fullName, isCallable, isType, isWordCode, parametersOf, parameterTexts, sameSymbol, stemOf, type Declared, type Project, type Reference } from "./project.js";
+import { canLeaveOut, doing, doingIt, fullName, isCallable, isType, isWordCode, parametersOf, parameterTexts, sameSymbol, stemOf, type Declared, type Project, type Reference } from "./project.js";
 import type { Citation, CodebaseQuestion, CodebaseQuestionPayload, EntryPoint, IndexedSymbol, QuestionDifficulty, QuestionKind } from "./types.js";
 
 /** A question before it is given an id and a place in the bank. */

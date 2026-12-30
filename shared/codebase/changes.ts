@@ -6,9 +6,10 @@
 import { baseName, directoryOf } from "./classify.js";
 import { compareProjects, hasRoom, isOtherHead, packagesOf, type Comparison, type SymbolPair } from "./diff.js";
 import { shortHash } from "./hash.js";
+import { closing } from "./fields.js";
 import { diffLines, type Hunk } from "./lines.js";
 import { sentenceList, tick } from "./modules.js";
-import { canLeaveOut, closing, doingIt, isCallable, isType, parametersOf, parameterTexts, Project, projectOf, sameSymbol, spanOf, type Declared } from "./project.js";
+import { canLeaveOut, doingIt, isCallable, isType, parametersOf, parameterTexts, Project, projectOf, sameSymbol, spanOf, type Declared } from "./project.js";
 import { Examiner, hasWord, isConstructor, isPlain, returnTypeOf } from "./question-forms.js";
 import { languageName } from "./tour.js";
 import {

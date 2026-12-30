@@ -21,6 +21,16 @@ export interface Settings<T extends object = {}> {
   nested: { deep: T };
 }
 
+/** What a place to keep things promises. */
+export interface Keeper {
+  size: number;
+  /** Gives one thing. */
+  give(key: string, { or }?: { or: string }): Promise<string>;
+  give(key: number): Promise<string>;
+  drop?(key: string): void;
+  onChange: (key: string) => void;
+}
+
 export type Mode = "read" | "write";
 export enum Level { Low = 1, High }
 
