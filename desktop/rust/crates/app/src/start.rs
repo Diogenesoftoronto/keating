@@ -1,7 +1,7 @@
 //! From the start of the program to its end.
 
 use std::{
-    path::{Path, PathBuf},
+    path::PathBuf,
     process::ExitCode,
     sync::{Arc, OnceLock},
     time::Duration,
@@ -71,10 +71,14 @@ fn data_folder() -> Result<PathBuf> {
 }
 
 /// Where the parts lie that are not in this program: beside it, or in the build folder while it is developed.
-fn resources() -> PathBuf {
+fn resources() -> Result<PathBuf> {
     let beside = std::env::current_exe().ok().and_then(|program| Some(program.parent()?.join("resources")));
-    let built = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../dist");
-    beside.filter(|folder| folder.is_dir() || !cfg!(debug_assertions)).unwrap_or(built)
+    // A release must never contain the build machine's path, even if locating the executable fails.
+    #[cfg(debug_assertions)]
+    if !beside.as_ref().is_some_and(|folder| folder.is_dir()) {
+        return Ok(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../dist"));
+    }
+    beside.ok_or_else(|| told("Keating could not locate its application folder."))
 }
 
 fn open() -> Result<()> {
@@ -87,7 +91,7 @@ fn open() -> Result<()> {
     let is_first = !data.path().join(START).exists();
     let runtime = Runtime::new().map_err(Failure::hidden)?;
     let guard = runtime.enter();
-    let parts = Resources::new(resources());
+    let parts = Resources::new(resources()?);
     let plan = Plan::new(&parts, data.clone(), environment::own());
     let keyring = KeyringChoice::System(SystemKeyring::new(APP, data.path().to_owned()));
     let store = Store::open(plan, keyring);
