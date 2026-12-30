@@ -55,9 +55,15 @@ function BlockView({ page, at, block, pdf, mentions, saved, hit }: BlockProps) {
 		return cutText(text, marks).map((piece) => <Fragment key={piece.start}>{[...piece.marks].sort((a, b) => DEPTH[a.is] - DEPTH[b.is]).reduce<ReactNode>((inside, mark) => dressed(mark, inside), piece.text)}</Fragment>);
 	}, [kind, text, raised, lowered, mentions, saved, hit]);
 
-	if (words === null) return <div id={blockId(page.number, at)} data-block={at} className="pp-figure" data-quote-exclude=""><Picture pdf={pdf} page={page} area={block.box} name={label} text={kind === "equation" ? text : undefined} /></div>;
+	if (words === null) return <div id={blockId(page.number, at)} data-block={at} className="pp-figure" data-quote-exclude=""><Picture pdf={pdf} page={page} area={block.box} name={label} formula={kind === "equation" ? text : undefined} /></div>;
 	const Tag = kind === "title" ? "h1" : kind === "heading" ? (["h2", "h3", "h4"] as const)[(block.level ?? 1) - 1]! : "p";
-	return <Tag id={blockId(page.number, at)} data-block={at} data-kind={kind} data-continues={block.continues || undefined} tabIndex={-1} aria-keyshortcuts="Enter">{words}</Tag>;
+	return <>
+		<Tag id={blockId(page.number, at)} data-block={at} data-kind={kind} data-continues={block.continues || undefined} tabIndex={-1} aria-keyshortcuts="Enter">{words}</Tag>
+		{block.formulas && <div className="pp-printed" data-quote-exclude="">
+			<p>Part of this does not come through as text. As printed:</p>
+			{block.formulas.map((area, index) => <Picture key={index} pdf={pdf} page={page} area={area} formula="" />)}
+		</div>}
+	</>;
 }
 
 export interface PageTextProps {

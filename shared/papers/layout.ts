@@ -24,6 +24,8 @@ interface Line {
   uniform: boolean;
   raised: Array<[number, number]>;
   lowered: Array<[number, number]>;
+  /** Parts of it stand above each other, as in a fraction, so that no row of letters says it. */
+  piled?: true;
   /** The part of its column it keeps to, where a figure stands beside the text. */
   room?: Column;
   /** It belongs to that figure. */
@@ -59,7 +61,7 @@ const REFERENCES = /^(?:references(?: and notes)?|bibliography|literature cited|
 const NUMBERED = /^(?:(\d{1,2}|[A-Z])((?:\.\d{1,2}){0,3})\.?|([IVX]{1,5})\.)\s+(?=[A-Z“"(])/;
 const ROMAN = /^[IVX]{2,5}\.\s/;
 /** A number no label in a drawing has. */
-const FIRMLY_NUMBERED = /^(?:\d{1,2}(?:\.\d{1,2}){0,3}\.?|[IVX]{1,5}\.|[A-Z](?:\.\d{1,2})*\.)\s+[A-Z][\p{L}-]{2}/u;
+const FIRMLY_NUMBERED = /^(?:\d{1,2}(?:\.\d{1,2}){0,3}\.?|[IVX]{1,5}\.|[A-Z]\.|[A-Z](?:\.\d{1,2})+\.?)\s+[A-Z][\p{L}-]{2}/u;
 const CAPTION = /^((?:Supplementary |Extended Data )?(?:Figure|FIGURE|Fig\.?|FIG\.?|Table|TABLE|Box|BOX|Algorithm|Scheme|Chart|Listing|Exhibit|Plate))\s*([A-Z]?\d{1,3}[A-Z]?|[IVX]{1,4})(?:\s*[.:|]|\s*$|(?=\s+(?:[A-Z“"(]|[a-h][,.)]?\s+[A-Z(])))/;
 const BULLET = /^[•▪■◦‣∙●]\s*/;
 const NUMBERED_ITEM = /^\(?(?:\d{1,2}|[a-z]|[ivx]{1,4})[.)]\s/;
@@ -70,6 +72,8 @@ const JUST_AN_ADDRESS = /^(?:doi:?\s*)?(?:https?:\/\/\S+|10\.\d{4,9}\/\S+)$/i;
 /** Some publishers' fonts give their signs the codes of other letters. */
 const MISCODED = new Map([["þ", "+"], ["¼", "="], ["ð", "("], ["Þ", ")"], ["=", "/"]]);
 const MATHS = /[=≤≥<>∑∫∏√∂∞≈∝∼→←×÷±−∈∀∃·⋅∇λσμθαβγδεφψω]/;
+/** Signs that hold what stands over, under or beside them, and codes for which a file does not say what they look like. */
+const SPREADS = /[√∑∫∏\u0000-\u001f\uE000-\uF8FF\uFFFD]/;
 
 const letters = (text: string) => text.toLowerCase().replace(/[^\p{L}]+/gu, "");
 const round = (value: number, step: number) => Math.round(value / step) * step;
@@ -210,7 +214,10 @@ function lineOf(runs: TextRun[]): Line {
   const y = commonest(main.map((run) => [run.y, run.text.length] as const))!;
   const line: Line = { text: "", x: Math.min(...runs.map((run) => run.x)), right: Math.max(...runs.map((run) => run.x + run.width)), y, size, font: "", uniform: true, raised: [], lowered: [] };
   let end: number | undefined;
-  for (const run of runs) {
+  for (const [at, run] of runs.entries()) {
+    // An index and a power on one letter also share a place. Those are read well enough one after the other.
+    const [base, over] = [runs[at - 2], runs[at - 1]];
+    if (over && over.x + over.width - run.x > 0.3 * run.size && Math.abs(over.y - run.y) > 0.35 * size && !(base && /[\p{L}\p{N})\]|]$/u.test(base.text) && base.size > over.size * 1.1 && over.x - base.x - base.width < 0.2 * base.size)) line.piled = true;
     if (end !== undefined && !line.text.endsWith(" ") && (run.x - end > SPACE_GAP * run.size || run.text.startsWith(" "))) line.text += " ";
     const from = line.text.length;
     line.text += run.text.trim().replace(/\s+/g, " ");
@@ -658,21 +665,46 @@ function readPictures(sheet: Sheet, body: Style, { marked, ceiling }: Frame, usu
   return pictures;
 }
 
-/** One displayed formula is drawn in many pieces: fractions, limits and accents each stand on a line of their own. */
+/** One displayed formula is drawn in many pieces: fractions, limits, braces and what is written under them each stand on a line of their own. */
 function joinEquations(sheet: Sheet, body: Style): void {
+  const free = (draft: Draft | undefined): draft is Draft => draft !== undefined && !draft.kind && draft.column !== MARGIN && !looksLikeHeading(draft, body);
+  /** It stands in from the margin, as formulas do and text does not, and is no sentence of the paper. */
+  const inset = (draft: Draft) => {
+    const text = words(draft);
+    const left = sheet.columns[draft.column]?.left ?? -Infinity;
+    return text.length < 600 && draft.lines.every((line) => line.x > left + 2 * body.size) && !BULLET.test(text) && !NUMBERED_ITEM.test(text)
+      && (SPREADS.test(text) || (sizeOf(draft) < body.size * 0.85 ? text.length < 130 : MATHS.test(text) && !/\p{L}{3,}(?:,? \p{L}{2,}){5}/u.test(text)));
+  };
+  const close = (draft: Draft, next: Draft) => next.column === draft.column && top(next) - foot(draft) < 1.1 * body.size;
+  for (const [at, draft] of sheet.drafts.entries()) {
+    // The last words of a paragraph can be a formula too. Those begin at the margin, right below it.
+    const last = sheet.drafts[at - 1];
+    if (last && free(last) && free(draft) && isEquation(draft) && last.lines.at(-1)!.text.length > 40 && last.column === draft.column && !/[.:;?!]$/.test(words(last))
+      && near(draft.lines[0]!.x, sheet.columns[draft.column]?.left ?? -Infinity, 1) && draft.lines[0]!.y - last.lines.at(-1)!.y < 1.5 * body.size) { last.lines.push(...draft.lines); draft.lines = []; }
+  }
+  const drafts = sheet.drafts.filter(alive);
+  const sure = new Set(drafts.filter((draft) => free(draft) && (isEquation(draft) || inset(draft) && /[=≤≥∼≈]/.test(words(draft)) && !/(?:\p{L}{3,},? ){3}/u.test(words(draft)))));
+  // What stands next to a formula and is set like one is part of it.
+  const part = new Set(sure);
+  for (const order of [drafts, [...drafts].reverse()]) {
+    for (const [at, draft] of order.entries()) {
+      const last = order[at - 1];
+      if (last && part.has(last) && free(draft) && inset(draft) && (order === drafts ? close(last, draft) : close(draft, last))) part.add(draft);
+    }
+  }
   let open: Draft | undefined;
-  for (const draft of sheet.drafts) {
-    const piece = !draft.kind && draft.column !== MARGIN && isEquation(draft) && !looksLikeHeading(draft, body);
-    if (piece && open && open.column === draft.column && top(draft) - foot(open) < 1.1 * body.size) {
+  for (const draft of drafts) {
+    if (!part.has(draft)) open = undefined;
+    else if (open && close(open, draft)) {
       open.lines.push(...draft.lines);
       draft.lines = [];
-    } else if (piece) {
+    } else {
       draft.kind = "equation";
       open = draft;
-    } else open = undefined;
+    }
   }
   // A lone sign that belongs to no formula is a stray mark on the page.
-  sheet.drafts = sheet.drafts.filter((draft) => alive(draft) && (draft.kind !== "equation" || MATHS.test(words(draft)) || words(draft).length > 5));
+  sheet.drafts = drafts.filter((draft) => alive(draft) && (draft.kind !== "equation" || MATHS.test(words(draft)) || words(draft).length > 5));
 }
 
 /** Splits a column of references into its entries, which hang from the margin or begin with a number. */
@@ -760,11 +792,55 @@ function written(lines: readonly Line[], vocabulary: Vocabulary): Written {
   return out;
 }
 
+const tidy = (value: number) => Math.round(value * 10) / 10;
+
 function boxOf(draft: Draft): Box {
-  const tidy = (value: number) => Math.round(value * 10) / 10;
   const x = Math.min(...draft.lines.map((line) => line.x));
   const y = top(draft);
   return { x: tidy(x), y: tidy(y), width: tidy(Math.max(...draft.lines.map((line) => line.right)) - x), height: tidy(foot(draft) - y) };
+}
+
+/** The space a displayed formula has: sums and braces are taller than the letters that a file gives for them, and what they stand on may have no letters at all. */
+function roomOf(draft: Draft, { drafts, columns }: Sheet, pictures: readonly Picture[]): Box {
+  const own = boxOf(draft);
+  const end = own.y + own.height;
+  const others = [...drafts.filter((other) => other !== draft && (other.column === draft.column || other.column === ACROSS || draft.column === ACROSS)).map(boxOf), ...pictures.map((picture) => picture.box)]
+    .filter((box) => box.x < own.x + own.width && box.x + box.width > own.x);
+  const from = Math.max(0, own.y - 9, ...others.map((box) => box.y + box.height).filter((y) => y <= own.y + 2));
+  const to = Math.min(end + 12, ...others.map((box) => box.y - 2).filter((y) => y >= end - 4));
+  const column = columns[draft.column] ?? { left: own.x, right: own.x + own.width };
+  const [left, right] = [Math.min(own.x, column.left) - 3, Math.max(own.x + own.width, column.right) + 3];
+  return { x: tidy(Math.max(0, left)), y: tidy(from), width: tidy(right - Math.max(0, left)), height: tidy(Math.max(to, end) - from) };
+}
+
+/** Where the lines that `test` holds for follow each other, as `[from, to]`. A single other line between them does not part them. */
+function runsOf(lines: readonly Line[], test: (line: Line, at: number) => boolean): Array<[number, number]> {
+  const out: Array<[number, number]> = [];
+  for (const [at, line] of lines.entries()) {
+    if (!test(line, at)) continue;
+    const last = out.at(-1);
+    if (last && at - last[1] < 2) last[1] = at + 1; else out.push([at, at + 1]);
+  }
+  return out;
+}
+
+/** The printed lines of a paragraph whose formulas do not survive as a row of letters. */
+function formulasOf({ lines, column }: Draft, columns: readonly Column[]): Box[] {
+  const { left, right } = columns[column] ?? { left: Math.min(...lines.map((line) => line.x)), right: Math.max(...lines.map((line) => line.right)) };
+  // A sign that stands in the space of a printed line, and came apart from it.
+  const shared = (line: Line, other: Line | undefined) => other !== undefined && Math.abs(line.y - other.y) < 0.7 * Math.max(line.size, other.size) && Math.min(line.text.length, other.text.length) < 12 && (Math.min(line.right, other.right) - Math.max(line.x, other.x) > 0.5 || MATHS.test(line.text + other.text) && Math.abs(line.y - other.y) > 0.15 * Math.max(line.size, other.size));
+  const out: Box[] = [];
+  const lost = (line: Line, at: number) => (line.piled === true && /[\d=[]/.test(line.text)) || SPREADS.test(line.text) || [at - 2, at - 1, at + 1, at + 2].some((other) => shared(line, lines[other]));
+  const clean = lines.filter((line, at) => !lost(line, at));
+  const size = Math.max(...lines.map((line) => line.size));
+  for (const [first, last] of runsOf(lines, lost)) {
+    const [high, low] = [Math.min(...lines.slice(first, last).map((line) => line.y)), Math.max(...lines.slice(first, last).map((line) => line.y))];
+    // As much room as a fraction needs, but nothing of the lines before and after.
+    const from = Math.max(high - size * 1.2, ...clean.filter((line) => line.y < high - 0.5 * size).map((line) => line.y + line.size * 0.27));
+    const to = Math.min(low + size * 0.7, ...clean.filter((line) => line.y > low + 0.5 * size).map((line) => line.y - line.size * 0.8));
+    out.push({ x: Math.max(0, left - 3), y: from, width: right - left + 6, height: to - from });
+  }
+  return out.map((box) => ({ x: tidy(box.x), y: tidy(box.y), width: tidy(box.width), height: tidy(box.height) }));
 }
 
 /** Joins what a column or a figure split, and marks what a page did. */
@@ -782,6 +858,7 @@ function joinParagraphs(pages: PaperPage[], vocabulary: Vocabulary): void {
         && (/^[\p{Ll}\d(,–]/u.test(block.text) || /[-‐,]$/.test(last.text) || /\b(?:the|of|and|a|in|to|for|with|by|that|is|are|as|from|et)$/i.test(last.text));
       if (running && open!.page === page.number) {
         append(last, block, vocabulary);
+        if (block.formulas) last.formulas = [...(last.formulas ?? []), ...block.formulas];
         return false;
       }
       if (running) block.continues = true;
@@ -839,7 +916,7 @@ export function readLayout(pages: readonly PageText[], contents: readonly Bookma
   const bookmarks = levelled(contents);
   const marks = new Map([...grouped(bookmarks, (bookmark) => bookmark.page)].map(([page, own]) => [page, new Map(own.map((bookmark) => [letters(bookmark.title), bookmark]))]));
   const sheets: Sheet[] = laid.map(({ page, lines, columns }) => ({ page, columns, drafts: inReadingOrder(draftsOf(lines, columns, setting), body) }));
-  if (sheets[0]) readFront(sheets[0], body, new Set(bookmarks.map((bookmark) => letters(bookmark.title))));
+  if (sheets[0]) readFront(sheets[0], body, new Set(marks.get(1)?.keys()));
 
   const known = sheets.flatMap(({ drafts }) => drafts.filter((draft) => !draft.kind && draft.lines.length < 3 && /^(?:introduction|background|methods?|materials? and methods|results?|results and discussion|discussion|conclusions?|references|bibliography)$/i.test(named(words(draft)))));
   const main: HeadingStyle = {
@@ -863,6 +940,7 @@ export function readLayout(pages: readonly PageText[], contents: readonly Bookma
     const pictures = readPictures(sheet, body, frameOf(page.number), usual);
     joinEquations(sheet, body);
     const lowest = Math.max(0, ...sheet.drafts.filter((draft) => isProse(draft, body)).map(foot));
+    const bounds = new Map(sheet.drafts.filter((draft) => draft.kind === "equation").map((draft) => [draft, roomOf(draft, sheet, pictures)] as const));
     const blocks: Block[] = [];
     const queue = [...sheet.drafts];
     while (queue.length) {
@@ -899,7 +977,9 @@ export function readLayout(pages: readonly PageText[], contents: readonly Bookma
         else if (small) draft.kind = "note";
         else draft.kind = BULLET.test(text) || NUMBERED_ITEM.test(text) ? "item" : "paragraph";
       }
-      const block: Block = { kind: draft.kind, ...written(draft.lines, vocabulary), box: boxOf(draft), ...(draft.level ? { level: draft.level } : {}), ...(draft.label ? { label: draft.label } : {}) };
+      const block: Block = { kind: draft.kind, ...written(draft.lines, vocabulary), box: bounds.get(draft) ?? boxOf(draft), ...(draft.level ? { level: draft.level } : {}), ...(draft.label ? { label: draft.label } : {}) };
+      const formulas = ["paragraph", "item", "caption", "note"].includes(draft.kind) ? formulasOf(draft, sheet.columns) : [];
+      if (formulas.length) block.formulas = formulas;
       const picture = pictures.find((entry) => entry.caption === draft);
       const shown: Block[] = picture ? [{ kind: picture.kind, text: "", box: picture.box, label: picture.label }] : [];
       blocks.push(...(picture && picture.box.y < block.box.y ? [...shown, block] : [block, ...shown]));

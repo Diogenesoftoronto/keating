@@ -177,6 +177,51 @@ describe("readLayout", () => {
     expect(read[0]!.blocks.slice(0, 3)).toMatchObject([{ kind: "title", text: "A TITLE LIKE ANY OTHER LINE" }, { kind: "byline" }, { kind: "heading", text: "Introduction" }]);
   });
 
+  describe("formulas", () => {
+    const before = "The evidence is measured by a ratio of two chances that is written like this:";
+    const around = (runs: TextRun[]) => readLayout([page(1, [...set(prose(60, 8), 60, 80, 460).runs, ...set(before, 60, 200, 460).runs, ...runs, ...set(prose(61, 8), 60, 300, 460).runs])])[0]!.blocks;
+
+    test("a displayed one is one picture, with the words under its braces and room for what is drawn around it", () => {
+      const blocks = around([
+        run("a = b + c", 200, 230), run("| {z } |{z}", 230, 238), run("Overall part", 215, 248, 7), run("Part of one person", 275, 248, 7), run("(2)", 500, 230),
+      ]);
+      const formulas = blocks.filter((block) => block.kind === "equation");
+      expect(formulas).toHaveLength(1);
+      expect(formulas[0]!.text).toContain("Part of one person");
+      const { x, y, width, height } = formulas[0]!.box;
+      const [last, next] = [blocks[blocks.indexOf(formulas[0]!) - 1]!, blocks[blocks.indexOf(formulas[0]!) + 1]!];
+      expect(x).toBeLessThan(60);
+      expect(x + width).toBeGreaterThan(520);
+      expect(y).toBeGreaterThanOrEqual(last.box.y + last.box.height);
+      expect(y + height).toBeLessThan(next.box.y);
+      expect(y + height).toBeGreaterThan(250);
+    });
+
+    test("a fraction inside a paragraph is pointed out, with the place of its line and of no other", () => {
+      const lines = ["We solve this for the half-life of every word that a learner has met, which gives us", "and use that in the rest of the paper, where the same letters always mean the same thing."];
+      const [block] = readLayout([page(1, [
+        run(lines[0]!, 60, 100), run("the value h =", 60, 112), run("days", 131, 107.5, 7), { ...run("weeks", 131, 116, 7), width: 14 }, run("for each of them,", 152, 112), run(lines[1]!, 60, 124),
+      ])])[0]!.blocks;
+      expect(block!.formulas).toHaveLength(1);
+      const [{ y, height }] = block!.formulas!;
+      expect(y).toBeGreaterThan(101);
+      expect(y).toBeLessThan(104);
+      expect(y + height).toBeLessThan(118);
+      expect(y + height).toBeGreaterThan(115);
+    });
+
+    test("an index and a power on one letter, and a plain paragraph, need no picture", () => {
+      const read = readLayout([page(1, [run("We write x", 60, 100), { ...run("2", 110, 96, 6), width: 3 }, { ...run("i", 110, 102, 6), width: 3 }, run("for the square of each of these many numbers.", 116, 100), ...set(prose(62, 4), 60, 130, 460).runs])]);
+      expect(read[0]!.blocks.filter((block) => block.formulas)).toEqual([]);
+    });
+
+    test("a paragraph that ends in a formula keeps it", () => {
+      const blocks = around([...set("The test shows extreme evidence for the first of these two, as measured by its Bayes factor,", 60, 230, 460).runs, run("BF", 60, 242), run("one side", 70, 243.5, 7), run("= 1.76 × 10", 100, 242), run("17", 155, 238, 7)]);
+      expect(blocks.some((block) => block.kind === "equation")).toBe(false);
+      expect(blocks.some((block) => block.kind === "paragraph" && /its Bayes factor, BF ?one side = 1\.76 × 10 ?17$/.test(block.text))).toBe(true);
+    });
+  });
+
   test("methods in small type are text, and a note at the foot of a page is not", () => {
     const small = prose(95, 5);
     const pages = [

@@ -37,7 +37,8 @@
 		},
 		{
 			"title": "Tables",
-			"page": 23
+			"page": 23,
+			"says": "Holds the table that sets apart the strategies each group of tutors used more."
 		},
 		{
 			"title": "Appendix A. Tutor CoPilot",
@@ -87,11 +88,12 @@
 		{
 			"title": "Appendix J. Balance Checks and Attrition",
 			"page": 44,
-			"says": "Checks that the groups stayed comparable and describes the training given."
+			"says": "Checks that the groups stayed comparable and gives the figures behind that."
 		},
 		{
 			"title": "Appendix K. Tutor CoPilot Training for Treatment Tutors",
-			"page": 45
+			"page": 45,
+			"says": "Describes the training that tutors with the tool had before they used it."
 		},
 		{
 			"title": "Appendix L. Study data",

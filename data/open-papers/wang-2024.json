@@ -23,6 +23,7 @@
     "Methods": "Describes the tutoring programme, how tutors were assigned, who the tutors and pupils were, the data and the analyses.",
     "Results": "Takes the four questions in turn: pupils' results, differences between tutors, what tutors wrote and what they thought.",
     "Discussion": "Places the work among other research, says what the authors think it means and lists its limits and next steps.",
+    "Tables": "Holds the table that sets apart the strategies each group of tutors used more.",
     "Appendix A. Tutor CoPilot": "Shows what the tutor sees, what is sent to the model and how the tool was tried out first.",
     "Appendix B. Exit Ticket Significance and Expected Impact on MAP": "Asks how lesson tests relate to yearly scores and estimates what a full year might bring.",
     "Appendix C. Descriptive Statistics": "Counts the sessions and shows how often, by whom and at what moments the tool was used.",
@@ -32,7 +33,8 @@
     "Appendix G. Alternative Model Specifications": "Repeats the main analyses with other statistical models.",
     "Appendix H. Treatment on the Treated Analysis": "Estimates what using the tool does, as distinct from having it.",
     "Appendix I. Structured Interview Protocol with Tutors": "Gives the plan followed in the interviews with tutors.",
-    "Appendix J. Balance Checks and Attrition": "Checks that the groups stayed comparable and describes the training given.",
+    "Appendix J. Balance Checks and Attrition": "Checks that the groups stayed comparable and gives the figures behind that.",
+    "Appendix K. Tutor CoPilot Training for Treatment Tutors": "Describes the training that tutors with the tool had before they used it.",
     "Appendix L. Study data": "Says what was known about tutors, pupils and sessions.",
     "Appendix M. Development of NLP Classifiers": "Explains how programs were trained to label strategies and moments in the chats.",
     "Appendix N. Study Costs": "Works out what the model calls cost."
