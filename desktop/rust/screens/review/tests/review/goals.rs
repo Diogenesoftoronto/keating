@@ -119,6 +119,11 @@ fn a_plan_is_followed_changed_and_agreed_to() {
 
     // What the learner ticks off comes after the change that they agreed to, and the tutor hears of it.
     theatre.until(&stage, "the step kept by the lesson", |window, _| is_enabled(window, "See it"));
+    // The tutor changes it once more in the moment before, and nothing on the page knows of that yet.
+    let change = json!({ "change": "insert-prerequisite", "item_id": "far", "items": [{ "id": "pause", "title": "Draw both forces" }] });
+    let change = Change::read(&change).unwrap();
+    theatre.runtime.block_on(store.settings().set("keating_ui_settings", &json!({}))).unwrap();
+    theatre.runtime.block_on(plans::revise(&store, "tides", "way", change)).unwrap();
     theatre.studio.click(&stage, "See it");
     let is_done = |theatre: &Theatre| {
         let session = theatre.memory.get("sessions", "tides").unwrap()["messages"].to_string();
@@ -133,7 +138,7 @@ fn a_plan_is_followed_changed_and_agreed_to() {
     assert!(is_done(&theatre), "the lesson has the deed");
     let store = theatre.studio.cx.update(|cx| cx.keating().store.clone());
     let plans = theatre.runtime.block_on(store.plans(keating_frame::local)).unwrap();
-    assert_eq!((plans[0].progress(), plans[0].changes.len()), ((1, 5), 2));
+    assert_eq!((plans[0].progress(), plans[0].changes.len()), ((1, 6), 3));
     theatre.studio.click(&stage, "Show the plan as it was before");
     sees(&mut theatre, &stage, "The plan before the last change, revision");
     theatre.studio.photograph(&stage, "review-42-plan-changes");

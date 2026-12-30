@@ -158,49 +158,52 @@ impl Exercise {
         if self.is_saving {
             return;
         }
-        let Some(before) = self.work.clone() else { return };
-        let (after, saving) = match self.next.pop_front() {
-            None => return,
-            Some(Step::Heard(id)) => {
-                let Some(after) = before.delivered(&id, &keating_store::now()) else { return self.go_on(cx) };
-                let saving = self.activity.is_kept().then(|| cx.keating().store.activities().keep(&after));
-                // When this cannot be saved, the lesson is asked the next time and says that it has it.
-                let saving = work(async move { if let Some(saving) = saving { saving.await } else { Ok(()) } }, cx);
-                (after, saving)
-            }
-            Some(Step::Deed { node, deed, sentence }) => {
-                let tutor = Some((self.session.as_str(), sentence.as_str()));
-                let after = match before.after(&node, &deed, &keating_store::now(), tutor) {
-                    Ok(after) => after,
-                    Err(refusal) => {
-                        cx.emit(ExerciseEvent::Refused(refusal.to_string().into()));
-                        return self.go_on(cx);
+        let Some(known) = self.work.clone() else { return };
+        let Some(step) = self.next.pop_front() else { return };
+        let (store, session, activity) = (cx.keating().store.clone(), self.session.clone(), self.activity.clone());
+        let is_kept = activity.is_kept();
+        let taking = work(
+            async move {
+                // The tutor can have changed a plan since it was read here. What happens now comes after that.
+                let kept = if is_kept { store.activities().open(&activity).await? } else { None };
+                let is_later = |kept: &Work| kept.document.revision > known.document.revision;
+                let before = kept.filter(is_later).unwrap_or(known);
+                match step {
+                    Step::Heard(id) => {
+                        let Some(after) = before.delivered(&id, &keating_store::now()) else { return Ok(Ok(before)) };
+                        if is_kept {
+                            // When this cannot be saved, the lesson is asked the next time and says that it has it.
+                            store.activities().keep(&after).await?;
+                        }
+                        Ok(Ok(after))
                     }
-                };
-                let (store, session) = (cx.keating().store.clone(), self.session.clone());
-                let (is_kept, done) = (self.activity.is_kept(), after.clone());
-                let saving = work(
-                    async move {
-                        let receipt = done.receipts().last().expect("a deed leaves a receipt");
-                        let kept = is_kept.then_some(&done);
-                        store.learning().take(&before.document, receipt, kept, Some(&session)).await
-                    },
-                    cx,
-                );
-                (after, saving)
-            }
-        };
+                    Step::Deed { node, deed, sentence } => {
+                        let tutor = Some((session.as_str(), sentence.as_str()));
+                        let after = match before.after(&node, &deed, &keating_store::now(), tutor) {
+                            Ok(after) => after,
+                            Err(refusal) => return Ok(Err(refusal.to_string())),
+                        };
+                        let receipt = after.receipts().last().expect("a deed leaves a receipt");
+                        let kept = is_kept.then_some(&after);
+                        store.learning().take(&before.document, receipt, kept, Some(&session)).await?;
+                        Ok(Ok(after))
+                    }
+                }
+            },
+            cx,
+        );
         self.is_saving = true;
         cx.spawn(async move |this, cx| {
-            let saved = saving.await;
+            let taken = taking.await;
             this.update(cx, |exercise, cx| {
                 exercise.is_saving = false;
-                match saved {
-                    Ok(()) => {
+                match taken {
+                    Ok(Ok(after)) => {
                         exercise.work = Some(after);
                         cx.emit(ExerciseEvent::Changed);
                         exercise.tell(cx);
                     }
+                    Ok(Err(refusal)) => cx.emit(ExerciseEvent::Refused(refusal.into())),
                     Err(failure) => cx.emit(ExerciseEvent::Refused(sentence(failure, NOT_SAVED))),
                 }
                 exercise.go_on(cx);
