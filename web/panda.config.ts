@@ -4906,7 +4906,7 @@ export default defineConfig({
         maxHeight: "460px"
       }
     },
-    "@media (min-width: 1152px)": {
+    "@media (min-width: 1344px)": {
       ".nav-desktop": {
         display: "flex !important",
         alignItems: "center",
@@ -4916,7 +4916,8 @@ export default defineConfig({
         display: "none !important"
       },
       ".nav-desktop-link": {
-        fontSize: "0.875rem"
+        fontSize: "0.875rem",
+        whiteSpace: "nowrap"
       },
       ".nav-mobile-toggle": {
         display: "none !important"

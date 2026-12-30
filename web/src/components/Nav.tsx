@@ -11,8 +11,9 @@ import { ThemeToggle } from "./ThemeToggle";
 import { css, cx } from "../../styled-system/css";
 import { btnRetro } from "../../styled-system/recipes";
 
-const DESKTOP_NAV_MIN_WIDTH = 1152;
-const PUBLIC_NAV_MIN_WIDTH = 960;
+/** Where all links and the button fit on one line. The same numbers stand in panda.config.ts and public-pages.css. */
+const DESKTOP_NAV_MIN_WIDTH = 1344;
+const PUBLIC_NAV_MIN_WIDTH = 1056;
 
 export const appNavLinks = {
   chat: (href: string) => [href, "Chat"] as const,

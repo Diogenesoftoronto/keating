@@ -48,7 +48,7 @@ function BlockView({ page, at, block, pdf, mentions, saved, hit }: BlockProps) {
 		if (kind === "figure" || kind === "table" || kind === "equation") return null;
 		const marks: Mark[] = [
 			...(raised ?? []).map(([start, end]): Mark => ({ is: "raised", start, end })), ...(lowered ?? []).map(([start, end]): Mark => ({ is: "lowered", start, end })),
-			...(kind === "paragraph" || kind === "item" || kind === "caption" || kind === "note" ? mentions(text, raised).map(({ start, end, kind: what, page: to, block: place }): Mark => ({ is: "mention", start, end, kind: what, page: to, block: place })) : []),
+			...(kind === "paragraph" || kind === "item" || kind === "caption" || kind === "note" ? mentions(text, raised).filter(({ start, kind: what }) => kind !== "caption" || start > 0 || what !== "figure").map(({ start, end, kind: what, page: to, block: place }): Mark => ({ is: "mention", start, end, kind: what, page: to, block: place })) : []),
 			...(hit ? [{ is: "found" as const, start: hit.start, end: hit.end }] : []),
 			...saved.flatMap((passage): Mark[] => { const span = spanIn(text, passage.quote.exact); return span ? [{ ...span, is: "saved", as: passage.kind }] : []; }),
 		];
