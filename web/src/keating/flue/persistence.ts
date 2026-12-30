@@ -13,7 +13,8 @@ function database(): Promise<IDBDatabase> {
     request.onerror = () => reject(request.error);
   });
 }
-const deletedChat = () => new Error("This chat was deleted. Start a new conversation.");
+class DeletedChatError extends Error {}
+const deletedChat = () => new DeletedChatError("This chat was deleted. Start a new conversation.");
 
 async function inCheckpoints<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore, stop: (reason: Error) => void) => IDBRequest<T> | void): Promise<T | undefined> {
   const db = await database();
@@ -46,6 +47,18 @@ export async function writeCheckpoint(sessionId: string, checkpoint: FlueCheckpo
       else store.put(checkpoint, sessionId);
     };
   });
+}
+
+/**
+ * The same for a turn that goes on without it. On a device with no room left the learner still gets their answer,
+ * and the page says that the chat is not being saved. A deleted chat does not go on.
+ */
+export async function tryCheckpoint(sessionId: string, checkpoint: FlueCheckpoint): Promise<void> {
+  try { await writeCheckpoint(sessionId, checkpoint); }
+  catch (error) {
+    if (error instanceof DeletedChatError) throw error;
+    console.warn("Could not save where this chat stands:", error);
+  }
 }
 
 /** Erase conversation bytes; the marker also prevents a running tab recreating them. */

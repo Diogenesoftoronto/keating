@@ -2,13 +2,13 @@
 import { afterEach, beforeAll, expect, mock, spyOn, test } from "bun:test";
 import { createElement } from "react";
 import { renderToString } from "react-dom/server";
-import { IDBFactory } from "fake-indexeddb";
+import { IDBFactory, IDBObjectStore } from "fake-indexeddb";
 import { useSessionPersistence, type SessionPersistence } from "../hooks/agent/useSessionPersistence";
 import type { AgentHostRefs } from "../hooks/agent/host-refs";
 import { keatingStorage, sessions, updateSessionTitle } from "../hooks/keating-storage";
 import { deleteSavedSession } from "../hooks/use-sessions";
 import type { FlueConversation } from "../keating/flue/conversation";
-import { chatWasDeleted, writeCheckpoint } from "../keating/flue/persistence";
+import { chatWasDeleted, tryCheckpoint, writeCheckpoint } from "../keating/flue/persistence";
 import { importKeatingPortableDataBundle, type KeatingPortableDataBundle } from "../keating/portable-data";
 import { useKeatingAgentStore } from "../stores/keating-agent-store";
 
@@ -70,6 +70,17 @@ test("a chat deleted in another tab does not come back from this one", async () 
 	await chat.save();
 	expect(await sessions.loadSession("deleted")).toBeNull();
 	await expect(writeCheckpoint("deleted", { bytes: new Uint8Array(), savedAt: 1, interrupted: false })).rejects.toThrow("This chat was deleted");
+});
+
+test("a turn goes on when its checkpoint finds no room, but not in a deleted chat", async () => {
+	const checkpoint = { bytes: new Uint8Array(), savedAt: 1, interrupted: true };
+	const chat = openChat("gone meanwhile", say("user", "Private", 1));
+	await chat.save();
+	await deleteSavedSession("gone meanwhile");
+	await expect(tryCheckpoint("gone meanwhile", checkpoint)).rejects.toThrow("This chat was deleted");
+	spyOn(IDBObjectStore.prototype, "put").mockImplementation(() => { throw new DOMException("The quota has been exceeded.", "QuotaExceededError"); });
+	await expect(writeCheckpoint("full", checkpoint)).rejects.toThrow();
+	await tryCheckpoint("full", checkpoint);
 });
 
 test("a deleted chat that is imported again can go on", async () => {
