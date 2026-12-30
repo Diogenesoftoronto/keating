@@ -65,6 +65,8 @@ pub enum Act {
     Announce { text: str },
     /// Put the keyboard into the part with this key.
     Focus { key: str },
+    /// The same, unless the keyboard is somewhere already.
+    Regain { key: str },
     /// Scroll to the part with this key.
     Reveal { key: str },
     /// Keep the learner's choices for the next start.
@@ -77,10 +79,6 @@ pub enum Act {
     Hide,
     Quit,
 }
-
-/// Where in an answer something is written.
-@derive(Copy, Eq, Show)
-pub enum Slot { Whole, Gap { at: u64 }, Reason { at: u64 } }
 
 /// What a learner can want.
 pub enum Wish {
@@ -108,19 +106,15 @@ pub enum Wish {
     ChooseTheme { theme: Theme },
     Browse { address: str },
     Copy { text: str },
-    // On a card. `key` names the document and the question.
-    Choose { key: str, choice: str, several: bool },
-    Fill { key: str, slot: Slot },
-    Slide { key: str },
-    Match { key: str, row: u64, choice: str },
-    MoveRow { key: str, row: u64, up: bool },
-    HandIn { document: str, node: str },
+    /// Something with a card of the lesson.
+    Card { wish: CardWish },
     /// Something with the codebase that is open.
     Code { wish: CodeWish },
 }
 
-/// When something happens, and a name that nothing has yet.
-pub struct Moment { at: u64, fresh: str }
+/// When something happens, and a name that nothing has yet. `at` is in milliseconds since 1970, and `now` on a clock that
+/// nobody can set.
+pub struct Moment { at: u64, now: u64, fresh: str }
 
 /// A reply that is on its way.
 pub struct Running { lesson: str, number: u64, text: str, stopping: bool }
@@ -153,9 +147,8 @@ pub struct App {
     /// The lesson that the learner is asked about.
     dropping: str,
     fields: std.Map<str, str>,
-    answers: std.Map<str, Answer>,
-    /// When a learner first touched a card.
-    touched: std.Map<str, u64>,
+    /// What the learner has done on cards and not handed in.
+    work: Work,
     running: Vec<Running>,
     /// What went wrong, by lesson.
     problems: std.Map<str, str>,
@@ -183,15 +176,19 @@ pub struct App {
     priv closing: bool,
 }
 
-/// The keys that reach the app wherever the keyboard is.
-pub fn shortcuts() -> Vec<str> { ["Ctrl+N", "Ctrl+O", "Ctrl+,", "F11", "Ctrl+Q", "Ctrl+W", "Escape"] }
+/// The keys that reach the app wherever the keyboard is, and those that count on a card.
+pub fn shortcuts() -> Vec<str> {
+    let all: Vec<str> = ["Ctrl+N", "Ctrl+O", "Ctrl+,", "F11", "Ctrl+Q", "Ctrl+W", "Escape"]
+    all.append_move(card_keys())
+    all
+}
 
 /// `opening` is asked of the host as soon as it runs. `system` is what the tutor is told, and `model` the one that
 /// was used last. `folders` were read before.
 pub fn App.new(move known: Vec<Provider>, move opening: Vec<HostCall>, system: str, model: Option<Model>, theme: Theme, folders: Vec<str>, move sums: SumFont, zone: i64) -> App {
     App {
         known, zone, page: .Lesson, broken: "", ready: false, rows: [], lessons: std.Map.new(), pieces: std.Map.new(), open: "", dropping: "", fields: std.Map.new(),
-        answers: std.Map.new(), touched: std.Map.new(), running: [], problems: std.Map.new(), keys: .None, lasting: true, key_problem: "", key_provider: "",
+        work: Work.new(), running: [], problems: std.Map.new(), keys: .None, lasting: true, key_problem: "", key_provider: "",
         models: std.Map.new(), model: model.clone(), theme, sums, desk: Desk.new(folders), dark: false, system: system.clone(), needed: std.Map.new(), sequence: 0, opening, credential_orders: 0, full_screen: false, closing: false,
     }
 }
@@ -227,9 +224,6 @@ pub fn App.reply_in(a: App, lesson: str) -> Option<Running> {
     .None
 }
 
-/// The name under which an answer is kept.
-pub fn answer_key(document: str, question: str) -> str { "$document|$question" }
-
 // ---- Asking the host and the credentials ----
 
 priv fn App.ask_host(mut a: App, call: HostCall, move what: Needed) -> Act {
@@ -261,12 +255,13 @@ priv fn App.split(l: Lesson, at: u64) -> Vec<Segment> {
 }
 
 /// Adds a message to a lesson, and gives what keeps it.
-priv fn App.add(mut a: App, id: str, move message: Message) -> Vec<Act> {
+pub fn App.add(mut a: App, id: str, move message: Message) -> Vec<Act> {
     let lesson = a.lessons.lookup_str(id) ?? { return [] }
     lesson.add(message)
-    let segments = App.split(lesson, lesson.messages.len() - 1)
+    let last = lesson.messages.len() - 1
     let pieces = a.pieces.lookup_str(id) ?? []
-    pieces.push(segments)
+    pieces.push(App.split(lesson, last))
+    if lesson.messages[last].done is .Some(done) { follow_deed(mut pieces, done) }
     a.pieces.insert(id.clone(), pieces)
     a.rows.retain { row => row.id != id }
     let rows: Vec<LessonRow> = [LessonRow { id: id.clone(), title: lesson.title.clone(), changed: lesson.changed.clone() }]
@@ -278,7 +273,7 @@ priv fn App.add(mut a: App, id: str, move message: Message) -> Vec<Act> {
 }
 
 /// Gets the key for the next reply of a lesson. The reply counts as on its way from now on.
-priv fn App.begin_reply(mut a: App, id: str) -> Vec<Act> {
+pub fn App.begin_reply(mut a: App, id: str) -> Vec<Act> {
     let lesson = a.lessons.lookup_str(id) ?? { return [] }
     if a.reply_in(id).is_some() { return [] }
     let .Some(model) = a.current_model() else { return a.want_key("") }
@@ -341,48 +336,6 @@ pub fn App.say(mut a: App, lesson: str, words: str, moment: Moment) -> Vec<Act> 
     acts
 }
 
-/// Hands in a card of the lesson on the screen.
-priv fn App.hand_in(mut a: App, document: str, node: str, moment: Moment) -> Vec<Act> {
-    let id = a.open.clone()
-    let lesson = a.lessons.lookup_str(id) ?? { return [] }
-    if a.reply_in(id).is_some() || lesson.submission(document, node).is_some() { return [] }
-    if a.current_model().is_none() { return a.want_key("") }
-    for segments in a.pieces.lookup_str(id) ?? [] {
-        for segment in segments {
-            let .Activity { document: found, .. } = segment else { continue }
-            if found.about.id != document { continue }
-            for one in found.nodes {
-                if one.id() != node { continue }
-                let text = match one {
-                    .Questions { topic, questions, .. } => questions_deed(node, topic, questions, a.answers_of(document, questions)).message(found, id, moment.at),
-                    .Quiz { title, questions, .. } => {
-                        let begun = a.touched.lookup_str(answer_key(document, node)) ?? moment.at
-                        let round = Round.new(questions, .None, .None)
-                        round.take(.LookBack, begun)
-                        round.run(true, begun)
-                        round.skipped = [q.id.clone() for q in questions if !q.response(a.answers_of(document, questions).lookup_str(q.id) ?? Answer {}).says()]
-                        quiz_deed(document, node, title, questions, a.answers_of(document, questions), round, moment.at).message(found, id, moment.at)
-                    },
-                    _ => return [],
-                }
-                let acts = a.add(id, learner_message(text, moment.at))
-                acts.append_move(a.begin_reply(id))
-                // What was right stands on the card now, and the tutor's words will follow below.
-                acts.push(.Reveal { key: "thread:$id" })
-                acts.push(.Focus { key: "ask" })
-                return acts
-            }
-        }
-    }
-    []
-}
-
-priv fn App.answers_of(a: App, document: str, questions: Vec<Question>) -> std.Map<str, Answer> {
-    let all: std.Map<str, Answer> = std.Map.new()
-    for q in questions { if a.answers.lookup_str(answer_key(document, q.id)) is .Some(answer) { all.insert(q.id.clone(), answer) } }
-    all
-}
-
 priv fn App.open_lesson(mut a: App, id: str) -> Vec<Act> {
     a.page = .Lesson
     a.dropping = ""
@@ -393,37 +346,9 @@ priv fn App.open_lesson(mut a: App, id: str) -> Vec<Act> {
 
 // ---- What a learner does ----
 
-priv fn App.change_answer(mut a: App, key: str, change: (mut Answer) -> ()) {
-    let answer = a.answers.lookup_str(key) ?? Answer {}
-    change(mut answer)
-    a.answers.insert(key.clone(), answer)
-}
-
-/// Puts `text` at a place of a list that may be shorter.
-priv fn put_at(mut list: Vec<str>, at: u64, text: str) {
-    for _ in list.len()..at + 1 { list.push("") }
-    list[at] = text.clone()
-}
-
-/// Remembers when a learner began with the card that a question is on.
-priv fn App.touch(mut a: App, key: str, at: u64) {
-    let document = cut_to(key, (try key.find("|")).ok() ?? key.len())
-    for segments in a.pieces.lookup_str(a.open) ?? [] {
-        for segment in segments {
-            let .Activity { document: found, .. } = segment else { continue }
-            if found.about.id != document { continue }
-            for node in found.nodes {
-                let .Quiz { id, questions, .. } = node else { continue }
-                let card = answer_key(document, id)
-                if questions.any({ q => answer_key(document, q.id) == key }) && !a.touched.contains_str(card) { a.touched.insert(card, at) }
-            }
-        }
-    }
-}
-
 priv fn App.on_wish(mut a: App, move wish: Wish, moment: Moment) -> Vec<Act> {
     match move wish {
-        .Nothing | .Write { .. } | .Fill { .. } | .Slide { .. } => [],
+        .Nothing | .Write { .. } => [],
         .NewLesson => {
             a.page = .Lesson
             a.open = ""
@@ -494,51 +419,9 @@ priv fn App.on_wish(mut a: App, move wish: Wish, moment: Moment) -> Vec<Act> {
         },
         .Browse { address } => browse(address),
         .Copy { text } => [.Copy { text }],
-        .Choose { key, choice, several } => {
-            a.touch(key, moment.at)
-            a.change_answer(key) { answer =>
-                if several {
-                    if answer.chosen.contains(choice) { answer.chosen.retain { one => one != choice } } else { answer.chosen.push(choice.clone()) }
-                } else { answer.chosen = [choice.clone()] }
-            }
-            []
-        },
-        .Match { key, row, choice } => {
-            a.touch(key, moment.at)
-            a.change_answer(key) { answer => put_at(mut answer.rows, row, choice) }
-            []
-        },
-        .MoveRow { key, row, up } => {
-            a.touch(key, moment.at)
-            let items = a.question_items(key)
-            a.change_answer(key) { answer =>
-                if answer.order.is_empty() { answer.order = items.clone() }
-                let other = if up { if row == 0 { row } else { row - 1 } } else { row + 1 }
-                if row < answer.order.len() && other < answer.order.len() {
-                    let (one, two) = (answer.order[row].clone(), answer.order[other].clone())
-                    answer.order[row] = two
-                    answer.order[other] = one
-                }
-            }
-            []
-        },
-        .HandIn { document, node } => a.hand_in(document, node, moment),
+        .Card { wish: about } => a.on_card_wish(move about, moment),
         .Code { wish: about } => a.on_code_wish(move about, moment),
     }
-}
-
-/// The rows of a question as they were given.
-priv fn App.question_items(a: App, key: str) -> Vec<str> {
-    for segments in a.pieces.lookup_str(a.open) ?? [] {
-        for segment in segments {
-            let .Activity { document, .. } = segment else { continue }
-            for node in document.nodes {
-                let questions = match node { .Quiz { questions, .. } | .Questions { questions, .. } => questions.clone(), _ => [] }
-                for q in questions { if answer_key(document.about.id, q.id) == key { return q.items.clone() } }
-            }
-        }
-    }
-    []
 }
 
 /// Stops the reply of a lesson.
@@ -590,22 +473,13 @@ priv fn App.find_models(mut a: App, provider: str) -> Vec<Act> {
 }
 
 /// Something was written into a field.
-priv fn App.on_words(mut a: App, wish: Wish, text: str, moment: Moment) {
+priv fn App.on_words(mut a: App, wish: Wish, text: str) {
     match wish {
         .Write { field } => {
             a.fields.insert(field.clone(), text.clone())
             if field == "key" { a.key_problem = "" }
         },
-        .Fill { key, slot } => {
-            a.touch(key, moment.at)
-            a.change_answer(key) { answer =>
-                match slot {
-                    .Whole => { answer.text = text.clone() },
-                    .Gap { at } => put_at(mut answer.blanks, at, text),
-                    .Reason { at } => put_at(mut answer.reasons, at, text),
-                }
-            }
-        },
+        .Card { wish: about } => a.on_card_words(about, text),
         _ => {},
     }
 }
@@ -621,6 +495,7 @@ priv fn App.on_sent(mut a: App, wish: Wish, moment: Moment) -> Vec<Act> {
             let folder = a.field("folder")
             a.open_codebase(folder)
         },
+        .Card { wish: about } => a.on_card_sent(about, moment),
         _ => [],
     }
 }
@@ -631,16 +506,13 @@ pub fn App.on_event(mut a: App, mut painter: Painter, event: Event, moment: Mome
         .Pressed { part } => a.on_wish(painter.wish(part), moment),
         .Changed { part, text } => {
             painter.wrote(part, text)
-            a.on_words(painter.wish(part), text, moment)
+            a.on_words(painter.wish(part), text)
             []
         },
         .Sent { part } => a.on_sent(painter.wish(part), moment),
         .Moved { part, to } => {
             painter.moved(part, to)
-            if painter.wish(part) is .Slide { key } {
-                a.touch(key, moment.at)
-                a.change_answer(key) { answer => answer.text = number_text(to) }
-            }
+            if painter.wish(part) is .Card { wish: about } { a.on_card_slid(about, to) }
             []
         },
         .Link { address } => browse(address),
@@ -649,7 +521,8 @@ pub fn App.on_event(mut a: App, mut painter: Painter, event: Event, moment: Mome
             []
         },
         .Chose { path } => a.open_codebase(path),
-        .Key { name } => match name {
+        .Key { part, name } if part != 0 => if painter.wish(part) is .Card { wish: .Keys { card } } { a.on_card_key(card, name, moment) } else { [] },
+        .Key { name, .. } => match name {
             "Ctrl+N" => a.on_wish(.NewLesson, moment),
             "Ctrl+O" => a.on_wish(.Code { wish: .Show }, moment),
             "Ctrl+," => a.on_wish(if a.page == .Settings { .CloseSettings } else { .OpenSettings }, moment),
@@ -801,7 +674,9 @@ priv fn App.on_host_line(mut a: App, line: str) -> Vec<Act> {
         },
         .Some(.Lesson { id }) => {
             if read_lesson(field_of(value, "result"), a.known) is .Some(lesson) {
-                a.pieces.insert(id.clone(), [App.split(lesson, at) for at in 0..lesson.messages.len()])
+                let pieces = [App.split(lesson, at) for at in 0..lesson.messages.len()]
+                for message in lesson.messages { if message.done is .Some(sent) { follow_deed(mut pieces, sent) } }
+                a.pieces.insert(id.clone(), pieces)
                 a.lessons.insert(id.clone(), lesson.clone())
                 return if a.open == id { [.Focus { key: "ask" }] } else { [] }
             }

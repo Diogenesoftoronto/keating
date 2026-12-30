@@ -5,7 +5,7 @@ namespace keating
 /// `native/window.h` says how each behaves.
 @derive(Copy, Eq, Show)
 pub enum Kind {
-    Column, Row, Wrap, Pile, Table, Middle, Scroll, Sideways, Text, Button, Radio, Check, Field, Secret, Editor, Slider, Icon, Canvas, Busy, Picture, Code,
+    Column, Row, Wrap, Pile, Table, Middle, Scroll, Sideways, Text, Button, Radio, Check, Field, Secret, Editor, Slider, Icon, Canvas, Busy, Picture, Code, Meter,
     /// Whatever is shown under this key stays as it is.
     Kept,
 }
@@ -51,6 +51,10 @@ pub struct Part {
     /// An editor in which Enter sends.
     sends: bool = false,
     selects: bool = false,
+    /// Keys that `Window.open` has with a "?" count while the keyboard is in here. The wish says what they are for.
+    listens: bool = false,
+    /// A screen reader passes over it, because its words stand elsewhere too.
+    silent: bool = false,
     lines: u32 = 0,
     least: f64 = 0.0,
     most: f64 = 0.0,
@@ -80,7 +84,7 @@ const KW_NAME: i32 = 4
 const KW_HINT: i32 = 5
 const KW_SHAPES: i32 = 6
 /// The value of a slider is the last of these, because it has to fit the others.
-const NUMBERS: [i32; 21] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]
+const NUMBERS: [i32; 23] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23]
 
 /// The number `native/window.h` gives it.
 pub fn Kind.code(k: Kind) -> i32 {
@@ -106,6 +110,7 @@ pub fn Kind.code(k: Kind) -> i32 {
         .Busy => 19,
         .Picture => 20,
         .Code => 21,
+        .Meter => 22,
     }
 }
 
@@ -120,11 +125,11 @@ priv fn Grows.number(g: Grows) -> f64 {
 }
 
 /// What `kw_set` takes, in the order of `NUMBERS`.
-priv fn Part.numbers(p: Part) -> [f64; 21] {
+priv fn Part.numbers(p: Part) -> [f64; 23] {
     [
         number_of(p.off), number_of(p.chosen), p.grows.number(), p.across.number(), p.down.number(), p.widest.to_f64(), p.width.to_f64(),
         p.height.to_f64(), p.tallest.to_f64(), p.columns.to_f64(), p.level.to_f64(), number_of(p.stays), number_of(p.sends), p.least, p.most,
-        p.step, p.value, p.x, p.y, number_of(p.selects), p.lines.to_f64(),
+        p.step, p.value, p.x, p.y, number_of(p.selects), p.lines.to_f64(), number_of(p.listens), number_of(p.silent),
     ]
 }
 

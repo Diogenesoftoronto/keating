@@ -27,9 +27,9 @@ typedef struct {
 	GtkWidget *hint;   // what an empty editor says
 	gboolean loose;    // made, and not placed yet
 	char *words, *marks, *shapes;
-	double least, most, step;
+	double least, most, step, value;
 	int columns, x, y;
-	gboolean chosen, stays, at_end, sends;
+	gboolean chosen, stays, at_end, sends, listens;
 } Part;
 
 static GtkWindow *window;
@@ -38,6 +38,8 @@ static GHashTable *parts;     // number to Part
 static GHashTable *colour_of; // name to GdkRGBA
 static char *code_ground;
 static char **keys;
+static guint held; // the key that is down
+static gboolean homeless; // the part that had the keyboard was dropped
 static GQueue events = G_QUEUE_INIT;
 static GBytes *current; // the text of the event fetched last
 static gint woken;
@@ -169,15 +171,14 @@ static void kw_middle_init(KwMiddle *self) { self->widest = 720; }
 
 // ---- A row that starts new lines ----
 
-typedef struct { GtkLayoutManager parent; } KwWrap;
+typedef struct { GtkLayoutManager parent; int across, down; } KwWrap;
 typedef struct { GtkLayoutManagerClass parent; } KwWrapClass;
 G_DEFINE_TYPE(KwWrap, kw_wrap, GTK_TYPE_LAYOUT_MANAGER)
-enum { WRAP_GAP = 6 };
 
 typedef struct { GtkWidget *child; int x, y, width, line; } Standing;
 
 // Finds the place of every child and the height of every line, and returns the height of all of them.
-static int wrap_lines(GtkWidget *widget, int width, GArray *places, GArray *heights) {
+static int wrap_lines(KwWrap *self, GtkWidget *widget, int width, GArray *places, GArray *heights) {
 	int x = 0, y = 0, tall = 0;
 	for (GtkWidget *child = gtk_widget_get_first_child(widget); child; child = gtk_widget_get_next_sibling(child)) {
 		if (!gtk_widget_should_layout(child)) continue;
@@ -187,12 +188,12 @@ static int wrap_lines(GtkWidget *widget, int width, GArray *places, GArray *heig
 		gtk_widget_measure(child, GTK_ORIENTATION_VERTICAL, own, NULL, &high, NULL, NULL);
 		if (x > 0 && x + own > width) {
 			g_array_append_val(heights, tall);
-			y += tall + WRAP_GAP;
+			y += tall + self->down;
 			x = tall = 0;
 		}
 		Standing at = { child, x, y, own, heights->len };
 		g_array_append_val(places, at);
-		x += own + WRAP_GAP;
+		x += own + self->across;
 		tall = MAX(tall, high);
 	}
 	g_array_append_val(heights, tall);
@@ -206,18 +207,18 @@ static void kw_wrap_measure(GtkLayoutManager *layout, GtkWidget *widget, GtkOrie
 		if (!gtk_widget_should_layout(child)) continue;
 		gtk_widget_measure(child, GTK_ORIENTATION_HORIZONTAL, -1, &child_least, &child_best, NULL, NULL);
 		*least = MAX(*least, child_least);
-		*best += child_best + (*best ? WRAP_GAP : 0);
+		*best += child_best + (*best ? ((KwWrap *)layout)->across : 0);
 	}
 	if (way == GTK_ORIENTATION_HORIZONTAL) return;
 	g_autoptr(GArray) places = g_array_new(FALSE, FALSE, sizeof(Standing));
 	g_autoptr(GArray) heights = g_array_new(FALSE, FALSE, sizeof(int));
-	*least = *best = wrap_lines(widget, other >= 0 ? other : *best, places, heights);
+	*least = *best = wrap_lines((KwWrap *)layout, widget, other >= 0 ? other : *best, places, heights);
 }
 
 static void kw_wrap_allocate(GtkLayoutManager *layout, GtkWidget *widget, int width, int height, int line) {
 	g_autoptr(GArray) places = g_array_new(FALSE, FALSE, sizeof(Standing));
 	g_autoptr(GArray) heights = g_array_new(FALSE, FALSE, sizeof(int));
-	wrap_lines(widget, width, places, heights);
+	wrap_lines((KwWrap *)layout, widget, width, places, heights);
 	for (guint i = 0; i < places->len; i++) {
 		Standing *at = &g_array_index(places, Standing, i);
 		gtk_widget_allocate(at->child, at->width, g_array_index(heights, int, at->line), -1, moved(at->x, at->y));
@@ -231,7 +232,7 @@ static void kw_wrap_class_init(KwWrapClass *class) {
 	layout->allocate = kw_wrap_allocate;
 }
 
-static void kw_wrap_init(KwWrap *self) {}
+static void kw_wrap_init(KwWrap *self) { self->across = self->down = 6; }
 
 // ---- One part as wide as it likes to be ----
 
@@ -490,10 +491,12 @@ static void on_editor(GtkTextBuffer *buffer, gpointer data) {
 	tell(KW_CHANGED, part->id, 0, text);
 }
 
+static gboolean is_enter(guint key) { return key == GDK_KEY_Return || key == GDK_KEY_KP_Enter || key == GDK_KEY_ISO_Enter; }
+
 static gboolean on_enter(GtkEventControllerKey *from, guint key, guint code, GdkModifierType state, gpointer data) {
 	Part *part = data;
 	if (!part->sends || (state & (GDK_SHIFT_MASK | GDK_CONTROL_MASK | GDK_ALT_MASK))) return FALSE;
-	if (key != GDK_KEY_Return && key != GDK_KEY_KP_Enter && key != GDK_KEY_ISO_Enter) return FALSE;
+	if (!is_enter(key)) return FALSE;
 	// An input method that is composing gets the key first.
 	if (gtk_text_view_im_context_filter_keypress(GTK_TEXT_VIEW(part->inside), gtk_event_controller_get_current_event(GTK_EVENT_CONTROLLER(from)))) return TRUE;
 	tell(KW_SENT, part->id, 0, NULL);
@@ -518,6 +521,19 @@ void kw_choose(void) {
 
 static void on_moved(GtkRange *range, gpointer data) { tell(KW_MOVED, ((Part *)data)->id, gtk_range_get_value(range), NULL); }
 
+// The part that KW_LISTENS for a key pressed where the focus is, unless something there takes the key for itself.
+static Part *listener(guint key) {
+	GtkWidget *at = gtk_window_get_focus(window);
+	if (!at || GTK_IS_EDITABLE(at) || GTK_IS_TEXT_VIEW(at) || GTK_IS_RANGE(at)) return NULL;
+	Part *own = g_object_get_data(G_OBJECT(at), "part");
+	if (own && own->kind == KW_BUTTON && is_enter(key)) return NULL;
+	for (; at; at = gtk_widget_get_parent(at)) {
+		Part *part = g_object_get_data(G_OBJECT(at), "part");
+		if (part && part->listens) return part;
+	}
+	return NULL;
+}
+
 static gboolean on_key(GtkEventControllerKey *from, guint key, guint code, GdkModifierType state, gpointer data) {
 	if (!keys) return FALSE;
 	guint32 letter = gdk_keyval_to_unicode(key);
@@ -525,11 +541,24 @@ static gboolean on_key(GtkEventControllerKey *from, guint key, guint code, GdkMo
 	if (state & GDK_CONTROL_MASK) g_string_append(name, "Ctrl+");
 	if (state & GDK_ALT_MASK) g_string_append(name, "Alt+");
 	if ((state & GDK_SHIFT_MASK) && (!letter || g_unichar_isalpha(letter))) g_string_append(name, "Shift+");
-	if (letter > ' ') g_string_append_unichar(name, g_unichar_toupper(letter));
+	if (is_enter(key)) g_string_append(name, "Return");
+	else if (letter > ' ') g_string_append_unichar(name, g_unichar_toupper(letter));
 	else g_string_append(name, gdk_keyval_name(key) ? gdk_keyval_name(key) : "");
-	gboolean ours = g_strv_contains((const char *const *)keys, name->str);
-	if (ours) tell(KW_KEY, 0, 0, name->str);
-	return ours;
+	gboolean again = held == code;
+	held = code;
+	if (g_strv_contains((const char *const *)keys, name->str)) {
+		tell(KW_KEY, 0, 0, name->str);
+		return TRUE;
+	}
+	g_string_prepend_c(name, '?');
+	Part *part = g_strv_contains((const char *const *)keys, name->str) ? listener(key) : NULL;
+	// Somebody who holds Enter down does not mean to go through everything.
+	if (part && !again) tell(KW_KEY, part->id, 0, name->str + 1);
+	return part != NULL;
+}
+
+static void on_key_up(GtkEventControllerKey *from, guint key, guint code, GdkModifierType state, gpointer data) {
+	if (held == code) held = 0;
 }
 
 static gboolean on_close(GtkWindow *from, gpointer data) {
@@ -546,9 +575,17 @@ static void on_scrolled(GtkAdjustment *way, gpointer data) {
 	((Part *)data)->at_end = gtk_adjustment_get_value(way) + gtk_adjustment_get_page_size(way) >= gtk_adjustment_get_upper(way) - 24;
 }
 
+static gboolean on_settled(GtkWidget *widget, GdkFrameClock *clock, gpointer data) {
+	gtk_widget_queue_allocate(gtk_widget_get_first_child(widget));
+	return G_SOURCE_REMOVE;
+}
+
 static void on_longer(GtkAdjustment *way, gpointer data) {
 	Part *part = data;
-	if (part->stays && part->at_end) gtk_adjustment_set_value(way, gtk_adjustment_get_upper(way) - gtk_adjustment_get_page_size(way));
+	if (!part->stays || !part->at_end) return;
+	gtk_adjustment_set_value(way, gtk_adjustment_get_upper(way) - gtk_adjustment_get_page_size(way));
+	// The words were given their place just before, and stay there until somebody asks again.
+	gtk_widget_add_tick_callback(part->widget, on_settled, NULL, NULL);
 }
 
 // ---- Light or dark ----
@@ -627,10 +664,11 @@ int32_t kw_open(const uint8_t *id, size_t id_len, const uint8_t *title, size_t t
 	root->widget = root->inside = g_object_new(kw_root_get_type(), "layout-manager", gtk_bin_layout_new(), NULL);
 	gtk_window_set_child(window, root->widget);
 	keep_part(root);
-	GtkEventController *listener = gtk_event_controller_key_new();
-	gtk_event_controller_set_propagation_phase(listener, GTK_PHASE_CAPTURE);
-	g_signal_connect(listener, "key-pressed", G_CALLBACK(on_key), NULL);
-	gtk_widget_add_controller(GTK_WIDGET(window), listener);
+	GtkEventController *ear = gtk_event_controller_key_new();
+	gtk_event_controller_set_propagation_phase(ear, GTK_PHASE_CAPTURE);
+	g_signal_connect(ear, "key-pressed", G_CALLBACK(on_key), NULL);
+	g_signal_connect(ear, "key-released", G_CALLBACK(on_key_up), NULL);
+	gtk_widget_add_controller(GTK_WIDGET(window), ear);
 	g_signal_connect(window, "close-request", G_CALLBACK(on_close), NULL);
 	for (guint i = 0; i < G_N_ELEMENTS(endings); i++) watched[i] = g_unix_signal_add(endings[i], on_ending, NULL);
 	watch_theme();
@@ -735,6 +773,7 @@ static gboolean on_time(gpointer passed) {
 }
 
 int32_t kw_next(int32_t timeout_ms, uint32_t *part, double *number, uint64_t *len) {
+	homeless = FALSE;
 	gboolean passed = timeout_ms == 0;
 	guint timer = timeout_ms > 0 ? g_timeout_add(timeout_ms, on_time, &passed) : 0;
 	g_clear_pointer(&current, g_bytes_unref);
@@ -763,7 +802,7 @@ int32_t kw_next(int32_t timeout_ms, uint32_t *part, double *number, uint64_t *le
 		g_main_context_iteration(NULL, TRUE);
 	}
 	if (timer && !passed) g_source_remove(timer);
-	if (kind != KW_NOTHING) draw_all();
+	draw_all();
 	return kind;
 }
 
@@ -898,6 +937,7 @@ static GtkWidget *new_widget(Part *part) {
 	case KW_CANVAS:
 	case KW_PICTURE: return new_drawing(part);
 	case KW_BUSY: return new_busy();
+	case KW_METER: return gtk_progress_bar_new();
 	case KW_CODE: {
 		GtkWidget *code = code_new(colour, on_picked, part);
 		part->inside = code_text(code);
@@ -966,6 +1006,9 @@ void kw_place(uint32_t id, uint32_t into, uint32_t after) {
 void kw_drop(uint32_t id) {
 	Part *part = part_of(id);
 	if (!part || !id) return;
+	// GTK gives the keyboard to whatever is near, so this has to be asked before.
+	GtkWidget *at = gtk_window_get_focus(window);
+	if (at && (at == part->widget || gtk_widget_is_ancestor(at, part->widget))) homeless = TRUE;
 	if (part->loose) g_object_unref(part->widget);
 	else gtk_widget_unparent(part->widget);
 }
@@ -1052,11 +1095,24 @@ static void set_range(Part *part) {
 	g_signal_handlers_unblock_by_func(part->inside, on_moved, part);
 }
 
+static void set_meter(Part *part) {
+	if (part->kind == KW_METER) gtk_progress_bar_set_fraction(GTK_PROGRESS_BAR(part->inside), part->most > 0 ? CLAMP(part->value / part->most, 0, 1) : 0);
+}
+
 static void set_value(Part *part, double number) {
 	if (part->kind != KW_SLIDER || gtk_range_get_value(GTK_RANGE(part->inside)) == number) return;
 	g_signal_handlers_block_by_func(part->inside, on_moved, part);
 	gtk_range_set_value(GTK_RANGE(part->inside), number);
 	g_signal_handlers_unblock_by_func(part->inside, on_moved, part);
+}
+
+static void set_space(Part *part) {
+	if (part->kind == KW_WRAP) {
+		KwWrap *wrap = (KwWrap *)gtk_widget_get_layout_manager(part->inside);
+		wrap->across = part->x;
+		wrap->down = part->y;
+	}
+	gtk_widget_queue_resize(part->widget);
 }
 
 static void set_least_size(Part *part, int width, int height) {
@@ -1100,6 +1156,10 @@ void kw_set(uint32_t id, int32_t what, double number) {
 	case KW_DOWN: gtk_widget_set_valign(part->widget, side(whole)); break;
 	case KW_WIDEST:
 		if (part->kind == KW_MIDDLE) ((KwMiddle *)gtk_widget_get_layout_manager(part->inside))->widest = whole;
+		if (part->kind == KW_FIELD) {
+			gtk_editable_set_width_chars(GTK_EDITABLE(part->inside), whole ? whole : -1);
+			gtk_editable_set_max_width_chars(GTK_EDITABLE(part->inside), whole ? whole : -1);
+		}
 		gtk_widget_queue_resize(part->inside);
 		break;
 	case KW_WIDTH: set_least_size(part, whole, -1); break;
@@ -1114,17 +1174,19 @@ void kw_set(uint32_t id, int32_t what, double number) {
 	case KW_STAYS: part->stays = whole; break;
 	case KW_SENDS: part->sends = whole; break;
 	case KW_LEAST: part->least = number; set_range(part); break;
-	case KW_MOST: part->most = number; set_range(part); break;
+	case KW_MOST: part->most = number; set_range(part); set_meter(part); break;
 	case KW_STEP: part->step = number; set_range(part); break;
-	case KW_VALUE: set_value(part, number); break;
-	case KW_X: part->x = whole; gtk_widget_queue_resize(part->widget); break;
-	case KW_Y: part->y = whole; gtk_widget_queue_resize(part->widget); break;
+	case KW_VALUE: part->value = number; set_value(part, number); set_meter(part); break;
+	case KW_X: part->x = whole; set_space(part); break;
+	case KW_Y: part->y = whole; set_space(part); break;
+	case KW_LISTENS: part->listens = whole; break;
+	case KW_SILENT: gtk_accessible_update_state(GTK_ACCESSIBLE(part->widget), GTK_ACCESSIBLE_STATE_HIDDEN, whole != 0, -1); break;
 	}
 }
 
-void kw_focus(uint32_t id) {
+void kw_focus(uint32_t id, int32_t lost) {
 	Part *part = part_of(id);
-	if (part) gtk_widget_grab_focus(gtk_widget_get_focusable(part->inside) ? part->inside : part->widget);
+	if (part && (!lost || homeless || !gtk_window_get_focus(window))) gtk_widget_grab_focus(gtk_widget_get_focusable(part->inside) ? part->inside : part->widget);
 }
 
 static gboolean on_seen(GtkWidget *widget, GdkFrameClock *clock, gpointer frames) {

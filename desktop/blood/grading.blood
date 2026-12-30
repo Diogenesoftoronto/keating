@@ -323,14 +323,26 @@ pub fn read_response(value: std.json.Value) -> Option<Response> {
         "choice" => .Some(.Choice { chosen: texts_at(value, "optionIds"), text: field_of(value, "text").as_str() }),
         "blanks" => .Some(.Blanks { answers: texts_at(value, "answers") }),
         "order" => .Some(.Order { items: texts_at(value, "items") }),
-        "rows" => .Some(.Rows { rows: each_at(value, "rows", { one => RowAnswer { item: text_at(one, "item"), choice: text_at(one, "optionId"), reason: field_of(one, "reason").as_str() } }) }),
+        "rows" => .Some(.Rows { rows: each_at(value, "rows", read_row) }),
         "text" => .Some(.Text { answer: text_at(value, "answer") }),
         _ => .None,
     }
 }
 
-/// Reads an answer back from a lesson: from the shape the contract writes, or from the one text of a quiz.
-pub fn Question.restore(q: Question, value: std.json.Value) -> Answer { (read_response(value) ?? q.saved_response(text_at(value, "answer"))).answer() }
+priv fn read_row(value: std.json.Value) -> RowAnswer { RowAnswer { item: text_at(value, "item"), choice: text_at(value, "optionId"), reason: field_of(value, "reason").as_str() } }
+
+/// Reads an answer back from a lesson: from the shape the contract writes, from the action of a question that stands
+/// alone, or from the one text of a quiz.
+pub fn Question.restore(q: Question, value: std.json.Value) -> Answer {
+    if read_response(value) is .Some(response) { return response.answer() }
+    if field_of(value, "optionIds").is_array() { return Answer { chosen: texts_at(value, "optionIds") } }
+    if !field_of(value, "answer").is_array() { return q.saved_response(text_at(value, "answer")).answer() }
+    match q.shape() {
+        .Rows => Response.Rows { rows: each_at(value, "answer", read_row) }.answer(),
+        .Order => Answer { order: texts_at(value, "answer") },
+        _ => Answer { blanks: texts_at(value, "answer") },
+    }
+}
 
 /// The answer behind the one text in which a quiz keeps it. The parts of an answer may have commas of their own, so
 /// the question decides where one ends. Where a text can be read in two ways, the one that fits the key counts.

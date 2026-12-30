@@ -5,9 +5,9 @@ namespace keating
 const APP_ID: str = "help.keating.desktop"
 const SUM_FONT: str = "NotoSansMath-Regular.ttf"
 /// Keating's typefaces, which come with the app. Everything else is written in the system's own.
-const FONTS: [str; 8] = [
+const FONTS: [str; 7] = [
     SUM_FONT,
-    "KeatingBroadside-Regular.ttf", "KeatingMargin-Regular.ttf", "JetBrainsMono-Regular.ttf", "JetBrainsMono-Medium.ttf", "JetBrainsMono-SemiBold.ttf",
+    "KeatingBroadside-Regular.ttf", "JetBrainsMono-Regular.ttf", "JetBrainsMono-Medium.ttf", "JetBrainsMono-SemiBold.ttf",
     "JetBrainsMono-Bold.ttf", "SpaceMono-Regular.ttf",
 ]
 /// Requests for the workspace's files that are looked at side by side.
@@ -51,7 +51,7 @@ priv fn random_uuid() -> str needs { std.sys.Random } {
     "${hex[..8]}-${hex[8..12]}-${hex[12..16]}-${hex[16..20]}-${hex[20..]}"
 }
 
-priv fn moment() -> Moment needs { std.sys.Clock, std.sys.Random } { Moment { at: now_ms(), fresh: random_uuid() } }
+priv fn moment() -> Moment needs { std.sys.Clock, std.sys.Random } { Moment { at: now_ms(), now: std.sys.Clock.now() / 1_000_000, fresh: random_uuid() } }
 
 /// Brings the window up to date with what the app knows.
 priv fn draw(app: App, mut painter: Painter, mut title: str) needs { Window } {
@@ -118,16 +118,15 @@ priv fn run() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Net, std
         let running = true
         let closed_at: Option<u64> = .None
         while running {
-            let left: i32 = if closed_at is .Some(at) { (CLOSE_MS - std.num.min(CLOSE_MS, (std.sys.Clock.now() - at) / 1_000_000)).to_i32() } else { -1 }
+            let left: i32 = if closed_at is .Some(at) { (CLOSE_MS - std.num.min(CLOSE_MS, (std.sys.Clock.now() - at) / 1_000_000)).to_i32() } else if app.next_change() is .Some(ms) { std.num.min(ms, 60_000).to_i32() } else { -1 }
             if left == 0 { break }
             let event = Window.next(left)
-            let changed = !(event is .Quiet)
-            let acts = app.on_event(mut painter, event, moment())
-            while move news.try_recv().ok() is .Some(item) {
-                acts.append_move(app.on_news(move item, moment()))
-                changed = true
-            }
-            if changed && closed_at.is_none() { draw(app, mut painter, mut title) }
+            // An answer that comes after the end of its time is late.
+            let acts = app.keep_time(moment())
+            acts.append_move(app.on_event(mut painter, event, moment()))
+            while move news.try_recv().ok() is .Some(item) { acts.append_move(app.on_news(move item, moment())) }
+            acts.append_move(app.keep_time(moment()))
+            if closed_at.is_none() { draw(app, mut painter, mut title) }
             for act in move acts {
                 match move act {
                     .ToHost { line: text } => { let _ = lines.send(text) },
@@ -146,7 +145,11 @@ priv fn run() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Net, std
                     .Announce { text } => Window.announce(text),
                     .Focus { key } => {
                         let part = painter.find(key)
-                        if part != 0 { Window.focus(part) }
+                        if part != 0 { Window.focus(part, false) }
+                    },
+                    .Regain { key } => {
+                        let part = painter.find(key)
+                        if part != 0 { Window.focus(part, true) }
                     },
                     .Reveal { key } => {
                         let part = painter.find(key)

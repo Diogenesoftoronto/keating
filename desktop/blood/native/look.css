@@ -12,7 +12,7 @@ windowcontrols button:hover { background: var(--accentSurface); }
 
 selection { background: alpha(var(--primary), .28); }
 text, textview { caret-color: var(--ink); }
-button:focus-visible, scale:focus-visible > trough { box-shadow: 0 0 0 2px var(--paper), 0 0 0 4px var(--accentDim); }
+button:focus-visible, scale:focus-visible slider { box-shadow: 0 0 0 2px var(--paper), 0 0 0 4px var(--accentDim); }
 button:disabled, .off { opacity: .45; }
 link { color: var(--accentDim); text-decoration: underline; text-decoration-color: var(--line); }
 tooltip { padding: 4px 8px; border-radius: 4px; background: var(--ink); color: var(--paper); font-family: "JetBrains Mono", monospace; font-size: 11px; }
@@ -36,7 +36,6 @@ scale slider { min-width: 16px; min-height: 16px; margin: -6px; border: 1.5px so
 /* Words */
 .headline { font-family: "Keating Broadside", serif; font-size: 39px; line-height: .98; }
 .wordmark { font-family: "Space Mono", monospace; font-size: 15px; }
-.question { font-family: "Keating Margin", cursive; font-size: 20px; }
 .sum { font-size: 17px; font-style: italic; }
 .title { font-size: 20px; font-weight: 600; }
 .heading1 { font-size: 20px; font-weight: 600; }
@@ -49,7 +48,8 @@ scale slider { min-width: 16px; min-height: 16px; margin: -6px; border: 1.5px so
 .hint { font-family: "JetBrains Mono", monospace; font-size: 11px; color: var(--inkFaint); }
 .label { font-family: "JetBrains Mono", monospace; font-size: 10.5px; font-weight: 600; color: var(--inkSoft); }
 .mono { font-family: "JetBrains Mono", monospace; font-size: 11.5px; }
-.eyebrow { font-family: "JetBrains Mono", monospace; font-size: 10px; font-weight: 700; color: var(--accentDim); }
+.meta { font-family: "JetBrains Mono", monospace; font-size: 10.5px; color: var(--inkSoft); }
+.figure { font-family: "Space Mono", monospace; font-size: 18px; font-weight: 700; }
 .good { color: var(--accentDim); }
 .bad { color: var(--destructive); }
 .amber { color: var(--amberDeep); }
@@ -118,7 +118,7 @@ entry:focus-within, .editor:focus-within { box-shadow: 0 0 0 2px var(--accentDim
 .learner { padding: 8px 13px; border-radius: 4px; background: var(--accentSurface); }
 .card { padding: 12px 14px 14px; border: 1px solid var(--line); border-radius: 4px; background: var(--card); }
 .card.hard { border: 1.5px solid var(--strongLine); box-shadow: 3px 3px 0 var(--shadow); }
-.note { padding: 8px 12px; border-left: 2px solid var(--primary); background: var(--accentSurface); }
+.note { padding: 8px 12px; border-left: 3px solid var(--primary); background: var(--accentSurface); }
 .note.warning { border-color: var(--amber); background: var(--amberWash); }
 .note.failed { border-color: var(--destructive); background: var(--redWash); }
 .code { padding: 10px 14px; border: 1px solid var(--line); border-radius: 4px; background: var(--codeGround); font-family: "JetBrains Mono", monospace; font-size: 13px; line-height: 1.12; }
@@ -129,7 +129,6 @@ entry:focus-within, .editor:focus-within { box-shadow: 0 0 0 2px var(--accentDim
 .table { border: 1px solid var(--line); border-radius: 4px; background: var(--card); }
 .cell { padding: 6px 12px; border-top: 1px solid var(--line); }
 .cell.top { border-top-width: 0; background: var(--paperDeep); color: var(--inkSoft); font-weight: 600; }
-.under { padding: 8px 0; border-top: 1px solid var(--lineSoft); }
 .rule { min-height: 1px; margin: 6px 0; background: var(--line); }
 
 /* Answers to choose from */
@@ -143,10 +142,57 @@ entry:focus-within, .editor:focus-within { box-shadow: 0 0 0 2px var(--accentDim
 .choice:hover { background: alpha(var(--accentSurface), .6); }
 .choice.chosen { border-color: var(--strongLine); background: var(--accentSurface); }
 .choice .dot { min-width: 14px; min-height: 14px; border: 1.5px solid var(--strongLine); border-radius: 8px; background: var(--paper); }
-.choice .dot.square { border-radius: 3px; }
 .choice.chosen .dot { background: var(--ink); box-shadow: inset 0 0 0 3px var(--paper); }
-.choice.right { border-color: var(--primary); box-shadow: inset 3px 0 0 var(--primary); }
-.choice.wrong { border-color: var(--destructive); box-shadow: inset 3px 0 0 var(--destructive); }
+
+/* A card of a lesson is one frame. Nothing in it has a frame of its own: what can be written in is a well, and lists are
+   rows on thin lines. */
+.frame { border: 1px solid var(--line); border-radius: 4px; background: var(--paper); font-size: 13px; }
+.frame-head { min-height: 24px; padding: 6px 12px; border-bottom: 1px solid var(--lineSoft); }
+.frame-head > .glyph { color: var(--accentDim); }
+.frame-head > .strong, .ask { font-size: 14px; }
+.ask { font-weight: 600; }
+.frame-body { padding: 11px 12px 13px; }
+.frame-foot { padding: 5px 8px 5px 12px; border-top: 1px solid var(--lineSoft); }
+.frame .primary { min-height: 25px; font-family: inherit; font-size: 11.5px; font-weight: 600; }
+.frame .quiet { min-height: 26px; }
+.frame .round { min-width: 26px; padding: 0; }
+.frame .quiet.chosen { background: var(--accentSurface); color: var(--accentDim); }
+.frame entry, .frame .editor { border-color: transparent; background: var(--well); font-size: 13px; }
+.frame entry { min-height: 28px; }
+.frame scale trough { background: var(--well); }
+.lined { border-top: 1px solid var(--lineSoft); }
+.lined:first-child { border-top-width: 0; }
+.item { padding: 6px 0; }
+.item.moved { background: var(--accentSurface); }
+.index { min-width: 20px; min-height: 20px; background: var(--well); font-family: "JetBrains Mono", monospace; font-size: 10.5px; }
+.option { min-height: 24px; padding: 4px 10px 4px 7px; border-left: 3px solid transparent; }
+.option:hover { background: var(--wash); }
+.option.chosen { border-left-color: var(--accentDim); background: var(--accentSurface); }
+.option.right { border-left-color: var(--accentDim); }
+.option.wrong { border-left: 3px dashed var(--destructive); background: transparent; }
+.option:disabled, .step:disabled, .number:disabled { opacity: 1; }
+.sentence { font-size: 14px; }
+.sentence > label, .sentence > box > label { padding: 3px 0; }
+.frame .gap { min-height: 24px; padding: 0 6px; border-width: 0 0 1.5px; border-color: var(--strongLine); border-radius: 3px 3px 0 0; }
+.frame .gap:focus-within { box-shadow: inset 0 -1px 0 var(--accentDim); border-color: var(--accentDim); background: var(--accentSurface); }
+.fold { min-height: 24px; padding: 0 6px; margin-left: -6px; border-radius: 3px; color: var(--inkSoft); font-family: "JetBrains Mono", monospace; font-size: 11px; }
+.fold:hover { background: var(--accentSurface); color: var(--ink); }
+.verdict { padding: 4px 10px; border-left: 2px solid var(--line); }
+.verdict.right { border-left-color: var(--accentDim); }
+.verdict.wrong { border-left-color: var(--destructive); }
+.step { padding: 6px 4px; }
+.option:focus-visible, .step:focus-visible { box-shadow: inset 0 0 0 2px var(--accentDim); }
+.step:hover { background: var(--wash); }
+.inset { padding: 0 8px 10px 26px; }
+.number { min-width: 26px; min-height: 24px; border-radius: 3px; background: var(--well); font-family: "JetBrains Mono", monospace; font-size: 10.5px; }
+.number:hover { background: var(--accentSurface); }
+.number.ready { background: var(--accentSurface); color: var(--accentDim); }
+.number.flagged { box-shadow: inset 0 -2px 0 var(--amber); }
+.number.chosen { background: var(--ink); color: var(--paper); }
+progressbar > trough { min-height: 6px; background: var(--well); }
+progressbar > trough > progress { min-height: 6px; background: var(--accentDim); }
+.bad progress { background: var(--destructive); }
+.amber progress { background: var(--amber); }
 
 @keyframes breathe { 0%, 33% { opacity: 1; } 34%, 66% { opacity: .62; } 67%, 100% { opacity: .25; } }
 .busy { border-spacing: 3px; }

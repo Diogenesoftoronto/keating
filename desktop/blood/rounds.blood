@@ -174,8 +174,8 @@ priv fn Round.advance(mut r: Round, now: u64) { r.go(if r.at + 1 < r.questions.l
 /// Goes on when the time for a question is over, and ends the answering when the one for an exam is. The answer stays.
 /// Whether anything has changed.
 pub fn Round.keep_time(mut r: Round, now: u64) -> bool {
-    if r.clock.running.is_none() || r.stage != .Answering || r.left(now) != .Some(0) { return false }
-    if r.is_exam() { r.go(.None, now) } else { r.advance(now) }
+    if r.stage != .Answering || r.left(now) != .Some(0) { return false }
+    if r.is_exam() { r.go(.None, now) } else if r.clock.running.is_some() { r.advance(now) } else { return false }
     true
 }
 

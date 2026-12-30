@@ -82,7 +82,7 @@ function startReader() {
 	const child = spawn("python3", [fileURLToPath(new URL("screen_reader.py", import.meta.url))], { stdio: ["pipe", "pipe", "inherit"] });
 	const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
 	const ask = async (question) => { child.stdin.write(`${JSON.stringify(question)}\n`); return JSON.parse((await lines.next()).value); };
-	return { stop: () => child.stdin.end(), parts: (pid) => ask({ pid }), press: (number) => ask({ press: number }) };
+	return { stop: () => child.stdin.end(), parts: (pid) => ask({ pid }), press: (number) => ask({ press: number }), focused: () => ask({ focused: true }) };
 }
 
 const started = [];
@@ -134,11 +134,16 @@ export async function start(folder, { env = {}, args = [] } = {}) {
 		reads: (words, ms) => until(`the words ${words}`, async () => matches(words, await app.words()) || (typeof words === "string" && (await app.words()).includes(words)), ms),
 		/** Brings the keyboard to a part with the Tab key, as somebody does who uses no mouse. */
 		async focus(role, name, key = "Tab") {
-			await app.find(role, name);
-			for (let count = 0; count < 60; count += 1) {
-				const part = await app.find(role, name);
-				if (part.states.includes("focused")) return part;
+			const part = await app.find(role, name);
+			if (part.states.includes("focused")) return part;
+			let seen = (await reader.focused()).moves;
+			for (let count = 0; count < 80; count += 1) {
 				await app.press(key);
+				// A key that leads nowhere is no reason to wait for long.
+				const now = await until("the keyboard to move", async () => { const at = await reader.focused(); return at.moves > seen && at; }, 1000).catch(() => undefined);
+				if (!now) continue;
+				seen = now.moves;
+				if (now.part?.role === role && (matches(name, now.part.name) || (now.part.text !== undefined && matches(name, now.part.text)))) return now.part;
 			}
 			throw new Error(`The Tab key does not lead to ${role} ${name}.`);
 		},

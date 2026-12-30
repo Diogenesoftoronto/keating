@@ -11,7 +11,7 @@ layer NoWindow: Window {
     fn wake() {}
     fn change(change: Change) {}
     fn colours(colours: Colours) {}
-    fn focus(part: u32) {}
+    fn focus(part: u32, lost: bool) {}
     fn reveal(part: u32) {}
     fn choose() {}
     fn copy(text: str) {}

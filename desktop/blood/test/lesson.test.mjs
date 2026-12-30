@@ -80,25 +80,39 @@ step("an answer can be read while it arrives", async () => {
 	assert.equal(first.messages[0].content[1].text, "How do vaccines work?");
 });
 
-step("a quiz is marked at once, and the tutor judges the open answer", async () => {
+step("a quiz is checked question by question, and the tutor judges the open answer", async () => {
 	await app.type("Quiz me");
 	await app.press("Return");
 	await app.use("radio button", "Memory cells");
-	await app.use("radio button", "True");
-	await app.focus("text", "Your answer", "shift+Tab");
-	await app.type("Some cells remember.");
 	await photograph("quiz-light");
-	await app.use("button", "Hand in");
-	await app.reads(/Partly right/);
+	await app.use("button", "Check");
+	await app.reads(/^Correct\.$/m);
+	await app.reads(/The vaccine is gone after days\./);
+	await photograph("quiz-checked-light");
+	await app.use("button", "Next");
+	await app.use("radio button", "True");
+	await app.use("button", "Check");
+	await app.find("radio button", "True. Your answer");
+	await app.find("radio button", "False. Right answer");
+	await app.use("button", "Next");
+	await until("the keyboard to be in the answer", async () => (await app.find("text", "Your answer")).states.includes("focused"));
+	await app.type("Some cells remember.");
+	await app.use("button", "Review");
+	await photograph("quiz-review-light");
+	await app.use("button", "Submit quiz");
+	await app.reads(/^1\.5 of 3$/m);
 	await app.reads(/Say which cells remember\./);
-	await app.reads(/1 of 3 right\./);
+	await app.reads(/^1 correct$/m);
+	await app.reads(/^1 partly right$/m);
+	await app.reads(/^1 not quite$/m);
 	await app.reads(/What would happen without them\?/);
 	await photograph("quiz-judged-light");
-	const sent = models.asked[2].messages.at(-1).content.at(-1).text;
-	const envelope = JSON.parse(/>\n([^]*)\n</.exec(sent)[1]);
+	const [, , { messages }, after] = models.asked;
+	const envelope = JSON.parse(/>\n([^]*)\n</.exec(messages.at(-1).content.at(-1).text)[1]);
 	assert.deepEqual(envelope.payload.action.pendingGradeQuestionIds, ["q-why"]);
 	assert.equal(envelope.payload.action.score, 1);
-	const result = models.asked[3].messages.at(-1).content[0];
+	assert.ok(envelope.payload.action.timing.totalMs > envelope.payload.action.timing.perQuestionMs["q-why"]);
+	const result = after.messages.at(-1).content[0];
 	assert.deepEqual([result.type, result.content, result.is_error], ["tool_result", "Recorded 1 open-ended grade(s).", false]);
 });
 
@@ -107,14 +121,14 @@ step("closing leaves nothing behind, and the lesson is there again", async () =>
 	assert.deepEqual(running(folder), []);
 	await open();
 	await app.use("button", "How do vaccines work?");
-	await app.reads(/1 of 3 right\./);
+	await app.reads(/^1\.5 of 3$/m);
 	await app.reads(/Say which cells remember\./);
 	await app.use("button", "Settings");
 	await app.use("radio button", "Dark");
 	await until("the dark colours", async () => (await app.find("radio button", "Dark")).states.includes("checked"));
 	await photograph("settings-dark");
 	await app.use("button", "Back to the lesson");
-	await app.reads(/1 of 3 right\./);
+	await app.reads(/^1\.5 of 3$/m);
 	await photograph("quiz-judged-dark");
 	assert.equal(await app.close(), 0, app.errors());
 	assert.deepEqual(await until("nothing to run", () => running(folder).length === 0 && []), []);

@@ -7,7 +7,7 @@ const AT: str = "2026-08-25T10:00:00.000Z"
 /// The document in a reply, which has to have one.
 priv fn document_in(reply: str) -> Document {
     for segment in split_reply(reply, SCOPE, AT, false) { if segment is .Activity { document, .. } { return document.clone() } }
-    Document { about: document_header(.None, SCOPE, 0), title: "", description: "", nodes: [], json: "{}" }
+    Document { about: document_header(.None, SCOPE, 0), title: "", description: "", nodes: [], closed: "", json: "{}" }
 }
 
 /// Each segment in a word or two.
@@ -100,6 +100,21 @@ test "answers are marked as in every Keating app" {
     assert steps.items != ["one, then", "two", "three"]
     assert steps.mark(steps.response(Answer { order: ["one, then", "two", "three"] })) == .Right
     assert steps.mark(steps.response(Answer { order: ["two", "one, then", "three"] })) == .Wrong
+}
+
+/// The action of a question that stands alone is all that a lesson keeps of its answer.
+test "the answer to a single question can be read back" {
+    let choices = asked("{\"id\":\"a\",\"type\":\"choice\",\"question\":\"?\",\"options\":[\"P\",\"Q\"]}")
+    assert choices.restore(std.json.Value.parse("{\"type\":\"choose-option\",\"nodeId\":\"a\",\"optionIds\":[\"q-a-choice-2\"]}")?).chosen == ["q-a-choice-2"]
+    let words = asked("{\"id\":\"b\",\"type\":\"short_answer\",\"question\":\"?\"}")
+    assert words.restore(std.json.Value.parse("{\"type\":\"submit-answer\",\"nodeId\":\"b\",\"answer\":\"the Moon\"}")?).text == "the Moon"
+    let gaps = asked("{\"id\":\"c\",\"type\":\"fill_in\",\"question\":\"___ ___\",\"blanks\":[{},{}]}")
+    assert gaps.restore(std.json.Value.parse("{\"type\":\"submit-answer\",\"nodeId\":\"c\",\"answer\":[\"ebb\",\"flow, too\"]}")?).blanks == ["ebb", "flow, too"]
+    let steps = asked("{\"id\":\"d\",\"type\":\"ordering\",\"question\":\"Order\",\"items\":[\"one, then\",\"two\"]}")
+    assert steps.restore(std.json.Value.parse("{\"type\":\"submit-answer\",\"nodeId\":\"d\",\"answer\":[\"two\",\"one, then\"]}")?).order == ["two", "one, then"]
+    let pairs = asked("{\"id\":\"e\",\"type\":\"matching\",\"question\":\"Match\",\"items\":[\"x\",\"y\"],\"options\":[\"P\",\"Q\"],\"requireReasons\":true}")
+    let kept = pairs.restore(std.json.Value.parse("{\"type\":\"submit-answer\",\"nodeId\":\"e\",\"answer\":[{\"item\":\"x\",\"optionId\":\"q-e-choice-2\",\"reason\":\"because\"},{\"item\":\"y\",\"optionId\":\"q-e-choice-1\",\"reason\":\"so\"}]}")?)
+    assert kept.rows == ["q-e-choice-2", "q-e-choice-1"] && kept.reasons == ["because", "so"]
 }
 
 test "answers can be read back from a lesson" {

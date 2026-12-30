@@ -59,7 +59,7 @@ pub struct PlanStep { id: str, title: str, detail: str, after: Vec<str>, minutes
 pub enum Node {
     Words { id: str, markdown: str },
     Callout { id: str, markdown: str, tone: str, title: str },
-    Questions { id: str, topic: str, intro: str, questions: Vec<Question> },
+    Questions { id: str, title: str, intro: str, topic: str, questions: Vec<Question> },
     /// `limit` is for each question that says nothing else. `exam` is for the whole, `.None` when it is no exam. Both
     /// are in seconds.
     Quiz { id: str, title: str, questions: Vec<Question>, limit: Option<f64>, exam: Option<f64> },
@@ -77,6 +77,8 @@ pub struct Document {
     title: str,
     description: str,
     nodes: Vec<Node>,
+    /// Why it can be read and not used, in the contract's word for it. Empty for one that can be used.
+    closed: str,
     /// The document as every Keating app writes it.
     json: str,
 }
@@ -268,7 +270,7 @@ pub fn split_reply(text: str, scope: str, at: str, running: bool) -> Vec<Segment
 
 priv fn read_block(block: Block, at: str, running: bool) -> Segment {
     let Block { header, source: program, is_json, whole } = block
-    let coming = Document { about: header.clone(), title: "", description: "", nodes: [], json: "" }
+    let coming = Document { about: header.clone(), title: "", description: "", nodes: [], closed: "", json: "" }
     if is_json {
         if !whole && running { return .Activity { document: coming, whole: false } }
         let given = std.json.Value.parse(program.trim()) ?? .Null
@@ -389,8 +391,8 @@ priv fn read_node(node: std.json.Value) -> Node {
     match text_at(node, "type") {
         "markdown" => .Words { id, markdown: text_at(node, "markdown") },
         "callout" => .Callout { id, markdown: text_at(node, "markdown"), tone: text_at(node, "tone"), title },
-        "question-group" => .Questions { id, topic: text_at(node, "topic"), intro: text_at(node, "intro"), questions: each_at(node, "questions", read_question) },
-        "question" => .Questions { id: id.clone(), topic: "", intro: "", questions: [read_question(node)] },
+        "question-group" => .Questions { id, title, intro: text_at(node, "intro"), topic: text_at(node, "topic"), questions: each_at(node, "questions", read_question) },
+        "question" => .Questions { id: id.clone(), title: "", intro: "", topic: "", questions: [read_question(node)] },
         "quiz" => .Quiz {
             id, title, questions: each_at(node, "questions", read_question), limit: field_of(node, "timeLimit").as_f64(),
             exam: if text_at(node, "mode") == "exam" { .Some(field_of(node, "examTimeLimit").as_f64() ?? USUAL_EXAM_SECONDS) } else { .None },
@@ -411,8 +413,10 @@ priv fn read_node(node: std.json.Value) -> Node {
 
 /// Reads a document that is written as JSON. Its name and revision are those of the reply it stands in.
 pub fn read_document(value: std.json.Value, header: DocumentHeader) -> Document {
+    let state = text_at(value, "lifecycle")
     Document {
         about: header.clone(), title: text_at(value, "title"), description: text_at(value, "description"), nodes: each_at(value, "nodes", read_node),
+        closed: if state != "ready" { state } else if !texts_at(value, "supportedSurfaces").contains("web") { "not for this device" } else { "" },
         json: with_fields(value, [("id", json_text(header.id)), ("revision", "${header.revision}")]),
     }
 }

@@ -25,7 +25,7 @@ shareable extern service WindowApi {
     fn drop_part(part: u32) -> () = "kw_drop"
     fn say(part: u32, what: i32, text: [u8]) -> () = "kw_say"
     fn set(part: u32, what: i32, number: f64) -> () = "kw_set"
-    fn focus(part: u32) -> () = "kw_focus"
+    fn focus(part: u32, lost: i32) -> () = "kw_focus"
     fn choose() -> () = "kw_choose"
     fn show(part: u32) -> () = "kw_show"
 }
@@ -53,8 +53,8 @@ pub enum Event {
     Moved { part: u32, to: f64 },
     /// A link in a text.
     Link { address: str },
-    /// One of the shortcuts given to `Window.open`.
-    Key { name: str },
+    /// One of the shortcuts given to `Window.open`. `part` is the one that listens, 0 for a key that counts everywhere.
+    Key { part: u32, name: str },
     /// The learner's desktop is dark now, or light.
     Theme { dark: bool },
     /// The learner closed the window, or the system wants the app to end.
@@ -77,7 +77,8 @@ pub struct WindowOptions {
     size: Size,
     /// Font files that came with the app.
     fonts: Vec<str>,
-    /// Keys that reach the app instead of a part.
+    /// Keys that reach the app instead of a part. Those behind a "?" only inside of one that listens, and not from where
+    /// the learner writes.
     shortcuts: Vec<str>,
 }
 
@@ -98,8 +99,8 @@ pub shareable service Window {
     fn wake()
     fn change(change: Change)
     fn colours(colours: Colours)
-    /// Puts the keyboard into a part.
-    fn focus(part: u32)
+    /// Puts the keyboard into a part. When `lost`, only if it is nowhere, as after its part has gone.
+    fn focus(part: u32, lost: bool)
     /// Scrolls to a part. A scroll itself goes to its end, and a program to the lines that are lit.
     fn reveal(part: u32)
     /// Lets the learner choose a folder.
@@ -141,7 +142,7 @@ pub layer Window.System: Window needs { WindowApi } {
             KW_SENT => .Sent { part },
             KW_MOVED => .Moved { part, to: number },
             KW_LINK => .Link { address: event_text(len) },
-            KW_KEY => .Key { name: event_text(len) },
+            KW_KEY => .Key { part, name: event_text(len) },
             KW_THEME => .Theme { dark: number != 0.0 },
             KW_CLOSE => .Close,
             KW_PICKED => {
@@ -163,7 +164,7 @@ pub layer Window.System: Window needs { WindowApi } {
         }
     }
     fn colours(colours: Colours) { WindowApi.colours(colours.lines(), if colours.dark { 1 } else { 0 }) }
-    fn focus(part: u32) { WindowApi.focus(part) }
+    fn focus(part: u32, lost: bool) { WindowApi.focus(part, if lost { 1 } else { 0 }) }
     fn reveal(part: u32) { WindowApi.show(part) }
     fn choose() { WindowApi.choose() }
     fn copy(text: str) { WindowApi.copy(text) }
