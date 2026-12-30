@@ -190,8 +190,12 @@ It speaks like the host: `host.ready` first, JSON lines, `close`, and it ends wh
 | `code.find` | `key`, `query`, `deep` | groups of places; `deep` searches the text too |
 | `code.fill` | `key` | reads more of the text, so that it can be searched |
 | `code.plate` | `key`, `id`, `width`, `height` | one level of the map, laid out |
+| `code.map` | `key`, `id`, `width`, `height`, `unit`, `progress`, `from` for the place one comes from, `wait` | one level of the map as it is drawn: boxes with their words, arrows, the course's way, what lights up with what. `isPartial` until the course is made; `wait` makes it |
+| `code.map.heat` | the same | that level through time, or null where the record does not say which files changed |
+| `code.map.note` | `key`, `id`, `progress` | the note beside the map |
+| `code.map.why` | `key`, `id`, `what`: `uses <id>`, `usedBy <id>` or `pair <above>\n<below>` | the places in the code behind an arrow |
 | `code.document` | `key`, `name`: `tour` `course` `questions` `story` `updates` | the document as the web app has it |
-| `code.did` | `key`, `progress`, and `stop`, `film`, or `question` with `credit` and `helped` | the learner's record after it |
+| `code.did` | `key`, `progress`, and `stop`, `film`, or `question` with `credit` and `helped`; the names of a map are the question `map:<id>`, `map:.` for the whole | the learner's record after it |
 | `code.tutor.prompt` `code.tutor.tools` | `key`, `stance`: `guide` or `answer`, `hasMovedOn` | `text`; `tools`, and `keeps`, the general ones that stay |
 | `code.tutor.use` | `key`, `name`, `arguments`, `sight`, `progress` | `text`, and `acts` for the shell to carry out |
 | `code.tutor.cite` | `key`, `markdown`, `stays`, `writtenAt` | the Markdown with citations as links: `code:`, `missing:`, and for an earlier commit its page or `past:` with the commit |

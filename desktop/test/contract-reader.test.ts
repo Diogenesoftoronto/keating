@@ -259,6 +259,38 @@ describe("the reader of codebases", () => {
 		expect((await app.request("code.document", { key, name: "course" })).units.length).toBeGreaterThan(0);
 	});
 
+	test("draws a level of the map, says what leads to what, and asks for the names back", async () => {
+		await app.request("code.begin", { directory: join(place, "shelf"), ready, views: ["overview", "map", "files"] });
+		const { key, emptyProgress } = await app.request("code.open", { link: "karpathy/micrograd" });
+		await app.request("code.story", { key });
+		const asked = { key, id: "", width: 934, height: 590, unit: 1, wait: true };
+		const level = await app.request("code.map", asked);
+		expect(level).toMatchObject({ id: "", name: "micrograd", parent: null, isPartial: false, modes: expect.arrayContaining(["links", "blank"]) });
+		const { boxes, lines, lit, stations } = level;
+		expect(boxes.length).toBeGreaterThan(2);
+		for (const { x, y, width, height } of boxes) expect(x >= 0 && y >= 0 && x + width <= level.width + 1 && y + height <= level.height + 1).toBe(true);
+		// Every arrow stands between two boxes of this level, and lighting up a box names only arrows and boxes that are there.
+		const ids = new Set(boxes.map(({ id }: any) => id));
+		for (const { above, below, d } of lines) expect(ids.has(above) && ids.has(below) && /^M[-\d. ]/.test(d)).toBe(true);
+		for (const { id } of boxes) for (const line of [...lit[`box:${id}`].uses, ...lit[`box:${id}`].usedBy]) expect(lines[line]).toBeDefined();
+		expect(stations.length).toBeGreaterThan(0);
+		// What stands between two boxes, with the lines of code that say so.
+		const { above, below } = lines[0];
+		const why = await app.request("code.map.why", { key, id: "", what: `pair ${above}\n${below}` });
+		expect(why).toMatchObject({ eyebrow: expect.any(String), says: expect.stringContaining(" uses ") });
+		expect(JSON.stringify(why.blocks)).toMatch(/"go":"code:[^"]+#\d/);
+		expect((await app.request("code.map.note", { key, id: "" })).blocks).toEqual(expect.arrayContaining([expect.objectContaining({ t: "meter", label: "Places read", value: 0 })]));
+		// One level in, the picture of the box it came from says where the camera starts.
+		const inside = boxes.find(({ kind }: any) => kind !== "file");
+		if (inside) expect((await app.request("code.map", { ...asked, id: inside.id, from: "" })).way).toMatchObject({ isInward: true });
+		const { names } = level.blank;
+		expect(names.length).toBeGreaterThan(1);
+		const after = await app.request("code.did", { key, progress: emptyProgress, question: "map:.", credit: 0.5 });
+		expect(Object.keys(after.questions)).toEqual(["map:."]);
+		const heat = await app.request("code.map.heat", asked);
+		if (heat) expect(heat.when.length === heat.steps && heat.captions.length === heat.steps && Object.values(heat.shades).every((shades: any) => shades.length === heat.steps)).toBe(true);
+	});
+
 	test("gives a tutor its prompt and its tools, and turns citations into links", async () => {
 		const folder = await garden();
 		await begin();

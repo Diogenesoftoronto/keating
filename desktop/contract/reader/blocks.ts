@@ -7,6 +7,9 @@
  *
  *   code:<path>#12-30     lines of a file, or the whole of it without a number
  *   part:<path>           a part of the code: a module or a folder
+ *   map:<path>#12-30      the same on the map, down to a file and lines in it
+ *   map:blank             the level of the map in view, without its names
+ *   tie:<what>            why a part of the map uses another one, or is used by it
  *   at:<id>               a turning point, a chapter or a section of the overview
  *   stop:<id>             a place in the course
  *   view:<name>           another view of this codebase
@@ -21,8 +24,8 @@ import type { CodeLocation } from "../../../web/src/keating/codebase/navigate.js
 
 export type Tone = "lede" | "soft" | "faint" | "when" | "alert";
 export interface Action { label: string; go: string; glyph?: string; kind?: "primary" | "ghost" }
-/** One line that leads somewhere. */
-export interface Row { md: string; note?: string; go?: string }
+/** One line that leads somewhere, and a sentence under it. */
+export interface Row { md: string; note?: string; says?: string; go?: string }
 export type Block =
 	| { t: "text"; md: string; tone?: Tone; glyph?: string }
 	| { t: "title"; md: string; count?: string; level?: number }
@@ -31,6 +34,8 @@ export type Block =
 	| { t: "links"; rows: Row[] }
 	| { t: "fold"; title: string; blocks: Block[]; open?: boolean }
 	| { t: "actions"; actions: Action[] }
+	/** How far something is, as a bar with its numbers. */
+	| { t: "meter"; label: string; value: number; max: number }
 	| { t: "facts"; rows: Array<{ name: string; md: string }> }
 	/** Things of one kind below each other, each made of blocks. */
 	| { t: "list"; items: Block[][] }

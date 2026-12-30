@@ -4,10 +4,11 @@
  */
 import {
 	asShown, changeName, FORGES, isForge, isSilent, isTold, shortNumber, silenceOf, whatWasSaid,
-	type CutQuote, type IndexedFile, type LocatedRepo, type StorySource, type SymbolKind, type ToldChange, type WhyChange,
+	type IndexedFile, type LocatedRepo, type StorySource, type SymbolKind, type ToldChange, type WhyChange,
 } from "../../../shared/codebase/index.js";
 import type { WhyAnswer } from "../../../src/core/codebase-why.js";
 import { ago, languageName, plural } from "../../../web/src/components/codebase/labels.js";
+import { heatOf, stretchName } from "../../../web/src/keating/codebase/heat.js";
 import { unlinkedWords, type CodeHistory, type LineChange, type Lines } from "../../../web/src/keating/codebase/history.js";
 import { outline, type FileUse, type OutlineNode } from "../../../web/src/keating/codebase/navigate.js";
 import { stepName, storyOfPart } from "../../../web/src/keating/codebase/story.js";
@@ -29,7 +30,7 @@ const spread = (ranges: readonly Lines[]) => {
 };
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 const proposalOn = ({ kind }: Pick<LocatedRepo, "kind">) => isForge(kind) ? FORGES[kind].change : "pull request";
-const folded = (rows: Row[], most: number): Block[] => some<Block>(rows.length > 0 && { t: "links", rows: rows.slice(0, most) }, rows.length > most && { t: "fold", title: `${rows.length - most} more`, blocks: [{ t: "links", rows: rows.slice(most) }] });
+export const folded = (rows: Row[], most: number): Block[] => some<Block>(rows.length > 0 && { t: "links", rows: rows.slice(0, most) }, rows.length > most && { t: "fold", title: `${rows.length - most} more`, blocks: [{ t: "links", rows: rows.slice(most) }] });
 
 function connected(title: string, uses: readonly FileUse[]): Block[] {
 	return uses.length ? [{ t: "title", md: title, count: uses.length.toLocaleString() }, ...folded(uses.map(({ path, names }) => ({ md: code(path), ...(names.length ? { note: names.join(", ") } : {}), go: codeAt({ path }) })), SHOWN)] : [];
@@ -44,7 +45,10 @@ function declared(path: string, nodes: readonly OutlineNode[], line: number | un
 
 /* Why it is there, told by the forge */
 
-function sourceName({ kind, id, title }: StorySource, quotes: readonly CutQuote[]): string {
+/** A quote that knows whether its sentence began before it or goes on after it. */
+type Cut = Parameters<typeof asShown>[0];
+
+function sourceName({ kind, id, title }: StorySource, quotes: readonly Cut[]): string {
 	const name = id.slice(id.indexOf(":") + 1);
 	if (kind === "commit") return `commit ${name.slice(0, 7)}`;
 	if (kind === "pull") return shortNumber(name);
@@ -54,7 +58,7 @@ function sourceName({ kind, id, title }: StorySource, quotes: readonly CutQuote[
 interface Teller { history: CodeHistory; repo: LocatedRepo; path: string; now: number; review: boolean }
 
 function voices(change: WhyChange, { repo, now }: Teller, known: string): Block[] {
-	const quote = (words: CutQuote, source: StorySource, quotes: readonly CutQuote[] = [words]): Block => {
+	const quote = (words: Cut, source: StorySource, quotes: readonly Cut[] = [words]): Block => {
 		const isKnown = source.id === known;
 		const go = web(source.url);
 		return { t: "quote", md: written(asShown(words)), title: sourceName(source, quotes), ...(go ? { go } : {}), ...(!isKnown && source.by ? { by: source.by } : {}), ...(!isKnown && source.date ? { date: ago(source.date, now) } : {}) };
@@ -228,16 +232,21 @@ export async function lookUp(study: Study, what: string, path: string, lines: Li
 	}
 }
 
-/** What the history says about this file: what is happening to it, what made it this way, and who knows it. */
-function storyOf(study: Study, path: string, views: ReadonlySet<string>, now: number): Block[] {
+/** What the history says about a file or a part of the map: what is happening to it, what made it this way, and who knows it. */
+export function storyOf(study: Study, id: string, views: ReadonlySet<string>, now: number): Block[] {
 	const { story } = study.story.current();
 	if (!story) return [];
-	const { edits, fixes, last, trend, threads, moments, people } = storyOfPart(study.map.atlas, story, path);
+	const { map: { atlas } } = study;
+	const { edits, fixes, last, trend, threads, moments, people } = storyOfPart(atlas, story, id);
 	const told = teller(study, story, views, now);
+	const heat = atlas.nodes.get(id)?.kind === "file" ? undefined : heatOf(atlas, story);
+	const lately = heat?.edits(id, heat.steps - 1);
+	const mended = fixes > 0 ? fixes.toLocaleString() : "";
 	return some<Block>(
 		(edits > 0 || trend || threads.length > 0 || people.length > 0) && some<Block>(
-			{ t: "title", md: "How it changed" }, trend && { t: "text", md: told.prose(trend.text) },
-			edits > 0 && { t: "text", tone: "faint", md: plain(`${plural(edits, "commit")} changed it${fixes > 0 ? `, ${fixes.toLocaleString()} of them to mend something` : ""}. The last was in ${stepName(story.pulse, last)}.`) },
+			{ t: "title", md: heat ? "What is changing" : "How it changed" }, trend && { t: "text", md: told.prose(trend.text) },
+			edits > 0 && { t: "text", tone: "faint", md: plain(heat ? `${lately ? plural(lately, "edit") : "No edits"} in ${stretchName(heat, story, heat.steps - 1)}.${mended ? ` Of ${plural(edits, "edit")} in all, ${mended} mended something.` : ""}`
+				: `${plural(edits, "commit")} changed it${mended ? `, ${mended} of them to mend something` : ""}. The last was in ${stepName(story.pulse, last)}.`) },
 			threads.flatMap((thread): Block[] => some<Block>({ t: "title", level: 5, md: spans(thread.title) }, thread.reasons[0] && { t: "text", tone: "soft", md: told.why(thread.reasons[0]) })),
 			people.length > 0 && { t: "text", tone: "soft", md: `Known by ${told.names(people.map(({ id }) => id))}.` },
 		),
