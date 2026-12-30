@@ -69,6 +69,11 @@ describe("the sides of a card", () => {
 		]);
 	});
 
+	it("knows a gap by its filter, and not by the name of the field", () => {
+		expect(sides({ "cloze text": "", Front: "vaca", Back: "cow" }, "{{Front}}{{cloze text}}", "{{Back}}")).toEqual({ front: "vaca", back: "cow" });
+		expect(sides({ Header: "Peru", Text: "{{c1::Lima}}" }, "{{Header}}{{ cloze:Text }}", "{{cloze:Text}}", 1)).toBeNull();
+	});
+
 	it("shows the section of a gap on the card of that gap alone", () => {
 		const text = { Text: "{{c1::Lima}} is in {{c2::Peru}}." };
 		const card = (ord: number) => sides(text, "{{cloze:Text}}{{#c2}} (a country){{/c2}}", "{{cloze:Text}}", ord);

@@ -1,6 +1,7 @@
 //! What is due today, how long that takes, and one button that starts.
 
 use gpui::{Context, Entity, IntoElement, Render, Role, SharedString, Window, div, prelude::*, relative};
+use keating_contracts::learning::cards::Deck;
 use keating_frame::everywhere;
 use keating_kit::{ActiveLook as _, Dress as _, Glyph, app_bar, button, dress, heading, icon, named, rem, words};
 
@@ -57,7 +58,7 @@ impl Today {
     fn strip(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
         let desk = self.desk.read(cx);
         let due = desk.queue.due_card_count;
-        let next = desk.decks.iter().flat_map(|deck| &deck.cards).map(|card| card.srs.due_at).min();
+        let next = desk.decks.iter().filter_map(Deck::next_due).min();
         let (title, copy) = match (due, next) {
             (0, None) => (
                 "Review runway is clear".to_owned(),

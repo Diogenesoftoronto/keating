@@ -37,7 +37,7 @@ describe("files that Anki wrote", () => {
 			const { decks, cardCount, warnings } = await parseAnkiPackage(await written(name), WRITTEN_AT);
 			expect(facesByDeck(decks)).toEqual({
 				"Languages::Español": [
-					["¿Qué tal?\nsecond line", "How are you? <informal> & more\na\n\nb"],
+					["¿Qué\u00a0tal?\nsecond line", "How are you? <informal> & more\na\n\nb"],
 					["perro", "dog"], ["dog", "perro"],
 					["gato", "cat"], ["cat", "gato"], ["pez", "fish"],
 					["pájaro", "bird"],
@@ -83,7 +83,7 @@ describe("files that Anki wrote", () => {
 		const { decks, warnings } = parseAnkiText(new TextDecoder().decode(await written("notes.txt")), "notes.txt", NOW);
 		const faces = facesByDeck(decks);
 		expect(Object.keys(faces)).toEqual(["Before the exam", "Languages::Español", "Biology"]);
-		expect(faces["Languages::Español"].slice(0, 3)).toEqual([["¿Qué tal?\nsecond line", "How are you? <informal> & more\na\n\nb"], ["perro", "dog"], ["gato", "cat\n\ny"]]);
+		expect(faces["Languages::Español"].slice(0, 3)).toEqual([["¿Qué\u00a0tal?\nsecond line", "How are you? <informal> & more\na\n\nb"], ["perro", "dog"], ["gato", "cat\n\ny"]]);
 		expect(faces.Biology.slice(0, 2)).toEqual([["The [organelle] makes ATP.", "The mitochondria makes ATP.\n\nExtra words"], ["The mitochondria makes […].", "The mitochondria makes ATP.\n\nExtra words"]]);
 		expect(decks[1].cards[0].tags).toEqual(["es", "saludos::a"]);
 		expect(warnings).toEqual(["2 rows were skipped because a front or back has no text."]);

@@ -24,7 +24,7 @@ keating-frame.workspace = true
 keating-kit.workspace = true
 keating-store.workspace = true
 keating-tutor.workspace = true
-rusqlite = { version = "0.44.0", default-features = false, features = ["bundled", "serialize"] }
+rusqlite = { version = "0.44.0", default-features = false, features = ["bundled", "collation", "serialize"] }
 ruzstd = "0.9.1"
 serde.workspace = true
 serde_json.workspace = true

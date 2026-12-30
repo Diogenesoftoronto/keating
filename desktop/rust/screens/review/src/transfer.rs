@@ -151,7 +151,7 @@ pub fn export(desk: &Entity<Desk>, only: Option<&str>, format: Format, cx: &mut 
 
 fn write(path: &Path, decks: &[Deck], format: Format, now: i64) -> Result<String> {
     let bytes = match format {
-        Format::Package => package::write(decks, now)?,
+        Format::Package => package::write(decks, now, (keating_frame::local(now) - now) / 60_000)?,
         Format::Text => anki::to_text(decks).into_bytes(),
     };
     std::fs::write(path, bytes).map_err(|error| Failure::file(&error))?;
