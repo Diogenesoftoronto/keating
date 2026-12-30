@@ -23,6 +23,13 @@ fn map(theatre: &mut Theatre, size: gpui::Size<gpui::Pixels>) -> Stage<Shell> {
     wait_for(theatre, &stage, "Look at one month");
     press(theatre, &stage, Role::Tab, "Map");
     wait_for(theatre, &stage, NOTE);
+    // The note can appear before the reader has resized the boxes beside it.
+    // Until then the centre of a box can still lie under the note.
+    wait(theatre, &stage, "the parts fit the map", |window, _| {
+        let map = window.find_by_label("Map of the repository").bounds();
+        let parts = window.find_by_label("Parts on this level").bounds();
+        parts.size.width <= map.size.width + px(1.0)
+    });
     stage
 }
 
