@@ -12,6 +12,7 @@ export { createGitLogParser, GIT_LOG_ARGUMENTS, GIT_TAG_ARGUMENTS, parseGitLog, 
 export { createGitHubHistoryReader, type GitHubHistoryOptions, type GitHubHistoryTarget } from "./story/github.js";
 export { storyDocuments } from "./story/documents.js";
 export type { Allowance, HistoryReader } from "./story/history.js";
+export { withTalk } from "./story/talk.js";
 export { numbersIn, readMessage, type ReadMessage } from "./story/messages.js";
 export { createHistoryReader } from "./story/reader.js";
 export { reasonsBehind, type Behind, type Note, type Reasoning } from "./story/reasons.js";

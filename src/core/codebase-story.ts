@@ -14,6 +14,7 @@ import {
   type CodebaseIndex, type CodebaseQuestion, type CodebaseStory, type HistoryCommit, type RepoRef, type RepositoryHistory, type StoryChange, type StoryMoment, type StoryPerson, type StoryQuote, type StoryReason, type StoryRole, type StorySource, type StoryThread,
 } from "../../shared/codebase/index.js";
 import { commitGap, listed } from "../../shared/codebase/story/history.js";
+import { NO_TALK } from "../../shared/codebase/story/talk.js";
 import { likeness } from "../../shared/codebase/story/topics.js";
 import { monthOf } from "../../shared/codebase/story/words.js";
 import type { Voice } from "./codebase.js";
@@ -78,7 +79,7 @@ export async function readFolderHistory(folder: string, { ref = null, now, most 
     gaps: [
       ...(complete ? [] : [commitGap({ latest: commits.length, first: beginnings.length, total: cutOff.size ? null : total })]),
       ...(isPartial ? ["This is a partial clone, which leaves out the older versions of its files."] : []),
-      "It was read from a folder, which keeps the commits and not what people said in issues and pull requests.",
+      NO_TALK,
       ...(missing.length ? [`${missing.length === 1 ? "One of the commits names" : `${missing.length} of the commits name`} a recorded session that is not on this computer.`] : []),
     ],
   } };

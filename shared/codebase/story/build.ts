@@ -30,7 +30,7 @@ export function buildStory(index: CodebaseIndex, files: FileTexts, history: Repo
   const material = gather(index, files, pastOfFolder(index, history));
   const { people } = material;
   const sources = createSources({ personOf: (name, handle) => people.find(name, handle)?.id ?? null, cite: { index, files } });
-  const changelogs = readChangelogs(files, homeOf(index.repo));
+  const changelogs = readChangelogs(files, homeOf(history.home ?? index.repo));
   const decisions = readDecisions(files);
 
   const releases = findReleases(material, changelogs);

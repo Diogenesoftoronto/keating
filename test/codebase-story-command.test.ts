@@ -113,7 +113,7 @@ describe("the story of a folder", () => {
     const [, shown] = /See what one of these changes did: keating codebase diff \S+ (\w+)$/m.exec(said)!;
     expect(ids.some((id) => id.startsWith(shown!))).toBe(true);
     expect(await run("diff", postbox, shown!)).toStartWith(`Commit ${shown}: `);
-    expect(said).toEndWith("Read what people said about it on GitHub as well: keating codebase story acme/postbox");
+    expect(said).toEndWith(`To have what people said about it on GitHub in it as well: keating codebase story ${postbox} --with-issues`);
     const page = made("postbox/story.md");
     const told = (await story(postbox)).moments.flatMap(({ change }) => change && "commit" in change ? ids.indexOf(change.commit) : []);
     expect(told.length).toBeGreaterThan(3);
@@ -213,6 +213,90 @@ describe("the story of a folder", () => {
     expect(await fault("story", bare)).toBe(`${bare} is not in a git repository, so nothing is on record of how it came to be.`);
     git(bare, ["init", "-q"]);
     expect(await fault("story", bare)).toBe(`Nothing has been committed in ${bare} yet, so there is no story to tell.`);
+  });
+});
+
+describe("the story of a folder with its issues", () => {
+  const talk = (number: number, more: object) => ({ number, title: `Number ${number}`, body: "", user: { login: "inesa" }, html_url: `https://github.com/acme/postbox/issues/${number}`, state: "open", created_at: "2024-02-18T10:00:00Z", closed_at: null, labels: [], comments: 0, reactions: { "+1": 0 }, ...more });
+  const TALKS = [
+    talk(12, { title: "Orders are lost when the database restarts", body: "Three orders were gone this morning.", state: "closed", closed_at: "2024-02-20T12:00:00Z", comments: 3 }),
+    talk(14, { title: "Retry failed jobs", body: "Three tries, and then the job is put aside.", user: { login: "treyes" }, html_url: "https://github.com/acme/postbox/pull/14", state: "closed", closed_at: "2024-02-20T12:00:00Z", pull_request: { merged_at: "2024-02-20T12:00:00Z" } }),
+    talk(31, { title: "Let a shop choose the sender of its mail", body: "Every customer thinks that the mail is from somebody else.", created_at: "2026-10-01T10:00:00Z", comments: 9, reactions: { "+1": 21 } }),
+  ];
+  /** A forge that has the pushed commits of the folder, and what people said about them. */
+  const forge = (given: { left?: number; resetAt?: number } = {}) => {
+    const pushed = PAST.slice(0, -2);
+    const hub = madeGitHub("acme/postbox", { ...given, commits: pushed.map(({ on, by, message }) => ({ on, by, message, files: { "README.md": README } })) });
+    const swap = (text: string, to: "real" | "made") => pushed.reduce((all, _, at) => to === "real" ? all.replaceAll(hub.idOf(at), ids[at]!) : all.replaceAll(ids[at]!, hub.idOf(at)), text);
+    const asked: string[] = [];
+    const fetch: CodebaseTools["fetch"] = async (url, init) => {
+      asked.push(url);
+      const { pathname, searchParams } = new URL(url);
+      if (pathname.endsWith("/issues")) return Response.json(TALKS);
+      if (pathname === "/search/issues") return Response.json({ items: searchParams.get("q")!.includes("is:pr") ? TALKS.slice(1, 2) : TALKS.slice(2) });
+      const response = await hub.fetch(swap(url, "made"), init);
+      const text = swap(await response.text(), "real");
+      const body = pathname.endsWith("/commits") ? JSON.stringify((JSON.parse(text) as Array<{ commit: { author: { name: string } } }>).map((commit) => ({ ...commit, author: { login: commit.commit.author.name === "Tomas Reyes" ? "treyes" : commit.commit.author.name === "Ines Aalto" ? "inesa" : "mira" } }))) : text;
+      return new Response(body, { status: response.status, headers: response.headers });
+    };
+    return { asked, fetch };
+  };
+
+  test("is one story, with all commits of the folder and the words of the forge", async () => {
+    const { asked, fetch } = forge();
+    const { run, made, steps } = desk({ fetch });
+    const said = await run("story", postbox, "--with-issues");
+    // The two commits that were never pushed are in it as well.
+    expect(flat(said)).toStartWith(`The story of postbox Read from ${PAST.length} commits, 1 pull request and 2 issues, January 2024 to November 2026, back to the first.`);
+    expect(flat(said)).not.toContain("which keeps the commits and not what people said");
+    expect(said).not.toContain("--with-issues");
+    expect(flat(said)).toContain("What people ask for most: - Let a shop choose the sender of its mail");
+    expect(steps).toContain("Asking GitHub what people said");
+    const page = made("postbox/story.md");
+    // One change, with what a customer reported, what was asked for in the session, and what the commit says.
+    const change = page.slice(page.indexOf("#### Retry failed jobs"), page.indexOf("#### Wait longer after every failed job"));
+    for (const words of ["> “Orders are lost when the database restarts”", `> “${REQUEST}”`, "> “A job that failed once was lost without a word, because the worker stopped at the first error.”", "Raised by [Ines Aalto](https://github.com/inesa). Made by [Tomas Reyes](https://github.com/treyes)."]) expect(change).toContain(words);
+    expect(page).toContain("[pull request #14](https://github.com/acme/postbox/pull/14)");
+    expect(page).toContain("Files that carry it today: `src/server.ts`");
+
+    const story = JSON.parse(made("postbox/story.json")) as CodebaseStory;
+    expect(validateCodebaseStory(story)).toBe(true);
+    expect(story).toMatchObject({ repo: { sha: ids[PAST.length - 1] }, coverage: { commits: PAST.length, complete: true, issues: 2, pulls: 1 } });
+    // Whoever wrote the commit and whoever opened the pull request are one person.
+    expect(story.people.filter(({ name, handle }) => name === "Tomas Reyes" || handle === "treyes")).toMatchObject([{ name: "Tomas Reyes", handle: "treyes", url: "https://github.com/treyes" }]);
+    expect(asked.every((url) => url.startsWith("https://api.github.com/"))).toBe(true);
+    // Git knows better than any forge what the commits changed.
+    expect(asked.filter((url) => /\/compare\/|\/stats\/|patch/.test(url))).toEqual([]);
+    expect(asked.filter((url) => !/\/search\/|rate_limit/.test(url)).length).toBeLessThanOrEqual(7);
+  });
+
+  test("is asked for only when somebody wants it, and once an hour", async () => {
+    const { asked, fetch } = forge();
+    const { run, clock, course } = desk({ fetch });
+    await run("story", postbox);
+    expect(asked).toEqual([]);
+    const said = await run("story", postbox, "--with-issues");
+    const count = asked.length;
+    clock.now += HOUR - 1;
+    expect(await run("story", postbox, "--with-issues")).toBe(said);
+    // A course takes what is there, and asks nobody.
+    expect((await course(postbox)).units.some(({ kind }) => kind === "story")).toBe(true);
+    expect(asked).toHaveLength(count);
+    clock.now += 1;
+    await run("story", postbox, "--with-issues");
+    expect(asked.length).toBeGreaterThan(count);
+  });
+
+  test("says why it cannot be had, and what to do instead", async () => {
+    const resetAt = Date.parse("2026-12-29T10:30:00Z") / 1000;
+    const { fault } = desk({ fetch: forge({ left: 3, resetAt }).fetch });
+    expect(await fault("story", postbox, "--with-issues")).toMatch(/^GitHub answers .+ this hour, and a story takes 5\. Try again after .+ Without --with-issues the story is told from the folder alone\.$/);
+    expect(await desk().fault("story", "acme/postbox", "--with-issues")).toBe("The story of acme/postbox has its issues already. --with-issues is for a folder on this computer.");
+    expect(await desk().fault("story", postbox, "--with-issues=yes")).toStartWith("story does not know what to do with --with-issues=yes.");
+    expect(await desk().fault("tour", postbox, "--with-issues")).toStartWith("tour does not know what to do with --with-issues.");
+    const alone = join(home, "alone");
+    makeRepository(alone, PAST.slice(0, 1));
+    expect(await desk().fault("story", alone, "--with-issues")).toBe(`Nothing in ${alone} says where it is on GitHub, Tangled or Radicle, so nobody can be asked for its issues. Leave --with-issues out to have its story from the folder alone.`);
   });
 });
 

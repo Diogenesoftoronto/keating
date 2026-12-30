@@ -30,6 +30,17 @@ describe("the past of a GitHub repository", () => {
     expect(history).not.toHaveProperty("beginnings");
   });
 
+  test("is asked only for what people said, when the commits are at hand", async () => {
+    const { fetch, asked: urls } = replay(KEPT);
+    const talking = createGitHubHistoryReader({ owner: "karpathy", repo: "micrograd", onlyTalk: true }, { fetch, now: () => NOW });
+    expect([talking.cost, reader(fetch).cost]).toEqual([5, 10]);
+    const talked = await talking.read();
+    expect(urls.filter((url) => url.startsWith(API))).toEqual([COMMITS, RELEASES, ISSUES]);
+    expect(talked).toMatchObject({ discussions: history.discussions, gaps: [] });
+    // The accounts behind the commits come with them.
+    expect(talked.commits.map(({ sha, handle }) => [sha, handle])).toEqual(history.commits.map(({ sha, handle }) => [sha, handle]));
+  });
+
   test("says which files a commit changed, and which it made", () => {
     // The comparison leaves out the commit it starts from, so the first one is asked for by itself.
     expect(commit("0401485").files!.length).toBeGreaterThan(1);

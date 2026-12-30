@@ -9,7 +9,7 @@
  * and nothing that ranks one person against another.
  */
 import type { RepoChangeRequest } from "./source.js";
-import type { Citation, CutEnds, IndexReference } from "./types.js";
+import type { Citation, CutEnds, IndexReference, RepoIdentity } from "./types.js";
 
 export const STORY_SCHEMA_VERSION = 1 as const;
 
@@ -372,6 +372,8 @@ export interface RepositoryHistory {
    * files that were. A history of the whole repository is narrowed to a folder by the files its commits name.
    */
   folder?: string;
+  /** The repository on a forge that the numbers in its commits belong to, when the index is of a folder that does not say. */
+  home?: Pick<RepoIdentity, "kind" | "owner" | "name">;
   /** ISO-8601 time that the record reaches to, when nothing in `commits` is as late. */
   until?: string;
   /** The very first commits, newest first, when the ones between them and `commits` were not read. */

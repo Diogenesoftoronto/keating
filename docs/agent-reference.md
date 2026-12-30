@@ -46,6 +46,7 @@ keating codebase tour <repository>                     # a tour of how it is bui
 keating codebase quiz <repository>                     # questions that lines of its code settle
 keating codebase course <repository>                   # a whole course: lessons, exercises, checkpoints
 keating codebase story <repository>                    # who makes it, why it is so, and where it is going
+keating codebase story . --with-issues                 # the same of a folder, with what people said about it on its forge
 keating codebase search <repository> <words>           # find a file, a function or a text
 keating codebase diff <repository> [<old> [<new>]]     # what a change did, and questions about it
 keating codebase why <file>[:<name>|:<line>[-<line>]]  # why code of this project is there: [--all] [--json]

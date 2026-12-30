@@ -51,6 +51,8 @@ export interface TangledHistoryTarget {
   sha: string;
   /** The folder the index is limited to. */
   subpath?: string;
+  /** Ask for what people said, and of the commits only for who made them. */
+  onlyTalk?: boolean;
 }
 
 export interface TangledHistoryOptions {
@@ -68,7 +70,7 @@ const listOf = (value: unknown): Json[] => (Array.isArray(value) ? value : []).f
 const countOf = (value: unknown): number | null => Number.isSafeInteger(value) && Number(value) >= 0 ? Number(value) : null;
 const lastWord = (address: unknown) => typeof address === "string" ? address.slice(address.lastIndexOf("/") + 1) : "";
 
-export function createTangledHistoryReader({ id, name, sha, subpath = "" }: TangledHistoryTarget, { fetch: send, now = Date.now }: TangledHistoryOptions = {}): HistoryReader {
+export function createTangledHistoryReader({ id, name, sha, subpath = "", onlyTalk = false }: TangledHistoryTarget, { fetch: send, now = Date.now }: TangledHistoryOptions = {}): HistoryReader {
   if (!isDid(id) || !commitId(sha)) throw new TypeError("createTangledHistoryReader needs a valid repository id and commit.");
   const { get, json, enriched, account, repository, log } = createTangledServers(name, send);
   type Attempt = ReturnType<typeof createAttempts>["attempt"];
@@ -232,8 +234,8 @@ export function createTangledHistoryReader({ id, name, sha, subpath = "" }: Tang
       const talked = mostTelling(discussions, 2).slice(0, DISCUSSED);
       const roots = complete ? commits.filter((commit) => commit.parents === 0) : [];
       const [changed, began] = await Promise.all([
-        commits.length > 1 ? readChanges(sent, parents, signal) : new Map<string, HistoryFile[]>(),
-        roots.length === 1 ? attempt("what the first commit held", readFirst(roots[0]!.sha, signal), null) : null,
+        commits.length > 1 && !onlyTalk ? readChanges(sent, parents, signal) : new Map<string, HistoryFile[]>(),
+        roots.length === 1 && !onlyTalk ? attempt("what the first commit held", readFirst(roots[0]!.sha, signal), null) : null,
         ...talked.map(async (one) => {
           const said = await attempt("what was said about the most discussed changes", readReplies(String(one.number), signal), null);
           if (!said) return;
@@ -248,7 +250,7 @@ export function createTangledHistoryReader({ id, name, sha, subpath = "" }: Tang
       const known = commits.slice(0, upTo < 0 ? commits.length : upTo).filter((commit) => commit.parents < 2);
       for (const commit of known) commit.files = changed.get(commit.sha)!;
       // What each commit changed says which of them are about the folder. Where that is not known back to the first, Tangled can say it.
-      const own = subpath && (!complete || upTo >= 0) ? await attempt("which commits changed the folder", readFolder(signal), null) : null;
+      const own = subpath && !onlyTalk && (!complete || upTo >= 0) ? await attempt("which commits changed the folder", readFolder(signal), null) : null;
       const inFolder = own && commitsIn(own.sent).map((commit): HistoryCommit => { const held = commits.find(({ sha: one }) => one === commit.sha); return { ...commit, handle: commit.handle ?? accounts.get(commit.author) ?? null, ...(held?.files ? { files: held.files } : {}) }; });
 
       const keepers = [...new Set(keeping?.flatMap((did) => called.name(did) ?? []))].filter((one) => !isBot(one, one));
@@ -258,8 +260,8 @@ export function createTangledHistoryReader({ id, name, sha, subpath = "" }: Tang
         ...(own && inFolder ? { commits: inFolder, complete: own.isWhole, folder: subpath } : { commits, complete }), discussions, releases, sessions: [], readAt: new Date(now()).toISOString(), accounts: called.pages,
         ...(keepers.length ? { keepers } : {}), ...(beginnings.length ? { beginnings } : {}),
         gaps: [
-          ...(own ? own.isWhole ? [] : [`Only the latest ${inFigures(own.sent.length)} commits to this folder were read, so the beginnings are missing.`] : complete ? [] : [commitGap({ latest: commits.length, first: beginnings.length, total })]),
-          ...(upTo < 0 || commits.length < 2 ? [] : known.length ? [`Which files a commit changed was read only for the latest ${inFigures(upTo)} commits, so the story cannot say where in the code the earlier work went.`] : [NO_FILES]),
+          ...(onlyTalk ? [] : own ? own.isWhole ? [] : [`Only the latest ${inFigures(own.sent.length)} commits to this folder were read, so the beginnings are missing.`] : complete ? [] : [commitGap({ latest: commits.length, first: beginnings.length, total })]),
+          ...(upTo < 0 || commits.length < 2 || onlyTalk ? [] : known.length ? [`Which files a commit changed was read only for the latest ${inFigures(upTo)} commits, so the story cannot say where in the code the earlier work went.`] : [NO_FILES]),
           ...some("issues", issues.hits.length, issues.total), ...some("pull requests", pulls.hits.length, pulls.total), ...some("tags", tags.length, allTags),
           ...(missed.size ? [`Tangled did not answer when it was asked for ${listed(missed)}.`] : []),
         ],

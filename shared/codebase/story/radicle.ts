@@ -35,6 +35,8 @@ export interface RadicleHistoryTarget {
   host?: string;
   /** The commit the index was built from. */
   sha: string;
+  /** Ask for what people said, and of the commits only for who made them. */
+  onlyTalk?: boolean;
 }
 
 export interface RadicleHistoryOptions {
@@ -48,7 +50,7 @@ const STATES: Readonly<Record<string, HistoryDiscussion["state"]>> = { open: "op
 
 const listOf = (value: unknown): Json[] => (Array.isArray(value) ? value : []).filter(isObject);
 
-export function createRadicleHistoryReader({ id, host, sha }: RadicleHistoryTarget, { fetch: send, now = Date.now }: RadicleHistoryOptions = {}): HistoryReader {
+export function createRadicleHistoryReader({ id, host, sha, onlyTalk = false }: RadicleHistoryTarget, { fetch: send, now = Date.now }: RadicleHistoryOptions = {}): HistoryReader {
   if (!isRadicleId(id) || (host !== undefined && !isPublicHost(host)) || !commitId(sha)) throw new TypeError("createRadicleHistoryReader needs a valid repository id, seed and commit.");
   const seeds = createSeeds(id, host, send);
 
@@ -137,8 +139,8 @@ export function createRadicleHistoryReader({ id, host, sha }: RadicleHistoryTarg
         commits, complete: log.complete, discussions, releases: releasesIn(about.tags, commits, (commit) => radicleUrl(id, home, { commit })), sessions: [],
         readAt: new Date(now()).toISOString(), accounts: called.pages, ...(keepers.length ? { keepers } : {}), ...(beginnings.length ? { beginnings } : {}),
         gaps: [
-          ...(log.complete ? [] : [commitGap({ latest: commits.length, first: beginnings.length, total: log.total })]),
-          ...(commits.length > 1 ? [NO_FILES, "A Radicle seed tells that for one commit at a time, and with the whole text of every file, which is too much to ask of it."] : []),
+          ...(log.complete || onlyTalk ? [] : [commitGap({ latest: commits.length, first: beginnings.length, total: log.total })]),
+          ...(commits.length > 1 && !onlyTalk ? [NO_FILES, "A Radicle seed tells that for one commit at a time, and with the whole text of every file, which is too much to ask of it."] : []),
           ...some("issues", issues.length, about.issues), ...some("patches", patches.length, about.patches),
           ...(missed.size ? [`None of the Radicle seeds answered when they were asked for ${listed(missed)}.`] : []),
         ],
