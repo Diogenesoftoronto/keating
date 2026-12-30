@@ -220,7 +220,7 @@ describe("background chat learning", () => {
       h.seed(); h.state.checks = [check(h.sessionId, h.read().exposures[0]!.sources[0])];
       h.host.schedule(); await started.promise;
       const source = new KeatingStorage();
-      Object.defineProperty(source, "putMany", { value: async () => { await imported.promise; return 0; } });
+      Object.defineProperty(source, "inOneTransaction", { value: () => imported.promise });
       Object.defineProperty(source, "refreshDerivedLearnerProfile", { value: async () => {} });
       const importing = source.importPortableData({});
       expect(signal?.aborted).toBe(true);

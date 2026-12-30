@@ -1,5 +1,5 @@
 /** A chat is kept as it was said, by whichever tab said it, until the learner deletes it. */
-import { afterEach, beforeAll, expect, mock, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, expect, mock, spyOn, test } from "bun:test";
 import { createElement } from "react";
 import { renderToString } from "react-dom/server";
 import { IDBFactory, IDBObjectStore } from "fake-indexeddb";
@@ -16,8 +16,8 @@ const originals = ["indexedDB", "window"].map((name) => [name, Object.getOwnProp
 beforeAll(() => {
 	Object.defineProperty(globalThis, "indexedDB", { configurable: true, writable: true, value: new IDBFactory() });
 	Object.defineProperty(globalThis, "window", { configurable: true, writable: true, value: Object.assign(new EventTarget(), { localStorage: undefined }) });
-	return () => { for (const [name, original] of originals) original ? Object.defineProperty(globalThis, name, original) : Reflect.deleteProperty(globalThis, name); };
 });
+afterAll(() => { for (const [name, original] of originals) original ? Object.defineProperty(globalThis, name, original) : Reflect.deleteProperty(globalThis, name); });
 afterEach(() => { mock.restore(); useKeatingAgentStore.getState().setChatSaveFailed(false); });
 
 const say = (role: "user" | "assistant", text: string, timestamp: number) => ({ role, content: text, timestamp });

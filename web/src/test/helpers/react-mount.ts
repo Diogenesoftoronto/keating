@@ -70,6 +70,13 @@ const hostConfig = {
 };
 
 const reconciler = createReconciler(hostConfig);
+const scheduler = createRequire(reconcilerRequire.resolve("react-reconciler"))("scheduler") as {
+  unstable_IdlePriority: number;
+  unstable_scheduleCallback: (priority: number, callback: () => void) => unknown;
+};
+
+/** Time for timers and promises of the test, and then until React has nothing left to render or to run, however busy the machine is. */
+const settled = () => new Promise<void>(resolve => setTimeout(() => scheduler.unstable_scheduleCallback(scheduler.unstable_IdlePriority, resolve), 20));
 
 export function createReactMountHarness() {
   const container: HostContainer = { children: [] };
@@ -78,11 +85,11 @@ export function createReactMountHarness() {
   return {
     render(children: ReactNode) {
       reconciler.updateContainer(children, root, null);
-      return new Promise<void>(resolve => setTimeout(resolve, 20));
+      return settled();
     },
     unmount() {
       reconciler.updateContainer(null, root, null);
-      return new Promise<void>(resolve => setTimeout(resolve, 20));
+      return settled();
     },
   };
 }
