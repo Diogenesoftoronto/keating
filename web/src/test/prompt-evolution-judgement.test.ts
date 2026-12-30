@@ -7,6 +7,7 @@ import type { KeatingStorage } from "../keating/storage";
 import { saveJudgementModelSettings } from "../keating/judgement-model";
 import { judgementRequestProblem } from "@keating/learner-contracts";
 import { configureJudgementDiagnostics, getJudgementDiagnostics, observeJudgementCaller } from "../keating/judgement/diagnostics";
+import { MemoryStorage } from "./helpers/memory-storage";
 
 if (typeof (globalThis as { DOMMatrix?: unknown }).DOMMatrix === "undefined") {
   (globalThis as { DOMMatrix: new () => unknown }).DOMMatrix = class DOMMatrix {};
@@ -130,7 +131,9 @@ test("runtime mutation cannot replace the chosen scorer, and missing later evide
 
 test("aborted and setting-invalidated noncooperative calls stop without publishing a winner", async () => {
   const previousWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+  const previousStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
   Object.defineProperty(globalThis, "window", { configurable: true, value: new EventTarget() });
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: new MemoryStorage() });
   try { for (const settingsChange of [false, true]) {
     const controller = new AbortController();
     const store = new Store();
@@ -143,6 +146,8 @@ test("aborted and setting-invalidated noncooperative calls stop without publishi
   } } finally {
     if (previousWindow) Object.defineProperty(globalThis, "window", previousWindow);
     else Reflect.deleteProperty(globalThis, "window");
+    if (previousStorage) Object.defineProperty(globalThis, "localStorage", previousStorage);
+    else Reflect.deleteProperty(globalThis, "localStorage");
   }
 });
 

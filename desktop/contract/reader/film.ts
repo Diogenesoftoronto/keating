@@ -4,7 +4,6 @@ import { explainerChapters, type ExplainerChapter } from "../../../shared/code-e
 import { openingSheets, SHEET } from "../../../shared/code-explainer/sheets.js";
 import { planTiming } from "../../../shared/code-explainer/timing.js";
 import type { CodebaseCourse } from "../../../shared/codebase/index.js";
-import { filmOf } from "../../../web/src/keating/codebase/film.js";
 import { filmIdeas, onShelf, questionsAfter, shelfOf, type AskedFilm, type ShelvedFilm } from "../../../web/src/keating/codebase/films.js";
 import { placeNow } from "../../../web/src/keating/codebase/moved.js";
 import type { CodebaseProgress } from "../../../web/src/keating/codebase/progress.js";
@@ -55,6 +54,7 @@ const poster = (spec: CodeExplainerSpec) => openingSheets(spec).map(({ path, mar
 
 /** Every film there is about this repository. It is partial while the course is being made; `wait` makes it. */
 export async function films(study: Study, progress: CodebaseProgress | undefined, wait: boolean) {
+	const { filmOf } = await import("../../../web/src/keating/codebase/film.js");
 	const { codebase: { key, documents: { tour } }, navigator: { index } } = study;
 	const course = await courseOf(study, wait);
 	const shelf = await shelved(study, course);
@@ -110,6 +110,7 @@ export async function film(study: Study, id: string, isDark: boolean) {
 	const { codebase: { key, repo, documents: { tour, questions } }, navigator: { index } } = study;
 	const found = onShelf(await shelved(study, id.startsWith("unit:") || id === "whole" ? await courseOf(study, true) : undefined)).find((one) => one.id === id);
 	if (!found) return null;
+	const { filmOf } = await import("../../../web/src/keating/codebase/film.js");
 	const asked = "asked" in found.from ? found.from.asked : undefined;
 	const past = pastOf(found);
 	const isOlder = past !== undefined && past.sha !== repo.sha;

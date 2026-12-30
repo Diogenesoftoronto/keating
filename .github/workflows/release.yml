@@ -119,7 +119,8 @@ jobs:
           unset NODE_OPTIONS
           bun test --timeout 120000 ./test/*.test.ts
           cd web
-          bun test --timeout 120000
+          # Each file supplies its own browser globals and storage fixtures.
+          bun test --isolate --timeout 120000
 
       - name: Verify npm package contents
         run: |

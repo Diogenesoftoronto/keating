@@ -322,7 +322,10 @@ describe("one final delivered reply", () => {
   });
 
   test("an unverified reply at the output limit publishes its partial text with retry", async () => {
-    const run = gate((() => scripted("The diagram labels the horizontal axis", "length")) as StreamFn);
+    // Review is enabled, but the judge cannot evaluate an image.
+    const run = gate((() => scripted("The diagram labels the horizontal axis", "length")) as StreamFn, {
+      makeCaller: () => async request => answerDraftGateReview(request),
+    });
     const input: Context = { messages: [{ role: "user", timestamp: 1, content: [
       { type: "text", text: "Explain this diagram." }, { type: "image", data: "fixture", mimeType: "image/png" },
     ] }] };

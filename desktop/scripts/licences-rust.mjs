@@ -94,8 +94,13 @@ function texts({ folder, isCodeOnly }) {
   return found.sort().map((path) => ({ path, text: readFileSync(join(folder, path), "utf8") })).filter(({ text }) => !/^\.\.\/\S+\s*$/.test(text));
 }
 
-/** The licence of a package that brings no text: the usual one, with the names of its authors. */
-function usualText({ name, licence, authors }) {
+/** The licence of a package that brings no text. */
+function usualText({ name, licence, authors, source }) {
+  // This crate is published from a subfolder, without the repository's LICENSE.
+  // https://github.com/dropbox/rust-alloc-no-stdlib/blob/ae42d22078b98549e987d2f03d12df7b984fde47/LICENSE
+  if (source === "https://crates.io/crates/alloc-stdlib/0.2.4" && licence === "BSD-3-Clause") {
+    return readFileSync(join(rust, "packaging/licences/alloc-stdlib-0.2.4.txt"), "utf8");
+  }
   const known = ["Apache-2.0", "MIT", "ISC"].find((id) => licence.includes(id));
   if (!known) throw new Error(`${name} brings no text of its licence (${licence}). Put it into rust/packaging/licences.`);
   return readFileSync(join(rust, "packaging/licences", `${known}.txt`), "utf8").replace("@AUTHORS@", authors || `The authors of ${name}`);

@@ -1,6 +1,5 @@
-import "fake-indexeddb/auto";
-import { IDBFactory } from "fake-indexeddb";
-import { beforeEach, describe, expect, test } from "bun:test";
+import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { validateCodeExplainerSpec } from "@keating/learner-contracts";
 import type { ChangeWalkthrough, CodebaseCourse, CourseUnit } from "../../../shared/codebase/index.js";
 import { codebaseSearch } from "../keating/codebase/address";
@@ -69,7 +68,23 @@ describe("the shelf", () => {
 });
 
 describe("films that were asked for", () => {
-	beforeEach(() => { globalThis.indexedDB = new IDBFactory(); resetCodebaseStore(); });
+	// A previous test may have installed a window distinct from the global that the store reads.
+	const originals = new Map<string, PropertyDescriptor | undefined>();
+	beforeEach(() => {
+		for (const [key, value] of Object.entries({ indexedDB: new IDBFactory(), IDBKeyRange })) {
+			originals.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
+			Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
+		}
+		resetCodebaseStore();
+	});
+	afterEach(() => {
+		resetCodebaseStore();
+		for (const [key, original] of originals) {
+			if (original) Object.defineProperty(globalThis, key, original);
+			else Reflect.deleteProperty(globalThis, key);
+		}
+		originals.clear();
+	});
 
 	test("stay on the device by repository, for as long as progress does", async () => {
 		await saveFilm("acme/serve", asked("aaaaaaaa", 1));
