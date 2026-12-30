@@ -503,13 +503,13 @@ export function ComingUp() {
 				{onlineLearning.enabled && <OnlineLearningStatus state={onlineLearning.state} evidenceAvailable={onlineEvidence !== null} />}
 				<DueReviewSummary queue={queue} deckCount={decks.length} openChecks={verifications.filter(check => !check.completed).length} onStart={() => startReview()}/>
 
-				<div className="cu-assignments" data-glyph-host><OpenAssignmentsSection
+				<OpenAssignmentsSection
 					open={assignments.data?.open ?? []}
 					handedIn={assignments.data?.handedIn ?? []}
 					now={now}
 					onOpen={openAssignment}
 					status={assignments.loading ? "Looking for assignments in your sessions…" : assignments.error || (assignments.data?.unrecoverable ? `${assignments.data.unrecoverable} older task${assignments.data.unrecoverable === 1 ? "" : "s"} could not be recovered from this device.` : "")}
-				/></div>
+				/>
 
 				<LearningOutlook history={outlookHistory}
 					onPractice={(question) => navigate({ to: "/chat", search: { ask: `Can we practice this question again? I keep missing it: “${question}”` } })} />
