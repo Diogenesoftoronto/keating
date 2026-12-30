@@ -198,7 +198,7 @@ export function linkFiles(files: readonly LinkFile[], resolver: Resolver): Links
       }
       for (const { to, names } of targets) {
         // Headers, `require` and `source` name no names: what the file goes on to use of the target is what it takes.
-        const wanted = names.length || !["c", "cpp", "ruby", "shell", "php"].includes(kind)
+        const wanted = fact.runs ? [] : names.length || !["c", "cpp", "ruby", "shell", "php"].includes(kind)
           ? kind === "rust" && fact.form === "path" ? [{ name: "*", local: fact.specifier }] : kind === "python" ? names.map((name) => name.name === "*" && fact.specifier.includes(".") && name.local === fact.specifier.split(".")[0] ? { ...name, local: fact.specifier } : name) : names
           : [{ name: "*", local: "*" }];
         // A Rust path written out in full reaches a module; the crate root that merely declares it is not a dependency.

@@ -1,6 +1,7 @@
 /** Finds the repository file an import means, and names the package when it means none. */
 import type { FileFacts, ImportedName, ImportFact } from "./analyse/source-text.js";
 import { baseName, directoryOf } from "./classify.js";
+import { compareText } from "./hash.js";
 import { parseLooseJson, type Manifest } from "./manifest.js";
 
 /** One file an import reaches, with the names it takes from there. */
@@ -29,6 +30,8 @@ export interface Resolver {
   rustModule(path: string): { root: string; segments: string[] } | null;
 }
 
+/** Of the scripts that one of them chooses from, this many are shown as the ones it starts. */
+const MOST_ALIKE = 60;
 const SCRIPT_EXTENSIONS = [".ts", ".tsx", ".mts", ".cts", ".d.ts", ".js", ".jsx", ".mjs", ".cjs", ".vue", ".svelte", ".astro", ".json", ".css", ".scss"];
 /** Which condition of a package's `exports` to follow first: the one closest to the source. */
 const CONDITIONS = ["source", "development", "bun", "import", "module", "default", "require", "node", "browser", "react-server", "types"];
@@ -494,10 +497,24 @@ export function createResolver(input: ResolverInput): Resolver {
   /** A header of another library: `openssl/ssl.h` is "openssl", `zlib.h` keeps its name. */
   const headerOwner = (header: string): string => C_HEADERS.test(header) || !header.includes("/") ? header : header.split("/")[0]!;
 
+  /** The scripts whose names begin alike, of which a program runs the one it is asked for: `adr` starts `adr-new` and `adr-list`. They lie together, beside it or in another folder. */
+  const scriptsNamed = (from: string, head: string): string[] => {
+    const folders = new Map<string, string[]>();
+    for (const path of listed) {
+      const name = baseName(path);
+      if (path === from || !name.startsWith(head) || !/^[^.]+(?:\.(?:ba|z)?sh)?$/.test(name)) continue;
+      const known = folders.get(directoryOf(path));
+      if (known) known.push(path); else folders.set(directoryOf(path), [path]);
+    }
+    const all = [...folders].filter(([, paths]) => paths.length > 1).sort(([a, one], [b, two]) => Number(b === directoryOf(from)) - Number(a === directoryOf(from)) || two.length - one.length || compareText(a, b));
+    return (all[0]?.[1] ?? []).sort(compareText).slice(0, MOST_ALIKE);
+  };
+
   const resolvePath = (from: string, language: string, fact: ImportFact): Resolution => {
     const { specifier } = fact;
     const one = (path: string): Resolution => path === from ? { matches: [] } : { matches: [{ path, names: fact.names }] };
     const suffixes = language === "ruby" ? ["", ".rb"] : language === "shell" ? ["", ".sh", ".bash"] : [""];
+    if (language === "shell" && specifier.endsWith("*")) return { matches: scriptsNamed(from, specifier.slice(0, -1)).map((path) => ({ path, names: [] })) };
     if (language === "c" || language === "cpp" || fact.form === "path") {
       for (const base of ancestors(directoryOf(from))) {
         for (const suffix of suffixes) { const joined = joinPath(base, specifier + suffix); if (joined && listed.has(joined)) return one(joined); }

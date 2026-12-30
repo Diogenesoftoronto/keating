@@ -106,6 +106,8 @@ export function splitLines(text: string): string[] {
 
 /** Interpolations nested deeper than this are read as plain text. */
 const MAX_INTERPOLATION = 16;
+/** Steps in search of brackets that never close, over and above twenty for each character of a file. */
+const MOST_WASTED = 100_000;
 
 /** Where the lexer is when it is not in plain code. `depth` counts open braces inside an interpolation. */
 type Mode =
@@ -186,11 +188,13 @@ function scan(text: string, rules: Rules, jsx: boolean): { code: string; comment
   /** Answers by offset. Without them, code that never closes would be walked twice at every level it nests. */
   const closings = new Map<number, number>();
   let nested = 0;
+  /** Steps taken in search of brackets that never close. After too many, what looks like interpolated code is read as plain text, so that no file can keep the reader busy for minutes. */
+  let wasted = 0;
   /** Offset after the bracket that ends interpolated code, or -1. */
   const closeInterpolation = (from: number): number => {
     const known = closings.get(from);
     if (known !== undefined) return known;
-    if (nested >= MAX_INTERPOLATION) return -1;
+    if (nested >= MAX_INTERPOLATION || wasted > MOST_WASTED + 20 * length) return -1;
     nested += 1;
     const end = findInterpolationEnd(from);
     nested -= 1;
@@ -200,16 +204,18 @@ function scan(text: string, rules: Rules, jsx: boolean): { code: string; comment
   const findInterpolationEnd = (from: number): number => {
     const round = interpolation!.endsWith("(");
     let depth = 1;
-    for (let index = from; index < length; index += 1) {
+    let index = from;
+    for (; index < length; index += 1) {
       const code = at(index);
       if (code === (round ? OPEN_PAREN : OPEN_BRACE)) depth += 1;
       else if (code === (round ? 41 : CLOSE_BRACE)) { depth -= 1; if (depth === 0) return index + 1; }
       else if (code === DOUBLE || (code === SINGLE && rules.single === "string")) {
         const end = closeQuote(index + 1, code);
-        if (end < 0) return -1;
+        if (end < 0) break;
         index = end - 1;
-      } else if (code === NEWLINE && !spansLines) return -1;
+      } else if (code === NEWLINE && !spansLines) break;
     }
+    wasted += index - from;
     return -1;
   };
 
