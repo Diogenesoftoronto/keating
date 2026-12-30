@@ -4314,11 +4314,13 @@ name = "keating-store"
 version = "0.0.0"
 dependencies = [
  "getrandom 0.4.4",
+ "keating-cases",
  "keating-contracts",
  "keating-core",
  "keating-store",
  "serde",
  "serde_json",
+ "snap",
  "tempfile",
  "tokio",
 ]
@@ -7331,6 +7333,12 @@ checksum = "eeb7109d23f319619d4cc0de5464613c8b7b1a09db2774a58101459cf6be2f10"
 dependencies = [
  "serde_core",
 ]
+
+[[package]]
+name = "snap"
+version = "1.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "199905e6153d6405f9728fe44daace35f8f837bbf830bb6e85fbd5828709a886"
 
 [[package]]
 name = "socket2"

@@ -8,6 +8,7 @@ use std::{
 };
 
 use keating_contracts::json;
+use keating_core::failure::Result;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use tokio::sync::watch;
 
@@ -118,6 +119,29 @@ impl Settings {
             }
             Err(failure) => Saving::settled(Err(failure)),
         }
+    }
+
+    /// Takes over texts of the Electron app that are newer than those here, and counts them.
+    pub(crate) async fn take(&self, texts: Vec<Entry>) -> Result<usize> {
+        let (count, written) = {
+            let entries = &mut *self.change();
+            let is_newer = |entry: &Entry| {
+                entries
+                    .get(&entry.id)
+                    .is_none_or(|known| known.changed_at < entry.changed_at && known.text != entry.text)
+            };
+            let newer: Vec<_> = texts.into_iter().filter(is_newer).collect();
+            let changes = newer.iter().map(|entry| Change::put(SETTINGS, entry.id.as_str(), entry));
+            let written = self.writer.write(changes.collect::<Result<_>>()?);
+            let count = newer.len();
+            entries.extend(newer.into_iter().map(|entry| (entry.id.clone(), entry)));
+            (count, written)
+        };
+        if count > 0 {
+            self.changes.send_modify(|count| *count += 1);
+        }
+        written.await?;
+        Ok(count)
     }
 
     /// Everything that is set, to keep it for the next start.
