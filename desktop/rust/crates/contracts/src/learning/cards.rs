@@ -5,9 +5,10 @@
 use std::collections::HashSet;
 
 use serde::{Deserialize, Deserializer, Serialize};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 use crate::{
+    json,
     number::{self, round},
     srs::Rating,
     text::{length, trim},
@@ -105,9 +106,20 @@ impl Schedule {
             (_, Rating::Easy) => round(grown * 1.3).max(1.0),
             _ => grown,
         };
-        next.due_at = now + (next.interval_days * MILLIS_PER_DAY) as i64;
+        next.due_at = in_days(now, next.interval_days);
         Outcome { applied_interval_days: next.interval_days, next, is_lapse: false }
     }
+
+    /// A review for which a screen has given the card these days and this ease already.
+    pub fn reported(&self, rating: Rating, days: f64, ease: f64, now: i64) -> Outcome {
+        let Outcome { next, is_lapse, .. } = self.review(rating, now);
+        let due_at = if is_lapse { next.due_at } else { in_days(now, days) };
+        Outcome { next: Self { ease, interval_days: days, due_at, ..next }, applied_interval_days: days, is_lapse }
+    }
+}
+
+fn in_days(now: i64, days: f64) -> i64 {
+    now.saturating_add((days * MILLIS_PER_DAY) as i64)
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -211,6 +223,44 @@ impl Deck {
             } += 1;
         }
         stats
+    }
+
+    /// Gives a card its new schedule, and makes the record of the review.
+    pub fn take_review(
+        &mut self,
+        card: &str,
+        id: &str,
+        rating: Rating,
+        outcome: &Outcome,
+        now: i64,
+        session: Option<&str>,
+    ) -> Value {
+        let Outcome { next, applied_interval_days, is_lapse } = outcome;
+        let mut review = json!({
+            "id": id,
+            "deckId": self.id,
+            "cardId": card,
+            "topic": self.topic,
+            "slug": self.slug,
+            "rating": rating,
+            "appliedIntervalDays": json::number(*applied_interval_days),
+            "easeAfter": json::number(next.ease),
+            "previousIntervalDays": 0,
+            "nextDueAt": next.due_at,
+            "repetitionsAfter": next.reps,
+            "lapsesAfter": next.lapses,
+            "isLapse": is_lapse,
+            "createdAt": now,
+        });
+        if let Some(session) = session {
+            review["sessionId"] = session.into();
+        }
+        if let Some(card) = self.cards.iter_mut().find(|known| known.id == card) {
+            review["previousIntervalDays"] = json::number(card.srs.interval_days);
+            (card.srs, card.updated_at) = (next.clone(), now);
+        }
+        self.updated_at = now;
+        review
     }
 
     /// The cards to go through now. Those that were forgotten before come first, then those that wait longest.

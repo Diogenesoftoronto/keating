@@ -6,12 +6,16 @@ use std::sync::Arc;
 
 use keating_cases::{Args, contract, gives, hold, list};
 use keating_contracts::{
+    activity::{Deed, Work},
+    document::Document,
     learning::{cards::Deck, state::Belief, words::Signal},
     question::Grade,
     srs::Rating,
+    time,
 };
 use keating_core::failure::{Result, told};
 use keating_store::{
+    Store,
     fake::Memory,
     learning::{Learning, Quiz, Reaction},
 };
@@ -83,6 +87,7 @@ async fn step(learning: &Learning, step: &Value) -> Result<Value> {
             let options = &step[5];
             let reaction = Reaction {
                 topic: text(3),
+                is_named: options["topicSource"] != "session-title",
                 comment: options["evidence"].as_str(),
                 message: options["messageId"].as_str(),
                 reply: options.get("referent").cloned(),
@@ -134,6 +139,28 @@ fn without_id(mut record: Value) -> Value {
     record
 }
 
+const KINDS: [&str; 9] = [
+    "goals",
+    "quiz-results",
+    "question-checks",
+    "decks",
+    "card-reviews",
+    "feedback",
+    "learner-state",
+    "turn-judgements",
+    "lesson-plans",
+];
+
+async fn saved(store: &Store, kinds: &[&str]) -> Value {
+    let mut saved = json!({});
+    for kind in kinds {
+        let mut records: Vec<_> = store.learning().all(kind).await.unwrap().into_iter().map(named).collect();
+        records.sort_by_key(|record| ["createdAt", "id", "evidence"].map(|field| record[field].to_string()));
+        saved[kind] = records.into();
+    }
+    saved
+}
+
 async fn run(steps: Vec<Value>) -> Value {
     let folder = tempfile::tempdir().unwrap();
     let memory = Arc::new(Memory::default());
@@ -145,27 +172,50 @@ async fn run(steps: Vec<Value>) -> Value {
         let result = step(store.learning(), item).await;
         results.push(result.map(named).unwrap_or_else(|failure| json!({ "error": failure.to_string() })));
     }
-    let mut saved = json!({});
-    for kind in [
-        "goals",
-        "quiz-results",
-        "question-checks",
-        "decks",
-        "card-reviews",
-        "feedback",
-        "learner-state",
-        "turn-judgements",
-    ] {
-        let mut records: Vec<_> = store.learning().all(kind).await.unwrap().into_iter().map(named).collect();
-        records.sort_by_key(|record| ["createdAt", "id", "evidence"].map(|field| record[field].to_string()));
-        saved[kind] = records.into();
-    }
+    let saved = saved(&store, &KINDS[..8]).await;
     store.close().await.unwrap();
     // Everything is on the disk as it was in memory.
     let store = memory.store(folder.path());
     let goals: Vec<_> = store.learning().all("goals").await.unwrap().into_iter().map(named).collect();
     assert_eq!(json!(goals), saved["goals"]);
     json!({ "results": results, "saved": saved })
+}
+
+/// Work in one activity. Every deed is taken twice.
+async fn lesson(document: Document, steps: Vec<Value>) -> Value {
+    let folder = tempfile::tempdir().unwrap();
+    let memory = Arc::new(Memory::default());
+    let store = memory.store(folder.path());
+    store.ready().await.unwrap();
+    let mut work = Work::new(document.into());
+    let mut done = Vec::new();
+    for (index, item) in steps.iter().enumerate() {
+        let now = item[0].as_i64().unwrap();
+        memory.set_time(now);
+        if item[2].is_string() {
+            step(store.learning(), item).await.unwrap();
+            continue;
+        }
+        let Some((node, deed)) = Deed::read_intent(&item[2]) else { continue };
+        let Ok(after) = work.after(&node, &deed, &time::format(now).unwrap(), None) else { continue };
+        for _ in 0..2 {
+            let receipt = after.receipts().last().unwrap();
+            store.learning().take(&work.document, receipt, Some(&after), item[1].as_str()).await.unwrap();
+        }
+        (work, done) = (after, [done, vec![index]].concat());
+    }
+    let result = json!({ "done": done, "saved": saved(&store, &KINDS).await });
+    store.close().await.unwrap();
+    result
+}
+
+#[test]
+fn deeds_in_a_lesson_leave_the_same_records() {
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    hold("learning-deeds", |_, args: &Args, _| {
+        let document = Document::read(args.get(0)).expect("a document");
+        gives(runtime.block_on(lesson(document, args.get(1))))
+    });
 }
 
 #[test]
