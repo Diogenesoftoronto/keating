@@ -32,7 +32,7 @@
 }
 
 .pf-status { display: inline-grid; }
-.pf-status > div { grid-area: 1 / 1; }
+.pf-status > div { display: flex; grid-area: 1 / 1; }
 .pf-card[data-invalid] { border-color: var(--destructive); }
 
 .pf-field-pair { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,9rem),1fr)); gap: .55rem; }
