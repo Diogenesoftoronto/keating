@@ -28,6 +28,7 @@ export function readHeading(text: string, capitals: ReadonlySet<string> = new Se
 /** What no other part can hold: these begin a part of their own even right below another heading. */
 const OPENS = /^(?:abstract|summary|introduction|background)$/i;
 const ABSTRACT = /^(?:abstract|summary)$/i;
+const CONTENTS = /^(?:tableof)?contents$/;
 const EXPERIMENT = /^(?:experiment|study) (?:\d{1,2}|[ivx]{1,4})\b/i;
 /** A summary for everyone, which some journals set in a box wherever there is room. */
 const BOXED = /^(?:author|editors?[’']?) summary$/i;
@@ -48,7 +49,8 @@ export function readSections(pages: readonly PaperPage[]): PaperSection[] {
   const headings = pages.flatMap((page) => page.blocks.flatMap((block, at) => block.kind === "heading" ? [{ block, at, page: page.number }] : []));
   const name = ({ block }: Heading) => letters(readHeading(block.text, capitals).title);
   const papers = letters(pages.flatMap((page) => page.blocks).find((block) => block.kind === "title")?.text ?? "");
-  const main = headings.filter((heading) => heading.block.level === 1 && !(papers && name(heading) === papers));
+  // A printed list of the parts is none of them.
+  const main = headings.filter((heading) => heading.block.level === 1 && !(papers && name(heading) === papers) && !CONTENTS.test(name(heading)));
   // "Method" and "Results" once for each experiment: then the experiments are the parts.
   const again = new Set(main.map(name).filter((title, at, all) => all.indexOf(title) !== at));
   const experiments = headings.filter((heading) => EXPERIMENT.test(heading.block.text));

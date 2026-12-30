@@ -26,10 +26,16 @@ interface TextItem { str: string; transform: Matrix; width: number; fontName: st
 
 const MAX_BOOKMARKS = 600;
 
+/** What a font draws in the place of each of these letters. */
+const instead = (letters: string, signs: string): Record<string, string> => {
+  const drawn = [...signs];
+  return Object.fromEntries([...letters].map((letter, at) => [letter, drawn[at]!]));
+};
+
 /**
- * Signs that the fonts of one large typesetter keep under the codes of other
- * letters, by the name of the font. Without this, a paper that prints
- * "5.2±1.0, p<.001" says "5.261.0, p,.001".
+ * Signs that some fonts keep under the codes of other letters, by the name of
+ * the font. Without this, a paper that prints "5.2±1.0, p<.001" says
+ * "5.261.0, p,.001", and one that prints "|∆| ⪅ α" says "|∆| / α".
  */
 const SIGN_FONTS: Record<string, Record<string, string>> = {
   AdvP3D3256: { "6": "±" },
@@ -41,15 +47,48 @@ const SIGN_FONTS: Record<string, Record<string, string>> = {
   AdvT377: { ß: "©" },
   AdvPi1: { "6": "×" },
   AdvPi2: { m: "μ" },
-  CMMI: { "`": "ℓ" },
+  // TeX's own: letters for formulas, large signs, and the signs of the American Mathematical Society.
+  CMMI: { "`": "ℓ", "\u000f": "ϵ" },
+  CMMIB: { "`": "ℓ", "\u000f": "ϵ" },
+  CMEX: instead("DEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrs", "⟨⟩⊔⊔∮∮⊙⊙⊕⊕⊗⊗∑∏∫∪∩⊎∧∨∑∏∫∐\u0302\u0302\u0302\u0303\u0303\u0303[]⌊⌋⌈⌉{}√√√√"),
+  MSAM: instead("\u0003\u0004$%&')*,-./456<=>FMNX", "□■≗≿≳⪆∴∵≜≾≲⪅≼≦⩽≽≧⩾★△▲✓"),
   AdvP4C4E74: { "\u0001": "·", "\u0002": "−", "\u0014": "≤", "\u0015": "≥", "\u0019": "≈" },
 };
 /** The order TeX has for the same signs. Fonts made with it can lose their names and keep the places. */
 const TEX_SIGNS: Record<string, string> = { "\u0000": "−", "\u0001": "·", "\u0002": "×", "\u0003": "∗", "\u0006": "±", "\u0014": "≤", "\u0015": "≥", "\u0018": "∼", "\u0019": "≈", "\u001c": "≪", "\u001d": "≫" };
+/** Tall brackets come in pieces, for which there are no letters: the upper end stands for the whole. */
+const PIECES = instead("\uf8eb\uf8ee\uf8f1\uf8f6\uf8f9\uf8fc", "([{)]}");
+const isPiece = (letter: string): boolean => letter >= "\uf8e5" && letter <= "\uf8fe";
 /** The letters of a font of signs, by its name in the file. TeX has the same letters in a font for each size. */
-const signsOf = (name = "") => SIGN_FONTS[name] ?? SIGN_FONTS[name.replace(/\d+$/, "")];
-/** All that a font of signs ever draws. */
-const ONLY_SIGNS = /^[\s,.#$2368mQß\u0000-\u001f]+$/;
+const signsOf = (name = "") => SIGN_FONTS[name] ?? SIGN_FONTS[name.replace(/\d+$/, "").toUpperCase()];
+/** All that a font of signs ever draws: codes and signs, or one letter at a time. */
+const ONLY_SIGNS = /^(?:[\s,.#$%&')*/<=>2-8mQß\u0000-\u001f-]+|\s*[A-Za-z]\s*)$/;
+const MARK = /[\u0300-\u036f]$/;
+/** Among the letters of a formula, what the file has no letter for, or draws in a place of its own. */
+const UNNAMED = /^\s*`\s*$|\u000f|[\u0300-\u036f]$/;
+const STROKE = "\u0338";
+/** The stroke through a sign has the place of the 6 in TeX, and takes no room. "a ≠ b" would say "a 6= b". */
+const isStroke = ({ text, width }: TextRun): boolean => text.trim() === "6" && Math.abs(width) < 0.01;
+
+/** TeX draws a stroke or a wide hat first, and then the letter that it belongs to. Here that letter gets it. */
+function marked(runs: readonly TextRun[], isFirst: (run: TextRun) => boolean): TextRun[] {
+  const out: TextRun[] = [];
+  let waiting: { mark: string; run: TextRun } | undefined;
+  for (const next of runs) {
+    let run = next;
+    if (waiting && run.text.trim()) {
+      const { mark, run: { x, y, width, size } } = waiting;
+      const isUnder = Math.abs(run.x - x - width) < 1.2 * size && Math.abs(run.y - y) < 0.7 * size;
+      if (isUnder) run = { ...run, text: run.text.replace(mark === STROKE ? /\S/u : /^\s*[\p{L}\p{N}]/u, (letter) => (letter + mark).normalize("NFC")) };
+      waiting = undefined;
+    }
+    const mark = isFirst(run) ? MARK.exec(run.text)?.[0] : undefined;
+    if (mark) waiting = { mark, run };
+    const text = mark ? run.text.slice(0, -1) : run.text;
+    if (text) out.push(mark ? { ...run, text } : run);
+  }
+  return out;
+}
 
 /** The runs that stand upright when the page is seen this way. */
 function uprightRuns(items: readonly TextItem[], view: Matrix): TextRun[] {
@@ -94,8 +133,7 @@ async function withSigns(pdf: PdfTextSource, pages: readonly PageText[]): Promis
       const signs = ONLY_SIGNS.test(text);
       if (!known) fonts.set(font, { page: number, signs });
       else if (!signs) known.signs = false;
-      // A mark all by itself is a sign among the letters of a formula.
-      if (text.trim() === "`") fonts.get(font)!.mark = true;
+      if (UNNAMED.test(text)) fonts.get(font)!.mark = true;
     }
   }
   const names = new Map<string, string>();
@@ -108,11 +146,13 @@ async function withSigns(pdf: PdfTextSource, pages: readonly PageText[]): Promis
     } catch { /* Without its name a font keeps the letters the file has. */ }
   }
   const plain = (run: TextRun): TextRun => {
+    if (isStroke(run)) return { ...run, text: STROKE };
     const signs = signsOf(names.get(run.font));
-    const text = [...run.text].map((letter) => signs?.[letter] ?? TEX_SIGNS[letter] ?? letter).join("");
+    const text = [...run.text].map((letter) => signs?.[letter] ?? TEX_SIGNS[letter] ?? PIECES[letter] ?? (isPiece(letter) ? "" : letter)).join("");
     return text === run.text ? run : { ...run, text };
   };
-  return pages.map((page) => ({ ...page, runs: page.runs.map(plain) }));
+  const isFirst = ({ font, text }: TextRun) => text === STROKE || /^CMEX/i.test(names.get(font) ?? "");
+  return pages.map((page) => ({ ...page, runs: marked(page.runs.map(plain), isFirst) }));
 }
 
 /** The text of a whole file and its table of contents. `onPage` hears of each page before it is read, and can stop the reading by throwing. */
