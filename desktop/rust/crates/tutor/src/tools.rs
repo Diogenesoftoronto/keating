@@ -10,13 +10,17 @@ use std::{
     sync::{Arc, LazyLock},
 };
 
-use keating_core::{failure::Result, workspace::Workspace};
+use keating_core::{
+    failure::{Result, told},
+    workspace::Workspace,
+};
 use keating_store::Store;
 use serde::Deserialize;
 use serde_json::Value;
 
 use crate::{
     ask::ToolText,
+    search::Search,
     tool::{self, Call, Outcome, Risk, Tool},
 };
 
@@ -70,6 +74,24 @@ pub fn of_a_lesson(store: &Store) -> Vec<Arc<dyn Tool>> {
     ]
 }
 
+/// The name of the tool that searches the web.
+pub const SEARCH: &str = "client-web-search";
+
+/// The tool that searches the web.
+pub fn of_the_web(search: &Arc<dyn Search>) -> Arc<dyn Tool> {
+    recorded(SEARCH, search, search_the_web)
+}
+
+async fn search_the_web(search: Arc<dyn Search>, call: Call) -> Result<String> {
+    let query = call.text("query");
+    if query.is_empty() {
+        return Err(told("A web search query is required."));
+    }
+    let found = search.search(query).await?;
+    call.trust.has_read_the_web();
+    Ok(found)
+}
+
 /// The tools for a folder on this computer. Its programs run with the learner's own rights.
 pub fn of_a_workspace(workspace: &Arc<Workspace>) -> Vec<Arc<dyn Tool>> {
     vec![
@@ -87,19 +109,23 @@ mod tests {
     use serde_json::{Map, json};
 
     use super::*;
-    use crate::{arguments, clock, plans, tool::Trust};
+    use crate::{answers::Boxed, arguments, clock, plans, tool::Trust};
 
-    /// What a tool of a lesson says, and beside it the data for a card.
-    async fn answer(store: &Store, name: &str, arguments: &Value) -> Value {
-        let tools = of_a_lesson(store);
-        let tool = tools.iter().find(|tool| tool.text().name == name).unwrap().clone();
-        let call = Call {
+    fn call(tool: &Arc<dyn Tool>, arguments: &Value) -> Call {
+        Call {
             id: "call".into(),
             arguments: arguments::check(tool.text(), arguments).unwrap(),
             session: "lesson".into(),
             trust: Trust::default(),
             stop: Default::default(),
-        };
+        }
+    }
+
+    /// What a tool of a lesson says, and beside it the data for a card.
+    async fn answer(store: &Store, name: &str, arguments: &Value) -> Value {
+        let tools = of_a_lesson(store);
+        let tool = tools.iter().find(|tool| tool.text().name == name).unwrap().clone();
+        let call = call(&tool, arguments);
         match tool.run(call).await {
             Ok(outcome) => read(outcome.content[0]["text"].as_str().unwrap()),
             Err(failure) => json!({ "error": failure.to_string() }),
@@ -204,5 +230,33 @@ mod tests {
                 )
             })
         });
+    }
+
+    /// Knows only the tides.
+    struct Almanac;
+
+    impl Search for Almanac {
+        fn search<'a>(&'a self, query: &'a str) -> Boxed<'a, Result<String>> {
+            let found = if query == "tides" { Ok("The moon.".to_owned()) } else { Err(told("Nothing is known.")) };
+            Box::pin(async { found })
+        }
+    }
+
+    #[tokio::test]
+    async fn after_a_search_nothing_runs_that_a_web_page_could_have_asked_for() {
+        let tool = of_the_web(&(Arc::new(Almanac) as _));
+        for (query, found) in [
+            (" tides\n", Ok("The moon.")),
+            (" ", Err("A web search query is required.")),
+            ("sun", Err("Nothing is known.")),
+        ] {
+            let call = call(&tool, &json!({ "query": query }));
+            let trust = call.trust.clone();
+            let outcome = tool.clone().run(call).await;
+            assert_eq!(trust.allows(Risk::CodeExecution).is_ok(), found.is_err());
+            assert!(trust.allows(Risk::StateChange).is_ok());
+            let outcome = outcome.map(|outcome| outcome.content[0]["text"].as_str().unwrap().to_owned());
+            assert_eq!(outcome.map_err(|failure| failure.to_string()), found.map(str::to_owned).map_err(str::to_owned));
+        }
     }
 }

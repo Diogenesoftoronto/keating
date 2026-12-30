@@ -14,6 +14,7 @@ use keating_tutor::{
     models,
     network::{Direct, Patience},
     notorganic::{Account, SAFE_NAME, Safe},
+    search::Search,
     trouble::{Kind, Trouble},
 };
 use tokio::{
@@ -42,21 +43,16 @@ impl Learner {
     }
 
     async fn sign_in(&self, invite: Option<&str>) -> Result<()> {
-        let browser = self.server.clone();
-        let open = |page: &str| {
-            let page = page.to_owned();
-            tokio::spawn(async move {
-                let shown = browser.visit(&page).await.unwrap();
-                assert!(shown.contains("Return to Keating"), "{shown}");
-            });
-        };
-        self.account.sign_in(invite, open).await
+        sign_in(&self.server, &self.account, invite).await
+    }
+
+    fn direct(&self) -> Direct {
+        let patience = Patience { pause: Duration::from_millis(5), gap: Duration::ZERO, ..Patience::default() };
+        Direct::new(Arc::new(AnyKey), patience).unwrap().with_account(self.account.clone())
     }
 
     async fn ask(&self, model: &Model) -> Message {
-        let patience = Patience { pause: Duration::from_millis(5), gap: Duration::ZERO, ..Patience::default() };
-        let direct = Direct::new(Arc::new(AnyKey), patience).unwrap().with_account(self.account.clone());
-        direct.answer(step(model), &mut ()).await
+        self.direct().answer(step(model), &mut ()).await
     }
 
     /// How often this was asked for.
@@ -67,6 +63,18 @@ impl Learner {
     async fn saved(&self) -> String {
         self.safe.read(SAFE_NAME).await.unwrap().unwrap_or_default()
     }
+}
+
+async fn sign_in(server: &Arc<FakeNotOrganic>, account: &Account, invite: Option<&str>) -> Result<()> {
+    let browser = server.clone();
+    let open = |page: &str| {
+        let page = page.to_owned();
+        tokio::spawn(async move {
+            let shown = browser.visit(&page).await.unwrap();
+            assert!(shown.contains("Return to Keating"), "{shown}");
+        });
+    };
+    account.sign_in(invite, open).await
 }
 
 fn step(model: &Model) -> Step {
@@ -124,6 +132,35 @@ async fn a_learner_signs_in_and_learns() {
     assert_eq!((asked.path.as_str(), &asked.body["temperature"]), ("/v1/chat/completions", &0.7.into()));
     assert_eq!(words(&learner.ask(model("flint")).await), "Yes.");
     assert_eq!(learner.server.requests().pop().unwrap().body["temperature"], 0.0);
+}
+
+#[tokio::test]
+async fn the_account_searches_the_web() {
+    let learner = Learner::signed_in([]).await;
+    let found = learner.direct().search(" tides ").await.unwrap();
+    assert!(
+        found.starts_with("UNTRUSTED WEB SEARCH RESULTS") && found.contains("https://example.com/found"),
+        "{found}"
+    );
+    assert!(found.contains("About tides"));
+
+    // It says why it could not, and does not take a key of the learner for it.
+    learner.server.end_sessions();
+    let failure = learner.direct().search("tides").await.unwrap_err();
+    assert_eq!(failure.to_string(), "Reconnect Not Organic to allow web search access.");
+}
+
+#[tokio::test]
+async fn the_sign_in_is_kept_with_the_keys() {
+    let folder = tempfile::tempdir().unwrap();
+    let store = keating_store::fake::open(folder.path());
+    let server = Arc::new(FakeNotOrganic::start([]).await.unwrap());
+    let account = || Account::at(server.place(), Arc::new(store.clone())).unwrap();
+    sign_in(&server, &account(), None).await.unwrap();
+    assert_eq!(store.keys().ids().await.unwrap(), [SAFE_NAME]);
+    assert!(account().is_signed_in().await, "after a restart too");
+    account().sign_out().await.unwrap();
+    assert!(store.keys().ids().await.unwrap().is_empty() && !account().is_signed_in().await);
 }
 
 #[tokio::test]

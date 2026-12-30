@@ -188,14 +188,30 @@ impl Session {
         }
     }
 
-    /// Takes over how the conversation stands now. The title follows the
-    /// learner's first message until the learner or a model has chosen one.
-    pub fn update(&mut self, messages: Vec<Message>, model: &Model, thinking_level: ThinkingLevel, now: &str) {
+    /// The title follows the learner's first message until the learner or a model has chosen one.
+    fn take_messages(&mut self, messages: Vec<Message>) {
         let follows = self.title_source() == TitleSource::Messages;
         self.messages = messages;
         if follows {
             self.set("title", title(&self.messages));
         }
+    }
+
+    /// This copy of a conversation with the messages of both copies, and with what else only the other one says.
+    pub fn joined(mut self, other: &Self, messages: Vec<Message>) -> Self {
+        self.take_messages(messages);
+        if other.last_modified() > self.last_modified() {
+            self.set("lastModified", other.last_modified());
+        }
+        for (field, value) in &other.fields {
+            self.fields.entry(field.clone()).or_insert_with(|| value.clone());
+        }
+        self
+    }
+
+    /// Takes over how the conversation stands now.
+    pub fn update(&mut self, messages: Vec<Message>, model: &Model, thinking_level: ThinkingLevel, now: &str) {
+        self.take_messages(messages);
         self.set("model", model.fields().clone());
         self.set("thinkingLevel", thinking_level.name());
         self.set("lastModified", now);

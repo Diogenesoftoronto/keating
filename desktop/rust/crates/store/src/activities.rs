@@ -3,7 +3,10 @@
 //! Here it lies in the learner's store under the same names and as the same
 //! texts, and is read when the lesson is opened that it belongs to.
 
-use std::{cell::RefCell, collections::HashMap};
+use std::{
+    cell::RefCell,
+    collections::{BTreeMap, HashMap},
+};
 
 use keating_contracts::{
     activity::{Work, work},
@@ -85,6 +88,11 @@ impl Activities {
             Ok(entry.and_then(|entry| entry.text).map(|text| (name, text)))
         });
         join_all(reading.collect()).await.into_iter().filter_map(Result::transpose).collect()
+    }
+
+    pub(crate) async fn all(&self) -> Result<BTreeMap<String, String>> {
+        let entries: Vec<Entry> = self.0.read_all(ACTIVITIES).await?;
+        Ok(entries.into_iter().filter_map(|entry| Some((entry.id, entry.text?))).collect())
     }
 
     pub fn set(&self, name: &str, text: &str) -> Saving {

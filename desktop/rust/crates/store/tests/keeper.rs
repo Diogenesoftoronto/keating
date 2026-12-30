@@ -8,7 +8,10 @@ use keating_core::{
     folders::{DataFolder, Resources},
     host::Settings,
 };
-use keating_store::keeper::{Keeper, Patience, Plan, Service};
+use keating_store::{
+    keeper::{Keeper, Patience, Plan, Service},
+    writer::{Change, Writer},
+};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio::time::{Instant, sleep};
@@ -271,6 +274,13 @@ async fn the_real_store_is_opened_by_one_app_at_a_time() {
     one.close().await;
     assert_eq!(other.ask::<Value>(Service::Store, "get", &place("s")).await, Ok(lesson));
     assert_eq!(other.ask::<Value>(Service::Store, "get", &place("t")).await, Ok(Value::Null));
+
+    // More at once than the host reads in one line.
+    let writer = Writer::new(other.clone(), folder.path().to_owned());
+    let picture = "x".repeat(9 << 20);
+    let changes = (0..4).map(|number| Change::put("pictures", number.to_string(), &picture).unwrap());
+    writer.write(changes.collect()).await.unwrap();
+    assert_eq!(writer.read_all::<String>("pictures").await.unwrap().len(), 4);
     other.close().await;
 }
 

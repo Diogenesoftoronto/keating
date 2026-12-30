@@ -15,6 +15,7 @@ pub mod import;
 pub mod keeper;
 mod keys;
 pub mod learning;
+pub mod portable;
 pub mod providers;
 pub mod sessions;
 pub mod settings;
