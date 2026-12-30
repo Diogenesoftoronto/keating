@@ -154,7 +154,7 @@
       "kind": "claims",
       "ask": "Match each claim with the reason the essay gives for it.",
       "pairs": [
-        ["Fields with small studies have fewer true findings", "A small sample often misses links that are really there"],
+        ["Where studies are small, a finding is less likely to be true", "A small sample often misses links that are really there"],
         ["Screening huge numbers of links does badly", "Very few of the things tested can be real"],
         ["Free choice of methods lowers trust", "A negative result can be turned into a positive one"],
         ["Strong interests in a field lower trust", "They push results and reports in a favoured direction"]

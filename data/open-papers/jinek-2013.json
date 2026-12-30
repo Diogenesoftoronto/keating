@@ -84,7 +84,7 @@
     {
       "id": "control",
       "kind": "passage",
-      "ask": "Suppose the lane for the zinc finger pair had shown no cut either. What could then be said about Cas9?",
+      "ask": "Suppose neither the lane for Cas9 nor the lane for the zinc finger pair had shown a cut. What could then be said about Cas9?",
       "options": [
         "Little, since the test itself might not have worked",
         "That Cas9 had certainly failed to cut the gene",

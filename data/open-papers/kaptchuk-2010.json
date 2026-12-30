@@ -171,7 +171,7 @@
       "kind": "claims",
       "ask": "Match each claim with the evidence the paper gives for it.",
       "pairs": [
-        ["The pill takers knew there was no drug in the pills", "Asked what was inside, most who answered named sugar, the like, or nothing"],
+        ["In general the pill takers understood that the pills held no drug", "Asked what was inside, most who answered wrote sugar, flour or nothing"],
         ["Disappointment in the other group is unlikely to explain the gap", "Three in four who answered said they were not let down"],
         ["The gain is large enough to matter to a patient", "A symptom score fell by more than the 50 points that mark real change"],
         ["Which of the two providers a patient saw made no clear difference", "The main score did not differ significantly between the two"],

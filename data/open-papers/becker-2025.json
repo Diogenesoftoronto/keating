@@ -106,7 +106,7 @@
     {
       "id": "carry-over",
       "kind": "passage",
-      "ask": "Which case do the authors say their results leave room for a large speedup in?",
+      "ask": "In which of these cases would a large speedup from AI still fit what the authors found?",
       "options": [
         "A developer building a small new program in unfamiliar territory",
         "A maintainer mending a part of an old project they wrote themselves",
