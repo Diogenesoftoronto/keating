@@ -5,7 +5,7 @@ use gpui::{
     self, Action, AnyView, App, Context, Entity, FocusHandle, IntoElement, KeyBinding, ParentElement as _, Render,
     SharedString, Styled as _, Subscription, Task, WeakEntity, Window, actions, div, prelude::*,
 };
-use keating_kit::{ActiveLook as _, Dress as _, Entry, Glyph, dress, icon_button, item, menu, page, rem};
+use keating_kit::{ActiveLook as _, Dress as _, Entry, Glyph, dress, icon_button, item, menu, named, page, rem};
 
 use crate::{ActiveKeating as _, Keating, Place, look};
 
@@ -111,10 +111,7 @@ impl Render for Shell {
             .on_action(cx.listener(|shell, open: &Open, window, cx| shell.go(Place::at(open.0.clone()), window, cx)))
             .on_action(cx.listener(|shell, _: &Back, window, cx| shell.go_back(window, cx)))
             .children(self.trouble.clone().map(|trouble| {
-                div()
-                    .id("trouble")
-                    .role(gpui::Role::Alert)
-                    .aria_label(trouble.clone())
+                named("trouble", gpui::Role::Alert, trouble.clone())
                     .flex_none()
                     .px(rem(0.5769))
                     .py(rem(0.3))
@@ -140,16 +137,19 @@ pub fn everywhere(cx: &App) -> impl IntoElement + use<> {
     menu("everywhere", "More", icon_button("everywhere-button", Glyph::More, "More"), ways.collect::<Vec<_>>())
 }
 
+/// The app's own keys. `secondary` is Ctrl, or Command on a Mac.
 pub(crate) fn bind_keys(cx: &mut App) {
-    cx.bind_keys([
-        KeyBinding::new("secondary-q", Quit, None),
-        KeyBinding::new("secondary-w", CloseWindow, None),
-        KeyBinding::new("alt-left", Back, Some("Keating")),
-    ]);
+    let bind = |keys: &str, action: Box<dyn Action>, cx: &App| {
+        KeyBinding::load(keys, action, None, false, None, cx).unwrap_or_else(|error| panic!("{keys}: {error}"))
+    };
+    let mut keys = vec![
+        bind("secondary-q", Box::new(Quit), cx),
+        bind("secondary-w", Box::new(CloseWindow), cx),
+        bind("alt-left", Box::new(Back), cx),
+    ];
     let screens = cx.keating().screens;
-    cx.bind_keys(
-        screens.iter().filter_map(|screen| Some(KeyBinding::new(screen.keys?, Open(screen.path.into()), None))),
-    );
+    keys.extend(screens.iter().filter_map(|screen| Some(bind(screen.keys?, Box::new(Open(screen.path.into())), cx))));
+    cx.bind_keys(keys);
 }
 
 /// The window's title, content and first screen. The caller opens the window.

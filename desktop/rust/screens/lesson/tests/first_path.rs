@@ -13,10 +13,12 @@ const LESSON: &str = "Water piles up on the side of the Earth that faces the **M
 ```openui id=tides\n\
 root = LearningSurface([check], \"Tides\")\n\
 check = Quiz(\"tides\", \"Two bulges\", [\
-{id: \"count\", type: \"choice\", question: \"How many high tides does a day have?\", \
-options: [{id: \"one\", label: \"One\"}, {id: \"two\", label: \"Two\"}], correctAnswer: \"two\", \
+{id: \"count\", type: \"multiple_choice\", level: \"recall\", \
+question: \"How many high tides does a day have?\", options: [\"One\", \"Two\"], correctAnswer: \"Two\", \
 explanation: \"The Earth turns through both bulges.\"}, \
-{id: \"why\", type: \"short_answer\", question: \"Why is there a bulge on the far side?\"}])\n\
+{id: \"why\", type: \"short_answer\", level: \"comprehension\", \
+question: \"Why is there a bulge on the far side?\", correctAnswer: \"The Earth is pulled more than that water.\", \
+explanation: \"The pull gets weaker with distance.\"}])\n\
 ```\n\nAnswer in your own words. I read it before I go on.";
 
 fn has(window: &Window, label: &str) -> bool {
@@ -27,8 +29,10 @@ fn picture(theatre: &mut Theatre, stage: &Stage<Shell>, name: &str) {
     theatre.studio.photograph_both(stage, name);
 }
 
-fn has_messages(count: usize) -> impl FnMut(&mut Window, &mut gpui::App) -> bool {
-    move |window, _| window.find_all_by_role(Role::Article).len() >= count
+/// Whether the list has a lesson with so many messages. It shows what is saved.
+fn has_saved(count: usize) -> impl FnMut(&mut Window, &mut gpui::App) -> bool {
+    let words = format!("{count} messages");
+    move |window, _| window.elements().iter().filter_map(|element| element.label()).any(|name| name.ends_with(&words))
 }
 
 #[test]
@@ -64,12 +68,13 @@ fn from_the_key_to_the_grade_and_back_the_next_day() {
     theatre.studio.click(&stage, "Review");
     picture(&mut theatre, &stage, "lesson-5-review");
     theatre.studio.click(&stage, "Submit quiz");
-    theatre.until(&stage, "the tutor's word on it", has_messages(4));
+    theatre.until(&stage, "the tutor's word on it", has_saved(4));
     picture(&mut theatre, &stage, "lesson-6-result");
 
     // The next day: the same folder, a new app.
     let mut theatre = theatre.restart(Script(Vec::new()), &SCREENS);
     let stage = theatre.open(Place::at("lesson"), window);
-    theatre.until(&stage, "the lesson from yesterday", has_messages(4));
+    theatre.until(&stage, "the lesson from yesterday", has_saved(4));
+    theatre.until(&stage, "what was said in it", |window, _| !window.find_all_by_role(Role::Article).is_empty());
     picture(&mut theatre, &stage, "lesson-7-again");
 }

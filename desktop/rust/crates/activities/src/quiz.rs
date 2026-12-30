@@ -13,7 +13,9 @@ use keating_contracts::{
     document,
     question::{Answer, Grade, Outcome, Question, Summary, Verdict, result_id},
 };
-use keating_kit::{ActiveLook as _, Dress as _, Glyph, button, dress, hint, icon, icon_button, meter, rem, words};
+use keating_kit::{
+    ActiveLook as _, Dress as _, Glyph, button, dress, hint, icon, icon_button, meter, named, rem, words,
+};
 
 use crate::{
     Done, Known, frame,
@@ -334,10 +336,7 @@ impl QuizView {
                 (Glyph::X, "Not quite.", of.red)
             };
             let why = question.explanation.as_ref().map(|why| with_code(why, dress::MEDIUM, window, cx));
-            div()
-                .id("verdict")
-                .role(Role::Status)
-                .aria_label(word)
+            named("verdict", Role::Status, word)
                 .flex()
                 .items_start()
                 .gap(rem(0.24))
@@ -538,10 +537,8 @@ fn result_row(index: usize, question: &Question, outcome: &Outcome, cx: &App) ->
         _ => None,
     };
     let title = title(question);
-    div()
-        .id(ElementId::Name(format!("result {}", question.id).into()))
-        .role(Role::ListItem)
-        .aria_label(format!("Question {}: {word}. {title}", index + 1))
+    let id = ElementId::Name(format!("result {}", question.id).into());
+    named(id, Role::ListItem, format!("Question {}: {word}. {title}", index + 1))
         .flex()
         .gap(rem(0.5))
         .py(rem(0.34))

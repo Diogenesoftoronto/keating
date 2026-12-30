@@ -8,6 +8,7 @@ pub mod field;
 pub mod fonts;
 pub mod glyph;
 pub mod look;
+pub mod maths;
 pub mod menu;
 pub mod pattern;
 pub mod prose;
@@ -29,12 +30,12 @@ pub use glyph::{Glyph, icon};
 pub use gpui;
 pub use look::{ActiveLook, Choices, Colours, Look, Scheme, TextScale, rem};
 pub use menu::{Entry, item, menu};
-pub use prose::{prose, prose_state, still_prose};
+pub use prose::{prose, prose_state, set_prose, still_prose};
 pub use sheet::{confirm, sheet};
 pub use surface::{Status, app_bar, avatar, card, facts, key, meter, note, status_dot, sub_bar, warning};
 pub use toolkit::set_look;
 pub use waiting::{empty, loading, loading_block};
-pub use words::{eyebrow, heading, headline, hint, question, words};
+pub use words::{Named, eyebrow, heading, headline, hint, named, question, words};
 
 use gpui::App;
 

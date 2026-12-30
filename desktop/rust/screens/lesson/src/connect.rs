@@ -75,7 +75,6 @@ impl Render for Connect {
         card()
             .hard()
             .w_full()
-            .max_w(rem(24.0))
             .gap(rem(0.5))
             .child(eyebrow("Who should answer?", cx))
             .child(
