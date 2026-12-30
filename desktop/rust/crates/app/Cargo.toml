@@ -19,6 +19,7 @@ path = "src/main.rs"
 driver = [
     "keating-frame/driver",
     "keating-screen-lesson/driver",
+    "keating-screen-progress/driver",
     "keating-screen-review/driver",
     "keating-screen-settings/driver",
 ]
@@ -30,6 +31,7 @@ keating-core.workspace = true
 keating-frame.workspace = true
 keating-kit.workspace = true
 keating-screen-lesson.workspace = true
+keating-screen-progress.workspace = true
 keating-screen-review.workspace = true
 keating-screen-settings.workspace = true
 keating-store.workspace = true

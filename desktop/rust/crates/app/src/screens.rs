@@ -3,4 +3,4 @@
 use keating_frame::Screen;
 
 pub static SCREENS: &[Screen] =
-    &[keating_screen_lesson::SCREEN, keating_screen_review::SCREEN, keating_screen_settings::SCREEN];
+    &[keating_screen_lesson::SCREEN, keating_screen_review::SCREEN, keating_screen_progress::SCREEN, keating_screen_settings::SCREEN];
