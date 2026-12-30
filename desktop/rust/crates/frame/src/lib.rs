@@ -25,6 +25,7 @@ mod browse;
 mod chosen;
 mod clock;
 mod exercise;
+pub mod files;
 mod keating;
 pub mod keys;
 mod lesson;
