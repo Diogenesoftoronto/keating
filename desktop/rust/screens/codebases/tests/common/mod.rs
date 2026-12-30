@@ -187,6 +187,25 @@ pub fn workshop(theatre: &Theatre) -> std::path::PathBuf {
     folder
 }
 
+/// How many files lie in a folder. The workshop is real code, which grows.
+pub fn count_files(folder: &std::path::Path) -> usize {
+    let entries = std::fs::read_dir(folder).unwrap().map(|entry| entry.unwrap().path());
+    entries.map(|path| if path.is_dir() { count_files(&path) } else { 1 }).sum()
+}
+
+pub fn count_lines(file: &std::path::Path) -> usize {
+    std::fs::read_to_string(file).unwrap().lines().count()
+}
+
+/// The line in which the words stand, counted from one.
+pub fn line_with(file: &std::path::Path, words: &str) -> usize {
+    1 + std::fs::read_to_string(file)
+        .unwrap()
+        .lines()
+        .position(|line| line.contains(words))
+        .expect("the words are there")
+}
+
 fn copy(from: &std::path::Path, to: &std::path::Path) {
     std::fs::create_dir_all(to).unwrap();
     for entry in std::fs::read_dir(from).unwrap() {

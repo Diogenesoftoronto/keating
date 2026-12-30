@@ -45,6 +45,7 @@ const LONG: &str = "codebase/question-forms.ts";
 fn a_long_file_is_read_with_the_keyboard() {
     let mut theatre = theatre();
     let folder = workshop(&theatre);
+    let lines = count_lines(&folder.join(LONG));
     let stage = theatre.open(at(&format!("folder:{}", folder.display())), wide());
     wait_for(&mut theatre, &stage, "What it is");
     press(&mut theatre, &stage, Role::Tab, "Files");
@@ -54,7 +55,7 @@ fn a_long_file_is_read_with_the_keyboard() {
     wait_for(&mut theatre, &stage, "question-forms.ts, codebase");
     picture(&mut theatre, &stage, "code-files-filter");
     press(&mut theatre, &stage, Role::Button, "question-forms.ts, codebase");
-    wait_for(&mut theatre, &stage, &format!("{LONG}, 1232 lines"));
+    wait_for(&mut theatre, &stage, &format!("{LONG}, {lines} lines"));
     wait_for(&mut theatre, &stage, "In this file");
     picture(&mut theatre, &stage, "code-files");
     println!("{}", theatre.studio.names(&stage).join("\n"));
@@ -69,7 +70,7 @@ fn a_long_file_is_read_with_the_keyboard() {
     theatre.studio.press(&stage, "escape");
     wait(&mut theatre, &stage, "nothing is selected", |window, _| !there(window, "Selected lines"));
     theatre.studio.press(&stage, "end");
-    wait_for(&mut theatre, &stage, "1232: ");
+    wait_for(&mut theatre, &stage, &format!("{lines}: "));
 }
 
 #[test]
