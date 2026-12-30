@@ -134,7 +134,7 @@ function programsOf(project: Project, main: readonly number[]): Program[] {
   return chosen.sort((a, b) => a - b).map((at) => {
     const entry = index.entryPoints[at]!;
     const page = /\bpage (`[^`]+`)/.exec(entry.reason)?.[1];
-    const name = entry.kind === "bin" ? `the ${tick(entry.name)} command` : entry.kind === "exports" ? `the package ${tick(entry.name)}` : page ? `the page ${page}` : tick(index.files[entry.file]!.path);
+    const name = entry.kind === "bin" ? `the ${tick(entry.name)} command` : entry.kind === "exports" ? `the package ${tick(entry.name)}` : page ? `the page ${page}` : /^Electron /.test(entry.reason) ? `the app ${tick(entry.name)}` : tick(index.files[entry.file]!.path);
     return { entry, name, carried: carriedFrom(graph, entry.file, weights), path: index.hotPaths.find((path) => path.entry === at)?.files ?? [], shares: new Map<string, number>() };
   });
 }
@@ -747,7 +747,9 @@ class Guide {
     const draft: Draft = { kind: "entry", file, startLine: range.startLine, endLine: range.endLine, ...(symbol ? { lead: symbol } : {}), title, opening: [reason], closing: [] };
     if (programs.length > 1) {
       const others = programs.filter((one) => one !== program).map((one) => one.name);
-      draft.opening.push(at ? `This is ${program.name}, ${programs.length > 2 ? "another" : "the other"} program that much of the code belongs to.` : `Most of the code belongs to ${programs.length === 2 ? "two" : "three"} programs: ${program.name}, which starts here, and ${sentenceList(others)}.`);
+      // A library is no program: nothing starts when it is taken in.
+      const sort = programs.some(({ entry: { kind } }) => kind === "exports") ? "part" : "program";
+      draft.opening.push(at ? `This is ${program.name}, ${programs.length > 2 ? "another" : "the other"} ${sort} that much of the code belongs to.` : `Most of the code belongs to ${programs.length === 2 ? "two" : "three"} ${sort}s: ${program.name}, which starts here, and ${sentenceList(others)}.`);
     }
     if (symbol) draft.opening.push(this.about(file, symbol));
     else if (handover) draft.opening.push(`Line ${handover.line} ${handover.isLoading ? "loads" : "hands over to"} ${tick(this.project.file(handover.to).path)}, and the work goes on there.`);

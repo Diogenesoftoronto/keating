@@ -748,10 +748,12 @@ export function readingOfExample(maker: Maker): ReadActivity | null {
   return null;
 }
 
+/** What the learner sets out to do to a declaration, in a plan of their own. */
+export const wishFor = (maker: Maker, site: Site) => site.symbol.kind === "function" ? `You want ${code(nameOf(maker, site))} to take one more argument, and everything that calls it has to pass it.` : `You want to give ${code(nameOf(maker, site))} a clearer name, and nothing may still use the old one.`;
+
 /** A plan for a change of the learner's own, held against what the graph says it reaches. */
 export function explainPlan(maker: Maker, site: Site): ExplainActivity | null {
   const { code: reader } = maker;
-  const { name } = site.symbol;
   const own = reader.cite(site.file, site.symbol.line, site.symbol.line);
   const users = reader.users(site);
   const some = (uses: typeof users) => `${listed(uses.slice(0, 3).map(({ file }) => code(pathOf(maker, file))))}${uses.length > 3 ? `, and ${uses.length - 3} more` : ""}`;
@@ -765,7 +767,8 @@ export function explainPlan(maker: Maker, site: Site): ExplainActivity | null {
   ].flatMap(({ text, citation }) => citation ? [{ text, citation }] : []);
   return points.length < 2 ? null : {
     id: idOf("plan", keyOf(maker, site)), kind: "explain", points,
-    prompt: `Write your plan for ${code(name)}. Where do you start, what else has to change, and how would you know that it works?`,
+    // The lesson may have said so many steps ago, or not at all.
+    prompt: `${wishFor(maker, site)} Write your plan. Where do you start, what else has to change, and how would you know that it works?`,
   };
 }
 

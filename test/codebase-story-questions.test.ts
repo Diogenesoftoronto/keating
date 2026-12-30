@@ -141,6 +141,19 @@ test("a small project that says why has more than eight turning points, and one 
   expect(silent.length).toBeLessThan(8);
 });
 
+test("of three commits, the small one that says why is told", () => {
+  const why = "When the machine lost power while an entry was written, the journal ended in half a line and the queue refused to start.";
+  const past: MadeCommit[] = [
+    { sha: sha(62), parents: [sha(61)], date: "2025-03-03T10:00:00Z", message: `Start again after the power went\n\n${why}`, files: ["3 0 src/queue/store.ts"] },
+    { sha: sha(61), parents: [sha(60)], date: "2025-03-02T10:00:00Z", message: "Serve jobs over HTTP", files: ["90 0 src/server.ts"] },
+    { sha: sha(60), date: "2025-03-01T10:00:00Z", message: "Keep jobs in a journal", files: ["160 0 src/queue/store.ts"] },
+  ];
+  const told = (commits: readonly MadeCommit[]) => buildStory(built.index, built.files, { ...history(commits), releases: [] }).moments.map(({ title }) => title);
+  expect(told(past)).toContain("Start again after the power went");
+  // The one that says nothing has nothing to tell.
+  expect(told(past)).not.toContain("Serve jobs over HTTP");
+});
+
 test("a question about a moving part names the part that is changed most", async () => {
   const files = { ...Object.fromEntries(built.files), "tools/lint.ts": "export const lint = 1;\n".repeat(40), "site/page.ts": "export const page = 1;\n".repeat(40), "lib/shape.ts": "export const shape = 1;\n".repeat(40) };
   const other = await index(files);

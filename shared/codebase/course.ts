@@ -5,7 +5,7 @@
  * involved; everything a learner is asked can be looked up in the code.
  */
 import {
-  arrange, askableChain, bearing, callOrder, cards, code, count, explain, explainChain, explainPlan, folder, impact, isMaker, listed, longestChain, matchFiles, matchNames, matchParts, missingCall, nameOf, quoted, reading,
+  arrange, askableChain, bearing, callOrder, cards, code, count, explain, explainChain, explainPlan, folder, impact, isMaker, listed, longestChain, matchFiles, matchNames, matchParts, missingCall, nameOf, quoted, wishFor, reading,
   readingOfExample, readingOfReadme, readingOfStop, trace, whereIs, whoCalls, wireFiles, wireModules, type Maker,
 } from "./course-activities.js";
 import { givesAway, isChecked, minutesFor, overlaps, restsOn, shows, type LineRange } from "./course-check.js";
@@ -692,7 +692,7 @@ class Planner {
       const activities = [whereIs(maker, site), reached, impact(maker, site, "test"), whoCalls(maker, site, [])];
       if (activities.filter(Boolean).length < SMALLEST_SET || possible.some((scene) => scene.site.file === site.file)) continue;
       const users = this.#code.users(site).filter(({ file }) => this.#index.files[file]!.category === "source").length;
-      possible.push({ site, activities, brief: `${site.symbol.kind === "function" ? `You want ${nameOf(maker, site)} to take one more argument, and everything that calls it has to pass it.` : `You want to give ${nameOf(maker, site)} a clearer name, and nothing may still use the old one.`}${users > 1 ? ` ${count(users, "file").replace(/^./, (first) => first.toUpperCase())} of the program use it.` : ""}` });
+      possible.push({ site, activities, brief: `${wishFor(maker, site)}${users > 1 ? ` ${count(users, "file").replace(/^./, (first) => first.toUpperCase())} of the program use it.` : ""}` });
     }
     // Every fourth one, which leaves enough of the best for the units before.
     const scenes = possible.filter((_, at) => at % 4 === Math.min(1, possible.length - 1));

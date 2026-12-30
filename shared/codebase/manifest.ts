@@ -168,6 +168,9 @@ function commandEntries(commands: Table, kind: EntryPointKind): DeclaredEntry[] 
 const RUN_SCRIPTS = /^(?:start|dev|serve|develop|server|cli|main)(?::[\w-]+)?$/;
 const RUNNERS = /(?:^|&&|;|\|)\s*(?:[A-Z_][A-Z0-9_]*=\S*\s+)*(?:(?:npx|bunx|pnpm exec|yarn)\s+)?(?:node|nodemon|bun(?:\s+run)?|tsx(?:\s+watch)?|ts-node(?:-dev|-esm)?|deno\s+run|electron)\s+(?:-\S+(?:[ =]\S+)?\s+)*?(\.?[\w./-]+\.[cm]?[jt]sx?)\b/;
 
+/** A script that starts or packs the folder as an Electron app. Then `main` is where Electron starts it, and nobody imports it. */
+const RUNS_ELECTRON = /(?:^|&&|;|\|)\s*(?:[A-Z_][A-Z0-9_]*=\S*\s+)*(?:(?:npx|bunx|pnpm exec|yarn)\s+)?(?:electron\s+(?:-\S+\s+)*\.(?=\s|$)|electron-(?:builder|forge|vite)\b)/;
+
 function readNpm(text: string): Omit<Manifest, "path" | "kind" | "dir"> | null {
   const json = parseLooseJson(text);
   if (!isTable(json)) return null;
@@ -177,9 +180,10 @@ function readNpm(text: string): Omit<Manifest, "path" | "kind" | "dir"> | null {
   const bin = json.bin;
   if (typeof bin === "string") entries.push({ kind: "bin", name: short, target: bin });
   else for (const [command, target] of Object.entries(tableAt(bin))) if (typeof target === "string") entries.push({ kind: "bin", name: command, target });
+  const isElectron = Object.values(tableAt(json.scripts)).some((script) => typeof script === "string" && RUNS_ELECTRON.test(script));
   for (const field of ["source", "module", "main", "types", "typings"]) {
     const target = asText(json[field]);
-    if (target) entries.push({ kind: "exports", name: name ?? short, target });
+    if (target) entries.push({ kind: isElectron ? "main-function" : "exports", name: name ?? short, target });
   }
   for (const [script, command] of Object.entries(tableAt(json.scripts))) {
     const target = RUN_SCRIPTS.test(script) && typeof command === "string" ? RUNNERS.exec(command)?.[1] : undefined;

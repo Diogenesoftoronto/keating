@@ -144,7 +144,7 @@ A module is a folder of files that belong together. A folder with very little in
 | Field of `entryPoints[]` | Meaning |
 | --- | --- |
 | `file`, `line` | The file, and the line of the function when there is one |
-| `kind` | `bin` for a command that a manifest declares, `main-function`, `script` for a file that a manifest runs, `convention` for a file that a framework calls, `exports` for what the users of a library import |
+| `kind` | `bin` for a command that a manifest declares, `main-function` for a file that starts a program by itself or that Electron starts, `script` for a file that a manifest runs, `convention` for a file that a framework calls, `exports` for what the users of a library import |
 | `name` | The command, the package, the script or the convention |
 | `reason` | The evidence in a sentence: "package.json declares the `keating` command" |
 

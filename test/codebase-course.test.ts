@@ -372,6 +372,13 @@ describe("reading code for a course", () => {
     expect(called(maker, site("src/run.ts", "shadowed"))).toEqual([]);
   });
 
+  test("a plan says what it is a plan for, whatever came before it", async () => {
+    const { index, files } = await buildCodebaseIndex(createMemorySource({ files: NOTES, name: "jotter" }));
+    const plans = courseLessons(buildCourse(index, files)).flatMap(({ lesson }) => lesson.activities).flatMap((one) => one.kind === "explain" && one.prompt.includes("Write your plan") ? [one.prompt] : []);
+    expect(plans.length).toBeGreaterThan(0);
+    for (const prompt of plans) expect(prompt).toMatch(/^You want (?:`[^`]+` to take one more argument, and everything that calls it has to pass it|to give `[^`]+` a clearer name, and nothing may still use the old one)\. Write your plan\./);
+  });
+
   test("a method is called the way its own language writes it", async () => {
     const store = `/// Keeps rows in the order they came.
 pub struct Store { rows: Vec<u32>, most: usize }

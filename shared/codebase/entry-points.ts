@@ -77,6 +77,7 @@ export function findEntryPoints({ files, graph, reaches, resolver, manifests, re
     const path = resolver.declaredFile(manifest, target) ?? (position.has(target) ? target : null);
     if (kind === "bin") add(path, kind, name, `${code(from)} declares the ${code(name)} command.`);
     else if (kind === "exports") add(path, kind, name, `Programs that depend on ${code(name)} import this file.`);
+    else if (kind === "main-function") add(path, kind, name, `Electron starts the ${code(name)} app with this file.`);
     else add(path, kind, name, `${code(from)} runs this file with its ${code(name)} script.`);
   }
 
