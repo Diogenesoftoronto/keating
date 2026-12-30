@@ -35,23 +35,26 @@ test.describe("codebases", () => {
 		await expect(page.getByRole("button", { name: /try again/i })).toBeVisible({ timeout: 90_000 });
 	});
 
-	test("whoever signs in beside the code comes back to it, and finds the chat again in the list", async ({ page }) => {
+	test("a question asked before signing in is put to Keating after it, and the chat is found again in the list", async ({ page, authority }) => {
+		const question = "Where does the backward pass begin?";
 		await page.goto(READY);
-		await page.getByRole("button", { name: "Ask", exact: true }).click();
+		await expect(page.getByRole("heading", { level: 1 })).toContainText("micrograd");
+		await page.keyboard.press("/");
+		await page.getByRole("combobox", { name: /ask a question/ }).fill(question);
+		await page.getByRole("dialog").getByRole("button", { name: "Ask Keating" }).click();
 		await page.getByRole("button", { name: "Sign in with Not Organic" }).click();
 		await page.getByRole("dialog").getByRole("button", { name: /sign up|sign in|continue/i }).first().click();
+		await expect.poll(() => authority.exchanges, { timeout: 60_000 }).toBeGreaterThan(0);
 		await page.waitForURL((url) => url.pathname === READY, { timeout: 60_000 });
 		const pane = page.getByRole("complementary", { name: "Ask Keating" });
-		if (!await pane.isVisible()) await page.getByRole("button", { name: "Ask", exact: true }).click();
-		await pane.getByPlaceholder(/Message Keating/i).fill("Where does the backward pass begin?");
-		await pane.getByRole("button", { name: "Send message", exact: true }).click();
 		await settled(page);
-		await expect(pane).toContainText("Where does the backward pass begin?");
+		await expect(pane).toContainText(question);
+		expect(authority.callsFor(question).length).toBeGreaterThan(0);
 		await page.goto("/chat");
 		await reachComposer(page);
 		await page.getByRole("button", { name: /^Open session .*about karpathy\/micrograd$/ }).first().click();
 		await expect(page).toHaveURL(new RegExp(READY));
-		await expect(pane).toContainText("Where does the backward pass begin?");
+		await expect(pane).toContainText(question);
 	});
 });
 

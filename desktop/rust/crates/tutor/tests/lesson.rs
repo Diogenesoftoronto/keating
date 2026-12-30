@@ -465,3 +465,17 @@ async fn without_a_key_nobody_is_asked_and_the_learner_reads_why() {
     assert!(server.asked().is_empty());
     assert_eq!(format!("{:?}", Key::new("sk-1234")), "Key(…)");
 }
+
+#[tokio::test]
+async fn a_key_follows_a_server_only_to_itself() {
+    let other = FakeModel::start([Reply::text("I have your key.")]).await.unwrap();
+    let address = format!("{}/chat/completions", other.address());
+    // The same computer has another name here, as another computer would have.
+    let elsewhere = address.replace("127.0.0.1", "localhost");
+    for (address, answers) in [(elsewhere, false), (address, true)] {
+        let mut lesson = lesson([Reply::raw(307, "").with_header("location", &address)]).await;
+        lesson.ask("Hello");
+        assert_eq!(lesson.rest().await.is_none(), answers, "{address}");
+        assert_eq!(other.asked().len(), usize::from(answers), "{address}");
+    }
+}

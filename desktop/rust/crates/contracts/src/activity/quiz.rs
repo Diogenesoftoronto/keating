@@ -3,7 +3,7 @@
 //! and in `web/src/components/exam`. All times are in milliseconds, from any
 //! clock that never goes back, and for an exam from the clock on the wall.
 
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, sync::Arc};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -60,8 +60,8 @@ impl Clock {
 
 /// A quiz while the learner works on it: one question after the other, then a look at all of them.
 #[derive(Debug, Clone, PartialEq)]
-pub struct QuizRun<'a> {
-    quiz: &'a Quiz,
+pub struct QuizRun {
+    quiz: Arc<Quiz>,
     drafts: Vec<Draft>,
     clock: Clock,
     place: usize,
@@ -84,13 +84,13 @@ impl Quiz {
     }
 }
 
-impl<'a> QuizRun<'a> {
-    pub fn new(quiz: &'a Quiz, now: u64) -> Self {
+impl QuizRun {
+    pub fn new(quiz: Arc<Quiz>, now: u64) -> Self {
         let mut clock = Clock { started_at: now, open: None, spent: BTreeMap::new() };
         clock.visit(quiz.questions.first().map(|question| question.id.as_str()), now);
         Self {
-            quiz,
             drafts: quiz.questions.iter().map(Draft::new).collect(),
+            quiz,
             clock,
             place: 0,
             is_reviewing: false,
@@ -98,6 +98,10 @@ impl<'a> QuizRun<'a> {
             flagged: vec![],
             timed_out: vec![],
         }
+    }
+
+    pub fn quiz(&self) -> &Arc<Quiz> {
+        &self.quiz
     }
 
     pub fn place(&self) -> usize {
@@ -109,7 +113,7 @@ impl<'a> QuizRun<'a> {
         self.is_reviewing
     }
 
-    pub fn question(&self) -> Option<&'a Question> {
+    pub fn question(&self) -> Option<&Question> {
         self.quiz.questions.get(self.place)
     }
 
@@ -119,7 +123,7 @@ impl<'a> QuizRun<'a> {
 
     /// Changes the answer to the question on the screen. A skipped question that has an answer now is no longer skipped.
     pub fn edit(&mut self, change: impl FnOnce(&Question, &mut Draft)) {
-        if let Some(question) = self.question() {
+        if let Some(question) = self.quiz.questions.get(self.place) {
             let draft = &mut self.drafts[self.place];
             change(question, draft);
             if draft.is_ready(question) {
@@ -154,7 +158,7 @@ impl<'a> QuizRun<'a> {
 
     /// Marks the question to be looked at again, or takes the mark away.
     pub fn flag(&mut self) {
-        let Some(question) = self.question() else { return };
+        let Some(question) = self.quiz.questions.get(self.place) else { return };
         if self.flagged.contains(&question.id) {
             self.flagged.retain(|id| *id != question.id);
         } else {
@@ -193,7 +197,7 @@ impl<'a> QuizRun<'a> {
         self.leave(now);
         self.place = place.min(self.quiz.questions.len().saturating_sub(1));
         self.is_reviewing = false;
-        self.clock.visit(self.question().map(|question| question.id.as_str()), now);
+        self.clock.visit(self.quiz.questions.get(self.place).map(|question| question.id.as_str()), now);
     }
 
     /// Goes to the next question, and after the last one to the review. A
@@ -208,8 +212,8 @@ impl<'a> QuizRun<'a> {
     }
 
     pub fn skip(&mut self, now: u64) {
-        if let Some(question) = self.question().filter(|question| !self.skipped.contains(&question.id)) {
-            self.skipped.push(question.id.clone());
+        if let Some(id) = self.question().map(|question| &question.id).filter(|id| !self.skipped.contains(id)) {
+            self.skipped.push(id.clone());
         }
         self.next(now);
     }
@@ -232,7 +236,7 @@ impl<'a> QuizRun<'a> {
     pub fn result(&self, document_id: &str, now: u64) -> Deed {
         Deed::CompleteQuiz(QuizResult::new(
             document_id,
-            self.quiz,
+            &self.quiz,
             self.quiz.questions.iter().zip(&self.drafts).map(|(question, draft)| draft.answer(question)),
             self.skipped.clone(),
             self.flagged.clone(),
@@ -321,8 +325,8 @@ impl QuizResult {
 /// An exam while the learner works on it. It has one time limit for all
 /// questions, goes on while the app is closed, and shows no grade before the end.
 #[derive(Debug, Clone, PartialEq)]
-pub struct ExamRun<'a> {
-    quiz: &'a Quiz,
+pub struct ExamRun {
+    quiz: Arc<Quiz>,
     clock: ExamClock,
     pub place: usize,
     pub is_reviewing: bool,
@@ -361,9 +365,9 @@ pub fn exam_key(document_id: &str, node_id: &str) -> String {
     format!("keating:exam:{}:{}", encoded(document_id), encoded(node_id))
 }
 
-impl<'a> ExamRun<'a> {
+impl ExamRun {
     /// Starts the clock. `now` is the time on the wall.
-    pub fn new(quiz: &'a Quiz, now: u64) -> Self {
+    pub fn new(quiz: Arc<Quiz>, now: u64) -> Self {
         let clock = ExamClock {
             started_at: now,
             deadline_at: now + quiz.exam_seconds() * 1000,
@@ -372,16 +376,16 @@ impl<'a> ExamRun<'a> {
             per_question_ms: BTreeMap::new(),
         };
         Self {
-            quiz,
             clock,
             place: 0,
             is_reviewing: false,
             drafts: quiz.questions.iter().map(Draft::new).collect(),
             flagged: vec![],
+            quiz,
         }
     }
 
-    pub fn question(&self) -> Option<&'a Question> {
+    pub fn question(&self) -> Option<&Question> {
         self.quiz.questions.get(self.place)
     }
 
@@ -395,7 +399,7 @@ impl<'a> ExamRun<'a> {
 
     /// Changes the answer to the question on the screen, while there is time.
     pub fn edit(&mut self, now: u64, change: impl FnOnce(&Question, &mut Draft)) {
-        if let Some(question) = self.question().filter(|_| self.millis_left(now) > 0) {
+        if let Some(question) = self.quiz.questions.get(self.place).filter(|_| self.millis_left(now) > 0) {
             change(question, &mut self.drafts[self.place]);
         }
     }
@@ -420,7 +424,7 @@ impl<'a> ExamRun<'a> {
     }
 
     pub fn flag(&mut self) {
-        let Some(question) = self.question() else { return };
+        let Some(question) = self.quiz.questions.get(self.place) else { return };
         if self.flagged.contains(&question.id) {
             self.flagged.retain(|id| *id != question.id);
         } else {
@@ -513,7 +517,7 @@ impl<'a> ExamRun<'a> {
     }
 
     /// Goes on with an exam that was kept. It counts only for exactly the same exam.
-    pub fn read(quiz: &'a Quiz, node: &Value, saved: &str) -> Option<Self> {
+    pub fn read(quiz: Arc<Quiz>, node: &Value, saved: &str) -> Option<Self> {
         #[derive(Deserialize)]
         struct Saved {
             version: u64,
@@ -575,9 +579,9 @@ mod tests {
         .unwrap()
     }
 
-    fn quiz(document: &Document) -> &Quiz {
+    fn quiz(document: &Document) -> Arc<Quiz> {
         let Node::Quiz(quiz) = &document.nodes[0] else { panic!() };
-        quiz
+        quiz.clone().into()
     }
 
     fn mixed() -> Document {
@@ -600,7 +604,7 @@ mod tests {
     fn goes_through_a_quiz_and_hands_it_in() {
         let document = mixed();
         let quiz = quiz(&document);
-        let mut run = QuizRun::new(quiz, 1000);
+        let mut run = QuizRun::new(quiz.clone(), 1000);
         assert_eq!((run.settled(), run.seconds_left(1500)), (0, Some(120)));
         run.edit(|question, draft| draft.choose(question, "a"));
         run.flag();
@@ -637,7 +641,7 @@ mod tests {
             .map(|question| &question.id)
             .collect();
         assert_eq!(looks, ["one", "two", "four"]);
-        assert_eq!([0, 1, 2, 3].map(|place| handed_in.was_quick(quiz, place)), [true, false, true, false]);
+        assert_eq!([0, 1, 2, 3].map(|place| handed_in.was_quick(&quiz, place)), [true, false, true, false]);
         assert!(Work::new(document.clone().into()).after("z", &deed, AT, None).is_ok());
     }
 
@@ -700,7 +704,7 @@ mod tests {
             .collect();
         let document = document(questions, json!({"mode": "exam", "examTimeLimit": 60}));
         let (exam, node) = (quiz(&document), &document.json()["nodes"][0]);
-        let mut run = ExamRun::new(exam, 5000);
+        let mut run = ExamRun::new(exam.clone(), 5000);
         run.edit(6000, |question, draft| draft.assign(question, 1, "b"));
         run.flag();
         run.go_to(Some(4), 7000);
@@ -710,7 +714,7 @@ mod tests {
         assert_eq!(saved["ready"], json!({"q0": false, "q4": false}));
 
         let saved = saved.to_string();
-        let mut again = ExamRun::read(exam, node, &saved).unwrap();
+        let mut again = ExamRun::read(exam.clone(), node, &saved).unwrap();
         assert_eq!((&again, again.draft(0).rows[1].option_id.as_str(), again.is_flagged(0)), (&run, "b", true));
         assert_eq!(again.millis_left(64_000), 1000);
         // Time went on. Nothing can be changed any more, only handed in.
@@ -727,7 +731,7 @@ mod tests {
             "{}".to_owned(),
             "null".to_owned(),
         ] {
-            assert_eq!(ExamRun::read(exam, node, &wrong), None, "{wrong}");
+            assert_eq!(ExamRun::read(exam.clone(), node, &wrong), None, "{wrong}");
         }
     }
 }

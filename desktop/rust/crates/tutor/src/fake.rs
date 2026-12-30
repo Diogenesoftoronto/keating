@@ -15,7 +15,7 @@
 //! ```
 
 use std::{
-    collections::VecDeque,
+    collections::{HashMap, VecDeque},
     io,
     net::SocketAddr,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
@@ -23,6 +23,7 @@ use std::{
 };
 
 use keating_contracts::model::Model;
+use keating_core::failure::Result;
 use serde_json::{Value, json};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
@@ -34,50 +35,54 @@ use tokio::{
 use crate::{
     answers::Boxed,
     network::{Key, Keys},
+    notorganic::Safe,
 };
+
+mod answer;
+mod notorganic;
+
+use answer::Answer;
+pub use notorganic::FakeNotOrganic;
 
 /// What the server gives back for one request.
 #[derive(Debug, Clone)]
 pub struct Reply {
     status: u16,
     headers: Vec<(String, String)>,
-    /// What is sent, in pieces, each after a pause.
-    pieces: Vec<Vec<u8>>,
+    content: Content,
+    /// Before each piece.
     pause: Duration,
-    /// Whether the connection breaks off where the answer should end.
-    breaks: bool,
+    /// Sends pieces of this size, whatever they cut in two.
+    size: Option<usize>,
+    /// Breaks off after so many pieces.
+    most: Option<usize>,
+}
+
+#[derive(Debug, Clone)]
+enum Content {
+    /// A tutor's answer, in the protocol of the request.
+    Answer(Answer),
+    /// Anything else, as it is.
+    Page(Vec<u8>),
 }
 
 impl Reply {
-    fn stream(deltas: impl IntoIterator<Item = Value>, reason: &str) -> Self {
-        let chunk = |delta: Value, reason: Value| {
-            let choice = json!({ "index": 0, "delta": delta, "finish_reason": reason });
-            json!({ "id": "chatcmpl-fake", "model": "fake", "choices": [choice] })
-        };
-        let usage = json!({ "prompt_tokens": 1200, "completion_tokens": 80 });
-        let events = deltas
-            .into_iter()
-            .map(|delta| chunk(delta, Value::Null))
-            .chain([chunk(json!({}), reason.into()), json!({ "id": "chatcmpl-fake", "choices": [], "usage": usage })])
-            .map(|event| format!("data: {event}\n\n"))
-            .chain(["data: [DONE]\n\n".to_owned()]);
-        Self {
-            status: 200,
-            headers: vec![("content-type".to_owned(), "text/event-stream".to_owned())],
-            pieces: events.map(String::into_bytes).collect(),
-            pause: Duration::ZERO,
-            breaks: false,
-        }
+    fn new(status: u16, content: Content) -> Self {
+        Self { status, headers: Vec::new(), content, pause: Duration::ZERO, size: None, most: None }
+    }
+
+    fn answer(answer: Answer) -> Self {
+        Self::new(200, Content::Answer(answer)).with_header("content-type", "text/event-stream")
     }
 
     /// An answer that arrives word by word.
     pub fn text(text: &str) -> Self {
-        Self::stream(text.split_inclusive(' ').map(|word| json!({ "content": word })), "stop")
+        Self::texts(text.split_inclusive(' '))
     }
 
     /// An answer that arrives in exactly these pieces.
     pub fn texts<'a>(texts: impl IntoIterator<Item = &'a str>) -> Self {
-        Self::stream(texts.into_iter().map(|text| json!({ "content": text })), "stop")
+        Self::answer(Answer { words: texts.into_iter().map(str::to_owned).collect(), ..Answer::default() })
     }
 
     /// Asks for a tool.
@@ -87,30 +92,25 @@ impl Reply {
 
     /// Asks for several tools at once. Their ids are `call_0`, `call_1` and so on.
     pub fn tools<'a>(calls: impl IntoIterator<Item = (&'a str, Value)>) -> Self {
-        let calls = calls.into_iter().enumerate().map(|(index, (name, arguments))| {
-            let function = json!({ "name": name, "arguments": arguments.to_string() });
-            json!({ "tool_calls": [{ "index": index, "id": format!("call_{index}"), "function": function }] })
-        });
-        Self::stream(calls, "tool_calls")
+        let calls = calls.into_iter().map(|(name, arguments)| (name.to_owned(), arguments)).collect();
+        Self::answer(Answer { calls, ..Answer::default() })
     }
 
     /// A refusal, as OpenAI words it.
     pub fn refusal(status: u16, message: &str) -> Self {
-        let body = json!({ "error": { "message": message } }).to_string();
-        Self { status, headers: Vec::new(), pieces: vec![body.into_bytes()], pause: Duration::ZERO, breaks: false }
+        Self::raw(status, json!({ "error": { "message": message } }).to_string())
     }
 
     /// Any other response.
     pub fn raw(status: u16, body: impl Into<Vec<u8>>) -> Self {
-        Self { status, headers: Vec::new(), pieces: vec![body.into()], pause: Duration::ZERO, breaks: false }
+        Self::new(status, Content::Page(body.into()))
     }
 
     /// Lets the tutor think before it says anything.
     pub fn with_thoughts(mut self, thoughts: &str) -> Self {
-        let words = thoughts.split_inclusive(' ').map(|word| json!({ "reasoning_content": word }));
-        let thoughts = Self::stream(words, "stop").pieces;
-        let count = thoughts.len() - 3;
-        self.pieces.splice(0..0, thoughts.into_iter().take(count));
+        if let Content::Answer(answer) = &mut self.content {
+            answer.thoughts = thoughts.split_inclusive(' ').map(str::to_owned).collect();
+        }
         self
     }
 
@@ -120,29 +120,51 @@ impl Reply {
     }
 
     /// Waits before each piece, so that the answer can be watched while it arrives.
-    pub fn slowly(mut self, pause: Duration) -> Self {
-        self.pause = pause;
-        self
+    pub fn slowly(self, pause: Duration) -> Self {
+        Self { pause, ..self }
     }
 
     /// Sends the same bytes in pieces of this size, whatever they cut in two.
-    pub fn in_bytes(mut self, size: usize) -> Self {
-        self.pieces = self.pieces.concat().chunks(size).map(<[u8]>::to_vec).collect();
-        self
+    pub fn in_bytes(self, size: usize) -> Self {
+        Self { size: Some(size), ..self }
     }
 
     /// Sends only the beginning, and then the connection breaks off.
-    pub fn broken_after(mut self, pieces: usize) -> Self {
-        self.pieces.truncate(pieces);
-        self.breaks = true;
-        self
+    pub fn broken_after(self, pieces: usize) -> Self {
+        Self { most: Some(pieces), ..self }
     }
+
+    fn pieces(&self, path: &str) -> Vec<Vec<u8>> {
+        let mut pieces = match &self.content {
+            Content::Answer(answer) if path.ends_with("/responses") => answer.in_responses(),
+            Content::Answer(answer) => answer.in_completions(),
+            Content::Page(page) => vec![page.clone()],
+        };
+        if let Some(size) = self.size {
+            pieces = pieces.concat().chunks(size).map(<[u8]>::to_vec).collect();
+        }
+        pieces.truncate(self.most.unwrap_or(usize::MAX));
+        pieces
+    }
+}
+
+/// One request that arrived.
+#[derive(Debug, Clone)]
+pub struct Asked {
+    pub method: String,
+    pub path: String,
+    /// The names are in small letters.
+    pub headers: HashMap<String, String>,
+    /// Null when it was not JSON.
+    pub body: Value,
 }
 
 #[derive(Default)]
 struct Script {
     replies: VecDeque<Reply>,
-    asked: Vec<Value>,
+    asked: Vec<Asked>,
+    /// Lets only those who signed in come to the replies.
+    door: Option<notorganic::Door>,
 }
 
 /// The running server. It ends when this is dropped.
@@ -165,7 +187,8 @@ impl FakeModel {
     pub async fn listen(address: &str, replies: impl IntoIterator<Item = Reply>) -> io::Result<Self> {
         let listener = TcpListener::bind(address).await?;
         let address = listener.local_addr()?;
-        let script = Arc::new(Mutex::new(Script { replies: replies.into_iter().collect(), asked: Vec::new() }));
+        let script = Script { replies: replies.into_iter().collect(), ..Script::default() };
+        let script = Arc::new(Mutex::new(script));
         let server = tokio::spawn(serve(listener, script.clone()));
         Ok(Self { address, script, server })
     }
@@ -175,8 +198,13 @@ impl FakeModel {
         lock(&self.script).replies.push_back(reply);
     }
 
-    /// The requests until now, as JSON.
+    /// What was asked until now, as JSON.
     pub fn asked(&self) -> Vec<Value> {
+        lock(&self.script).asked.iter().map(|asked| asked.body.clone()).collect()
+    }
+
+    /// The same as whole requests.
+    pub fn requests(&self) -> Vec<Asked> {
         lock(&self.script).asked.clone()
     }
 
@@ -206,8 +234,38 @@ impl Drop for FakeModel {
 pub struct AnyKey;
 
 impl Keys for AnyKey {
-    fn key<'a>(&'a self, _provider: &'a str) -> Boxed<'a, keating_core::failure::Result<Option<Key>>> {
+    fn key<'a>(&'a self, _provider: &'a str) -> Boxed<'a, Result<Option<Key>>> {
         Box::pin(async { Ok(Some(Key::new("fake-key"))) })
+    }
+}
+
+/// A safe that is gone with the test.
+#[derive(Default)]
+pub struct OpenSafe(Mutex<HashMap<String, String>>);
+
+impl OpenSafe {
+    fn all(&self) -> MutexGuard<'_, HashMap<String, String>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl Safe for OpenSafe {
+    fn read<'a>(&'a self, name: &'a str) -> Boxed<'a, Result<Option<String>>> {
+        Box::pin(async move { Ok(self.all().get(name).cloned()) })
+    }
+
+    fn write<'a>(&'a self, name: &'a str, secret: String) -> Boxed<'a, Result<()>> {
+        Box::pin(async move {
+            self.all().insert(name.to_owned(), secret);
+            Ok(())
+        })
+    }
+
+    fn remove<'a>(&'a self, name: &'a str) -> Boxed<'a, Result<()>> {
+        Box::pin(async move {
+            self.all().remove(name);
+            Ok(())
+        })
     }
 }
 
@@ -219,50 +277,56 @@ async fn serve(listener: TcpListener, script: Arc<Mutex<Script>>) {
 }
 
 async fn answer(mut connection: TcpStream, script: Arc<Mutex<Script>>) -> io::Result<()> {
-    let request = read(&mut connection).await?;
+    let asked = read(&mut connection).await?;
+    let path = asked.path.clone();
     let reply = {
         let mut script = lock(&script);
-        script.asked.push(request);
-        script.replies.pop_front().unwrap_or_else(|| Reply::text("The script of this fake tutor is over."))
+        let at_the_door = script.door.as_mut().and_then(|door| door.answer(&asked));
+        script.asked.push(asked);
+        at_the_door
+            .or_else(|| script.replies.pop_front())
+            .unwrap_or_else(|| Reply::text("The script of this fake tutor is over."))
     };
     let mut head = format!("HTTP/1.1 {} Fake\r\ntransfer-encoding: chunked\r\nconnection: close\r\n", reply.status);
     reply.headers.iter().for_each(|(name, value)| head.push_str(&format!("{name}: {value}\r\n")));
     connection.write_all((head + "\r\n").as_bytes()).await?;
-    for piece in &reply.pieces {
+    for piece in reply.pieces(&path).iter().filter(|piece| !piece.is_empty()) {
         sleep(reply.pause).await;
         connection.write_all(format!("{:x}\r\n", piece.len()).as_bytes()).await?;
         connection.write_all(piece).await?;
         connection.write_all(b"\r\n").await?;
         connection.flush().await?;
     }
-    if !reply.breaks {
+    if reply.most.is_none() {
         connection.write_all(b"0\r\n\r\n").await?;
     }
     connection.shutdown().await
 }
 
-/// Reads one request and gives its body.
-async fn read(connection: &mut TcpStream) -> io::Result<Value> {
+async fn read(connection: &mut TcpStream) -> io::Result<Asked> {
     let mut bytes = Vec::new();
     let mut buffer = [0; 16 << 10];
-    let (start, length) = loop {
+    let mut more = async |bytes: &mut Vec<u8>| {
         let count = connection.read(&mut buffer).await?;
-        if count == 0 {
-            return Err(io::ErrorKind::UnexpectedEof.into());
-        }
         bytes.extend_from_slice(&buffer[..count]);
+        if count == 0 { Err(io::Error::from(io::ErrorKind::UnexpectedEof)) } else { Ok(()) }
+    };
+    let start = loop {
+        more(&mut bytes).await?;
         if let Some(end) = bytes.windows(4).position(|four| four == b"\r\n\r\n") {
-            let head = String::from_utf8_lossy(&bytes[..end]).to_lowercase();
-            let length = head.lines().find_map(|line| line.strip_prefix("content-length:")?.trim().parse().ok());
-            break (end + 4, length.unwrap_or(0));
+            break end + 4;
         }
     };
+    let head = String::from_utf8_lossy(&bytes[..start]).into_owned();
+    let mut lines = head.lines();
+    let mut words = lines.next().unwrap_or_default().split(' ').map(str::to_owned);
+    let (method, path) = (words.next().unwrap_or_default(), words.next().unwrap_or_default());
+    let headers = lines.filter_map(|line| line.split_once(':'));
+    let headers: HashMap<_, _> = headers.map(|(name, value)| (name.to_lowercase(), value.trim().to_owned())).collect();
+    let length = headers.get("content-length").and_then(|length| length.parse().ok()).unwrap_or(0);
     while bytes.len() < start + length {
-        let count = connection.read(&mut buffer).await?;
-        if count == 0 {
-            return Err(io::ErrorKind::UnexpectedEof.into());
-        }
-        bytes.extend_from_slice(&buffer[..count]);
+        more(&mut bytes).await?;
     }
-    Ok(serde_json::from_slice(&bytes[start..start + length]).unwrap_or_default())
+    let body = serde_json::from_slice(&bytes[start..start + length]).unwrap_or_default();
+    Ok(Asked { method, path, headers, body })
 }

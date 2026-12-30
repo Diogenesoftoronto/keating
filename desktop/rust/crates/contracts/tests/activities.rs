@@ -211,7 +211,8 @@ fn explored(simulation: &Simulation, settings: &Value, wanted: &Value) -> Value 
 
 /// An exam from its start at 1000.
 fn examined(quiz: &Quiz, steps: &[Value], end: u64) -> Value {
-    let mut run = ExamRun::new(quiz, 1000);
+    let quiz = Arc::new(quiz.clone());
+    let mut run = ExamRun::new(quiz.clone(), 1000);
     for step in steps {
         let at = step["at"].as_u64().unwrap();
         if let Some(place) = step.get("go") {
@@ -230,7 +231,7 @@ fn examined(quiz: &Quiz, steps: &[Value], end: u64) -> Value {
         }
     }
     let written = json!({"type": "quiz", "id": quiz.id});
-    let again = ExamRun::read(quiz, &written, &run.json(&written).to_string()).expect("the exam goes on");
+    let again = ExamRun::read(quiz.clone(), &written, &run.json(&written).to_string()).expect("the exam goes on");
     assert_eq!(again.result("lesson", end), run.result("lesson", end));
     run.result("lesson", end).intent(&quiz.id)
 }
