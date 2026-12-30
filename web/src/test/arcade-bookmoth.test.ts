@@ -49,6 +49,17 @@ describe("What the moth can eat", () => {
     expect(cards[0].cue).toBe("____ pulls the chromatids apart.");
   });
 
+  test("a word and its meaning are not dealt again when a question has asked them either way round", () => {
+    const cards = mothCards(content([
+      { type: "choice", id: "q", skill: "recall", kind: "meaning", prompt: "What does *hola* mean?", answer: "hello", distractors: ["goodbye"] },
+      { type: "choice", id: "r", skill: "recall", kind: "meaning", prompt: "How do you say “please”?", answer: "*por favor*", distractors: ["*hola*"] },
+      { type: "pair", id: "a", skill: "recall", cue: "*hola*", answer: "hello" },
+      { type: "pair", id: "b", skill: "recall", cue: "*por favor*", answer: "please" },
+      { type: "pair", id: "c", skill: "recall", cue: "*gracias*", answer: "thank you" },
+    ]));
+    expect(cards.map(card => card.itemId)).toEqual(["q", "r", "c"]);
+  });
+
   test("using an idea somewhere new weighs three times a word recalled", () => {
     const weights = new Map(mothCards(leaf).map(card => [card.skill, card.weight]));
     expect(weights.get("recall")).toBe(1);

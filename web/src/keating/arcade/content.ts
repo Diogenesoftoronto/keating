@@ -114,6 +114,9 @@ export function textKey(text: string): string {
   return text.replace(/\*+|`|[“”"]/g, "").replace(/\s+/g, " ").trim().replace(/[.,;:]+$/, "").toLowerCase();
 }
 
+/** The key of a statement, to tell whether two of them say the same: one cut short with an ellipsis is still the one it was cut from. */
+export const statementKey = (text: string): string => textKey(text.replace(/^\s*…|…(?=["”’)\s]*$)/g, ""));
+
 /** In quotation marks, with any that the words already hold turned into single ones. */
 export const quoted = (text: string): string => `“${text.replace(/“/g, "‘").replace(/”/g, "’")}”`;
 

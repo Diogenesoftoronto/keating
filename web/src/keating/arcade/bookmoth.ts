@@ -1,5 +1,5 @@
 import type { RecessQuestionKind } from "../../components/recess/types";
-import { gameItemsOf, textKey, type GameContent, type GameSkill, type GameSource } from "./content";
+import { gameItemsOf, statementKey, textKey, type GameContent, type GameSkill, type GameSource } from "./content";
 import { GAP, lineGap } from "./marks";
 import { randomInt, roundRng, shuffled } from "./rng";
 import {
@@ -122,7 +122,7 @@ export function mothCards(content: GameContent): MothCard[] {
   const cards: MothCard[] = [];
   const seen: string[] = [];
   const add = (card: MothCard) => {
-    const whole = textKey(card.cue.replace(BLANK, () => card.answer) + (BLANK.test(card.cue) ? "" : ` ${card.answer}`));
+    const whole = statementKey(card.cue.replace(BLANK, () => card.answer) + (BLANK.test(card.cue) ? "" : ` ${card.answer}`));
     if (plainLength(card.cue) > CUE_LIMIT || plainLength(card.answer) > ANSWER_LIMIT || !textKey(card.answer)) return;
     if (seen.some(other => other.includes(whole) || whole.includes(other))) return;
     seen.push(whole);
@@ -137,8 +137,10 @@ export function mothCards(content: GameContent): MothCard[] {
     const cue = blanks ? choice.prompt.replace(/^\s*Fill in:\s*/i, "").replace(/^“([\s\S]*)”$/, "$1").replace(BLANK, GAP) : choice.prompt;
     add({ ...from(choice), cue, answer: choice.answer, decoys: choice.distractors, ...(choice.kind ? { kind: choice.kind } : {}), ...(choice.format ? { format: choice.format } : {}) });
   }
-  const pairs = gameItemsOf(content, "pair");
+  const pairs = gameItemsOf(content, "pair"), asked = [...seen];
   for (const pair of pairs) {
+    // "What does *hola* mean?" has already asked it, and once is one piece of evidence.
+    if (asked.some(other => [pair.cue, pair.answer].every(side => ` ${other.replace(/[?!¿¡]/g, " ")} `.includes(` ${textKey(side)} `)))) continue;
     // The slip carries the shorter side, so a term is played on its meaning. Two short sides keep their own direction.
     const turned = plainLength(pair.answer) > 30 && plainLength(pair.answer) > plainLength(pair.cue);
     add({ ...from(pair), kind: "meaning", cue: turned ? pair.answer : pair.cue, answer: turned ? pair.cue : pair.answer, decoys: [] });

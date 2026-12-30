@@ -66,6 +66,15 @@ describe("What the press can print", () => {
     expect(print.lead).toBeUndefined();
   });
 
+  test("a wrong line is wrong in what it says and not in its grammar", () => {
+    const article = printFromChoice(question({ kind: "cloze", prompt: "Fill in: “`user` is a ____ and not the data.”", answer: "promise", distractors: ["async function", "request"] }))!;
+    expect(article.wrongs).toEqual(["`user` is an async function and not the data.", "`user` is a request and not the data."]);
+    const formula = printFromChoice(question({ kind: "cloze", prompt: "Fill in: “This is an ____ law.”", answer: "$F = ma$", distractors: ["hour"] }))!;
+    expect(formula.right).toBe("This is an $F = ma$ law.");
+    const names = printFromChoice(question({ kind: "cloze", prompt: "Fill in: “The ____ was the spark.”", answer: "assassination", distractors: ["alliance system", "Fritz Fischer"] }))!;
+    expect(names.wrongs).toEqual(["The alliance system was the spark."]);
+  });
+
   test("other questions print their answer under them, and kinds with no true line are left out", () => {
     expect(printFromChoice(question({ kind: "example", prompt: "Which is an example of mitosis?", answer: "healing a cut", distractors: ["sperm"] })))
       .toMatchObject({ lead: "Which is an example of mitosis?", right: "healing a cut", wrongs: ["sperm"] });
@@ -76,6 +85,7 @@ describe("What the press can print", () => {
     const prints = printTexts(content([
       { type: "claim", id: "c", skill: "discrimination", truth: "**Anaphase** pulls the chromatids apart.", falsehoods: ["x"] },
       question({ id: "same", kind: "cloze", prompt: "Fill in: “____ pulls the chromatids apart.”", answer: "Anaphase", distractors: ["Prophase"] }),
+      question({ id: "cut", kind: "cloze", prompt: "Fill in: “…____ the chromatids apart.”", answer: "pulls", distractors: ["pushes"] }),
       question({ id: "new", kind: "cloze", prompt: "Fill in: “____ forms two nuclei.”", answer: "Telophase", distractors: ["Prophase"] }),
     ]));
     expect(prints.map(print => print.itemId)).toEqual(["c", "new"]);

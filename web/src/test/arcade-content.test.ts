@@ -10,7 +10,7 @@ import { SKILL_BY_KIND, choiceFromQuestion, dueCardCount, gameContentFromDeck, g
 import { gameContentFromRepository } from "../keating/arcade/repository-content";
 import type { FlashcardDeck } from "../keating/flashcard-types";
 import type { HabitLesson } from "../keating/habits/lesson";
-import { recessDollarsBalanced, recessPlainText, recessQuestionCandidates } from "../keating/habits/recess-lesson";
+import { recessDollarsBalanced, recessPlainText, recessQuestionCandidates, withoutCitations } from "../keating/habits/recess-lesson";
 import { initialSrsState } from "../keating/srs";
 import { SHA, TEXTS } from "./fixtures/codebase";
 
@@ -44,6 +44,28 @@ describe("game content from a chat", () => {
     expect(stages.skill).toBe("ordering");
     expect(stages.source).toMatchObject({ turn: 1 });
     expect(recessPlainText(cells[1].text)).toContain(stages.source!.quote!);
+  });
+
+  test("a lesson beside a paper plays without its page numbers, and an abbreviation ends no sentence", () => {
+    const content = gameContentFromLesson([
+      { role: "learner", text: "How did they rule out that the signal was just noise?" },
+      { role: "tutor", text: "They compared the signal with **background** made on purpose [p. 5]. The search goes like this:\n\n1. Two detectors record the same shape [p. 2].\n2. One record is shifted in time against the other [pp. 5-6].\n3. Chance matches in the shifted data are counted [p. 6].\n\nThe **false alarm rate** is how often noise alone would look this strong, i.e. how lucky the noise would have to be [p. 6]. A **matched filter** compares the data with predicted waveforms [p. 5], e.g. those of Fig. 2. The code is in `find[0]` [src/search.ts:12-18]." },
+    ])!;
+    const [search] = gameItemsOf(content, "sequence");
+    expect(search.steps).toEqual(["Two detectors record the same shape", "One record is shifted in time against the other", "Chance matches in the shifted data are counted"]);
+    const said = JSON.stringify(content.items);
+    expect(said).not.toMatch(/\[?pp?\.|\.ts|\]\./);
+    expect(gameItemsOf(content, "claim").every(({ truth }) => !/(?:i\.e|e\.g|Fig)\.$/.test(truth))).toBe(true);
+    expect(withoutCitations("Take `row[0]` or [1, 2, 3], not xs[2].[3] See [the page](x) [12].")).toBe("Take `row[0]` or [1, 2, 3], not xs[2]. See [the page](x).");
+  });
+
+  test("a sentence with nothing left in it but the blank is not a question", () => {
+    const cues = gameItemsOf(gameContentFromLesson([
+      { role: "learner", text: "How do they know it was black holes?" },
+      { role: "tutor", text: "From the **frequency**. The **frequency** swept from 35 Hz to 250 Hz. The **chirp mass** sets how fast the frequency rises. A **black hole** is a place that light cannot leave." },
+    ])!, "choice").map(choice => choice.prompt);
+    expect(cues).not.toBeEmpty();
+    expect(cues.filter(cue => /From the ____/.test(cue))).toEqual([]);
   });
 
   test("a lesson with no list still offers the order a sentence states", () => {
