@@ -1,0 +1,31 @@
+[package]
+name = "keating-screen-arcade"
+description = "The arcade: Trace, Misprint and Bookmoth, played on a lesson, a deck, a repository or a paper."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+driver = ["keating-frame/driver", "keating-sound/fake"]
+
+[dependencies]
+gpui.workspace = true
+keating-contracts.workspace = true
+keating-core.workspace = true
+keating-frame.workspace = true
+keating-kit.workspace = true
+keating-sound.workspace = true
+keating-store.workspace = true
+regex = { version = "1", default-features = false, features = ["std", "unicode-case", "unicode-gencat", "unicode-perl"] }
+serde = { workspace = true, features = ["rc"] }
+serde_json.workspace = true
+unicode-normalization = "0.1"
+
+[dev-dependencies]
+keating-cases.workspace = true
+keating-screen-arcade = { path = ".", features = ["driver"] }
