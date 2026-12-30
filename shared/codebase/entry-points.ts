@@ -1,10 +1,10 @@
 /** Finds where a program starts, or what a library hands its users, from manifests, main functions and conventions. */
-import { baseName, directoryOf, isHelperPath } from "./classify.js";
+import { baseName, directoryOf, isHelperPath, unreadLanguage } from "./classify.js";
 import { distancesFrom, type Graph } from "./graph.js";
 import { compareText } from "./hash.js";
 import type { LinkFile, Links } from "./link.js";
 import type { DeclaredEntry, Manifest } from "./manifest.js";
-import { talkOf, type Talk } from "./readme.js";
+import { commandsOf, plainName, talkOf, type Talk } from "./readme.js";
 import type { Resolver } from "./resolve.js";
 import type { EntryPoint, EntryPointKind } from "./types.js";
 
@@ -20,6 +20,8 @@ export interface EntryInput {
 }
 
 export const MAX_ENTRIES = 40;
+/** Tests and examples looked through for what they call of a C library. */
+const MOST_CALLERS = 300;
 /** How sure each kind of evidence is to be where a reader should start. */
 const BASE: Readonly<Record<EntryPointKind, number>> = { bin: 44, "main-function": 40, exports: 38, convention: 26, script: 12 };
 
@@ -34,6 +36,15 @@ const CALLED_BY_FRAMEWORK: ReadonlyArray<readonly [languages: string, path: RegE
   ["php", /(?:^|\/)routes\/(?:web|api)\.php$/, /./, "Laravel looks here to decide which controller answers a web address."],
 ];
 
+const isHeader = (path: string) => /\.(?:h|hh|hpp|hxx)$/i.test(path);
+/** Places for tools and starting points beside the project, and for what it no longer uses. */
+const BESIDE = /^(?:misc|utils?|extras?|contrib|projects|templates?)\/|(?:^|\/)(?:deprecated|obsolete|legacy|attic|archived?|old|unused)\//i;
+/** Scripts that prepare, build or test the project. A README tells to run them too, and nothing of the project happens in them. */
+const PREPARES = /^(?:un)?(?:install|set_?up|bootstrap|autogen|configure|build|make|compile|update|upgrade|tests?|run[_-]?tests?|lint|format|deploy|release|publish|download|gradlew|mvnw)(?:[_.-]|$)/i;
+
+/** Commands that a README runs from the reader's own computer, and that a project may keep a file with the same name for. */
+const COMMON_TOOL = /^(?:pip|python|ruby|node|npm|npx|yarn|git|open|test|make|curl|wget|bash|sh|zsh|sudo|cd|ls|cat|echo|export|source|docker|brew|apt|which|env)[\d.]*$/;
+
 const sentence = (items: readonly string[]) => items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
 const code = (text: string) => `\`${text.replaceAll("`", "'")}\``;
 
@@ -45,6 +56,7 @@ function lineOf({ analysis }: LinkFile, name: string | undefined): number | unde
 /** Best first; at most 40, one per file. */
 export function findEntryPoints({ files, graph, reaches, resolver, manifests, repoName, readme }: EntryInput): EntryPoint[] {
   const talk = talkOf(readme);
+  const isItsName = (name: string) => plainName(name) === plainName(repoName);
   const position = new Map(files.map(({ path }, at) => [path, at]));
   const found: EntryPoint[] = [];
   const hasOther = files.some(({ path, category, isExample }) => category === "source" && !isExample && !path.startsWith("site/"));
@@ -54,14 +66,19 @@ export function findEntryPoints({ files, graph, reaches, resolver, manifests, re
     if (files[file]!.category !== "source" && kind !== "bin") return;
     // Scripts of a documentation site show nothing about the project.
     if (files[file]!.isExample ? /^(?:docs?|website)\//.test(path!) : /^site\//.test(path!) && hasOther) return;
-    const start = line ?? files[file]!.analysis.facts.mainLine;
+    const start = line ?? (isHeader(path!) ? undefined : files[file]!.analysis.facts.mainLine);
     found.push({ file, kind, name: name.slice(0, 200) || stem(path!), reason: reason.slice(0, 400), ...(start ? { line: start } : {}) });
   };
 
+  /** Files of packages that are never published, which only the project itself uses. */
+  const kept = new Set<number>();
   for (const manifest of manifests) {
+    // What a package made for a test declares is part of the test.
+    if (files[position.get(manifest.path) ?? -1]?.category === "test") continue;
     for (const entry of manifest.entries) declared(manifest, entry);
     if (manifest.kind !== "npm" || !manifest.name) continue;
     const main = resolver.packageFile(manifest);
+    if (manifest.isPrivate && main && position.has(main)) kept.add(position.get(main)!);
     if (manifest.exports !== undefined || manifest.entries.some(({ kind }) => kind === "exports") || (!manifest.isPrivate && !manifest.entries.length)) add(main, "exports", manifest.name, `Programs that depend on ${code(manifest.name)} import this file.`);
     else if (!manifest.entries.some(({ kind }) => kind === "bin")) add(main, "convention", manifest.name, `The ${code(manifest.name)} app is put together in this file.`);
   }
@@ -84,7 +101,7 @@ export function findEntryPoints({ files, graph, reaches, resolver, manifests, re
   }
 
   const libraries = new Set<string>();
-  for (const { path, category, analysis } of files) {
+  for (const { path, category, analysis, isExample } of files) {
     const { facts, language } = analysis;
     if (language === "html") for (const fact of facts.imports) add(resolver.resolve(path, language, fact).matches[0]?.path, "convention", baseName(path), `The page ${code(path)} loads this script.`);
     if (category !== "source") continue;
@@ -94,7 +111,8 @@ export function findEntryPoints({ files, graph, reaches, resolver, manifests, re
     if (called) add(path, "convention", name, called[3], facts.symbols.find(({ kind }) => kind === "class")?.line);
     const directory = baseName(directoryOf(path));
 
-    if (facts.mainLine) {
+    // One in a header is there to try the header out, and compiled only when somebody asks for it.
+    if (facts.mainLine && !isHeader(path)) {
       if (language === "go") {
         const module = manifests.find((manifest) => manifest.kind === "go" && manifest.dir === directoryOf(path));
         const program = directory && directory !== "cmd" ? directory : module?.name?.split("/").filter((part) => !/^v\d+$/.test(part)).pop() ?? repoName;
@@ -107,7 +125,12 @@ export function findEntryPoints({ files, graph, reaches, resolver, manifests, re
         if (name !== "build" && isBuilt) add(path, "main-function", program, `${code("fn main")} starts the ${code(program)} program here.`, facts.mainLine);
       } else if (language === "python" || language === "ruby" || language === "javascript" || language === "typescript") {
         add(path, "main-function", name, "Running this file directly starts the program.", facts.mainLine);
-      } else add(path, "main-function", name === "main" || name === "Main" || name === "Program" ? (directory && directory !== "src" ? directory : repoName) : name, `${code("main")} starts the program here.`, facts.mainLine);
+      } else {
+        // `redis-server`, as people call it, is built from `server.c`.
+        const spoken = `${repoName}-${name}`;
+        const isSpoken = new RegExp(`(?<![\\w-])${spoken.replace(/[^\w]/g, "\\$&")}(?![\\w-])`, "i").test(talk.code);
+        add(path, "main-function", name === "main" || name === "Main" || name === "Program" ? (directory && directory !== "src" ? directory : repoName) : isSpoken ? spoken : name, `${code("main")} starts the program here.`, facts.mainLine);
+      }
       continue;
     }
 
@@ -126,22 +149,40 @@ export function findEntryPoints({ files, graph, reaches, resolver, manifests, re
     } else if (language === "php") {
       if (file === "index.php" && /^(?:public|web|www|html)?$/.test(directory)) add(path, "convention", "index.php", "The web server sends every request to this file.");
     } else if (language === "shell") {
-      if (/(?:^|\/)(?:bin|sbin)\/[^/]+$/.test(path)) add(path, "bin", name, `This file is the ${code(name)} command.`);
+      const isCommand = /(?:^|\/)s?bin\/[^/]+$/.test(path) || (isItsName(name) && (!/\.\w+$/.test(file) || /(?:^|\/)libexec\/[^/]+$/.test(path)));
+      if (/(?:^|\/)[\w.-]*completions?[\w.-]*(?:\/|$)/i.test(path)) continue;
+      if (isCommand) add(path, "bin", name, `This file is the ${code(name)} command.`);
+      else if (isItsName(name) || isItsName(file)) add(path, "bin", name, "The script named after the project is where it starts.");
+      else if (path.split("/").length < 3 && !COMMON_TOOL.test(name) && !/\.\w+$/.test(file) && new RegExp(`^\\s*(?:[$%>#]\\s+)?${name.replace(/[^\w]/g, "\\$&")}(?=\\s|$)`, "m").test(talk.code)) add(path, "bin", name, `The README runs this file as the ${code(name)} command.`);
       else if (/^(?:install|setup|bootstrap|entrypoint|docker-entrypoint)(?:\.sh|\.bash)?$/.test(file)) add(path, "convention", name, `${code(file)} is run by hand or by a container to set things up.`);
     } else if (language === "swift" && file === "main.swift") add(path, "main-function", directory || repoName, "Swift runs this file from top to bottom when the program starts.");
     else if (language === "c" || language === "cpp") {
       // The public headers are what a C library hands out.
       const root = /^(?:.*\/)?include\//.exec(path)?.[0];
-      if (root && /\.(?:h|hh|hpp|hxx)$/.test(file)) libraries.add(path);
+      if (root && !isExample && !BESIDE.test(path) && isHeader(path)) libraries.add(path);
     } else if (language === "typescript" || language === "javascript") {
       if (/(?:^|\/)(?:pages\/_app|app\/layout|src\/routes\/\+layout|app\/root|src\/hooks\.server)\.[cm]?[jt]sx?$/.test(path)) add(path, "convention", name, "The web framework wraps every page in this file.");
     }
   }
 
+  // What the README runs by its path is a program, whether or not something in the file says so.
+  const commands = commandsOf(talk);
+  for (const [path, { line }] of commands) if (!PREPARES.test(baseName(path))) add(path, "main-function", stem(path), `The README runs this file with ${code(line)}.`);
+  const uses = (file: number) => commands.get(files[file]!.path)?.count ?? 0;
+
   const lines = (languages: readonly string[]) => files.reduce((sum, { category, analysis }) => sum + (category === "source" && (!languages.length || languages.includes(analysis.language ?? "")) ? analysis.code : 0), 0);
-  // Without a folder for them, the header named after the project is the public one, unless the project is a program of its own.
-  const isProgram = found.some(({ file, kind }) => (kind === "bin" || kind === "main-function") && !files[file]!.isExample);
-  if (!libraries.size && !isProgram) for (const { path, category, isExample } of files) if (category === "source" && !isExample && /\.(?:h|hh|hpp|hxx)$/.test(path) && plain(stem(path)) === plain(repoName)) libraries.add(path);
+  const programs = found.filter(({ file, kind }) => (kind === "bin" || kind === "main-function") && !files[file]!.isExample);
+  const hasOwnProgram = programs.some(({ name }) => isItsName(name));
+  // Without a folder for them, the header named after the project is the public one. A project with programs is a library too when its examples and tests are written against that header.
+  if (!libraries.size && !hasOwnProgram) files.forEach(({ path, category, isExample }, at) => {
+    if (category !== "source" || isExample || BESIDE.test(path) || !isHeader(path) || !isItsName(stem(path))) return;
+    if (!programs.length || graph.filter((edges, from) => (files[from]!.category === "test" || files[from]!.isExample) && edges.some(({ to }) => to === at)).length > 1) libraries.add(path);
+  });
+  // A shelf of small libraries has a header for each of them at the top, and a README that lists them.
+  if (!libraries.size && !hasOwnProgram) {
+    const shelf = files.filter(({ path, category, isExample }) => category === "source" && !isExample && isHeader(path) && !path.includes("/") && readme.includes(baseName(path)));
+    if (shelf.length > 2) for (const { path } of shelf) { libraries.add(path); add(path, "exports", path, `Programs that use this library write ${code(`#include "${path}"`)}.`); }
+  }
   const headers = lines(["c", "cpp"]) * 2 > lines([]) ? [...libraries].map((path) => position.get(path)!) : [];
   if (headers.length) {
     const using = new Map(headers.map((at) => [at, 0]));
@@ -150,20 +191,27 @@ export function findEntryPoints({ files, graph, reaches, resolver, manifests, re
     const { path } = files[first!]!;
     const written = path.replace(/^(?:.*\/)?include\//, "");
     add(path, "exports", written, `Programs that use this library write ${code(`#include "${written}"`)}.`);
-    // A header only declares. The file with the bodies of what it declares is where its work is done.
+    // A header only declares. The file with the bodies of what it declares is where its work is done, and first the one that everybody who tries the library out calls something of.
+    const calls = files.filter(({ category, isExample, analysis }) => (category === "test" || isExample) && analysis.masked).slice(0, MOST_CALLERS).map(({ analysis }) => new Set(analysis.masked.match(/[A-Za-z_]\w{2,}/g)));
+    const callers = (name: string) => calls.filter((words) => words.has(name)).length;
     const offered = new Set(files[first!]!.analysis.facts.symbols.filter(({ kind }) => kind === "function" || kind === "class").map((symbol) => symbol.name));
     const bodies = files.map(({ path: other, category, analysis }, at) => {
-      const own = category === "source" && /\.(?:c|cc|cpp|cxx|m|mm)$/i.test(other) ? analysis.facts.symbols.filter((symbol) => symbol.kind !== "class" && (symbol.parent ? offered.has(symbol.parent) : offered.has(symbol.name))) : [];
-      return { at, own };
-    }).filter(({ own }) => own.length).sort((a, b) => b.own.length - a.own.length || graph[b.at]!.length - graph[a.at]!.length || a.at - b.at)[0];
+      const own = category === "source" && !BESIDE.test(other) && /\.(?:c|cc|cpp|cxx|m|mm)$/i.test(other) ? analysis.facts.symbols.filter((symbol) => symbol.kind !== "class" && (symbol.parent ? offered.has(symbol.parent) : offered.has(symbol.name))) : [];
+      const called = own.map((symbol) => ({ symbol, by: callers(symbol.name) })).sort((a, b) => b.by - a.by || a.symbol.line - b.symbol.line);
+      // One line that says "not here" is no body, and a system without a feature has a file full of them.
+      const written = called.filter(({ symbol: { line, endLine } }) => endLine - line > 5);
+      return { at, own: called.map(({ symbol }) => symbol), written: written.length, called: written.reduce((sum, { by }) => sum + by, 0) };
+    }).filter(({ own }) => own.length).sort((a, b) => Number(isStandIn(files[a.at]!.path)) - Number(isStandIn(files[b.at]!.path)) || b.called - a.called || b.written - a.written || b.own.length - a.own.length || graph[b.at]!.length - graph[a.at]!.length || a.at - b.at)[0];
     if (bodies) add(files[bodies.at]!.path, "exports", written, `${sentence(bodies.own.slice(0, 3).map((symbol) => code(symbol.parent ? `${symbol.parent}::${symbol.name}` : symbol.name)))}, which ${code(written)} declares, ${bodies.own.length === 1 ? "is" : "are"} written here.`, bodies.own[0]!.line);
     // Declarations behind a macro cannot be read. The file of the same name holds what they declare.
-    else add(files.find(({ path: other, category }) => category === "source" && /\.(?:c|cc|cpp|cxx|m|mm)$/i.test(other) && stem(other) === stem(path))?.path, "exports", written, `What ${code(written)} declares is written here.`);
+    else add(files.find(({ path: other, category }) => category === "source" && !BESIDE.test(other) && /\.(?:c|cc|cpp|cxx|m|mm)$/i.test(other) && stem(other) === stem(path))?.path, "exports", written, `What ${code(written)} declares is written here.`);
   }
 
   // A library in Python, Go, Ruby or Java need not say anywhere which file its users meet first.
   if (!found.some(({ file, kind }) => !files[file]!.isExample && kind !== "script")) {
-    const top = libraryFile(files, graph, manifests) ?? likelyFile(files, graph, repoName, talk);
+    const languages = files.flatMap(({ category, analysis }) => category === "source" && analysis.language ? [{ language: analysis.language, lines: analysis.lines }] : []);
+    // Where Keating cannot take the project's own language apart, the file it can is some helper.
+    const top = libraryFile(files, graph, manifests) ?? (unreadLanguage(languages) ? null : likelyFile(files, graph, repoName, talk));
     if (top) add(files[top.file]!.path, "exports", top.name, top.reason, top.line);
   } else if (!found.some(({ kind }) => kind === "exports")) {
     const top = libraryFile(files, graph, manifests);
@@ -172,11 +220,19 @@ export function findEntryPoints({ files, graph, reaches, resolver, manifests, re
 
   const users = files.map(({ category, analysis, isExample }, at) => analysis.masked && (category === "test" || isExample) ? at : -1).filter((at) => at >= 0);
   const sources = Math.max(1, files.filter(({ category, isExample }) => category === "source" && !isExample).length);
-  // Of several programs a README names the one to start with before the tools beside it.
+  // Of several programs a README shows the one that matters most at work again and again, and names the one to start with before the tools beside it.
   const [foremost] = found.filter(({ file, kind }) => (kind === "bin" || kind === "main-function") && !files[file]!.isExample).flatMap(({ file, name }) => {
-    const at = talk.code.search(new RegExp(`(?<![\\w-])${name.replace(/[^\w]/g, "\\$&")}(?![\\w-])`));
-    return at < 0 ? [] : [{ file, at }];
-  }).sort((a, b) => a.at - b.at || a.file - b.file);
+    const spelled = name.replace(/[^\w]/g, "\\$&");
+    const runs = [...talk.code.matchAll(new RegExp(`^\\s*(?:[$%>#]\\s+)?(?:\\.{0,2}/(?:[\\w.-]+/)*)?${spelled}(?=\\s|$)`, "gm"))].map(({ index }) => index);
+    const at = runs[0] ?? talk.code.search(new RegExp(`(?<![\\w-])${spelled}(?![\\w-])`));
+    return at < 0 && !uses(file) ? [] : [{ file, at, uses: uses(file) || runs.length }];
+  }).sort((a, b) => b.uses - a.uses || a.at - b.at || a.file - b.file);
+  /** The libraries that the README shows in use before it runs one of the project's own programs. */
+  const taken = new Set(found.filter(({ kind, name }) => {
+    if (kind !== "exports") return false;
+    const at = talk.code.search(new RegExp(`\\b(?:import|from|require(?:_once|_relative)?|use|using|include)\\b[^\\n]*(?<![\\w-])${(name.split("/").pop() ?? name).replace(/[^\w]/g, "\\$&")}(?![\\w-])`));
+    return at >= 0 && (!foremost || at < foremost.at);
+  }).map(({ file }) => file));
   const scores = new Map<EntryPoint, number>();
   const measured = new Map<number, number>();
   const connection = (file: number): number => {
@@ -188,15 +244,21 @@ export function findEntryPoints({ files, graph, reaches, resolver, manifests, re
     measured.set(file, value);
     return value;
   };
-  // Among several libraries the one with the project's name is the project. Another may be used more, as the one that every test needs.
-  const isShelf = found.every(({ file, kind }) => kind === "exports" || files[file]!.isExample);
+  const isAside = (path: string) => isHelperPath(path) || BESIDE.test(path);
+  // Among several libraries the one with the project's name is the project, and more than the tools beside it. Another may be used more, as the one that every test needs.
+  const isShelf = found.every(({ file, kind }) => (kind !== "bin" && kind !== "main-function") || files[file]!.isExample || isAside(files[file]!.path));
+  // `acme-server` and `acmed` are the project itself, and `acme-cli` is a tool for it. What the README runs counts for more than a name.
+  const isMain = (name: string) => isItsName(name) || isItsName(name.replace(/(?:[-_]?(?:server|daemon)|d)$/i, ""));
+  const hasPublic = found.some(({ file, kind }) => kind === "exports" && !kept.has(file) && !files[file]!.isExample);
   for (const entry of found) {
     const { path, category, isExample } = files[entry.file]!;
     const depth = path.split("/").length - 1;
     // A Rust crate's `lib.rs` often exists to serve the programs beside it, and those are where things happen.
     const servesPrograms = entry.kind === "exports" && baseName(path) === "lib.rs" && found.some((other) => other.kind === "bin" && directoryOf(files[other.file]!.path).startsWith(directoryOf(path)));
-    const isNamesake = isShelf && plain(entry.name) === plain(repoName);
-    scores.set(entry, BASE[entry.kind] + (entry.file === foremost?.file ? 8 : 0) + (isNamesake ? 40 : 0) - (servesPrograms ? 25 : 0) + (/^(?:server|app|daemon)$/i.test(stem(path)) ? 4 : 0) - 2 * Math.min(depth, 8) + connection(entry.file) - (category !== "source" || isExample ? 60 : 0) - (isHelperPath(path) ? 20 : 0));
+    const isNamesake = isItsName(entry.name) || (isHeader(path) && isItsName(stem(path)));
+    const isShown = !taken.size && entry.file === foremost?.file;
+    const own = entry.kind === "exports" ? isNamesake && isShelf ? 40 : taken.has(entry.file) ? 14 : 0 : isMain(entry.name) && (isShown || !foremost?.uses) ? 6 : 0;
+    scores.set(entry, BASE[entry.kind] + (isShown ? 8 : 0) + own - (hasPublic && kept.has(entry.file) ? 20 : 0) - (servesPrograms ? 25 : 0) + (/^(?:server|app|daemon)$/i.test(stem(path)) ? 4 : 0) - 2 * Math.min(depth, 8) + connection(entry.file) - (category !== "source" || isExample ? 60 : 0) - (isAside(path) ? 20 : 0));
   }
   const best = new Map<number, EntryPoint>();
   for (const entry of [...found].sort((a, b) => scores.get(b)! - scores.get(a)! || compareText(files[a.file]!.path, files[b.file]!.path) || compareText(a.name, b.name))) {
@@ -212,14 +274,17 @@ export function findEntryPoints({ files, graph, reaches, resolver, manifests, re
     beside.set(place, count + 1);
     if (count > 1) scores.set(entry, scores.get(entry)! - 5 * (count - 1));
   }
-  // An example shows the project in use. A reader starts there only when there is nothing else.
-  const own = [...best.values()].filter(({ file }) => !files[file]!.isExample);
+  // An example shows the project in use. A reader starts there only when there is nothing else. Beside a library that has a name to go by, so do the programs in a folder of starting points.
+  const isLibrary = isShelf && (headers.length > 0 || found.some(({ file, kind, name }) => kind === "exports" && !BESIDE.test(files[file]!.path) && (isItsName(name) || isItsName(stem(files[file]!.path)))));
+  const own = [...best.values()].filter(({ file, kind }) => !files[file]!.isExample && !(isLibrary && kind === "main-function" && BESIDE.test(files[file]!.path)));
   return (own.length ? own : [...best.values()]).sort((a, b) => scores.get(b)! - scores.get(a)!).slice(0, MAX_ENTRIES);
 }
 
 interface LibraryFile { file: number; name: string; reason: string; line?: number }
 
 const plain = (text: string) => text.toLowerCase().replace(/[^a-z\d]/g, "");
+/** A file that stands in for another where that cannot be built or in a test, or that is there for one system among several. */
+const isStandIn = (path: string) => /(?:^|[_-])(?:stubs?|mocks?|dummy|fakes?)(?:[_-]|$)/i.test(stem(path)) || /(?:^|[/_-])(?:win(?:dows|32|nt)?|(?:free)?rtos|zephyr|android|ios|darwin|macos|cygwin|haiku|os390|aix|sunos|solaris|qnx)(?=[/_.-])/i.test(path);
 const candidatesOf = (files: readonly LinkFile[]) => files.map((file, at) => ({ ...file, at })).filter(({ category, analysis, isExample }) => category === "source" && !isExample && analysis.masked !== "");
 
 /** The file a library's users meet first, where its language settles that and no manifest does. */
@@ -235,7 +300,8 @@ function libraryFile(files: readonly LinkFile[], graph: Graph, manifests: readon
   if (module) {
     const here = candidates.filter(({ path, analysis }) => directoryOf(path) === module.dir && analysis.facts.package !== "main");
     const name = here[0]?.analysis.facts.package ?? "";
-    const [first] = here.sort((a, b) => Number(Boolean(b.analysis.facts.summary)) - Number(Boolean(a.analysis.facts.summary)) || Number(plain(stem(b.path)) === plain(name)) - Number(plain(stem(a.path)) === plain(name)) || graph[b.at]!.length - graph[a.at]!.length || a.at - b.at);
+    // A file with nothing but the comment on the package says what it is for, and shows nothing of it.
+    const [first] = here.sort((a, b) => Number(b.analysis.facts.symbols.some(({ exported }) => exported)) - Number(a.analysis.facts.symbols.some(({ exported }) => exported)) || Number(Boolean(b.analysis.facts.summary)) - Number(Boolean(a.analysis.facts.summary)) || Number(plain(stem(b.path)) === plain(name)) - Number(plain(stem(a.path)) === plain(name)) || graph[b.at]!.length - graph[a.at]!.length || a.at - b.at);
     if (first) return { file: first.at, name, reason: `Programs that import ${code(module.name!)} use the ${code(name)} package, which this file introduces.` };
   }
   return null;
@@ -252,6 +318,10 @@ function likelyFile(files: readonly LinkFile[], graph: Graph, repoName: string, 
   }).filter(({ count }) => count > 2).sort((a, b) => b.count * Math.sqrt(reach.get(b.at)!) - a.count * Math.sqrt(reach.get(a.at)!) || a.at - b.at);
   if (shown) return { file: shown.at, name: stem(files[shown.at]!.path), reason: `The README shows how to use ${code(shown.first.name)}, which this file declares.`, line: shown.first.line };
   const named = candidates.filter(isNamed);
+  // The tests of a library are written against what its users call.
+  const tests = files.flatMap(({ category }, at) => category === "test" ? [new Set(graph[at]!.map(({ to }) => to))] : []);
+  const [tested] = named.length ? [] : candidates.map(({ at, path }) => ({ at, path, count: tests.filter((used) => used.has(at)).length })).sort((a, b) => b.count - a.count || a.at - b.at);
+  if (tested && tested.count >= 5 && tested.count * 4 >= tests.length) return { file: tested.at, name: stem(tested.path), reason: "More of the tests use this file than any other." };
   const [first] = (named.length ? named : candidates).sort((a, b) => reach.get(b.at)! - reach.get(a.at)! || graph[b.at]!.length - graph[a.at]!.length || a.path.length - b.path.length || a.at - b.at);
   if (!first) return null;
   return { file: first.at, name: stem(first.path), reason: named.length ? "The file named after the project is where its users start." : candidates.length === 1 ? "It is the only file here with code that Keating can take apart." : "No file declares a start; this one draws on more of the rest than any other." };

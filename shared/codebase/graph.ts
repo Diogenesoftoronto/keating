@@ -100,10 +100,10 @@ export function cyclesOf(graph: Graph): number[][] {
   return components(graph, (edge) => !edge.reference && !edge.loose).filter((group) => group.length > 1).sort((a, b) => b.length - a.length || a[0]! - b[0]!);
 }
 
-/** Every file reachable from `from`, with its distance. */
+/** Every file reachable from `from`, with its distance. What that one brings in only when it runs counts too: it is where a program starts, and so it does run. */
 export function distancesFrom(graph: Graph, from: number): Map<number, number> {
   const distance = new Map([[from, 0]]);
-  for (const at of distance.keys()) for (const { to, loose } of graph[at]!) if (!loose && !distance.has(to)) distance.set(to, distance.get(at)! + 1);
+  for (const at of distance.keys()) for (const { to, loose } of graph[at]!) if ((!loose || at === from) && !distance.has(to)) distance.set(to, distance.get(at)! + 1);
   return distance;
 }
 
@@ -113,7 +113,7 @@ export function distancesFrom(graph: Graph, from: number): Map<number, number> {
  * way Cooper, Harvey and Kennedy describe.
  */
 export function carriedFrom(graph: Graph, from: number, weights: readonly number[]): Map<number, number> {
-  const onwards = (at: number): number[] => graph[at]!.filter(isFirm).map(({ to }) => to);
+  const onwards = (at: number): number[] => graph[at]!.filter((edge) => at === from || isFirm(edge)).map(({ to }) => to);
   const finished: number[] = [];
   const seen = new Set([from]);
   const open = [{ at: from, ways: onwards(from), next: 0 }];
@@ -163,7 +163,7 @@ const WAYS = 12;
  * for files that would only stretch a path. A path never visits a file twice.
  */
 export function pathsFrom(graph: Graph, from: number, worth: readonly number[], limit: number, longest: number): WeighedPath[] {
-  const onwards = (at: number): number[] => [...new Set(graph[at]!.filter(isFirm).map(({ to }) => to))].filter((to) => Number.isFinite(worth[to]!));
+  const onwards = (at: number): number[] => [...new Set(graph[at]!.filter((edge) => at === from || isFirm(edge)).map(({ to }) => to))].filter((to) => Number.isFinite(worth[to]!));
   const inOrder = (a: WeighedPath, b: WeighedPath): number => {
     if (a.score !== b.score) return b.score - a.score;
     const at = a.files.findIndex((file, step) => file !== b.files[step]);
