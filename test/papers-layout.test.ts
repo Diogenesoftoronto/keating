@@ -293,6 +293,17 @@ describe("readLayout", () => {
     expect(readLayout([page(1, [...lead.runs.slice(0, -1), { ...run(first, 60, lead.next - 12), width: 460 }, run(second, 60, lead.next)])])[0]!.blocks.map(({ text }) => text).join(" ")).toContain(expected);
   });
 
+  test("a heading goes with its paragraph when that runs on overleaf, behind the notes of the page", () => {
+    const text = prose(61, 24);
+    const cut = text.lastIndexOf(" ", 900);
+    const read = readLayout([
+      page(1, [run("Introduction", 60, 60, 12, "bold"), ...set(prose(62, 20), 60, 80, 460).runs, run("Method", 60, 520, 12, "bold"), ...set(text.slice(0, cut), 60, 540, 460).runs, run("1", 60, 697, 5), run("Asked twice, a week apart.", 64, 700, 8)]),
+      page(2, [...set(text.slice(cut + 1), 60, 60, 460).runs, run("Results", 60, 300, 12, "bold"), ...set(prose(63, 20), 60, 320, 460).runs]),
+    ]);
+    expect(read[0]!.blocks.map(({ kind, text }) => kind === "heading" ? text : kind)).toEqual(["Introduction", "paragraph", "note", "Method", "paragraph"]);
+    expect(read[1]!.blocks[0]).toMatchObject({ kind: "paragraph", continues: true });
+  });
+
   test("keeps the first lines of a page that starts higher than the others", () => {
     const pages = Array.from({ length: 9 }, (_, at) => page(at + 1, [run("ADA EXAMPLE", 60, 40, 8), ...set(prose(100 + at, 20), 60, at === 3 ? 68 : 110, 460).runs]));
     const read = readLayout(pages);

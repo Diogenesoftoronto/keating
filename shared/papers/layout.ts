@@ -1152,13 +1152,15 @@ function finishWord(last: Block, block: Block, vocabulary: Vocabulary): void {
 
 const APART: ReadonlySet<BlockKind> = new Set(["note", "figure", "table", "caption"]);
 
-/** Moves `block` past the notes and figures on one side of it, when nothing else stands there. */
+/** Moves `block` past the notes and figures on one side of it, when nothing else stands there. The heading above it goes along. */
 function moveTo(end: "first" | "last", block: Block, blocks: Block[]): void {
   const at = blocks.indexOf(block);
   const beyond = end === "first" ? blocks.slice(0, at) : blocks.slice(at + 1);
   if (!beyond.length || !beyond.every(({ kind }) => APART.has(kind))) return;
-  blocks.splice(at, 1);
-  if (end === "first") blocks.unshift(block); else blocks.push(block);
+  let from = at;
+  while (blocks[from - 1]?.kind === "heading") from--;
+  const moved = blocks.splice(from, at + 1 - from);
+  if (end === "first") blocks.unshift(...moved); else blocks.push(...moved);
 }
 
 const FULL_STOP = /[.?!:]["”’')\]\d]*$/;
