@@ -189,6 +189,9 @@ function briefArgs(args: unknown): string {
   return entries.join(", ");
 }
 
+/** A command answers with a whole report, such as what is on record about the learner. A failure needs far less. */
+const REPORT_CHARS = 20_000;
+
 /** The quiz tool asks through Pi's own dialogs, with the level of each question before it. */
 const QUIZ_QUESTION = /^\[(recall|comprehension|application|analysis|transfer)\] ([^]+)$/;
 
@@ -1025,7 +1028,7 @@ export class HostController {
     switch (request.method) {
       case "notify":
         if (request.message?.startsWith(PI_UI_ACTION_RESULT_PREFIX)) return;
-        if (request.message) this.append(request.notifyType === "error" ? "error" : "notice", "Keating", sanitizeDiagnostic(request.message));
+        if (request.message) this.append(request.notifyType === "error" ? "error" : "notice", "Keating", sanitizeDiagnostic(request.message, request.notifyType === "error" ? undefined : REPORT_CHARS));
         return;
       case "setStatus":
         this.surface.setStatus(request.statusText || "Ready");

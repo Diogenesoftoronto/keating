@@ -199,6 +199,18 @@ test("/feedback with invalid signal shows usage", async () => {
   assert.ok(ctx.notifications[0].message.includes("Usage"));
 });
 
+test("/learner-state, /timeline and /due show what they found and leave the learner's message alone", async () => {
+  const { pi, ctx } = await setup();
+  await pi.commands.get("feedback")!.handler("confused derivative" as any, ctx);
+  ctx.notifications.length = 0;
+  for (const name of ["learner-state", "timeline", "due"]) await pi.commands.get(name)!.handler("" as any, ctx);
+  const [record, timeline, due] = ctx.notifications.map(({ message }) => message);
+  assert.match(record!, /1 confusing[\s\S]*Not on record/);
+  assert.match(timeline!, /Derivative[\s\S]*Saved to /);
+  assert.match(due!, /# Due Topics/);
+  assert.equal(ctx.editorText, "");
+});
+
 test("/bench with empty args runs suite", async () => {
   const { pi, ctx } = await setup();
   await pi.commands.get("bench")!.handler("" as any, ctx);

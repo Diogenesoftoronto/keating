@@ -376,8 +376,7 @@ export default function hyperteacher(pi: any): void {
     description: "Show what is on record about you: answers, reactions, misconceptions and sessions.",
     handler: async (_args: string[], ctx: any) => {
       const state = await loadLearnerState(learnerStatePath(ctx.cwd));
-      ctx.ui.setEditorText(learnerReportLines(state).join("\n"));
-      info(ctx, "Learner profile loaded.");
+      info(ctx, learnerReportLines(state).join("\n"));
     }
   });
 
@@ -385,8 +384,7 @@ export default function hyperteacher(pi: any): void {
     description: "Show the engagement timeline for all covered topics, sorted by review urgency.",
     handler: async (_args: string[], ctx: any) => {
       const artifact = await timelineArtifact(ctx.cwd);
-      ctx.ui.setEditorText(artifact.markdown);
-      info(ctx, `Engagement timeline saved to ${relative(ctx.cwd, artifact.reportPath)}`);
+      info(ctx, `${artifact.markdown}\nSaved to ${relative(ctx.cwd, artifact.reportPath)}`);
     }
   });
 
@@ -394,12 +392,7 @@ export default function hyperteacher(pi: any): void {
     description: "Show topics that are due for review based on spaced repetition.",
     handler: async (_args: string[], ctx: any) => {
       const artifact = await dueTopicsArtifact(ctx.cwd);
-      ctx.ui.setEditorText(artifact.markdown);
-      if (artifact.count === 0) {
-        info(ctx, "All topics are up to date! No reviews needed.");
-      } else {
-        info(ctx, `${artifact.count} topic${artifact.count === 1 ? "" : "s"} due for review.`);
-      }
+      info(ctx, artifact.markdown);
     }
   });
 

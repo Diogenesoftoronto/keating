@@ -130,6 +130,15 @@ describe("OpenTUI host controller", () => {
     ]);
   });
 
+  test("prints a whole report from a command, and only the start of a long failure", () => {
+    const h = harness();
+    const report = Array.from({ length: 60 }, (_, line) => `Topic ${line}: answered twice`).join("\n");
+    h.emit({ type: "extension_ui_request", id: "n", method: "notify", message: report, notifyType: "info" });
+    h.emit({ type: "extension_ui_request", id: "f", method: "notify", message: report, notifyType: "error" });
+    expect(h.entries.at(-2)?.body).toBe(report);
+    expect(h.entries.at(-1)?.body.length).toBeLessThanOrEqual(700);
+  });
+
   test("a quiz question is printed for the terminal, and answered in the tutor's own words", async () => {
     const asked: Array<{ title: string; options: string[] }> = [];
     const h = harness(undefined, {}, {
@@ -226,6 +235,22 @@ describe("OpenTUI host controller", () => {
     const plain = harness();
     plain.emit(graded("correct"));
     expect(plain.entries.at(-1)!.kind).toBe("artifact");
+  });
+
+  test("shows a quiz answered or closed in its dialogs as done, and never asks it again", () => {
+    const h = harness();
+    const quiz = { topic: "Limits", questions: [{ id: "a", question: "Why?" }] };
+    const finish = (toolName: string, details: object, text = "Objective score: 0/0.") =>
+      h.emit({ type: "tool_execution_end", toolName, isError: false, result: { content: [{ type: "text", text }], details } });
+    finish("quiz", { quiz, answers: { a: "Because." } });
+    expect(h.entries.at(-1)).toMatchObject({ kind: "artifact", title: "Quiz: Limits" });
+    expect(h.entries.at(-1)!.body).toContain("→ Because.");
+    finish("quiz", { topic: "Limits", closedAfter: 0 }, "The learner closed the quiz after 0 of 1 answers.");
+    expect(h.entries.at(-1)).toMatchObject({ kind: "tool", body: "The learner closed the quiz after 0 of 1 answers." });
+    expect(h.controller.getActiveUiDocument()).toBeNull();
+    // Without a dialog to ask in, the questions themselves are the result.
+    finish("quiz", { quiz });
+    expect(h.controller.getActiveUiDocument()?.nodes[0]).toMatchObject({ type: "quiz", questions: [{ id: "a" }] });
   });
 
   test("reports a terminal tool event without a result as an error", () => {
