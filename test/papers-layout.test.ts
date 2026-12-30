@@ -413,6 +413,24 @@ describe("readLayout", () => {
       expect(block.formulas).toBeUndefined();
     });
 
+    test("a sum hangs from its top too, and stays in its line, also under a root", () => {
+      const sum = (x: number) => [{ ...run("∑", x, 104.5), width: 9 }, small("n", x + 9, 107.5, 4), small("i=1", x + 9, 115, 9), run("x", x + 18, 112), small("i", x + 23, 113.5, 2)];
+      for (const [parts, right, text] of [[sum(155), 184, "∑ni=1xi"], [[{ ...run("√", 155, 101, 10), width: 10 }, ...sum(165)], 194, "√∑ni=1xi"]] as const) {
+        const block = within([...parts], right);
+        expect(block.text).toContain(`the scale of it is ${text} for each of them`);
+        expect(block.formulas).toHaveLength(1);
+        // The picture is of its own line, not of the one above, where the sign begins.
+        expect(block.formulas![0]!.y + block.formulas![0]!.height).toBeGreaterThan(114);
+      }
+    });
+
+    test("what stands under the upper part of a fraction is in the same line, however low", () => {
+      const block = within([small("e", 155, 107.7, 4), { ...run("a", 159, 104.9, 5), width: 3 }, small("∑", 150, 112.6, 7), { ...run("j", 157, 120.5, 5), width: 2 }, small("e", 160, 118, 4), { ...run("b", 164, 114, 5), width: 3 }], 172);
+      expect(block.kind).toBe("paragraph");
+      expect(block.text).toMatch(/^We solve .* the scale of it is .* for each of them, and use that .* same thing\.$/);
+      expect(block.formulas).toHaveLength(1);
+    });
+
     test("one that the letters do not settle is shown as it is printed", () => {
       // Where the root ends cannot be told from the letters.
       const block = within([{ ...run("√", 155, 104, 10), width: 8 }, run("d", 163, 112), run("k + 1", 168, 112)], 196);
@@ -507,6 +525,13 @@ describe("readLayout", () => {
       const both = readLayout([page(1, [run("Contents", 60, 60, 12, "bold"), ...names.flatMap((name, at) => entry(name, at + 1, 90 + at * 16)), run("1 Introduction", 60, 260, 12, "bold"), ...set(prose(220, 9), 60, 280, 460).runs]), page(2, [run("2 Approach", 60, 60, 12, "bold"), ...set(prose(221, 9), 60, 80, 460).runs])]);
       expect(kinds(both.slice(0, 1))).toEqual(["heading1", "figure", "heading1", "paragraph"]);
     });
+  });
+
+  test("a large first letter keeps the words apart where the lines beside and under it end", () => {
+    const beside = ["ublished findings are", "sometimes refuted by later", "evidence, with some confusion"].map((line, at) => ({ ...run(line, 70, 117.4 + at * 11, 9), width: 125 }));
+    const under = ["and disappointment. Refutation and", "controversy is seen across the range of", "research designs, from early trials to"].map((line, at) => ({ ...run(line, 45, 150.4 + at * 11, 9), width: 150 }));
+    const [block] = readLayout([page(1, [{ ...run("P", 45, 139.4, 42.3), width: 24.6 }, ...beside, ...under, run("the most modern research.", 45, 183.4, 9), ...set(prose(230, 9), 45, 260, 150, { size: 9 }).runs])])[0]!.blocks;
+    expect(block!.text).toContain("Refutation and controversy is seen");
   });
 
   test("a word that only begins like two is put together again", () => {

@@ -148,12 +148,21 @@ function decoded(pages: readonly PageText[]): readonly PageText[] {
 /** The bar of a root, in fonts that build it from many short ones and give each the letters "ffi". */
 const ROOT_BAR = /^(?:ffi|\ufb03){2,}$/;
 
-/** A root's sign on the line of what stands under it. TeX hangs the sign from its top, which is far above, and other files store it as "p" and its bar as "ffiffiffi". */
+/** Signs that TeX hangs from their top inside a line of text, which is this much of their size above the line. */
+const LARGE_SIGN = /^[∑∏∫∐∪∩⊎⊕⊗⊙⊔∧∨]$/u;
+const HANGS = 0.78;
+
+/** A large sign on the line that it belongs to, and a root's sign on the line of what stands under it. TeX hangs the sign from its top, which is far above, and other files store it as "p" and its bar as "ffiffiffi". */
 function rooted(pages: readonly PageText[]): readonly PageText[] {
   return pages.map((page) => {
     const bars = page.runs.filter((run) => ROOT_BAR.test(run.text.trim()));
-    if (!bars.length && !page.runs.some((run) => run.text.trim() === "√")) return page;
+    if (!bars.length && !page.runs.some((run) => run.text.trim() === "√" || LARGE_SIGN.test(run.text.trim()))) return page;
     const runs = page.runs.filter((run) => !bars.includes(run));
+    for (const [at, sign] of runs.entries()) {
+      if (!LARGE_SIGN.test(sign.text.trim())) continue;
+      const line = runs.slice(Math.max(0, at - 4), at + 9).find((run) => run !== sign && run.text.trim() !== "" && run.size > 0.86 * sign.size && near(run.y - sign.y, HANGS * sign.size, 0.06 * sign.size) && Math.abs(run.x - sign.x) < 8 * sign.size + run.width);
+      if (line) runs[at] = { ...sign, y: line.y };
+    }
     for (const [at, sign] of runs.entries()) {
       if (sign.text.trim() !== "√") continue;
       const under = runs.slice(at + 1, at + 4).find((run) => run.text.trim() !== "");
@@ -242,12 +251,15 @@ function linesOf(runs: readonly TextRun[]): Line[] {
       const gap = run.x - group.right;
       const alike = near(run.size, group.size, height * 0.14);
       const rise = group.y - run.y;
+      const last = group.runs.at(-1)!;
+      // What stands under the upper part of a fraction, and what goes on there, may be lower than an index.
+      const over = group.y - last.y;
+      const under = last.size < 0.86 * group.size && (over < -0.5 * group.size || (over > 0.12 * group.size && gap < -0.3 * run.size));
       // Small letters may sit above or below, one over the other; the rest share a baseline.
       const level = alike ? Math.abs(rise) <= 0.2 * height
-        : run.size < group.size ? rise < 0.8 * height && rise > -0.5 * height
+        : run.size < group.size ? rise < 0.8 * height && rise > (under ? -0.9 : -0.5) * height
           : -rise < 0.8 * height && -rise > -0.5 * height;
       // The index of an index, as under the root in a fraction, stands lower than any index of the line itself.
-      const last = group.runs.at(-1)!;
       const nested = run.size < 0.86 * last.size && last.size < 0.86 * group.size && Math.abs(run.y - last.y) < 0.5 * last.size && Math.abs(gap) < 0.3 * last.size;
       // A section's number may stand further from its name than two cells of a table do from each other.
       const names = group.runs.length === 1 && alike && level && run.font === last.font && SECTION_NUMBER.test(last.text.trim()) && /^\s?\p{Lu}/u.test(run.text);
