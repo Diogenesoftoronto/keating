@@ -1255,6 +1255,19 @@ body .recess-row > button.keating-select.keating-select {
   cursor: pointer;
   touch-action: manipulation;
 }
+/* The lanes are too narrow to read in: the answers stand here in full, and each lane shows its number. */
+.recess-gate-keys[data-listed="true"] { display: grid; }
+.recess-gate-keys[data-listed="true"] button {
+  display: flex;
+  align-items: center;
+  min-height: 38px;
+  padding-block: 4px;
+  font: 600 0.8rem/1.25 var(--recess-ui);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.recess-gate-lanes[data-listed="true"] > span { min-width: 0; font-size: 1.1rem; }
+.recess-gate-lanes[data-listed="true"] .recess-choice-n { margin: 0; }
 @media (hover: hover) {
   .recess-gate-keys button:hover {
     border-color: var(--recess-green);
@@ -1325,8 +1338,6 @@ body .recess-row > button.keating-select.keating-select {
   box-shadow: var(--recess-shadow-btn);
   font: 600 0.82rem/1.3 var(--recess-ui);
   text-align: center;
-  overflow-wrap: anywhere;
-  hyphens: auto;
   transition-property: opacity, border-color, background-color;
   transition-duration: 150ms;
   transition-timing-function: ease-out;

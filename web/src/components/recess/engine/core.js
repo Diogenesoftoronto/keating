@@ -277,6 +277,7 @@ export const Recess = (function () {
      */
     G.placeGate = function (y) {
       const Gt = G.gates; if (!Gt || Gt.mode === "targets" || Gt.st !== 0 || Gt.y >= 0) return;
+      Gt.side = 0; // the side he was on of a gate nobody could see yet means nothing
       Gt.y = clamp(y, 40, G.H * 0.6); Gt.hold = Math.max(0.6, Gt.read - Math.max(0, P.y - Gt.y) / Gt.fall);
     };
     // One answer in the results. A question asked again keeps its first answer, and notes how the second look went.
