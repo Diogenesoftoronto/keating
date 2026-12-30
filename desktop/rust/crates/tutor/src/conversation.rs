@@ -8,7 +8,7 @@ use std::{
 
 use jiff::tz::TimeZone;
 use keating_contracts::{
-    message::{Message, StopReason, ToolCall},
+    message::{Message, Role, StopReason, ToolCall},
     model::{Model, ThinkingLevel},
 };
 use keating_core::failure::{Result, told};
@@ -19,9 +19,9 @@ use tokio_util::sync::CancellationToken;
 use crate::{
     answer::Change,
     answers::{Answers, Boxed, Live, Step},
-    arguments, clock, history, network,
+    arguments, clock, history, network, offline,
     tool::{Call, Outcome, Tool, Trust},
-    trouble::Trouble,
+    trouble::{Kind, Trouble},
 };
 
 /// How often a tutor may use tools and think again before it must have answered.
@@ -36,6 +36,8 @@ const STOPPED: &str = "Response stopped";
 pub struct Brief {
     /// The system prompt.
     pub system: String,
+    /// The one for a small model on this computer. It can neither read so much nor use tools.
+    pub short: String,
     pub tools: Vec<Arc<dyn Tool>>,
 }
 
@@ -163,11 +165,18 @@ impl Conversation {
         (state.messages.iter().chain(&state.draft).cloned().collect(), events)
     }
 
-    /// The conversation as it should be saved now. An answer that still arrives is marked as unfinished.
+    /// The conversation as it should be saved now, with what the tutor has not read yet. When Keating ends before the
+    /// tutor is done, the learner finds an unfinished answer, and can have it written again.
     pub fn to_save(&self) -> Vec<Message> {
         let state = self.0.lock();
         let draft = state.draft.clone().map(history::interrupted);
-        state.messages.iter().cloned().chain(draft).collect()
+        let mut messages: Vec<_> = state.messages.iter().cloned().chain(draft).collect();
+        messages.extend_from_slice(&state.waiting);
+        let has_answer = messages.last().is_none_or(|last| last.role() == Role::Assistant);
+        if state.stop.is_some() && !has_answer {
+            messages.push(history::interrupted(Message::answer(&state.model, clock::now())));
+        }
+        messages
     }
 
     pub fn session(&self) -> &str {
@@ -238,7 +247,7 @@ impl Lesson {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    async fn work(self: Arc<Self>, stop: CancellationToken) {
+    async fn work(self: Arc<Self>, mut stop: CancellationToken) {
         loop {
             let (lesson, token) = (self.clone(), stop.clone());
             let has_fault = tokio::spawn(async move { lesson.turn(&token).await }).await.is_err();
@@ -248,11 +257,20 @@ impl Lesson {
                 let failure = network::failure(&state.model, OWN_FAULT);
                 state.add_answer(failure);
             }
-            if stop.is_cancelled() || !state.take_waiting() {
+            if !state.take_waiting() {
                 state.stop = None;
                 let trouble = state.messages.last().and_then(Trouble::of_answer);
+                if let Some(trouble) = trouble.as_ref().filter(|trouble| trouble.kind != Kind::Aborted) {
+                    let status = trouble.status.map(|status| format!(", status {status}")).unwrap_or_default();
+                    keating_core::note!("an answer broke off: {} ({}{status})", trouble.title, state.model.provider());
+                }
                 state.tell(Event::Resting(trouble));
                 return;
+            }
+            if stop.is_cancelled() {
+                // The learner wrote this after they had stopped the tutor.
+                stop = CancellationToken::new();
+                state.stop = Some(stop.clone());
             }
         }
     }
@@ -294,11 +312,13 @@ impl Lesson {
             let draft = Message::answer(&state.model, clock::now());
             state.draft = Some(draft.clone());
             state.tell(Event::Answering(draft));
+            let is_small = state.model.provider() == offline::ID;
+            let (system, tools) = if is_small { (&brief.short, &[][..]) } else { (&brief.system, &brief.tools[..]) };
             Step {
                 model: state.model.clone(),
-                system: brief.system.clone(),
+                system: system.clone(),
                 messages: history::for_model(&state.messages, &TimeZone::system()),
-                tools: brief.tools.iter().map(|tool| tool.text().clone()).collect(),
+                tools: tools.iter().map(|tool| tool.text().clone()).collect(),
                 thinking: state.thinking,
                 max_tokens: None,
                 temperature: None,
@@ -313,9 +333,12 @@ impl Lesson {
         };
         let mut state = self.lock();
         let draft = state.draft.take();
-        let answer = answer
+        let began = draft.as_ref().and_then(Message::timestamp);
+        let mut answer = answer
             .or_else(|| draft.map(stopped))
             .unwrap_or_else(|| stopped(Message::answer(&state.model, clock::now())));
+        // The activities in it are named after this time. The learner's work in them would not be found again.
+        answer.set("timestamp", began);
         state.add_answer(answer.clone());
         answer
     }
@@ -342,7 +365,10 @@ impl Lesson {
                 match checked.and_then(|()| arguments::check(tool.text(), &arguments).map_err(told)) {
                     Ok(arguments) => {
                         let (session, trust) = (self.session.clone(), trust.clone());
-                        run(tool.clone(), Call { id, arguments, session, trust, stop: stop.child_token() }).await
+                        let is_theirs = |message: &&Message| message.role() == Role::User;
+                        let said = self.lock().messages.iter().filter(is_theirs).cloned().collect();
+                        let stop = stop.child_token();
+                        run(tool.clone(), Call { id, arguments, session, said, trust, stop }).await
                     }
                     Err(failure) => Err(failure),
                 }

@@ -17,7 +17,7 @@ pub struct Provider {
     /// Its models and its key are known under this name.
     #[serde(default)]
     pub name: String,
-    /// `ollama`, `llama.cpp`, `vllm`, `lmstudio`, `openai-completions`, `openai-responses` or `anthropic-messages`.
+    /// `ollama`, `llama.cpp`, `vllm`, `lmstudio`, `gateway`, `synthetic`, `openai-completions`, `openai-responses` or `anthropic-messages`.
     #[serde(rename = "type", default)]
     pub kind: String,
     #[serde(rename = "baseUrl", default)]
@@ -44,6 +44,28 @@ impl Provider {
     /// where they are encrypted, and never writes one here.
     pub fn key_beside_it(&self) -> Option<&str> {
         self.rest.get("apiKey")?.as_str().filter(|key| !key.is_empty())
+    }
+
+    /// The name of its key among the others. Its own name could be that of a provider, such as `openai`.
+    pub fn key_name(&self) -> String {
+        format!("server:{}", self.id.to_lowercase())
+    }
+
+    /// For when the key has found a better place, or none.
+    pub fn forget_key_beside_it(&mut self) {
+        self.rest.remove("apiKey");
+    }
+
+    /// Which gateway it is, when `kind` is `gateway`: `bifrost`, `plexus`, `litellm` or `generic`.
+    pub fn gateway(&self) -> Option<&str> {
+        self.rest.get("gatewayKind")?.as_str()
+    }
+
+    pub fn set_gateway(&mut self, gateway: Option<&str>) {
+        match gateway {
+            Some(gateway) => drop(self.rest.insert("gatewayKind".to_owned(), gateway.into())),
+            None => drop(self.rest.remove("gatewayKind")),
+        }
     }
 }
 

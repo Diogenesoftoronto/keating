@@ -4,7 +4,8 @@
 
 use std::{
     borrow::Cow,
-    collections::VecDeque,
+    collections::{HashMap, VecDeque},
+    mem,
     path::{Path, PathBuf},
     pin::Pin,
     sync::{Arc, Mutex, MutexGuard, PoisonError, Weak},
@@ -15,10 +16,10 @@ use std::{
 use keating_core::{
     credentials::PROVIDER_KEYS_STORE,
     failure::{Failure, Result, told},
-    json::whole_letters,
+    json::{units, whole_letters},
 };
 use serde::{Serialize, de::DeserializeOwned, ser::SerializeStruct};
-use serde_json::{json, value::RawValue};
+use serde_json::{Value, json, value::RawValue};
 use tokio::{
     sync::{Notify, oneshot, watch},
     time::timeout,
@@ -30,6 +31,10 @@ use crate::keeper::{Keeper, Service};
 pub(crate) const MAX_VALUE: usize = 14 * 1024 * 1024;
 /// So much is written in one step, unless a single batch is larger.
 const MAX_STEP: usize = 4 * 1024 * 1024;
+/// The host ends when a request has more than 32 MiB. A conversation and its entry in the list always fit in this.
+const MAX_BATCH: usize = 30 * 1024 * 1024;
+/// The Electron app takes no longer names.
+const MAX_NAME: usize = 512;
 const FIRST_PAUSE: Duration = Duration::from_secs(2);
 const LONGEST_PAUSE: Duration = Duration::from_secs(60);
 const NOT_SAVED: &str = "Keating could not save your last changes. It keeps them and tries again.";
@@ -55,7 +60,7 @@ impl Change {
             return Err(told("Provider credentials require secure credential storage."));
         }
         let value = serde_json::value::to_raw_value(value).map_err(Failure::hidden)?;
-        if value.get().len() > MAX_VALUE {
+        if key.len() + value.get().len() > MAX_VALUE {
             return Err(told(
                 "This is too large to be saved as one piece: all its text, pictures and files together may have 14 \
                  MB. Start a new conversation for the rest.",
@@ -72,9 +77,18 @@ impl Change {
         self.store == store && self.key == key
     }
 
+    /// Its length on the way to the host.
     fn size(&self) -> usize {
-        self.key.len() + self.value.as_ref().map_or(0, |value| value.get().len())
+        64 + self.store.len() + 2 * self.key.len() + self.value.as_ref().map_or(0, |value| value.get().len())
     }
+}
+
+/// Whether the store can keep this and find it again. What comes from another app or from a file is asked this first.
+pub(crate) fn takes(key: &str, value: &Value) -> bool {
+    // The lists of the store end before the names that begin with an emoji.
+    let begins = key.chars().next().is_some_and(|first| first < '\u{ffff}');
+    let is_name = begins && units(key) <= MAX_NAME && !key.contains(char::is_control);
+    is_name && key.len() + value.to_string().len() <= MAX_VALUE
 }
 
 impl Serialize for Change {
@@ -138,9 +152,32 @@ struct Queue {
     /// On its way to the disk.
     writing: Vec<Batch>,
     waiting: VecDeque<Batch>,
+    /// How many changes were handed in for each store.
+    counts: HashMap<Cow<'static, str>, u64>,
 }
 
 impl Queue {
+    fn count(&self, store: &str) -> u64 {
+        self.counts.get(store).copied().unwrap_or_default()
+    }
+
+    /// Takes changes that belong together. More than the host takes at once is written one part after the other.
+    fn hand_in(&mut self, changes: Vec<Change>) -> Saving {
+        let (reply, saving) = Saving::new();
+        let (mut part, mut size) = (Vec::new(), 0);
+        for change in changes {
+            *self.counts.entry(change.store.clone()).or_default() += 1;
+            size += change.size();
+            if size > MAX_BATCH {
+                size = change.size();
+                self.push(Batch { changes: mem::take(&mut part), done: Vec::new() });
+            }
+            part.push(change);
+        }
+        self.push(Batch { changes: part, done: vec![reply] });
+        saving
+    }
+
     fn push(&mut self, mut batch: Batch) {
         self.waiting.retain_mut(|earlier| {
             let is_replaced = earlier.is_replaced_by(&batch);
@@ -175,9 +212,11 @@ impl Queue {
         (!self.writing.is_empty()).then(|| serde_json::to_string(&step).expect("changes are JSON"))
     }
 
-    /// Everyone whose changes are in this step learns how it went.
+    /// Everyone whose changes are in this step learns how it went. When it
+    /// failed, so do those behind it: nothing is written before it.
     fn answer(&mut self, result: &Result<()>) {
-        for done in self.writing.iter_mut().flat_map(|batch| batch.done.drain(..)) {
+        let behind = self.waiting.iter_mut().filter(|_| result.is_err());
+        for done in self.writing.iter_mut().chain(behind).flat_map(|batch| batch.done.drain(..)) {
             let _ = done.send(result.clone());
         }
     }
@@ -226,10 +265,33 @@ impl Writer {
 
     /// Hands in changes that belong together. Their order is that of these calls.
     pub fn write(&self, changes: Vec<Change>) -> Saving {
-        let (reply, saving) = Saving::new();
-        lock(&self.0.queue).push(Batch { changes, done: vec![reply] });
+        let saving = lock(&self.0.queue).hand_in(changes);
         self.0.signals.news.notify_one();
         saving
+    }
+
+    /// Changes something by what an entry holds now. `change` is asked again
+    /// when the learner did something in the same store in the meantime, and
+    /// this gives nothing when it finds nothing to change.
+    pub(crate) async fn change<T: DeserializeOwned>(
+        &self,
+        store: &str,
+        key: &str,
+        change: impl Fn(Option<T>) -> Result<Vec<Change>>,
+    ) -> Result<Option<Saving>> {
+        loop {
+            let before = lock(&self.0.queue).count(store);
+            let changes = change(self.read(store, key).await?)?;
+            if changes.is_empty() {
+                return Ok(None);
+            }
+            let mut queue = lock(&self.0.queue);
+            if queue.count(store) == before {
+                let saving = queue.hand_in(changes);
+                self.0.signals.news.notify_one();
+                return Ok(Some(saving));
+            }
+        }
     }
 
     /// Waits until everything that was handed in is on the disk. It does not
@@ -305,7 +367,7 @@ impl Inner {
     async fn write_step(&self, step: String) -> Result<()> {
         self.keeper.ask_in_json::<()>(Service::Store, "batch", &step).await.inspect_err(|failure| {
             if let Failure::Hidden(cause) = failure {
-                eprintln!("keating: a change was not saved: {cause}");
+                keating_core::note!("a change was not saved: {cause}");
             }
         })?;
         let folder = self.folder.clone();
@@ -365,8 +427,8 @@ mod tests {
     fn keys_and_what_is_too_large_do_not_get_in() {
         let refusal = Change::put(PROVIDER_KEYS_STORE, "openai", "key").unwrap_err();
         assert_eq!(refusal, told("Provider credentials require secure credential storage."));
-        assert!(Change::put("s", "k", &"x".repeat(MAX_VALUE - 2)).is_ok());
-        let refusal = Change::put("s", "k", &"x".repeat(MAX_VALUE - 1)).unwrap_err();
+        assert!(Change::put("s", "k", &"x".repeat(MAX_VALUE - 3)).is_ok());
+        let refusal = Change::put("s", "k", &"x".repeat(MAX_VALUE - 2)).unwrap_err();
         assert!(refusal.to_string().contains("too large"));
     }
 
@@ -382,5 +444,41 @@ mod tests {
             assert_eq!((queue.writing.len(), queue.waiting.len()), (1, left));
             queue.writing.clear();
         }
+    }
+
+    #[test]
+    fn nobody_waits_behind_what_cannot_be_written() {
+        let mut queue = Queue::default();
+        let large = Change::put("s", "a", &"x".repeat(MAX_STEP)).unwrap();
+        let replies = [large, Change::remove("s", "b")].map(|change| {
+            let (reply, saving) = oneshot::channel();
+            queue.push(Batch { changes: vec![change], done: vec![reply] });
+            saving
+        });
+        queue.take_step().unwrap();
+        assert_eq!((queue.writing.len(), queue.waiting.len()), (1, 1));
+        queue.answer(&Err(told("The disk is full.")));
+        for mut reply in replies {
+            assert_eq!(reply.try_recv(), Ok(Err(told("The disk is full."))));
+        }
+    }
+
+    #[cfg(feature = "fake")]
+    #[tokio::test]
+    async fn a_change_is_asked_again_when_the_entry_changed_in_the_meantime() {
+        let folder = tempfile::tempdir().unwrap();
+        let store = crate::fake::open(folder.path());
+        let (writer, seen) = (&store.0.writer, std::cell::RefCell::new(Vec::new()));
+        let add = |known: Option<u32>| {
+            seen.borrow_mut().push(known);
+            Ok(vec![Change::put("s", "a", &(known.unwrap_or_default() + 10))?])
+        };
+        // The first one reads while the second one writes.
+        let (added, _) = tokio::join!(writer.change("s", "a", add), async {
+            drop(writer.write(vec![Change::put("s", "a", &1).unwrap()]));
+        });
+        added.unwrap().unwrap().await.unwrap();
+        assert_eq!((seen.take(), writer.read("s", "a").await), (vec![None, Some(1)], Ok(Some(11))));
+        assert!(writer.change("s", "a", |_: Option<u32>| Ok(Vec::new())).await.unwrap().is_none());
     }
 }

@@ -5,6 +5,7 @@
  */
 import { createKeatingTools } from "../../../web/src/keating/browser-tools.js";
 import { filterAvailableKeatingTools } from "../../../web/src/keating/capabilities.js";
+import { classifyTool } from "../../../web/src/keating/security/policy.js";
 import { loadDesktopNativeRuntime } from "../../../web/src/lib/desktop-native.js";
 import { contractDirectory } from "./contract.js";
 
@@ -14,6 +15,8 @@ export interface ToolText {
   name: string;
   description: string;
   parameters: unknown;
+  /** What it could do at worst. */
+  risk: string;
 }
 
 export async function offeredTools(): Promise<ToolText[]> {
@@ -21,7 +24,7 @@ export async function offeredTools(): Promise<ToolText[]> {
   // Nothing is called, so there is nothing to store.
   const tools = await createKeatingTools({} as never, { agentRuntime: runtime, webSearch: { search: async () => "" } });
   return filterAvailableKeatingTools(tools, { runtime, clientWebSearch: true, coursesAvailable: false })
-    .map(({ name, description, parameters }) => ({ name, description, parameters }));
+    .map(({ name, description, parameters }) => ({ name, description, parameters, risk: classifyTool(name).risk }));
 }
 
 export function writeTools(tools: ToolText[]): string {

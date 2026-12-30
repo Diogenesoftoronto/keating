@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { UiDocument } from "@keating/learner-contracts";
-import { answeredMessage, retryableAggregateAttempt, SharedUiDocumentRenderer } from "../keating/openui/shared-renderer";
+import { answeredMessage } from "../keating/openui/chat-answer";
+import { retryableAggregateAttempt, SharedUiDocumentRenderer } from "../keating/openui/shared-renderer";
 import { dispatchSharedUiAction } from "../keating/openui/shared-actions";
 
 const AT = "2026-08-10T00:00:00.000Z";

@@ -17,7 +17,7 @@
 
 import { formatDueInMillis } from "@keating/learner-contracts";
 import type { CardSrsState, Flashcard, FlashcardDeck, SrsRating } from "./flashcard-types";
-export { AGAIN_INTERVAL_MS, applyReview, initialSrsState, isDue, MIN_EASE, MS_PER_DAY, type ReviewOutcome } from "../../../shared/srs.js";
+export { AGAIN_INTERVAL_MS, applyReview, initialSrsState, isDue, MIN_EASE, MS_PER_DAY, NEVER_DUE, type ReviewOutcome } from "../../../shared/srs.js";
 import { isDue } from "../../../shared/srs.js";
 export type { CardSrsState, Flashcard, FlashcardDeck, SrsRating } from "./flashcard-types";
 

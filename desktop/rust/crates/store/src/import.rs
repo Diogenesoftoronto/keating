@@ -18,16 +18,15 @@ use std::{
 };
 
 use keating_contracts::{
-    activity::work,
-    json,
-    learning::merge::{self, Merged},
+    activity::{Attachment, work},
     text,
 };
 use keating_core::failure::{Failure, Result};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::{
+    activities::{ACTIVITIES, is_of_activity},
     checkpoint::Checkpoint,
     chromium::{
         Unreadable, cookies,
@@ -35,26 +34,31 @@ use crate::{
         local_storage,
         v8::Js,
     },
+    files::Files,
+    join_all,
     keys::Keys,
-    learning::{Desk, KINDS, LEARNER_STATE, Learning, is_removed, name_of},
+    learning::{Desk, KINDS, LEARNER_STATE, Learning, is_removed, name_of, sum},
     sessions::Sessions,
-    settings::{ACTIVITIES, Entry, Settings, place},
-    writer::{Change, MAX_VALUE, Writer},
+    settings::{Entry, Settings},
+    tasks::{self, Tasks},
+    writer::{Change, Writer, takes},
 };
 
 const IMPORTS: &str = "imports";
 /// Goes up when this can read or place more than before. Then every page is read again.
-const VERSION: u32 = 2;
+const VERSION: u32 = 4;
 const WORK: &str = "keating-db";
 const CHATS: &str = "keating-flue-runtime-v1";
 /// Where the page puts lessons that its local storage has no room for.
 const LESSONS: &str = "keating-lesson-shelf-v1";
+const HOMEWORK: &str = "keating-submissions";
 /// The cookies by which the local server knows the learner's courses.
 const COOKIES: [&str; 2] = ["keating_course_account", "keating_course_session"];
 
 /// What was taken over.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Imported {
+    /// Everything that the learner did, their homework and its files included.
     pub records: usize,
     pub settings: usize,
     /// Conversations that Electron had not saved to their end.
@@ -93,10 +97,8 @@ pub(crate) struct Importer {
     pub sessions: Sessions,
     pub learning: Learning,
     pub settings: Settings,
-}
-
-fn sum(value: &Value) -> String {
-    text::hash(&json::canonical(value))
+    pub tasks: Tasks,
+    pub files: Files,
 }
 
 impl Importer {
@@ -127,15 +129,15 @@ impl Importer {
     }
 
     async fn take(&self, mut page: Page, seen: &mut Seen, imported: &mut Imported) -> Result<()> {
-        let is_wanted = |database: &str, _: &str| [WORK, CHATS, LESSONS].contains(&database);
+        let is_wanted = |database: &str, _: &str| [WORK, CHATS, LESSONS, HOMEWORK].contains(&database);
         let databases = match page.origin.clone() {
             Some(origin) => self.read(move |profile| indexed_db::read(profile, &origin, is_wanted)).await?,
             None => Ok(Default::default()),
         };
         // A file that cannot be opened now may open the next time. One that is damaged stays so.
-        let is_done = !matches!(databases, Err(Unreadable::File(_)));
+        let mut is_done = !matches!(databases, Err(Unreadable::File(_)));
         let mut databases = databases.unwrap_or_else(|cause| {
-            eprintln!("keating: the databases of {} were not read: {cause}", page.address);
+            keating_core::note!("the databases of {} were not read: {cause}", page.address);
             imported.unreadable += 1;
             Default::default()
         });
@@ -148,16 +150,18 @@ impl Importer {
                 page.texts.entry(name.to_owned()).or_insert_with(|| text.clone());
             }
         }
-        imported.settings += self.take_texts(&page, seen).await?;
+        self.take_texts(&page, seen, imported).await?;
         let mut work = Vec::new();
         for ((database, kind), contents) in databases {
             if database == CHATS {
                 self.take_chats(contents, seen, imported).await;
+            } else if database == HOMEWORK {
+                is_done &= self.take_homework(&kind, contents, page.changed_at, seen, imported).await?;
             } else if KINDS.contains(&kind.as_str()) {
                 let records = contents.entries.into_iter().filter_map(|entry| entry.value.into_json());
-                let (records, too_large): (Vec<_>, Vec<_>) =
-                    records.partition(|record| record.to_string().len() <= MAX_VALUE);
-                imported.unreadable += too_large.len();
+                let is_usable = |record: &Value| name_of(&kind, record).is_some_and(|name| takes(&name, record));
+                let (records, others): (Vec<_>, Vec<_>) = records.partition(is_usable);
+                imported.unreadable += others.len();
                 work.push((kind, records));
             }
         }
@@ -185,11 +189,62 @@ impl Importer {
             match recovered {
                 Ok(is_new) => imported.conversations += usize::from(is_new),
                 Err(cause) => {
-                    eprintln!("keating: a conversation of the Electron app was not completed: {cause}");
+                    keating_core::note!("a conversation of the Electron app was not completed: {cause}");
                     imported.unreadable += 1;
                 }
             }
         }
+    }
+
+    /// Brings over what the learner wrote and handed in, with its files. Tells
+    /// whether all of it is here, or it has to be tried again.
+    async fn take_homework(
+        &self,
+        kind: &str,
+        homework: Contents,
+        changed_at: i64,
+        seen: &mut Seen,
+        imported: &mut Imported,
+    ) -> Result<bool> {
+        let store = format!("{HOMEWORK}/{kind}");
+        let (mut is_done, mut written) = (true, Vec::new());
+        for entry in homework.entries {
+            let Some((id, value)) =
+                entry.key.text().zip(entry.value.into_json()).filter(|(id, value)| takes(id, value))
+            else {
+                imported.unreadable += 1;
+                continue;
+            };
+            let (name, sum) = (format!("{store}/{id}"), sum(&value));
+            let last = seen.entries.get(&name);
+            if last == Some(&sum) {
+                continue;
+            }
+            if kind == "files" {
+                let size = |file: &indexed_db::File| fs::metadata(file.path()).map(|details| details.len()).ok();
+                let file = Attachment::read(&value["metadata"]).filter(|attachment| attachment.id == id);
+                let file = file.zip(entry.files.first());
+                if let Some((attachment, file)) = file.filter(|(known, file)| size(file) == Some(known.size_bytes)) {
+                    match self.files.take(&attachment, file.path(), changed_at).await {
+                        Ok(is_new) => imported.records += usize::from(is_new),
+                        Err(cause) => {
+                            keating_core::note!("a file of the learner was not copied, and is tried again: {cause}");
+                            is_done = false;
+                            continue;
+                        }
+                    }
+                } else {
+                    imported.unreadable += 1;
+                }
+            } else {
+                let entry = tasks::Entry { id: id.to_owned(), value, changed_at };
+                written.extend(self.tasks.take(&store, &entry, last.map(String::as_str)).await?);
+            }
+            seen.entries.insert(name, sum);
+        }
+        imported.records += written.len();
+        join_all(written).await.into_iter().collect::<Result<Vec<_>>>()?;
+        Ok(is_done)
     }
 
     async fn take_records(&self, work: Vec<(String, Vec<Value>)>, seen: &mut Seen) -> Result<usize> {
@@ -215,33 +270,42 @@ impl Importer {
     /// Takes over texts of the page's local storage. Of two settings the later
     /// one counts. Of the states of an activity the longer one does: a page that
     /// was opened again somewhere else begins with an empty one.
-    async fn take_texts(&self, page: &Page, seen: &mut Seen) -> Result<usize> {
+    async fn take_texts(&self, page: &Page, seen: &mut Seen, imported: &mut Imported) -> Result<()> {
         let mut settings = Vec::new();
-        let mut activities = Vec::new();
+        let mut written = Vec::new();
         for (name, text) in page.texts.iter().filter(|(name, _)| is_ours(name)) {
-            let (key, sum) = (format!("local-storage/{name}"), text::hash(text));
-            if seen.entries.get(&key) == Some(&sum) {
+            let entry = |text| Entry { id: name.clone(), text: Some(text), changed_at: page.changed_at };
+            // Written out, because the lengths of two states say something only in the same form.
+            let mut forms = work::written_out(name, text).into_iter().chain([text.clone()]).map(entry);
+            let Some(entry) = forms.find(|entry| takes(name, &json!(entry))) else {
+                imported.unreadable += 1;
+                continue;
+            };
+            let text = entry.text.as_deref().unwrap_or_default();
+            let sum = text::hash(text);
+            let last = seen.entries.insert(format!("local-storage/{name}"), sum.clone());
+            if last.as_ref() == Some(&sum) {
                 continue;
             }
-            seen.entries.insert(key, sum);
-            // Written out, because the lengths of two states say something only in the same form.
-            let text = work::written_out(name, text)
-                .filter(|written_out| written_out.len() <= MAX_VALUE / 2)
-                .unwrap_or_else(|| text.clone());
-            let entry = Entry { id: name.clone(), text: Some(text), changed_at: page.changed_at };
-            if place(name) != ACTIVITIES {
+            if !is_of_activity(name) {
                 settings.push(entry);
                 continue;
             }
-            let known: Option<Entry> = self.writer.read(ACTIVITIES, name).await?;
-            let length = |entry: &Entry| entry.text.as_ref().map_or(0, String::len);
-            if known.is_none_or(|known| length(&known) < length(&entry)) {
-                activities.push(Change::put(ACTIVITIES, name.as_str(), &entry)?);
-            }
+            let better = |known: Option<Entry>| {
+                let is_better = known.is_none_or(|known| match known.text {
+                    // It was removed here, and comes back only when the page was used after that.
+                    None => known.changed_at < entry.changed_at,
+                    // It is as this page left it the last time, or there is less in it.
+                    Some(known) => last == Some(text::hash(&known)) || known.len() < text.len(),
+                });
+                is_better.then(|| Change::put(ACTIVITIES, name.as_str(), &entry)).into_iter().collect()
+            };
+            written.extend(self.writer.change(ACTIVITIES, name, better).await?);
         }
-        let count = activities.len();
-        self.writer.write(activities).await?;
-        Ok(count + self.settings.take(settings).await?)
+        imported.settings += written.len();
+        join_all(written).await.into_iter().collect::<Result<Vec<_>>>()?;
+        imported.settings += self.settings.take(settings).await?;
+        Ok(())
     }
 
     /// The local server knows the learner by a cookie. Like every key it is kept encrypted here.
@@ -252,7 +316,7 @@ impl Importer {
             if let (Some(value), Ok(None)) = (cookies.get(name), keys.get(&id).await)
                 && let Err(cause) = keys.set(&id, value).await
             {
-                eprintln!("keating: a cookie was not taken over: {cause}");
+                keating_core::note!("a cookie was not taken over: {cause}");
             }
         }
     }
@@ -272,29 +336,13 @@ fn take_record(desk: &mut Desk, kind: &str, theirs: Value, seen: &mut Seen) -> b
         return false;
     }
     let time = |record: &Value| record["updatedAt"].as_f64().or(record["createdAt"].as_f64()).unwrap_or_default();
-    let taken = match desk.saved(kind, &id) {
-        None => theirs,
-        Some(mark) if is_removed(mark) => {
-            // Removed here. It comes back only when Electron changed it after that.
-            if time(&theirs) <= mark["removedAt"].as_f64().unwrap_or(f64::INFINITY) {
-                return false;
-            }
-            theirs
-        }
+    match desk.saved(kind, &id) {
+        // Removed here. It comes back only when Electron changed it after that.
+        Some(mark) if is_removed(mark) && time(&theirs) <= mark["removedAt"].as_f64().unwrap_or(f64::INFINITY) => false,
         // Nobody changed it here since the last import.
-        Some(ours) if kind != LEARNER_STATE && Some(sum(ours)) == last => theirs,
-        Some(ours) => match merge::records(kind, ours, &theirs) {
-            Merged::Ours => return false,
-            Merged::One(record) => record,
-            Merged::Both => {
-                let mut other = theirs;
-                other["id"] = format!("{id}~{sum_now}").into();
-                other
-            }
-        },
-    };
-    desk.put(kind, taken);
-    true
+        Some(ours) if kind != LEARNER_STATE && Some(sum(ours)) == last => desk.put(kind, theirs),
+        _ => desk.join(kind, theirs),
+    }
 }
 
 /// Whether a text of the local storage is the learner's, and not a sign-in that
@@ -318,7 +366,7 @@ fn is_ours(name: &str) -> bool {
 fn pages(profile: &Path) -> Vec<Page> {
     let is_app = |origin: &str| origin.starts_with("http://127.0.0.1:") || origin.starts_with("http://localhost:");
     let mut texts: BTreeMap<String, local_storage::Page> = local_storage::read(profile, is_app)
-        .inspect_err(|cause| eprintln!("keating: the settings of the Electron app were not read: {cause}"))
+        .inspect_err(|cause| keating_core::note!("the settings of the Electron app were not read: {cause}"))
         .unwrap_or_default()
         .into_iter()
         .map(|(origin, page)| (origin["http://".len()..].replace(':', "_"), page))
@@ -336,7 +384,9 @@ fn pages(profile: &Path) -> Vec<Page> {
             let folder = origin.as_ref().map(|origin| profile.join(format!("IndexedDB/{origin}.indexeddb.leveldb")));
             let (files, saved_at) = folder.map(|folder| files(&folder)).unwrap_or_default();
             let state = text::hash(&format!("{VERSION} {files} {} {:?}", page.changed_at, page.texts));
-            Page { address, origin, state, changed_at: page.changed_at.max(saved_at), texts: page.texts }
+            // The page wrote down its own time. That of a file is another one once somebody copied it.
+            let changed_at = if page.changed_at > 0 { page.changed_at } else { saved_at };
+            Page { address, origin, state, changed_at, texts: page.texts }
         })
         .collect();
     pages.sort_by_key(|page| page.changed_at);
@@ -356,4 +406,36 @@ fn files(folder: &Path) -> (String, i64) {
     files.sort();
     let last = files.iter().map(|(_, changed)| *changed).max().unwrap_or(0);
     (files.into_iter().map(|(file, _)| file).collect::<Vec<_>>().join("\n"), last)
+}
+
+#[cfg(all(test, feature = "fake"))]
+mod tests {
+    use super::*;
+
+    const EXAM: &str = "keating:exam:lesson:quiz";
+
+    #[tokio::test]
+    async fn the_state_of_an_activity_is_never_set_back() {
+        let folder = tempfile::tempdir().unwrap();
+        let store = crate::fake::open(folder.path());
+        store.ready().await.unwrap();
+        let (importer, now) = (store.0.importer(), crate::now_millis());
+        let mut seen = [Seen::default(), Seen::default()];
+        // What is here after a page had this text at this time.
+        let mut after = async |page: usize, text: &str, changed_at| {
+            let texts = [(EXAM.to_owned(), text.to_owned())].into();
+            let read = Page { address: String::new(), origin: None, state: String::new(), changed_at, texts };
+            importer.take_texts(&read, &mut seen[page], &mut Imported::default()).await.unwrap();
+            store.activities().texts([EXAM.to_owned()]).await.unwrap().remove(EXAM)
+        };
+        assert_eq!(after(0, "two answers", 1).await.as_deref(), Some("two answers"));
+        assert_eq!(after(1, "none", 2).await.as_deref(), Some("two answers"), "another page began anew");
+        assert_eq!(after(0, "an answer", 3).await.as_deref(), Some("an answer"), "the learner took one back there");
+        store.activities().set(EXAM, "one here").await.unwrap();
+        assert_eq!(after(0, "less", 4).await.as_deref(), Some("one here"));
+        store.activities().remove(EXAM).await.unwrap();
+        assert_eq!(after(0, "an older one", 5).await, None);
+        assert_eq!(after(0, "a new one", now + 60_000).await.as_deref(), Some("a new one"));
+        store.close().await.unwrap();
+    }
 }

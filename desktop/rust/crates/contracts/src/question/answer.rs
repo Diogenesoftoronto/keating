@@ -130,6 +130,21 @@ impl Answer {
 }
 
 impl Question {
+    /// What the tutor is told when the learner sends this answer to a question that
+    /// stands alone. Only the choice is kept, so what the learner wrote beside it
+    /// goes along here. Otherwise it would reach nobody.
+    pub fn answered(&self, answer: &Answer) -> String {
+        let said = format!("Answered: {}", self.prompt);
+        match answer {
+            Answer::Choice { option_ids, text: Some(beside) }
+                if self.allow_text == Some(true) && !option_ids.is_empty() && !text::is_blank(beside) =>
+            {
+                format!("{said}\nIn my own words: {}", text::trim(beside))
+            }
+            _ => said,
+        }
+    }
+
     /// Reads the saved text of an answer. Rows and gaps can hold commas of their
     /// own, so the question decides where one value ends. When a text can be read
     /// in more than one way, the one that agrees with the key is taken: it may

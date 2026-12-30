@@ -5,7 +5,9 @@ use gpui::{
     self, Action, AnyView, App, Context, Entity, FocusHandle, IntoElement, KeyBinding, ParentElement as _, Render,
     SharedString, Styled as _, Subscription, Task, WeakEntity, Window, actions, div, prelude::*,
 };
-use keating_kit::{ActiveLook as _, Dress as _, Entry, Glyph, dress, icon_button, item, menu, named, page, rem};
+use keating_kit::{
+    ActiveLook as _, AloudExt as _, Dress as _, Entry, Glyph, dress, icon_button, item, menu, named, page, rem,
+};
 
 use crate::{ActiveKeating as _, Keating, Place, look};
 
@@ -78,11 +80,23 @@ impl Shell {
         self.show(window, cx);
     }
 
+    pub(crate) fn stay(&mut self, detail: SharedString) {
+        self.place.detail = detail;
+    }
+
     pub(crate) fn go_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(place) = self.before.pop() {
+        // A window that opened with this screen has nothing before it, but the app has a first page.
+        let first = || Place::at(cx.keating().screens[0].path);
+        let place = self.before.pop().unwrap_or_else(first);
+        if place != self.place {
             self.place = place;
             self.show(window, cx);
         }
+    }
+
+    pub(crate) fn leave(&mut self, otherwise: Place, window: &mut Window, cx: &mut Context<Self>) {
+        self.place = self.before.pop().unwrap_or(otherwise);
+        self.show(window, cx);
     }
 
     fn show(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -109,6 +123,9 @@ impl Render for Shell {
             .track_focus(&self.focus)
             .key_context("Keating")
             .on_action(cx.listener(|shell, open: &Open, window, cx| shell.go(Place::at(open.0.clone()), window, cx)))
+            .on_action(|_: &Larger, _, cx| look::resize(Some(1), cx))
+            .on_action(|_: &Smaller, _, cx| look::resize(Some(-1), cx))
+            .on_action(|_: &UsualSize, _, cx| look::resize(None, cx))
             .on_action(cx.listener(|shell, _: &Back, window, cx| shell.go_back(window, cx)))
             .children(self.trouble.clone().map(|trouble| {
                 named("trouble", gpui::Role::Alert, trouble.clone())
@@ -121,6 +138,7 @@ impl Render for Shell {
                     .ui(0.5769, cx)
                     .font_weight(dress::SEMIBOLD)
                     .child(trouble)
+                    .aloud_at_once()
             }))
             .child(div().flex_1().min_h_0().child(self.screen.clone()))
     }
@@ -146,6 +164,10 @@ pub(crate) fn bind_keys(cx: &mut App) {
         bind("secondary-q", Box::new(Quit), cx),
         bind("secondary-w", Box::new(CloseWindow), cx),
         bind("alt-left", Box::new(Back), cx),
+        bind("secondary-=", Box::new(Larger), cx),
+        bind("secondary-+", Box::new(Larger), cx),
+        bind("secondary--", Box::new(Smaller), cx),
+        bind("secondary-0", Box::new(UsualSize), cx),
     ];
     let screens = cx.keating().screens;
     keys.extend(screens.iter().filter_map(|screen| Some(bind(screen.keys?, Box::new(Open(screen.path.into())), cx))));

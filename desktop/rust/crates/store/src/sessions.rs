@@ -8,8 +8,10 @@ use std::{
 };
 
 use keating_contracts::{
+    message::Message,
     session::{Session, SessionSummary},
     session_list::{Query, newest_first},
+    text,
 };
 use keating_core::failure::{Result, told};
 use serde_json::{Value, json};
@@ -44,7 +46,24 @@ enum Job {
         reply: Reply,
     },
     /// Tells whether there was something to add.
-    Recover(Box<Checkpoint>, oneshot::Sender<Result<bool>>),
+    Add(Copy, oneshot::Sender<Result<bool>>),
+}
+
+/// A conversation, or another copy of one, that comes from elsewhere.
+enum Copy {
+    /// From the page of the Electron app.
+    Page(Box<Checkpoint>),
+    File(Box<Session>),
+}
+
+/// Where another copy of a conversation belongs.
+enum Place {
+    /// This one has all of it.
+    Here(Session),
+    /// It goes on where this one ends. These are all the messages.
+    After(Session, Vec<Message>),
+    /// It went its own way.
+    Beside,
 }
 
 /// A handle that can be cloned.
@@ -101,7 +120,8 @@ impl Sessions {
         self.read(id).await
     }
 
-    async fn read(&self, id: &str) -> Result<Option<Session>> {
+    /// Reads a conversation for somebody who will not hold it open.
+    pub(crate) async fn read(&self, id: &str) -> Result<Option<Session>> {
         self.writer.read(SESSIONS, id).await
     }
 
@@ -163,8 +183,17 @@ impl Sessions {
 
     /// Adds what only the page of the Electron app has of a conversation. True when there was something.
     pub(crate) async fn recover(&self, checkpoint: Checkpoint) -> Result<bool> {
+        self.add(Copy::Page(Box::new(checkpoint))).await
+    }
+
+    /// Adds a conversation from a file, or what it has more than the saved one. True when there was something.
+    pub(crate) async fn take(&self, session: Session) -> Result<bool> {
+        self.add(Copy::File(Box::new(session))).await
+    }
+
+    async fn add(&self, copy: Copy) -> Result<bool> {
         let (reply, answer) = oneshot::channel();
-        let _ = self.jobs.send(Job::Recover(Box::new(checkpoint), reply));
+        let _ = self.jobs.send(Job::Add(copy, reply));
         answer.await.unwrap_or(Ok(false))
     }
 
@@ -206,8 +235,12 @@ impl Clerk {
                 Job::Save(session, reply) => (self.save(*session), reply),
                 Job::Rename { id, title, by_model, reply } => (self.rename(id, title, by_model).await, reply),
                 Job::Remove { id, reply } => (self.remove(&id), reply),
-                Job::Recover(checkpoint, reply) => {
-                    let saving = self.recover(*checkpoint).await;
+                Job::Add(copy, reply) => {
+                    let changes = match copy {
+                        Copy::Page(checkpoint) => self.recover(*checkpoint).await,
+                        Copy::File(session) => self.take(*session).await,
+                    };
+                    let saving = changes.map(|changes| changes.map(|changes| self.writer.write(changes)));
                     tokio::spawn(async move {
                         let result = match saving {
                             Ok(Some(saving)) => saving.await.map(|()| true),
@@ -280,7 +313,28 @@ impl Clerk {
         Ok(vec![Change::remove(SESSIONS, id), Change::remove(SUMMARIES, id), Change::put(REMOVED, id, &mark)?])
     }
 
-    async fn recover(&mut self, checkpoint: Checkpoint) -> Result<Option<Saving>> {
+    /// Finds out where another copy of a saved conversation belongs. The copies beside that one count too.
+    async fn place(&self, id: &str, copy: &[Message]) -> Result<Place> {
+        let beside = format!("{id}~");
+        let others = self.entries.iter().map(SessionSummary::id).filter(|other| other.starts_with(&beside));
+        for id in [id].into_iter().chain(others) {
+            let Some(saved) = self.writer.read::<Session>(SESSIONS, id).await? else { continue };
+            match checkpoint::more(copy, saved.messages()) {
+                More::Nothing => return Ok(Place::Here(saved)),
+                More::After(messages) if !self.is_open(id) => return Ok(Place::After(saved, messages)),
+                More::After(_) | More::Apart => {}
+            }
+        }
+        Ok(Place::Beside)
+    }
+
+    /// Whether somebody may hold it open. They would save it without what is added here.
+    fn is_open(&self, id: &str) -> bool {
+        self.opened.lock().unwrap_or_else(PoisonError::into_inner).contains(id)
+    }
+
+    /// Completes a conversation that the Electron app could not save to its end.
+    async fn recover(&mut self, checkpoint: Checkpoint) -> Result<Option<Vec<Change>>> {
         let id = checkpoint.id.as_str();
         let copy_id = format!("{id}~{}", checkpoint.saved_at);
         for id in [id, &copy_id] {
@@ -288,42 +342,56 @@ impl Clerk {
                 return Ok(None);
             }
         }
-        let Some(saved) = self.writer.read::<Session>(SESSIONS, id).await? else {
+        let next = match self.writer.read::<Session>(SESSIONS, id).await? {
             // Everything that could be saved was saved, so what is missing was removed.
-            let is_lost = checkpoint::was_refused(&checkpoint.start());
-            return is_lost.then(|| self.save(checkpoint.whole())).transpose().map(|changes| self.write(changes));
+            None if !checkpoint::was_refused(&checkpoint.start()) => return Ok(None),
+            None => return self.save(checkpoint.whole()).map(Some),
+            Some(saved) => match self.place(id, &checkpoint.messages).await? {
+                Place::Here(_) => return Ok(None),
+                Place::After(mut longer, messages) => {
+                    checkpoint.update(&mut longer, messages);
+                    longer
+                }
+                Place::Beside => {
+                    let mut copy = saved.fork(None, 1, &copy_id, saved.last_modified()).map_err(told)?;
+                    checkpoint.update(&mut copy, checkpoint.messages.clone());
+                    let last_modified = copy.last_modified().to_owned();
+                    copy.rename(&format!("{} (recovered)", saved.title()), false, &last_modified);
+                    copy
+                }
+            },
         };
-        let copies = self.entries.iter().filter(|entry| entry.id().starts_with(&format!("{id}~")));
-        for copy in [id.to_owned()].into_iter().chain(copies.map(|entry| entry.id().to_owned())).collect::<Vec<_>>() {
-            let Some(mut copy) = self.writer.read::<Session>(SESSIONS, &copy).await? else { continue };
-            match checkpoint.more_than(copy.messages()) {
-                More::Nothing => return Ok(None),
-                More::Apart => {}
-                More::After(messages) => {
-                    checkpoint.update(&mut copy, messages);
-                    if !checkpoint::was_refused(&copy) {
-                        return Ok(None);
+        checkpoint::was_refused(&next).then(|| self.save(next)).transpose()
+    }
+
+    /// Adds a conversation from a file. The learner asks for it, so it comes back when they had removed it.
+    async fn take(&mut self, theirs: Session) -> Result<Option<Vec<Change>>> {
+        let id = theirs.id().to_owned();
+        let next = match self.writer.read::<Session>(SESSIONS, &id).await? {
+            None => theirs,
+            Some(ours) => {
+                let is_later = |saved: &Session| saved.id() == id && theirs.last_modified() > ours.last_modified();
+                match self.place(&id, theirs.messages()).await? {
+                    // It got another title there, for example.
+                    Place::Here(saved) if is_later(&saved) && !self.is_open(&id) => {
+                        let messages = saved.messages().to_vec();
+                        theirs.joined(&saved, messages)
                     }
-                    let opened = self.opened.clone();
-                    let opened = opened.lock().unwrap_or_else(PoisonError::into_inner);
-                    if !opened.contains(copy.id()) {
-                        let changes = self.save(copy)?;
-                        return Ok(self.write(Some(changes)));
+                    Place::Here(_) => return Ok(None),
+                    Place::After(saved, messages) if is_later(&saved) => theirs.joined(&saved, messages),
+                    Place::After(saved, messages) => saved.joined(&theirs, messages),
+                    Place::Beside => {
+                        let copy_id = format!("{id}~{}", text::hash(&json!(theirs.messages()).to_string()));
+                        let mut copy = theirs.fork(None, 1, &copy_id, theirs.last_modified()).map_err(told)?;
+                        copy.rename(&format!("{} (imported)", theirs.title()), false, theirs.last_modified());
+                        copy
                     }
                 }
             }
-        }
-        let title = format!("{} (recovered)", saved.title());
-        let mut copy = saved.fork(None, 1, &copy_id, saved.last_modified()).map_err(told)?;
-        checkpoint.update(&mut copy, checkpoint.messages.clone());
-        let last_modified = copy.last_modified().to_owned();
-        copy.rename(&title, false, &last_modified);
-        let changes = if checkpoint::was_refused(&copy) { Some(self.save(copy)?) } else { None };
-        Ok(self.write(changes))
-    }
-
-    fn write(&self, changes: Option<Vec<Change>>) -> Option<Saving> {
-        changes.map(|changes| self.writer.write(changes))
+        };
+        self.removed.remove(next.id());
+        let mark = Change::remove(REMOVED, next.id());
+        Ok(Some(self.save(next)?.into_iter().chain([mark]).collect()))
     }
 
     fn show(&mut self) {

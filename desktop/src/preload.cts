@@ -89,10 +89,11 @@ contextBridge.exposeInMainWorld("keatingP2P", bridge);
 
 async function credentialCall<T>(method: string, params?: Record<string, unknown>): Promise<T> {
   const id = `credential-${Date.now()}-${seq++}`;
+  // The main process refuses a field that is there without a value.
   const response = (await ipcRenderer.invoke(CREDENTIAL_IPC_CHANNEL, {
     id,
     method,
-    params: jsonCompatibleParams(params),
+    ...(params && { params: jsonCompatibleParams(params) }),
   })) as { ok: boolean; result?: T; error?: { message?: string } };
   if (!response.ok) throw new Error(response.error?.message ?? "Secure credential storage failed");
   return response.result as T;

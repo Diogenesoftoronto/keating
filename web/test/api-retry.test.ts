@@ -74,6 +74,17 @@ describe("web API retry", () => {
 		});
 	});
 
+	test("waits and asks again when a provider throttles, however it says so", () => {
+		for (const error of [
+			"Request was throttled. Expected available in 20 seconds.",
+			"ThrottlingException: Rate exceeded",
+			"Throttling error: Too many tokens, please wait before trying again.",
+		]) {
+			expect(classifyLlmError(error)).toMatchObject({ category: "rate-limit", automaticRetry: true });
+		}
+		expect(classifyLlmError("Too many tokens in this request")).toMatchObject({ category: "context-length" });
+	});
+
 	test("separates Tinker provider billing from a learner's Not Organic credit shortage", () => {
 		const upstream = '402 {"detail":"Access is blocked due to billing status. Please add payment at https://tinker.thinkingmachines.ai/billing/balance","provider":"openai"}';
 		expect(classifyLlmError(upstream)).toMatchObject({
