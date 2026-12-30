@@ -27,6 +27,8 @@ pub struct Keating {
     pub lessons: Entity<Lessons>,
     /// Who the learner can ask. Nothing until it has been read.
     pub connected: Option<Connected>,
+    /// How often it was read. Two readings can overlap, and only the later one counts.
+    pub(crate) readings: usize,
     /// Asks those for their models who have to be asked.
     pub(crate) asking: Option<Task<()>>,
     /// Every screen of the app, in the order of the menu.
@@ -99,6 +101,7 @@ pub fn init(store: Store, services: Services, screens: &'static [Screen], runtim
         browser,
         lessons,
         connected: None,
+        readings: 0,
         asking: None,
         screens,
         runtime,

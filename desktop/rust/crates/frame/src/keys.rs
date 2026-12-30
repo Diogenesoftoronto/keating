@@ -98,6 +98,11 @@ pub fn sign_out(cx: &mut App) -> Task<Result<()>> {
 /// Reads again who is connected, and draws what depends on it. The task is done when that is said which is known on
 /// this computer. Who has to be asked for their models comes later: a server that is off can take its time.
 pub(crate) fn refresh(cx: &mut App) -> Task<Result<()>> {
+    let number = cx.update_global(|keating: &mut Keating, _| {
+        keating.readings += 1;
+        keating.readings
+    });
+    let is_last = move |cx: &App| cx.keating().readings == number;
     let keating = cx.keating();
     let (store, account, news) = (keating.store.clone(), keating.account.clone(), keating.news.clone());
     let reading = work(
@@ -132,6 +137,9 @@ pub(crate) fn refresh(cx: &mut App) -> Task<Result<()>> {
             keeps_keys,
         };
         cx.update(|cx| {
+            if !is_last(cx) {
+                return;
+            }
             let asking = connected.is_asking.then(|| ask(connected.clone(), servers, account, cx));
             // What was still being asked before this is out of date.
             cx.update_global(|keating: &mut Keating, _| keating.asking = asking);

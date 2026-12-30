@@ -118,12 +118,11 @@ pub(crate) fn deed(deed: &Deed, index: usize, cx: &App) -> AnyElement {
                 .child(div().ui(0.625, cx).font_weight(dress::SEMIBOLD).child(format!("{}. {label}", place + 1)))
                 .child(div().pl(rem(0.45)).border_l_2().border_color(of.green).child(value.clone()));
         }
-        div()
-            .flex()
-            .flex_col()
-            .child(hint(label.clone(), cx).font_weight(dress::MEDIUM))
-            .child(div().child(value.clone()))
+        // The words of a note need no name.
+        let label = (label != "Value").then(|| hint(label.clone(), cx).font_weight(dress::MEDIUM));
+        div().flex().flex_col().children(label).child(words(value.clone()))
     });
+    let items: Vec<_> = items.collect();
     div()
         .flex()
         .justify_end()

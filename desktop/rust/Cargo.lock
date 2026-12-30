@@ -4278,6 +4278,7 @@ dependencies = [
  "gpui-kit",
  "keating-activities",
  "keating-contracts",
+ "keating-frame",
  "keating-kit",
  "serde_json",
 ]
