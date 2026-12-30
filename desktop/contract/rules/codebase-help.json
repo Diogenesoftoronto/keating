@@ -1,0 +1,19 @@
+{
+  "about": "What came into view while a question about code was waiting for its answer. Coming back to a question does not undo what was seen since it was first asked.",
+  "module": "desktop/test/support/code-help.ts",
+  "cases": [
+    {"call":"helped","args":[[["since","a"]]],"result":[{"hintShown":false,"materialVisible":false}]},
+    {"call":"helped","args":[[["ask","a"],["since","a"]]],"result":[{"hintShown":false,"materialVisible":false}]},
+    {"call":"helped","args":[[["see",true],["since","a"],["ask","a"],["see",false],["since","a"]]],"result":[{"hintShown":false,"materialVisible":true},{"hintShown":false,"materialVisible":true}]},
+    {"call":"helped","args":[[["ask","a"],["see",true],["see",false],["since","a"],["since","b"]]],"result":[{"hintShown":false,"materialVisible":true},{"hintShown":false,"materialVisible":false}]},
+    {"call":"helped","args":[[["ask","a"],["see",true],["see",false],["ask","a"],["since","a"]]],"result":[{"hintShown":false,"materialVisible":true}]},
+    {"call":"helped","args":[[["ask","a"],["hint","a"],["since","a"],["since","b"]]],"result":[{"hintShown":true,"materialVisible":false},{"hintShown":false,"materialVisible":false}]},
+    {"call":"helped","args":[[["hint","a"],["see",true],["since","a"]]],"result":[{"hintShown":true,"materialVisible":true}]},
+    {"call":"helped","args":[[["see",true],["hint","a"],["see",false],["since","a"]]],"result":[{"hintShown":true,"materialVisible":true}]},
+    {"call":"helped","args":[[["ask","a"],["see",true],["settle","a"],["see",false],["since","a"]]],"result":[{"hintShown":false,"materialVisible":false}]},
+    {"call":"helped","args":[[["ask","a"],["see",true],["settle","a"],["since","a"],["see",false],["ask","a"],["since","a"]]],"result":[{"hintShown":false,"materialVisible":true},{"hintShown":false,"materialVisible":false}]},
+    {"call":"helped","args":[[["ask","a"],["settle","a"],["reveal","a"],["ask","a"],["since","a"]]],"result":[{"hintShown":false,"materialVisible":true}]},
+    {"call":"helped","args":[[["reveal","a"],["hint","a"],["since","a"]]],"result":[{"hintShown":true,"materialVisible":true}]},
+    {"call":"helped","args":[[["ask","a"],["ask","b"],["see",true],["settle","a"],["see",false],["since","a"],["since","b"]]],"result":[{"hintShown":false,"materialVisible":false},{"hintShown":false,"materialVisible":true}]}
+  ]
+}
