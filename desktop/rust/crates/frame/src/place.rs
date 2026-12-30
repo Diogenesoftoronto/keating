@@ -53,3 +53,11 @@ pub fn go_back(window: &mut Window, cx: &mut App) {
         window.defer(cx, move |window, cx| shell.update(cx, |shell, cx| shell.go_back(window, cx)));
     }
 }
+
+/// Leaves a page that the learner is done with: back to where they came from, or to this place when they came from
+/// nowhere.
+pub fn leave(otherwise: Place, window: &mut Window, cx: &mut App) {
+    if let Some(shell) = cx.keating().shell.upgrade() {
+        window.defer(cx, move |window, cx| shell.update(cx, |shell, cx| shell.leave(otherwise, window, cx)));
+    }
+}

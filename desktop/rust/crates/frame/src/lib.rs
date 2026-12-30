@@ -38,7 +38,7 @@ pub use keating::{ActiveKeating, Keating, init};
 pub use keys::Connected;
 pub use lesson::{Lesson, LessonEvent, Lessons, Mood, Row, sentence};
 pub use look::{PROFILE, Theme};
-pub use place::{Place, Screen, go, go_back};
+pub use place::{Place, Screen, go, go_back, leave};
 pub use reply::{Reply, Shown, ToolUse};
 pub use shell::{Back, CloseWindow, Larger, Open, Quit, Shell, Smaller, UsualSize, everywhere, shell};
 pub use work::work;

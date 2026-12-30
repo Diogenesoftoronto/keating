@@ -85,6 +85,11 @@ impl Shell {
         }
     }
 
+    pub(crate) fn leave(&mut self, otherwise: Place, window: &mut Window, cx: &mut Context<Self>) {
+        self.place = self.before.pop().unwrap_or(otherwise);
+        self.show(window, cx);
+    }
+
     fn show(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.screen = open(&self.place, window, cx);
         // The keyboard must not stay with a screen that is gone. The new one may take it.
