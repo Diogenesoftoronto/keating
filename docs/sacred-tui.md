@@ -49,7 +49,7 @@ Every page has something to read above what can be done. The composer keeps the 
 
 | Page | What stands on it |
 | --- | --- |
-| Overview | What it is, its parts, where it starts, who makes it and why, and what is due |
+| Overview | What it is, its parts, where it starts, who makes it and why, what is due, and what is new since the last visit |
 | Its parts | One level at a time, down to a file. `▼` is what the marked part uses, `▲` what uses it, `◆` both |
 | Its story | Purpose, chapters, people and plans in the words of its makers, with where they stand. Every turning point opens |
 | The course | Units, lessons and checkpoints. A step is read, answered or put together on the page, and settled by the lines behind it |
@@ -59,7 +59,7 @@ Every page has something to read above what can be done. The composer keeps the 
 
 A part is a frame with its name in the edge and a bar for how much code it holds; whatever uses others stands above them. Below 26 rows of page each part is one row instead. Code stands behind its line numbers. A line that is too long goes on in the next row, with `↪` in the margin (ASCII: `\`), and none is cut.
 
-A question asked here takes along the lines that are on the page, as quoted material, and the conversation shows which. `Ctrl+G` leads from there back to the page, which has waited where it was. Asking the tutor in the middle of a checkpoint turns it into practice, and the status line says so before the question is sent.
+A question asked here takes along the lines that are on the page, as quoted material, and the conversation shows which. `Ctrl+G` leads from there back to the page, which has waited where it was. Asking the tutor in the middle of a checkpoint turns it into practice, and so does going back to a conversation that has begun. The status line says so before either is done.
 
 ![A step of a course: a function with the name of the next call taken out, and four names to choose from](assets/screenshots/tui-codebase-course.png)
 

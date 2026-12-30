@@ -37,7 +37,7 @@ The learner guides explain each part step by step: [Learn a codebase](https://do
 
 Open `keating tui` in a project and press `Ctrl+G`, or type `/codebase` with a folder, `owner/name` or a link. It has the overview with the parts drawn in cells, the story, the course with its checkpoints, practice, search, and the review of a change.
 
-It keeps to the same rules as the web app, and keeps what you did in `.keating/state/codebases/`, a file for each repository. A course goes on where you left it, and questions come back when they are due. A checkpoint you pass without help shows the unit, in the terminal as on the web; the two do not know of each other's progress. A round of practice, a lesson and a checkpoint also go into your learner record, but only the answers you gave without help.
+It keeps to the same rules as the web app, and keeps what you did in `.keating/state/codebases/`, a file for each repository. A course goes on where you left it, and questions come back when they are due. When the code has moved on since your last visit, the overview has a row for what is new, and the steps whose lines changed are asked again. A checkpoint you pass without help shows the unit, in the terminal as on the web; the two do not know of each other's progress. A round of practice, a lesson and a checkpoint also go into your learner record, but only the answers you gave without help.
 
 Type a question on any of its pages, and the lines on screen go to the tutor along with it. They are marked as quoted material, because strangers wrote them. The tutor can look up more in the repositories you have opened, and in no others. Asking needs a model; everything else does not.
 
