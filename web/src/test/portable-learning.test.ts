@@ -17,7 +17,13 @@ const names = ["indexedDB", "IDBKeyRange", "window", "localStorage"];
 const originals = names.map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const);
 const set = (name: string, value: unknown) => Object.defineProperty(globalThis, name, { configurable: true, writable: true, value });
 let small: Map<string, string>;
-beforeAll(() => { set("indexedDB", new IDBFactory()); set("IDBKeyRange", IDBKeyRange); });
+beforeAll(() => {
+	set("indexedDB", new IDBFactory());
+	set("IDBKeyRange", IDBKeyRange);
+	// Connections opened by other suites still point at their original factory.
+	codebases.resetCodebaseStore();
+	papers.resetPaperStore();
+});
 afterAll(() => { __reloadLessonShelf(); codebases.resetCodebaseStore(); papers.resetPaperStore(); for (const [name, original] of originals) original ? Object.defineProperty(globalThis, name, original) : Reflect.deleteProperty(globalThis, name); });
 beforeEach(() => {
 	small = new Map();

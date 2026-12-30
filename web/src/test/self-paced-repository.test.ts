@@ -1,6 +1,5 @@
-import "fake-indexeddb/auto";
-import { IDBFactory } from "fake-indexeddb";
-import { beforeEach, describe, expect, test } from "bun:test";
+import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
+import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { buildCourse, buildQuestions, checkCitation, type CodebaseCourse, type QuestionBank } from "../../../shared/codebase/index.js";
 import { begunCourses, copyOf, linkedRepository } from "../components/self-paced/repositories";
 import { emptyCourse, reservedQuestions, withActivity } from "../keating/codebase/course-progress";
@@ -34,8 +33,18 @@ async function keepCopy(change: Partial<SavedCodebase> = {}): Promise<SavedCodeb
 	return kept;
 }
 
+const originals = ["indexedDB", "IDBKeyRange"].map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const);
+afterAll(() => {
+	resetCodebaseStore();
+	for (const [key, original] of originals) {
+		if (original) Object.defineProperty(globalThis, key, original);
+		else Reflect.deleteProperty(globalThis, key);
+	}
+});
+
 beforeEach(async () => {
-	globalThis.indexedDB = new IDBFactory();
+	Object.defineProperty(globalThis, "indexedDB", { configurable: true, writable: true, value: new IDBFactory() });
+	Object.defineProperty(globalThis, "IDBKeyRange", { configurable: true, writable: true, value: IDBKeyRange });
 	resetCodebaseStore();
 	codebase = await keepCopy();
 });
