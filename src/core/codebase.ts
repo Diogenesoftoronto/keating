@@ -539,10 +539,12 @@ const RUN: Readonly<Record<Command, Run>> = {
     const told = story && { story, units: buildStoryUnits(story, index, buildStoryQuestions(story, index, { seed }), files) };
     const { course, history, trouble } = await withRealChange(buildCourse(index, files, { tour, seed, questions: buildQuestions(index, files, { tour, seed }), ...told }), built, place, options, tools);
     if (options.json) return tools.say(JSON.stringify(course));
-    if (!course.units.some(({ kind }) => kind !== "story")) throw new Error(`There is too little code in ${place.name} that Keating can take apart for a course.${unreadIn(built)} ${again("tour", place.name)} shows what there is.`);
+    const tooLittle = `There is too little code in ${place.name} that Keating can take apart for a course.${unreadIn(built)}`;
+    if (!course.units.length) throw new Error(`${tooLittle} ${again("tour", place.name)} shows what there is.`);
     const commit = (sha: string) => { const page = place.link && forgeLink(built.repository, { commit: sha }); return page ? `[commit \`${shortId(sha)}\`](${page})` : `\`git show ${shortId(sha)}\``; };
     const [page, data] = await save(out, { "course.md": courseToMarkdown(course, built, { ...pageOptions(built), commit, history }), "course.json": `${JSON.stringify(course, null, 2)}\n` });
     for (const line of tellCourse(course, index, voice)) tools.say(line);
+    if (course.units.every(({ kind }) => kind === "story")) tools.say(["", ...voice.wrap(`${tooLittle} So this one is about its history alone. ${again("tour", place.name)} shows the code there is.`)].join("\n"));
     if (trouble) tools.say(["", ...voice.wrap(`${trouble} So the last unit asks you to look for a change yourself.`)].join("\n"));
     tools.say(`\nThe whole course, with all answers at the end: ${shown(cwd, page!)}\nThe same as data: ${shown(cwd, data!)}`);
     if (!story && place.link) tools.say(`To have why it exists and where it is going in it as well, run ${again("story", place.name)} and then this again.`);

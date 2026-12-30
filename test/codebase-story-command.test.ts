@@ -155,6 +155,24 @@ describe("the story of a folder", () => {
     expect(made("postbox/course.md")).toContain("\n## Unit 2: Why postbox exists\n");
   });
 
+  test("is a course of its own where there is too little code for more", async () => {
+    const folder = join(home, "decided");
+    const record = (at: number, title: string, context: string, decision: string) => ({ [`doc/adr/000${at}-${title.toLowerCase().replaceAll(" ", "-")}.md`]: `# ${at}. ${title}\n\nDate: 2026-0${at}-10\n\n## Status\n\nAccepted\n\n## Context\n\n${context}\n\n## Decision\n\n${decision}\n` });
+    const RECORDS = [
+      ["Write orders to a file", "The shop must keep its orders when the machine loses power.", "Every order goes to a file before it is answered."],
+      ["Send mail in the evening", "Customers need one message for all the parcels of a day.", "All mail goes out at six in the evening."],
+      ["Name parcels by date", "The people in the storehouse have to find a parcel without a computer.", "The name of a parcel begins with the day it was packed."],
+      ["Count stock by hand", "The shelves currently hold more than the lists say.", "Everything is counted on the first of the month."],
+    ] as const;
+    makeRepository(folder, [
+      { on: "2026-01-05T10:00:00Z", message: "Start", files: { "README.md": "# Decided\n\nDecided holds the rules by which a small shop is run.\n", "run": "#!/bin/sh\necho open\n" } },
+      ...RECORDS.map(([title, context, decision], at) => ({ on: `2026-0${at + 1}-10T10:00:00Z`, message: title, files: record(at + 1, title, context, decision) })),
+    ]);
+    const { run, course } = desk();
+    expect((await course(folder)).units.map(({ kind }) => kind)).toEqual(["story"]);
+    expect(flat(await run("course", folder))).toContain(`There is too little code in ${folder} that Keating can take apart for a course. So this one is about its history alone. keating codebase tour ${folder} shows the code there is.`);
+  });
+
   test("tells a lesson about some code why the code is there", async () => {
     const folder = join(home, "notes");
     const why = "Reading every note for each search took seconds, because the whole file was gone through again and again.";
