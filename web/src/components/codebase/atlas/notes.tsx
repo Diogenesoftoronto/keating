@@ -51,7 +51,7 @@ export function PartNote({ map, node, record, chooseLinks, takeBlank }: { map: C
 		<Eyebrow>{KINDS[node.kind]} · {sizeOf(node)} · {node.lines.toLocaleString()} lines</Eyebrow>
 		<h3>{name}</h3>
 		{node.purpose && <p className="cb-why"><CodeProse text={node.purpose} from={key[0] && { path: key[0].path, line: 1 }} /></p>}
-		{plate.doors.slice(0, 3).map((door) => <p key={`${door.entry.kind}:${door.entry.name}`} className="cb-fact"><KeatingGlyph name="play" size={13} /> <span><CodeSpans text={door.entry.reason} /> <button type="button" className="cb-link" onClick={() => desk.open({ path: door.path, ...(door.entry.line ? { startLine: door.entry.line, endLine: door.entry.line } : {}) })}>{door.path}</button></span></p>)}
+		{plate.doors.slice(0, 3).map((door) => <p key={door.path} className="cb-fact"><KeatingGlyph name="play" size={13} /> <span><CodeSpans text={door.entry.reason} /> <button type="button" className="cb-link" onClick={() => desk.open({ path: door.path, ...(door.entry.line ? { startLine: door.entry.line, endLine: door.entry.line } : {}) })}>{door.path}</button></span></p>)}
 		<Evidence record={record} />
 		<div className="cb-actions">
 			{questions.length > 0 && <Button size="sm" glyph="quiz" onClick={() => desk.practise(whole ? {} : { only: questions.map((question) => question.id) })}>Quiz me on it ({questions.length})</Button>}

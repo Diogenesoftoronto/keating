@@ -284,6 +284,19 @@ describe("a track between boxes", () => {
   });
 });
 
+describe("the ways in", () => {
+  const doorsOf = (...entries: ReadonlyArray<readonly [path: string, name: string]>) => {
+    const index = indexOf(Object.fromEntries([...entries.map(([path]) => path), "src/other.rs"].map((path) => [path, {}])));
+    index.entryPoints = entries.map(([path, name]) => ({ file: index.files.findIndex((file) => file.path === path), kind: path.endsWith("lib.rs") ? "exports" as const : "main-function" as const, name, reason: "" }));
+    return atlasPlate(buildAtlas(index), "").doors.map(({ entry, file }) => [entry.name, file]);
+  };
+
+  test("that are called the same are told apart by their files, and no other needs that", () => {
+    expect(doorsOf(["src/main.rs", "koan"], ["src/lib.rs", "koan"], ["src/bin/tool.rs", "tool"])).toEqual([["koan", "main.rs"], ["koan", "lib.rs"], ["tool", undefined]]);
+    expect(doorsOf(["helper/main.py", "main"], ["tools/main.py", "main"])).toEqual([["main", "helper/main.py"], ["main", "tools/main.py"]]);
+  });
+});
+
 describe("the caption", () => {
   test("points out where the program starts and what everything leans on", () => {
     const index = indexOf({
@@ -291,6 +304,14 @@ describe("the caption", () => {
     });
     index.entryPoints = [{ file: index.files.findIndex((file) => file.path === "bin/main.ts"), kind: "bin", name: "serve", reason: "" }];
     expect(plateCaption(atlasPlate(buildAtlas(index), ""))).toBe("The program starts in `bin`. Everything here leans on `core`.");
+  });
+
+  test("does not say that a library starts anywhere", () => {
+    const index = indexOf({ "source/main.ts": { uses: { "util/a.ts": ["a"] } }, "source/other.ts": {}, "util/a.ts": {}, "util/b.ts": {} });
+    const at = (path: string) => index.files.findIndex((file) => file.path === path);
+    // What is most surely where one comes in stands first. A page that shows the library off does not make it a program.
+    index.entryPoints = [{ file: at("source/main.ts"), kind: "exports", name: "serve", reason: "" }, { file: at("util/b.ts"), kind: "convention", name: "index.html", reason: "" }];
+    expect(plateCaption(atlasPlate(buildAtlas(index), ""))).toStartWith("Its users come in through `source`.");
   });
 
   test("names a part once when most of the code is where the program starts", () => {

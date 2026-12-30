@@ -74,7 +74,7 @@ interface EdgeProps {
 /** What comes into this level from the rest of the repository: who uses it, and how the program is entered. */
 function EdgeAbove({ plate, lit, open, hideNames }: EdgeProps) {
 	return <div className="ca-edge" data-side="in">
-		{!hideNames && plate.doors.length > 0 && <><span>Starts from</span>{plate.doors.slice(0, 3).map((door) => <Chip key={`${door.entry.kind}:${door.entry.name}`} kind="door" id={door.box} title={withoutCodeSpans(door.entry.reason)}><KeatingGlyph name="play" size={10} />{door.entry.name}</Chip>)}</>}
+		{!hideNames && plate.doors.length > 0 && <><span>{plate.doors.every((door) => door.entry.kind === "exports") ? "Its users import" : "Starts from"}</span>{plate.doors.slice(0, 3).map((door) => <Chip key={door.path} kind="door" id={door.box} title={`${withoutCodeSpans(door.entry.reason)} ${door.path}`}><KeatingGlyph name="play" size={10} />{door.entry.name}{door.file && <small>{door.file}</small>}</Chip>)}</>}
 		{plate.usedBy.length > 0 && <><span>Used by</span>{plate.usedBy.map(({ node, count }) => <Chip key={node.id} kind="elsewhere" id={node.id} lit={lit?.elsewhere.has(node.id)} onClick={() => open(node.id)} title={`${node.path}: ${plural(count, "place")}`}>{node.name}<small>{count}</small></Chip>)}</>}
 	</div>;
 }

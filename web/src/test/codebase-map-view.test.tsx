@@ -80,6 +80,13 @@ describe("the map beside its note", () => {
 		expect(markup).toContain("Name the parts");
 	});
 
+	test("a program and a library of one name are told apart by their files", () => {
+		const twins = { ...INDEX, entryPoints: [0, 2].map((file) => ({ file, kind: file ? "exports" as const : "main-function" as const, name: "serve", reason: "It is here." })) };
+		const markup = renderToStaticMarkup(<DeskProvider value={{ ...desk, navigator: createNavigator(twins) }}><MapPanes hideMargin={false} /></DeskProvider>);
+		expect(markup).toContain(`serve<small>${INDEX.files[0]!.path.split("/").pop()}</small>`);
+		expect(markup).toContain(`serve<small>${INDEX.files[2]!.path.split("/").pop()}</small>`);
+	});
+
 	test("a file is the deepest level: its code takes the place of the drawing", () => {
 		const markup = page("src/server.ts", { reader: (lead) => <div className="code">{lead}</div>, note: <p>About the file</p> });
 		expect(markup).toContain('class="code"');
