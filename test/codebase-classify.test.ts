@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
-import { classifyPath, homeOf, isExamplePath, languageOfShebang, looksBinary, looksGenerated } from "../shared/codebase/classify.js";
+import { classifyPath, homeOf, isExamplePath, languageOfShebang, looksBinary, looksGenerated, spokenName } from "../shared/codebase/classify.js";
 import { FILE_CATEGORIES } from "../shared/codebase/types.js";
 
 const cases: Array<[string, string, string | null]> = [
@@ -56,6 +56,11 @@ test("a project that lies in such a folder is no example of itself", () => {
   expect(homeOf(files("examples/a/x.ts", "examples/b/y.ts", "docs/z.py"), "")).toBe("examples");
   expect(homeOf(files("README.md"), "docs")).toBe("docs");
   expect([isExamplePath("examples/todo/src/a.ts", "examples/todo"), isExamplePath("examples/todo/demo/a.ts", "examples/todo"), isExamplePath("examples/other/a.ts", "examples/todo")]).toEqual([false, true, true]);
+});
+
+test("a file is called by its own name, or with its folder where many have that name", () => {
+  const spoken = { "src/engine.py": "engine.py", "src/benchmark/mod.rs": "benchmark/mod.rs", "lib/index.js": "lib/index.js", "index.js": "index.js", "pkg/click/__init__.py": "click/__init__.py", "src/maintain.rs": "maintain.rs" };
+  for (const [path, name] of Object.entries(spoken)) expect(spokenName(path)).toBe(name);
 });
 
 test("a shebang names the language of a script without an extension", () => {

@@ -7,7 +7,7 @@
 import { clip } from "./analyse/source-text.js";
 import { readCode } from "./analyse/index.js";
 import { describingParagraphs } from "./analyse/markdown.js";
-import { baseName, directoryOf, PROGRAMMING_LANGUAGES, unreadLanguage } from "./classify.js";
+import { baseName, directoryOf, PROGRAMMING_LANGUAGES, spokenName, unreadLanguage } from "./classify.js";
 import { carriedFrom, distancesFrom } from "./graph.js";
 import { compareText, shortHash } from "./hash.js";
 import { lineAt } from "./lex.js";
@@ -973,7 +973,7 @@ class Guide {
       const isAlone = (name: string) => index.modules.filter((module) => module.name === name).length === 1;
       const places = [...modules].map((at) => index.modules[at]!).filter(({ path }) => path !== ".").map(({ name, path }) => path.length > 30 && isAlone(name) ? name : path);
       const reach = modules.size > 1 && places.length ? `Code in ${places.length > 4 ? `${places.slice(0, 3).map(tick).join(", ")} and ${places.length - 3} more places` : sentenceList(places.map(tick))} depends on this file, so its names turn up everywhere.` : "";
-      const title = `${tick(baseName(project.file(file).path))}: shared by ${users.length} files`;
+      const title = `${tick(spokenName(project.file(file).path))}: shared by ${users.length} files`;
       if (values) { chosen.push(this.visit({ kind: "cross-cutting", file, startLine: values.startLine, endLine: values.endLine, title, opening: [project.file(file).summary ?? "", `It holds ${sentenceList(values.names.slice(0, 4).map(tick))}${values.names.length > 4 ? " among others" : ""}.`, reach].filter(Boolean), closing: [] })); continue; }
       const draft = this.draft("cross-cutting", file, best!.symbol, title, [this.about(file, best!.symbol), reach]);
       draft.closing = draft.closing.filter((text) => !/other files use it/.test(text));
@@ -1103,14 +1103,14 @@ class Guide {
     const range = holder && spanOf(holder) <= MAX_EXCERPT_LINES ? project.range(best.file, holder) : place;
     const usual = best.members.filter((member) => !/^(?:unknown|default|base|abstract|common|index|mod|util|utils|helpers?|types?)$/i.test(stemOf(index.files[member]!.path)) && index.files[member]!.code >= 8);
     const shortest = usual.sort((a, b) => index.files[a]!.code - index.files[b]!.code || a - b)[0] ?? best.members[0]!;
-    const siblings = best.members.slice(0, 3).map((member) => tick(baseName(index.files[member]!.path)));
+    const siblings = best.members.slice(0, 3).map((member) => tick(spokenName(index.files[member]!.path)));
     const folder = best.directory || ".";
     return {
       kind: "change", file: best.file, ...range, ...(holder ? { lead: holder } : {}), title: `Where you would add to ${best.directory ? tick(best.directory) : "the project"}`,
       opening: [
         `${best.members.length > 3 ? `${siblings.join(", ")} and ${best.members.length - 3} more files` : sentenceList(siblings)} in ${best.directory ? tick(folder) : "the top level"} are built alike: ${best.common}.`,
         `To add another, write a file beside them and name it here, as these lines do for ${sentenceList(shown.slice(0, 2).map(tick))}.`,
-        `${tick(baseName(index.files[shortest]!.path))} is the shortest one to learn from.`,
+        `${tick(spokenName(index.files[shortest]!.path))} is the shortest one to learn from.`,
       ],
       closing: [],
     };

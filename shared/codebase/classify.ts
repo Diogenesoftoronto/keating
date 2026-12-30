@@ -151,6 +151,16 @@ export function directoryOf(path: string): string {
   return slash < 0 ? "" : path.slice(0, slash);
 }
 
+/** Names that say nothing without a folder, because a project has several files called so. */
+const SAID_OFTEN = /^(?:index|mod|lib|main|init|__init__|__main__|page|layout|route|\+\w+)\.\w+$/;
+
+/** What people call a file when they talk about it: `engine.py`, but `benchmark/mod.rs`. */
+export function spokenName(path: string): string {
+  const name = baseName(path);
+  const folder = baseName(directoryOf(path));
+  return folder && SAID_OFTEN.test(name) ? `${folder}/${name}` : name;
+}
+
 /** Language from the file name alone; null when the name gives no hint. */
 export function languageOfPath(path: string): string | null {
   const lower = baseName(path).toLowerCase();

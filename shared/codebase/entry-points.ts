@@ -187,12 +187,15 @@ export function findEntryPoints({ files, graph, reaches, resolver, manifests, re
     measured.set(file, value);
     return value;
   };
+  // Among several libraries the one with the project's name is the project. Another may be used more, as the one that every test needs.
+  const isShelf = found.every(({ file, kind }) => kind === "exports" || files[file]!.isExample);
   for (const entry of found) {
     const { path, category, isExample } = files[entry.file]!;
     const depth = path.split("/").length - 1;
     // A Rust crate's `lib.rs` often exists to serve the programs beside it, and those are where things happen.
     const servesPrograms = entry.kind === "exports" && baseName(path) === "lib.rs" && found.some((other) => other.kind === "bin" && directoryOf(files[other.file]!.path).startsWith(directoryOf(path)));
-    scores.set(entry, BASE[entry.kind] + (entry.file === foremost?.file ? 8 : 0) - (servesPrograms ? 25 : 0) + (/^(?:server|app|daemon)$/i.test(stem(path)) ? 4 : 0) - 2 * Math.min(depth, 8) + connection(entry.file) - (category !== "source" || isExample ? 60 : 0) - (isHelperPath(path) ? 20 : 0));
+    const isNamesake = isShelf && plain(entry.name) === plain(repoName);
+    scores.set(entry, BASE[entry.kind] + (entry.file === foremost?.file ? 8 : 0) + (isNamesake ? 40 : 0) - (servesPrograms ? 25 : 0) + (/^(?:server|app|daemon)$/i.test(stem(path)) ? 4 : 0) - 2 * Math.min(depth, 8) + connection(entry.file) - (category !== "source" || isExample ? 60 : 0) - (isHelperPath(path) ? 20 : 0));
   }
   const best = new Map<number, EntryPoint>();
   for (const entry of [...found].sort((a, b) => scores.get(b)! - scores.get(a)! || compareText(files[a.file]!.path, files[b.file]!.path) || compareText(a.name, b.name))) {
