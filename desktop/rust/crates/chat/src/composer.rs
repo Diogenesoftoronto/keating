@@ -339,7 +339,15 @@ impl Render for Composer {
                     .children(self.note.clone().map(|note| hint(note, cx)))
                     .child(Textarea::new(&self.text).appearance(false).large().aria_label("Message Keating"))
                     .child(
-                        div().flex().items_center().gap(rem(0.3)).children(thinking).child(div().flex_1()).child(send),
+                        // In a narrow pane the long words of the button take a line of their own.
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .justify_end()
+                            .items_center()
+                            .gap(rem(0.3))
+                            .child(div().flex_1().flex().children(thinking))
+                            .child(send),
                     ),
             )
             .child(

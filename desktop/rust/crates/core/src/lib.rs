@@ -21,6 +21,7 @@ pub mod offline;
 pub mod pages;
 pub mod picture;
 mod random;
+pub mod reader;
 pub mod safe_storage;
 pub mod tree;
 pub mod vault;

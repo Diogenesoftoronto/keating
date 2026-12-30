@@ -49,6 +49,7 @@ use crate::{
         CARD_REVIEWS, DECKS, FEEDBACK, GOALS, KINDS, LEARNER_STATE, LESSON_PLANS, META, QUESTION_CHECKS, QUIZ_RESULTS,
         name_of,
     },
+    lost::Worked,
     now, now_millis,
     tasks::{self, TASKS, is_work},
     writer::takes,
@@ -246,15 +247,18 @@ impl Store {
 
         let mut learning = content.learning.map(parsed).unwrap_or_default();
         let lessons = learning.as_object_mut().and_then(|parts| parts.shift_remove("lessons"));
+        let mut worked = Worked::default();
         for texts in content.activities.map(parsed).into_iter().chain(lessons) {
             let Value::Object(texts) = texts else {
                 added.unreadable += usize::from(!texts.is_null());
                 continue;
             };
+            texts.iter().for_each(|(name, text)| worked.note(name, text.as_str().unwrap_or_default()));
             let (taken, unusable) = self.activities().join(texts).await?;
             added.records += taken;
             added.unreadable += unusable;
         }
+        self.activities().settle(worked, self.sessions()).await?;
         let kept = carried::keep(&self.0.writer, learning).await?;
         added.unreadable += kept.unreadable;
         added.not_shown = kept.told;

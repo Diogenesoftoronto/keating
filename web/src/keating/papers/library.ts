@@ -60,7 +60,17 @@ export interface OpenOptions extends Asking {
 	file?: File;
 	/** They have said that a PDF from this site may be fetched. */
 	allowed?: boolean;
+	/** Where opened papers are kept. The desktop apps keep them as files, a browser in its database. */
+	shelf?: PaperShelf;
+	/** Reads a file. A browser reads it with a worker, the desktop apps in a process of their own. */
+	openPdf?(bytes: Uint8Array): Promise<PdfText>;
 }
+
+/** The papers on this device. */
+export interface PaperShelf { loadPaper: typeof loadPaper; savePaper: typeof savePaper; touchPaper: typeof touchPaper }
+const BROWSER_SHELF: PaperShelf = { loadPaper, savePaper, touchPaper };
+/** What reading needs of an open file. Only a browser draws from it as well. */
+export type PdfText = Pick<TextPdfPages, "pageCount" | "text" | "close"> & Partial<TextPdfPages>;
 
 // ── The open index ──────────────────────────────────────────────────────────
 
@@ -113,9 +123,9 @@ export async function holdFile(file: File): Promise<PaperRef> {
 
 // ── Opening ─────────────────────────────────────────────────────────────────
 
-async function readFile(bytes: Uint8Array, { onStage, signal }: OpenOptions) {
-	let pdf: TextPdfPages;
-	try { pdf = await openPdfPages(bytes); } catch { throw new PaperSourceError("unreadable", "This PDF is damaged or locked with a password."); }
+async function readFile(bytes: Uint8Array, { onStage, signal, openPdf = openPdfPages }: OpenOptions) {
+	let pdf: PdfText;
+	try { pdf = await openPdf(bytes); } catch { throw new PaperSourceError("unreadable", "This PDF is damaged or locked with a password."); }
 	try {
 		if (pdf.pageCount > MAX_PAGES) throw new PaperSourceError("too_long", `It has ${pdf.pageCount} pages. Keating reads papers of up to ${MAX_PAGES}.`);
 		const text = await pdf.text((page) => {
@@ -154,7 +164,7 @@ function titleOf(pages: readonly PaperPage[], fileName?: string): string {
 const metaOf = ({ title, authors, year, venue, licence, key, also }: IndexedPaper): PaperMeta => ({ title, authors, year, venue, licence: { id: licence.id, name: licence.name, url: licence.url }, keys: [key, ...also] });
 
 export async function openPaper(ref: PaperRef, options: OpenOptions = {}): Promise<OpenPaper> {
-	const { onStage, signal, allowed = false } = options;
+	const { onStage, signal, allowed = false, shelf = BROWSER_SHELF } = options;
 	onStage?.({ kind: "looking" });
 	const chosen = options.file ?? (ref.source === "file" ? held.get(ref.id) : undefined);
 	// Without its index the gallery has nothing to add, but the paper still opens.
@@ -162,7 +172,7 @@ export async function openPaper(ref: PaperRef, options: OpenOptions = {}): Promi
 	signal?.throwIfAborted();
 	let entry = entryOf(papers, keysOf(ref)) ?? (ref.source === "file" ? papers?.papers.find((paper) => paper.pdf.sha256.startsWith(ref.id)) : undefined);
 
-	const kept = chosen ? undefined : await loadPaper(allKeys(ref, undefined, entry ? [entry.key, ...entry.also] : [])).catch(() => undefined);
+	const kept = chosen ? undefined : await shelf.loadPaper(allKeys(ref, undefined, entry ? [entry.key, ...entry.also] : [])).catch(() => undefined);
 	// A link to one version means that version, not the one read before.
 	const saved = kept && (ref.version === undefined || kept.paper.ref.version === ref.version) ? kept : undefined;
 	entry ??= saved && entryOf(papers, saved.paper.keys);
@@ -198,15 +208,15 @@ export async function openPaper(ref: PaperRef, options: OpenOptions = {}): Promi
 	const says = new Map(prepared?.outline.sections.map((section) => [section.title, section.says]));
 	const file = new Blob([bytes as BlobPart], { type: "application/pdf" });
 	const now = Date.now();
-	if (saved) void touchPaper(saved.paper.key, now).catch(() => undefined);
-	else void savePaper({ key, keys, ref, meta, file: id, ...(chosen ? { fileName: chosen.name } : {}), pages: pages.length, savedAt: now, openedAt: now }, file).catch(() => { /* The next visit fetches it again. */ });
+	if (saved) void shelf.touchPaper(saved.paper.key, now).catch(() => undefined);
+	else void shelf.savePaper({ key, keys, ref, meta, file: id, ...(chosen ? { fileName: chosen.name } : {}), pages: pages.length, savedAt: now, openedAt: now }, file).catch(() => { /* The next visit fetches it again. */ });
 
 	const scanned = pages.every((page) => page.blocks.every((block) => block.kind === "note"));
 	const front = pages.slice(0, 3).flatMap((page) => page.blocks.map((block) => block.text)).join(" ");
 	return {
 		key, keys, ref, meta, ...(entry ? { entry } : {}), ...(prepared ? { outline: prepared.outline } : {}),
 		questions: prepared ? fitting(prepared.questions, pages, sections, same) : structureQuestions(key, pages, sections), prepared: prepared !== undefined,
-		file, pdf, pages, sections: sections.map((section) => ({ ...section, ...(says.get(section.title) ? { says: says.get(section.title)! } : {}) })), figures: readFigures(pages), words: countWords(pages, sections),
+		file, pdf: pdf as TextPdfPages, pages, sections: sections.map((section) => ({ ...section, ...(says.get(section.title) ? { says: says.get(section.title)! } : {}) })), figures: readFigures(pages), words: countWords(pages, sections),
 		scanned, doubtful: chosen !== undefined && !scanned && known !== undefined && findQuote(front, known.title) === undefined,
 	};
 }

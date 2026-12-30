@@ -24,7 +24,7 @@ const [script, destination] = process.argv.slice(1);
 const { stageLinuxLibraries } = await import(pathToFileURL(script));
 await stageLinuxLibraries({ platform: "linux", arch: process.arch, destination });
 ' "$here/../scripts/stage-linux-libraries.mjs" "$folder/resources/system"
-bun build "$here/reader/reader.ts" --target=node --format=esm --outfile="$folder/resources/reader/reader.js" >/dev/null
+bun "$here/../scripts/build-reader.mjs" "$folder/resources/reader" >/dev/null
 cp -L "$node" "$folder/resources/node"
 cp "$here/../contract/models.json" "$folder/resources/models.json"
 # What goes around a page that a tutor wrote, for the learner's browser.

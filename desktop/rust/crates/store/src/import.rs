@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::{
-    activities::{self, ACTIVITIES, is_of_activity},
+    activities::{self, ACTIVITIES, Activities, is_of_activity},
     checkpoint::Checkpoint,
     chromium::{
         Unreadable, cookies,
@@ -34,7 +34,8 @@ use crate::{
     files::Files,
     join_all,
     keys::Keys,
-    learning::{Desk, KINDS, LEARNER_STATE, Learning, is_removed, name_of, sum},
+    learning::{Desk, KINDS, LEARNER_STATE, Learning, PAPERS, is_removed, name_of, sum},
+    lost::Worked,
     sessions::Sessions,
     settings::{Entry, Settings},
     tasks::{self, Tasks},
@@ -43,8 +44,10 @@ use crate::{
 
 const IMPORTS: &str = "imports";
 /// Goes up when this can read or place more than before. Then every page is read again.
-const VERSION: u32 = 4;
+const VERSION: u32 = 6;
 const WORK: &str = "keating-db";
+/// What the learner did with papers: the database and its store.
+const READING: (&str, &str) = ("keating-papers", "progress");
 const CHATS: &str = "keating-flue-runtime-v1";
 /// Where the page puts lessons that its local storage has no room for.
 const LESSONS: &str = "keating-lesson-shelf-v1";
@@ -93,6 +96,7 @@ pub(crate) struct Importer {
     pub writer: Writer,
     pub sessions: Sessions,
     pub learning: Learning,
+    pub activities: Activities,
     pub settings: Settings,
     pub tasks: Tasks,
     pub files: Files,
@@ -126,7 +130,9 @@ impl Importer {
     }
 
     async fn take(&self, mut page: Page, seen: &mut Seen, imported: &mut Imported) -> Result<()> {
-        let is_wanted = |database: &str, _: &str| [WORK, CHATS, LESSONS, HOMEWORK].contains(&database);
+        let is_wanted = |database: &str, kind: &str| {
+            [WORK, CHATS, LESSONS, HOMEWORK].contains(&database) || (database, kind) == READING
+        };
         let databases = match page.origin.clone() {
             Some(origin) => self.read(move |profile| indexed_db::read(profile, &origin, is_wanted)).await?,
             None => Ok(Default::default()),
@@ -148,8 +154,11 @@ impl Importer {
             }
         }
         self.take_texts(&page, seen, imported).await?;
+        let mut worked = Worked::default();
+        page.texts.iter().for_each(|(name, text)| worked.note(name, text));
         let mut work = Vec::new();
         for ((database, kind), contents) in databases {
+            let kind = if database == READING.0 { PAPERS.to_owned() } else { kind };
             if database == CHATS {
                 self.take_chats(contents, seen, imported).await;
             } else if database == HOMEWORK {
@@ -163,6 +172,8 @@ impl Importer {
             }
         }
         imported.records += self.take_records(work, seen).await?;
+        // Behind the conversations, because these say where the work belongs.
+        self.activities.settle(worked, &self.sessions).await?;
         if is_done {
             // Only now: when this ends in the middle, the next start begins this page again.
             (seen.id, seen.state, seen.imported_at) = (page.address, page.state, crate::now_millis());
@@ -404,9 +415,21 @@ fn files(folder: &Path) -> (String, i64) {
 
 #[cfg(all(test, feature = "fake"))]
 mod tests {
+    use std::sync::Arc;
+
+    use keating_contracts::{
+        activity::{Deed, Work, work},
+        document::Document,
+        openui::State,
+        session::Session,
+    };
+    use serde_json::json;
+
     use super::*;
+    use crate::{fake::Memory, local, shown::lessons};
 
     const EXAM: &str = "keating:exam:lesson:quiz";
+    const AT: &str = "2026-12-01T00:00:00.000Z";
 
     #[tokio::test]
     async fn the_state_of_an_activity_is_never_set_back() {
@@ -430,6 +453,39 @@ mod tests {
         store.activities().remove(EXAM).await.unwrap();
         assert_eq!(after(0, "an older one", 5).await, None);
         assert_eq!(after(0, "a new one", now + 60_000).await.as_deref(), Some("a new one"));
+        store.close().await.unwrap();
+    }
+
+    /// Until December 2026 the page kept what was done in a new lesson under a name that nobody can work out again.
+    #[tokio::test]
+    async fn work_of_a_lost_name_reaches_its_lesson_also_after_a_cut() {
+        let folder = tempfile::tempdir().unwrap();
+        let store = Arc::<Memory>::default().store(folder.path());
+        store.ready().await.unwrap();
+        let lesson = "```openui id=tides lifecycle=resumable\nroot = LearningSurface([a], \"Tides\")\na = \
+                      SharedNotes(\"n\", \"Notes\")\n```";
+        let answer = json!({ "role": "assistant", "content": [{ "type": "text", "text": lesson }], "timestamp": 1 });
+        let chat = json!({ "id": "chat", "title": "", "messages": [answer], "createdAt": AT, "lastModified": AT });
+        let chat: Session = serde_json::from_value(chat).unwrap();
+        let lesson = lessons("chat", chat.messages(), local).remove(0);
+        store.sessions().save(chat).await.unwrap();
+        let State::Ready(document) = &lesson.state else { panic!() };
+        let mut document = document.json().clone();
+        document["id"] = "openui-1a2b-tides".into();
+        let deed = Deed::UpdateNotes { value: "The moon".into() };
+        let work = Work::new(Document::read(document).unwrap().into());
+        let work = work.after("n", &deed, AT, Some(("chat", "Saved the notes."))).unwrap();
+        let texts = BTreeMap::from([(work::key(&work.document.id), work.json().to_string())]);
+        let page =
+            || Page { address: "a".into(), origin: None, state: "1".into(), changed_at: 1, texts: texts.clone() };
+
+        let (importer, imported) = (store.0.importer(), &mut Imported::default());
+        importer.take_texts(&page(), &mut Seen::default(), imported).await.unwrap();
+        // Here the computer stopped, and the next start begins this page again.
+        let deeds = async || store.activities().open(&lesson).await.unwrap().unwrap().receipts().len();
+        assert_eq!(deeds().await, 0);
+        importer.take(page(), &mut Seen::default(), imported).await.unwrap();
+        assert_eq!(deeds().await, 1);
         store.close().await.unwrap();
     }
 }

@@ -4,6 +4,7 @@ Keating's page is the same web app everywhere. In a desktop app it also finds fo
 
 - `bridge.js`: the script that makes the four objects over one text channel.
 - `host/`: a small Node program for the parts that need JavaScript or native Node modules.
+- `reader/`: a second Node program that reads what a learner brings along, codebases and papers, for shells without a page. It has the rules of the web app and speaks the same JSON lines. `reader/paper.ts` lists its methods for papers. `bun desktop/scripts/build-reader.mjs` builds it into `desktop/dist/reader`.
 - `offline-models.json`: the models that run on the computer, and the exact files behind them. Its part `models`, what the page knows of each, is [recorded](#recorded-for-an-app-without-the-page).
 - `cases/`: the rules as inputs and expected outcomes. A shell in any language runs the same files.
 - `rules/`, `exchanges/`, `prompts/` and the files beside them: what the page does, [recorded](#recorded-for-an-app-without-the-page) for an app that has none.
@@ -160,6 +161,54 @@ Events are `store.stats` and `server.exit`. The rules for what a page may ask ar
 
 A shell may run all services in one host or give each a host of its own.
 
+## The reader of codebases
+
+`reader/` answers everything about a codebase, with the code of the web app and the command line: opening it, its story, its files, its map, its course and its questions, and what a tutor beside it needs. A shell that draws its own screens starts one when the learner first opens the page, and keeps it until the app ends. It runs at a low priority, reads repositories in threads of its own, and calls no model.
+
+```sh
+bun desktop/scripts/build-reader.mjs     # makes the folder desktop/dist/reader
+node desktop/dist/reader/reader.js       # Node 24
+```
+
+It speaks like the host: `host.ready` first, JSON lines, `close`, and it ends when its input does. An answer to a request never waits for another one.
+
+| Method | `params` | Result |
+| --- | --- | --- |
+| `code.begin` | `directory` for copies, `ready` with the repositories that ship with the app (`web/public/codebases`), `views` that the shell has | send it first; without `directory` nothing is kept |
+| `code.shelf` | `progress`, the learner's records | for the first page: `begun`; `records`, what was done with codebases whose copy is not here; and `ready`, which is null when the list is missing |
+| `code.link` | `link`, what a learner wrote or pasted | `link` to open, or the `problem` with it |
+| `code.open` | `link` or `folder`, `job` | what the codebase is, with its `key`; or `failure` |
+| `code.update` | `key`, `progress`, `job` | `about`, `hasMoved`, and the record as it is after that |
+| `code.forget` | `key`, `all` | the copy is gone. Its films stay, unless `all` is true. The learner's record is the shell's to keep or to remove |
+| `code.story` | `key`, `again` | `status`, once its history was found or read; ask for the overview then |
+| `code.overview` | `key`, `progress` | the first page: head, timeline, chapters, sections |
+| `code.tree` | `key`, `open`, `path`, `filter` | `rows`, or `matches` for a filter |
+| `code.file` | `key`, `path` | `lines`, their `colours`, `names` that lead somewhere; or a `problem` in words |
+| `code.name` | `key`, `path`, `name`, `line` | what it refers to, or null |
+| `code.lines` | `key`, `path`, `startLine`, `endLine` | their page on the forge, and the quote for a question |
+| `code.note` `code.why` | `key`, `path`, `line`, `looking`, and `what` from a `why:` address | what is known about a file; `why` looks up more first |
+| `code.find` | `key`, `query`, `deep` | groups of places; `deep` searches the text too |
+| `code.fill` | `key` | reads more of the text, so that it can be searched |
+| `code.plate` | `key`, `id`, `width`, `height` | one level of the map, laid out |
+| `code.document` | `key`, `name`: `tour` `course` `questions` `story` `updates` | the document as the web app has it |
+| `code.did` | `key`, `progress`, and `stop`, `film`, or `question` with `credit` and `helped` | the learner's record after it |
+| `code.tutor.prompt` `code.tutor.tools` | `key`, `stance`: `guide` or `answer`, `hasMovedOn` | `text`; `tools`, and `keeps`, the general ones that stay |
+| `code.tutor.use` | `key`, `name`, `arguments`, `sight`, `progress` | `text`, and `acts` for the shell to carry out |
+| `code.tutor.cite` | `key`, `markdown`, `stays`, `writtenAt` | the Markdown with citations as links: `code:`, `missing:`, and for an earlier commit its page or `past:` with the commit |
+| `code.tutor.reveal` | `key`, `id` and `exact` of a quote from `code.lines` | the address of its lines now, or null |
+| `code.tutor.arrive` `code.tutor.starters` | `key`, `kept`; `key`, `view` | the commits a conversation has stood at; questions to begin with |
+| `stop` | `job` | the request with this `job` ends with `{"stopped":true}` |
+
+`{"event":"code.progress","payload":{"job","stage"}}` says how far an `open` or `update` is, in steps with words. A `failure` has a `title`, a `message`, `retry`, and `folders` to open instead where the whole is too large. These are the web app's sentences.
+
+- **What a learner did** is the web app's own record (`web/src/keating/codebase/progress.ts`). The shell keeps it, sends it along, and saves what comes back.
+- **Pages are blocks**: titles, quotes, lists, lines that lead somewhere. `reader/blocks.ts` names them, and all addresses that a link can have. The shell draws them, and hands an address to whatever can open it.
+- **Words of strangers** come from repositories, commits and issues. They are escaped where they enter a block, so they are text and never a link or a picture, and a tutor gets them marked as quotes.
+- **A folder** can name programs in its settings for git. The reader takes those back before it calls git, and never downloads what a partial clone left out.
+- `open`, `plate`, `file` and `search` without `code.` show one folder and keep nothing. The app in Blood uses them.
+
+It reads papers too, with a second set of methods that `reader/paper.ts` lists, all with `paper.` before their name. `KEATING_PAPERS` names the folder for their files, and `public/` beside the program holds the open index. Its events are `paper.stage`. What a learner does with a paper is the web app's own record as well (`web/src/keating/papers/progress.ts`).
+
 ## The data folder
 
 All shells use the folder of the Electron app, so that a learner can change shells, and change back:
@@ -171,6 +220,8 @@ All shells use the folder of the Electron app, so that a learner can change shel
 | `credentials.v1.json` | the encrypted sign-ins: `cases/vault.json` and `cases/safe-storage.json` |
 | `workspace/` | the learner's files |
 | `nitro/courses/`, `nitro/courses-pear/` | the server's data |
+| `codebases/` | copies of repositories that the reader keeps; all of it can be made again, except the films in it |
+| `papers/` | the files of the papers a learner opened, with a list of them, `shelf.json` |
 | `offline-tutor/` | downloaded models, with `bonsai-2-27b/` and `julia-1/` inside |
 
 `safe-storage.json` describes how Electron encrypts. Where no keyring is available, new sign-ins stay in memory until the app closes, and `status` says `session`. Never fall back to Chromium's built-in password.
@@ -206,7 +257,7 @@ Each file begins with `about`, which explains its fields. Long values are writte
 Text lengths are measured as JavaScript measures them, in UTF-16 units, except where a limit is given in bytes.
 
 ```sh
-cd desktop && bun test ./test/contract-cases.test.ts ./test/contract-bridge.test.ts ./test/contract-host.test.ts
+cd desktop && bun test ./test/contract-cases.test.ts ./test/contract-bridge.test.ts ./test/contract-host.test.ts ./test/contract-reader.test.ts ./test/contract-reader-papers.test.ts
 ```
 
 The tests need Node 24 and a built `packages/p2p-core`. They use no network.

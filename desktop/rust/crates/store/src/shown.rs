@@ -9,8 +9,8 @@ use keating_contracts::{
     activity::{Work, work},
     document::Document,
     learning::homework::{PRESENTATIONS, without_twins},
-    message::{Message, Role},
-    openui::{LocalClock, Reply, Scope},
+    message::Message,
+    openui::{self, Activity, LocalClock, Reply, Scope, State},
     time,
 };
 use keating_core::failure::{Failure, Result};
@@ -102,8 +102,12 @@ impl Store {
         // Records of older versions do not have the document. It stands where the tutor wrote it.
         let reading = lost.into_iter().map(|(session, lost)| async move {
             let lesson = self.sessions().read(session).await?;
-            let mut documents: HashMap<_, _> =
-                lesson.iter().flat_map(|lesson| written(session, lesson.messages(), local)).collect();
+            let written = lesson.iter().flat_map(|lesson| lessons(session, lesson.messages(), local));
+            let document = |activity: Activity| match activity.state {
+                State::Ready(document) => Some((document.id.clone(), document)),
+                _ => None,
+            };
+            let mut documents: HashMap<_, _> = written.filter_map(document).collect();
             for shown in lost {
                 shown.written = documents.remove(&shown.id);
                 shown.work = shown.written.clone().map(Work::new);
@@ -115,17 +119,21 @@ impl Store {
     }
 }
 
-/// The documents in a conversation, by their names.
-fn written(session: &str, messages: &[Message], local: LocalClock) -> impl Iterator<Item = (String, Arc<Document>)> {
-    let answers = messages.iter().enumerate().filter(|(_, message)| message.role() == Role::Assistant);
-    answers.flat_map(move |(index, message)| {
-        let scope = Scope::reply(session, index, message.timestamp());
-        let written_at = message.timestamp().and_then(time::format).unwrap_or_default();
-        message.texts().flat_map(move |text| {
+/// The activities in the replies of a conversation, as the tutor wrote them.
+pub(crate) fn lessons(session: &str, messages: &[Message], local: LocalClock) -> Vec<Activity> {
+    let replies = Scope::replies(session, messages).into_iter();
+    let activities = replies.flat_map(|(index, scope)| {
+        let written_at = messages[index].timestamp().and_then(time::format).unwrap_or_default();
+        messages[index].texts().flat_map(move |text| {
             let mut reply = Reply::new(scope.clone(), written_at.clone(), local);
             reply.push(text);
             reply.finish();
-            reply.documents().map(|document| (document.id.clone(), document.clone())).collect::<Vec<_>>()
+            let activity = |part: &openui::Part| match part {
+                openui::Part::Activity(activity) => Some(activity.clone()),
+                _ => None,
+            };
+            reply.parts().iter().filter_map(activity).collect::<Vec<_>>()
         })
-    })
+    });
+    activities.collect()
 }

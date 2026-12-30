@@ -4,7 +4,7 @@
 
 use std::{
     borrow::Cow,
-    collections::{HashMap, VecDeque},
+    collections::{BTreeSet, HashMap, VecDeque},
     mem,
     path::{Path, PathBuf},
     pin::Pin,
@@ -321,6 +321,12 @@ impl Writer {
         // When nothing can be written, reading still works.
         let _ = self.flush().await;
         self.0.keeper.ask(Service::Store, "getAllFromIndex", &json!({ "storeName": store, "indexName": "id" })).await
+    }
+
+    /// The names of everything in a store, what was handed in included.
+    pub(crate) async fn names(&self, store: &str) -> Result<BTreeSet<String>> {
+        let _ = self.flush().await;
+        self.0.keeper.ask(Service::Store, "keys", &json!({ "storeName": store })).await
     }
 
     /// Why the last changes are not saved, in a sentence for the learner. Nothing when all is well.

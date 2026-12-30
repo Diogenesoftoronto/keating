@@ -71,7 +71,7 @@ use map::MapView;
 use notes::NotesView;
 pub use page::{PageCard, page_card};
 use plan::PlanView;
-pub use question::QuestionView;
+pub use question::{QuestionEvent, QuestionView};
 pub use quiz::QuizView;
 use resource::ResourceView;
 use simulation::SimulationView;

@@ -289,6 +289,21 @@ impl Quote {
         text
     }
 
+    /// Reads a quote that was saved by itself and not in a message.
+    pub fn saved(value: &Value) -> Option<Self> {
+        let text = |name: &str| value[name].as_str().map(ToOwned::to_owned);
+        let offset = |name: &str| safe_integer(&value[name]);
+        let quote = Self {
+            source: Source::read(&value["source"])?,
+            exact: text("exact")?,
+            comment: text("comment"),
+            prefix: text("prefix"),
+            suffix: text("suffix"),
+            place: offset("start").zip(offset("end")).map(|(start, end)| Place { start, end }),
+        };
+        quote.within_limits().map(|passage| passage.quote)
+    }
+
     /// The parts that both versions of the anchors have beside the passage.
     fn read(anchor: &Map<String, Value>, exact: String) -> Option<Self> {
         let context = |name: &str| match anchor.get(name) {

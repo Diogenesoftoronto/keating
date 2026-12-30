@@ -16,7 +16,9 @@ mod changes;
 
 fn scope(value: &Value) -> Scope {
     let name = |field: &str| value[field].as_str().unwrap().to_owned();
-    Scope { session: name("sessionId"), message: name("messageId") }
+    let former = value["formerMessageIds"].as_array().into_iter().flatten();
+    let former = former.map(|name| name.as_str().unwrap().to_owned()).collect();
+    Scope { session: name("sessionId"), message: name("messageId"), former }
 }
 
 fn segment(segment: &Segment) -> Value {
@@ -36,7 +38,7 @@ fn segment(segment: &Segment) -> Value {
 
 /// The lengths of the segments, for every beginning of a reply.
 fn arriving(reply: &str) -> Vec<String> {
-    let nowhere = Scope { session: "s".into(), message: "m".into() };
+    let nowhere = Scope { session: "s".into(), message: "m".into(), ..Scope::default() };
     let ends = reply.char_indices().map(|(end, _)| end).chain([reply.len()]);
     let lengths = |segment: &Segment| match segment {
         Segment::Text(text) => format!("t{}", text::length(text)),

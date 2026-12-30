@@ -1,0 +1,28 @@
+{
+  "about": "Names for places in a paper, and what a reply about it asks and cites.",
+  "module": "web/src/keating/papers/reading.ts",
+  "cases": [
+    {"call":"pageSource","args":["arxiv:2201.11903",4],"result":"paper:arxiv:2201.11903:p4"},
+    {"call":"pageSource","args":["keating:metaharness",12],"result":"keating-paper:p12"},
+    {"call":"pageSource","args":["web:example.org/ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.pdf",1],"result":"paper:ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.pdf:p1"},
+    {"call":"pageOfSource","args":["arxiv:2201.11903","paper:arxiv:2201.11903:p4"],"result":4},
+    {"call":"pageOfSource","args":["arxiv:2201.11903","paper:arxiv:2201.11903:p04"],"result":null},
+    {"call":"pageOfSource","args":["arxiv:2201.11903","paper:arxiv:2201.11903:p0"],"result":null},
+    {"call":"pageOfSource","args":["arxiv:2201.11903","paper:arxiv:2201.11903:p12345"],"result":null},
+    {"call":"pageOfSource","args":["arxiv:2201.11903","paper:arxiv:2201.11903:p"],"result":null},
+    {"call":"pageOfSource","args":["arxiv:2201.11903","paper:doi:1:p4"],"result":null},
+    {"call":"pageOfSource","args":["arxiv:2201.11903","keating-paper:p4"],"result":null},
+    {"call":"pageOfSource","args":["arxiv:2201.11903","p4"],"result":null},
+    {"call":"pageOfSource","args":["keating:metaharness","keating-paper:p4"],"result":4},
+    {"call":"placeLabel","args":[3,"§2 Methods"],"result":"p. 3 · §2 Methods"},
+    {"call":"placeLabel","args":[3,"A section whose name goes on and on until nobody can tell what it was about in the first place"],"result":"p. 3 · A section whose name goes on and on until nobody can tell what it was abo"},
+    {"call":"questionIn","args":["So.\n\nWhat would change? Say it.\nGood."],"result":"What would change? Say it."},
+    {"call":"questionIn","args":["Nothing asked."],"result":""},
+    {"call":"questionIn","args":["First?\r\n  And second?  \n"],"result":"And second?"},
+    {"call":"questionIn","args":[""],"result":""},
+    {"call":"pageReferences","args":["See [p. 4] and [p. 4](x), [p. 40], [p. 04], [p. ], [p. 1][p. 2] [p. x].",9],"result":"See [p. 4](#paper-page-4) and [p. 4](x), [p. 40], [p. 04], [p. ], [p. 1](#paper-page-1)[p. 2](#paper-page-2) [p. x]."},
+    {"call":"pageReferences","args":["Größe [p. 9]",9],"result":"Größe [p. 9](#paper-page-9)"},
+    {"call":"pageReferences","args":["[p. ",9],"result":"[p. "},
+    {"call":"pageReferences","args":["[p. 123456789012345678901234567890]",9],"result":"[p. 123456789012345678901234567890]"}
+  ]
+}

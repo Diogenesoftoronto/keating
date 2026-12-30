@@ -5,7 +5,7 @@
 
 use std::{
     cell::RefCell,
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap},
 };
 
 use keating_contracts::{
@@ -69,6 +69,16 @@ fn is_further(name: &str, theirs: &str, ours: &str) -> bool {
     }
 }
 
+/// Under which names work in this activity can lie. `Work::open` knows them.
+pub(crate) fn names_of(activity: &Activity) -> Vec<String> {
+    let names = RefCell::new(Vec::new());
+    let _ = Work::open(activity, |name| {
+        names.borrow_mut().push(name.to_owned());
+        None
+    });
+    names.into_inner()
+}
+
 /// A handle that can be cloned.
 #[derive(Clone)]
 pub struct Activities(Writer);
@@ -90,13 +100,8 @@ impl Activities {
 
     /// The learner's work in an activity of a reply, to go on with it. Nothing while the activity cannot be used.
     pub async fn open(&self, activity: &Activity) -> Result<Option<Work>> {
-        // It asks for one name after the other. All of them are read at once, and then it asks again.
-        let names = RefCell::new(Vec::new());
-        let _ = Work::open(activity, |name| {
-            names.borrow_mut().push(name.to_owned());
-            None
-        });
-        let texts = self.texts(names.into_inner()).await?;
+        // It asks for one name after the other. All of them are read at once.
+        let texts = self.texts(names_of(activity)).await?;
         Ok(Work::open(activity, |name| texts.get(name).cloned()))
     }
 
@@ -112,6 +117,11 @@ impl Activities {
             Ok(entry.and_then(|entry| entry.text).map(|text| (name, text)))
         });
         join_all(reading.collect()).await.into_iter().filter_map(Result::transpose).collect()
+    }
+
+    /// The names of all texts, of those that were removed too.
+    pub(crate) async fn names(&self) -> Result<BTreeSet<String>> {
+        self.0.names(ACTIVITIES).await
     }
 
     pub(crate) async fn all(&self) -> Result<BTreeMap<String, String>> {

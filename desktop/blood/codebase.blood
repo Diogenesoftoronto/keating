@@ -1,4 +1,4 @@
-/// A learner's codebase, as the reader (`reader/reader.ts`) describes it.
+/// A learner's codebase, as the reader (`desktop/contract/reader`) describes it.
 namespace keating
 
 /// Lines of a file. `first` is 0 for the file as a whole.
