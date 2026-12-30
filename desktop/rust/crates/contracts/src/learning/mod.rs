@@ -11,6 +11,7 @@ pub mod deeds;
 pub mod forget;
 pub mod goals;
 pub mod homework;
+pub mod materials;
 pub mod merge;
 pub mod plans;
 pub mod profile;

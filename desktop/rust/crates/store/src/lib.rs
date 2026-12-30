@@ -43,6 +43,7 @@ pub mod import;
 pub mod keeper;
 mod keys;
 pub mod learning;
+mod materials;
 pub mod portable;
 pub mod providers;
 pub mod sessions;

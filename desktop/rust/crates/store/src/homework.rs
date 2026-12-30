@@ -29,8 +29,16 @@ impl Store {
     /// Every task that the learner was given in a lesson that is still there, and where it stands. What needs them
     /// first comes first. `local` reads the times that a tutor wrote as the learner's own.
     pub async fn homework(&self, local: LocalClock) -> Result<Vec<Assignment>> {
-        let (shown, saved) = tokio::try_join!(self.shown("task", local), async { self.tasks().all().await })?;
-        let evidence: Vec<_> = shown.into_iter().map(|shown| evidence(shown, &saved)).collect();
+        self.assignments(self.shown("task", local).await?).await
+    }
+
+    /// The tasks in these activities, and where they stand.
+    pub(crate) async fn assignments(&self, shown: Vec<Shown>) -> Result<Vec<Assignment>> {
+        if shown.is_empty() {
+            return Ok(Vec::new());
+        }
+        let saved = self.tasks().all().await?;
+        let evidence: Vec<_> = shown.into_iter().filter_map(|shown| evidence(shown, &saved)).collect();
         let was_handed_in = |entry: &&Evidence| {
             let is_work = |deed: &Deed| matches!(deed, Deed::SubmitTask(_));
             !entry.handed_in.is_empty()
@@ -54,25 +62,26 @@ impl Store {
     /// The study plans of the lessons that are still there, as they are now, the one that changed last first.
     pub async fn plans(&self, local: LocalClock) -> Result<Vec<Plan>> {
         let shown = self.shown("study-plan", local).await?;
-        let names = shown.iter().map(|shown| plans::history_key(&shown.work.document.id));
+        let names = shown.iter().map(|shown| plans::history_key(&shown.id));
         let texts = self.activities().texts(names.collect::<Vec<_>>()).await?;
         let plan = |shown: Shown| {
-            let changes = texts.get(&plans::history_key(&shown.work.document.id));
-            Plan {
+            let changes = texts.get(&plans::history_key(&shown.id));
+            Some(Plan {
                 session: shown.session,
                 session_title: shown.title,
                 presented_at: shown.at,
                 changes: changes.map(|saved| plans::read_history(saved)).unwrap_or_default(),
-                work: shown.work,
-            }
+                work: shown.work?,
+            })
         };
-        Ok(plans::newest(shown.into_iter().map(plan).collect()))
+        Ok(plans::newest(shown.into_iter().filter_map(plan).collect()))
     }
 }
 
 /// What the learner has not handed in through the activity itself, or not handed in at all.
-fn evidence(shown: Shown, saved: &BTreeMap<String, Value>) -> Evidence {
-    let document = &shown.work.document;
+fn evidence(shown: Shown, saved: &BTreeMap<String, Value>) -> Option<Evidence> {
+    let work = shown.work?;
+    let document = &work.document;
     let (mut handed_in, mut drafts) = (HashMap::new(), HashMap::new());
     for task in tasks(document) {
         let done = saved.get(&task_key(&document.id, &task.id, task.round)).and_then(read_handed_in);
@@ -80,14 +89,14 @@ fn evidence(shown: Shown, saved: &BTreeMap<String, Value>) -> Evidence {
         let draft = saved.get(&task_draft_key(&document.id, &task.id, task.round));
         drafts.extend(draft.and_then(|draft| Some((task.id.clone(), TaskDraft::deserialize(draft).ok()?))));
     }
-    Evidence {
+    Some(Evidence {
         session: shown.session,
         session_title: shown.title,
         presented_at: shown.at,
-        work: shown.work,
+        work,
         handed_in,
         drafts,
-    }
+    })
 }
 
 /// What the tutor said, to be read as an answer to the learner's work.
