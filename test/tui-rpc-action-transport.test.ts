@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -19,6 +19,7 @@ import {
   encodeUiActionEnvelope,
   registerPiUiActionCommand,
 } from "../src/tui/ui/rpc-action-transport.js";
+import { loadTuiReviewDashboard } from "../src/tui/review.js";
 import { uiDocumentPresentation } from "../src/tui/ui/render.js";
 
 function fixture(): { document: UiDocument; action: UiAction } {
@@ -38,9 +39,10 @@ function fixture(): { document: UiDocument; action: UiAction } {
 }
 
 /** Hand `fields` in for the only node of a document, and read what the learner is shown for it: their turn, and what came of it. */
-async function handIn(node: UiDocumentNode, fields: Record<string, unknown>) {
+async function handIn(node: UiDocumentNode, fields: Record<string, unknown>, prepare?: (cwd: string) => Promise<unknown>) {
   const cwd = await mkdtemp(join(tmpdir(), "keating-ui-receiver-"));
   try {
+    await prepare?.(cwd);
     let handler!: Parameters<Parameters<typeof registerPiUiActionCommand>[0]["registerCommand"]>[1]["handler"];
     let turn = "";
     const notices: string[] = [];
@@ -53,12 +55,13 @@ async function handIn(node: UiDocumentNode, fields: Record<string, unknown>) {
     const action = { schemaVersion: 1, documentId: document.id, documentRevision: 0, nodeId: node.id, idempotencyKey: "hand-in", ...fields } as UiAction;
     await handler(encodeUiActionEnvelope(action, document), { cwd, ui: { notify(message: string) { notices.push(message); } } });
     const result = decodeUiActionResultNotification(notices[0]!)!.resultingDocument!;
-    return { turn, result: uiDocumentPresentation(result).body.join("\n") };
+    return { turn, result: uiDocumentPresentation(result).body.join("\n"), cards: (await loadTuiReviewDashboard(cwd).catch(() => undefined))?.cards };
   } finally {
     await rm(cwd, { recursive: true, force: true });
   }
 }
 
+const deck: UiDocumentNode = { type: "deck", id: "deck", title: "Deck", topic: "Horns", cards: [{ id: "card", front: "Goat?", back: "Yes" }, { id: "hen", front: "Hen?", back: "No" }] };
 const blanks: UiQuestion = { id: "blanks", kind: "fill_in", prompt: "A state with ___ ways has more than one with ___.", blanks: [{}, {}], correctAnswers: ["many", "few"] };
 const order: UiQuestion = { id: "order", kind: "ordering", prompt: "From the fewest to the most.", items: ["Two heads", "Four heads"], correctAnswers: ["Four heads", "Two heads"] };
 const why: UiQuestion = { id: "why", kind: "short_answer", prompt: "Why is that?" };
@@ -116,9 +119,28 @@ describe("what the learner reads of an answer", () => {
   });
 
   test("a card comes back in so many days, not at a time to work out", async () => {
-    const { result } = await handIn({ type: "deck", id: "deck", title: "Deck", topic: "Horns", cards: [{ id: "card", front: "Goat?", back: "Yes" }] }, { type: "rate-card", cardId: "card", rating: 2 });
+    const { result, cards } = await handIn(deck, { type: "rate-card", cardId: "card", rating: 2 });
     expect(result).toContain("Card rated 2");
     expect(result).toContain("Next review: in 1d");
+    expect(cards).toMatchObject([{ topic: "Horns", front: "Goat?", back: "Yes", srs: { intervalDays: 1, lastRating: 2 } }]);
+  });
+
+  test("a deck gone through in a lesson is on the review schedule, card by card", async () => {
+    const rated = { appliedIntervalDays: 1, easeAfter: 2.5 };
+    const { result, cards } = await handIn(deck, { type: "complete-deck", ratings: [{ cardId: "card", rating: 2, ...rated }, { cardId: "hen", rating: 0, ...rated }], summary: { reviewed: 2, lapses: 1 } });
+    expect(result).toContain("2 cards reviewed · 1 did not come back");
+    expect(result).toContain("Next review: in 10m at the earliest");
+    expect(cards?.map((card) => [card.front, card.srs.lastRating])).toEqual([["Hen?", 0], ["Goat?", 2]]);
+  });
+
+  test("a schedule that cannot be saved is not promised", async () => {
+    const { result } = await handIn(deck, { type: "rate-card", cardId: "card", rating: 2 }, async (cwd) => {
+      await mkdir(join(cwd, ".keating", "state"), { recursive: true });
+      await writeFile(join(cwd, ".keating", "state", "tui-review.json"), "{not-json");
+    });
+    expect(result).toContain("Card rated 2");
+    expect(result).toContain("This card could not be added to your reviews.");
+    expect(result).not.toContain("Next review");
   });
 });
 
