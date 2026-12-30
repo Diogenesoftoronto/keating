@@ -230,46 +230,60 @@ impl<'a> QuizRun<'a> {
 
     /// The deed that hands the quiz in. Keep it when it could not be saved, so that a second try is the same deed.
     pub fn result(&self, document_id: &str, now: u64) -> Deed {
-        let answers = self.quiz.questions.iter().zip(&self.drafts).map(|(question, draft)| QuizAnswer {
-            question_id: question.id.clone(),
-            answer: draft.answer(question).saved(),
-        });
-        let answers: Vec<_> = answers.filter(|answer| !self.skipped.contains(&answer.question_id)).collect();
-        let saved = |question: &Question| answers.iter().find(|answer| answer.question_id == question.id);
-        let credits: BTreeMap<_, _> = self
-            .quiz
-            .questions
-            .iter()
-            .filter_map(|question| {
-                let answer = saved(question).map_or("", |answer| &answer.answer);
-                Some((question.id.clone(), question.saved_credit(answer)?))
-            })
-            .collect();
-        let is_pending =
-            |question: &&Question| !self.skipped.contains(&question.id) && !credits.contains_key(&question.id);
-        Deed::CompleteQuiz(QuizResult {
-            result_id: result_id(document_id, &self.quiz.id),
-            score: credits.values().filter(|credit| **credit == 1.0).count() as f64,
-            partial_credit_points: credits.values().sum(),
-            pending_grade_question_ids: self
-                .quiz
-                .questions
-                .iter()
-                .filter(is_pending)
-                .map(|question| question.id.clone())
-                .collect(),
-            answers,
-            partial_credits: credits,
-            timing: self.clock.timing(now),
-            flagged_question_ids: self.flagged.clone(),
-            skipped_question_ids: self.skipped.clone(),
-            timed_out_question_ids: (!self.timed_out.is_empty()).then(|| self.timed_out.clone()),
-            exam_timed_out: None,
-        })
+        Deed::CompleteQuiz(QuizResult::new(
+            document_id,
+            self.quiz,
+            self.quiz.questions.iter().zip(&self.drafts).map(|(question, draft)| draft.answer(question)),
+            self.skipped.clone(),
+            self.flagged.clone(),
+            self.timed_out.clone(),
+            self.clock.timing(now),
+        ))
     }
 }
 
 impl QuizResult {
+    /// A quiz as it is handed in, from one answer for each question. The answer to
+    /// a skipped question is left out: the contract refuses a quiz that has one.
+    pub fn new(
+        document_id: &str,
+        quiz: &Quiz,
+        answers: impl IntoIterator<Item = Answer>,
+        skipped: Vec<String>,
+        flagged: Vec<String>,
+        timed_out: Vec<String>,
+        timing: QuizTiming,
+    ) -> Self {
+        let mut result = Self {
+            result_id: result_id(document_id, &quiz.id),
+            answers: vec![],
+            score: 0.0,
+            partial_credit_points: 0.0,
+            partial_credits: BTreeMap::new(),
+            timing,
+            flagged_question_ids: flagged,
+            pending_grade_question_ids: vec![],
+            skipped_question_ids: skipped,
+            timed_out_question_ids: Some(timed_out).filter(|ids| !ids.is_empty()),
+            exam_timed_out: None,
+        };
+        for (question, answer) in quiz.questions.iter().zip(answers) {
+            let is_skipped = result.skipped_question_ids.contains(&question.id);
+            let answer = if is_skipped { String::new() } else { answer.saved() };
+            match question.saved_credit(&answer) {
+                Some(credit) => _ = result.partial_credits.insert(question.id.clone(), credit),
+                None if is_skipped => {}
+                None => result.pending_grade_question_ids.push(question.id.clone()),
+            }
+            if !is_skipped {
+                result.answers.push(QuizAnswer { question_id: question.id.clone(), answer });
+            }
+        }
+        result.score = result.partial_credits.values().filter(|credit| **credit == 1.0).count() as f64;
+        result.partial_credit_points = result.partial_credits.values().sum();
+        result
+    }
+
     /// What became of a question, with the grades that the tutor has given since.
     pub fn outcome(&self, question: &Question, grades: &[Grade]) -> Outcome {
         let answer = self.answers.iter().find(|answer| answer.question_id == question.id);
