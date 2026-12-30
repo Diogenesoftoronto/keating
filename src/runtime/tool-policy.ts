@@ -15,7 +15,7 @@ export interface RuntimeToolPolicy {
 export const TEACHING_TOOLS: readonly string[] = [
   "plan", "map", "animate", "verify", "quiz", "grade_quiz", "timeline", "due", "learner_state", "trace", "policy", "outputs",
   "feedback", "set_learner_goal", "list_learner_goals", "update_goal_step",
-  "remember_learner_profile", "forget_learner_profile", "note_misconception", "consult_tutor", "keating_voice",
+  "remember_learner_profile", "forget_learner_profile", "note_misconception", "look_up_code", "consult_tutor", "keating_voice",
 ];
 
 export const CLASSIC_PI_TOOL_POLICY: RuntimeToolPolicy = {

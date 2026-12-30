@@ -48,6 +48,6 @@ export const learnerMemoryTools = [
         else recordMisconception(state, topic, misconception, evidence);
       });
       if (!known) throw new Error("note_misconception_unknown: repeat the topic and wording of a saved misconception exactly");
-      return { content: [{ type: "text", text: JSON.stringify({ status: params.status, topic, misconception, evidence }) }] };
+      return { content: [{ type: "text", text: `${params.status === "put-right" ? "Put right" : "Kept to come back to"} (${topic}): ${misconception} Their words: “${evidence}”` }] };
     }),
 ].map((tool) => ({ ...tool, parameters: { ...tool.parameters, required: REQUIRED[tool.name] } }));

@@ -172,7 +172,7 @@ export const teachingTools = [
         // Turning away is not an answer, so it must not be scored as a wrong one.
         const closedQuiz = () => {
           const given = Object.keys(rawAnswers).length;
-          return { content: [{ type: "text" as const, text: `The learner closed the quiz after ${given} of ${quiz.questions.length} answers. Nothing was scored or recorded. Go on without it unless they ask.` }], details: { topic, closedAfter: given } };
+          return { content: [{ type: "text" as const, text: `The learner closed the quiz after ${given} of ${quiz.questions.length} answers. Nothing was scored or recorded.` }], details: { topic, closedAfter: given } };
         };
         if (customAnswers && Object.keys(customAnswers).length === 0) return closedQuiz();
 
