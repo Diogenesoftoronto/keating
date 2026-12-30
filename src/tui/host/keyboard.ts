@@ -14,6 +14,7 @@ import type { HostContext } from "./context.js";
 import { applyKeySuppression, applyTuiEffects, type TuiEffectHandlers } from "./effects.js";
 import { finishOnboarding, type OnboardingDeps } from "./flows/onboarding.js";
 import { runCommandAndRefocus, type CommandDeps } from "./flows/commands.js";
+import { switchCodebase } from "./flows/codebase.js";
 import { composerCommands } from "./flows/composer-hints.js";
 import {
   showCommandPalette,
@@ -31,6 +32,7 @@ export type KeyboardDeps = CommandDeps & PickerDeps & OnboardingDeps & Pick<Host
 export function invokeHostCommand(deps: KeyboardDeps, command: TuiHostCommand): void {
   if (command === "palette") inBackground(deps.state, showCommandPalette(deps));
   else if (command === "ui-actions") inBackground(deps.state, showUiActions(deps));
+  else if (command === "codebase-switch") inBackground(deps.state, switchCodebase(deps));
   else if (command === "transcript-search") inBackground(deps.state, showTranscriptSearch(deps));
   else {
     const match = TUI_COMMANDS.find((candidate) => candidate.id === command);
@@ -50,7 +52,7 @@ export function keyContext(deps: Pick<KeyboardDeps, "dialogs" | "state" | "view"
     modalSearchFocused: dialogs.searchFocused(),
     providerLoginActive: state.activeProviderLoginAbort !== null,
     sidebarVisible: state.sidebar?.visible === true,
-    transcriptVisible: !view.atHome(),
+    transcriptVisible: !view.atHome() && !state.studying,
     composerAllowsLeader: view.composer.value.length === 0 || view.composer.value === ":",
     fileReferenceActive: Boolean(activeComposerFileReference(view.composer.value)),
     commandCompletable: finishedCommand(deps) !== null,
@@ -58,6 +60,8 @@ export function keyContext(deps: Pick<KeyboardDeps, "dialogs" | "state" | "view"
       ? tuiOnboardingPages({ hasProvider: state.firstRunHasProvider }).length
       : 0,
     homeHasKeys: view.homeHasKeys(),
+    studying: state.studying,
+    studyHasKeys: view.studyHasKeys(),
   };
 }
 
@@ -91,6 +95,12 @@ export function createEffectHandlers(deps: KeyboardDeps): TuiEffectHandlers {
     finishOnboarding: (outcome) => inBackground(state, finishOnboarding(deps, outcome)),
     moveHomeSelection: view.moveHomeSelection,
     chooseHomeSelection: view.chooseHomeSelection,
+    moveStudySelection: (direction) => view.codebase.move(direction),
+    scrollStudy: (direction, by) => view.codebase.scroll(direction, by === "line" ? 1 : undefined),
+    turnStudyPage: (direction) => { view.codebase.side(direction); },
+    pickStudyRow: (place) => { if (!view.codebase.pick(place)) view.composer.value = String(place); },
+    chooseStudySelection: () => view.codebase.choose(),
+    leaveStudyPage: () => view.codebase.back(),
     invoke: (command) => invokeHostCommand(deps, command),
   };
 }

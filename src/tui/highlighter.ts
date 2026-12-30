@@ -91,7 +91,8 @@ function reader(filetype: string, { comment, words, letters, backticks, anyCase 
   return made;
 }
 
-function codeHighlights(content: string, filetype: string): SimpleHighlight[] {
+/** What in a piece of code is a keyword, a string, a number, a remark or the name of a function. */
+export function codeHighlights(content: string, filetype: string): SimpleHighlight[] {
   const language = LANGUAGES[filetype];
   if (!language) return [];
   const highlights: SimpleHighlight[] = [];

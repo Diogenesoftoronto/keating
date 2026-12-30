@@ -15,11 +15,11 @@ Set Framerate 25
 Set TypingSpeed 30ms
 Set Theme "Catppuccin Mocha"
 
-# Prepare a clean project, a local portrait and an isolated `keating` command
+# Prepare a clean project and an isolated `keating` command
 # without showing temp/home paths. A clean Pi agent directory guarantees the
 # no-provider onboarding branch; on camera only `keating tui` is typed.
 Hide
-Type "KEATING_CAPTURE_REPO=$PWD; KEATING_CAPTURE_TMP=$(mktemp -d); trap 'case $KEATING_CAPTURE_TMP in /tmp/tmp.*) rm -rf -- $KEATING_CAPTURE_TMP;; esac' EXIT; cd $KEATING_CAPTURE_TMP; cp $KEATING_CAPTURE_REPO/web/public/brand/mascot-head-v2.png ./portrait.png; keating() { env -i HOME=$HOME PATH=$PATH TERM=$TERM COLORTERM=$COLORTERM LANG=$LANG PI_CODING_AGENT_DIR=$KEATING_CAPTURE_TMP/pi bun $KEATING_CAPTURE_REPO/src/cli/main.ts $@; }; clear"
+Type "KEATING_CAPTURE_REPO=$PWD; KEATING_CAPTURE_TMP=$(mktemp -d); trap 'case $KEATING_CAPTURE_TMP in /tmp/tmp.*) rm -rf -- $KEATING_CAPTURE_TMP;; esac' EXIT; cd $KEATING_CAPTURE_TMP; keating() { env -i HOME=$HOME PATH=$PATH TERM=$TERM COLORTERM=$COLORTERM LANG=$LANG PI_CODING_AGENT_DIR=$KEATING_CAPTURE_TMP/pi bun $KEATING_CAPTURE_REPO/src/cli/main.ts $@; }; clear"
 Enter
 Show
 
@@ -52,23 +52,6 @@ Backspace 7
 Type "Mina"
 Enter
 Sleep 2s
-
-# Pause on every portrait, up from the last row, which keeps the current one.
-# Then take the local image, which is rasterized to 4 columns by 2 rows.
-Sleep 2s
-Up
-Sleep 1s
-Up
-Sleep 1s
-Up
-Sleep 1s
-Down 2
-Sleep 1s
-Enter
-Sleep 1s
-Type "./portrait.png"
-Enter
-Sleep 3s
 
 # With auth isolated, continue with the local tour: the second row.
 Down

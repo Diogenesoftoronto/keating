@@ -19,7 +19,6 @@ import {
   adaptToolResultToUiDocument,
   adaptUiDocument,
   uiDocumentPresentation,
-  uiNodePresentation,
   tuiUiActionJournalDir,
 } from "../src/tui/ui/index.js";
 
@@ -66,7 +65,7 @@ describe("shared terminal UI document adapter and presentation", () => {
     if (!adapted.ok) return;
     const presentation = uiDocumentPresentation(adapted.document);
     const output = presentation.body.join("\n");
-    const nodeHeadings = OPENUI_JSON_PARITY_FIXTURE.nodes.map((node) => uiNodePresentation(node).heading);
+    const nodeHeadings = [...output.matchAll(/^### (.+)$/gm)].map(([, heading]) => heading!);
     expect(nodeHeadings).toEqual([
       "Explanation", "Warning: Check the claim", "Question", "Question", "Question",
       "Grouped retrieval", "Quiz: Retrieval check", "Language practice: A little Spanish",
@@ -75,7 +74,6 @@ describe("shared terminal UI document adapter and presentation", () => {
       "Audio: Bayes narration", "Video: Bayes video", "Animation: Bayes animation", "Continue on web",
       "Sort board: The water cycle",
     ]);
-    for (const heading of nodeHeadings) expect(output).toContain(`### ${heading}`);
     // Diagrams stay as fenced source; the transcript adds the web/desktop pointer once.
     expect(output).toContain("```mermaid");
     expect(output).not.toContain("Lifecycle:");

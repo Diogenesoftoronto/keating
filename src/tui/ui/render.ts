@@ -265,8 +265,3 @@ export function uiDocumentPresentation(document: UiDocument): UiDocumentPresenta
     body: [...nonEmpty(document.description, lifecycle && aside(lifecycle)), ...sections],
   };
 }
-
-/** Exposed for terminals that choose to present an individual interactive node. */
-export function uiNodePresentation(node: UiDocumentNode): UiDocumentPresentation {
-  return nodePresentation(node);
-}

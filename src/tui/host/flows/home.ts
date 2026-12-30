@@ -4,14 +4,17 @@
  * learner the others. They are shown together, so that the list is laid out
  * once and does not move under the reader's eyes.
  */
+import { basename } from "node:path";
 import { loadLearnerState } from "../../../core/learner-state.js";
 import { learnerStatePath } from "../../../core/paths.js";
 import { listLocalTuiCourses } from "../../courses.js";
 import { dayKey, type HomeAction, type HomeFacts } from "../../home.js";
 import { loadTuiReviewDashboard, topicsWithoutCards, type TuiReviewCard } from "../../review.js";
 import { tuiSessionItems, type TuiSessionInfo } from "../../session-browser.js";
+import { listCodebaseRecords } from "../../../core/codebase-record.js";
 import { TUI_COMMANDS } from "../../view-model.js";
 import type { HostContext } from "../context.js";
+import { isProject, showCodebase } from "./codebase.js";
 import { runCommandAndRefocus, type CommandDeps } from "./commands.js";
 
 export type HomeDeps = CommandDeps & Pick<HostContext, "sidebar">;
@@ -32,21 +35,27 @@ export interface HomeReading {
   readonly sessions?: readonly TuiSessionInfo[];
   readonly review?: Pick<HomeFacts, "dueCards" | "dueTopics">;
   readonly courses?: readonly string[];
+  readonly codebases?: HomeFacts["codebases"];
   readonly studied: Set<string>;
 }
 
 const got = <Value>(result: PromiseSettledResult<Value>): Value | undefined => (result.status === "fulfilled" ? result.value : undefined);
 
 export async function readHome({ cwd, listSessions }: Pick<HomeDeps, "cwd" | "listSessions">, now = new Date()): Promise<HomeReading> {
-  const [saved, learner, dashboard, found] = await Promise.allSettled([
+  const [saved, learner, dashboard, found, studied, isHere] = await Promise.allSettled([
     listSessions(cwd),
     loadLearnerState(learnerStatePath(cwd)),
     loadTuiReviewDashboard(cwd, now.toISOString()),
     listLocalTuiCourses(cwd),
+    listCodebaseRecords(cwd),
+    isProject(cwd),
   ]);
   const sessions = got(saved);
   const review = got(dashboard);
   const courses = got(found);
+  const codebases = got(studied)?.map(({ name, title, progress }) => ({
+    name, title, due: Object.values(progress.questions).filter(({ srs }) => srs.dueAt <= now.getTime()).length,
+  }));
   return {
     now,
     ...(sessions ? { sessions } : {}),
@@ -57,19 +66,21 @@ export async function readHome({ cwd, listSessions }: Pick<HomeDeps, "cwd" | "li
         : topicsWithoutCards(review).map((topic) => topic.title),
     } } : {}),
     ...(courses ? { courses: courses.map((course) => course.title) } : {}),
+    ...(codebases ? { codebases: { here: got(isHere) && !codebases.some(({ name }) => name === cwd) ? basename(cwd) : null, studied: codebases } } : {}),
     studied: studiedDays(sessions ?? [], got(learner)?.quizResults ?? [], review?.cards ?? []),
   };
 }
 
 /** Put a reading on the screen, which keeps what it knew about anything left out of it. */
 export function showHome({ controller, state, view }: Pick<HomeDeps, "controller" | "state" | "view">, reading: HomeReading): void {
-  const { now, sessions, review, courses, studied } = reading;
+  const { now, sessions, review, courses, codebases, studied } = reading;
   state.studied = studied;
   view.learnHome({
     now,
     studied,
     ...review,
     ...(courses ? { courses } : {}),
+    ...(codebases ? { codebases } : {}),
     ...(sessions ? {
       sessions: tuiSessionItems(sessions, controller.getCurrentSessionPath())
         .filter((session) => !session.active && session.messageCount > 0)
@@ -99,6 +110,7 @@ export async function runHomeAction(deps: HomeDeps, action: HomeAction): Promise
       return;
     case "review": return run("review");
     case "courses": return run("courses");
+    case "codebase": return showCodebase(deps, action.name === "." ? deps.cwd : action.name);
     case "connect": return run("model");
   }
 }

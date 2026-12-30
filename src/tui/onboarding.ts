@@ -85,7 +85,7 @@ export function tuiOnboardingPages(options: TuiOnboardingOptions = {}): readonly
     {
       title: "Bring your own context",
       body: [
-        "`@path/to/file` sends a text file from this project along with your question. If it cannot be read, nothing is sent and your words stay where they are.",
+        "`/codebase` opens a whole repository to learn: its parts, its story and a course. `@path/to/file` sends one file along with a question; if it cannot be read, nothing is sent.",
         "A line that begins with `!` runs in your shell. The tutor itself reads, searches, and writes study material here; it runs no commands and changes no code. `/shell` carries the session over to Pi, which can.",
       ],
     },
@@ -114,8 +114,8 @@ export function tuiOnboardingPages(options: TuiOnboardingOptions = {}): readonly
     {
       title: "Make Keating yours",
       body: [
-        "Press Space to open Profile & setup. Choose the display name shown in the side panel, then the built-in learner portrait, your initials, or an image of your own: PNG, JPEG, GIF, BMP, or TIFF, up to 5 MiB. It is read on this computer and never uploaded.",
-        "Change either later with `/setup`, or in a terminal with `keating profile --name=\"Ada Lovelace\" --image=./portrait.png`; `--learner` and `--initials=AL` choose the other two.",
+        "Press Space to open Profile & setup. Choose the name shown in the side panel, the model that answers and how it runs.",
+        "Change any of it later with `/setup`, or the name in a shell with `keating profile --name=\"Ada Lovelace\"`.",
       ],
     },
   ];
@@ -233,7 +233,7 @@ export function tourProgress(index: number, count: number, width: number, glyphM
 export function tourKeys(index: number, count: number): string {
   const last = index >= count - 1;
   return [
-    last ? "Space name and portrait" : "Space next",
+    last ? "Space your name" : "Space next",
     ...(index > 0 ? ["← back"] : []),
     last ? "Esc start asking" : "Esc skip",
   ].join(" · ");
@@ -302,11 +302,3 @@ export function shouldShowTuiOnboarding(
   return !state.completedAt;
 }
 
-export async function hasOnboardingState(cwd: string): Promise<boolean> {
-  try {
-    await access(onboardingStatePath(cwd));
-    return true;
-  } catch {
-    return false;
-  }
-}
