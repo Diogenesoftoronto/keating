@@ -1,12 +1,16 @@
+import { Glob } from "bun";
 import { describe, expect, test } from "bun:test";
+import { resolve } from "node:path";
 import { validateQuestionBank, type CodebaseQuestion } from "../../../shared/codebase/index";
 import { shortHash } from "../../../shared/codebase/hash";
 import {
   checkGameContent, gameItemsOf, gameSourceLabel, mergeGameContent, registerGameContentSource, registeredGameContent, type GameContent,
 } from "../keating/arcade/content";
 import { codeFaults, lineFaults } from "../keating/arcade/code-faults";
+import { gameFit } from "../keating/arcade/catalog";
 import { ARCADE_DEMOS } from "../keating/arcade/demo-content";
 import { SKILL_BY_KIND, choiceFromQuestion, dueCardCount, gameContentFromDeck, gameContentFromLesson } from "../keating/arcade/lesson-content";
+import { gameContentFromPaper } from "../keating/arcade/paper-content";
 import { gameContentFromRepository } from "../keating/arcade/repository-content";
 import type { FlashcardDeck } from "../keating/flashcard-types";
 import type { HabitLesson } from "../keating/habits/lesson";
@@ -268,6 +272,40 @@ describe("game content from a repository", () => {
     // Radicle has no owners, and a repository there is not a folder of the learner's own.
     expect(gameContentFromRepository({ ...named, kind: "radicle", owner: null }, questions)).toMatchObject({ title: "serve", topic: "radicle/serve" });
     expect(gameContentFromRepository(named, questions.filter(question => question.id === "shown"))).toBeNull();
+  });
+});
+
+describe("the arcade on a paper", () => {
+  const papers = resolve(import.meta.dir, "../../public/papers");
+  const played = async (paper: string) => gameContentFromPaper({ key: paper, title: `About ${paper}` }, (await Bun.file(resolve(papers, paper, "questions.json")).json()).questions)!;
+
+  test("its argument becomes a sequence, its claims choices and its limits statements, each with its reason", async () => {
+    const content = await played("abbott-2016");
+    expect(content).toMatchObject({ id: "paper:abbott-2016", topic: "About abbott-2016", origin: "paper" });
+    // A guess made before reading is no answer to get wrong.
+    expect(content.items.find(item => item.id === "paper_guess")).toBeUndefined();
+    const [argument] = gameItemsOf(content, "sequence");
+    expect(argument.stepSources![0]).toMatchObject({ page: 2, quote: expect.stringContaining("September 14, 2015") });
+    const claim = gameItemsOf(content, "choice").find(item => item.id === "paper_evidence_0")!;
+    expect(claim).toMatchObject({
+      prompt: "“The two objects were far more compact than ordinary stars.” Which is the evidence the paper gives for it?",
+      answer: "They reached 75 orbits a second without touching", source: { page: 3 }, why: expect.stringContaining("a different doubt"),
+    });
+    expect(gameSourceLabel(claim.source)).toBe("p. 3");
+    expect(gameItemsOf(content, "claim").at(-1)).toMatchObject({
+      truth: "This observation shows it: Black holes heavier than about 25 Suns exist", falsehoods: ["It would take more to know: Black holes heavier than about 25 Suns exist"],
+    });
+    // No passage is plainly about this statement, so no page is named rather than a wrong one.
+    expect(gameItemsOf(content, "claim").at(-1)!.source).toBeUndefined();
+  });
+
+  test("every paper with questions can be played in all three games", async () => {
+    const unplayable: string[] = [];
+    for (const file of new Glob("*/questions.json").scanSync(papers)) {
+      const paper = file.split("/")[0], content = await played(paper);
+      for (const game of ["trace", "misprint", "bookmoth"] as const) if (!gameFit(game, content).ready) unplayable.push(`${paper}: ${game}`);
+    }
+    expect(unplayable).toEqual([]);
   });
 });
 

@@ -90,7 +90,7 @@ test("a lesson from another feature is played by keyboard, and what was missed r
 
 test("over a page with no chat, a miss opens the lines that settle it and is handed over with them", async () => {
 	const calls: GameContent = {
-		...lesson, items: [{ type: "sequence", id: "calls", skill: "ordering", prompt: "Put the calls in the order they run.", source: { path: "src/serve.ts", lines: [30, 41] }, steps: ["listen", "accept", "route", "reply"] }],
+		...lesson, items: [{ type: "sequence", id: "calls", skill: "ordering", prompt: "Put the calls in the order they run.", why: "A server listens before it can accept.", source: { path: "src/serve.ts", lines: [30, 41] }, steps: ["listen", "accept", "route", "reply"] }],
 	};
 	const { page, errors, close } = await openBrowserPage("arcade-page", `
 		import "../components/codebase/codebase.css";
@@ -142,6 +142,7 @@ test("over a page with no chat, a miss opens the lines that settle it and is han
 		const behind = page.getByText("You are looking at");
 		const covered = () => behind.evaluate((element: HTMLElement) => element.inert);
 		expect(await covered()).toBe(true);
+		await page.getByRole("region", { name: "What you missed" }).getByText("A server listens before it can accept.").waitFor();
 		await page.getByRole("button", { name: "src/serve.ts:30–41" }).click();
 		await page.getByText("src/serve.ts:30–41 settles it.").waitFor();
 		await page.getByText("You are looking at: src/serve.ts").waitFor();

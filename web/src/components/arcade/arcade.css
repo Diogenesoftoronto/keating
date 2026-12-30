@@ -286,6 +286,7 @@
 .arc-checks .arc-picked { color: var(--ink-soft); }
 .arc-checks .arc-picked b { color: var(--arc-red); }
 .arc-checks .arc-right b { color: var(--arc-green); }
+.arc-checks .arc-why { color: var(--ink-soft); max-width: 65ch; }
 .arc-checks .arc-row { gap: 4px 16px; margin-top: 2px; }
 .arc-place { font: 400 var(--arc-xs)/1.5 var(--font-code); font-feature-settings: var(--code-features); color: var(--ink-soft); overflow-wrap: anywhere; }
 .arc-blank { display: inline-block; width: 4em; border-bottom: 2px solid currentColor; }
