@@ -54,7 +54,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - When a chat cannot be saved, it says so under the message box until a save works again.
 - Lessons take much less of the browser's room, and older ones make way before it is full. After some 390 lessons, new answers used to be refused.
 - An export holds your progress in papers, codebases and courses, and the answers inside your lessons. An import brings in the whole file or nothing.
-- You can forget what you did with a paper or a repository, not only its files.
+- You can delete a flashcard deck, and forget what you did with a paper or a repository, not only its files.
 - Two tabs on one paper no longer undo each other's notes and answers.
 - Cards you rate inside a lesson in the terminal come back in its review.
 - Messages with files from older web chats can be read in the terminal after a sync.

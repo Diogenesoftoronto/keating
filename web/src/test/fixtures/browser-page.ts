@@ -9,7 +9,12 @@ export async function openBrowserPage(name: string, source: string) {
 	const entry = resolve(import.meta.dir, "..", `${name}-fixture.tsx`);
 	const built = await Bun.build({
 		entrypoints: [entry], target: "browser", files: { [entry]: source },
-		external: ["@huggingface/transformers", "onnxruntime-web/*", "*?url", "/textures/*"],
+		external: ["@huggingface/transformers", "onnxruntime-web/*", "/textures/*"],
+		plugins: [{ name: "addresses", setup(build) {
+			// Files that Vite would serve beside the page. Nothing here fetches them.
+			build.onResolve({ filter: /\?url$/ }, ({ path }) => ({ path, namespace: "address" }));
+			build.onLoad({ filter: /./, namespace: "address" }, () => ({ contents: 'export default ""', loader: "js" }));
+		} }],
 		define: { "process.env.NODE_ENV": '"production"', "import.meta.env": "{}" },
 	});
 	if (!built.success) throw new AggregateError(built.logs, `The ${name} fixture did not build`);

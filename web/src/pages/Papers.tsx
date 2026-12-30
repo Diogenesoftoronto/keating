@@ -128,7 +128,7 @@ export function Papers() {
 			</> : missing ? <p className="pp-notice">The list of papers could not be loaded. Opening a paper by its link still works.</p> : <Loading label="Fetching the list" />}
 		</main>
 		{forgetting && <ConfirmDialog open title={forgetting.kept ? "Remove this paper from this device?" : "Forget what you did with this paper?"}
-			description={`${forgetting.kept ? "Removing the file leaves what you read, wrote and answered, and it comes back when you open the paper again. " : ""}What you did can go as well, for good. Conversations about the paper stay in your chats.`}
+			description={`${forgetting.kept ? "Removing the file leaves what you read, wrote and answered, and it comes back when you open the paper again. What you did can go as well, for good." : "What you read, wrote and answered goes for good."} Conversations about the paper stay in your chats.`}
 			confirmLabel={forgetting.kept ? "Remove the file" : "Forget it"} onConfirm={() => remove(forgetting.kept ? forgetFile : forgetPaper)} onCancel={() => setForgetting(undefined)}>
 			{forgetting.kept && <Button variant="ghost" onClick={() => remove(forgetPaper)}>Remove both</Button>}</ConfirmDialog>}
 	</div>;
