@@ -141,6 +141,11 @@ test.concurrent("a film that the browser will not keep says so, and can be kept 
 	await page.getByRole("button", { name: "Films", exact: true }).click();
 	const shelf = page.getByRole("region", { name: "You asked for" });
 	await shelf.getByText("This browser could not keep it. It is gone once you close or reload this page.").waitFor();
+	const elsewhere = page.getByRole("alert").filter({ hasText: "A film you asked for is not saved." });
+	expect(await elsewhere.count()).toBe(0);
+	await page.getByRole("tab", { name: /^Overview/ }).click();
+	await elsewhere.waitFor();
+	await page.getByRole("tab", { name: /^Films/ }).click();
 	// With room again it is put away, nothing warns any more, and a reload finds it.
 	await shelf.getByRole("button", { name: /^How notes are ranked/ }).click();
 	await page.evaluate(() => Object.assign(window, { full: false }));

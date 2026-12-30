@@ -1,4 +1,5 @@
 import type { StorageLike } from "./event-store";
+import { readLessonEntry, writeLessonEntry } from "./lesson-shelf";
 
 /**
  * Plan writes that the browser refused (quota, blocked site data). They stay in
@@ -30,7 +31,7 @@ function announce(documentId: string): void {
 }
 
 function messageOf(cause: unknown): string {
-	if (cause instanceof Error && cause.name === "QuotaExceededError") return "This browser is out of storage space for Keating.";
+	if (cause instanceof Error && (cause.name === "QuotaExceededError" || (cause.cause as Error | undefined)?.name === "QuotaExceededError")) return "This browser is out of storage space for Keating.";
 	if (cause instanceof Error && cause.message) return cause.message;
 	return "This browser refused to save the change.";
 }
@@ -39,7 +40,7 @@ function messageOf(cause: unknown): string {
 export function overlayPlanStorage<T extends Pick<StorageLike, "getItem"> & Partial<Pick<StorageLike, "setItem">>>(storage: T | null): (Pick<StorageLike, "getItem"> & Partial<Pick<StorageLike, "setItem">>) | null {
 	if (!storage) return null;
 	return {
-		getItem: (key) => pendingValue(key) ?? storage.getItem(key),
+		getItem: (key) => pendingValue(key) ?? readLessonEntry(storage, key),
 		...(storage.setItem ? { setItem: (key: string, value: string) => storage.setItem!(key, value) } : {}),
 	};
 }
@@ -52,7 +53,7 @@ export function pendingValue(key: string): string | null {
 
 function attempt(storage: PlanStorage, writes: Record<string, string>): string | null {
 	try {
-		for (const [key, value] of Object.entries(writes)) storage.setItem(key, value);
+		for (const [key, value] of Object.entries(writes)) writeLessonEntry(storage, key, value);
 		return null;
 	} catch (cause) {
 		return messageOf(cause);

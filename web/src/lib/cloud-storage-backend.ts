@@ -29,6 +29,8 @@ export class IndexedDBStorageBackend implements StorageBackend {
 						db.close();
 						this.dbPromise = null;
 					};
+					// The browser closed it, for example because the site's data was cleared. The next access opens it again.
+					db.onclose = () => { this.dbPromise = null; };
 					resolve(db);
 				};
 
@@ -70,6 +72,17 @@ export class IndexedDBStorageBackend implements StorageBackend {
 		});
 	}
 
+	/** A write counts once its transaction commits. The request can succeed and still be taken back, for example when storage is full. */
+	private async write(storeName: string, request: (store: IDBObjectStore) => IDBRequest): Promise<void> {
+		const db = await this.getDB();
+		const tx = db.transaction(storeName, "readwrite");
+		await new Promise<void>((resolve, reject) => {
+			tx.oncomplete = () => resolve();
+			tx.onabort = () => reject(tx.error ?? new Error("Storage transaction aborted"));
+			request(tx.objectStore(storeName));
+		});
+	}
+
 	async get<T = unknown>(storeName: string, key: string): Promise<T | null> {
 		const db = await this.getDB();
 		const tx = db.transaction(storeName, "readonly");
@@ -79,23 +92,13 @@ export class IndexedDBStorageBackend implements StorageBackend {
 	}
 
 	async set<T = unknown>(storeName: string, key: string, value: T): Promise<void> {
-		const db = await this.getDB();
-		const tx = db.transaction(storeName, "readwrite");
-		const store = tx.objectStore(storeName);
 		// If store has keyPath, only pass value (in-line key)
 		// Otherwise pass both value and key (out-of-line key)
-		if (store.keyPath) {
-			await this.promisifyRequest(store.put(value));
-		} else {
-			await this.promisifyRequest(store.put(value, key));
-		}
+		await this.write(storeName, (store) => store.keyPath ? store.put(value) : store.put(value, key));
 	}
 
 	async delete(storeName: string, key: string): Promise<void> {
-		const db = await this.getDB();
-		const tx = db.transaction(storeName, "readwrite");
-		const store = tx.objectStore(storeName);
-		await this.promisifyRequest(store.delete(key));
+		await this.write(storeName, (store) => store.delete(key));
 	}
 
 	async keys(storeName: string, prefix?: string): Promise<string[]> {
@@ -131,10 +134,7 @@ export class IndexedDBStorageBackend implements StorageBackend {
 	}
 
 	async clear(storeName: string): Promise<void> {
-		const db = await this.getDB();
-		const tx = db.transaction(storeName, "readwrite");
-		const store = tx.objectStore(storeName);
-		await this.promisifyRequest(store.clear());
+		await this.write(storeName, (store) => store.clear());
 	}
 
 	async has(storeName: string, key: string): Promise<boolean> {

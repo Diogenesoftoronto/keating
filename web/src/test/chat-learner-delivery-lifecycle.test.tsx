@@ -44,16 +44,17 @@ const runtimeFor = (sessionId: string) => browserConversationRuntime(sessionId, 
 const pendingIn = (sessionId: string) => runtimeFor(sessionId).pendingLearnerResponses().map((item) => item.receiptId);
 
 /** One chat thread wired as AssistantThread wires it, with panel callbacks bound to the conversation's session. */
-function Thread({ agent }: { agent: FakeConversation | null }) {
+function Thread({ agent, save }: { agent: FakeConversation | null; save?: () => Promise<void> }) {
   const callbacks = useMemo<ChatPanelSetupCallbacks>(() => ({
     sessionId: agent?.sessionId,
+    onLocalMessagesChanged: save,
     getPendingLearnerResponses: () => (agent ? runtimeFor(agent.sessionId).pendingLearnerResponses() : []),
     onLearnerResponseDelivered: (response) => {
       const runtime = runtimeFor(agent!.sessionId);
       runtime.resolveLearnerResponse(response.receiptId);
       runtime.resolveAction(response.uiActionId);
     },
-  }), [agent]);
+  }), [agent, save]);
   const conversation = agent as unknown as FlueConversation | null;
   const { submitLearnerTurn } = useLearnerDelivery({
     agent: conversation,
@@ -136,6 +137,26 @@ describe("learner submission delivery (mounted)", () => {
     await third.render(<Thread agent={fakeConversation("A", deliveries)} />);
     expect(deliveries).toHaveLength(1);
     await third.unmount();
+  });
+
+  test("a submission still gets its reply when nothing can be saved, and is kept for the next visit", async () => {
+    const deliveries: Delivery[] = [];
+    const full = async () => { throw new DOMException("The quota has been exceeded.", "QuotaExceededError"); };
+    const harness = createReactMountHarness();
+    const conversation = fakeConversation("A", deliveries);
+    await harness.render(<Thread agent={conversation} save={full} />);
+    submitQuiz("run-1", "Fractions");
+    await harness.render(<Thread agent={conversation} save={full} />);
+    expect(deliveries).toHaveLength(1);
+    expect(pendingIn("A")).toEqual(["quiz-result:run-1"]);
+    await harness.unmount();
+
+    // The chat was never saved, so after a reload the conversation does not hold it.
+    const reloaded = createReactMountHarness();
+    await reloaded.render(<Thread agent={fakeConversation("A", deliveries)} save={async () => {}} />);
+    expect(deliveries).toHaveLength(2);
+    expect(pendingIn("A")).toEqual([]);
+    await reloaded.unmount();
   });
 
   test("several submissions queued during a reply are delivered in submission order", async () => {

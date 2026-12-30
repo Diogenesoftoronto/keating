@@ -77,7 +77,8 @@ export function isDeadlineLike(quote: string): boolean {
 }
 
 type ConstraintAction = "planned" | "dismissed";
-const actionsKey = (sessionId: string) => `keating:learning-constraint-actions:v1:${sessionId}`;
+export const constraintActionsKey = (sessionId: string) => `keating:learning-constraint-actions:v1:${sessionId}`;
+const actionsKey = constraintActionsKey;
 
 function readActions(sessionId: string, storage: OutlookStorage | undefined): Record<string, ConstraintAction> {
   try {

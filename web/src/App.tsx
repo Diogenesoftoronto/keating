@@ -558,6 +558,14 @@ export function App() {
 		}).catch(() => { /* Local chats remain available if account sync cannot start. */ });
 		return () => { disposed = true; stop?.(); };
 	}, []);
+	useEffect(() => {
+		let disposed = false;
+		let stop: (() => void) | undefined;
+		void import("./keating/storage-upkeep").then(({ startStorageUpkeep }) => {
+			if (!disposed) stop = startStorageUpkeep();
+		}).catch(() => { /* The next visit does it. */ });
+		return () => { disposed = true; stop?.(); };
+	}, []);
   useEffect(() => {
     if (!window.keatingDesktop) return;
     let disposed = false;

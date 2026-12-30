@@ -46,7 +46,10 @@ export async function loadShelf(now: number): Promise<{ entries: ShelfEntry[]; r
 }
 
 /** Removes the file. What the learner did with the paper stays. */
-export const forgetFile = (key: string) => deletePaper(key);
+export const forgetFile = ({ key }: Pick<ShelfEntry, "key">) => deletePaper(key);
+
+/** Removes the file, and everything the learner did with the paper under any of its names. */
+export const forgetPaper = ({ key, keys }: Pick<ShelfEntry, "key" | "keys">) => deletePaper(key, { progress: keys });
 
 /** The whole index in one file: the list, and for every paper its outline and questions. */
 export async function wholeIndex(index: OpenPaperIndex, onDone: (count: number) => void): Promise<Blob> {

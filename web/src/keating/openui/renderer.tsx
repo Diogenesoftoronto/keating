@@ -412,6 +412,7 @@ function DurableSharedUiDocument({
 		metadata.lifecycle === "ephemeral" ? null : storage,
 		document,
 		metadata.legacyIds,
+		metadata.sessionId,
 	));
 	const [actionError, setActionError] = useState<string | null>(null);
 	const deliveriesInFlight = useRef(new Set<string>());
@@ -421,7 +422,7 @@ function DurableSharedUiDocument({
 		if (!actionStorage || typeof window === "undefined") return;
 		const reload = (event: Event) => {
 			if ((event as CustomEvent<PlanRevisedDetail>).detail?.documentId !== document.id) return;
-			setState(loadSharedUiActionState(actionStorage, document, metadata.legacyIds));
+			setState(loadSharedUiActionState(actionStorage, document, metadata.legacyIds, metadata.sessionId));
 		};
 		window.addEventListener(PLAN_REVISED_EVENT, reload);
 		return () => window.removeEventListener(PLAN_REVISED_EVENT, reload);
@@ -453,7 +454,7 @@ function DurableSharedUiDocument({
 			});
 			if (accepted === true) {
 				acknowledgeSharedUiActionDelivery(actionStorage, delivery.sourceDocument, delivery.id);
-				setState(loadSharedUiActionState(actionStorage, document, metadata.legacyIds));
+				setState(loadSharedUiActionState(actionStorage, document, metadata.legacyIds, metadata.sessionId));
 				setActionError(null);
 			}
 		} catch (cause) {

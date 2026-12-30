@@ -3,7 +3,7 @@ import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { buildCodebaseIndex, buildTour, CODEBASE_ANALYSER_VERSION, createMemorySource, galleryRepo, RepoSourceError, type ForgeKind, type LocatedRepo, type RepoRef, type RepoSourceErrorDetail } from "../../../shared/codebase/index";
 import { recorded, replay } from "../../../test/fixtures/codebase/replay";
-import { changeExample, codePath, codeSplat, isSameRepository, linkName, parseCodePath, progressKey, repositoryKey, repositoryName, repositorySplat, savedSplat, sourceUrl } from "../keating/codebase/address";
+import { changeExample, codePath, codeSplat, isSameRepository, linkName, parseCodePath, progressKey, repositoryKey, repositoryName, repositorySplat, savedSplat, sourceUrl, splatOfKey } from "../keating/codebase/address";
 import { readCourseChange } from "../keating/codebase/course-change";
 import { topicOf } from "../keating/codebase/course-records";
 import type { IndexerRequest } from "../keating/codebase/indexer.worker";
@@ -120,6 +120,10 @@ describe("what is already on a learner's device", () => {
 		expect(snapshotId(GITHUB)).toBe(`acme/serve@${SHA}`);
 		// Capital letters matter in an id.
 		expect(repositoryKey({ ...RADICLE, subpath: "src" })).toBe(`${RID}/src`);
+		// Progress without its code still leads back, where the key alone says where to.
+		expect(linked(splatOfKey("acme/serve")!)).toMatchObject({ forge: "github", owner: "acme", repo: "serve" });
+		expect(linked(splatOfKey(RID)!)).toMatchObject({ forge: "radicle", id: RID });
+		expect(["acme/serve/src", `${RID}/src`, "local/serve", "did:plc:abc"].map(splatOfKey)).toEqual([undefined, undefined, undefined, undefined]);
 		expect(snapshotId(TANGLED)).toBe(`${DID}@${SHA}`);
 	});
 

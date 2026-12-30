@@ -127,6 +127,31 @@ test.concurrent("a place whose paragraph is gone since the text was laid out ane
 	await back.close();
 });
 
+test.concurrent("a page whose browser has no room left says so, and keeps what was done once there is room", async () => {
+	const opened = await visit("/papers/arxiv/2601.00001?view=check");
+	const { page } = opened;
+	const retold = page.getByLabel(/^In three sentences/);
+	await retold.waitFor();
+	await page.evaluate(() => {
+		const { put } = IDBObjectStore.prototype;
+		IDBObjectStore.prototype.put = () => { throw new DOMException("No room", "QuotaExceededError"); };
+		Object.assign(window, { makeRoom: () => { IDBObjectStore.prototype.put = put; } });
+	});
+	const notice = page.getByRole("alert").getByText("What you do here is not being kept.");
+	expect(await notice.count()).toBe(0);
+	await retold.fill("They asked whether rest protects a map.");
+	await press(opened, "Keep it");
+	await notice.waitFor();
+	await page.evaluate(() => (window as unknown as { makeRoom(): void }).makeRoom());
+	await page.getByRole("tab", { name: "Read", exact: false }).click();
+	await readTo(opened, "2 Method");
+	await notice.waitFor({ state: "detached" });
+	const kept = await opened.progress(key);
+	expect(kept?.retold?.text).toBe("They asked whether rest protects a map.");
+	expect(kept?.read).toHaveProperty("2-method");
+	await opened.close();
+});
+
 test.concurrent("the whole paper in their own words stays on the device of someone who is not signed in", async () => {
 	const opened = await visit("/papers/arxiv/2601.00001?view=check");
 	const { page } = opened;

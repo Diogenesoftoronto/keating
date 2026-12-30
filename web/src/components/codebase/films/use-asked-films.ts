@@ -32,16 +32,20 @@ export function useAskedFilms(key: string) {
 	}, [key, change]);
 	/** Puts a film away on this device, or notes that it is only here. */
 	const store = useCallback((film: AskedFilm) => {
-		const settle = (isKept: boolean) => change(({ loose }) => { const now = new Map(loose); if (isKept) now.delete(film.id); else now.set(film.id, (now.get(film.id) ?? 0) + 1); return { loose: now }; });
+		const settle = (isKept: boolean) => change(({ films, loose }) => { const now = new Map(loose); if (isKept) now.delete(film.id); else if (films.some(({ id }) => id === film.id)) now.set(film.id, (now.get(film.id) ?? 0) + 1); return { loose: now }; });
 		void saveFilm(key, film).then(() => settle(true), () => settle(false));
 	}, [key, change]);
+	const { films, loose } = shelf;
+	/** Each new one brings along those that this device would not take yet. */
 	const keep = useCallback((film: AskedFilm) => {
-		change(({ films }) => ({ films: [film, ...films] }));
-		store(film);
-	}, [change, store]);
+		change((known) => ({ films: [film, ...known.films] }));
+		for (const one of [film, ...films.filter(({ id }) => loose.has(id))]) store(one);
+	}, [change, store, films, loose]);
 	const remove = useCallback((id: string) => {
-		change(({ films }) => ({ films: films.filter((film) => film.id !== id) }));
-		void deleteFilm(key, id).catch(() => undefined);
-	}, [key, change]);
-	return { films: shelf.films, isReady: shelf.isReady, loose: shelf.loose, keep, store, remove };
+		const drop = () => change((known) => { const now = new Map(known.loose); now.delete(id); return { films: known.films.filter((film) => film.id !== id), loose: now }; });
+		// One that is kept and could not be deleted would be back with the next visit, so it stays on the shelf.
+		if (loose.has(id)) drop();
+		void deleteFilm(key, id).then(drop, () => undefined);
+	}, [key, change, loose]);
+	return { films, isReady: shelf.isReady, loose, keep, store, remove };
 }

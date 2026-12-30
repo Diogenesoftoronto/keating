@@ -94,6 +94,13 @@ export function savedSplat({ repo, ref, defaultBranch }: Pick<ShelfEntry, "repo"
 	return repositorySplat(repo, ref ?? (repo.subpath ? defaultBranch ?? "HEAD" : null));
 }
 
+/** The address behind a key, for progress whose code is not on this device. A folder or a Tangled id has none that is certain to open. */
+export function splatOfKey(key: string): string | undefined {
+	if (!/^(?:rad:[^/]+|(?!local\/)[^/:]+\/[^/:]+)$/.test(key)) return undefined;
+	const parsed = parseRepoRef(key.startsWith("rad:") ? key : `github.com/${key}`);
+	return parsed.ok ? codeSplat(wholeRepository(parsed.ref)) : undefined;
+}
+
 /** What a learner's progress is kept under: the permanent id of the repository a link led to, or the name in the link where there is no such id. */
 export function progressKey(ref: Pick<RepoRef, "owner" | "repo" | "subpath">, repo: RepoIdentity): string {
 	return repositoryKey(repo.id ? repo : { owner: ref.owner, name: ref.repo, subpath: ref.subpath });

@@ -6,7 +6,7 @@ import { ago, languageName, plural } from "../components/codebase/labels";
 import { KeatingGlyph } from "../design-system/glyphs";
 import { AppBar, Button, Chip, ConfirmDialog, IconButton, Loading, Meter } from "../design-system/kit";
 import { useSeo } from "../hooks/useSeo";
-import { codeSplat, repositoryKey, repositoryName, repositorySplat, savedSplat } from "../keating/codebase/address";
+import { codeSplat, repositoryKey, repositoryName, repositorySplat, savedSplat, splatOfKey } from "../keating/codebase/address";
 import { loadCatalogue } from "../keating/codebase/library";
 import { isBegun, unitsShown } from "../keating/codebase/course-progress";
 import type { CodebaseProgress } from "../keating/codebase/progress";
@@ -18,6 +18,9 @@ function done(progress: CodebaseProgress | undefined, units?: readonly string[])
 	const answers = Object.values(progress?.questions ?? {});
 	return { shown: unitsShown(progress?.course, units), begun: progress?.course !== undefined && isBegun(progress.course), answered: answers.length, right: answers.filter((answer) => answer.right).length, due: answers.filter((answer) => answer.srs.dueAt <= Date.now()).length };
 }
+
+/** What is about to be removed, and whether its code is on this device. */
+interface Forgetting { key: string; name: string; isHere: boolean }
 
 /** Paste a link, a shorthand, an id or a git address: any of them opens. */
 function OpenForm() {
@@ -39,7 +42,18 @@ function OpenForm() {
 	</form>;
 }
 
-function Shelf({ entries, progress, forget }: { entries: ShelfEntry[]; progress: ReadonlyMap<string, CodebaseProgress>; forget(entry: ShelfEntry): void }) {
+/** What a learner did with a repository whose code is not here: it was removed, or the record came from another device. */
+function Record({ record, forget }: { record: CodebaseProgress; forget(): void }) {
+	const { shown, answered } = done(record);
+	const address = splatOfKey(record.key);
+	const words = <><b>{record.key}</b><span>{[shown > 0 && `${plural(shown, "unit")} shown`, answered > 0 && plural(answered, "answer")].filter(Boolean).join(" · ") || "Begun"}</span><small>The code is not on this device.</small></>;
+	return <li>
+		{address ? <Link to="/code/$" params={{ _splat: address }}>{words}</Link> : <div>{words}</div>}
+		<IconButton size="sm" glyph="trash" label={`Forget what you did with ${record.key}`} onClick={forget} />
+	</li>;
+}
+
+function Shelf({ entries, records, progress, forget }: { entries: ShelfEntry[]; records: CodebaseProgress[]; progress: ReadonlyMap<string, CodebaseProgress>; forget(entry: Forgetting): void }) {
 	return <section className="cb-shelf" aria-labelledby="cb-shelf"><h2 id="cb-shelf">Carry on</h2>
 		<ul>{entries.map((entry) => {
 			const { units } = entry;
@@ -52,9 +66,9 @@ function Shelf({ entries, progress, forget }: { entries: ShelfEntry[]; progress:
 					<Meter label={`Course about ${name}`} value={shown} max={Math.max(1, units?.length ?? 1)} />
 					<span>{facts.join(" · ")}</span><small><ForgeMark kind={entry.repo.kind} /> · Opened {ago(entry.openedAt)}</small>
 				</Link>
-				<IconButton size="sm" glyph="trash" label={`Remove ${name} from this device`} onClick={() => forget(entry)} />
+				<IconButton size="sm" glyph="trash" label={`Remove ${name} from this device`} onClick={() => forget({ key: entry.key, name: entry.repo.name, isHere: true })} />
 			</li>;
-		})}</ul></section>;
+		})}{records.map((record) => <Record key={record.key} record={record} forget={() => forget({ key: record.key, name: record.key, isHere: false })} />)}</ul></section>;
 }
 
 /** One line of the reading list: what it is, why it is worth reading, and how big a sitting it is. */
@@ -82,11 +96,12 @@ export function Codebases() {
 	const [shelf, setShelf] = useState<ShelfEntry[]>([]);
 	const [progress, setProgress] = useState<ReadonlyMap<string, CodebaseProgress>>(new Map());
 	const [language, setLanguage] = useState<string>();
-	const [forgetting, setForgetting] = useState<ShelfEntry>();
+	const [forgetting, setForgetting] = useState<Forgetting>();
+	// Without the shelf nothing is listed: progress alone would claim that its code is missing.
+	const look = () => Promise.all([listCodebases(), listProgress().catch(() => new Map<string, CodebaseProgress>())]).then(([entries, records]) => { setShelf(entries); setProgress(records); }, () => undefined);
 	useEffect(() => {
 		loadCatalogue().then(setCatalogue, () => setMissing(true));
-		void listCodebases().then(setShelf, () => undefined);
-		void listProgress().then(setProgress, () => undefined);
+		void look();
 	}, []);
 	const languages = useMemo(() => {
 		const counts = new Map<string, number>();
@@ -94,20 +109,29 @@ export function Codebases() {
 		return [...counts].sort((a, b) => b[1] - a[1]);
 	}, [catalogue]);
 	const shown = (catalogue?.repositories ?? []).filter((entry) => !language || entry.languages[0]?.language === language);
+	const records = [...progress.values()].filter(({ key }) => !shelf.some((entry) => entry.key === key)).sort((a, b) => b.studiedAt - a.studiedAt);
+	const remove = (withProgress: boolean) => {
+		if (!forgetting) return;
+		setForgetting(undefined);
+		// The page shows what is there afterwards, which is the repository itself when it could not be removed.
+		void deleteCodebase(forgetting.key, { progress: withProgress }).catch(() => undefined).then(look);
+	};
 	return <div className="cb-gallery">
 		<AppBar isSection title="Codebases" subtitle="Learn how real software works" />
 		<main>
 			<header className="cb-hero"><h1>Learn any codebase</h1>
 				<p>Paste a link. Keating reads the repository, then takes you through it: where it starts, what leans on what, and why each part is there. It asks you questions the code itself can settle.</p>
 				<OpenForm /></header>
-			{shelf.length > 0 && <Shelf entries={shelf} progress={progress} forget={setForgetting} />}
+			{shelf.length + records.length > 0 && <Shelf entries={shelf} records={records} progress={progress} forget={setForgetting} />}
 			<section aria-labelledby="cb-list" className="cb-list"><header><h2 id="cb-list">Worth reading</h2><p>Public repositories Keating has already read. They open at once.</p>
 				{languages.length > 1 && <div role="group" aria-label="Main language">{languages.map(([id, count]) => <Chip as="button" key={id} selected={language === id} count={count} onClick={() => setLanguage(language === id ? undefined : id)}>{languageName(id)}</Chip>)}</div>}</header>
 				{catalogue ? <ul>{shown.map((entry) => <Entry key={repositoryKey(entry)} entry={entry} progress={progress.get(repositoryKey(entry))} />)}</ul>
 					: missing ? <p className="cb-problem">The reading list could not be loaded. Opening a repository by its link still works.</p> : <Loading label="Fetching the list" />}
 			</section>
 		</main>
-		{forgetting && <ConfirmDialog open title={`Remove ${forgetting.repo.name} from this device?`} description="Your copy of the code goes. What you read and answered stays, and comes back if you open it again." confirmLabel="Remove it"
-			onConfirm={() => { const { key } = forgetting; setForgetting(undefined); setShelf((current) => current.filter((entry) => entry.key !== key)); void deleteCodebase(key, { progress: false }).catch(() => undefined); }} onCancel={() => setForgetting(undefined)} />}
+		{forgetting && <ConfirmDialog open title={forgetting.isHere ? `Remove ${forgetting.name} from this device?` : `Forget what you did with ${forgetting.name}?`}
+			description={`${forgetting.isHere ? "Removing the code leaves what you read and answered, and it comes back when you open the repository again. What you did, and the films you asked for, can go as well, for good." : "What you read and answered, and the films you asked for, go for good."} Conversations about it stay in your chats.`}
+			confirmLabel={forgetting.isHere ? "Remove the code" : "Forget it"} onConfirm={() => remove(!forgetting.isHere)} onCancel={() => setForgetting(undefined)}>
+			{forgetting.isHere && <Button variant="ghost" onClick={() => remove(true)}>Remove both</Button>}</ConfirmDialog>}
 	</div>;
 }

@@ -12,6 +12,8 @@ import type { PrepJob } from "./jobs";
 const DB_NAME = "keating-self-paced";
 const DB_VERSION = 1;
 const STORES = { courses: "courses", evidence: "evidence", materials: "materials", jobs: "jobs" } as const;
+/** Jobs only say what this device still has to prepare. */
+const CARRIED = ["courses", "evidence", "materials"] as const;
 type StoreName = (typeof STORES)[keyof typeof STORES];
 
 export const SELF_PACED_CHANGED_EVENT = "keating:self-paced-changed";
@@ -28,6 +30,16 @@ export interface SelfPacedStore {
 	listJobs(courseId?: string): Promise<PrepJob[]>;
 	putJob(job: PrepJob): Promise<void>;
 	deleteJob(id: string): Promise<void>;
+	/** Every course with its evidence and materials, for a file that is taken along. */
+	exportCourses(): Promise<SelfPacedExport>;
+	/** Adds what such a file holds, all of it or nothing. The returned function takes it back. */
+	importCourses(file: SelfPacedExport): Promise<() => Promise<void>>;
+}
+
+export interface SelfPacedExport {
+	courses: SelfPacedCourse[];
+	evidence: CourseEvidence[];
+	materials: ActivityMaterial[];
 }
 
 function request<T>(value: IDBRequest<T>): Promise<T> {
@@ -104,6 +116,29 @@ export function createSelfPacedStore(factory: IDBFactory = indexedDB, name = DB_
 			: await read<PrepJob[]>(STORES.jobs, (store) => store.getAll())).sort((a, b) => a.createdAt - b.createdAt),
 		putJob: (job) => write([STORES.jobs], (transaction) => { transaction.objectStore(STORES.jobs).put(job); }),
 		deleteJob: (id) => write([STORES.jobs], (transaction) => { transaction.objectStore(STORES.jobs).delete(id); }),
+		async exportCourses() {
+			const transaction = (await open()).transaction([...CARRIED], "readonly");
+			const [courses, evidence, materials] = await Promise.all(CARRIED.map((store) => request(transaction.objectStore(store).getAll())));
+			return { courses, evidence, materials } as SelfPacedExport;
+		},
+		async importCourses(file) {
+			const before: { store: StoreName; id: string; row: unknown }[] = [];
+			await write([...CARRIED], (transaction) => {
+				for (const store of CARRIED) for (const row of file[store]) {
+					const objects = transaction.objectStore(store);
+					const found = objects.get(row.id);
+					found.onsuccess = () => {
+						// The plan that was worked on last stays.
+						if (store === "courses" && found.result && (found.result as SelfPacedCourse).updatedAt >= (row as SelfPacedCourse).updatedAt) return;
+						before.push({ store, id: row.id, row: found.result });
+						objects.put(row);
+					};
+				}
+			});
+			return () => write([...CARRIED], (transaction) => {
+				for (const { store, id, row } of before.reverse()) if (row === undefined) transaction.objectStore(store).delete(id); else transaction.objectStore(store).put(row);
+			});
+		},
 	};
 }
 
