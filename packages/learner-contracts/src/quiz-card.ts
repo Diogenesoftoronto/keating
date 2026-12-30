@@ -22,7 +22,13 @@ export interface QuizCardQuestion {
 
 const sameOption = (left: string, right: string) => left.trim().toLocaleLowerCase() === right.trim().toLocaleLowerCase();
 
-const cardOptions = (card: QuizCardQuestion): string[] => card.options ?? (card.type === "true_false" ? ["True", "False"] : []);
+/** The one of these options that is meant. Two that differ only in capitals, such as Co and CO, are told apart by them. */
+const meantOption = <T>(options: readonly T[], isExact: (option: T) => boolean, isLoose: (option: T) => boolean): T | undefined => {
+  const loose = options.filter(isLoose);
+  return loose.find(isExact) ?? (loose.length === 1 ? loose[0] : undefined);
+};
+
+const cardOptions = (card: QuizCardQuestion): string[] => card.options?.length ? card.options : (card.type === "true_false" ? ["True", "False"] : []);
 
 /** The options in a saved multi-select answer. An option may hold commas of its own, so the longest that fits is read first. */
 export function quizCardSelection(card: QuizCardQuestion, saved: string): string[] {
@@ -30,10 +36,12 @@ export function quizCardSelection(card: QuizCardQuestion, saved: string): string
   const selected: string[] = [];
   let rest = saved.trim();
   while (rest) {
-    const option = options.find((text) => {
+    const fitting = options.filter((text) => {
       const next = rest.slice(text.trim().length).trimStart();
       return sameOption(rest.slice(0, text.trim().length), text) && (!next || next.startsWith(","));
     });
+    const longest = fitting.filter((text) => text.trim().length === fitting[0]!.trim().length);
+    const option = meantOption(longest, (text) => rest.startsWith(text.trim()), () => true);
     const comma = rest.indexOf(",");
     const end = option ? option.trim().length : comma < 0 ? rest.length : comma;
     const part = option ?? rest.slice(0, end).trim();
@@ -49,8 +57,8 @@ export function quizCardCredit(card: QuizCardQuestion, saved: string): number | 
   const texts = cardOptions(card);
   const choice = card.type === "multiple_choice" || card.type === "multi_select" || card.type === "true_false" || card.type === "dropdown";
   const idOf = (text: string) => {
-    const index = texts.findIndex((option) => sameOption(option, text));
-    return index < 0 ? text : `option-${index}`;
+    const index = meantOption([...texts.keys()], (at) => texts[at]!.trim() === text.trim(), (at) => sameOption(texts[at]!, text));
+    return index === undefined ? text : `option-${index}`;
   };
   const key = (values: string[]) => choice ? values.map(idOf) : values;
   const question: UiQuestion = {

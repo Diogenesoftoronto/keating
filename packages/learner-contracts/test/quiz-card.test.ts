@@ -8,7 +8,19 @@ test("a choice is right or not, whatever its case and spacing", () => {
   expect(quizCardCredit(card({}), "A")).toBe(0);
   expect(quizCardCredit(card({}), "")).toBe(0);
   expect(quizCardCredit(card({ type: "true_false", options: undefined, correctAnswer: "true" }), "True")).toBe(1);
+  expect(quizCardCredit(card({ type: "true_false", options: [], correctAnswer: "true" }), "False")).toBe(0);
   expect(quizCardCredit(card({ type: "dropdown" }), "B")).toBe(1);
+});
+
+test("options that differ only in capitals are different answers", () => {
+  const genes = card({ options: ["AA", "Aa", "aa"], correctAnswer: "Aa" });
+  expect(["AA", "Aa", "aa"].map((answer) => quizCardCredit(genes, answer))).toEqual([0, 1, 0]);
+  const metals = card({ type: "multi_select", options: ["CO", "Co", "Fe"], correctAnswer: "Co", correctAnswers: ["Co", "Fe"] });
+  expect(quizCardSelection(metals, "Co,fe")).toEqual(["Co", "Fe"]);
+  expect(quizCardCredit(metals, "Co,Fe")).toBe(1);
+  expect(quizCardCredit(metals, "CO,Fe")).toBe(0);
+  // A key that could be either is the author's mistake, and never the learner's.
+  expect(quizCardCredit(card({ options: ["AA", "Aa"], correctAnswer: "aa" }), "Aa")).toBeUndefined();
 });
 
 test("several choices are right only together, and may hold commas", () => {
