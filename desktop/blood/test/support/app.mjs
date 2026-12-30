@@ -132,18 +132,21 @@ export async function start(folder, { env = {}, args = [] } = {}) {
 		},
 		/** Waits until these words are on the screen. */
 		reads: (words, ms) => until(`the words ${words}`, async () => matches(words, await app.words()) || (typeof words === "string" && (await app.words()).includes(words)), ms),
+		/** Presses a key that moves the keyboard, and gives the part that has it then. */
+		async move(key = "Tab") {
+			const { moves } = await reader.focused();
+			await app.press(key);
+			// A key that leads nowhere is no reason to wait for long.
+			const now = await until("the keyboard to move", async () => { const at = await reader.focused(); return at.moves > moves && at; }, 1000).catch(() => undefined);
+			return now?.part ?? undefined;
+		},
 		/** Brings the keyboard to a part with the Tab key, as somebody does who uses no mouse. */
 		async focus(role, name, key = "Tab") {
 			const part = await app.find(role, name);
 			if (part.states.includes("focused")) return part;
-			let seen = (await reader.focused()).moves;
 			for (let count = 0; count < 80; count += 1) {
-				await app.press(key);
-				// A key that leads nowhere is no reason to wait for long.
-				const now = await until("the keyboard to move", async () => { const at = await reader.focused(); return at.moves > seen && at; }, 1000).catch(() => undefined);
-				if (!now) continue;
-				seen = now.moves;
-				if (now.part?.role === role && (matches(name, now.part.name) || (now.part.text !== undefined && matches(name, now.part.text)))) return now.part;
+				const now = await app.move(key);
+				if (now?.role === role && (matches(name, now.name) || (now.text !== undefined && matches(name, now.text)))) return now;
 			}
 			throw new Error(`The Tab key does not lead to ${role} ${name}.`);
 		},

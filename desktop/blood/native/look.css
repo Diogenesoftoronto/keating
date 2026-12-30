@@ -13,6 +13,8 @@ windowcontrols button:hover { background: var(--accentSurface); }
 selection { background: alpha(var(--primary), .28); }
 text, textview { caret-color: var(--ink); }
 button:focus-visible, scale:focus-visible slider { box-shadow: 0 0 0 2px var(--paper), 0 0 0 4px var(--accentDim); }
+/* A list that is as wide as what scrolls it would cut the ring off. */
+.sidebar scrolledwindow button:focus-visible, .side button:focus-visible { box-shadow: inset 0 0 0 2px var(--accentDim); }
 button:disabled, .off { opacity: .45; }
 link { color: var(--accentDim); text-decoration: underline; text-decoration-color: var(--line); }
 tooltip { padding: 4px 8px; border-radius: 4px; background: var(--ink); color: var(--paper); font-family: "JetBrains Mono", monospace; font-size: 11px; }
