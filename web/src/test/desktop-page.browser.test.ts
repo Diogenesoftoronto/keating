@@ -78,6 +78,7 @@ inBrowser("a result and a link need a click, and what the learner did outlives a
 		<script>
 			const more = document.getElementById("more"), answer = document.getElementById("answer");
 			more.textContent = keating.getState()?.count ?? 0;
+			keating.onStateSaved = ok => { more.dataset.saved = String(ok); };
 			more.onclick = () => { more.textContent = Number(more.textContent) + 1; keating.setState({ count: Number(more.textContent) }); };
 			const send = async () => { answer.textContent = JSON.stringify(await keating.share({ summary: "Two tides a day", score: { earned: 1, possible: 2 } })); };
 			document.getElementById("send").onclick = send;
@@ -94,15 +95,18 @@ inBrowser("a result and a link need a click, and what the learner did outlives a
 	await page.getByRole("button", { name: "Copy" }).click();
 	await page.getByText("Copied.").waitFor();
 
+	// Let the host acknowledge the debounced save before the popup can take focus from the frame.
+	await inside.locator("#more").click();
+	await inside.locator("#more[data-saved]").waitFor();
+	expect(await inside.locator("#more").getAttribute("data-saved")).toBe("true");
+	expect(await page.evaluate(() => Object.values(sessionStorage).some((text) => String(text).includes('"count":1')))).toBe(true);
+	await page.reload();
+	await expect(inside.locator("#more").textContent()).resolves.toBe("1");
+
 	const [opened] = await Promise.all([page.waitForEvent("popup"), inside.getByText("Read more").click()]);
 	await opened.waitForLoadState();
 	expect(visits).toContain("/read");
 	await opened.close();
-
-	await inside.locator("#more").click();
-	await page.waitForFunction(() => Object.values(sessionStorage).some((text) => String(text).includes('"count":1')));
-	await page.reload();
-	await expect(inside.locator("#more").textContent()).resolves.toBe("1");
 	await close();
 }, 60_000);
 
