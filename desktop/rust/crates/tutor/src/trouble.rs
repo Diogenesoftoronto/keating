@@ -71,7 +71,7 @@ words! {
     MODEL = "resourcenotfoundexception|model.*(?:not found|does not exist|unavailable|disabled|deprecated|not supported)|unknown model|no endpoints found";
     SAFETY = "content[_ -]?(?:filter(?:ed)?|policy)|guardrail[_ ]intervened|safety (?:filter|policy)|blocked for safety|model refused|request was refused|moderation";
     PERMISSION = "accessdeniedexception|forbidden|permission denied|not authorized";
-    RATE_LIMIT = "rate[_ -]?limit|too many requests|resource[_ -]?exhausted|throttl|throttling error|requests per (?:minute|day)|tokens per minute";
+    RATE_LIMIT = "rate[_ -]?limit|too many requests|resource[_ -]?exhausted|requests per (?:minute|day)|tokens per minute";
     TIMEOUT = "timeout|timed out|etimedout|deadline exceeded|gateway timeout";
     NETWORK = "network error|failed to fetch|fetch failed|econnreset|econnrefused|enotfound|socket hang up|connection (?:reset|refused|closed)|dns error|offline";
     SERVER = "model(?: stream error|errorexception)|overload|overloaded|service unavailable|temporarily unavailable|upstream error|bad gateway|server error|try again later";
@@ -172,7 +172,8 @@ impl Trouble {
             );
         }
         // Amazon says "too many tokens" to those who ask too often.
-        if says(&CONTEXT) && !lower.contains("throttl") {
+        let throttled = lower.contains("throttl");
+        if says(&CONTEXT) && !throttled {
             return trouble(
                 Kind::ContextLength,
                 false,
@@ -209,7 +210,7 @@ impl Trouble {
                 "Choose a model available to this account, or update the provider account permissions.",
             );
         }
-        if says(&RATE_LIMIT) || is(&[429]) {
+        if throttled || says(&RATE_LIMIT) || is(&[429]) {
             let limited = trouble(
                 Kind::RateLimit,
                 true,
