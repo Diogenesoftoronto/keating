@@ -4,13 +4,18 @@ import { pickCredit } from "./course-check.js";
 import type { CodebaseCourse, CourseChange } from "./course-types.js";
 import { shortHash } from "./hash.js";
 import type { RepoChange, RepoCommit, RepoDiffFile } from "./source.js";
+import type { RepositoryHistory } from "./story-types.js";
+import { plainLine } from "./story/text.js";
 import type { CodebaseIndex, IndexedFile } from "./types.js";
 
 /** Commits that say little about how the code works, told by their subject line. */
 const ROUTINE = /^(?:merge\b|bump\b|release\b|revert\b|prepare\b|publish\b|v?\d+\.\d+|(?:chore|docs?|ci|build|style|tests?|deps|release)\b\s*[(:!\]]|\[(?:chore|docs?|ci|deps)\]|(?:update|upgrade|add|fix)\s+(?:the\s+)?(?:dependenc|changelog|readme|docs?\b|typos?\b|contributors?\b|translations?\b))/i;
 
+/** Words about the words around the code, wherever they stand in the subject. */
+const WORDING = /\b(?:(?:to|in|of|from|the|for)\s+(?:the\s+)?(?:docs?|documentation|readme|comments?|changelog)|typos?|whitespace|formatting)\b(?!\s+(?:lines?|blocks?|tokens?|nodes?|strings?))/i;
+
 /** Whether a commit is worth a learner's guess: its subject says what it is about, and it is not housekeeping. */
-export const worthPredicting = (subject: string): boolean => !ROUTINE.test(subject.trim()) && subject.trim().split(/\s+/).length >= 3;
+export const worthPredicting = (subject: string): boolean => !ROUTINE.test(subject.trim()) && !WORDING.test(subject) && subject.trim().split(/\s+/).length >= 3;
 
 /** What a file is for, to reason from: its opening comment, or the names it defines that are used most. */
 function aboutFile({ summary, symbols }: IndexedFile): string {
@@ -87,6 +92,23 @@ export async function findCourseChange<C extends ChangeFacts>(index: CodebaseInd
     const change = await source.readChange({ commit: commit.sha }, signal);
     const question = courseChange(index, change, seed);
     if (question) return { change, question };
+  }
+  return undefined;
+}
+
+/**
+ * The same out of a history that was read already, which costs nothing. So it
+ * looks as far back as that goes. Undefined where the history does not say
+ * which files its commits changed.
+ */
+export function pastCourseChange(index: CodebaseIndex, { commits }: Pick<RepositoryHistory, "commits">, seed?: string): CourseChange | undefined {
+  // The commit before is the next one in the list only where no branch came in between.
+  const isLine = commits.every(({ parents }) => parents < 2);
+  for (const [at, { sha, message, parents, files }] of commits.entries()) {
+    const title = plainLine(message.split("\n")[0]!);
+    if (!files || parents > 1 || !worthPredicting(title)) continue;
+    const question = courseChange(index, { from: isLine && parents === 1 ? commits[at + 1]?.sha ?? null : null, to: sha, title, files }, seed);
+    if (question) return question;
   }
   return undefined;
 }

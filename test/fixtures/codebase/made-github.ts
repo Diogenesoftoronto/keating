@@ -19,6 +19,8 @@ export interface MadeHub {
   left?: number;
   /** When it answers again, in seconds since 1970. */
   resetAt?: number;
+  /** Hands over what many commits changed at once, as GitHub does when it is asked for a comparison as patches. */
+  givesPatches?: boolean;
   /** Too many files for one list. */
   isHuge?: boolean;
 }
@@ -50,7 +52,14 @@ export function madeGitHub(name: string, hub: MadeHub) {
   const reply = (status: number, body: unknown, headers: Record<string, string> = {}) => new Response(typeof body === "string" ? body : JSON.stringify(body), { status, headers });
   const missing = () => reply(404, { message: "Not Found" });
 
-  const answer = (path: string): Response => {
+  /** A series of commits as git writes it for a mailbox, oldest first. */
+  const mailbox = (from: number, to: number) => hub.commits.slice(from + 1, to + 1).map(({ message, by = "Mira Olsen" }, position) => [
+    `From ${idOf(from + 1 + position)} Mon Sep 17 00:00:00 2001`, `From: ${by} <someone@example.org>`, "Date: Mon, 2 Nov 2026 10:00:00 +0000", `Subject: [PATCH] ${message.split("\n")[0]}`, "", "---",
+    ...commitAt(from + 1 + position).files.flatMap(({ filename, status, patch }) => [`diff --git a/${filename} b/${filename}`, ...(status === "added" ? ["new file mode 100644"] : status === "removed" ? ["deleted file mode 100644"] : []), `--- ${status === "added" ? "/dev/null" : `a/${filename}`}`, `+++ ${status === "removed" ? "/dev/null" : `b/${filename}`}`, patch]),
+    "-- ", "2.51.0", "",
+  ].join("\n")).join("\n");
+
+  const answer = (path: string, asPatch: boolean): Response => {
     if (path === "") {
       const [login, repo] = name.split("/");
       return reply(200, { name: repo, owner: { login }, default_branch: "main", description: hub.description ?? null, homepage: "", license: hub.license ? { spdx_id: hub.license } : null });
@@ -73,6 +82,8 @@ export function madeGitHub(name: string, hub: MadeHub) {
     const pull = hub.pulls?.[Number(/^\/pulls\/(\d+)$/.exec(path)?.[1])];
     if (pull) return reply(200, { title: pull.title, body: pull.body ?? null, state: "open", merged_at: null, created_at: hub.commits[pull.to]!.on, user: { login: "mira" }, base: { sha: idOf(hub.commits.length - 1) }, head: { sha: idOf(pull.to) } });
     const [, base, head] = /^\/compare\/([0-9a-f]{40})\.\.\.([0-9a-f]{40})$/.exec(path) ?? [];
+    const [first, last] = [base, head].map((sha) => sha ? find(sha) : -1) as [number, number];
+    if (asPatch && first >= 0 && last > first) return reply(200, mailbox(first, last));
     const compared = Object.values(hub.pulls ?? {}).find(({ to }) => base === idOf(hub.commits.length - 1) && head === idOf(to));
     if (compared) return reply(200, { merge_base_commit: { sha: idOf(compared.from) }, files: changed(hub.commits[compared.from]!.files, hub.commits[compared.to]!.files), commits: hub.commits.slice(compared.from + 1, compared.to + 1).map((_, at) => commitAt(compared.from + 1 + at)) });
     return missing();
@@ -90,7 +101,7 @@ export function madeGitHub(name: string, hub: MadeHub) {
     if (url === `${API}/rate_limit`) return reply(200, { resources: { core: { remaining: Math.max(0, hub.left ?? 60), limit: 60, reset: hub.resetAt ?? 0 } } });
     if (!url.startsWith(`${API}/repos/${name}`)) return missing();
     if (hub.left !== undefined && (hub.left -= 1) < 0) return reply(403, { message: "API rate limit exceeded" }, { "x-ratelimit-remaining": "0", ...(hub.resetAt ? { "x-ratelimit-reset": String(hub.resetAt) } : {}) });
-    return answer(url.slice(API.length + 7 + name.length));
+    return answer(url.slice(API.length + 7 + name.length), hub.givesPatches === true && init?.headers?.Accept?.includes("patch") === true);
   }) as FetchLike;
   /** What was asked since the last time: the questions that count, and the files. */
   const since = () => { const all = asked.splice(0); return { questions: all.filter(({ url }) => url.startsWith(`${API}/repos/`)).length, files: all.filter(({ url }) => url.startsWith(RAW)).map(({ url }) => url.split("/").slice(6).join("/")), tokens: [...new Set(all.map(({ token }) => token))] }; };

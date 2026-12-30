@@ -13,14 +13,18 @@
  * forge's limit stopped goes on where it was. Nor is anybody asked twice for a
  * history that could not be read at a commit: `--stories` tries that again.
  * GITHUB_TOKEN raises GitHub's limit.
+ *
+ * The last unit of a course asks about a small change that really happened. It
+ * comes from that history. Radicle's does not say which files a commit changed,
+ * so there the learner's own browser looks for one.
  */
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { gzipSync } from "node:zlib";
 import {
-  askOnce, buildCodebaseIndex, buildCourse, buildQuestions, buildStory, buildTour, checkCitation, clip, createHistoryReader, createRepoSource, GALLERY_PICKS, galleryFolder, galleryRepo, isGalleryCatalogue, isStoryOf, plainText,
-  RepoSourceError, targetOf, validateCodebaseCourse, validateCodebaseIndex, validateCodebaseStory, validateCodebaseTour, validateQuestionBank,
-  type BuiltIndex, type CodebaseStory, type FetchLike, type GalleryCatalogue, type GalleryEntry, type GalleryPick, type RepoDescription, type RepoFileEntry, type RepositoryHistory, type RepoSource,
+  askOnce, buildCodebaseIndex, buildCourse, buildQuestions, buildStory, buildTour, checkCitation, clip, courseLessons, createHistoryReader, createRepoSource, GALLERY_PICKS, galleryFolder, galleryRepo, isGalleryCatalogue, isStoryOf, pastCourseChange, plainText,
+  RepoSourceError, targetOf, validateCodebaseCourse, validateCodebaseIndex, validateCodebaseStory, validateCodebaseTour, validateQuestionBank, withChange,
+  type BuiltIndex, type CodebaseIndex, type CodebaseStory, type CourseChange, type FetchLike, type GalleryCatalogue, type GalleryEntry, type GalleryPick, type RepoDescription, type RepoFileEntry, type RepositoryHistory, type RepoSource,
 } from "../shared/codebase/index.js";
 
 export interface GalleryOptions {
@@ -102,10 +106,12 @@ async function make(pick: GalleryPick, published: GalleryEntry | undefined, { in
 
   const tour = buildTour(index, files);
   const questions = buildQuestions(index, files, { tour });
-  const course = buildCourse(index, files, { tour, questions });
   const past = await tellPast(built, read, join(folder, "story.json"), { fetch: ask, token, now, again: stories });
   await keep();
-  const documents: Record<DocumentName, unknown> = { index, tour, questions, course, story: past.story };
+  const change = read.history ? pastCourseChange(index, read.history) : publishedChange(await readJson(join(folder, "course.json")), index);
+  const course = buildCourse(index, files, { tour, questions });
+  const asked = change ? withChange(course, change) : course;
+  const documents: Record<DocumentName, unknown> = { index, tour, questions, course: asked, story: past.story };
   const written = Object.fromEntries(DOCUMENTS.map((name) => [name, documents[name] ? `${JSON.stringify(documents[name])}\n` : null])) as Record<DocumentName, string | null>;
 
   const checks: Record<DocumentName, (value: unknown) => boolean> = { index: validateCodebaseIndex, tour: validateCodebaseTour, questions: validateQuestionBank, course: validateCodebaseCourse, story: (story) => validateCodebaseStory(story) && isStoryOf(index, story) };
@@ -127,9 +133,15 @@ async function make(pick: GalleryPick, published: GalleryEntry | undefined, { in
       ...pick, description: clip(plainText(repository.description ?? index.readme?.summary ?? pick.reason), 500), sha: repo.sha, committedAt: repo.committedAt, defaultBranch: repository.defaultBranch ?? "HEAD",
       languages: stats.languages.slice(0, 4), files: stats.analysedFiles, lines: stats.lines, modules: modules.length, stops: tour.stops.length, questions: questions.questions.length,
     },
-    told: `${repo.sha.slice(0, 7)}, ${pick.license}, ${count(stats.analysedFiles, "file")}, ${count(stats.lines, "line")}, ${count(tour.stops.length, "stop")}, ${count(questions.questions.length, "question")}, ${count(lessons, "lesson")}, ${past.story ? count(past.story.moments.length, "moment") : read.isUntold ? "no story yet (--stories asks for it again)" : "no story"}, index ${kilobytes(written.index!.length)} in ${seconds.toFixed(1)} s, all ${kilobytes(whole.reduce((sum, text) => sum + Buffer.byteLength(text), 0))}, packed ${kilobytes(packed)}`,
+    told: `${repo.sha.slice(0, 7)}, ${pick.license}, ${count(stats.analysedFiles, "file")}, ${count(stats.lines, "line")}, ${count(tour.stops.length, "stop")}, ${count(questions.questions.length, "question")}, ${count(lessons, "lesson")}, ${change ? `asks about ${change.to.slice(0, 7)}` : "names no real change"}, ${past.story ? count(past.story.moments.length, "moment") : read.isUntold ? "no story yet (--stories asks for it again)" : "no story"}, index ${kilobytes(written.index!.length)} in ${seconds.toFixed(1)} s, all ${kilobytes(whole.reduce((sum, text) => sum + Buffer.byteLength(text), 0))}, packed ${kilobytes(packed)}`,
     ...(past.problem ? { problem: past.problem } : {}),
   };
+}
+
+/** The change that a published course asks about, for a run without the history it was found in. */
+function publishedChange(course: unknown, { repo }: CodebaseIndex): CourseChange | undefined {
+  if (!validateCodebaseCourse(course) || course.repo.sha !== repo.sha) return undefined;
+  return courseLessons(course).flatMap(({ lesson }) => lesson.activities).flatMap((one) => one.kind === "change" && one.change ? [one.change] : [])[0];
 }
 
 /** The story of a repository, from the history that was read, or as it was published for this commit, or read now. */

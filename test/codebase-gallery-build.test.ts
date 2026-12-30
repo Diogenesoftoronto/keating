@@ -4,8 +4,8 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, w
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  checkCitation, CODEBASE_ANALYSER_VERSION, GALLERY_PICKS, galleryFolder, isGalleryCatalogue, isStoryOf, STORY_SCHEMA_VERSION, validateCodebaseCourse, validateCodebaseIndex, validateCodebaseStory, validateCodebaseTour, validateQuestionBank,
-  type CodebaseIndex, type CodebaseStory, type CodebaseTour, type FetchLike, type GalleryCatalogue, type GalleryPick, type QuestionBank,
+  checkCitation, CODEBASE_ANALYSER_VERSION, courseLessons, GALLERY_PICKS, galleryFolder, isGalleryCatalogue, isStoryOf, STORY_SCHEMA_VERSION, validateCodebaseCourse, validateCodebaseIndex, validateCodebaseStory, validateCodebaseTour, validateQuestionBank,
+  type CodebaseCourse, type CodebaseIndex, type CodebaseStory, type CodebaseTour, type FetchLike, type GalleryCatalogue, type GalleryPick, type QuestionBank,
 } from "../shared/codebase/index.js";
 import { buildGallery } from "../scripts/build-codebase-gallery.js";
 import { madeGitHub, type MadeHub } from "./fixtures/codebase/made-github.js";
@@ -155,6 +155,26 @@ describe("building the gallery", () => {
     await build({ newest: true });
     expect(list().repositories[0]!.sha).toBe(hub.idOf(1));
     expect(read<CodebaseStory>("acme/jotter/story.json").repo.sha).toBe(hub.idOf(1));
+  });
+
+  test("asks in the last unit about a small change that its history holds", async () => {
+    const rank = "src/search/rank.ts";
+    const before = { ...NOTES, [rank]: NOTES[rank]!.replace("hits * 10", "hits * 5") };
+    const { build, read, root, hub } = gallery(jotter({ givesPatches: true, commits: [
+      { message: "Keep notes", on: "2026-11-01T10:00:00Z", files: before },
+      { message: "Let the number of matches count for more", on: "2026-11-02T10:00:00Z", files: NOTES },
+      { message: "docs: say how to install it", on: "2026-11-03T10:00:00Z", files: { ...NOTES, "docs/install.md": "# Install\n" } },
+    ] }));
+    const asked = () => courseLessons(read<CodebaseCourse>("acme/jotter/course.json")).flatMap(({ lesson }) => lesson.activities).flatMap((one) => one.kind === "change" ? [one.change] : []);
+    const { said } = await build();
+    expect(said[0]).toContain(`asks about ${hub.idOf(1).slice(0, 7)}`);
+    expect(asked()).toMatchObject([{ from: hub.idOf(0), to: hub.idOf(1), title: "Let the number of matches count for more" }]);
+    expect(asked()[0]!.files.filter(({ touched }) => touched).map(({ path }) => path)).toEqual([rank]);
+    // It stays when the course is made again and the history is not at hand.
+    const first = asked();
+    rmSync(join(root, "cache"), { recursive: true });
+    await build();
+    expect(asked()).toEqual(first);
   });
 
   test("publishes nothing whose licence is another than the list says, and goes on with the rest", async () => {

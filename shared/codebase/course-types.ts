@@ -186,7 +186,7 @@ export interface CardsActivity extends ActivityBase {
 
 /** What one real change did, for the learner to predict from its title. */
 export interface CourseChange {
-  /** The commit it led from and to; `from` is null for a first commit. */
+  /** The commit it led from and to; `from` is null for a first commit, and where nobody said what came before it. */
   from: string | null;
   to: string;
   title: string;

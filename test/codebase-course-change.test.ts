@@ -2,8 +2,9 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import fc from "fast-check";
 import { buildCodebaseIndex } from "../shared/codebase/build.js";
-import { buildCourse, courseChange, courseLessons, findCourseChange, gradeChange, validateCodebaseCourse, withChange, worthPredicting } from "../shared/codebase/course.js";
+import { buildCourse, courseChange, courseLessons, findCourseChange, gradeChange, pastCourseChange, validateCodebaseCourse, withChange, worthPredicting } from "../shared/codebase/course.js";
 import { createMemorySource, type RepoChange, type RepoDiffFile } from "../shared/codebase/source.js";
+import type { HistoryCommit } from "../shared/codebase/story-types.js";
 import type { CodebaseIndex } from "../shared/codebase/types.js";
 import { NOTES } from "./fixtures/codebase/notes-repository.js";
 
@@ -17,8 +18,8 @@ const commit = (title: string, files: RepoDiffFile[], more: Partial<RepoChange> 
 
 describe("which commits are worth a guess", () => {
   test("those that say what they are about, and not the housekeeping", () => {
-    for (const subject of ["Keep the order of notes when a word appears twice", "fix: find notes by the start of a word", "Add a limit to how many notes a search returns", "Update the ranking so newer notes come first"]) expect([subject, worthPredicting(subject)]).toEqual([subject, true]);
-    for (const subject of ["Merge pull request #12 from a/b", "Bump yaml from 2.0 to 2.1", "v2.3.1", "chore(deps): update everything", "docs: say how to install it", "Fix typo in the readme", "Update dependencies again", "[ci] run on every push", "Release 4.0.0 at last", "Oops"]) expect([subject, worthPredicting(subject)]).toEqual([subject, false]);
+    for (const subject of ["Keep the order of notes when a word appears twice", "fix: find notes by the start of a word", "Add a limit to how many notes a search returns", "Update the ranking so newer notes come first", "Keep the comment lines of a note"]) expect([subject, worthPredicting(subject)]).toEqual([subject, true]);
+    for (const subject of ["Merge pull request #12 from a/b", "Bump yaml from 2.0 to 2.1", "v2.3.1", "chore(deps): update everything", "docs: say how to install it", "Fix typo in the readme", "Update dependencies again", "[ci] run on every push", "Release 4.0.0 at last", "small tweaks and bug fixes to docs", "Correct two typos on the way", "Oops"]) expect([subject, worthPredicting(subject)]).toEqual([subject, false]);
   });
 });
 
@@ -100,6 +101,16 @@ describe("a change found in the past of a repository", () => {
     expect(found?.question).toEqual(courseChange(index, small)!);
     expect(source.opened).toEqual([large.to, small.to]);
     expect(await findCourseChange(index, past(large))).toBeUndefined();
+  });
+
+  test("comes out of a history that was read, as far back as that goes", () => {
+    const written = (sha: string, message: string, files?: RepoDiffFile[], parents = 1): HistoryCommit => ({ sha: sha.repeat(40), message, author: "Mira Olsen", handle: null, coAuthors: [], date: "2026-11-01T10:00:00Z", parents, ...(files ? { files } : {}) });
+    const housework = Array.from({ length: 80 }, () => written("0", "Bump yaml", [touch("package.json")]));
+    const line = [...housework, written("1", "Write the ranking anew", [touch("src/search/rank.ts", 900)]), written("2", "Rank newer notes first\n\nPeople asked for it.", [touch("src/search/rank.ts")]), written("3", "Keep notes", [touch("src/notebook.ts")], 0)];
+    expect(pastCourseChange(index, { commits: line })).toEqual({ ...courseChange(index, small)!, from: "3".repeat(40) });
+    // Beside a branch, the next commit in the list need not be the one before.
+    expect(pastCourseChange(index, { commits: [written("9", "Merge the ranking", undefined, 2), ...line] })?.from).toBeNull();
+    expect(pastCourseChange(index, { commits: line.map(({ files: _, ...commit }) => commit) })).toBeUndefined();
   });
 
   test("takes the place that a course keeps for one, and none that is taken", () => {

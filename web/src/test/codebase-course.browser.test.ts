@@ -1,7 +1,7 @@
 /** The course of a repository, taken in a real browser from its first page to its last question. */
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import {
-	buildCodebaseIndex, buildCourse, buildQuestions, buildTour, courseLessons, createMemorySource, createRepoSource, lessonOfStop, passMark, targetOf,
+	buildCodebaseIndex, buildCourse, buildQuestions, buildTour, courseChange, courseLessons, createMemorySource, createRepoSource, lessonOfStop, passMark, targetOf, withChange,
 	type ArrangeActivity, type CheckedActivity, type CodeActivity, type CodebaseCourse, type CourseUnit, type FetchLike, type LocatedRepo, type QuestionActivity, type QuestionQuote,
 } from "../../../shared/codebase/index.js";
 import { madeGitHub } from "../../../test/fixtures/codebase/made-github";
@@ -505,6 +505,27 @@ test("a pasted link to Tangled becomes a course too, from one download of its fi
 	await opened.page.getByRole("navigation", { name: "The course" }).waitFor();
 	// Its past could not be read the first time, so that is asked for again. The code is here.
 	expect(asked.filter((url) => /getArchive|getBlob/.test(url))).toEqual([]);
+	expect(opened.problems).toEqual([]);
+	await opened.close();
+});
+
+test("a change that the course names is asked about without its forge, and its lines come once that answers", async () => {
+	const { course: made } = kept.codebase.documents;
+	const change = courseChange(kept.codebase.documents.index, { from: null, to: CHANGE.sha, title: "Rank newer notes first", files: [{ path: "src/search/rank.ts", additions: 1, deletions: 1 }] })!;
+	const named = withChange(made!, change);
+	const limited = { "https://api.github.com/rate_limit": outside["https://api.github.com/rate_limit"] };
+	let isBack = false;
+	const forge: FetchLike = async () => isBack ? Response.json(CHANGE) : Response.json({ message: "API rate limit exceeded" }, { status: 403, headers: { "x-ratelimit-remaining": "0" } });
+	const opened = await visit(at(stepsOf("change")[0]!), { kept: [{ ...kept, codebase: { ...kept.codebase, documents: { ...kept.codebase.documents, course: named } } }], outside: limited, forge });
+	await opened.page.getByText("Rank newer notes first").waitFor();
+	await opened.page.locator(".cc-files li", { hasText: "rank.ts" }).getByRole("checkbox").check();
+	await learnerOn(opened).press("Compare with what happened");
+	expect(await opened.page.locator(".cb-verdict b").first().innerText()).toBe("Right.");
+	await opened.page.getByText("The files that it touched are marked above. The lines that it changed could not be read.").waitFor();
+	isBack = true;
+	await learnerOn(opened).press("Try again");
+	await opened.page.getByText("The latest one is usually what people are after.").waitFor();
+	expect((await recordOf(opened)).activities[stepsOf("change")[0]!.step.id]).toMatchObject({ kind: "transfer", credit: 1, tries: 1 });
 	expect(opened.problems).toEqual([]);
 	await opened.close();
 });

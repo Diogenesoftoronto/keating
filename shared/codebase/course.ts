@@ -28,7 +28,7 @@ export * from "./course-types.js";
 export {
   arrowKey, courseLessons, courseProblems, givesAway, gradeArrange, gradeImpact, gradeWire, isChecked, lessonOfStop, minutesFor, overlaps, restsOn, shows, studyTime, unitActivities, validateCodebaseCourse, type LineRange,
 } from "./course-check.js";
-export { courseChange, findCourseChange, gradeChange, withChange, worthPredicting, type ChangeFacts, type ChangeSource } from "./course-change.js";
+export { courseChange, findCourseChange, gradeChange, pastCourseChange, withChange, worthPredicting, type ChangeFacts, type ChangeSource } from "./course-change.js";
 export { withReasons, withUnits } from "./course-story.js";
 export { literalArguments } from "./course-try.js";
 
