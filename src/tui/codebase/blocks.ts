@@ -13,7 +13,7 @@ import { spansFor, spansWidth, type ChromeSpan } from "../chrome.js";
 import type { TerminalGlyphMode } from "../design-contract.js";
 import { codeHighlights } from "../highlighter.js";
 import type { TuiColorRole } from "../palette.js";
-import { sacredTextWidth, sacredWrapText } from "../sacred.js";
+import { asciiText, sacredTextWidth, sacredWrapText } from "../sacred.js";
 
 export type LineMark = "here" | "added" | "removed" | "right" | "wrong";
 
@@ -159,7 +159,8 @@ function setCode(numbered: readonly Numbered[], width: number, glyphMode: Termin
   const digits = String(Math.max(1, ...numbered.map(({ number }) => number ?? 0))).length;
   // The number, a cell for a mark, and a cell of air.
   const room = Math.max(8, width - digits - 3);
-  return numbered.flatMap(({ number, spans, mark }) => rowsOf(spans, room).map((row, at): ChromeSpan[] => [
+  // Keep the original offsets for highlighting, then measure the glyphs that will be printed.
+  return numbered.flatMap(({ number, spans, mark }) => rowsOf(spansFor(glyphMode, spans), room).map((row, at): ChromeSpan[] => [
     { text: `${(at === 0 && number !== null ? String(number) : "").padStart(digits)} `, ink: mark ? MARK_INK[mark] : "border" },
     at === 0 ? { text: mark ? glyphs[mark] : " ", ink: mark ? MARK_INK[mark] : "rule", bold: true } : { text: glyphs.goesOn, ink: "border" },
     { text: " ", ink: "text" }, ...row,
@@ -207,21 +208,22 @@ function setDiff({ path, language, before, after }: DiffBlock, width: number, gl
 function setBlock(block: PageBlock, width: number, glyphMode: TerminalGlyphMode): ChromeSpan[][] {
   const glyphs = GLYPHS[glyphMode];
   const tab = width >= 80 ? 4 : 2;
+  const wrap = (spans: readonly ChromeSpan[], room: number) => wrapToLines(spansFor(glyphMode, spans), room);
   switch (block.kind) {
     case "gap": return [[]];
-    case "heading": return wrapToLines([{ text: plainText(block.text), ink: "accent", bold: true }, ...(block.note ? [{ text: `  ${plainText(block.note)}`, ink: "muted" } as const] : [])], width);
+    case "heading": return wrap([{ text: plainText(block.text), ink: "accent", bold: true }, ...(block.note ? [{ text: `  ${plainText(block.note)}`, ink: "muted" } as const] : [])], width);
     case "words": {
-      const mark = block.mark ? `${block.mark} ` : "";
+      const mark = block.mark ? `${glyphMode === "ascii" ? asciiText(block.mark) : block.mark} ` : "";
       const hang = sacredTextWidth(mark);
-      return wrapToLines(wordSpans(block.text, block.ink, block.bold), width - hang)
+      return wrap(wordSpans(block.text, block.ink, block.bold), width - hang)
         .map((line, at) => (mark ? [{ text: at === 0 ? mark : " ".repeat(hang), ink: block.markInk ?? "accent" }, ...line] : line));
     }
     case "quote": {
-      const said = wrapToLines([{ text: `“${plainText(block.text).replace(/\s+/g, " ").trim()}”`, ink: "text" }], width - 2);
-      const from = wrapToLines([{ text: plainText(block.from), ink: "muted" }], width - 2);
+      const said = wrap([{ text: `“${plainText(block.text).replace(/\s+/g, " ").trim()}”`, ink: "text" }], width - 2);
+      const from = wrap([{ text: plainText(block.from), ink: "muted" }], width - 2);
       return [...said, ...from].map((line) => [{ text: `${glyphs.bar} `, ink: "border" }, ...line]);
     }
-    case "drawing": return block.draw(width, glyphMode).map((line) => [...line]);
+    case "drawing": return block.draw(width, glyphMode).map((line) => spansFor(glyphMode, line));
     case "code": {
       const raw = splitLines(block.text).map((line) => spread(line, tab));
       const { startLine, marks } = block;
@@ -237,7 +239,7 @@ export function setBlocks(blocks: readonly PageBlock[], width: number, glyphMode
   const lines: ChromeSpan[][] = [];
   const rows = blocks.map((block) => {
     const row = lines.length;
-    lines.push(...setBlock(block, Math.max(16, width), glyphMode).map((line) => spansFor(glyphMode, line)));
+    lines.push(...setBlock(block, Math.max(16, width), glyphMode));
     return row;
   });
   return { lines, rows };

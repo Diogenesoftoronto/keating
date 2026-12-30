@@ -6,6 +6,7 @@ import { spansWidth } from "../src/tui/chrome.js";
 import { plainLines, setBlocks, type PageBlock } from "../src/tui/codebase/blocks.js";
 import { compact, drawParts, listParts, tiesTo } from "../src/tui/codebase/parts.js";
 import { withoutQuotedCode, withQuotedCode } from "../src/tui/codebase/quoting.js";
+import { asciiText } from "../src/tui/sacred.js";
 import { NOTES } from "./fixtures/codebase/notes-repository.js";
 
 const code = (text: string, more: Partial<PageBlock & { kind: "code" }> = {}): PageBlock => ({ kind: "code", startLine: 1, text, language: "typescript", ...more });
@@ -19,6 +20,24 @@ describe("code on a page", () => {
     expect(set[0]).toStartWith("9");
     for (const row of set.slice(1)) expect(row).toMatch(/^ {2}↪/);
     expect(set.map((row) => row.slice(4).replace(/^ {2}/, "")).join("")).toBe(long.trim());
+  });
+
+  test("ASCII replacements are measured before wrapping, with room for the margin", () => {
+    const text = " ﯪ 𝅘𝅥𝅮  𑂚𑂚";
+    const rows = lines(code(text), 24, "ascii");
+    expect(rows).toHaveLength(2);
+    expect(rows[1]).toStartWith("  \\  ");
+    expect(rows[0]!.slice(4) + rows[1]!.slice(5)).toBe(asciiText(text));
+
+    const expanded = "…".repeat(12);
+    const blocks: PageBlock[] = [
+      code(text),
+      { kind: "diff", path: "a.ts", language: null, after: { text, startLine: 1 } },
+      { kind: "heading", text: expanded },
+      { kind: "words", text: expanded, mark: "⌃" },
+      { kind: "quote", text: expanded, from: expanded },
+    ];
+    for (const line of setBlocks(blocks, 24, "ascii").lines) expect(spansWidth(line)).toBeLessThanOrEqual(24);
   });
 
   test("no row is wider than the page, whatever the code", () => {
