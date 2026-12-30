@@ -315,6 +315,25 @@ describe("the course", () => {
     expect(one.screen.current!.id).toBe(step);
   });
 
+  test("goes on to the lesson that its end names, also when a step was left out", async () => {
+    const one = await open();
+    await one.start();
+    const unit = one.study().course!.units.find(({ lessons }) => lessons.length > 1)!;
+    const [first, second] = unit.lessons;
+    await one.choose("course");
+    await one.choose(unit.id);
+    await one.choose(first!.id);
+    const toEnd = async () => { while (!one.screen.current!.id.startsWith("end:")) { const page = one.screen.current; one.press("right"); await one.until("the next step", () => one.screen.current !== page); } };
+    await toEnd();
+    await one.choose("onward");
+    expect(second!.activities.map(({ id }) => id)).toContain(one.screen.current!.id.split(":")[1]!);
+    if (unit.lessons.length > 2) return;
+    await toEnd();
+    expect(one.screen.current!.rows[0]!.label).toBe("Go to the checkpoint");
+    await one.choose("onward");
+    expect(one.screen.current!.id).toBe(`check:${unit.id}`);
+  });
+
   test("a right answer given alone counts as that, and one given with a hint as practice", async () => {
     const one = await open();
     await one.start();

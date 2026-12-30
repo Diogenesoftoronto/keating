@@ -342,7 +342,9 @@ async function studyLesson(session: StudySession, unitId: string, lessonId: stri
         continue;
       }
       await done();
-      const left = here.standing.lessons.find((one) => !one.isDone && one.lesson.id !== lessonId);
+      // One with a step left out is behind the learner. One never opened is not.
+      const { lessons } = here.standing;
+      const left = lessons.slice(lessons.findIndex((one) => one.lesson.id === lessonId) + 1).find((one) => !one.isDone) ?? lessons.find((one) => one.done === 0 && one.lesson.id !== lessonId);
       const { next } = studied.standing!;
       const onward = left ? { label: "The next lesson", detail: withoutCodeSpans(left.lesson.title) }
         : here.standing.shownAt === undefined ? { label: "Go to the checkpoint", detail: "what you can do without the lessons" }
@@ -350,7 +352,7 @@ async function studyLesson(session: StudySession, unitId: string, lessonId: stri
       const answer = await session.show(() => ({ ...lessonEndPage(lesson, studied.record, onward), sides: { back: true, ahead: false } }));
       if (answer.kind === "back") return "back";
       if (answer.kind === "side") at = lesson.activities.length - 1;
-      else if (answer.id === "onward") return "onward";
+      else if (answer.id === "onward") return left ? await studyLesson(session, unitId, left.lesson.id) : here.standing.shownAt === undefined ? await checkpoint(session, unitId) : "onward";
       else at = Math.max(0, lesson.activities.findIndex(({ id }) => id === answer.id));
     }
   } finally { if (credits.length) await done(); }
