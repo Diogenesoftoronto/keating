@@ -12,9 +12,9 @@ export interface Inner {
 const NO_CALL = /^(?:if|for|while|switch|catch|try|with|return|synchronized|using|lock|fixed|foreach|when)$/;
 /** Openers by language; each match ends where the function's own head or body starts. */
 const OPENERS: Readonly<Record<string, RegExp>> = {
-  script: /\bfunction\b\s*\*?\s*[\w$]*\s*(?=\()|=>|[\w$]+\s*(?=\()/g,
+  script: /\bfunction\b\s*\*?\s*[\w$]*\s*(?=\()|=>|(?<![\w$])[\w$]+\s*(?=\()/g,
   php: /\bfunction\b\s*&?\s*\w*\s*(?=\()|\bfn\s*\([^()]*\)\s*(?::\s*[?\w\\|]+\s*)?=>/g,
-  classes: /->|=>|[\w$]+\s*(?=\()/g,
+  classes: /->|=>|(?<![\w$])[\w$]+\s*(?=\()/g,
   kotlin: /\bfun\b[^({\n]*(?=\()|\{/g,
   swift: /\bfunc\b[^({\n]*(?=\()|\{/g,
   go: /\bfunc\s*(?=\()/g,
