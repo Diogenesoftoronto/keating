@@ -218,7 +218,7 @@ describe("Tavus Live provider", () => {
 					displayName: "Ada",
 					role: "student",
 					providedProfile: "I learn best from worked examples.",
-					strengths: ["linear algebra"],
+					answeredWell: ["linear algebra"],
 					needsReview: ["eigenvalue intuition"],
 					recentTopics: ["matrices"],
 					studyPriorities: ["topic: eigenvectors (focus)"],
@@ -240,6 +240,7 @@ describe("Tavus Live provider", () => {
 			},
 		);
 		expect(context).toContain("Name: Ada");
+		expect(context).toContain("no proof that the learner still knows it");
 		expect(context).toContain("Current lesson: Eigenvectors");
 		expect(context).toContain("notes.pdf");
 		expect(context).toContain("Matrix map");
@@ -253,7 +254,7 @@ describe("Tavus Live provider", () => {
 			{
 				learner: {
 					providedProfile: "profile ".repeat(2_000),
-					strengths: Array.from({ length: 20 }, (_, index) => `strength ${index} ${"x".repeat(500)}`),
+					answeredWell: Array.from({ length: 20 }, (_, index) => `strength ${index} ${"x".repeat(500)}`),
 					needsReview: [],
 					recentTopics: [],
 					studyPriorities: [],

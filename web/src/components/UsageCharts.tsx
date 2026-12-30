@@ -14,6 +14,7 @@ import {
 	type LearnerState,
 	type Policy,
 } from "../keating/storage";
+import { loadTeachingRuns, type TeachingRun } from "../keating/teaching-runs";
 import type { SessionMetadata } from "../types/session";
 import {
 	buildTopicArtifactGroups,
@@ -43,7 +44,7 @@ import { css } from "../../styled-system/css";
 const styles = {
 	mutedNotice: css({ borderRadius: "0.375rem", border: "1px solid var(--border)", bg: "color-mix(in srgb, var(--muted) 20%, transparent)", px: "1rem", py: "1.5rem", fontSize: "0.875rem", color: "var(--muted-foreground)" }),
 	improvementTitle: css({ mb: "0.5rem", fontSize: "0.75rem", fontWeight: "600", textTransform: "uppercase", color: "var(--muted-foreground)" }),
-	flex1: css({ flex: "1 1 0%" }),
+	flex1: css({ flex: "1 1 0%", minW: 0 }),
 	barFooter: css({ mt: "0.25rem", display: "flex", justifyContent: "space-between", fontSize: "10px", color: "var(--muted-foreground)" }),
 	evolutionList: css({ mt: "1rem", borderTop: "1px solid var(--border)" }),
 	evolutionButton: css({ display: "flex", w: "100%", minW: 0, alignItems: "center", justifyContent: "space-between", gap: "1rem", borderBottom: "1px solid color-mix(in srgb, var(--border) 65%, transparent)", px: "0.75rem", py: "0.625rem", textAlign: "left", _last: { borderBottom: 0 }, _hover: { bg: "var(--accent)" }, _focusVisible: { outline: "2px solid var(--ring)", outlineOffset: "-2px" } }),
@@ -90,6 +91,8 @@ export function UsageCharts({ range = "all", sessionMetadata, onOpenSession, til
 		evolutions: EvolutionResult[];
 		improvements: ImprovementAttemptRecord[];
 		policies: Policy[];
+		/** Null when they could not be read, which is not the same as having none. */
+		teachingRuns: TeachingRun[] | null;
 	} | null>(null);
 
 	useEffect(() => {
@@ -107,6 +110,7 @@ export function UsageCharts({ range = "all", sessionMetadata, onOpenSession, til
 					evolutions,
 					improvements,
 					policies,
+					teachingRuns,
 				] = await Promise.all([
 					keatingStorage.getLessonPlans(),
 					keatingStorage.getLessonMaps(),
@@ -118,6 +122,7 @@ export function UsageCharts({ range = "all", sessionMetadata, onOpenSession, til
 					keatingStorage.getEvolutions(),
 					keatingStorage.getImprovementAttempts(),
 					keatingStorage.getPolicies(),
+					loadTeachingRuns(keatingStorage).catch(() => null),
 				]);
 
 				const topicArtifacts: TopicArtifactInput[] = [
@@ -135,6 +140,7 @@ export function UsageCharts({ range = "all", sessionMetadata, onOpenSession, til
 					evolutions,
 					improvements,
 					policies,
+					teachingRuns,
 				});
 			} catch {
 				if (!cancelled) setFailed(true);
@@ -195,13 +201,14 @@ export function UsageCharts({ range = "all", sessionMetadata, onOpenSession, til
     </div>
     {costs}
     <div className="lr-row lr-health">
-      <ChartPanel title="How sessions are landing">
+      <ChartPanel title="How sessions are landing" subtitle="What you said about replies, and remarks read as reactions. None of it says what you learned.">
         {data ? feedback.length ? <FeedbackMix groups={feedback} onOpenSession={onOpenSession}/> : <EmptyState heading="No feedback recorded yet."/> :
           failed ? <p role="alert">Feedback could not be loaded. {retry}</p> : loading}
       </ChartPanel>
-      <ChartPanel title="Is Keating improving?">
+      <ChartPanel title="Is Keating improving?" subtitle="Runs that try a change on made-up conversations. Whether people learn more is not measured.">
+        {data && !data.teachingRuns && <p role="alert">The saved runs could not be read. {retry}</p>}
         {data ? <PolicyGrowthPanel benchmarks={data.benchmarks} evolutions={data.evolutions} improvements={data.improvements}
-          policies={data.policies} onOpenEvolution={evolutionId => navigate({ to: "/usage/evolution/$evolutionId", params: { evolutionId } })}/> :
+          policies={data.policies} teachingRuns={data.teachingRuns} onOpenEvolution={evolutionId => navigate({ to: "/usage/evolution/$evolutionId", params: { evolutionId } })}/> :
           failed ? <p role="alert">Improvement history could not be loaded. {retry}</p> : loading}
         <div className="lr-caption">{runs}</div>
       </ChartPanel>
@@ -218,12 +225,14 @@ function PolicyGrowthPanel({
  evolutions,
  improvements,
  policies,
+ teachingRuns,
  onOpenEvolution,
 }: {
  benchmarks: BenchmarkResult[];
  evolutions: EvolutionResult[];
  improvements: ImprovementAttemptRecord[];
  policies: { active: boolean; createdAt: number; updatedAt: number }[];
+ teachingRuns: TeachingRun[] | null;
  onOpenEvolution: (evolutionId: string) => void;
 }) {
 	const [selectedTrend, setSelectedTrend] = useState<{
@@ -232,11 +241,13 @@ function PolicyGrowthPanel({
 		score: number;
 		createdAt: number;
 	} | null>(null);
-	const hasAny = benchmarks.length > 0 || evolutions.length > 0 || improvements.length > 0 || policies.length > 0;
+	const hasAny = benchmarks.length > 0 || evolutions.length > 0 || improvements.length > 0 || policies.length > 0 || Boolean(teachingRuns?.length);
 	if (!hasAny) {
-		return <EmptyState heading="No self-evolution records yet — run a benchmark or evolution to see health signals here." />;
+		if (!teachingRuns) return null;
+		return <EmptyState heading="No runs yet. When Keating tries to improve its teaching, what came of it is listed here." />;
 	}
 
+	const olderRecords = benchmarks.length > 0 || evolutions.length > 0 || improvements.length > 0 || policies.length > 0;
 	const fmtDate = (t: number) => new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 	const benchmarkScores = benchmarks.flatMap((b) => b.score === null ? [] : [{ kind:"Benchmark" as const, id: b.id, score: b.score, createdAt: b.createdAt }]);
 	const evolutionScores = evolutions.map((e) => ({ kind:"Evolution" as const, id: e.id, score: e.bestScore, createdAt: e.createdAt }));
@@ -261,10 +272,16 @@ function PolicyGrowthPanel({
 
 	return (
 		<div>
-			<p className="lr-caption">Latest benchmark {latestBenchmark ? benchmarkScoreText(latestBenchmark.score, 1) : "none"} · latest evolution {latestEvolution?.bestScore.toFixed(1) ?? "none"} · {activePolicies}/{policies.length} active policies</p>
+			{teachingRuns?.length ? <TeachingRunList runs={teachingRuns} onOpen={onOpenEvolution}/> : null}
+			{olderRecords && <>
+			<p className="lr-caption">{[
+				latestBenchmark && `Latest summary of your saved answers, ${fmtDate(latestBenchmark.createdAt)}: ${benchmarkScoreText(latestBenchmark.score, 1)}`,
+				latestEvolution && `latest older evolution, ${fmtDate(latestEvolution.createdAt)}: ${latestEvolution.bestScore.toFixed(1)}`,
+				policies.length > 0 && `${activePolicies} of ${policies.length} older policies active`,
+			].filter(Boolean).join(" · ")}</p>
             <div className={css({ mb: "1rem" })}>
 				{allScores.length === 0 ? (
-					<EmptyState heading="Policy records exist, but no benchmark scores have been recorded yet." />
+					<EmptyState heading="No scores have been recorded yet." />
 				) : !scoreSignalsAreMeaningful ? (
 					<div className={styles.mutedNotice}>
 						Scores are recorded, but they are still all 0.0. Add feedback signals and rerun benchmark or evolution before treating this as a trend.
@@ -276,7 +293,7 @@ function PolicyGrowthPanel({
                 setSelectedTrend(match ?? null);
               }}><option value="">Choose a run</option>{allScores.map(p => <option key={p.kind+p.id} value={p.kind+p.id}>{p.kind} · {fmtDate(p.createdAt)} · {p.score}</option>)}</select></label>
               </div>)}
-              <p className="lr-caption">{improvements.length} attempts · {acceptedAttempts} kept, {rejectedAttempts} rejected</p>
+              {improvements.length > 0 && <p className="lr-caption">{improvements.length} older attempts · {acceptedAttempts} kept, {rejectedAttempts} rejected</p>}
               {selectedTrend && (
 					<div className={styles.selectionCard} aria-live="polite">
 						<div className={styles.selectionTitle}>{selectedTrend.kind} score {selectedTrend.score.toFixed(2)}</div>
@@ -316,8 +333,25 @@ function PolicyGrowthPanel({
 					))}
 				</div>
 			)}
+			</>}
 		</div>
 	);
+}
+
+/** What was tried, when, what came of it and on how much, with a way to its full record. */
+export function TeachingRunList({ runs, onOpen }: { runs: TeachingRun[]; onOpen: (id: string) => void }) {
+	const [all, setAll] = useState(false);
+	return <div className={styles.evolutionList}>
+		{(all ? runs : runs.slice(0, 5)).map((run) => <button key={run.id} type="button" className={styles.evolutionButton} onClick={() => onOpen(run.id)}>
+			<div className={styles.flex1}>
+				<div className={styles.evolutionName}>{run.title}</div>
+				<div className={styles.evolutionMeta}>{run.outcome}</div>
+				<div className={styles.evolutionMeta}>{new Date(run.at).toLocaleString()} · {run.basis}</div>
+			</div>
+			<span className={styles.viewDiff}>Open</span>
+		</button>)}
+		{runs.length > 5 && <Button size="sm" variant="ghost" onClick={() => setAll(!all)}>{all ? "Show the latest" : `Show all ${runs.length}`}</Button>}
+	</div>;
 }
 
 function TopicBars({ groups }: { groups: TopicArtifactGroup[] }) {
@@ -356,7 +390,7 @@ function FeedbackMix({
 
 	return (
 		<div>
-			<StackBar size="lg" data={["Confident","Confused","Off-track"].map(label => ({label,value:groups.find(g => g.label === label)?.count ?? 0}))} selected={selectedLabel} onSelect={setSelectedLabel}/>
+			<StackBar size="lg" data={["Helped","Confusing","Did not help"].map(label => ({label,value:groups.find(g => g.label === label)?.count ?? 0}))} selected={selectedLabel} onSelect={setSelectedLabel}/>
       {selected && (
 				<div className={styles.selectionCard} aria-live="polite">
 					<div className={styles.selectionTitle}>{selected.label}: {Math.round(selected.count/total*100)}% · {selected.count} signal{selected.count === 1 ? "" : "s"}</div>

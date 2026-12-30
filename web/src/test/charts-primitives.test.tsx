@@ -35,7 +35,7 @@ test("ranked bars, segments and legend expose the same values, including zero", 
   expect(()=>html(<C.LineChart series={four.map(d=>({...d,points:[]}))}/>)).toThrow(RangeError);
 });
 test("range, samples, grids and timeline describe their data", () => {
-  expect(html(<C.IntervalPlot data={[{label:"A",value:7,range:[5,9]},{label:"B",value:3}]} band={[6,8]}/>)).toContain('aria-label="A 7, range 5 to 9, B 3, Too few signals, Leader range 6 to 8"');
+  expect(html(<C.IntervalPlot data={[{label:"A",value:7,range:[5,9]},{label:"B",value:3}]} band={[6,8]}/>)).toContain('aria-label="A 7, range 5 to 9, B 3, Too few records, Leader range 6 to 8"');
   const samples=html(<C.LineChart connect={false} series={[{label:"Policy",points:[{x:3,y:8},{x:1,y:4}]}]}/>);
   expect(samples).toContain('aria-label="Policy 1 4, Policy 3 8"');
   expect(samples).not.toContain("<polyline");

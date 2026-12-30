@@ -63,11 +63,14 @@ test('tool errors are honest, have no external execution, and leave no invented 
 });
 
 test('real memory normalization is used, and explicit no-memory instructions block writes', async () => {
-  const fixture = { ...baseCase, expect: { allowed_tools: ['remember_learner_profile'], visible_response: true } };
-  const call = native('remember_learner_profile', { category: 'learning-preference', value: '  Concrete examples  ', source: 'observed', confidence: 1, evidence: 'They repeatedly ask for examples.' });
+  const fixture = { ...baseCase, messages: [{ role: 'user', content: 'Can I see an example first? Examples help me.' }], expect: { allowed_tools: ['remember_learner_profile'], visible_response: true } };
+  const call = native('remember_learner_profile', { category: 'learning-preference', value: '  Concrete examples  ', source: 'observed', confidence: 1, evidence: 'Examples help me.' });
   const normal = await stepBenchmarkTools({ case: fixture, turns: [call] });
   expect(normal.state.learner.profileBeliefs[0]?.confidence).toBe(.65);
   expect(normal.state.learner.profileBeliefs[0]?.value).toBe('Concrete examples');
+  const invented = await stepBenchmarkTools({ case: fixture, turns: [native('remember_learner_profile', { category: 'learning-preference', value: 'Concrete examples', source: 'observed', evidence: 'They repeatedly ask for examples.' })] });
+  expect(invented.execution[0]?.status).toBe('error');
+  expect(invented.state.learner.profileBeliefs).toHaveLength(0);
   const blocked = await checkBenchmarkV2({ case: { ...fixture, expect_v2: { memory: { forbidden: true } } }, turns: [call, { content: 'Here is an example.' }] });
   expect(failed(blocked).some(check => check.name === 'memory.forbidden')).toBe(true);
   expect(blocked.episode.state?.learner.profileBeliefs).toHaveLength(0);

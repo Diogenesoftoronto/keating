@@ -1,3 +1,4 @@
+import { topicRecordText } from "./learner-profile";
 import type { Api, Context, Model } from "@earendil-works/pi-ai/compat";
 import { hybridStreamFn } from "../hooks/keating-stream";
 import { keatingStorage } from "../hooks/keating-storage";
@@ -86,7 +87,7 @@ async function learnerSummary(): Promise<string | null> {
 	return [
 		`Sessions so far: ${state.sessionsCount}`,
 		topics.length > 0
-			? `Recent topics:\n${topics.map((topic) => `- ${topic.topic} (${topic.mastery === null ? "not assessed yet" : `${topic.status}, mastery ${Math.round(topic.mastery * 100)}%`})`).join("\n")}`
+			? `Recent topics:\n${topics.map((topic) => `- ${topic.topic} (${topicRecordText(topic.record)})`).join("\n")}`
 			: "",
 		state.weaknesses.length > 0 ? `Needs review: ${state.weaknesses.slice(0, 6).join(", ")}` : "",
 		activeGoals.length > 0

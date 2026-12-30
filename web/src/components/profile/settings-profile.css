@@ -308,3 +308,22 @@
 	--k-halftone-strength: 0.18;
 }
 .pf-canvas :is(input, textarea, select, .keating-select) { min-width: 0; }
+
+.pf-notes {
+	display: grid;
+	gap: 0.48rem;
+	margin: 0.4rem 0;
+	padding: 0;
+	list-style: none;
+}
+.pf-notes li {
+	display: grid;
+	gap: 0.12rem;
+	justify-items: start;
+	padding-top: 0.4rem;
+	border-top: 1px solid var(--line-soft);
+	overflow-wrap: anywhere;
+}
+.pf-notes small {
+	color: var(--ink-soft);
+}

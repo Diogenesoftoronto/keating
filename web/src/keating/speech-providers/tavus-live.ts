@@ -61,7 +61,7 @@ export function tavusConversationContext(
 			learner.displayName ? `Name: ${safeLiveContextText(learner.displayName, 120)}` : "",
 			learner.role ? `Course role: ${safeLiveContextText(learner.role, 80)}` : "",
 			learner.providedProfile ? `Learner-provided profile:\n${safeLiveContextText(learner.providedProfile, 2_400)}` : "",
-			learner.strengths.length ? `Strengths:\n${bullets(learner.strengths)}` : "",
+			learner.answeredWell.length ? `Answered well so far. This is no proof that the learner still knows it or can use it elsewhere:\n${bullets(learner.answeredWell)}` : "",
 			learner.needsReview.length ? `Needs review:\n${bullets(learner.needsReview)}` : "",
 			learner.recentTopics.length ? `Recent topics:\n${bullets(learner.recentTopics)}` : "",
 			learner.studyPriorities.length ? `Study priorities:\n${bullets(learner.studyPriorities)}` : "",

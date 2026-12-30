@@ -142,6 +142,9 @@ describe("session-start hooks", () => {
 		const context = await runSessionStartHooks(storage as any);
 		expect(sessionStarts).toBe(1);
 		expect(context).toContain("operator precedence");
+		expect(context).toContain('"topicsAnsweredWell":["syntax"]');
+		expect(context).not.toMatch(/"mastery"|"retention"|"strengths"/);
+		expect(context).toContain("None of these records shows mastery");
 		expect(context).toContain("prefers concise explanations followed by code");
 		expect(context).toContain("Parse expressions");
 		expect(context).toContain("goal-completed");

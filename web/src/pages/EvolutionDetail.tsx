@@ -4,6 +4,8 @@ import { KeatingGlyph } from "../design-system/glyphs";
 import { useSeo } from "../hooks/useSeo";
 import { keatingStorage } from "../hooks/keating-storage";
 import type { EvolutionResult } from "../keating/storage";
+import { loadTeachingRuns, type TeachingRun } from "../keating/teaching-runs";
+import { TeachingRunDetail } from "../components/usage/TeachingRunDetail";
 import {
 	parseEvolutionTrace,
 	resolveEvolutionPolicyDiff,
@@ -43,7 +45,7 @@ const styles = {
 	errorIcon: css({ mx: "auto", mb: "1rem", color: "var(--destructive)" }),
 	errorTitle: css({ fontSize: "1.25rem", fontWeight: "650" }),
 	errorText: css({ mx: "auto", mt: "0.5rem", maxW: "52ch", fontSize: "0.875rem", lineHeight: "1.6", color: "var(--muted-foreground)" }),
-	errorActions: css({ mt: "1.5rem", display: "flex", justifyContent: "center" }),
+	errorActions: css({ mt: "1.5rem", display: "flex", flexWrap: "wrap", justifyContent: "center", gap: "0.75rem" }),
 };
 
 function humanField(value: string): string {
@@ -80,10 +82,12 @@ function DiffUnavailablePage({
 	title,
 	description,
 	onBack,
+	onRetry,
 }: {
 	title: string;
 	description: string;
 	onBack: () => void;
+	onRetry?: () => void;
 }) {
 	return (
 		<div className={styles.page}>
@@ -93,6 +97,7 @@ function DiffUnavailablePage({
 					<h1 id="evolution-diff-error-title" className={styles.errorTitle}>{title}</h1>
 					<p className={styles.errorText}>{description}</p>
 					<div className={styles.errorActions}>
+						{onRetry && <button type="button" className={styles.button} onClick={onRetry}>Try again</button>}
 						<button type="button" className={styles.button} onClick={onBack}>
 							<KeatingGlyph name="left" size={16} /> Back to usage
 						</button>
@@ -107,21 +112,28 @@ export function EvolutionDetail() {
 	const { evolutionId } = useParams({ strict: false }) as { evolutionId: string };
 	const navigate = useNavigate();
 	const [runs, setRuns] = useState<EvolutionResult[] | null>(null);
+	const [teachingRun, setTeachingRun] = useState<TeachingRun | null>(null);
+	const [unread, setUnread] = useState(false);
+	const [attempt, setAttempt] = useState(0);
 	useSeo({
-		title: "Evolution diff | Keating",
-		description: "Inspect the exact policy changes and accepted candidates from a Keating self-evolution run.",
+		title: "Teaching run | Keating",
+		description: "What a run that tried to improve Keating's teaching changed, and what it rests on.",
 		canonical: `https://keating.help/usage/evolution/${encodeURIComponent(evolutionId)}`,
 	});
 
 	useEffect(() => {
 		let cancelled = false;
-		keatingStorage.getEvolutions().then((items) => {
-			if (!cancelled) setRuns(items.sort((left, right) => left.createdAt - right.createdAt));
-		}).catch(() => {
-			if (!cancelled) setRuns([]);
+		setRuns(null);
+		setTeachingRun(null);
+		// The two kinds of run are kept apart: failing to read one says nothing about the other.
+		Promise.allSettled([keatingStorage.getEvolutions(), loadTeachingRuns(keatingStorage)]).then(([items, saved]) => {
+			if (cancelled) return;
+			setTeachingRun(saved.status === "fulfilled" ? saved.value.find((run) => run.id === evolutionId) ?? null : null);
+			setUnread(items.status === "rejected" || saved.status === "rejected");
+			setRuns(items.status === "fulfilled" ? items.value.sort((left, right) => left.createdAt - right.createdAt) : []);
 		});
 		return () => { cancelled = true; };
-	}, []);
+	}, [evolutionId, attempt]);
 
 	const detail = useMemo(() => {
 		if (!runs) return null;
@@ -139,10 +151,19 @@ export function EvolutionDetail() {
 
 	if (!runs || !detail) return <div className={styles.page}><div className={styles.empty}>Loading evolution details…</div></div>;
 	const backToUsage = () => navigate({ to: "/usage" });
+	if (teachingRun) return <TeachingRunDetail run={teachingRun} onBack={backToUsage}/>;
+	if (!detail.run && unread) return (
+		<DiffUnavailablePage
+			title="The saved runs could not be read"
+			description="This browser did not hand over what it keeps, so Keating cannot tell whether this run is here. Nothing was removed."
+			onBack={backToUsage}
+			onRetry={() => setAttempt((count) => count + 1)}
+		/>
+	);
 	if (!detail.run || !detail.resolution) return (
 		<DiffUnavailablePage
-			title="Evolution run unavailable"
-			description="This saved evolution could not be found. It may have been removed from local storage or imported without its source record."
+			title="This run is not on this device"
+			description="Runs are kept in the browser they were started in. This one may have been started elsewhere, or its record was removed."
 			onBack={backToUsage}
 		/>
 	);

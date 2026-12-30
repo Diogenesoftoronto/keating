@@ -9,7 +9,7 @@ import { advanceGoalStep, type GoalStepStatus, type LearnerGoal } from "./goals"
 import { studyPriorityKey, topicLabels } from "../../../shared/pedagogy/topic-slug";
 import { inferBrowserLearnerTurnSignal, type QuizQuestionGrade } from "./core";
 import { deriveLearnerProfile, type LearnerTopicProfile } from "./learner-profile";
-import { learnerWords } from "../../../shared/learner-words";
+import { learnerMessage, learnerWords, quotesLearner } from "../../../shared/learner-words";
 import { quizEvidenceScore, type QuizResultRecord } from "./quiz-evidence";
 import type { Flashcard, FlashcardDeck, FlashcardSrsState, SrsRating } from "./flashcard-types";
 import { applyReview, initialSrsState, type ReviewOutcome } from "./srs";
@@ -308,7 +308,12 @@ export interface LearnerProfileBelief {
 	evidence: string;
 	createdAt: number;
 	updatedAt: number;
+	/** The learner's message the evidence quotes. Notes from before evidence was checked have none. */
+	quotedFrom?: { sessionId?: string; messageAt?: number };
 }
+
+/** A message of the chat a note about the learner was made in. */
+export interface ConversationMessage { role?: unknown; content?: unknown; timestamp?: unknown }
 
 const beliefKey = ({ category, value }: Pick<LearnerProfileBelief, "category" | "value">) => `${category}:${value.toLocaleLowerCase()}`;
 
@@ -317,7 +322,8 @@ export function mergeProfileBeliefs(...lists: LearnerProfileBelief[][]): Learner
 	const beliefs = new Map<string, LearnerProfileBelief>();
 	for (const belief of lists.flat()) {
 		const known = beliefs.get(beliefKey(belief));
-		const replaces = !known || (known.source === belief.source ? belief.updatedAt > known.updatedAt : belief.source === "explicit");
+		// A note that quotes the learner outranks one that an older version saved without checking its evidence.
+		const replaces = !known || (!known.quotedFrom !== !belief.quotedFrom ? !!belief.quotedFrom : known.source === belief.source ? belief.updatedAt > known.updatedAt : belief.source === "explicit");
 		if (replaces) beliefs.set(beliefKey(belief), belief);
 	}
 	return [...beliefs.values()];
@@ -956,6 +962,7 @@ export class KeatingStorage {
 				createdAt: check.createdAt,
 				weight: check.assisted ? 0.3 : 0.8,
 				note: check.misconception,
+				assisted: check.assisted === true,
 			})),
 			...cardReviews.map((review) => ({
 				topic: review.topic,
@@ -1869,21 +1876,30 @@ export class KeatingStorage {
 		});
 	}
 
+	/** Keeps a note about the learner only when its evidence is an exact quote of what they wrote in this conversation. */
 	async rememberLearnerProfileBelief(input: {
 		category: LearnerProfileCategory;
 		value: string;
 		source: "explicit" | "observed";
 		evidence: string;
 		confidence?: number;
-	}): Promise<LearnerProfileBelief> {
+	}, conversation: readonly ConversationMessage[]): Promise<LearnerProfileBelief> {
 		const value = input.value.trim().slice(0, 240);
-		const evidence = input.evidence.trim().slice(0, 500);
+		const evidence = input.evidence.trim();
 		if (!value || !evidence) throw new Error("A profile belief needs both a value and supporting evidence.");
+		if (evidence.length > 500) throw new Error("Quote at most 500 characters of what the learner wrote.");
+		const quoted = conversation.findLast((message) => (message.role === "user" || message.role === "user-with-attachments")
+			&& quotesLearner(learnerMessage(message), evidence));
+		if (!quoted) throw new Error("Nothing was saved. The evidence must be an exact quote from a message the learner wrote in this chat, not a summary, a file, a quiz report or your own words.");
+		const quotedFrom: LearnerProfileBelief["quotedFrom"] = {
+			...(this.currentSessionId ? { sessionId: this.currentSessionId } : {}),
+			...(typeof quoted.timestamp === "number" ? { messageAt: quoted.timestamp } : {}),
+		};
 		const now = Date.now();
 		let saved: LearnerProfileBelief | null = null;
 		await this.updateLearnerState((state) => {
 			const existing = state.profileBeliefs.find((belief) => beliefKey(belief) === beliefKey({ category: input.category, value }));
-			if (existing?.source === "explicit" && input.source === "observed") {
+			if (existing?.source === "explicit" && existing.quotedFrom && input.source === "observed") {
 				// The learner's own words stay the evidence for what they said.
 				saved = { ...existing };
 				return;
@@ -1896,8 +1912,10 @@ export class KeatingStorage {
 				: Math.min(0.65, requestedConfidence);
 			if (existing) {
 				existing.source = input.source;
-				existing.confidence = Math.max(existing.confidence, confidence);
+				// What a note without a quote claimed was never checked, so it lends the new one no confidence.
+				existing.confidence = existing.quotedFrom ? Math.max(existing.confidence, confidence) : confidence;
 				existing.evidence = evidence;
+				existing.quotedFrom = quotedFrom;
 				existing.updatedAt = now;
 				saved = { ...existing };
 				return;
@@ -1911,6 +1929,7 @@ export class KeatingStorage {
 				evidence,
 				createdAt: now,
 				updatedAt: now,
+				quotedFrom,
 			};
 			state.profileBeliefs.push(belief);
 			saved = belief;
@@ -1922,6 +1941,11 @@ export class KeatingStorage {
 	/** The learner asked Keating to forget what it knows about them. Evidence of their work is not a statement about them and stays. */
 	async forgetLearnerProfileBeliefs(): Promise<void> {
 		await this.updateLearnerState((state) => { state.profileBeliefs = []; });
+	}
+
+	/** The learner removed one note the tutor made about them. */
+	async forgetLearnerProfileBelief(id: string): Promise<void> {
+		await this.updateLearnerState((state) => { state.profileBeliefs = state.profileBeliefs.filter((belief) => belief.id !== id); });
 	}
 
 	async recordSessionStart(): Promise<void> {

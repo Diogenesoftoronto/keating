@@ -36,7 +36,3 @@ export function stableQuizSeed(value: string): number {
 	}
 	return (hash >>> 0) / 0xffffffff * 131;
 }
-
-export function showsBinaryResult(q: QuizQuestion): boolean {
-	return q.type !== "short_answer" && q.type !== "transfer" && q.type !== "fill_in";
-}

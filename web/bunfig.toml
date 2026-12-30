@@ -1,2 +1,3 @@
 [test]
-preload = ["./test/setup.ts"]
+# No test may use the provider keys or sign-ins of the machine it runs on.
+preload = ["../test/no-provider.ts", "./test/setup.ts"]
