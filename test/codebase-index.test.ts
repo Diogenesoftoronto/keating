@@ -241,13 +241,21 @@ describe("what files say about each other", () => {
     const found = Object.fromEntries(index.entryPoints.map(({ file: at, kind, name }) => [index.files[at]!.path, `${kind} ${name}`]));
     expect(found).toEqual({
       "tool/bin/run.js": "bin tool", "web/src/start.ts": "convention index.html", "cmd/serve/main.go": "main-function serve",
-      "app/src/main/java/org/x/PetController.java": "convention PetController", "job/__main__.py": "convention job", "examples/demo.py": "main-function demo",
+      "app/src/main/java/org/x/PetController.java": "convention PetController", "job/__main__.py": "convention job",
     });
     // A page leads to its script, and a compiled command to its source.
     expect(named(index, file(index, "web/index.html").imports.map(({ to }) => to))).toEqual(["web/src/start.ts"]);
     expect(named(index, file(index, "tool/bin/run.js").imports.map(({ to }) => to))).toEqual(["tool/src/main.ts"]);
-    // Examples show the project in use, so they come last.
-    expect(index.files[index.entryPoints.at(-1)!.file]!.path).toBe("examples/demo.py");
+  });
+
+  test("examples and type declarations are where to start only when there is nothing else", async () => {
+    const entries = async (files: Record<string, string>) => { const { index } = await buildCodebaseIndex(createMemorySource({ files, name: "pack" })); return index.entryPoints.map(({ file, kind }) => `${kind} ${index.files[file]!.path}`).sort(); };
+    const example = { "examples/show.js": "#!/usr/bin/env node\nconst { pack } = require(\"../\");\nconsole.log(pack(\"ab\"));\n" };
+    const types = { "typings/index.d.ts": "export function pack(text: string): string;\n" };
+    const code = { "index.js": "exports.pack = (text) => text;\n" };
+    expect(await entries({ ...example, ...types, ...code, "package.json": `{ "name": "pack", "main": "index.js", "types": "typings/index.d.ts" }` })).toEqual(["exports index.js"]);
+    expect(await entries({ ...types, "package.json": `{ "name": "pack", "types": "typings/index.d.ts" }` })).toEqual(["exports typings/index.d.ts"]);
+    expect(await entries(example)).toEqual(["main-function examples/show.js"]);
   });
 
   test("a Rust file with a `fn main` is a program only where Cargo builds one", async () => {
