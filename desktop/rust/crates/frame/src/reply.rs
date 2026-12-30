@@ -156,6 +156,12 @@ impl Reply {
         cx.notify();
     }
 
+    /// From now on its references lead to the screen that has just been opened beside it.
+    pub(crate) fn cite_with(&mut self, citations: Option<Rc<dyn Citations>>, cx: &mut Context<Self>) {
+        self.citations = citations;
+        self.cite_again(cx);
+    }
+
     /// Asks for the links in its texts again, because the screen beside it knows more of them now.
     pub(crate) fn cite_again(&mut self, cx: &mut Context<Self>) {
         for at in 0..self.pieces.len() {

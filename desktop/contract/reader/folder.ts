@@ -63,7 +63,7 @@ async function readFolder({ directory, known }: Extract<FolderJob, { kind: "fold
 }
 
 async function storyOfFolder({ directory, index, texts }: Extract<FolderJob, { kind: "folder-story" }>, tell: (progress: IndexProgress) => void): Promise<CodebaseStory | null> {
-	const past = await readFolderHistory(directory, { now: Date.now, onCommits: (count) => tell({ phase: "listing", filesDone: count, filesTotal: 0 }) });
+	const past = await readFolderHistory(directory, { now: Date.now, onCommits: (count) => tell({ phase: "listing", filesDone: count, filesTotal: 0, bytesDone: 0, bytesTotal: 0 }) });
 	// A folder that the repository around it ignores is a project of its own.
 	const story = past.subpath === index.repo.subpath ? buildStory(index, new Map(texts), past.history) : null;
 	return story?.coverage.commits ? story : null;
