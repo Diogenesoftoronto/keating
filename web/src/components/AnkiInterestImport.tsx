@@ -38,7 +38,7 @@ export function AnkiInterestImport({ onImported, store }: AnkiInterestImportProp
 				{ name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) },
 				{ store: store ?? keatingStorage as unknown as OnboardingDeckStore },
 			);
-			setStatus(describeAnkiImport(result));
+			setStatus([describeAnkiImport(result), ...result.warnings].join(" "));
 			onImported(result.proposals);
 		} catch (cause) {
 			// The parser's own wording is more useful than anything added here.
