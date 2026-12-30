@@ -34,7 +34,7 @@ export const runInFolder = <Kind extends FolderJob["kind"]>(job: Extract<FolderJ
 export async function doJobs() {
 	const port = parentPort!;
 	const listeners: Array<(event: { data: IndexerRequest }) => void> = [];
-	const reply = (message: Omit<IndexerReply, "result"> & { result?: unknown }) => port.postMessage(message);
+	const reply = (message: Exclude<IndexerReply, { kind: "done" }> | { kind: "done"; result: unknown }) => port.postMessage(message);
 	// The web app's worker listens and answers through `self`.
 	Object.assign(globalThis, { self: { addEventListener: (_: string, listener: (typeof listeners)[number]) => listeners.push(listener), postMessage: reply } });
 	const web = import("../../../web/src/keating/codebase/indexer.worker.js");
