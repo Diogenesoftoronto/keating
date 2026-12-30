@@ -13,7 +13,7 @@ use keating_contracts::{
 };
 use keating_core::failure::Result;
 use keating_frame::{pages, sentence};
-use keating_kit::{ActiveLook as _, Dress as _, Glyph, button, rem, warning, words};
+use keating_kit::{ActiveLook as _, AloudExt as _, Dress as _, Glyph, alarm, button, rem, words};
 
 use crate::{frame, parts::well};
 
@@ -120,8 +120,8 @@ impl Render for PageView {
             .when(!about.is_empty(), |card| card.child(words(about.clone())))
             .child(words(way).ui(0.6, cx).text_color(of.ink_soft))
             .children(code)
-            .children(self.trouble.clone().map(|trouble| warning(trouble, cx)))
-            .children(self.said.clone().map(|said| words(said).ui(0.6, cx).text_color(of.green_deep)))
+            .children(self.trouble.clone().map(|trouble| alarm(trouble, cx)))
+            .children(self.said.clone().map(|said| words(said).ui(0.6, cx).text_color(of.green_deep).aloud()))
             .footer(
                 action("open", verb).primary().glyph(Glyph::Ext).on_click(cx.listener(|this, _, _, cx| this.open(cx))),
             )
