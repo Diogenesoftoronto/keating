@@ -10,6 +10,15 @@ export function webBuildTarget(): "app" | "site" {
   return target === "app" ? "app" : "site";
 }
 
+/**
+ * What one visit leaves on the device: the app itself, and every picture and sound of the games, so a round can be
+ * played for the first time without a connection. Tutorials, posters and other art are kept only once they are seen.
+ */
+export const OFFLINE_AFTER_ONE_VISIT = [
+  "assets/**/*.{js,mjs,cjs,css,woff2,woff,svg,png,webp,avif}", "index.html", "registerSW.js", "favicon.svg", "pwa-*.png",
+  "games/**/*.webp", "sounds/**/*.mp3",
+];
+
 /** Runtime assets are deliberately allowlisted; new marketing media cannot
  * silently expand the npm package or desktop installer. */
 export function isApplicationPublicAsset(path: string): boolean {
