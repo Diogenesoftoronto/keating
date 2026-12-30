@@ -4,12 +4,18 @@ import type { SymbolKind } from "../types.js";
 import { afterAngles, afterPair, createOutline, fileSummary, matchAt, nesting, skipSpace, type FileFacts, type ImportFact, type SourceText } from "./source-text.js";
 
 /** Words followed by parentheses that are not function names. */
-const NOT_A_FUNCTION = /^(?:if|for|while|switch|return|sizeof|alignof|alignas|decltype|typeof|__typeof__|__attribute__|__declspec|_Alignas|_Static_assert|static_assert|noexcept|throw|catch|defined|asm|__asm__|new|delete|else|do|case)$/;
+const NOT_A_FUNCTION = /^(?:if|for|while|switch|return|sizeof|alignof|alignas|decltype|typeof|__typeof__|__attribute__|__declspec|_Alignas|_Static_assert|static_assert|noexcept|throw|catch|defined|asm|__asm__|new|delete|else|do|case|int|void|char|short|long|float|double|unsigned|signed|bool|_Bool|const|static|struct|union|enum)$/;
+/** A name with brackets of its own: `int (lua_gettop) (…)` keeps a macro of that name away, and `int (*read)(…)` points to a function. */
+const BRACKETED = /^([^()]*[\w*&>]\s*)\(\s*(\*\s*)?((?:\w+\s*::\s*)*\w+)\s*\)\s*(?=\()/;
+/** A function that gives back a pointer to another: `void (*signal(int number, …))(int)`. */
+const GIVES_FUNCTION = /^([^()]*[\w*&>]\s*)\(\s*\*+\s*(\w+)\s*(?=\()/;
 
 /** `class EXPORT_MACRO Name final : public Base`: qualifiers, attributes and export macros, then the name if there is one. */
 const TYPE_HEAD = new RegExp(String.raw`^(?:(?:static|const|constexpr|inline|extern|volatile|friend)\s+)*(class|struct|union|enum(?:\s+(?:class|struct))?)\b`
   + String.raw`(?:\s*(?:\[\[[^\]]*\]\]|alignas\s*\([^)]*\)|__attribute__\s*\(\((?:[^()]|\([^()]*\))*\)\)|\b[A-Z_][A-Z0-9_]*(?:\s*\([^()]*\))?(?=\s+[A-Za-z_])))*`
   + String.raw`(?:\s+((?:\w+\s*::\s*)*\w+))?(?:\s*<[^{;]*>)?\s*(?:\bfinal\s*)?(?::(?!:)[\s\S]*)?$`);
+/** A type that is only announced: `struct Row`, or `enum Side : int`. */
+const DECLARED_TYPE = /^(?:class|struct|union|enum(?:\s+(?:class|struct))?)\s+\w+(?:\s*:[\w:\s]+)?$/;
 
 interface Scope { parent?: string; member?: boolean; hidden?: boolean }
 
@@ -75,6 +81,13 @@ export function analyseC(original: SourceText): FileFacts {
   const outline = createOutline(source);
   let mainLine = 0;
 
+  /** Where the type arguments that begin at a place end. A head is read more than once, and brackets without an end are long to search. */
+  const angles = new Map<number, number>();
+  const pastAngles = (at: number): number => {
+    let end = angles.get(at);
+    if (end === undefined) angles.set(at, end = afterAngles(source, at));
+    return end;
+  };
   /** The end of a statement's head: `{`, `;` or `=` outside brackets and type arguments. */
   const headEnd = (from: number, limit: number): number => {
     let at = from;
@@ -82,7 +95,7 @@ export function analyseC(original: SourceText): FileFacts {
       const char = code[at]!;
       if (char === "{" || char === ";" || char === "}" || (char === "=" && code[at + 1] !== "=" && !/operator\s*[-+*/%^&|<>!=]*$/.test(code.slice(Math.max(0, at - 14), at)))) return at;
       if (char === "(" || char === "[") at = afterPair(source, at);
-      else if (char === "<" && /[\w>]$/.test(code[at - 1] ?? "") && !/operator$/.test(code.slice(Math.max(0, at - 8), at))) at = Math.max(at + 1, afterAngles(source, at));
+      else if (char === "<" && /[\w>]$/.test(code[at - 1] ?? "") && !/operator$/.test(code.slice(Math.max(0, at - 8), at))) at = Math.max(at + 1, pastAngles(at));
       else at += 1;
     }
     return limit;
@@ -91,6 +104,19 @@ export function analyseC(original: SourceText): FileFacts {
     let at = from;
     while (at < limit && code[at] !== ";") at = "([{".includes(code[at]!) ? afterPair(source, at) : at + 1;
     return at;
+  };
+  /** The end of the type arguments that begin at `at`, or `at` itself when it is no such bracket. */
+  const afterArguments = (at: number): number => code[at] === "<" && /\w/.test(code[at - 1] ?? "") && !/operator$/.test(code.slice(Math.max(0, at - 8), at)) ? pastAngles(at) : at;
+  /** The first bracket that is not among type arguments, as those of `std::function<void()> done` are. */
+  const parameters = (from: number, limit: number): number => {
+    for (let at = from; at < limit; at = Math.max(at + 1, afterArguments(at))) if (code[at] === "(") return at;
+    return -1;
+  };
+  const withoutArguments = (from: number, limit: number): string => {
+    let plain = "";
+    let read = from;
+    for (let at = from; at < limit; at += 1) { const end = afterArguments(at); if (end > at) { plain += code.slice(read, at); read = end; at = end - 1; } }
+    return plain + code.slice(read, limit);
   };
 
   const scan = nesting((from: number, to: number, scope: Scope): void => {
@@ -101,6 +127,9 @@ export function analyseC(original: SourceText): FileFacts {
       if (code[at] === ";" || code[at] === "}" || code[at] === ")" || code[at] === "]") { at = skipSpace(code, at + 1); continue; }
       const label = scope.member ? matchAt(/(public|private|protected)(?:\s+\w+)?\s*:(?!:)/y, code, at) : null;
       if (label) { hidden = label[1] !== "public"; at = skipSpace(code, at + label[0].length); continue; }
+      // A macro on a line of its own closes what came before it, as `TEST_END` does.
+      const alone = matchAt(/[A-Z][A-Z\d_]*[ \t]*\n\s*(?=(?:typedef|static|extern|template|namespace|using|struct|enum|union|class)\b)/y, code, at);
+      if (alone) { at += alone[0].length; continue; }
       const template = matchAt(/template\s*(?=<)/y, code, at);
       if (template) at = skipSpace(code, afterAngles(source, at + template[0].length));
       const space = matchAt(/(?:inline\s+)?namespace\b[^{;=]*(?=\{)|extern\s*"\s*"\s*(?=\{)/y, code, at);
@@ -140,12 +169,16 @@ export function analyseC(original: SourceText): FileFacts {
       }
 
       // A function: a name directly before the first parentheses, with something before it naming the result.
-      const paren = head.indexOf("(");
-      const before = paren > 0 ? head.slice(0, paren).trimEnd() : "";
+      const bracketed = BRACKETED.exec(head);
+      const pointer = bracketed?.[2] ? bracketed[3] : undefined;
+      const inside = bracketed && !pointer ? { result: bracketed[1]!, name: bracketed[3]!, paren: bracketed[0].length } : null;
+      const giving = bracketed ? null : GIVES_FUNCTION.exec(head);
+      const paren = inside?.paren ?? giving?.[0].length ?? parameters(at, stop) - at;
+      const before = inside ? `${inside.result} ${inside.name}` : giving ? `${giving[1]} ${giving[2]}` : paren > 0 ? head.slice(0, paren).trimEnd() : "";
       const callee = /((?:(?:\w+(?:\s*<[^<>()]*>)?)\s*::\s*)*)(operator\s*(?:[^\s\w(]+|\s\w[\w\s*&:]*)|operator\s*\(\s*\)|~?\w+)$/.exec(before);
       const operatorCall = /operator$/.test(before);
       const name = operatorCall ? "operator()" : callee?.[2]?.replace(/\s+/g, " ");
-      if (name && !NOT_A_FUNCTION.test(name)) {
+      if (name && pointer === undefined && !NOT_A_FUNCTION.test(name)) {
         const owner = callee?.[1]?.replace(/<[^<>]*>|\s/g, "").split("::").filter(Boolean).pop();
         const result = callee ? before.slice(0, callee.index).trim() : before;
         const isMember = Boolean(owner) || scope.member === true;
@@ -178,9 +211,9 @@ export function analyseC(original: SourceText): FileFacts {
       const closed = isDefinition ? skipSpace(code, afterPair(source, stop)) : stop;
       // A macro that wraps a body, such as TEST(a, b) { ... }, takes no semicolon.
       const end = isDefinition && code[closed] !== ";" ? afterPair(source, stop) - 1 : semicolon(closed, to);
-      const variable = /^(?!return\b|friend\b|using\b|extern\b|goto\b)(?:[\w:<>,*&\s]+?[\s*&])(\w+)\s*(?:\[[^\]]*\]\s*)*$/.exec(head.trimEnd());
-      if (variable && !scope.member && (code[stop] === "=" || code[stop] === ";" || isDefinition) && !/^(?:class|struct|union|enum)\s+\w+$/.test(head.trim())) {
-        add(variable[1]!, /\b(?:const|constexpr)\b/.test(head) ? "constant" : "variable", end + 1, end - at <= 100 && !code.slice(at, end).includes("\n") ? end : stop);
+      const variable = /^(?:return|friend|using|extern|goto)\b/.test(head) ? undefined : pointer ?? /^(?:[\w:<>,*&\s]+?[\s*&])(\w+)\s*(?:\[[^\]]*\]\s*)*$/.exec(withoutArguments(at, stop).trimEnd())?.[1];
+      if (variable && !scope.member && (code[stop] === "=" || code[stop] === ";" || isDefinition) && !DECLARED_TYPE.test(head.trim())) {
+        add(variable, /\b(?:const|constexpr)\b/.test(head) ? "constant" : "variable", end + 1, end - at <= 100 && !code.slice(at, end).includes("\n") ? end : stop);
       }
       at = skipSpace(code, Math.max(end + 1, start + 1));
     }

@@ -33,7 +33,8 @@ const DIALECTS: Readonly<Record<string, Dialect>> = {
     type: /\b(class|interface|struct|enum|record(?:\s+(?:struct|class))?)\s+(\w+)/, hidden: /\bprivate\b/, shown: /\b(?:public|internal|protected)\b/, annotation: /\[(?=\s*[\w:]+)|#\w+[^\n]*/y,
   },
   php: {
-    type: /\b(class|interface|trait|enum)\s+(\w+)/, func: /\bfunction\s*&?\s*(\w+)\s*(?=\()/, value: /\b(const)\s+(?:\w+\s+)?(\w+)\s*(?==)/, hidden: /\bprivate\b/, annotation: /#\[/y,
+    // `new class extends Migration { … }` has no name.
+    type: /\b(class|interface|trait|enum)\b(?:\s+(?!(?:extends|implements)\b)(\w+))?/, func: /\bfunction\s*&?\s*(\w+)\s*(?=\()/, value: /\b(const)\s+(?:\w+\s+)?(\w+)\s*(?==)/, hidden: /\bprivate\b/, annotation: /#\[/y,
   },
   swift: {
     type: /\b(class|struct|enum|protocol|extension|actor)\s+(?!(?:func|var|let|subscript)\b)([\w.]+)/, func: /\b(?:func\s+(\w+|[^\w\s(<]+)|(init)[?!]?|(subscript))\s*(?=[(<])/, value: /\b(let|var)\s+(\w+)/,
@@ -208,7 +209,8 @@ export function analyseClasses(source: SourceText): FileFacts {
         const end = hasBody ? afterPair(source, stop) : dialect.newlines ? stop : semicolon(stop, to) + 1;
         const own = name.split(".").pop()!;
         if (word === "interface" || word === "@interface" || word === "protocol") interfaces.add(own);
-        const inner = own === "Companion" ? parent ?? own : own;
+        // What is in a class without a name belongs to the one it adds to.
+        const inner = own === "Companion" ? parent ?? own : own || (language === "php" ? /\bextends\s+(?:\w*\\)*(\w+)/.exec(head)?.[1] ?? parent : own);
         // A private constructor after the name does not hide the type.
         const offered = isVisible(head.slice(0, type.index));
         if (own && own !== "Companion" && word !== "extension") add(TYPE_KINDS[word] ?? "class", own, start, end, stop, docAt, parent, offered);
@@ -222,8 +224,10 @@ export function analyseClasses(source: SourceText): FileFacts {
         const named = language === "kotlin" ? func?.[1]?.replace(/<.*|\?$/g, "").split(".").pop() : undefined;
         // `fun <T> T.use()` extends everything, so it belongs to no type.
         const receiver = named && !new RegExp(`\\bfun\\s*<[^()]*\\b${named}\\b`).test(head) ? named : undefined;
-        const name = (language === "kotlin" ? func?.[2] : func?.[1] ?? func?.[2] ?? func?.[3] ?? word?.name)?.replace(/`/g, "");
         const before = head.slice(0, func?.index ?? word?.index ?? 0).trim();
+        // `implicit operator long(Id id)` turns one type into another.
+        const turnsInto = word && /\boperator$/.test(before) ? `operator ${word.name}` : undefined;
+        const name = (language === "kotlin" ? func?.[2] : func?.[1] ?? func?.[2] ?? func?.[3] ?? turnsInto ?? word?.name)?.replace(/`/g, "");
         const isCall = !dialect.func && !before && name !== parent;
         if (name && (func || (!isCall && !/^(?:if|for|while|switch|catch|return|new|throw|synchronized|using|lock|do|try|else)$/.test(name) && !/\b(?:return|new|throw|else)$/.test(before)))) {
           const hasBody = code[stop] === "{";

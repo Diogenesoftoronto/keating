@@ -148,7 +148,7 @@ export function analysePython(source: SourceText): FileFacts {
     }
     if (stack.some((block) => block.kind !== "other")) continue;
 
-    const assignment = /^(?:type\s+)?([A-Za-z_]\w*)\s*(?:\[[^\]]*\]\s*)?(?::\s*([^=\n]+?)\s*)?(\+?=)(?!=)\s*/.exec(code_);
+    const assignment = /^(?:type\s+)?((?!lambda\b)[A-Za-z_]\w*)\s*(?:\[[^\]]*\]\s*)?(?::\s*([^=\n]+?)\s*)?(\+?=)(?!=)\s*/.exec(code_);
     if (!assignment) continue;
     const name = assignment[1]!;
     if (name === "__all__") {

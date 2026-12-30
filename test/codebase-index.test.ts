@@ -366,6 +366,19 @@ describe("what files say about each other", () => {
     ]);
   });
 
+  test("a header declares the functions of a namespace, and none that another file keeps to itself", async () => {
+    const files = {
+      "draw.h": "#pragma once\n\nnamespace Draw {\n  DRAW_API void Begin(int width);\n  DRAW_API void End();\n  DRAW_API void Note(const char* text);\n}\n",
+      "notes.cpp": "#include \"draw.h\"\n\nstatic void Note(int kind, const char* text)\n{\n    if (kind > 0)\n        Write(text);\n    Flush();\n    Close();\n}\n\nvoid Draw::Note(const char* text)\n{\n    Note(1, text);\n}\n",
+      "draw.cpp": "#include \"draw.h\"\n\nstruct Page { void End(); };\n\nvoid Page::End()\n{\n    Close();\n}\n\nvoid Draw::Begin(int width)\n{\n    Open(width);\n    if (width > 100)\n        Flush();\n    Clear();\n    Start();\n}\n\nvoid Draw::End()\n{\n    Flush();\n}\n",
+      "examples/small.cpp": "#include \"../draw.h\"\n\nint main() {\n  Draw::Begin(20);\n  Draw::End();\n  return 0;\n}\n",
+    };
+    const { index } = await buildCodebaseIndex(createMemorySource({ files, name: "draw" }));
+    expect(index.entryPoints.filter(({ kind }) => kind === "exports").map(({ file: at, reason, line }) => `${index.files[at]!.path}:${line ?? "-"} ${reason}`)).toEqual([
+      "draw.h:- Programs that use this library write `#include \"draw.h\"`.", "draw.cpp:10 `Draw::Begin` and `Draw::End`, which `draw.h` declares, are written here.",
+    ]);
+  });
+
   test("a shelf of small C libraries is entered through the headers that its README lists", async () => {
     const library = (name: string) => `// ${name}.h: one file, to be put into any program.\nint ${name}_run(int a);\n#ifdef ${name.toUpperCase()}_TRY\nint main(void) {\n  return ${name}_run(1);\n}\n#endif\n`;
     const files = {

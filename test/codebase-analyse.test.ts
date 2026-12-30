@@ -188,6 +188,22 @@ test("text that opens brackets and never closes them is read in no time", () => 
   expect(performance.now() - start).toBeLessThan(20_000);
 }, 60_000);
 
+test("a word of the language is never taken for the name of what it declares", () => {
+  const names = (path: string, text: string) => analyseText(path, text).facts.symbols.map(({ name, kind, parent }) => `${kind} ${parent ? `${parent}.` : ""}${name}`);
+  // Lua puts its names in brackets, which keeps a macro of the same name away from them. Redis hands out pointers.
+  expect(names("shelf.h", "API void       (shelf_close) (Shelf *s);\nAPI Book *(shelf_take) (Shelf *s, int at);\nAPI long long (*Shelf_Count)(Shelf *s) ATTR;\ntypedef int (*Compare)(int, int);\n")).toEqual(["function shelf_close", "function shelf_take", "variable Shelf_Count", "type Compare"]);
+  expect(names("shelf.c", "void (*listen(int event, void (*heard)(int)))(int) {\n  return 0;\n}\nstatic void (*stored)(int) = 0;\nint (count)(int from) { return from; }\nEND_OF_SHELF\n\ntypedef struct {\n  int width;\n} Board;\n")).toEqual(["function listen", "variable stored", "function count", "struct Board"]);
+  expect(names("shelf.hpp", "static std::function<void()>   on_full;\nstd::vector<int> widths(int from);\nbool operator<(const Book& a, const Book& b);\nstruct Row { std::function<void()> done; int (*less)(int, int); void sort(); };\n")).toEqual(["variable on_full", "function widths", "function operator<", "struct Row", "method Row.sort"]);
+  expect(names("up.php", "<?php\nreturn new class extends Migration\n{\n    public function up(): void\n    {\n    }\n};\n")).toEqual(["method Migration.up"]);
+  expect(names("Id.cs", "class Id { public static implicit operator long(Id id) => id.Value; public int Plus(int a) => a; }\n")).toEqual(["class Id", "method Id.operator long", "method Id.Plus"]);
+  expect(names("rows.py", "lambda: (x := 1)\nlimit: int = 3\n")).toEqual(["variable limit"]);
+});
+
+test("the type of an enum that is only announced is not a variable", () => {
+  const names = (text: string) => analyseText("sides.h", text).facts.symbols.map(({ name, kind }) => `${kind} ${name}`);
+  expect(names("struct Row;\nenum Side : int;   // left or right\nenum class Mode : unsigned char;\nenum Way : std::uint8_t\n{\n  Up,\n  Down,\n};\nextern int width;\nstatic int height = 3;\n")).toEqual(["enum Way", "variable height"]);
+});
+
 test("a Ruby class whose name is not finished yet keeps the part that is there", () => {
   const names = (text: string) => analyseText("a.rb", text).facts.symbols.map(({ name }) => name);
   expect([names("class Shelf::"), names("class ::Shelf::Book < Paper\nend\n"), names("module ::\nend\n")]).toEqual([["Shelf"], ["Book"], []]);
