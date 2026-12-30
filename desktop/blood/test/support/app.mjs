@@ -12,13 +12,14 @@ const browserLog = join(home, "browser.log");
 
 export const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** Asks again and again until there is an answer. */
+/** Asks again and again until there is an answer. Says at the end why the last question had none. */
 export async function until(what, ask, ms = 20_000) {
 	const end = Date.now() + ms;
 	for (;;) {
-		const answer = await Promise.resolve().then(ask).catch(() => undefined);
+		let why = "";
+		const answer = await Promise.resolve().then(ask).catch((error) => { why = ` ${error.message}`; });
 		if (answer) return answer;
-		if (Date.now() > end) throw new Error(`Waited ${ms} ms for ${what}.`);
+		if (Date.now() > end) throw new Error(`Waited ${ms} ms for ${what}.${why}`);
 		await pause(50);
 	}
 }
@@ -127,7 +128,8 @@ export async function start(folder, { env = {}, args = [] } = {}) {
 					return last.find((part) => part.role === role && (matches(name, part.name) || (part.text !== undefined && matches(name, part.text))));
 				}, ms);
 			} catch (error) {
-				throw new Error(`${error.message} There is:\n${last.map((part) => `  ${part.role} "${part.name}" ${part.text ? JSON.stringify(part.text) : ""} ${part.states.join(" ")}`).join("\n")}`);
+				const there = last.map((part) => `  ${part.role} "${part.name}" ${part.text ? JSON.stringify(part.text) : ""} ${part.states.join(" ")}`).join("\n");
+				throw new Error(`${error.message} The app ${over ? "has ended" : "is running"}${errors ? ` and wrote:\n${errors}` : "."}\nThere is:\n${there}`);
 			}
 		},
 		/** Waits until these words are on the screen. */

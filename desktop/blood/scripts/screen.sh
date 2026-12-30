@@ -8,7 +8,8 @@ mkdir -m 700 "$home/run"
 export HOME="$home" XDG_RUNTIME_DIR="$home/run" XDG_CONFIG_HOME="$home/config" XDG_DATA_HOME="$home/data" XDG_CACHE_HOME="$home/cache"
 export GSK_RENDERER=cairo GDK_BACKEND=x11 GTK_A11Y=atspi GSETTINGS_BACKEND=memory
 show() {
-	Xvfb -displayfd 3 -screen 0 1280x860x24 -nolisten tcp 3>"$home/display" 2>/dev/null &
+	# Without -noreset the screen starts anew whenever its last program leaves, and turns away the one that comes just then.
+	Xvfb -displayfd 3 -screen 0 1280x860x24 -nolisten tcp -noreset 3>"$home/display" 2>/dev/null &
 	screen=$!
 }
 show

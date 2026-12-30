@@ -13,14 +13,21 @@ export const card = (id, name, args) => `\`\`\`openui id=${id} lifecycle=resumab
 export async function startLesson(folder, replies) {
 	const keyring = await startKeyring({ open: true });
 	const models = await startModels({ key: KEY, models: [{ id: "claude-sonnet-test", display_name: "Claude Sonnet Test" }], answer: (_, count) => reply(replies[count - 1]) });
+	const stop = async () => { killAll(); models.stop(); await keyring.stop(); };
 	const begin = () => start(folder, { env: { ANTHROPIC_BASE_URL: models.address } });
 	let app = await begin();
-	await app.use("button", "Give Keating a key");
-	await app.focus("password text", "Your key");
-	await app.type(KEY);
-	await app.press("Return");
-	await app.find("button", "Manage Anthropic, Key works");
-	await app.use("button", "Back to the lesson");
+	try {
+		await app.use("button", "Give Keating a key");
+		await app.focus("password text", "Your key");
+		await app.type(KEY);
+		await app.press("Return");
+		await app.find("button", "Manage Anthropic, Key works");
+		await app.use("button", "Back to the lesson");
+	} catch (error) {
+		// Whoever asked for the lesson has nothing yet that could be stopped, and would wait for ever.
+		await stop();
+		throw error;
+	}
 	return {
 		app,
 		/** Everything the tutor was asked. */
@@ -33,7 +40,7 @@ export async function startLesson(folder, replies) {
 			await app.type(words);
 			await app.press("Return");
 		},
-		async stop() { killAll(); models.stop(); await keyring.stop(); },
+		stop,
 	};
 }
 
