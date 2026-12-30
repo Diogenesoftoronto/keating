@@ -40,6 +40,17 @@ export interface KeatingPortableImportResult extends KeatingStorageImportResult 
 	sandboxFilesImported: number;
 	sandboxSnapshotsImported: number;
 	sandboxCommitsImported: number;
+	/** The file has a code history from before it was kept in git, which cannot be read any more. The rest came in. */
+	olderSandboxLeftOut: boolean;
+}
+
+/** What came in, in one sentence for the learner. */
+export function describeKeatingPortableImport(imported: KeatingPortableImportResult): string {
+	const count = (value: number, one: string, many = `${one}s`) => `${value.toLocaleString()} ${value === 1 ? one : many}`;
+	const artifacts = imported.lessonPlans + imported.lessonMaps + imported.animations + imported.verifications + imported.benchmarks
+		+ imported.evolutions + imported.promptEvolutions + imported.improvements + imported.quizResults;
+	return `Imported ${count(imported.sessions, "session")}, progress in ${count(imported.studied, "paper, codebase or course", "papers, codebases and courses")}, ${count(imported.feedback, "feedback record")}, ${count(artifacts, "artifact")}, ${count(imported.goals, "goal")}, and ${count(imported.sandboxCommitsImported, "sandbox commit")}.${
+		imported.olderSandboxLeftOut ? " The code history in this file was left out. An earlier version of Keating kept it in a way that cannot be read any more." : ""}`;
 }
 
 function metadataForSession(data: SessionData, existing?: Partial<SessionMetadata>): SessionMetadata {
@@ -72,6 +83,19 @@ export function parseKeatingPortableDataBundle(value: unknown): KeatingPortableD
 		throw new Error("Unsupported Keating portable data bundle.");
 	}
 	return bundle;
+}
+
+/** Reads a file the learner chose. One that is no export says so in words, and nothing has been touched yet. */
+export async function readKeatingPortableDataFile(file: Pick<File, "text">): Promise<KeatingPortableDataBundle> {
+	try { return parseKeatingPortableDataBundle(JSON.parse(await file.text())); }
+	catch (cause) { throw new Error("This file is not a Keating export. Choose the one that Keating saved as keating-portable-data.json.", { cause }); }
+}
+
+function whyNot(error: unknown): string {
+	if (error instanceof Error && error.name === "QuotaExceededError") return "There is no room left on this device.";
+	// What a browser says about a broken record is of no use to a learner.
+	if (error instanceof TypeError || error instanceof DOMException || !(error instanceof Error)) return "A part of the file is damaged or missing.";
+	return error.message;
 }
 
 export function buildKeatingPortableDataBundleFromSources(sources: KeatingPortableDataSources): KeatingPortableDataBundle {
@@ -116,6 +140,7 @@ export async function importKeatingPortableDataBundle(bundle: KeatingPortableDat
 	let sandboxResult: Awaited<ReturnType<typeof importSandboxPortableBundle>> | undefined;
 	let chats: KeatingPortableSession[];
 	let studied = 0;
+	const olderSandboxLeftOut = (parsed.sandbox?.schemaVersion as number | undefined) === 1;
 	try {
 		chats = (parsed.sessions ?? []).map((session) => ({ data: session.data, metadata: metadataForSession(session.data, session.metadata) }));
 		undo.push(await sessions.saveAll(chats));
@@ -123,11 +148,12 @@ export async function importKeatingPortableDataBundle(bundle: KeatingPortableDat
 		undo.push(records.undo);
 		storageResult = records.result;
 		if (parsed.learning) studied = await importLearning(parsed.learning, (step) => undo.push(step));
-		if (parsed.sandbox) sandboxResult = await importSandboxPortableBundle(parsed.sandbox);
+		if (parsed.sandbox && !olderSandboxLeftOut) sandboxResult = await importSandboxPortableBundle(parsed.sandbox);
 	} catch (error) {
+		console.warn("Could not import the file:", error);
 		let undone = true;
 		for (const step of undo.reverse()) await step().catch((cause: unknown) => { undone = false; console.warn("Could not undo a part of the import:", cause); });
-		throw new Error(`${undone ? "Nothing was imported." : "Only a part of the file was imported. Import it again to complete it."} ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+		throw new Error(`${undone ? "Nothing was imported." : "Only a part of the file was imported. Import it again to complete it."} ${whyNot(error)}`, { cause: error });
 	}
 	await readmitChats(chats.map(({ data }) => data.id)).catch(() => {});
 	if (typeof window !== "undefined") {
@@ -141,5 +167,6 @@ export async function importKeatingPortableDataBundle(bundle: KeatingPortableDat
 		sandboxFilesImported: sandboxResult?.filesImported ?? 0,
 		sandboxSnapshotsImported: sandboxResult?.snapshotsImported ?? 0,
 		sandboxCommitsImported: sandboxResult?.commitsImported ?? 0,
+		olderSandboxLeftOut,
 	};
 }

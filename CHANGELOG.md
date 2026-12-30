@@ -56,6 +56,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Keating keeps answering when your device has no room left to save the chat, and says that it is not being saved.
 - Answers in a lesson are still there after you reload the page. Until now, those given in the visit in which Keating wrote the lesson looked unanswered the next time. They come back.
 - Lessons take much less of the browser's room, and older ones make way before it is full. After some 390 lessons, new answers used to be refused.
+- An export from an early version of Keating comes in again. Its sandbox code history cannot be read any more and is left out; your chats and records are not.
 - An export holds your progress in papers, codebases and courses, and the answers inside your lessons. An import brings in the whole file or nothing.
 - You can delete a flashcard deck, and forget what you did with a paper or a repository, not only its files.
 - Two tabs on one paper no longer undo each other's notes and answers.

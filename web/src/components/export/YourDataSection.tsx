@@ -26,11 +26,9 @@ export function YourDataSection() {
 		try {
 			const portable = await import("../../keating/portable-data");
 			if (file) {
-				const bundle = portable.parseKeatingPortableDataBundle(JSON.parse(await file.text()));
+				const bundle = await portable.readKeatingPortableDataFile(file);
 				const imported = await portable.importKeatingPortableDataBundle(bundle);
-				const artifacts = imported.lessonPlans + imported.lessonMaps + imported.animations + imported.verifications
-					+ imported.benchmarks + imported.evolutions + imported.promptEvolutions + imported.improvements + imported.quizResults;
-				setStatus(`Imported ${format(imported.sessions)} sessions, progress in ${format(imported.studied)} papers, codebases and courses, ${format(imported.feedback)} feedback records, ${format(artifacts)} artifacts, ${format(imported.goals)} goals, and ${format(imported.sandboxCommitsImported)} sandbox commits.`);
+				setStatus(portable.describeKeatingPortableImport(imported));
 				posthog?.capture("portable_data_imported", { success: true, session_count: imported.sessions, feedback_count: imported.feedback, sandbox_commit_count: imported.sandboxCommitsImported });
 			} else {
 				const bundle = await portable.buildKeatingPortableDataBundle({ includeSandbox: true });

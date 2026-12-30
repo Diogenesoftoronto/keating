@@ -12,9 +12,9 @@ import { UsageCharts } from "../components/UsageCharts";
 import { downloadTextFile } from "../lib/browser-download";
 import {
 	buildKeatingPortableDataBundle,
+	describeKeatingPortableImport,
 	importKeatingPortableDataBundle,
-	parseKeatingPortableDataBundle,
-	type KeatingPortableImportResult,
+	readKeatingPortableDataFile,
 } from "../keating/portable-data";
 import { css, cx } from "../../styled-system/css";
 import { Stat, Meter } from "../design-system/charts";
@@ -119,28 +119,13 @@ function PortableDataPanel() {
 		}
 	};
 
-	const summarizeImport = (imported: KeatingPortableImportResult) => {
-		const artifactCount =
-			imported.lessonPlans +
-			imported.lessonMaps +
-			imported.animations +
-			imported.verifications +
-			imported.benchmarks +
-			imported.evolutions +
-			imported.promptEvolutions +
-			imported.improvements +
-			imported.quizResults;
-		return `Imported ${formatNumber(imported.sessions)} sessions, progress in ${formatNumber(imported.studied)} papers, codebases and courses, ${formatNumber(imported.feedback)} feedback records, ${formatNumber(artifactCount)} artifacts, ${formatNumber(imported.goals)} goals, and ${formatNumber(imported.sandboxCommitsImported)} sandbox commits.`;
-	};
-
 	const handlePortableImport = async (file: File | null) => {
 		if (!file) return;
 		setBusy("import");
 		setError("");
 		setResult("");
 		try {
-			const text = await file.text();
-			const bundle = parseKeatingPortableDataBundle(JSON.parse(text));
+			const bundle = await readKeatingPortableDataFile(file);
 			const imported = await importKeatingPortableDataBundle(bundle);
 			metadataPromise = null;
 			posthog?.capture("portable_data_imported", {
@@ -149,7 +134,7 @@ function PortableDataPanel() {
 				feedback_count: imported.feedback,
 				sandbox_commit_count: imported.sandboxCommitsImported,
 			});
-			setResult(summarizeImport(imported));
+			setResult(describeKeatingPortableImport(imported));
 		} catch (err) {
 			posthog?.capture("portable_data_imported", {
 				success: false,

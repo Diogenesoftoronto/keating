@@ -9,7 +9,7 @@ import { keatingStorage, sessions, updateSessionTitle } from "../hooks/keating-s
 import { deleteSavedSession } from "../hooks/use-sessions";
 import type { FlueConversation } from "../keating/flue/conversation";
 import { chatWasDeleted, tryCheckpoint, writeCheckpoint } from "../keating/flue/persistence";
-import { importKeatingPortableDataBundle, type KeatingPortableDataBundle } from "../keating/portable-data";
+import { describeKeatingPortableImport, importKeatingPortableDataBundle, type KeatingPortableDataBundle } from "../keating/portable-data";
 import { useKeatingAgentStore } from "../stores/keating-agent-store";
 
 const originals = ["indexedDB", "window"].map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const);
@@ -108,7 +108,7 @@ test("a file that cannot be brought in completely changes nothing", async () => 
 	const broken = [
 		file({ storage: { ...file({}).storage, questionChecks: [{ topic: "a record without an id" }] } }),
 		file({ sessions: [...file({}).sessions, { metadata }] }),
-		file({ sandbox: { kind: "keating-sandbox-portable", schemaVersion: 1 } }),
+		file({ sandbox: { kind: "keating-sandbox-portable", schemaVersion: 3 } }),
 	];
 	for (const bundle of broken) {
 		await expect(importKeatingPortableDataBundle(bundle)).rejects.toThrow("Nothing was imported.");
@@ -118,6 +118,7 @@ test("a file that cannot be brought in completely changes nothing", async () => 
 		expect(await keatingStorage.getGoals()).toEqual([]);
 		expect(await keatingStorage.getLearnerState()).toEqual(state);
 	}
+	await expect(importKeatingPortableDataBundle(broken[0]!)).rejects.toThrow("Nothing was imported. A part of the file is damaged or missing.");
 	expect(await importKeatingPortableDataBundle(file({}))).toMatchObject({ sessions: 2, decks: 1, goals: 1 });
 	expect((await keatingStorage.getDecks()).map((entry) => entry.title)).toEqual(["Theirs"]);
 	expect((await keatingStorage.getLearnerState()).topicsExplored).toContain("theirs");
@@ -131,7 +132,19 @@ test("a part that cannot be taken back does not stop the others, and the learner
 	keatingStorage.importRecords = async (records) => ({ ...await importRecords.call(keatingStorage, records), undo: async () => { throw new Error("The disk is full."); } });
 	try {
 		await expect(importKeatingPortableDataBundle({ schemaVersion: 1, kind: "keating-portable-data", generatedAt: "", sessions: [{ data: { ...data, id: "theirs too" }, metadata }],
-			storage: {}, sandbox: { kind: "keating-sandbox-portable", schemaVersion: 1 } } as unknown as KeatingPortableDataBundle)).rejects.toThrow("Only a part of the file was imported.");
+			storage: {}, sandbox: { kind: "keating-sandbox-portable", schemaVersion: 3 } } as unknown as KeatingPortableDataBundle)).rejects.toThrow("Only a part of the file was imported.");
 	} finally { keatingStorage.importRecords = importRecords; }
 	expect(await sessions.loadSession("theirs too")).toBeNull();
+});
+
+test("a file whose code history is too old to read still brings the chats in, and says what is missing", async () => {
+	const chat = openChat("from long ago", say("user", "Moon", 1));
+	await chat.save();
+	const [data, metadata] = [(await sessions.loadSession("from long ago"))!, (await sessions.getMetadata("from long ago"))!];
+	await deleteSavedSession("from long ago");
+	const imported = await importKeatingPortableDataBundle({ schemaVersion: 1, kind: "keating-portable-data", generatedAt: "", sessions: [{ data, metadata }], storage: {},
+		sandbox: { kind: "keating-sandbox-portable", schemaVersion: 1 } } as unknown as KeatingPortableDataBundle);
+	expect(await texts("from long ago")).toEqual(["Moon"]);
+	expect(describeKeatingPortableImport(imported)).toStartWith("Imported 1 session,");
+	expect(describeKeatingPortableImport(imported)).toContain("The code history in this file was left out.");
 });
