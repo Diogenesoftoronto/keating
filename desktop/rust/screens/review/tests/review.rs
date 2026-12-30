@@ -259,10 +259,6 @@ fn nothing_yet() {
     theatre.studio.photograph(&stage, "review-9-nothing");
 }
 
-fn learner(topics: Value) -> Value {
-    json!({ "id": "learner-state", "topicProfiles": topics, "studyPriorities": [] })
-}
-
 fn check(id: &str, topic: &str, age: i64) -> Value {
     json!({ "id": id, "topic": topic, "slug": id, "checklist": "- Explain in your own words why the far side bulges\n- Draw both bulges",
         "completed": false, "createdAt": NOW - age * DAY })
@@ -285,15 +281,16 @@ fn the_board_by_keyboard_and_mouse() {
         ),
     ]);
     theatre.memory.set("keating-db/verifications", "bulge", check("bulge", "Tidal bulges", 9));
-    let profile = json!([
-        { "topic": "Spanish verbs", "status": "learning", "reportedChallenges": ["irregular verbs", "accents", "tenses"] },
-        { "topic": "Kepler's laws", "status": "needs-review", "lastEvidenceAt": NOW - DAY },
-    ]);
-    theatre.memory.set("keating-db/learner-state", "learner-state", learner(profile));
+    let confused = |id: &str, topic: &str, comment: &str| json!({ "id": id, "topic": topic, "signal": "confused", "evidence": comment, "createdAt": NOW - DAY });
+    for (id, topic, comment) in
+        [("f1", "Kepler's laws", "why the orbit is no circle"), ("f2", "Spanish verbs", "irregular verbs")]
+    {
+        theatre.memory.set("keating-db/feedback", id, confused(id, topic, comment));
+    }
     let stage = theatre.open(Place::at("review"), size(px(1200.0), px(1000.0)));
     sees(&mut theatre, &stage, "Focus: 4 entries");
     sees(&mut theatre, &stage, "Maintain: 1 entry");
-    sees(&mut theatre, &stage, "Needs attention: irregular verbs · accents");
+    sees(&mut theatre, &stage, "Needs attention: irregular verbs");
     theatre.studio.photograph_both(&stage, "review-10-board");
 
     // By keyboard: down to the second entry, and with Shift into the next lane.
@@ -360,7 +357,7 @@ fn the_board_by_keyboard_and_mouse() {
     // By its menu, and the due order follows what matters.
     theatre.studio.click(&stage, "Priority: Low priority");
     theatre.studio.photograph(&stage, "review-13-menu");
-    theatre.studio.click(&stage, "Focus");
+    theatre.studio.press(&stage, "enter");
     sees(&mut theatre, &stage, "Tides is now focus.");
     theatre.studio.click(&stage, "Mark checklist complete");
     sees(&mut theatre, &stage, "Tidal bulges check marked complete.");
