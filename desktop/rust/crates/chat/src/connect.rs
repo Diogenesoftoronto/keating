@@ -44,6 +44,18 @@ impl EventEmitter<ConnectedNow> for Connect {}
 const NOT_SIGNED_IN: &str =
     "Sign-in didn’t finish, so you’re not signed in yet. Try again, or choose your own provider.";
 
+/// Says which sign-ins of the older app are of no use here.
+fn left_behind<'a>(keys: impl IntoIterator<Item = &'a String>) -> Option<String> {
+    match &models::unusable_sign_ins(keys)[..] {
+        [] => None,
+        [name] => Some(format!("Your sign-in with {name} stays in the older app. Here you need a key.")),
+        [names @ .., last] => {
+            let names = names.join(", ");
+            Some(format!("Your sign-ins with {names} and {last} stay in the older app. Here you need a key."))
+        }
+    }
+}
+
 impl Connect {
     /// `wanted` is the provider whose key is missing, when there is one.
     pub(crate) fn new(wanted: Option<&str>, window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -194,12 +206,15 @@ impl Connect {
             Entry::from(choose.chosen(is_chosen))
         });
         let page = self.provider.key_page.clone();
-        let keeps_keys = cx.keating().connected.as_ref().is_none_or(|connected| connected.keeps_keys);
+        let connected = cx.keating().connected.as_ref();
+        let keeps_keys = connected.is_none_or(|connected| connected.keeps_keys);
+        let left_behind = connected.and_then(|connected| left_behind(&connected.keys));
         let is_saving = self.waiting.is_some();
         div()
             .flex()
             .flex_col()
             .gap(rem(0.5))
+            .children(left_behind.map(|remark| hint(remark, cx)))
             .child(
                 menu(
                     "provider",
@@ -269,5 +284,20 @@ impl Render for Connect {
             )
             .child(ways)
             .children(self.problem.clone().map(|problem| warning(problem, cx)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::left_behind;
+
+    #[test]
+    fn old_sign_ins_are_named_in_one_sentence() {
+        let says = |keys: &[&str]| left_behind(&keys.iter().map(|key| (*key).to_owned()).collect::<Vec<_>>());
+        assert_eq!(says(&["openai", "oauth:somebody-else"]), None);
+        let one = "Your sign-in with ChatGPT stays in the older app. Here you need a key.";
+        assert_eq!(says(&["oauth:openai-codex", "openai"]).unwrap(), one);
+        let all = "Your sign-ins with Claude, GitHub Copilot and ChatGPT stay in the older app. Here you need a key.";
+        assert_eq!(says(&["oauth:anthropic", "oauth:github-copilot", "oauth:openai-codex"]).unwrap(), all);
     }
 }

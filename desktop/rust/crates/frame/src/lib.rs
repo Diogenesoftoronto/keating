@@ -31,6 +31,7 @@ pub mod keys;
 mod lesson;
 mod look;
 pub mod models;
+pub mod pictures;
 pub mod place;
 mod reply;
 mod row;
@@ -40,7 +41,7 @@ pub mod stage;
 mod subject;
 mod work;
 
-pub use browse::{Browser, browse};
+pub use browse::{Browser, browse, can_browse};
 pub use chosen::{change_profile, change_ui_settings, clear_profile, profile, ui_settings};
 pub use clock::{day_or_time, now};
 pub use exercise::{Exercise, ExerciseEvent};

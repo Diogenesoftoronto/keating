@@ -8,7 +8,7 @@ use std::{
 
 use jiff::tz::TimeZone;
 use keating_contracts::{
-    message::{Message, StopReason, ToolCall},
+    message::{Message, Role, StopReason, ToolCall},
     model::{Model, ThinkingLevel},
 };
 use keating_core::failure::{Result, told};
@@ -163,11 +163,18 @@ impl Conversation {
         (state.messages.iter().chain(&state.draft).cloned().collect(), events)
     }
 
-    /// The conversation as it should be saved now. An answer that still arrives is marked as unfinished.
+    /// The conversation as it should be saved now, with what the tutor has not read yet. When Keating ends before the
+    /// tutor is done, the learner finds an unfinished answer, and can have it written again.
     pub fn to_save(&self) -> Vec<Message> {
         let state = self.0.lock();
         let draft = state.draft.clone().map(history::interrupted);
-        state.messages.iter().cloned().chain(draft).collect()
+        let mut messages: Vec<_> = state.messages.iter().cloned().chain(draft).collect();
+        messages.extend_from_slice(&state.waiting);
+        let has_answer = messages.last().is_none_or(|last| last.role() == Role::Assistant);
+        if state.stop.is_some() && !has_answer {
+            messages.push(history::interrupted(Message::answer(&state.model, clock::now())));
+        }
+        messages
     }
 
     pub fn session(&self) -> &str {
@@ -238,7 +245,7 @@ impl Lesson {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    async fn work(self: Arc<Self>, stop: CancellationToken) {
+    async fn work(self: Arc<Self>, mut stop: CancellationToken) {
         loop {
             let (lesson, token) = (self.clone(), stop.clone());
             let has_fault = tokio::spawn(async move { lesson.turn(&token).await }).await.is_err();
@@ -248,7 +255,7 @@ impl Lesson {
                 let failure = network::failure(&state.model, OWN_FAULT);
                 state.add_answer(failure);
             }
-            if stop.is_cancelled() || !state.take_waiting() {
+            if !state.take_waiting() {
                 state.stop = None;
                 let trouble = state.messages.last().and_then(Trouble::of_answer);
                 if let Some(trouble) = trouble.as_ref().filter(|trouble| trouble.kind != Kind::Aborted) {
@@ -257,6 +264,11 @@ impl Lesson {
                 }
                 state.tell(Event::Resting(trouble));
                 return;
+            }
+            if stop.is_cancelled() {
+                // The learner wrote this after they had stopped the tutor.
+                stop = CancellationToken::new();
+                state.stop = Some(stop.clone());
             }
         }
     }

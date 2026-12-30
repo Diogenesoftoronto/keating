@@ -134,10 +134,15 @@ struct Terms<'a> {
     sum: Option<&'a Node>,
 }
 
+/// The line with other factors in their place.
+type SetFactors<'a> = &'a dyn Fn(Vec<Node>) -> Line;
+/// The line with other factors in their place, and others on the other side of the fraction.
+type SetBoth<'a> = &'a dyn Fn(Vec<Node>, Vec<Node>) -> Line;
+
 #[derive(Clone, Copy)]
 struct Factors<'a> {
     factors: &'a [Node],
-    set: &'a dyn Fn(Vec<Node>) -> Line,
+    set: SetFactors<'a>,
     /// The side that they are, and whether they divide it.
     side: Option<(Side, bool)>,
     opposite: Option<Opposite<'a>>,
@@ -147,7 +152,7 @@ struct Factors<'a> {
 #[derive(Clone, Copy)]
 struct Opposite<'a> {
     factors: &'a [Node],
-    set: &'a dyn Fn(Vec<Node>, Vec<Node>) -> Line,
+    set: SetBoth<'a>,
 }
 
 /// What is known about the surroundings of a node.
@@ -558,7 +563,7 @@ impl Moves<'_> {
                 let set_bottom = |factors| set((**top).clone(), product(bottom, factors));
                 let set_both = |mine, theirs| set(product(top, mine), product(bottom, theirs));
                 let set_both_back = |mine, theirs| set_both(theirs, mine);
-                let parts: [(&Node, &Node, &dyn Fn(Vec<Node>) -> Line, &dyn Fn(Vec<Node>, Vec<Node>) -> Line); 2] =
+                let parts: [(&Node, &Node, SetFactors, SetBoth); 2] =
                     [(top, bottom, &set_top, &set_both), (bottom, top, &set_bottom, &set_both_back)];
                 for (place, (part, other, set, set_both)) in parts.into_iter().enumerate() {
                     let list = Factors {

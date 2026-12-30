@@ -117,6 +117,7 @@ pub fn init(store: Store, services: Services, screens: &'static [Screen], runtim
     })
     .detach();
     crate::look::follow_settings(cx);
+    crate::pictures::init(cx);
     crate::shell::bind_keys(cx);
     keys::refresh(cx).detach_and_log_err(cx);
     last

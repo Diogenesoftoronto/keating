@@ -1,7 +1,7 @@
 //! One activity on a table, without a lesson around it. Whatever the learner does is kept at once, or refused.
 #![allow(dead_code, reason = "each file of tests uses a part of the bench")]
 
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 use gpui::{
     App, AppContext as _, Context, Entity, IntoElement, Pixels, Render, SharedString, Window, div, prelude::*, px, size,
@@ -77,7 +77,13 @@ impl Render for Table {
 
 impl Bench {
     pub fn new(nodes: Value, height: Pixels) -> Self {
+        Self::after(|_| {}, nodes, height)
+    }
+
+    /// The same, after something has happened in the app.
+    pub fn after(before: impl FnOnce(&mut Theatre), nodes: Value, height: Pixels) -> Self {
         let mut theatre = Theatre::new(Script(Vec::new()), &[]);
+        before(&mut theatre);
         let document = document(nodes);
         let open = |window: &mut Window, cx: &mut App| cx.new(|cx| Table::new(document, window, cx));
         let stage = theatre.studio.open(size(px(760.0), height), open);
@@ -107,6 +113,19 @@ impl Bench {
             let names = self.theatre.studio.names(&self.stage).join("\n  ");
             panic!("“{name}” is not on the page. There is:\n  {names}");
         }
+    }
+
+    /// Waits for something that the store has to answer first.
+    #[track_caller]
+    pub fn until(&mut self, name: &str) {
+        for _ in 0..500 {
+            if self.has(name) {
+                return;
+            }
+            self.theatre.studio.wait(&self.stage, Duration::from_millis(20));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        self.expect(name);
     }
 
     pub fn table<R>(&mut self, act: impl FnOnce(&mut Table) -> R) -> R {

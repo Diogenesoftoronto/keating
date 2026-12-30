@@ -158,8 +158,9 @@ The app starts one Node process (`desktop/contract/host`) for what is not writte
 
 - The Not Organic account needs one sign-in in this app. The Electron app keeps its session in the page, tied to a key that cannot leave it.
   Both stay signed in beside each other.
-- Signing in with a Claude subscription is not offered. The library behind the web app does it by presenting itself as another program.
-  An API key works.
+- Signing in with a subscription to Claude, ChatGPT or GitHub Copilot is not offered. The library behind the web app does it under
+  the client id of another program. An API key works. Such a sign-in stays where it is, for the Electron app, and the card for a key
+  says so.
 - A model server on the learner's own computer can be used without a key.
 
 ## What is not there yet
