@@ -20,7 +20,7 @@ function saved(repo: LocatedRepo = INDEX.repo): SavedCodebase {
 	const { host, ...identity } = repo;
 	return {
 		key: repositoryKey(repo), repo, ref: null, defaultBranch: "main", description: null, origin: "indexed", languages: ["typescript"], files: 3, lines: 33,
-		stops: TOUR.stops.length, questions: BANK.questions.length, savedAt: 1, openedAt: 1, checkedAt: 1,
+		questions: BANK.questions.length, savedAt: 1, openedAt: 1, checkedAt: 1,
 		documents: { index: { ...INDEX, repo: identity }, tour: TOUR, questions: BANK, updates: [], blobs: {} },
 	};
 }
@@ -48,7 +48,7 @@ function web({ left, gallery }: { left?: number; gallery?: { sha: string; story?
 		schemaVersion: 1, builtAt: "2026-12-20T00:00:00Z",
 		repositories: [{
 			owner: "acme", name: "serve", reason: "Short enough to read whole.", teaches: ["Loading settings", "Starting a server"], license: "MIT", description: "Serves a thing.", sha: gallery.sha, committedAt: null,
-			defaultBranch: "main", languages: INDEX.stats.languages, files: 3, lines: 33, modules: 2, stops: 3, questions: 4,
+			defaultBranch: "main", languages: INDEX.stats.languages, files: 3, lines: 33, modules: 2, units: 3, questions: 4,
 		}],
 	};
 	const replies: Replies = {

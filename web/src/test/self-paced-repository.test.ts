@@ -26,7 +26,7 @@ async function keepCopy(change: Partial<SavedCodebase> = {}): Promise<SavedCodeb
 	course ??= buildCourse(index, files, { tour, questions: bank });
 	const repo = { ...index.repo, kind: "github" as const, owner: "acme", name: "jotter", ...change.repo };
 	const kept: SavedCodebase = {
-		key: KEY, ref: null, defaultBranch: "main", description: null, origin: "indexed", languages: ["TypeScript"], files: index.files.length, lines: index.stats.lines, stops: tour.stops.length, questions: bank.questions.length,
+		key: KEY, ref: null, defaultBranch: "main", description: null, origin: "indexed", languages: ["TypeScript"], files: index.files.length, lines: index.stats.lines, questions: bank.questions.length,
 		savedAt: T0, openedAt: T0, checkedAt: T0, documents: { index: { ...index, repo }, tour, questions: bank, course, updates: [], blobs: {} }, ...change, repo,
 	};
 	await saveCodebase(kept);

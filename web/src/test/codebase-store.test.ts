@@ -14,7 +14,7 @@ function saved(name: string, openedAt: number, sha = SHA): SavedCodebase {
 	const repo = { ...INDEX.repo, name, sha };
 	return {
 		key: `acme/${name}`, repo, ref: null, defaultBranch: "main", description: null, origin: "indexed", languages: ["typescript"], files: 3, lines: 33,
-		stops: TOUR.stops.length, questions: BANK.questions.length, savedAt: openedAt, openedAt, checkedAt: openedAt,
+		questions: BANK.questions.length, savedAt: openedAt, openedAt, checkedAt: openedAt,
 		documents: { index: { ...INDEX, repo }, tour: TOUR, questions: BANK, updates: [], blobs: {} },
 	};
 }
@@ -28,7 +28,7 @@ test("a repository comes back whole, and the shelf lists it without its document
 	await saveCodebase(saved("serve", 1));
 	expect((await loadCodebase("acme/serve"))?.documents.index.files).toHaveLength(3);
 	const [entry] = await listCodebases();
-	expect(entry).toMatchObject({ key: "acme/serve", stops: 3 });
+	expect(entry).toMatchObject({ key: "acme/serve", questions: BANK.questions.length });
 	expect(entry).not.toHaveProperty("documents");
 	expect(await loadCodebase("acme/other")).toBeUndefined();
 });

@@ -36,7 +36,7 @@ const copyOf = ({ index, files, tour, questions, course }: Side): BuiltCodebase 
 const walk = (from: Side, to: Side) => buildChangeWalkthrough(from, to, { tour: from.tour, questions: from.questions });
 const saved = ({ index, tour, questions, course }: Side, updates: SavedCodebase["documents"]["updates"] = []): SavedCodebase => ({
 	key: repositoryKey(index.repo), repo: index.repo, ref: null, defaultBranch: "main", description: "Short notes", origin: "indexed",
-	languages: index.stats.languages.map((share) => share.language), files: index.stats.analysedFiles, lines: index.stats.lines, stops: tour.stops.length, questions: questions.questions.length,
+	languages: index.stats.languages.map((share) => share.language), files: index.stats.analysedFiles, lines: index.stats.lines, questions: questions.questions.length,
 	savedAt: MONDAY, openedAt: MONDAY, checkedAt: MONDAY, documents: { index, tour, questions, course, updates, blobs: {} },
 });
 

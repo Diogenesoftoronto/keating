@@ -53,7 +53,7 @@ describe("building the gallery", () => {
       const [index, tour, questions, course] = ["index", "tour", "questions", "course"].map((name) => read(`${folder}/${name}.json`));
       expect([validateCodebaseIndex(index), validateCodebaseTour(tour), validateQuestionBank(questions), validateCodebaseCourse(course)]).toEqual([true, true, true, true]);
       expect(new Set([index, tour, questions, course].map((document) => (document as CodebaseIndex).repo.sha))).toEqual(new Set([entry.sha]));
-      expect(entry).toMatchObject({ stops: (tour as CodebaseTour).stops.length, questions: (questions as QuestionBank).questions.length, files: (index as CodebaseIndex).stats.analysedFiles });
+      expect(entry).toMatchObject({ questions: (questions as QuestionBank).questions.length, files: (index as CodebaseIndex).stats.analysedFiles });
     }
     expect(list().repositories[0]).toMatchObject({ ...JOTTER, description: "Short notes, found again by word", sha: hub.idOf(0), committedAt: "2026-11-01T10:00:00Z", defaultBranch: "main" });
     expect(read<CodebaseStory>("acme/jotter/story.json")).toMatchObject({ schemaVersion: STORY_SCHEMA_VERSION, repo: { sha: hub.idOf(0) }, readAt: "2026-12-29T10:00:00.000Z" });
@@ -220,7 +220,7 @@ describe("the gallery that is published", () => {
     expect({ made: index.analyser, sha: index.repo.sha, name: index.repo.name, owner: index.repo.owner, license: index.license?.spdx }).toEqual({ made: CODEBASE_ANALYSER_VERSION, sha: entry.sha, name: entry.name, owner: entry.owner, license: entry.license });
     const places = [...tour.stops, ...questions.questions.flatMap(({ citations }) => citations)].map(({ path, startLine, endLine }) => checkCitation(index, { path, startLine, endLine }));
     expect(places.filter(({ ok }) => !ok)).toEqual([]);
-    expect([tour.stops.length, questions.questions.length]).toEqual([entry.stops, entry.questions]);
+    expect(questions.questions.length).toBe(entry.questions);
     // Who made it and why can be read on every forge.
     const story = read<CodebaseStory>(`${folder}/story.json`);
     expect([validateCodebaseStory(story), isStoryOf(index, story), story.repo.sha]).toEqual([true, true, entry.sha]);

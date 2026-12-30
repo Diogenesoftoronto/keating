@@ -8,7 +8,7 @@ const catalogue = (): GalleryCatalogue => ({
   repositories: [{
     owner: "karpathy", name: "micrograd", description: "A tiny autograd engine", reason: "Backpropagation in a hundred lines.", teaches: ["Reverse-mode autodiff", "Operator overloading"],
     license: "MIT", sha: "7bc720e951fe422b8f8814aa5aa1b64121d26b4c", committedAt: "2026-08-03T04:04:01Z", defaultBranch: "master",
-    languages: [{ language: "python", files: 5, lines: 240 }], files: 8, lines: 240, modules: 2, stops: 8, questions: 30,
+    languages: [{ language: "python", files: 5, lines: 240 }], files: 8, lines: 240, modules: 2, units: 5, questions: 30,
   }],
 });
 

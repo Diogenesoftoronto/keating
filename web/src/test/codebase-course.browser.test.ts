@@ -68,7 +68,7 @@ beforeAll(async () => {
 	key = repositoryKey(index.repo);
 	const codebase: SavedCodebase = {
 		key, repo: index.repo, ref: null, defaultBranch: "main", description: "Short notes, kept in one file and found again by word", origin: "indexed",
-		languages: index.stats.languages.map((share) => share.language), files: index.stats.analysedFiles, lines: index.stats.lines, stops: tour.stops.length, questions: questions.questions.length,
+		languages: index.stats.languages.map((share) => share.language), files: index.stats.analysedFiles, lines: index.stats.lines, questions: questions.questions.length,
 		savedAt: MONDAY, openedAt: MONDAY, checkedAt: MONDAY, documents: { index, tour, questions, course, updates: [], blobs: {} },
 	};
 	kept = { codebase, texts: Object.fromEntries(files) };

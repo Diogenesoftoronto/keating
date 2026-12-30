@@ -41,7 +41,7 @@ import { createNavigator } from "../keating/codebase/navigate";
 import { bankWithStory, courseWithStory } from "../keating/codebase/course-story";
 import { composeRound, practiceBank } from "../keating/codebase/practice";
 import { dueQuestions, withAnswer, withFilmWatched, withStopRead } from "../keating/codebase/progress";
-import type { SavedCodebase } from "../keating/codebase/store";
+import { touchCodebase, type SavedCodebase } from "../keating/codebase/store";
 import { lazyChunk } from "../lib/lazy-chunk";
 import { ChangePage } from "./CodebaseChange";
 import "../components/codebase/codebase.css";
@@ -116,6 +116,9 @@ function Workspace({ codebase, link, search, state }: { codebase: SavedCodebase;
 	const guide = useFileText(taught && texts, story?.takingPart.guide ?? undefined);
 	const guideText = guide.status === "ready" ? guide.text : undefined;
 	const course = useMemo(() => taught && courseWithStory(taught, index, story, everyQuestion, guideText), [taught, index, story, everyQuestion, guideText]);
+	// The page that lists the repositories says how many units each course has, without opening it.
+	const units = course?.units.map(({ id }) => id).join(" ");
+	useEffect(() => { if (units) void touchCodebase(codebase.key, { units: units.split(" ") }).catch(() => undefined); }, [units, codebase.key, codebase.repo.sha]);
 	const study = useCourseStudy({ course, progress: progress!, change, search, isOpen: view === "course", go });
 	const place = study?.place;
 	/** The step of the lesson on screen, while it is one for reading. */

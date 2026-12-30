@@ -22,7 +22,7 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { gzipSync } from "node:zlib";
 import {
-  askOnce, buildCodebaseIndex, buildCourse, buildQuestions, buildStory, buildTour, checkCitation, clip, courseLessons, createHistoryReader, createRepoSource, GALLERY_PICKS, galleryFolder, galleryRepo, isGalleryCatalogue, isStoryOf, pastCourseChange, plainText,
+  askOnce, buildCodebaseIndex, buildCourse, buildQuestions, buildStory, buildStoryQuestions, buildStoryUnits, buildTour, checkCitation, clip, courseLessons, createHistoryReader, createRepoSource, GALLERY_PICKS, galleryFolder, galleryRepo, isGalleryCatalogue, isStoryOf, pastCourseChange, plainText,
   RepoSourceError, targetOf, validateCodebaseCourse, validateCodebaseIndex, validateCodebaseStory, validateCodebaseTour, validateQuestionBank, withChange,
   type BuiltIndex, type CodebaseIndex, type CodebaseStory, type CourseChange, type FetchLike, type GalleryCatalogue, type GalleryEntry, type GalleryPick, type RepoDescription, type RepoFileEntry, type RepositoryHistory, type RepoSource,
 } from "../shared/codebase/index.js";
@@ -131,7 +131,7 @@ async function make(pick: GalleryPick, published: GalleryEntry | undefined, { in
   return {
     entry: {
       ...pick, description: clip(plainText(repository.description ?? index.readme?.summary ?? pick.reason), 500), sha: repo.sha, committedAt: repo.committedAt, defaultBranch: repository.defaultBranch ?? "HEAD",
-      languages: stats.languages.slice(0, 4), files: stats.analysedFiles, lines: stats.lines, modules: modules.length, stops: tour.stops.length, questions: questions.questions.length,
+      languages: stats.languages.slice(0, 4), files: stats.analysedFiles, lines: stats.lines, modules: modules.length, units: course.units.length + (past.story ? buildStoryUnits(past.story, index, buildStoryQuestions(past.story, index, { seed: questions.seed }), files).length : 0), questions: questions.questions.length,
     },
     told: `${repo.sha.slice(0, 7)}, ${pick.license}, ${count(stats.analysedFiles, "file")}, ${count(stats.lines, "line")}, ${count(tour.stops.length, "stop")}, ${count(questions.questions.length, "question")}, ${count(lessons, "lesson")}, ${change ? `asks about ${change.to.slice(0, 7)}` : "names no real change"}, ${past.story ? count(past.story.moments.length, "moment") : read.isUntold ? "no story yet (--stories asks for it again)" : "no story"}, index ${kilobytes(written.index!.length)} in ${seconds.toFixed(1)} s, all ${kilobytes(whole.reduce((sum, text) => sum + Buffer.byteLength(text), 0))}, packed ${kilobytes(packed)}`,
     ...(past.problem ? { problem: past.problem } : {}),
