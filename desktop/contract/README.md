@@ -194,7 +194,8 @@ It speaks like the host: `host.ready` first, JSON lines, `close`, and it ends wh
 | `code.did` | `key`, `progress`, and `stop`, `film`, or `question` with `credit` and `helped` | the learner's record after it |
 | `code.tutor.prompt` `code.tutor.tools` | `key`, `stance`: `guide` or `answer`, `hasMovedOn` | `text`; `tools`, and `keeps`, the general ones that stay |
 | `code.tutor.use` | `key`, `name`, `arguments`, `sight`, `progress` | `text`, and `acts` for the shell to carry out |
-| `code.tutor.cite` | `key`, `markdown`, `stays`, `writtenAt` | the Markdown with citations as links |
+| `code.tutor.cite` | `key`, `markdown`, `stays`, `writtenAt` | the Markdown with citations as links: `code:`, `missing:`, and for an earlier commit its page or `past:` with the commit |
+| `code.tutor.reveal` | `key`, `id` and `exact` of a quote from `code.lines` | the address of its lines now, or null |
 | `code.tutor.arrive` `code.tutor.starters` | `key`, `kept`; `key`, `view` | the commits a conversation has stood at; questions to begin with |
 | `stop` | `job` | the request with this `job` ends with `{"stopped":true}` |
 

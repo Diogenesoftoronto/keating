@@ -5,6 +5,7 @@ import type { CodeHistory } from "../../../web/src/keating/codebase/history.js";
 import type { CodeLocation } from "../../../web/src/keating/codebase/navigate.js";
 import { emptyProgress, type CodebaseProgress } from "../../../web/src/keating/codebase/progress.js";
 import { composeRound } from "../../../web/src/keating/codebase/practice.js";
+import { placeNow } from "../../../web/src/keating/codebase/moved.js";
 import { linkCodeReferences, locationFromHref, locationLabel, pastFromHref } from "../../../web/src/keating/codebase/references.js";
 import { arriveAt, earlierCommit, type Stay } from "../../../web/src/keating/codebase/stays.js";
 import { splitSource } from "../../../web/src/keating/codebase/text.js";
@@ -89,14 +90,22 @@ export function arrive(about: string, sha: string, kept: string | undefined, now
 	return { stays, ...(next === undefined ? {} : { kept: next }) };
 }
 
-/** The Markdown of a reply with its citations as links to lines. One that leads nowhere is marked and not hidden. */
+/** The Markdown of a reply with its citations as links to lines. One that leads nowhere, or to an earlier commit, says so. */
 export function cite({ navigator, codebase: { repo } }: Study, markdown: string, stays: readonly Stay[], writtenAt: number | undefined): string {
 	return linkCodeReferences(markdown, navigator, undefined, earlierCommit(stays, writtenAt)).replace(/\]\((#(?:code|past)-[^)\s]*)\)/g, (whole, href: string) => {
 		const past = pastFromHref(href);
-		if (past) { const url = sourceUrl({ ...repo, sha: past.sha }, past); return url ? `](${url})` : "](code:missing)"; }
+		if (past) { const url = sourceUrl({ ...repo, sha: past.sha }, past); return ` (at ${past.sha.slice(0, 7)})](${url ?? `past:${past.sha}`})`; }
 		const location = locationFromHref(href);
-		return location === "missing" ? "](missing:)" : location ? `](${codeAt(location)})` : whole;
+		return location === "missing" ? " (not in this commit)](missing:)" : location ? `](${codeAt(location)})` : whole;
 	});
+}
+
+/** Where the lines of a quote are now. Its own words say so when the code has moved on since. */
+export async function reveal({ texts }: Study, id: string, exact: string): Promise<string | null> {
+	const found = /^code:(.+):(\d+)(?:-(\d+))?$/.exec(id);
+	if (!found) return null;
+	const lines = { path: found[1]!, startLine: Number(found[2]), endLine: Number(found[3] ?? found[2]) };
+	return codeAt(exact === locationLabel(lines) ? lines : await placeNow(texts, { ...lines, code: exact }));
 }
 
 /** Some lines as a quote for a question. The tutor reads the exact text itself; the quote says which lines are meant. */
@@ -109,16 +118,16 @@ export async function quote({ texts }: Study, lines: CodeLocation) {
 export function starters({ navigator: { index }, codebase: { documents: { questions } } }: Study, view: string, views: ReadonlySet<string>) {
 	const test = views.has("practice");
 	if (view === "overview") return [
-		{ text: "Why does this project exist, and who makes it?", detail: "in the words of its makers" },
-		{ text: "Which decisions shaped this code, and what problems were behind them?", detail: "with who said so, and when" },
-		{ text: "What are they working on now, and why?", detail: "from the latest changes" },
-		...(test && questions.questions.some(({ kind }) => kind === "why") ? [{ text: "Test me on why this code is the way it is", detail: "questions settled by the record" }] : []),
+		{ label: "Start here", text: "Why does this project exist, and who makes it?", detail: "in the words of its makers" },
+		{ label: "Learn", text: "Which decisions shaped this code, and what problems were behind them?", detail: "with who said so, and when" },
+		{ label: "Diagnose", text: "What are they working on now, and why?", detail: "from the latest changes" },
+		...(test && questions.questions.some(({ kind }) => kind === "why") ? [{ label: "Assess", text: "Test me on why this code is the way it is", detail: "questions settled by the record" }] : []),
 	];
 	const entry = index.files[index.entryPoints[0]?.file ?? -1];
 	return [
-		{ text: "What is this project, and how is it put together?", detail: "the shape first, then the files" },
-		{ text: entry ? `Follow what happens when \`${entry.path}\` runs` : "Follow the main path through this code", detail: "one step at a time" },
-		{ text: "Where would I add a feature, and what would it touch?", detail: "you say which feature" },
-		{ text: "Test me on what I have read so far", detail: "questions settled by the code" },
+		{ label: "Start here", text: "What is this project, and how is it put together?", detail: "the shape first, then the files" },
+		{ label: "Plan", text: entry ? `Follow what happens when \`${entry.path}\` runs` : "Follow the main path through this code", detail: "one step at a time" },
+		{ label: "Diagnose", text: "Where would I add a feature, and what would it touch?", detail: "you say which feature" },
+		{ label: "Assess", text: "Test me on what I have read so far", detail: "questions settled by the code" },
 	];
 }
