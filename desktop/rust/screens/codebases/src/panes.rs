@@ -1,11 +1,15 @@
 //! The columns of a view: what there is, the page, and what is worth saying about it. In a small window the first one
 //! opens over the page.
 
-use gpui::{AnyElement, App, IntoElement, Pixels, RenderOnce, Role, SharedString, Window, div, prelude::*, px};
+use gpui::{
+    AnyElement, App, IntoElement, Pixels, RenderOnce, Role, SharedString, Window, div, prelude::*, px, relative,
+};
 use keating_kit::{ActiveLook as _, Glyph, button, named, rem, sheet};
 
 /// Below this the list opens over the page instead of beside it.
 const WIDE: f32 = 1100.0;
+/// Below this the margin stands under the page.
+const NARROW: f32 = 900.0;
 
 type OnSide = Box<dyn Fn(bool, &mut Window, &mut App)>;
 
@@ -90,26 +94,32 @@ impl RenderOnce for Panes {
                 .border_color(of.line_soft)
                 .child(div().flex().child(open.on_click(move |_, window, cx| on_side(true, window, cx))))
         });
-        let margin = self.margin.map(|margin| {
-            div()
+        let is_under = window.viewport_size().width < px(NARROW);
+        let margin = self.margin.map(|margin| match is_under {
+            true => {
+                div().w_full().h(relative(0.4)).flex_none().border_t(px(1.5)).border_color(of.line_strong).child(margin)
+            }
+            false => div()
                 .flex_none()
                 .w(share(window, 15.0, 0.27, 19.5))
                 .h_full()
                 .border_l_1()
                 .border_color(of.line)
-                .child(margin)
+                .child(margin),
         });
-        page.child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .h_full()
-                .flex()
-                .flex_col()
-                .children(open)
-                .child(div().flex_1().min_h_0().child(self.main)),
-        )
-        .children(margin)
-        .children(over)
+        page.when(is_under, |this| this.flex_col())
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .min_h_0()
+                    .map(|this| if is_under { this.w_full() } else { this.h_full() })
+                    .flex()
+                    .flex_col()
+                    .children(open)
+                    .child(div().flex_1().min_h_0().child(self.main)),
+            )
+            .children(margin)
+            .children(over)
     }
 }

@@ -1,6 +1,6 @@
 //! The screen itself: the first page, a codebase that is being opened, or the one that is open.
 
-use gpui::{Context, Entity, IntoElement, Render, Task, Window, div, prelude::*};
+use gpui::{Context, Entity, Focusable as _, IntoElement, Render, Task, Window, div, prelude::*};
 use keating_core::failure::Result;
 use keating_frame::{Place, everywhere, go, sentence};
 use keating_kit::{Glyph, app_bar, button};
@@ -39,9 +39,18 @@ impl Codebases {
             },
         };
         let mut screen = Self { link: link.to_owned(), page, _opening: None };
-        if matches!(screen.page, Page::Opening(_)) {
-            screen.open(window, cx);
+        match &screen.page {
+            Page::Opening(_) => screen.open(window, cx),
+            Page::Open(workspace) => window.focus(&workspace.focus_handle(cx), cx),
+            _ => {}
         }
+        // The keys of the workspace work wherever the learner is in it, also when what had the keyboard is gone.
+        cx.on_focus_lost(window, |screen, window, cx| {
+            if let Page::Open(workspace) = &screen.page {
+                window.focus(&workspace.focus_handle(cx), cx);
+            }
+        })
+        .detach();
         screen
     }
 
@@ -98,7 +107,9 @@ impl Codebases {
             }
             (Ok(Outcome::Done(about)), Ok(progress)) => {
                 let study = study(reader, about, progress, cx);
-                Page::Open(workspace::keep(&self.link, study, window, cx))
+                let workspace = workspace::keep(&self.link, study, window, cx);
+                window.focus(&workspace.focus_handle(cx), cx);
+                Page::Open(workspace)
             }
             (Ok(Outcome::Failed(trouble)), _) => Page::Failed(trouble),
             (Ok(Outcome::Stopped), _) => return go(Place::at(crate::SCREEN.path), window, cx),

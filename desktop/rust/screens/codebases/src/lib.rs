@@ -27,8 +27,11 @@
 
 pub mod address;
 pub mod blocks;
+pub mod code;
 pub mod data;
 mod dress;
+mod files;
+mod finder;
 mod inline;
 mod opening;
 mod overview;
@@ -38,6 +41,7 @@ mod screen;
 mod shelf;
 mod study;
 mod timeline;
+mod tree;
 mod workspace;
 
 use gpui::{AnyView, App, AppContext as _, Entity, SharedString, Window};
@@ -74,11 +78,22 @@ pub struct View {
 }
 
 /// Every view of a codebase, in the order of the row. The first one opens at the start.
-pub static VIEWS: &[View] = &[View {
-    path: "overview",
-    name: "Overview",
-    glyph: Glyph::Book,
-    shows: &["at"],
-    count: |_| None,
-    open: |study, window, cx| cx.new(|cx| overview::OverviewPage::new(study, window, cx)).into(),
-}];
+pub static VIEWS: &[View] = &[
+    View {
+        path: "overview",
+        name: "Overview",
+        glyph: Glyph::Book,
+        shows: &["at"],
+        count: |_| None,
+        open: |study, window, cx| cx.new(|cx| overview::OverviewPage::new(study, window, cx)).into(),
+    },
+    View {
+        path: "files",
+        name: "Files",
+        glyph: Glyph::Folder,
+        // A map of the parts, further up in this list, would show `part`.
+        shows: &["code", "part"],
+        count: |_| None,
+        open: |study, window, cx| cx.new(|cx| files::FilesPage::new(study, window, cx)).into(),
+    },
+];

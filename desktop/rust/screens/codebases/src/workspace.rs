@@ -3,20 +3,32 @@
 use std::collections::HashMap;
 
 use gpui::{
-    AnyView, AnyWindowHandle, App, Context, Entity, Global, IntoElement, Render, Role, SharedString, Window, div,
-    prelude::*, relative,
+    AnyView, AnyWindowHandle, App, Context, Entity, FocusHandle, Focusable, Global, IntoElement, KeyDownEvent, Render,
+    Role, SharedString, Window, base, div, prelude::*, px, relative,
 };
 use keating_frame::{Back, Place, everywhere, go};
 use keating_kit::{
     ActiveLook as _, Dress as _, Glyph, app_bar, button, choice, dress, icon_button, loading, named, rem, tabs, words,
 };
 
-use crate::{Address, Study, VIEWS, View};
+use crate::{
+    Address, Study, VIEWS, View,
+    finder::{Finder, FinderEvent},
+};
 
 pub struct Workspace {
     study: Entity<Study>,
     /// The views that the learner has been to, by their paths. They stay as they were left.
     views: HashMap<&'static str, AnyView>,
+    finder: Option<Entity<Finder>>,
+    is_finding: bool,
+    keyboard: FocusHandle,
+}
+
+impl Focusable for Workspace {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.keyboard.clone()
+    }
 }
 
 /// The codebase that is open stays open while the learner looks at another screen.
@@ -65,10 +77,38 @@ fn view_of(address: &Address) -> &'static View {
 impl Workspace {
     fn new(study: Entity<Study>, cx: &mut Context<Self>) -> Self {
         cx.observe(&study, |_, _, cx| cx.notify()).detach();
-        Self { study, views: HashMap::new() }
+        Self { study, views: HashMap::new(), finder: None, is_finding: false, keyboard: cx.focus_handle() }
     }
 
-    fn bar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.is_finding = true;
+        match &self.finder {
+            Some(finder) => finder.update(cx, |finder, cx| finder.show(window, cx)),
+            None => {
+                let finder = cx.new(|cx| Finder::new(&self.study, window, cx));
+                cx.subscribe_in(&finder, window, |workspace, _, event: &FinderEvent, window, cx| {
+                    let FinderEvent::Close = event;
+                    workspace.is_finding = false;
+                    window.focus(&workspace.keyboard, cx);
+                    cx.notify();
+                })
+                .detach();
+                self.finder = Some(finder);
+            }
+        }
+        cx.notify();
+    }
+
+    /// `/` finds something, unless it is a letter that the learner writes.
+    fn press(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let is_writing = window.context_stack().iter().any(|context| context.contains("Input"));
+        if event.keystroke.key == "/" && !event.keystroke.modifiers.modified() && !is_writing && !self.is_finding {
+            self.find(window, cx);
+            cx.stop_propagation();
+        }
+    }
+
+    fn bar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let study = self.study.read(cx);
         let about = study.about().clone();
         let count = match about.files {
@@ -97,9 +137,43 @@ impl Workspace {
             icon_button("origin", Glyph::Ext, format!("Open it on {}", about.forge.name))
                 .on_click(move |_, _, cx| cx.open_url(&url))
         });
+        let of = cx.colours();
+        let is_narrow = window.viewport_size().width < px(900.0);
+        let name = "Find a file, a name or text, or ask a question";
+        let find_small = icon_button("find", Glyph::Search, name)
+            .on_click(cx.listener(|workspace, _, window, cx| workspace.find(window, cx)));
+        let find = base::Button::new("find")
+            .accessibility_label(name)
+            .flex()
+            .items_center()
+            .gap(rem(1.2))
+            .h(rem(1.3462))
+            .pl(rem(0.48))
+            .pr(rem(0.24))
+            .framed(of.line)
+            .bg(of.card)
+            .ui(0.5529, cx)
+            .text_color(of.ink_soft)
+            .cursor_pointer()
+            .hover(|style| style.border_color(of.ink).text_color(of.ink))
+            .focus_visible(|style| style.focus_line(cx))
+            .on_click(cx.listener(|workspace, _, window, cx| workspace.find(window, cx)))
+            .child("Find in this code")
+            .child(
+                div()
+                    .px(rem(0.24))
+                    .py(rem(0.1))
+                    .border_1()
+                    .border_color(of.line)
+                    .rounded(px(2.0))
+                    .bg(of.paper)
+                    .mono(0.5048, cx)
+                    .child("/"),
+            );
         app_bar(about.name.clone())
             .subtitle(facts.join(" · "))
             .start(back)
+            .child(if is_narrow { find_small.into_any_element() } else { find.into_any_element() })
             .children(update)
             .children(origin)
             .child(everywhere(cx))
@@ -177,15 +251,18 @@ impl Render for Workspace {
             .size_full()
             .flex()
             .flex_col()
+            .track_focus(&self.keyboard)
+            .on_key_down(cx.listener(Self::press))
             .on_action(cx.listener(|workspace, _: &Back, _, cx| {
                 // The first place in the codebase is left through the window's own way back.
                 if !workspace.study.update(cx, |study, cx| study.go_back(cx)) {
                     cx.propagate();
                 }
             }))
-            .child(self.bar(cx))
+            .child(self.bar(window, cx))
             .child(self.row(view, cx))
             .children(self.remark(cx))
             .child(div().flex_1().min_h_0().child(shown))
+            .children(self.finder.clone().filter(|_| self.is_finding))
     }
 }

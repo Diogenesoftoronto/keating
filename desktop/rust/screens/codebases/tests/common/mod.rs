@@ -57,6 +57,7 @@ pub fn wait(theatre: &mut Theatre, stage: &Stage<Shell>, what: &str, is_so: impl
             return;
         }
         std::thread::sleep(std::time::Duration::from_millis(10));
+        theatre.studio.wait(stage, std::time::Duration::from_millis(10));
     }
     theatre.until(stage, what, |window, cx| is_so(window, cx));
 }
@@ -171,4 +172,27 @@ pub fn press(theatre: &mut Theatre, stage: &Stage<Shell>, role: Role, name: &str
         window.pointer_down(place, MouseButton::Left, cx);
         window.pointer_up(place, MouseButton::Left, cx);
     });
+}
+
+/// The rules by which Keating reads code, as a folder of the learner's own: real files, some of them long.
+pub fn workshop(theatre: &Theatre) -> std::path::PathBuf {
+    let from = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../shared/codebase");
+    let folder = theatre.folder().join("reading");
+    copy(&from, &folder.join("codebase"));
+    let says = "# Reading\n\nReading takes a repository apart and plans a course through it.\n";
+    std::fs::write(folder.join("README.md"), says).unwrap();
+    folder
+}
+
+fn copy(from: &std::path::Path, to: &std::path::Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let to = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy(&entry.path(), &to);
+        } else {
+            std::fs::copy(entry.path(), to).unwrap();
+        }
+    }
 }

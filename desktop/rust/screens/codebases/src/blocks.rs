@@ -358,7 +358,7 @@ fn outline(rows: &[Declared], page: &Page, cx: &App) -> AnyElement {
         .on_click(move |_, window, cx| go(&address, window, cx))
         .when_some(one.tip.clone(), |this, tip| this.tip(tip))
         .child(div().flex_none().w(rem(0.9)).mono(0.4808, cx).text_color(of.ink_faint).child(one.mark.clone()))
-        .child(div().flex_1().min_w_0().truncate().code(0.5529, cx).child(one.name.clone()))
+        .child(div().flex_1().min_w_0().truncate().code(0.5529, cx).line_height(relative(1.5)).child(one.name.clone()))
         .child(div().flex_none().mono(0.4808, cx).text_color(of.ink_faint).child(one.line.to_string()))
     };
     div().flex().flex_col().mx(rem(-0.24)).children(rows.iter().enumerate().map(row)).into_any_element()

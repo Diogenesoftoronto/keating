@@ -527,6 +527,10 @@ impl Timeline {
         let most = time.most;
         let widest = vec![1.0, (most / 9.0).round().max(1.0), most, most];
         let drawing = stream(widest, 0, most, quiet(cx)).w(px(44.0)).h(px(14.0));
+        let says = match most {
+            ..=1.0 => format!("1 change a {}", time.step),
+            most => format!("1 to {} changes a {}", number(most), time.step),
+        };
         let has = |is_wrong: bool| time.pins.iter().any(|pin| pin.is_wrong == is_wrong);
         div()
             .flex()
@@ -536,7 +540,7 @@ impl Timeline {
             .mono(0.4808, cx)
             .line_height(relative(1.5))
             .text_color(of.ink_faint)
-            .child(entry(drawing.into_any_element(), format!("1 to {} changes a {}", number(most), time.step)))
+            .child(entry(drawing.into_any_element(), says))
             .when(has(false), |this| {
                 this.child(entry(mark(false, of.ink, cx).into_any_element(), "a turning point".into()))
             })
