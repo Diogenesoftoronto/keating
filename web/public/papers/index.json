@@ -192,7 +192,7 @@
 				"sha256": "2407f0f32f73ae944fd57736d6f825b787719f3c0fd6487f07392833ceee9120"
 			},
 			"pages": 23,
-			"words": 9627,
+			"words": 9625,
 			"level": 1,
 			"before": [
 				"What a mean and an error bar say",
@@ -346,7 +346,7 @@
 				"sha256": "5073856693b5f4cfe902b1233c9fdce99ff8976980176d23ea301d065b7fdf89"
 			},
 			"pages": 9,
-			"words": 6187,
+			"words": 6188,
 			"level": 1,
 			"before": [
 				"The difference between liking a way of learning and learning more from it",
@@ -450,7 +450,7 @@
 				"sha256": "90274f5c23ea01d4c3c4921b4abb6b369665a1d23deabb0dd4fb255cd09bfa7f"
 			},
 			"pages": 53,
-			"words": 13837,
+			"words": 13838,
 			"level": 2,
 			"before": [
 				"What a randomized controlled trial is",
@@ -504,7 +504,7 @@
 				"sha256": "e34c776c8fd1bf644a549f082f9b4e01190e5c22c9da2226fae6d1b5fb62d7ac"
 			},
 			"pages": 51,
-			"words": 18822,
+			"words": 18820,
 			"level": 2,
 			"before": [
 				"What random assignment does in an experiment",
@@ -662,7 +662,7 @@
 				"sha256": "769d967609d464d2079e92a0c968ce8eb9d895bcfefd51256e097584eb050a4a"
 			},
 			"pages": 15,
-			"words": 4617,
+			"words": 4616,
 			"level": 2,
 			"before": [
 				"What a p-value is, and what the usual cut-off of 0.05 does",
@@ -767,7 +767,7 @@
 				"sha256": "23a547d8c8c95a665e6d2f8b7bdea4d1b0369b8273db5b13fd2b01a3f2b2f09b"
 			},
 			"pages": 14,
-			"words": 5023,
+			"words": 5022,
 			"level": 1,
 			"before": [
 				"What a power of ten is, so that a million million makes sense",
@@ -821,7 +821,7 @@
 				"sha256": "d4f53cb333623b0f6e4c5ea3288e753abfbc2ff2efbdef262c64b9d1fb67b51b"
 			},
 			"pages": 8,
-			"words": 4406,
+			"words": 4403,
 			"level": 2,
 			"before": [
 				"That living things are sorted into nested ranks: species, genus, family, order, class, phylum",
@@ -1066,7 +1066,7 @@
 				"sha256": "919c977f184c71432c317c4d429f4405a435e76100ea3d2c21f5022d58c8fd40"
 			},
 			"pages": 13,
-			"words": 3629,
+			"words": 3628,
 			"level": 1,
 			"before": [
 				"What a sediment is: sand or mud that settles in layers",
@@ -1177,7 +1177,7 @@
 				"sha256": "daf3b9a4bf28c1c01a644f5a8ee8494932472558ea45337e344351c359fa1502"
 			},
 			"pages": 7,
-			"words": 4270,
+			"words": 4269,
 			"level": 1,
 			"before": [
 				"What a placebo is",
@@ -1327,7 +1327,7 @@
 				"sha256": "96b8f3990b5123c069b97cad02aa0f55ab39a1a40cdd92b41f5a43b72bc6176c"
 			},
 			"pages": 23,
-			"words": 9291,
+			"words": 9292,
 			"level": 2,
 			"before": [
 				"Why a small difference from half and half needs very many trials to show",
@@ -1380,7 +1380,7 @@
 				"sha256": "3e8934ff39b8e1093494b86dd94978777352552873139301e0d4943269a5e4b1"
 			},
 			"pages": 10,
-			"words": 6426,
+			"words": 6427,
 			"level": 2,
 			"before": [
 				"That the sound of a word usually has no natural link to what it means",
@@ -1442,7 +1442,7 @@
 				"sha256": "888c929659a8841dea7ea6c8a884ad2e5cf0ecc1501b996cad17c5474f038266"
 			},
 			"pages": 21,
-			"words": 6170,
+			"words": 6169,
 			"level": 2,
 			"before": [
 				"What biomass means",
@@ -1492,7 +1492,7 @@
 				"sha256": "f4e5a6bbbe0d87459997fffe892f8be485e33903cc71f923c2884639fbf96401"
 			},
 			"pages": 11,
-			"words": 4695,
+			"words": 4690,
 			"level": 2,
 			"before": [
 				"That a neural network handles words as numbers and is given a fixed list of them",
@@ -1606,7 +1606,7 @@
 				"sha256": "ed60d4b71c36d650757c7adfe1d52afb5b6b125b7b747f74f79d5ad80e94c017"
 			},
 			"pages": 20,
-			"words": 9115,
+			"words": 9114,
 			"level": 1,
 			"before": [
 				"That research data is usually kept in files and processed by programs",

@@ -772,6 +772,12 @@ function bareReferences(sheets: readonly Sheet[], body: Style): Draft | undefine
 
 const KEPT_HYPHEN = /(?:^|[^\p{L}])(?:self|non|well|high|low|semi|cross|long|short|large|small|two|three|four|five|half|full|quasi|[a-z])$/iu;
 
+/** What often stands after a hyphen, behind a word of its own: "rule-based", "task-specific". */
+const SECOND_HALF = /^(?:aware|based|controlled|dependent|dimensional|directed|driven|free|frequency|generated|layer|level|matched|order|rated|related|reported|scale|shaped|specific|term|trained|tuned|weighted)$/i;
+
+/** What often stands before one: "slow-flowing", "single-subject". It is one only when the rest is a word too. */
+const FIRST_HALF = /^(?:fast|multi|single|slow)$/i;
+
 interface Vocabulary { whole: Set<string>; hyphenated: Set<string> }
 
 /** Every word written inside a line, with and without a hyphen: they settle what a hyphen at the end of a line was. */
@@ -789,11 +795,14 @@ function joint(before: string, after: string, { whole, hyphenated }: Vocabulary)
   if (/\u00ad$/.test(before)) return { drop: 1, add: "" };
   const chain = /((?:\p{L}+[-‐])*)(\p{L}+)[-‐]$/u.exec(before);
   const right = /^\p{Ll}+/u.exec(after)?.[0];
-  if (!chain || !right) return { drop: 0, add: /[-‐–/]$/.test(before) && /^\p{L}/u.test(after) ? "" : " " };
+  if (!chain || !right) return { drop: 0, add: /\S[-‐–/]$/.test(before) && /^[\p{L}\p{N}]/u.test(after) ? "" : " " };
   const [, earlier, left] = chain;
   if (whole.has((left + right).toLowerCase())) return { drop: 1, add: "" };
+  // "middle- and high-school"
+  if (/^(?:and|or|to)\s/.test(after) && whole.has(left!.toLowerCase())) return { drop: 0, add: " " };
   // "state-" before "of-the-art" is the start of a compound; "devel-" before "opment-based" is not.
-  const kept = earlier !== "" || /^(?:of|to|in|on|by|and|the|up|out|off|at|for|or)[-‐]\p{L}/u.test(after) || hyphenated.has(`${left}-${right}`.toLowerCase()) || (right.length > 3 && KEPT_HYPHEN.test(before.slice(0, -1)));
+  const kept = earlier !== "" || /^(?:of|to|in|on|by|and|the|up|out|off|at|for|or)[-‐]\p{L}/u.test(after) || hyphenated.has(`${left}-${right}`.toLowerCase()) || (right.length > 3 && KEPT_HYPHEN.test(before.slice(0, -1)))
+    || (whole.has((SECOND_HALF.test(right) ? left! : FIRST_HALF.test(left!) ? right : "").toLowerCase()));
   return { drop: kept ? 0 : 1, add: "" };
 }
 
@@ -868,28 +877,65 @@ function formulasOf({ lines, column }: Draft, columns: readonly Column[]): Box[]
   return out.map((box) => ({ x: tidy(box.x), y: tidy(box.y), width: tidy(box.width), height: tidy(box.height) }));
 }
 
-/** Joins what a column or a figure split, and marks what a page did. */
+/** Gives the first letters of `block` to the word that the page before broke off. */
+function finishWord(last: Block, block: Block, vocabulary: Vocabulary): void {
+  const end = /[-‐]$/.test(last.text) ? /^\p{Ll}[^\s–—]*(?=\s\S)/u.exec(block.text)?.[0].length : undefined;
+  if (!end) return;
+  const part = (from: number, to: number): Written => {
+    const spans = (side: "raised" | "lowered") => (block[side] ?? []).filter((span) => span[1] > from && span[0] < to).map(([start, stop]): [number, number] => [Math.max(start, from) - from, Math.min(stop, to) - from]);
+    return { text: block.text.slice(from, to), ...(spans("raised").length ? { raised: spans("raised") } : {}), ...(spans("lowered").length ? { lowered: spans("lowered") } : {}) };
+  };
+  const [first, rest] = [part(0, end), part(end + 1, block.text.length)];
+  append(last, first, vocabulary);
+  delete block.raised;
+  delete block.lowered;
+  Object.assign(block, rest);
+}
+
+const APART: ReadonlySet<BlockKind> = new Set(["note", "figure", "table", "caption"]);
+
+/** Moves `block` past the notes and figures on one side of it, when nothing else stands there. */
+function moveTo(end: "first" | "last", block: Block, blocks: Block[]): void {
+  const at = blocks.indexOf(block);
+  const beyond = end === "first" ? blocks.slice(0, at) : blocks.slice(at + 1);
+  if (!beyond.length || !beyond.every(({ kind }) => APART.has(kind))) return;
+  blocks.splice(at, 1);
+  if (end === "first") blocks.unshift(block); else blocks.push(block);
+}
+
+/** Joins what a column or a figure split. Of what a page split, the two parts come to stand next to each other. */
 function joinParagraphs(pages: PaperPage[], vocabulary: Vocabulary): void {
-  let open: { block: Block; page: number } | undefined;
+  let open: { block: Block; page: PaperPage } | undefined;
+  const across: Array<{ from: PaperPage; last: Block; to: PaperPage; block: Block }> = [];
   for (const page of pages) {
     page.blocks = page.blocks.filter((block) => {
       if (block.kind !== "paragraph" && block.kind !== "reference") {
-        if (block.kind === "heading" || block.kind === "equation" || block.kind === "item") open = undefined;
+        if (block.kind === "heading" || block.kind === "equation") open = undefined;
+        if (block.kind === "item") open = { block, page };
         return true;
       }
       const last = open?.block;
+      const alike = last?.kind === block.kind || (last?.kind === "item" && block.kind === "paragraph" && /^\p{Ll}/u.test(block.text));
       // A numbered entry is a new one, whatever the entry before it ended with.
-      const running = last?.kind === block.kind && !/[.?!:]["”’')\]\d]*$/.test(last.text) && !(block.kind === "reference" && /^\[?\d{1,3}[\].]/.test(block.text))
+      const running = last && alike && !/[.?!:]["”’')\]\d]*$/.test(last.text) && !(block.kind === "reference" && /^\[?\d{1,3}[\].]/.test(block.text))
         && (/^[\p{Ll}\d(,–]/u.test(block.text) || /[-‐,]$/.test(last.text) || /\b(?:the|of|and|a|in|to|for|with|by|that|is|are|as|from|et)$/i.test(last.text));
-      if (running && open!.page === page.number) {
+      if (running && open!.page === page) {
         append(last, block, vocabulary);
         if (block.formulas) last.formulas = [...(last.formulas ?? []), ...block.formulas];
         return false;
       }
-      if (running) block.continues = true;
-      open = { block, page: page.number };
+      if (running) {
+        block.continues = true;
+        across.push({ from: open!.page, last, to: page, block });
+      }
+      open = { block, page };
       return true;
     });
+  }
+  for (const { from, last, to, block } of across) {
+    if (block.kind !== "reference") finishWord(last, block, vocabulary);
+    moveTo("last", last, from.blocks);
+    moveTo("first", block, to.blocks);
   }
 }
 
@@ -1001,6 +1047,11 @@ export function readLayout(pages: readonly PageText[], contents: readonly Bookma
         } else if (inReferences) draft.kind = "reference";
         else if (small) draft.kind = "note";
         else draft.kind = BULLET.test(text) || NUMBERED_ITEM.test(text) ? "item" : "paragraph";
+      }
+      if (draft.kind === "note") {
+        // Footnotes stand close together. Each begins with its raised sign.
+        const next = draft.lines.findIndex((line, at) => at > 0 && line.raised[0]?.[0] === 0 && /^(?:\d{1,2}|[*∗†‡§¶])/u.test(line.text));
+        if (next > 0) queue.unshift({ ...draft, lines: draft.lines.splice(next) });
       }
       const block: Block = { kind: draft.kind, ...written(draft.lines, vocabulary), box: bounds.get(draft) ?? boxOf(draft), ...(draft.level ? { level: draft.level } : {}), ...(draft.label ? { label: draft.label } : {}) };
       const formulas = ["paragraph", "item", "caption", "note"].includes(draft.kind) ? formulasOf(draft, sheet.columns) : [];

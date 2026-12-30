@@ -193,6 +193,37 @@ describe("readLayout", () => {
     expect(read[0]!.blocks.slice(0, 3)).toMatchObject([{ kind: "title", text: "A TITLE LIKE ANY OTHER LINE" }, { kind: "byline" }, { kind: "heading", text: "Introduction" }]);
   });
 
+  test("puts the two parts of a paragraph that a page splits next to each other, and does not split a word", () => {
+    const cut = set(`${prose(92, 2)} In practice most of these people remem-`, 60, 640, 460).runs;
+    const read = readLayout([
+      page(1, [run("What a page break does", 100, 60, 18, "bold"), run("Introduction", 60, 100, 12, "bold"), ...set(prose(93, 12), 60, 120, 460).runs, ...cut, run("1", 60, 697, 5), run("They were asked twice.", 63, 700, 8)]),
+      page(2, [run("100", 70, 90, 7, "sans"), run("50", 70, 140, 7, "sans"), run("days", 150, 205, 7, "sans"), ...set("Figure 1: The share of words that people remember after some days.", 60, 230, 460, { size: 9 }).runs, ...set(`ber the lists for weeks. ${prose(94, 8)}`, 60, 270, 460).runs]),
+      page(3, set(prose(95, 12), 60, 100, 460).runs),
+    ]);
+    expect(kinds([read[0]!]).slice(-2)).toEqual(["note", "paragraph"]);
+    expect(read[0]!.blocks.at(-1)!.text).toEndWith("most of these people remember");
+    expect(read[1]!.blocks[0]).toMatchObject({ kind: "paragraph", continues: true });
+    expect(read[1]!.blocks[0]!.text).toStartWith("the lists for weeks.");
+    expect(kinds([read[1]!]).sort()).toEqual(["caption", "figure", "paragraph"]);
+  });
+
+  test.each([
+    ["the best units are task-", "specific ones, and a task is specific here", "task-specific ones"],
+    ["we looked at slow-", "flowing water, or water flowing by", "slow-flowing water"],
+    ["pupils in middle-", "and high-school classes, in the middle", "middle- and high-school"],
+    ["all of the pages 1412–", "1421 say so", "1412–1421"],
+    ["it is kept at doi:10.1016/", "0304-3959(80)90025-1 now", "doi:10.1016/0304-3959(80)90025-1"],
+    ["people were remem-", "bering the lists", "remembering"],
+  ])("joins %p and %p as the page means it", (first, second, expected) => {
+    const lead = set(prose(96, 6), 60, 100, 460);
+    expect(readLayout([page(1, [...lead.runs.slice(0, -1), { ...run(first, 60, lead.next - 12), width: 460 }, run(second, 60, lead.next)])])[0]!.blocks.map(({ text }) => text).join(" ")).toContain(expected);
+  });
+
+  test("gives every footnote a block of its own", () => {
+    const read = readLayout([page(1, [...set(prose(97, 12), 60, 100, 460).runs, run("1", 60, 685, 5), run("Mostly papers and pages.", 63, 688, 8), run("2", 60, 695, 5), run("Not every one of them.", 63, 698, 8)])]);
+    expect(read[0]!.blocks.filter(({ kind }) => kind === "note").map(({ text }) => text)).toEqual(["1Mostly papers and pages.", "2Not every one of them."]);
+  });
+
   describe("formulas", () => {
     const before = "The evidence is measured by a ratio of two chances that is written like this:";
     const around = (runs: TextRun[]) => readLayout([page(1, [...set(prose(60, 8), 60, 80, 460).runs, ...set(before, 60, 200, 460).runs, ...runs, ...set(prose(61, 8), 60, 300, 460).runs])])[0]!.blocks;
