@@ -490,24 +490,37 @@ function readPanel(drafts: readonly Draft[], body: Style): ReadonlySet<Draft> | 
 }
 
 /** Down each column in turn, with whatever crosses all of them between. */
-function inReadingOrder(drafts: Draft[], body: Style): Draft[] {
+function inReadingOrder(drafts: Draft[], columns: readonly Column[], body: Style): Draft[] {
   const list = drafts.find((draft) => headsEveryColumn(draft, drafts));
   const panel = list || drafts.some((draft) => draft.column === ACROSS) ? undefined : readPanel(drafts, body);
   if (panel) {
     const [boxed, rest] = [drafts.filter((draft) => panel.has(draft)), drafts.filter((draft) => !panel.has(draft))];
     const onTop = Math.min(...boxed.map(top)) < Math.min(...rest.filter((draft) => draft.column >= 0).map(top));
-    return (onTop ? [boxed, rest] : [rest.filter((draft) => draft.column >= 0), boxed, rest.filter((draft) => draft.column < 0)]).flatMap((part) => downColumns(part, undefined));
+    return (onTop ? [boxed, rest] : [rest.filter((draft) => draft.column >= 0), boxed, rest.filter((draft) => draft.column < 0)]).flatMap((part) => downColumns(part, columns));
   }
-  return downColumns(drafts, list);
+  return downColumns(drafts, columns, list);
 }
 
-function downColumns(drafts: Draft[], list: Draft | undefined): Draft[] {
-  const across = drafts.filter((draft) => draft.column === ACROSS || draft === list).sort((a, b) => top(a) - top(b));
+/** The column in which something is read that crosses some columns while text runs on beside it in another. */
+function columnBeside(wide: Draft, drafts: readonly Draft[], columns: readonly Column[]): number | undefined {
+  const [from, to] = [Math.min(...wide.lines.map((line) => line.x)), Math.max(...wide.lines.map((line) => line.right))];
+  const crossed = new Set(columns.flatMap(({ left, right }, column) => right > from + 2 && left < to - 2 ? [column] : []));
+  const single = drafts.filter((draft) => draft.column >= 0);
+  const level = (draft: Draft) => draft.lines.some((line) => line.y > top(wide) - line.size && line.y < foot(wide) + 0.5 * line.size) && top(draft) < foot(wide) && foot(draft) > foot(wide);
+  if (crossed.size < 2 || !single.some((draft) => !crossed.has(draft.column) && level(draft))) return undefined;
+  const above = single.some((draft) => crossed.has(draft.column) && top(draft) < top(wide));
+  return above ? Math.max(...crossed) : Math.min(...crossed);
+}
+
+function downColumns(drafts: Draft[], columns: readonly Column[], list?: Draft): Draft[] {
+  const placed = new Map(drafts.flatMap((draft) => { const column = draft.column === ACROSS && draft !== list ? columnBeside(draft, drafts, columns) : undefined; return column === undefined ? [] : [[draft, column] as const]; }));
+  const columnFor = (draft: Draft) => placed.get(draft) ?? draft.column;
+  const across = drafts.filter((draft) => columnFor(draft) === ACROSS || draft === list).sort((a, b) => top(a) - top(b));
   const band = (draft: Draft) => across.filter((wide) => (wide === list ? startOf(wide) : top(wide)) < top(draft)).length;
-  const bands = grouped(drafts.filter((draft) => draft.column >= 0 && draft !== list), band);
+  const bands = grouped(drafts.filter((draft) => columnFor(draft) >= 0 && draft !== list), band);
   const out: Draft[] = [];
   for (let at = 0; at <= across.length; at += 1) {
-    out.push(...(bands.get(at) ?? []).sort((a, b) => a.column - b.column || top(a) - top(b)));
+    out.push(...(bands.get(at) ?? []).sort((a, b) => columnFor(a) - columnFor(b) || top(a) - top(b)));
     if (across[at]) out.push(across[at]!);
   }
   return [...out, ...drafts.filter((draft) => draft.column === MARGIN).sort((a, b) => top(a) - top(b))];
@@ -561,6 +574,8 @@ function looksLikeHeading(draft: Draft, body: Style): boolean {
   if (MAIN.test(named(text))) return true;
   if (isEquation(draft) || (text.length > 40 && !/\s/.test(text)) || /@|https?:/.test(text) || (text !== text.toUpperCase() && wording(text).share < 0.25)) return false;
   if (/[,;]$/.test(text) || (/\.$/.test(text) && !NUMBERED.test(text)) || /^[a-z(]/.test(text)) return false;
+  // One point of a list, or a sentence with the number of its source behind it.
+  if (BULLET.test(text) || /\p{L}{2}\.\d[\d,–-]*$/u.test(text)) return false;
   const size = sizeOf(draft);
   return size > body.size * 1.07 || (size > body.size * 0.94 && draft.lines.every((line) => line.uniform && line.font !== body.font));
 }
@@ -723,10 +738,15 @@ function readPictures(sheet: Sheet, body: Style, { marked, ceiling }: Frame, usu
     const others = sheet.drafts.filter((draft) => draft !== caption);
     const firm = others.filter(solid).flatMap((draft) => draft.lines);
     const meets = (line: { x: number; right: number }, span: Column) => line.right > span.left + 2 && line.x < span.right - 2;
-    const wide = caption.column < 0 || columns.length < 2 ? { left: Math.min(own.left, all.left), right: Math.max(own.right, all.right) } : columns[caption.column]!;
+    const beside = (line: Line) => line.y > first!.y - first!.size && line.y < foot(caption);
+    // It may cross two of three columns, with text in the third beside it.
+    const crossed = columns.filter((column) => meets({ x: own.left, right: own.right }, column));
+    const partly = crossed.length > 0 && firm.some((line) => beside(line) && !crossed.some((column) => meets(line, column)));
+    const some = partly ? crossed : columns;
+    const wide = caption.column < 0 || columns.length < 2 || (partly && crossed.length > 1) ? { left: Math.min(own.left, ...some.map((column) => column.left)), right: Math.max(own.right, ...some.map((column) => column.right)) } : columns[caption.column]!;
     // Text that runs down beside a caption goes round its picture too.
     const wrapped = own.right - own.left < 0.62 * (wide.right - wide.left)
-      && firm.some((line) => line.y > first!.y - first!.size && line.y < foot(caption) && meets(line, wide) && !meets(line, own));
+      && firm.some((line) => beside(line) && meets(line, wide) && !meets(line, own));
 
     const measure = (span: Column) => {
       const walls = [...firm.filter((line) => meets(line, span)).map((line) => ({ top: line.y - 0.85 * line.size, foot: line.y + 0.25 * line.size })),
@@ -1156,7 +1176,7 @@ export function readLayout(pages: readonly PageText[], contents: readonly Bookma
 
   const bookmarks = levelled(contents);
   const marks = new Map([...grouped(bookmarks, (bookmark) => bookmark.page)].map(([page, own]) => [page, new Map(own.map((bookmark) => [letters(bookmark.title), bookmark]))]));
-  const sheets: Sheet[] = laid.map(({ page, lines, columns }) => ({ page, columns, drafts: inReadingOrder(draftsOf(lines, columns, setting), body) }));
+  const sheets: Sheet[] = laid.map(({ page, lines, columns }) => ({ page, columns, drafts: inReadingOrder(draftsOf(lines, columns, setting), columns, body) }));
   if (sheets[0]) readFront(sheets[0], body, new Set(marks.get(1)?.keys()));
 
   const known = sheets.flatMap(({ drafts }) => drafts.filter((draft) => !draft.kind && draft.lines.length < 3 && /^(?:introduction|background|methods?|materials? and methods|results?|results and discussion|discussion|conclusions?|references|bibliography)$/i.test(named(words(draft)))));

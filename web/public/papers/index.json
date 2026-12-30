@@ -607,7 +607,7 @@
 				"sha256": "ffc1005680cb620eec4c913437dfabbf311b535cfe16cbaeb2faec1f92afc362"
 			},
 			"pages": 6,
-			"words": 4416,
+			"words": 4409,
 			"level": 2,
 			"before": [
 				"What it means to call a result significant at a p-value below 0.05",
@@ -892,7 +892,7 @@
 				"sha256": "6cff17e4f290ae476869f008a6845e4bb190db82b17c234d9b8bfe74d0a89be2"
 			},
 			"pages": 10,
-			"words": 5986,
+			"words": 6068,
 			"level": 2,
 			"before": [
 				"What a model is in this sense: rules and data used to work out what would happen",

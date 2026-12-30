@@ -475,6 +475,25 @@ describe("pictures", () => {
     expect(read.flatMap((entry) => entry.blocks).filter((block) => block.kind === "paragraph").map((block) => block.text)).toEqual([prose(70, 8), prose(71, 6), prose(72, 6)]);
   });
 
+  test("a table over two of three columns is shown whole, and the text of the third goes on beside it", () => {
+    const [left, middle, right] = [45, 219, 393];
+    const table = (number: number, y: number) => [run(`Table ${number}. Answers of the learners by group and by day of test`, left, y, 9), ...cells([["group", "first day", "last day"], ["early", "12", "8"], ["late", "6", "14"]], left, y + 14).map((cell, at) => ({ ...cell, x: left + (at % 3) * 124 }))];
+    const read = readLayout([
+      page(1, [left, middle, right].flatMap((x, at) => set(prose(170 + at, 14), x, 60, 156).runs)),
+      page(2, [...table(1, 60), ...set(prose(173, 8), left, 130, 156).runs, ...set(prose(174, 8), middle, 130, 156).runs, ...set(prose(175, 12), right, 60, 156).runs]),
+    ]);
+    const box = boxOf(read, "Table 1");
+    expect(box.x + box.width).toBeGreaterThan(left + 2 * 124 + "last day".length * 4.5);
+    expect(box.x + box.width).toBeLessThan(right);
+    expect(read[1]!.blocks.map(({ kind }) => kind)).toEqual(["caption", "table", "paragraph", "paragraph", "paragraph"]);
+  });
+
+  test("the points of a list and a sentence that ends with the number of its source are no headings, in whatever type", () => {
+    const lines = ["1990: A meeting", "• The first plan was slow to start", "• The second paid for itself.10", "Its people wanted better tests of memory.6"];
+    const read = readLayout([page(1, [...set(prose(180, 10), 60, 60, 460).runs, ...lines.map((line, at) => { const one = run(line, 60, 480 + at * 24, 10, "bold"); return { ...one, width: one.width * (0.9 + at * 0.04) }; })])]);
+    expect(kinds(read).slice(-4)).toEqual(["heading2", "item", "item", "paragraph"]);
+  });
+
   test("a heading that the file's contents list names is never part of a table", () => {
     const pages = [page(1, [...set("Table 1. Answers by group.", 60, 80, 460, { size: 9 }).runs, ...cells([["group", "right", "wrong"], ["early", "12", "8"]], 100, 104), run("Appendix", 200, 150, 10, "bold"), run("K.", 246, 150), run("Training", 262, 150, 10, "bold"), ...set(prose(73, 8), 60, 170, 460).runs])];
     const read = readLayout(pages, [{ title: "Introduction", page: 1, depth: 1 }, { title: "Appendix K. Training", page: 1, depth: 1 }]);
