@@ -50,10 +50,14 @@ function typeableQuestion(question: UiQuestion): boolean {
 	return true;
 }
 
+/** What the tutor is told. The recorded answer is the choice; what was written beside it would otherwise reach nobody. */
+export const answeredMessage = (question: UiQuestion, besideChoice: string): string =>
+	`Answered: ${question.prompt}${question.allowText && besideChoice.trim() ? `\nIn my own words: ${besideChoice.trim()}` : ""}`;
+
 export function chatAnswerItem(document: UiDocument, nodeId: string): ChatAnswerItem | null {
 	const node = document.nodes.find((candidate) => candidate.id === nodeId);
 	if (node?.type === "question" && typeableQuestion(node)) {
-		return { container: "question", nodeId: node.id, question: node, label: node.header?.trim() || "the quick check", humanFriendlyMessage: `Answered: ${node.prompt}` };
+		return { container: "question", nodeId: node.id, question: node, label: node.header?.trim() || "the quick check", humanFriendlyMessage: answeredMessage(node, "") };
 	}
 	if (node?.type === "question-group" && node.questions.length === 1 && typeableQuestion(node.questions[0]!)) {
 		const question = node.questions[0]!;

@@ -22,6 +22,8 @@ pub struct Table {
     /// The next deed cannot be saved.
     pub is_full: bool,
     pub asks: Vec<String>,
+    /// What the tutor would be told with each deed.
+    pub said: Vec<String>,
 }
 
 pub struct Bench {
@@ -55,7 +57,7 @@ impl Table {
         let activity = cx.new(|cx| Activity::new(known(&work), window, cx));
         cx.subscribe(&activity, |table, _, act: &Act, cx| table.keep(act, cx)).detach();
         cx.subscribe(&activity, |table, _, ask: &Ask, _| table.asks.push(ask.0.clone())).detach();
-        Self { activity, work, is_full: false, asks: Vec::new() }
+        Self { activity, work, is_full: false, asks: Vec::new(), said: Vec::new() }
     }
 
     fn keep(&mut self, act: &Act, cx: &mut Context<Self>) {
@@ -66,6 +68,7 @@ impl Table {
             Ok(work) => {
                 activity.take(known(&work), cx);
                 self.work = work;
+                self.said.push(act.sentence.clone());
             }
             Err(reason) => activity.refuse(SharedString::from(reason), cx),
         });
