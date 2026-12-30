@@ -125,8 +125,9 @@ export async function importKeatingPortableDataBundle(bundle: KeatingPortableDat
 		if (parsed.learning) studied = await importLearning(parsed.learning, (step) => undo.push(step));
 		if (parsed.sandbox) sandboxResult = await importSandboxPortableBundle(parsed.sandbox);
 	} catch (error) {
-		for (const step of undo.reverse()) await step();
-		throw new Error(`Nothing was imported. ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+		let undone = true;
+		for (const step of undo.reverse()) await step().catch((cause: unknown) => { undone = false; console.warn("Could not undo a part of the import:", cause); });
+		throw new Error(`${undone ? "Nothing was imported." : "Only a part of the file was imported. Import it again to complete it."} ${error instanceof Error ? error.message : String(error)}`, { cause: error });
 	}
 	await readmitChats(chats.map(({ data }) => data.id)).catch(() => {});
 	if (typeof window !== "undefined") {

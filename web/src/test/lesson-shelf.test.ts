@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { IDBFactory } from "fake-indexeddb";
 import { validateUiDocument, type UiDocument } from "@keating/learner-contracts";
 import { __reloadLessonShelf, openLessonShelf, readLessonEntry, removeLessonEntries, tidyLessonShelf } from "../keating/lesson-shelf";
-import { acknowledgeSharedUiActionDelivery, dispatchSharedUiAction, loadSharedUiActionState, rewriteSharedUiActionEntry, sharedUiActionStateKey } from "../keating/openui/shared-actions";
+import { acknowledgeSharedUiActionDelivery, dispatchSharedUiAction, exportLessonAnswers, importLessonAnswers, loadSharedUiActionState, rewriteSharedUiActionEntry, sharedUiActionStateKey } from "../keating/openui/shared-actions";
 
 const AT = "2026-12-01T00:00:00.000Z";
 const originals = ["indexedDB", "localStorage"].map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const);
@@ -167,4 +167,29 @@ test("a lesson that asks the same as one on the page does not take its answers",
 	loadSharedUiActionState(localStorage, at("openui-5v-moons"), [], "chat");
 	finish(at("openui-5v-moons"));
 	expect(loadSharedUiActionState(localStorage, at("openui-4u-moons"), [], "chat").document.revision).toBe(0);
+});
+
+test("a file with more lessons than the small store holds comes in whole, and can be taken back", async () => {
+	const raw = (id: string) => { const state = finish(lesson(id)); const packed = small.getItem(sharedUiActionStateKey(state.document.id))!; small.removeItem(sharedUiActionStateKey(state.document.id)); return packed; };
+	const model = raw("model");
+	const file = Object.fromEntries(Array.from({ length: 2_000 }, (_, index) => [sharedUiActionStateKey(`chat-l${index}-openui-document`), model.replaceAll("chat-model-openui-document", `chat-l${index}-openui-document`)]));
+	expect(JSON.stringify(file).length).toBeGreaterThan(5 * 1024 * 1024);
+	__reloadLessonShelf();
+	const started = loadSharedUiActionState(localStorage, lesson("l1500")).document;
+	dispatchSharedUiAction(localStorage, started, { type: "submit-answer", nodeId: "question-0", answer: "Mine." }, AT);
+	const before = await exportLessonAnswers();
+
+	const undo = await importLessonAnswers(file, localStorage);
+	expect(small.used).toBeLessThan(2_000_000);
+	const all = () => { for (const index of [0, 1500, 1999]) expect(loadSharedUiActionState(localStorage, lesson(`l${index}`)).document.revision).toBe(5); };
+	all();
+	__reloadLessonShelf();
+	await openLessonShelf();
+	all();
+	expect(Object.keys(await exportLessonAnswers())).toHaveLength(2_000);
+
+	await undo();
+	expect(await exportLessonAnswers()).toEqual(before);
+	__reloadLessonShelf();
+	expect(await exportLessonAnswers()).toEqual(before);
 });

@@ -111,3 +111,16 @@ test("a file that cannot be brought in completely changes nothing", async () => 
 	expect((await keatingStorage.getDecks()).map((entry) => entry.title)).toEqual(["Theirs"]);
 	expect((await keatingStorage.getLearnerState()).topicsExplored).toContain("theirs");
 });
+
+test("a part that cannot be taken back does not stop the others, and the learner is not told that nothing came in", async () => {
+	const chat = openChat("kept", say("user", "Here first", 1));
+	await chat.save();
+	const [data, metadata] = [(await sessions.loadSession("kept"))!, (await sessions.getMetadata("kept"))!];
+	const importRecords = keatingStorage.importRecords;
+	keatingStorage.importRecords = async (records) => ({ ...await importRecords.call(keatingStorage, records), undo: async () => { throw new Error("The disk is full."); } });
+	try {
+		await expect(importKeatingPortableDataBundle({ schemaVersion: 1, kind: "keating-portable-data", generatedAt: "", sessions: [{ data: { ...data, id: "theirs too" }, metadata }],
+			storage: {}, sandbox: { kind: "keating-sandbox-portable", schemaVersion: 1 } } as unknown as KeatingPortableDataBundle)).rejects.toThrow("Only a part of the file was imported.");
+	} finally { keatingStorage.importRecords = importRecords; }
+	expect(await sessions.loadSession("theirs too")).toBeNull();
+});

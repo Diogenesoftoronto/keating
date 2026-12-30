@@ -69,6 +69,22 @@ export function writeLessonEntry(storage: Pick<StorageLike, "setItem">, key: str
 	if (shelved.delete(key)) void inShelf("readwrite", (store) => { store.delete(key); }).catch(() => {});
 }
 
+/** Writes entries that nobody waits for, from an imported file. What the small store has no room for goes to the shelf at once. */
+export async function writeLessonEntries(storage: Pick<StorageLike, "setItem">, entries: ReadonlyMap<string, string>): Promise<void> {
+	await openLessonShelf();
+	const small = smallStore();
+	let size = keysOf(small).reduce((sum, key) => sum + key.length + (small!.getItem(key)?.length ?? 0), 0);
+	const large: [string, string][] = [];
+	for (const [key, value] of entries) {
+		if (state === "open" && size + key.length + value.length > LESSON_SHELF_LIMITS.start) { large.push([key, value]); continue; }
+		writeLessonEntry(storage, key, value);
+		size += key.length + value.length;
+	}
+	if (!large.length) return;
+	await inShelf("readwrite", (store) => { for (const [key, value] of large) store.put(value, key); });
+	for (const [key, value] of large) { shelved.set(key, value); small?.removeItem(key); }
+}
+
 /** Removes entries of deleted chats from both places. Rejects when the shelf could not be cleared. */
 export async function removeLessonEntries(matches: (key: string, value: string) => boolean): Promise<void> {
 	const small = smallStore();

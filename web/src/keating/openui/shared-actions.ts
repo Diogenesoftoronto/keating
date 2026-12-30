@@ -21,7 +21,7 @@ import {
 	parseSimulationExpression,
 } from "@keating/learner-contracts";
 import type { StorageLike } from "../event-store";
-import { lessonEntries, lessonEntriesAtHand, readLessonEntry, removeLessonEntries, writeLessonEntry } from "../lesson-shelf";
+import { lessonEntries, lessonEntriesAtHand, readLessonEntry, removeLessonEntries, writeLessonEntries, writeLessonEntry } from "../lesson-shelf";
 
 const SHARED_ACTION_STATE_PREFIX = "keating:openui-shared-actions:v1:";
 
@@ -96,18 +96,12 @@ export async function importLessonAnswers(entries: Record<string, string>, stora
 			return isStoredState(state) && key === sharedUiActionStateKey(state.document.id) ? state.document.revision : -1;
 		} catch { return -1; }
 	};
-	const written: string[] = [];
+	const further = new Map(Object.entries(entries).filter(([key, raw]) => typeof raw === "string" && revision(key, raw) > revision(key, here.get(key))));
 	const undo = async () => {
-		await removeLessonEntries((key) => written.includes(key) && !here.has(key));
-		for (const key of written) if (here.has(key)) writeLessonEntry(storage, key, here.get(key)!);
+		await removeLessonEntries((key) => further.has(key) && !here.has(key));
+		await writeLessonEntries(storage, new Map([...here].filter(([key]) => further.has(key))));
 	};
-	try {
-		for (const [key, raw] of Object.entries(entries)) {
-			if (typeof raw !== "string" || revision(key, raw) <= revision(key, here.get(key))) continue;
-			written.push(key);
-			writeLessonEntry(storage, key, raw);
-		}
-	} catch (error) { await undo(); throw error; }
+	try { await writeLessonEntries(storage, further); } catch (error) { await undo(); throw error; }
 	return undo;
 }
 
