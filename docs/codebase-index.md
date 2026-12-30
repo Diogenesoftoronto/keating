@@ -198,7 +198,7 @@ In a program of three files or fewer, what `main` calls itself comes before what
 | Kind of stop | What it shows |
 | --- | --- |
 | `orientation` | The lines of the README that say what the project is for |
-| `layout` | The manifest: what the project is called and how it is built |
+| `layout` | The manifest: what the project is called and how it is built. It leads to the code that it names, and in a Rust crate to the file where Cargo looks by itself |
 | `entry` | Where a program starts. A repository with several large programs has one for each, up to three. |
 | `spine` | The next function on the way that most of the work goes, along real calls |
 | `module` | A place in another part of the project, and what the rest takes from there |

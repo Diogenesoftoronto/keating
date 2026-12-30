@@ -31,7 +31,7 @@ function check({ index, files }: Pick<BuiltIndex, "index" | "files">, tour: Code
     for (const { via, line } of stop.next) {
       expect(via.split("`").length % 2).toBe(1);
       const [name, ...others] = spans(via);
-      if (line === undefined) continue;
+      if (line === undefined) { expect(via).not.toStartWith("leads to"); continue; }
       // The line an edge points at has to show the connection the edge talks about.
       if (/^(?:calls|creates|renders|uses|has the method)/.test(via)) expect(lines[line - 1]).toContain(name!);
       else if (via.startsWith("reaches")) expect(lines[line - 1]).toContain(others[0]!.split(/\.|::|#/).pop()!);
@@ -269,6 +269,23 @@ describe("which places a tour stops at", () => {
     // `clean` is used by more files, but its three lines have little to teach.
     const short = buildTour(built.index, built.files, { maxStops: 5 });
     expect(titles(short).at(-1)).toBe("Before you change `tidy`");
+  });
+
+  test("a package file leads only to code that it names, or that Cargo finds by itself", async () => {
+    const work = Array.from({ length: 12 }, (_, at) => `export function step${at}(row: number): number {\n  if (row > ${at}) return step${(at + 1) % 12}(row - 1);\n  return row;\n}\n`).join("\n");
+    const fromPackage = async (files: Record<string, string>) => {
+      const built = await build(files, "page");
+      const tour = buildTour(built.index, built.files);
+      check(built, tour);
+      const layout = tour.stops.find(({ kind }) => kind === "layout")!;
+      return [layout.path, ...layout.next.map(({ via, line }) => line ? `${via} on ${line}` : via)];
+    };
+    const app = `import { step0 } from "./work";\nfunction main() {\n  step0(Number(process.argv[2]));\n}\nmain();\n`;
+    const page = (text: string) => ({ "package.json": text, "tools/run.ts": app, "tools/work.ts": work });
+    expect(await fromPackage(page(`{\n  "name": "page",\n  "private": true,\n  "scripts": { "check": "tsc -p ." }\n}\n`))).toEqual(["package.json"]);
+    expect(await fromPackage(page(`{\n  "name": "page",\n  "private": true,\n  "scripts": { "start": "bun tools/run.ts" }\n}\n`))).toEqual(["package.json", "leads to `tools/run.ts` on 4"]);
+    const crate = { "Cargo.toml": `[package]\nname = "page"\nversion = "0.1.0"\n`, "src/main.rs": `mod work;\n\nfn main() {\n    work::run(3);\n}\n`, "src/work.rs": `/// Runs the page.\npub fn run(row: u32) -> u32 {\n    if row > 1 { return run(row - 1); }\n    row\n}\n` };
+    expect(await fromPackage(crate)).toEqual(["Cargo.toml", "is built by Cargo from `src/main.rs`"]);
   });
 
   test("the function that decides most has a stop, however deep it lies", async () => {

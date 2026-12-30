@@ -1322,9 +1322,16 @@ function relation(project: Project, from: Draft, to: Draft): Link | null {
     if (to.kind !== "entry") return null;
     const { path } = index.files[to.file]!;
     const base = baseName(path);
+    const settings = index.files[from.file]!.path;
+    const folder = directoryOf(settings);
+    const inside = folder && path.startsWith(`${folder}/`) ? path.slice(folder.length + 1) : path;
+    const named = new RegExp(`(?<![\\w./-])(?:\\./)?${inside.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w/-]|\\.\\w)`);
     const isDeclared = index.entryPoints.some(({ file, kind }) => file === to.file && kind !== "main-function" && kind !== "convention");
-    const at = isDeclared ? project.lines(from.file).findIndex((line) => (line.includes(base) || line.includes(`${stemOf(base)}.`)) && /["'=]/.test(line) && !/^\s*"[^":]*",?\s*$/.test(line)) : -1;
-    return { via: `leads to ${tick(path)}`, ...(at >= 0 ? { line: at + 1 } : {}), distance: at >= 0 ? 0 : 3 };
+    const itself = project.lines(from.file).findIndex((line) => named.test(line) && !/^\s*(?:#|\/\/)/.test(line));
+    const at = itself >= 0 || !isDeclared ? itself : project.lines(from.file).findIndex((line) => (line.includes(base) || line.includes(`${stemOf(base)}.`)) && /["'=]/.test(line) && !/^\s*"[^":]*",?\s*$/.test(line));
+    if (at >= 0) return { via: `leads to ${tick(path)}`, line: at + 1, distance: 0 };
+    // Cargo knows where to look, so that nobody has to write it down. Any other file that is not named may have nothing to do with this one.
+    return baseName(settings) === "Cargo.toml" && /^src\/(?:main\.rs|lib\.rs|bin\/(?:[^/]+\.rs|[^/]+\/main\.rs))$/.test(inside) ? { via: `is built by Cargo from ${tick(path)}`, distance: 3 } : null;
   }
   if (to.kind === "tests") return index.files[to.file]!.covers?.includes(from.file) && to.from === from ? { via: `is tested in ${tick(index.files[to.file]!.path)}`, distance: 2 } : null;
   if (from.kind === "tests") return null;
