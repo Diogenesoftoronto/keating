@@ -212,7 +212,8 @@ describe("whatever the repository", () => {
         // The order in which texts arrive makes no difference.
         expect(JSON.stringify(buildCourse(index, new Map([...files].reverse()), { seed }))).toBe(JSON.stringify(course));
       },
-    ), { numRuns: 30 });
+      // Three files whose README, manifest and names give nothing to ask about.
+    ), { numRuns: 30, examples: [[{ files: 3, folders: 1, functions: 2, seed: " ", language: "ts" }]] });
   }, 60_000);
 
   test("one file gets a course of a size that fits it, or none", async () => {

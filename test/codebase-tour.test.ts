@@ -270,6 +270,64 @@ describe("which places a tour stops at", () => {
     const short = buildTour(built.index, built.files, { maxStops: 5 });
     expect(titles(short).at(-1)).toBe("Before you change `tidy`");
   });
+
+  test("the function that decides most has a stop, however deep it lies", async () => {
+    // Everything leads past `colour`: it is called last, by a small function, and calls nothing itself.
+    const step = (name: string, next: string) => `/** ${name[0]!.toUpperCase()}${name.slice(1)} the page. */\nexport function ${name}(rows: number[], limit: number): number {\n  const kept = rows.filter((row) => row > limit);\n  const total = kept.length + rows.length;\n${next}  return total;\n}\n`;
+    const names = ["open", "draw", "scroll", "insert", "erase", "save", "find", "copy", "paste", "undo", "mark", "join", "sort", "move", "drop", "wrap", "zoom", "print"];
+    const colour = `export function colour(text: string): string[] {\n  const out: string[] = [];\n${Array.from({ length: 14 }, (_, at) => `  if (text.charCodeAt(${at}) > ${60 + at} && text.length > ${at}) out.push("c${at}");\n`).join("")}  return out;\n}\n`;
+    const files = (deep: string) => ({
+      "package.json": `{ "name": "page", "bin": "src/main.ts" }`,
+      "src/main.ts": `${names.map((name) => step(name, name === "print" ? "  tail(String(total));\n" : "")).join("\n")}\nfunction tail(text: string): number {\n  const all = colour(text);\n  const size = all.length;\n  return size;\n}\n\n${deep}\nexport function main(rows: number[]): number {\n  let total = 0;\n${names.map((name) => `  total += ${name}(rows, total);\n`).join("")}  return total;\n}\n\nmain([1]);\n`,
+    });
+    const built = await build(files(colour), "page");
+    const tour = buildTour(built.index, built.files);
+    check(built, tour);
+    const stop = tour.stops.find(({ symbols }) => symbols[0] === "colour");
+    expect(stop?.why).toStartWith("Of all the places where this code decides between ways to go on, about one in 2 is in here. No other function has as many.");
+    // It comes on top of the usual number, and a tour that has to be short stays short.
+    expect(buildTour(built.index, built.files, { maxStops: 6 }).stops).toHaveLength(6);
+    const even = await build(files(step("colour", "")), "page");
+    expect(buildTour(even.index, even.files).stops.map(({ why }) => why).join()).not.toContain("decides between");
+  });
+
+  test("what a program does first with the system is a step of its own, though it calls nothing of the project", async () => {
+    const edit = (name: string, next = "") => `/* ${name} the row. */\nvoid ${name}(int *rows, int count) {\n  int total = 0;\n  for (int at = 0; at < count; at++) total += rows[at];\n${next}  rows[0] = total;\n}\n`;
+    const raw = (calls: string) => `int rawMode(int fd) {\n  struct termios raw;\n${calls}  raw.c_iflag = 0;\n  raw.c_oflag = 0;\n  raw.c_lflag = 0;\n  raw.c_cc[0] = 0;\n  raw.c_cc[1] = 1;\n  return fd;\n}\n`;
+    const inner = ["insert", "erase", "scroll", "find", "wrap", "mark", "undo", "copy"];
+    const files = (calls: string) => ({
+      "edit.c": `#include <termios.h>\n#include <unistd.h>\n\n${inner.map((name) => edit(name)).join("\n")}\n${edit("key", inner.map((name) => `  ${name}(rows, count);\n`).join(""))}\n${raw(calls)}\nint main(void) {\n  int rows[2] = {1, 2};\n  rawMode(0);\n  while (1) key(rows, 2);\n}\n`,
+    });
+    const lead = async (calls: string) => { const built = await build(files(calls), "edit"); const tour = buildTour(built.index, built.files); check(built, tour); return tour.stops.map(({ symbols }) => symbols[0]); };
+    const stops = await lead("  if (!isatty(fd)) return -1;\n  if (tcgetattr(fd, &raw) == -1) return -1;\n  if (tcsetattr(fd, 0, &raw) < 0) return -1;\n");
+    expect(stops.indexOf("rawMode")).toBe(stops.indexOf("main") + 1);
+  });
+
+  test("a library shows what it puts together for its users, not the part in the middle", async () => {
+    const made = (name: string, part: string) => `class ${name}:\n    def __init__(self, count):\n        self.parts = [${part} for _ in range(count)]\n\n    def __call__(self, x):\n        return [part(x) for part in self.parts]\n\n    def parameters(self):\n        return [p for part in self.parts for p in part.parameters()]\n\n    def count(self):\n        total = 0\n        for part in self.parts:\n            total += len(part.parameters())\n        return total\n\n`;
+    const built = await build({
+      "README.md": "# Tiny\n\nA tiny engine for values.\n\n```python\nfrom tiny.engine import Value\na = Value(2)\n```\n", "setup.py": `import setuptools\nsetuptools.setup(\n  name="tiny",\n  version="0.1",\n)\n`, "tiny/__init__.py": "",
+      "tiny/engine.py": `class Value:\n    """ stores a single value """\n\n    def __init__(self, data):\n        self.data = data\n        self.grad = 0\n\n    def relu(self):\n        out = Value(0 if self.data < 0 else self.data)\n        return out\n\n    def backward(self):\n        self.grad = 1\n        for child in [self]:\n            child.grad += 1\n`,
+      "tiny/nn.py": `from tiny.engine import Value\n\n${made("Neuron", "Value(0)")}${made("Layer", "Neuron(count)")}${made("Net", "Layer(count)")}`,
+    }, "tiny");
+    const tour = buildTour(built.index, built.files);
+    check(built, tour);
+    expect(tour.stops.map(({ symbols }) => symbols[0])).toEqual(expect.arrayContaining(["Value", "Net"]));
+  });
+
+  test("a type is told by its fields however much is written about each, and by what it stands for when it has none", async () => {
+    const long = Array.from({ length: 4 }, (_, at) => `  /**\n${"   * Says how this is used, with an example.\n".repeat(70)}   */\n  hook${at}?: () => void;\n`).join("");
+    const built = await build({
+      "package.json": `{ "name": "hooks", "main": "src/index.ts" }`,
+      "src/index.ts": `import type { Hooks } from "./hooks";\nimport type { Input } from "./input";\n\n/** Runs every hook in turn. */\nexport function run(hooks: Hooks, input: Input): string {\n  const all = Object.values(hooks);\n  for (const hook of all) hook?.();\n  return String(input);\n}\n`,
+      "src/hooks.ts": `export type Hooks = {\n${long}};\n`, "src/input.ts": `export type Input = string | URL | Request;\n\nexport type Name =\n  | "add"\n  | "find";\n`,
+    }, "hooks");
+    const guide = buildTour(built.index, built.files, { maxStops: 20 });
+    check(built, guide);
+    const said = guide.stops.map(({ why }) => why).join("\n");
+    expect(said).toContain("`Hooks` is a type with the fields `hook0`, `hook1`, `hook2` and `hook3`.");
+    expect(said).not.toMatch(/`\w+` is a type\./);
+  });
 });
 
 /** Functions of no interest that give a part of a program its weight. */

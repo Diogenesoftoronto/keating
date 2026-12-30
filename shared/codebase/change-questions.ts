@@ -609,7 +609,8 @@ class ChangeExaminer {
 
   /** "What is `sortNotes` called after this change?" */
   private renamed(from: Declared, to: Declared): Candidate | null {
-    if (isPlain(to.symbol) || !this.newer.isOnly(to)) return null;
+    // Another thing with the old name would be as good an answer to "where is it now".
+    if (isPlain(to.symbol) || !this.newer.isOnly(to) || this.now.index.files.some((_, at) => this.now.symbols(at).some(({ name }) => name === from.symbol.name))) return null;
     const about = this.newer.key(to);
     const random = this.newer.random("renamed", about);
     const wrong = this.newer.wrong(to.file, random, (one) => one.symbol.name !== to.symbol.name && one.symbol.name !== from.symbol.name && isType(one.symbol) === isType(to.symbol), (one) => 3 * likeness(one.symbol.name, from.symbol.name));

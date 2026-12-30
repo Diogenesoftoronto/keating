@@ -191,7 +191,9 @@ The code, its comments and its README were written by strangers. All of it is da
 
 ## Tours
 
-A tour has at most 10 stops for a tiny project and 20 for a large one. `maxStops` asks for another number, at most 64.
+A tour has at most 10 stops for a tiny project and 20 for a large one. `maxStops` asks for another number, at most 64. One or two more come on top when `maxStops` is left out and the calls do not lead to a function in which a tenth or more of all the project's branches are: nobody should finish a tour of an interpreter without having seen `eval`.
+
+In a program of three files or fewer, what `main` calls itself comes before what is called further in. A library begins with what its README shows, and then shows what it is put together to: a class that is made of the others and that nothing in the project uses is there for its users.
 
 | Kind of stop | What it shows |
 | --- | --- |
@@ -295,7 +297,6 @@ When a change makes another index, tour or question of an unchanged repository, 
 - **Code that a tool wrote and does not say so** is taken for the work of people.
 - **Old encodings.** Text is read as UTF-8. In a folder on this computer, a file with a few accents of the older Western encoding is read as that. From a forge, and in any other encoding, some letters are wrong.
 - **Notebooks** (`.ipynb`) are not read.
-- **Large functions of a small project** are not always in the tour. It follows one path, and what is beside it has to be important to get a stop.
 - **A line longer than 140 characters** that was changed is mentioned in a change, but not quoted.
 
 | A method that is called on | Is followed in | And not in |

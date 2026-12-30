@@ -367,7 +367,9 @@ class Planner {
     for (const recipe of draft.lessons) {
       const activities = this.#fill(recipe, draft.id);
       const before = lessons.at(-1);
-      if (before && !recipe.isGround && (thin(activities) || thin(before.activities)) && goesOn(before.activities, activities)) before.activities.push(...activities);
+      // A lesson that only shows something goes together with the next one, which asks about it.
+      const isIdle = before !== undefined && !before.activities.some(isWork);
+      if (before && (isIdle || (!recipe.isGround && (thin(activities) || thin(before.activities)))) && goesOn(before.activities, activities)) before.activities.push(...activities);
       else if (!recipe.isGround && thin(activities) && (before || !activities.some(isWork))) this.#release(activities);
       else lessons.push({ recipe, activities });
     }

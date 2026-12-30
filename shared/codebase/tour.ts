@@ -5,7 +5,7 @@
  * range of real lines, and every connection between stops is one the code makes.
  */
 import { clip } from "./analyse/source-text.js";
-import { readCode } from "./analyse/index.js";
+import { branchesIn, readCode } from "./analyse/index.js";
 import { describingParagraphs } from "./analyse/markdown.js";
 import { baseName, directoryOf, PROGRAMMING_LANGUAGES, unreadLanguage } from "./classify.js";
 import { carriedFrom, distancesFrom } from "./graph.js";
@@ -18,7 +18,7 @@ import { CODEBASE_SCHEMA_VERSION, type CodebaseIndex, type CodebaseTour, type Fi
 import { MAX_EXCERPT_LINES, MAX_EXCERPT_TEXT } from "./validate.js";
 
 export interface BuildTourOptions {
-  /** Most stops to make; by default 10 to 20, by the size of the repository. */
+  /** Most stops to make; by default 10 to 22, by the size of the repository. */
   maxStops?: number;
 }
 
@@ -79,28 +79,32 @@ export function buildTour(index: CodebaseIndex, files: FileTexts, options: Build
   const main = index.files.map((_, at) => at).filter((at) => project.isMain(at) && index.files[at]!.code > 0);
   const code = main.reduce((sum, at) => sum + index.files[at]!.code, 0);
   const size = main.length > 300 ? 20 : main.length > 60 ? 18 : main.length > 12 ? 15 : main.length > 3 || code > 800 ? 12 : 10;
-  const most = Math.max(1, Math.min(64, Math.floor(options.maxStops ?? size)));
-  const drafts = planTour(project, main, most);
+  const { maxStops } = options;
+  const drafts = planTour(project, main, maxStops === undefined ? { most: size, spare: MOST_HEAVY } : { most: Math.max(1, Math.min(64, Math.floor(maxStops))), spare: 0 });
   return { schemaVersion: CODEBASE_SCHEMA_VERSION, repo: referenceTo(index), stops: connect(project, drafts) };
 }
 
 // ---- Choosing the stops ----
 
-function planTour(project: Project, main: readonly number[], most: number): Draft[] {
+/** Most stops of a tour, and how many more it may have for a function that nobody should miss. */
+interface Room { most: number; spare: number }
+
+function planTour(project: Project, main: readonly number[], size: Room): Draft[] {
+  const { most } = size;
   const programs = programsOf(project, main);
-  const guide = new Guide(project, main);
+  const guide = new Guide(project, main, programs.length > 0 && programs.every(({ entry }) => entry.kind === "exports"));
   // What the other parts leave unused goes to the spine: a program in one file is nothing but its calls.
   let drafts: Draft[] = [];
   let extra = 0;
   for (let round = 0; round < 4; round += 1) {
-    const plan = planWith(guide, programs, most, extra);
+    const plan = planWith(guide, programs, size, extra);
     if (plan.length <= drafts.length) break;
     drafts = plan;
     if (drafts.length >= most) return drafts;
     extra += most - drafts.length;
   }
   // Where the calls have led as far as they do, there may be more places worth seeing.
-  const fuller = planWith(guide, programs, most, extra, true);
+  const fuller = planWith(guide, programs, size, extra, true);
   return fuller.length > drafts.length ? fuller : drafts;
 }
 
@@ -135,9 +139,10 @@ function programsOf(project: Project, main: readonly number[]): Program[] {
   });
 }
 
-function planWith(guide: Guide, programs: readonly Program[], most: number, extra: number, isLast = false): Draft[] {
+function planWith(guide: Guide, programs: readonly Program[], size: Room, extra: number, isLast = false): Draft[] {
   const { project, main } = guide;
   const { index } = project;
+  let { most } = size;
   guide.startOver();
   const before = [orient(project), lay(project, programs[0]?.entry.file)].filter((draft): draft is Draft => draft !== null);
   const starts = programs.map((_, at) => guide.entryStop(programs, at));
@@ -154,12 +159,14 @@ function planWith(guide: Guide, programs: readonly Program[], most: number, extr
     return [start, ...spine];
   });
   const spent = way.length - starts.length;
+  const heavy = guide.heaviest();
+  most += Math.min(size.spare, heavy.length);
   const shared = guide.sharedCode(forShared);
-  const beside = guide.keyPlaces(Math.max(forModules, room - spent - shared.length));
-  const tests = guide.testStop([...way, ...beside, ...shared]);
-  const change = guide.changeStops(most - before.length - way.length - beside.length - shared.length - Number(tests !== null));
-  const more = isLast ? guide.keyPlaces(most - before.length - way.length - beside.length - shared.length - Number(tests !== null) - change.length) : [];
-  return [...before, ...way, ...beside, ...more, ...shared, ...(tests ? [tests] : []), ...change]
+  const beside = guide.keyPlaces(Math.max(forModules, room - spent - Math.max(0, heavy.length - size.spare) - shared.length));
+  const tests = guide.testStop([...way, ...heavy, ...beside, ...shared]);
+  const change = guide.changeStops(most - before.length - way.length - heavy.length - beside.length - shared.length - Number(tests !== null));
+  const more = isLast ? guide.keyPlaces(most - before.length - way.length - heavy.length - beside.length - shared.length - Number(tests !== null) - change.length) : [];
+  return [...before, ...way, ...heavy, ...beside, ...more, ...shared, ...(tests ? [tests] : []), ...change]
     .filter((draft) => project.excerpt(draft.file, draft.startLine, draft.endLine).length <= MAX_EXCERPT_TEXT).slice(0, most);
 }
 
@@ -351,6 +358,21 @@ function telling(project: Project, main: readonly number[]): Talk {
   return { code, names, words: new Map([...words].filter(([word]) => (having.get(word) ?? 0) * 8 <= all.length)) };
 }
 
+const FEW_FILES = 3;
+/** Lines of a type whose fields are still looked up. Where each of them is explained, a dozen fields fill hundreds. */
+const LONGEST_TYPE = 2000;
+/** The part of all a project's branches that makes a function worth a stop however the calls run, and fewest of them that say anything. */
+const HEAVY_SHARE = 0.1;
+const HEAVY_BRANCHES = 10;
+/** Longer ones are tables and grammars more often than work. */
+const HEAVY_LINES = 400;
+const MOST_HEAVY = 2;
+/** What C programs of any kind call. */
+const EVERYDAY_C = /^(?:if|for|while|switch|return|sizeof|defined|v?[fs]?n?printf|f?puts|f?putc|putchar|perror|exit|abort|assert|[mc]alloc|realloc|free|mem\w+|str\w+|is(?:alpha|digit|space|alnum|print|punct|upper|lower)|to(?:upper|lower)|ato\w+|min|max|abs)$/;
+/** Fewest different things of the system or of a package that a function calls to be the place where the program meets it. */
+const LEAST_OUTSIDE = 3;
+const MOST_OUTSIDE = 4;
+
 /** Finds subjects worth a stop and remembers what has been shown. */
 class Guide {
   private seen: Draft[] = [];
@@ -364,7 +386,7 @@ class Guide {
   private readonly talk: Talk;
   private readonly code: number;
 
-  constructor(readonly project: Project, readonly main: readonly number[]) {
+  constructor(readonly project: Project, readonly main: readonly number[], private readonly isLibrary: boolean) {
     this.talk = telling(project, main);
     this.code = main.reduce((sum, at) => sum + this.weight(at), 0);
   }
@@ -451,6 +473,8 @@ class Guide {
     // What everything calls is a helper: worth a stop of its own, but not the way the work goes.
     if (!isAtWork) value += Math.min(6, this.project.uses(file, symbol)) + Math.min(3, this.callers(file).get(`${symbol.line}`) ?? 0);
     if (wanted.has(symbol.name)) value += 6;
+    // What a library puts together from its own parts and uses nowhere itself is there for its users.
+    if (!isAtWork && this.isLibrary && this.isOutermost(file, symbol)) value += 5;
     if (called.has(symbol.line)) value += 6;
     else if (/^_/.test(symbol.name)) value -= 4;
     if (!isAtWork && this.isLike(file, symbol, this.seen)) value -= 6;
@@ -478,6 +502,13 @@ class Guide {
     return value + (span < LEAST_WORK ? direct > 1 ? -3 : -9 : isAtWork || span <= 150 ? size : span <= 300 ? -3 : -6);
   }
 
+  private isOutermost(file: number, symbol: IndexedSymbol): boolean {
+    const { project } = this;
+    if (!symbol.exported || symbol.parent || project.uses(file, symbol) || this.callers(file).get(`${symbol.line}`)) return false;
+    const isOwn = ({ to, how, certain }: Reference) => certain && how !== "uses" && project.isMain(to.file) && !(isType(symbol) && to.symbol.parent === symbol.name);
+    return project.references(file, symbol).some(isOwn);
+  }
+
   /** From 0 to 5: how much a declaration is about what the README talks about. */
   private topic(symbol: IndexedSymbol): number {
     const { names, words } = this.talk;
@@ -503,7 +534,7 @@ class Guide {
     return ahead < NEAR_AHEAD ? 0 : Math.sqrt(Math.min(1, ahead / FAR_AHEAD));
   }
 
-  /** About how much work a function sets off: -2 when it calls nothing of the project, up to 6 when it leads to dozens of others. */
+  /** About how much work a function sets off: -2 when it calls nothing, up to 6 when it leads to dozens of others. */
   private reach(file: number, symbol: IndexedSymbol): number {
     const key = `${file} ${symbol.line} ${symbol.name}`;
     const known = this.reached.get(key);
@@ -519,10 +550,21 @@ class Guide {
       }
       front = next;
     }
-    const found = seen.size - 1;
+    const outside = seen.size > 1 ? 0 : this.outsideCalls(file, symbol);
+    const found = outside >= LEAST_OUTSIDE ? Math.min(outside, MOST_OUTSIDE) : seen.size - 1;
     const value = found >= 32 ? 6 : found >= 16 ? 5 : found >= 8 ? 4 : found >= 4 ? 3 : found >= 2 ? 2 : found ? 1 : -2;
     this.reached.set(key, value);
     return value;
+  }
+
+  /** How many different functions of the system or of packages a function calls. One that turns the terminal to raw mode calls nothing of its project, and still does a lot. */
+  private outsideCalls(file: number, symbol: IndexedSymbol): number {
+    const { project } = this;
+    const { language } = project.file(file);
+    const code = project.code(file, symbol.line, symbol.endLine);
+    if (language === "c") return new Set([...code.slice(code.indexOf("{") + 1).matchAll(/(?<![\w.>])([a-z_]\w*)\s*\(/g)].map(([, name]) => name!).filter((name) => !EVERYDAY_C.test(name) && !project.topLevel(file, name) && !project.imported(file).has(name))).size;
+    const taken = new Set((project.analysis(file)?.facts.imports ?? []).flatMap(({ names }) => names.map(({ local }) => local)).filter((name) => name !== "*" && !project.imported(file).has(name)));
+    return new Set([...code.matchAll(/(?<![\w$.])([A-Za-z_$][\w$]*)((?:(?:\.|::)[A-Za-z_$][\w$]*)*)\s*\(/g)].filter(([, first]) => taken.has(first!)).map(([, first, rest]) => first! + rest!)).size;
   }
 
   /** The function of the same file whose work a function is part of, as long as it does more than pass the call on. */
@@ -582,15 +624,23 @@ class Guide {
       const fields = methods.length ? [] : this.fieldsOf(file, symbol).map(tick);
       const [all, one, many] = methods.length ? [methods, "method", "methods"] : [fields, "field", "fields"];
       const what = all.length > 4 ? ` with ${all.length} ${many}, among them ${sentenceList(all.slice(0, 3))}` : all.length ? ` with the ${all.length > 1 ? many : one} ${sentenceList(all)}` : "";
-      return `${tick(name)} is ${/^[aeiou]/.test(kind) ? "an" : "a"} ${kind}${what}.`;
+      const meaning = what || symbol.kind !== "type" ? "" : this.meaningOf(file, symbol);
+      return `${tick(name)} is ${/^[aeiou]/.test(kind) ? "an" : "a"} ${kind}${what}${meaning && `: ${tick(meaning)}`}.`;
     }
     return "";
+  }
+
+  /** What a type stands for, where that is short enough for a sentence: `string | URL`. */
+  private meaningOf(file: number, symbol: IndexedSymbol): string {
+    if (spanOf(symbol) > 4) return "";
+    const said = /=\s*([^=;][^;]*?)\s*;?\s*$/.exec(this.project.excerpt(file, symbol.line, symbol.endLine).replace(/\s+/g, " "))?.[1] ?? "";
+    return said.length > 80 || /[`{]|\/[/*]/.test(said) ? "" : said;
   }
 
   /** The names that a type gives to its parts, where they are written `name: type`, one to a line. */
   private fieldsOf(file: number, symbol: IndexedSymbol): string[] {
     const { project } = this;
-    if (spanOf(symbol) > 200) return [];
+    if (spanOf(symbol) > LONGEST_TYPE) return [];
     const found = Array.from({ length: Math.max(0, spanOf(symbol) - 1) }, (_, at) => /^(\s*)(?:(?:pub(?:\([^)]*\))?|public|readonly|val|var|let)\s+)*([A-Za-z_$][\w$]*)\??:(?!:)/.exec(project.code(file, symbol.line + 1 + at, symbol.line + 1 + at))).filter((match) => match !== null);
     const depth = Math.min(...found.map(([, indent]) => indent!.length));
     return [...new Set(found.filter(([, indent, name]) => indent!.length === depth && !/^(?:default|case)$/.test(name!)).map(([, , name]) => name!))];
@@ -769,6 +819,8 @@ class Guide {
     interface Option { node: Node; file: number; symbol: IndexedSymbol; line: number; value: number }
     const root: Node = { draft: start, line: 0, depth: 0, next: [] };
     const nodes = [root];
+    // In a program of a file or two the steps that it takes one after the other tell its story. A larger one is understood by following one of them to its end.
+    const isRun = program.entry.kind !== "exports" && this.main.length <= FEW_FILES;
     const behind = ({ draft }: Node) => draft.lead ? this.share(draft.file, draft.lead) : 1;
     // In a project of many files a tour that stays in one of them misses the rest, unless that one holds most of the code.
     const crowd = (file: number) => this.main.length < 4 ? 0 : 1.5 * Math.max(0, nodes.filter(({ draft }) => draft.file === file).length - Math.max(2, Math.round((count + 1) * project.file(file).code / Math.max(1, this.code))));
@@ -782,7 +834,7 @@ class Guide {
         return ways.flatMap(({ to: { file, symbol }, line, share }) => {
           const { startLine, endLine } = this.linesOf(file, symbol);
           if (this.isSeen(file, startLine, endLine)) return [];
-          const value = this.worth(file, symbol, new Set(), new Set([symbol.line]), behind(node)) + (share === heaviest && spanOf(symbol) >= LEAST_WORK ? 4 * this.distance(behind(node)) : 0) + (this.hasSeenFile(file) ? 0 : 3) + (node === nodes.at(-1) ? 2 : 0) - node.next.length - Math.max(0, node.depth - 2) - crowd(file)
+          const value = this.worth(file, symbol, new Set(), new Set([symbol.line]), behind(node)) + (share === heaviest && spanOf(symbol) >= LEAST_WORK ? 4 * this.distance(behind(node)) : 0) + (this.hasSeenFile(file) ? 0 : 3) + (node === nodes.at(-1) ? 2 : 0) + (node === root && isRun ? 3 : -node.next.length) - Math.max(0, node.depth - 2) - crowd(file)
             - (this.isLike(file, symbol, node.next.map(({ draft }) => draft)) ? 6 : 0);
           return value >= 7 ? [{ node, file, symbol, line, value }] : [];
         });
@@ -924,6 +976,20 @@ class Guide {
       if (best && best.value >= (main.length <= 3 ? 4 : 8)) chosen.push(this.draft("module", file, best.symbol, this.stopTitle(file, best.symbol), [this.about(file, best.symbol)]));
     }
     return chosen;
+  }
+
+  /** The one or two functions in which a good part of all the project's decisions are made, when the calls did not lead there. */
+  heaviest(): Draft[] {
+    const { project, main } = this;
+    const all = main.reduce((sum, file) => sum + project.file(file).complexity - 1, 0);
+    const found = main.flatMap((file) => project.symbols(file).filter((symbol) => symbol.kind === "function" || symbol.kind === "method").map((symbol) => ({ file, symbol, count: branchesIn(project.code(file, symbol.line, symbol.endLine), project.file(file).language) })))
+      .filter(({ count }) => count >= HEAVY_BRANCHES && count >= all * HEAVY_SHARE).sort((a, b) => b.count - a.count || a.file - b.file || a.symbol.line - b.symbol.line);
+    return found.flatMap(({ file, symbol, count }, place) => {
+      if (spanOf(symbol) > HEAVY_LINES || this.isSeen(file, symbol.line, symbol.endLine)) return [];
+      const draft = this.draft("module", file, symbol, this.stopTitle(file, symbol), [this.about(file, symbol), `Of all the places where this code decides between ways to go on, about one in ${Math.max(2, Math.round(all / count))} is in here.${place ? "" : " No other function has as many."}`]);
+      this.narrow(draft, []);
+      return [draft];
+    }).slice(0, MOST_HEAVY);
   }
 
   private isLog(file: number): boolean { return LOGGING.test(stemOf(this.project.file(file).path)); }

@@ -241,6 +241,7 @@ describe("any two commits", () => {
       ["a function in one file became two in others", { "examples/util.js": "", "a.ts": long("index", "index"), "a.c": long("index") }, { "examples/util.js": long("index"), "a.ts": "" }],
       ["a function that is a method now", { "store.java": python("alpha") }, { "store.java": `class A {\n${short("alpha")}\n${python("delta")}\n${short("alpha")}\n${long("util")}` }],
       ["a helper of a test", { "a.ts": long("alpha") }, { "test/a.java": long("alpha"), "a.ts": `${short("alpha")}\n${short("beta")}`, "gamma.ts": long("index") }],
+      ["a function renamed, and another with its old name", { "kit/a.ts": long("main") }, { "kit/a.ts": long("alpha"), "a.py": `${python("store")}\n${python("main")}` }],
       ["a head with a comment in it", { "a.py": "class A {\n# alpha\n\nAbout alpha and more." }, { "a.py": `class A {\n# alpha\n\nAbout alpha and more.\n${python("alpha")}` }],
     ];
     for (const [, before, after] of pairs) ask(await build(before), await build(after), { count: 60 });
