@@ -77,14 +77,18 @@ export const RecessLessonPage = memo(function RecessLessonPage({ pack, lesson }:
   }) ?? null;
 });
 
-/** The HUD changes up to fifteen times a second; only the parts that show it subscribe, never the lesson. */
+/** The HUD changes up to fifteen times a second, and only when a figure in it does; only the parts that show it subscribe, never the lesson. */
 type HudStore = { get(): RecessHud; set(value: RecessHud): void; subscribe(listener: () => void): () => void };
 function createHudStore(initial: RecessHud): HudStore {
   let value = initial;
   const listeners = new Set<() => void>();
   return {
     get: () => value,
-    set(next) { value = next; for (const listener of listeners) listener(); },
+    set(next) {
+      const shown = { ...next, combo: Math.round(next.combo * 30) / 30, charge: Math.round(next.charge * 100) / 100, meter: Math.round(next.meter * 100) / 100, boss: Math.round(next.boss * 200) / 200 };
+      if ((Object.keys(shown) as (keyof RecessHud)[]).every(key => Object.is(shown[key], value[key]))) return;
+      value = shown; for (const listener of listeners) listener();
+    },
     subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
   };
 }
