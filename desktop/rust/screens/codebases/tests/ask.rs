@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use common::*;
 use gpui::{
-    MouseButton, Role, point, px,
+    MouseButton, Role, point,
     test::{TestEventExt as _, TestQueryExt as _},
 };
 use keating_frame::{
@@ -18,23 +18,24 @@ use keating_kit::studio::Stage;
 use keating_screen_codebases::SCREEN;
 use serde_json::json;
 
-/// A link in an answer has no name of its own, so this presses down along the middle of the last answer.
+/// A link in an answer has no name of its own, so this presses all over the last answer.
 #[track_caller]
 fn follow_links_until(theatre: &mut Theatre, stage: &Stage<Shell>, words: &str) {
-    let answer = theatre.studio.act(stage, |window, _| window.find_all_by_label("Keating").last().unwrap().bounds());
-    let mut down = px(6.0);
-    while down < answer.size.height {
-        let place = point(answer.left() + answer.size.width * 0.45, answer.top() + down);
+    for place in 0..90 {
+        if theatre.studio.act(stage, |window, _| there(window, words)) {
+            return;
+        }
         theatre.studio.act(stage, |window, cx| {
+            // The page moves when it says something above itself.
+            let answer = window.find_all_by_label("Keating").last().unwrap().bounds();
+            let across = [0.12, 0.45, 0.78][place % 3];
+            let down = answer.size.height * ((place / 3) as f32 / 30.0);
+            let place = point(answer.left() + answer.size.width * across, answer.top() + down);
             window.pointer_move(place, None, cx);
             window.pointer_down(place, MouseButton::Left, cx);
             window.pointer_up(place, MouseButton::Left, cx);
         });
         theatre.studio.wait(stage, Duration::from_millis(10));
-        if theatre.studio.act(stage, |window, _| there(window, words)) {
-            return;
-        }
-        down += px(8.0);
     }
     wait_for(theatre, stage, words);
 }
@@ -94,8 +95,8 @@ fn a_conversation_reads_the_code_and_its_references_open_the_lines() {
     wait(&mut theatre, &stage, "the answer", |_, cx| last_answer(cx).starts_with("A bed is thirsty"));
     wait_for(&mut theatre, &stage, "Copy the answer");
     picture(&mut theatre, &stage, "code-ask-answer");
-    follow_links_until(&mut theatre, &stage, "src/main.ts, 9 lines");
     follow_links_until(&mut theatre, &stage, "Keating pointed at lines that are not in this commit.");
+    follow_links_until(&mut theatre, &stage, "src/main.ts, 9 lines");
     press(&mut theatre, &stage, Role::Button, "Put this away");
 
     // The learner wants answers only, and takes a line along.
@@ -132,4 +133,35 @@ fn a_conversation_reads_the_code_and_its_references_open_the_lines() {
     theatre.studio.click(&list, name.split(['“', '”']).nth(1).unwrap());
     wait_for(&mut theatre, &list, "Guide me");
     wait_for(&mut theatre, &list, "Go to source");
+}
+
+#[test]
+fn a_conversation_goes_on_when_the_code_has_moved_on() {
+    let mut theatre = with_tutor(Play(vec![
+        Line::Say("The dry days are counted here [src/water.ts:7]."),
+        Line::Then(|step| {
+            assert!(step.system.contains("The code has been brought up to date since"));
+            Line::Say("Now they are counted there [src/water.ts:9].")
+        }),
+    ]));
+    theatre.connect();
+    let folder = garden(&theatre);
+    let stage = theatre.open(at(&format!("folder:{}", folder.display())), wide());
+    wait_for(&mut theatre, &stage, "How it got here");
+    press(&mut theatre, &stage, Role::Button, "Ask about it");
+    wait_for(&mut theatre, &stage, "Copy the answer");
+
+    let water = std::fs::read_to_string(folder.join("src/water.ts")).unwrap();
+    std::fs::write(folder.join("src/water.ts"), format!("// Rain counts too.\n\n{water}")).unwrap();
+    git(&folder, &["commit", "-qam", "Say that rain counts too"], "2024-03-05T10:00:00Z");
+    press(&mut theatre, &stage, Role::Button, "Look whether the code has moved on");
+    wait_for(&mut theatre, &stage, "This is commit ");
+    wait_for(&mut theatre, &stage, "Copy the answer");
+    follow_links_until(&mut theatre, &stage, "This was written about commit ");
+    picture(&mut theatre, &stage, "code-ask-moved");
+    theatre.studio.click(&stage, "Message Keating");
+    theatre.studio.write(&stage, "And now?");
+    theatre.studio.press(&stage, "enter");
+    wait(&mut theatre, &stage, "the second answer", |_, cx| last_answer(cx).starts_with("Now they are"));
+    follow_links_until(&mut theatre, &stage, "src/water.ts, 10 lines");
 }

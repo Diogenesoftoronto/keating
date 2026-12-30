@@ -80,6 +80,21 @@ pub fn large(theatre: &mut Theatre, stage: &Stage<Shell>, name: &str) {
     theatre.studio.choose(stage, Choices { scheme: Scheme::Light, ..Choices::default() });
 }
 
+/// Runs git in a repository of a test, at the given time and with none of the settings of this computer.
+pub fn git(folder: &std::path::Path, words: &[&str], when: &str) {
+    let done = std::process::Command::new("git")
+        .args(["-c", "user.name=Ada Example", "-c", "user.email=ada@example.org", "-c", "commit.gpgsign=false"])
+        .args(words)
+        .current_dir(folder)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_AUTHOR_DATE", when)
+        .env("GIT_COMMITTER_DATE", when)
+        .output()
+        .expect("git is there");
+    assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stderr));
+}
+
 /// A small repository in the test's own folder, with a history that says why.
 pub fn garden(theatre: &Theatre) -> std::path::PathBuf {
     let folder = theatre.folder().join("garden");
@@ -88,20 +103,8 @@ pub fn garden(theatre: &Theatre) -> std::path::PathBuf {
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(file, text).unwrap();
     };
-    let git = |words: &[&str], day: u32| {
-        let when = format!("2024-0{}-0{}T10:00:00Z", 1 + day / 9, 1 + day % 9);
-        let done = std::process::Command::new("git")
-            .args(["-c", "user.name=Ada Example", "-c", "user.email=ada@example.org", "-c", "commit.gpgsign=false"])
-            .args(words)
-            .current_dir(&folder)
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_AUTHOR_DATE", &when)
-            .env("GIT_COMMITTER_DATE", &when)
-            .output()
-            .expect("git is there");
-        assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stderr));
-    };
+    let git =
+        |words: &[&str], day: u32| git(&folder, words, &format!("2024-0{}-0{}T10:00:00Z", 1 + day / 9, 1 + day % 9));
     write("README.md", "# Garden\n\nGarden tells you which bed needs water today.\n");
     write(
         "package.json",
