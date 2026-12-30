@@ -474,5 +474,8 @@ html[data-high-contrast=true] .cb { --line: var(--ink); --line-soft: var(--ink-s
   .cb-open > div { flex-wrap: wrap; }
   .cb-open .k-button { flex: 1 1 100%; }
 }
+/* The button in the corner of a card is as large as a finger there, so that the name beside it keeps its height free. */
+@media (pointer: coarse) { :is(.cb-open, .cb-follow) .k-button { min-height: 44px; } }
+@media (pointer: coarse) { .cb-shelf b { min-height: 1.65rem; padding-inline-end: 2.2rem; } }
 @media (pointer: coarse) { .cb-entry h3 a { display: inline-block; min-height: 44px; padding-top: .3rem; } }
 html[data-dyslexia-font=true] :is(.cb-hero > p, .cb-entry h3, .cb-entry-why p) { font-family: "Atkinson Hyperlegible", sans-serif; }

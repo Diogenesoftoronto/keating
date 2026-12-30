@@ -244,6 +244,17 @@ test.concurrent("the history of a repository fits on a phone, with each part nam
 	}
 });
 
+test.concurrent("on a phone the first page gives a finger room, and the button to remove a repository lies over nothing", async () => {
+	const { page, close } = await open("/code/", { viewport: { width: 390, height: 844 }, hasTouch: true });
+	const card = page.getByRole("region", { name: "Carry on" }).getByRole("listitem");
+	const box = async (of: { boundingBox(): Promise<{ y: number; height: number } | null> }) => (await of.boundingBox())!;
+	const [remove, bar] = [await box(card.getByRole("button", { name: /^Remove / })), await box(card.locator(".k-meter"))];
+	expect(remove.height).toBeGreaterThanOrEqual(44);
+	expect(remove.y + remove.height).toBeLessThanOrEqual(bar.y + 1);
+	expect((await box(page.getByRole("button", { name: "Open", exact: true }))).height).toBeGreaterThanOrEqual(44);
+	await close();
+});
+
 test.concurrent("a link to a file that is not there says so, and marks no other file", async () => {
 	const { page, close } = await open("/code/acme/jotter?view=files&path=src/gone/away.ts&lines=4-6");
 	await page.getByText("That file is not here").waitFor();
