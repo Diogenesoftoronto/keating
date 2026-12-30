@@ -6,7 +6,7 @@ use std::{
 };
 
 use gpui::{App, AppContext as _, Entity, Global, Task, TaskExt as _, WeakEntity};
-use keating_core::{offline::Offline, workspace::Workspace};
+use keating_core::{offline::Offline, pages::Pages, workspace::Workspace};
 use keating_store::Store;
 use keating_tutor::{answers::Answers, models::News, notorganic::Account, search::Search};
 use tokio::{runtime::Handle, task::JoinHandle};
@@ -27,6 +27,8 @@ pub struct Keating {
     pub(crate) news: Option<Arc<News>>,
     pub(crate) offline: OnThisComputer,
     pub(crate) browser: Browser,
+    /// What the learner's browser shows for the app.
+    pub(crate) pages: Arc<Pages>,
     /// The lessons that are open, also while another screen is shown.
     pub lessons: Entity<Lessons>,
     /// Who the learner can ask. Nothing until it has been read.
@@ -106,6 +108,7 @@ pub fn init(store: Store, services: Services, screens: &'static [Screen], runtim
         news,
         offline: offline.into(),
         browser,
+        pages: Arc::default(),
         lessons,
         connected: None,
         readings: 0,
