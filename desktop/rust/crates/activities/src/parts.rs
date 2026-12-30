@@ -1,9 +1,13 @@
 //! Small pieces that the activities share.
 
 use gpui::{
-    App, Div, ElementId, Hsla, IntoElement, RenderOnce, Role, SharedString, Window, base, div, prelude::*, relative,
+    AnyElement, App, Context, Div, ElementId, EventEmitter, Hsla, IntoElement, RenderOnce, Role, SharedString, Window,
+    base, div, prelude::*, relative,
 };
-use keating_kit::{ActiveLook as _, Dress as _, Glyph, Named, dress, glyph, heading, icon, named, rem};
+use keating_contracts::activity::Deed;
+use keating_kit::{ActiveLook as _, Dress as _, Glyph, Named, button, dress, glyph, heading, icon, named, rem};
+
+use crate::Act;
 
 /// A ground that lies deeper than the paper, to write on or for plain text.
 pub(crate) fn well(cx: &App) -> Div {
@@ -31,6 +35,26 @@ pub(crate) fn state(words: impl Into<SharedString>, colour: Hsla, cx: &App) -> N
 /// Says that the learner's work is kept.
 pub(crate) fn kept(words: impl Into<SharedString>, cx: &App) -> Named {
     state(words, cx.colours().green_deep, cx)
+}
+
+/// Puts a part among the learner's materials, or says that it is there.
+pub(crate) fn saving<V: EventEmitter<Act>>(
+    node: &str,
+    title: &str,
+    is_saved: bool,
+    is_open: bool,
+    cx: &Context<V>,
+) -> AnyElement {
+    if is_saved {
+        return kept("Saved to Materials", cx).into_any_element();
+    }
+    let act = Act { node: node.to_owned(), deed: Deed::SaveArtifact, sentence: format!("Saved {title}") };
+    button("save", "Save to Materials")
+        .small()
+        .glyph(Glyph::Save)
+        .disabled(!is_open)
+        .on_click(cx.listener(move |_, _, _, cx| cx.emit(act.clone())))
+        .into_any_element()
 }
 
 /// The last page of an activity: that it is done, and what came of it.
@@ -61,6 +85,36 @@ pub(crate) fn part_title(glyph: Glyph, title: impl Into<SharedString>, end: Opti
         .child(div().flex_none().text_color(cx.colours().green_deep).child(icon(glyph).size(13.0)))
         .child(heading(4, title, cx).flex_1().min_w_0().text_size(rem(0.625)).line_height(relative(1.4)))
         .children(end.map(|end| fact(end, cx).flex_none()))
+}
+
+/// A question in a list of all of them, with words that say how it stands. A press leads to it.
+pub(crate) fn question_row(
+    index: usize,
+    title: SharedString,
+    marks: impl IntoIterator<Item = (&'static str, Hsla)>,
+    cx: &App,
+) -> base::Button {
+    let of = cx.colours();
+    let marks: Vec<_> = marks.into_iter().collect();
+    let said = marks.iter().map(|(word, _)| *word).collect::<Vec<_>>().join(", ");
+    base::Button::new(("question", index))
+        .accessibility_label(format!("Question {}, {said}: {title}", index + 1))
+        .justify_start()
+        .gap(rem(0.34))
+        .py(rem(0.3))
+        .px(rem(0.1))
+        .border_t_1()
+        .border_color(of.line_soft)
+        .ui(0.6, cx)
+        .line_height(relative(1.45))
+        .cursor_pointer()
+        .hover(|style| style.bg(of.wash))
+        .focus_visible(|style| style.inner_focus_line(of.green_deep))
+        .child(div().flex_none().w(rem(0.95)).mono(0.5, cx).text_color(of.ink_soft).child(format!("{}.", index + 1)))
+        .child(div().flex_1().min_w_0().truncate().child(title))
+        .children(
+            marks.into_iter().map(|(word, colour)| div().flex_none().mono(0.5, cx).text_color(colour).child(word)),
+        )
 }
 
 type OnTick = Box<dyn Fn(&mut Window, &mut App)>;
