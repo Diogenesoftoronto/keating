@@ -375,11 +375,13 @@ interface Term {
   kin: Set<string>;
 }
 
-/** Phrase-broken token stream: maths and code break phrases, emphasis contributes its words. */
+/** Phrase-broken token stream: maths, code and an italic phrase break it, other emphasis contributes its words. */
 function tokensOf(doc: Doc): { tokens: string[]; surface: string[] } {
   const flat = doc.masked.replace(PH, (_, char: string) => {
     const span = doc.spans[phIndex(char)];
-    return span && (span.kind === "bold" || span.kind === "italic") ? ` ${recessPlainText(span.inner)} ` : " | ";
+    if (!span || (span.kind !== "bold" && span.kind !== "italic")) return " | ";
+    const words = recessPlainText(span.inner), edge = span.kind === "italic" && /\s/.test(words.trim()) ? "|" : ""; // "at night *buenas noches*" is no "night buenas"
+    return ` ${edge} ${words} ${edge} `;
   });
   const tokens: string[] = [], surface: string[] = [];
   for (const phrase of flat.split(/[^\p{L}\p{M}\p{N}'’\- ]+/u)) {
