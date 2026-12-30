@@ -78,10 +78,20 @@ describe("help", () => {
 		const [recallQuestion] = materialFor("recall").questions as [MaterialQuestion];
 		await recordRead(store, "c1", "recall", recallAt);
 		const recall = selfPacedCourse().activities[2]!;
-		expect(hasFreshNotes(recall, await store.listEvidence("c1"), recallAt + 1)).toBe(true);
+		expect(hasFreshNotes(selfPacedCourse(), recall, await store.listEvidence("c1"), recallAt + 1)).toBe(true);
 		expect(await answer(recallQuestion, recallAt + 1, {}, none, "recall")).toMatchObject({ kind: "assisted" });
 		expect(await answer(recallQuestion, recallAt + 13 * HOUR, {}, none, "recall")).toMatchObject({ kind: "recall" });
 		expect((await answers()).at(-1)).toMatchObject({ activityId: "recall", verdict: "met" });
+	});
+
+	test("notes of the work that is asked about help from memory as much as its own", async () => {
+		const { store, answer } = await underWay(true);
+		const recallAt = T0 + (RECALL_DELAY_HOURS + 1) * HOUR;
+		const [first, second] = materialFor("recall").questions as [MaterialQuestion, MaterialQuestion];
+		// It goes back to the practice, and the practice to these.
+		await recordRead(store, "c1", "idea", recallAt);
+		expect(await answer(first, recallAt + 1, {}, none, "recall")).toMatchObject({ kind: "assisted" });
+		expect(await answer(second, recallAt + 13 * HOUR, {}, none, "recall")).toMatchObject({ kind: "recall" });
 	});
 
 	test("practice may follow right after reading", async () => {

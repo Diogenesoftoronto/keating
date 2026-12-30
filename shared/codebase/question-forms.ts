@@ -283,6 +283,17 @@ export class Examiner {
     return steps;
   }
 
+  /** Those that run when their line is reached. Go and Swift can put one off until the function ends, and Go can hand one to a thread of its own. */
+  private inTurn(on: Declared): readonly Step[] {
+    const steps = this.steps(on);
+    const { language } = this.project.file(on.file);
+    if (language !== "go" && language !== "swift") return steps;
+    const { masked } = this.project.analysis(on.file)!;
+    const from = this.project.analysis(on.file)!.lineStarts[on.symbol.line - 1]!;
+    const aside = [...this.code(on).matchAll(/\b(?:defer|go)\s+func\b[^{]*\{|\bdefer\s*\{|\b(?:defer|go)\s[^(\n]*\(/g)].map(({ 0: opened, index }) => ({ start: from + index, end: closing(masked, from + index + opened.length - 1) }));
+    return steps.filter(({ at }) => !aside.some(({ start, end }) => start <= at && at < end));
+  }
+
   /** Functions that use a declaration, with the place where each does: those whose name tells them apart, or all of them. */
   usersOf(on: Declared, isAll = false): Array<{ from: Declared; use: Reference }> {
     const { file, symbol } = on;
@@ -558,7 +569,7 @@ export class Examiner {
 
   /** "Which of these does `main` call first?" */
   callsFirst(on: Declared): Candidate | null {
-    const steps = this.steps(on);
+    const steps = this.inTurn(on);
     const [first] = steps;
     if (steps.length < 2 || !first) return null;
     const about = this.key(on);
@@ -582,7 +593,7 @@ export class Examiner {
   callOrder(on: Declared): Candidate | null {
     const code = this.code(on);
     const chosen: Step[] = [];
-    for (const step of this.steps(on)) {
+    for (const step of this.inTurn(on)) {
       const last = chosen.at(-1);
       if (wordCount(code, step.to.symbol.name) === 1 && (!last || (step.line > last.line && step.at >= last.end))) chosen.push(step);
     }

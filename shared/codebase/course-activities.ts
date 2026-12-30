@@ -5,7 +5,7 @@
  * around it changes.
  */
 import { baseName, isExamplePath } from "./classify.js";
-import { hide, isFunction, same, wordOf, type Body, type Call, type CourseCode, type Site } from "./course-code.js";
+import { hide, isFunction, same, SCRIPTS, wordOf, type Body, type Call, type CourseCode, type Site } from "./course-code.js";
 import type {
   ArrangeActivity, CardsActivity, ExplainActivity, ImpactActivity, QuestionActivity, ReadActivity, TraceActivity, TraceStep, WireActivity, WireEdge,
 } from "./course-types.js";
@@ -247,7 +247,7 @@ function madeNames(statement: string, language: string): string[] {
   const first = (...patterns: RegExp[]) => { for (const pattern of patterns) { const made = pattern.exec(text)?.[1]; if (made !== undefined) return several(made); } return []; };
   switch (language) {
     case "typescript": case "javascript": case "vue": case "svelte": case "astro":
-      return first(/^(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*[:=;]/, /^(?:const|let|var)\s*([[{][^=]*[\]}])\s*(?::[^=]+)?=/, /^(?:async\s+)?function\*?\s+(\w+)/);
+      return first(/^(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*[:=;]/, /^(?:const|let|var)\s*([[{][^=]*[\]}])\s*(?::[^=]+)?=/);
     case "python": return first(/^with\b[^\n]*\bas\s+(\w+)\s*:/, /^def\s+(\w+)/, /^([A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)*)\s*(?::[^=\n]+)?=(?!=)/);
     case "go": return first(/^([A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)*)\s*:=/, /^var\s+(\w+)/);
     case "rust": return first(/^let\s+(?:mut\s+)?([^=;:]+?)\s*(?::[^=]+)?=/);
@@ -278,8 +278,11 @@ function blocksOf(body: Body, language: string, given: ReadonlySet<string>): { b
   const blocks = [body.statements[0]!];
   const needs: string[] = [];
   const checks: string[] = [];
+  // A script reads its functions before it runs a line, so one that is declared here could stand anywhere.
+  const isHoisted = (at: number) => SCRIPTS.has(language) && /^(?:async\s+)?function\b/.test(body.code[at]!.trim());
   for (let at = 1; at < body.statements.length; at += 1) {
     const before = at - 1;
+    if (isHoisted(at)) { blocks[blocks.length - 1] += `\n${body.statements[at]!}`; continue; }
     const needed = made[before]!.find((name) => known.get(name) === before && read[at]!.has(name));
     const checked = needed === undefined && isCheck(body.code[before]!) && !isCheck(body.code[at]!)
       ? [...read[before]!].find((name) => (given.has(name) || (known.get(name) ?? before) < before) && read[at]!.has(name)) : undefined;
@@ -620,6 +623,9 @@ export function whoCalls(maker: Maker, site: Site, scope: readonly number[]): Qu
   }, [reader.cite(right.caller.file, right.line, right.line)]);
 }
 
+/** A statement whose calls need not run, or not when its line is reached: a branch, a loop, a function of its own, work that Go or Swift puts off. */
+const ASIDE = /^\s*(?:if|for|while|switch|match|try|unless|elif|else|with|do|case|when|def|class|defer|go)\b|=>|\bfunction\b|\blambda\b|\bfunc\s*\(/;
+
 /** The calls of one function, in the order it writes them. Only calls every run comes past in turn are asked about. */
 export function callOrder(maker: Maker, site: Site): QuestionActivity | null {
   const { code: reader } = maker;
@@ -627,9 +633,10 @@ export function callOrder(maker: Maker, site: Site): QuestionActivity | null {
   if (!body || lineSpan(site) > 90) return null;
   const seen = new Map<string, number>();
   for (const { name, line } of reader.calls(site)) if (!DULL.test(name) && !seen.has(name)) seen.set(name, line);
-  const straight = [...seen].filter(([name]) => body.code.some((statement) => !/^\s*(?:if|for|while|switch|match|try|unless|elif|else|with|do|case|when)\b/.test(statement) && !/=>|\bfunction\b|\blambda\b|\bfunc\s*\(/.test(statement) && wordOf(name).test(statement)));
-  const lines = new Set(straight.map(([, line]) => line));
-  if (straight.length < 3 || lines.size !== straight.length) return null;
+  const written = (name: string) => body.code.findIndex((statement) => wordOf(name).test(statement));
+  const straight = [...seen].filter(([name]) => { const at = written(name); return at >= 0 && !ASIDE.test(body.code[at]!); });
+  // Of two calls in one statement, the one written first can well run last.
+  if (straight.length < 3 || new Set(straight.map(([name]) => written(name))).size !== straight.length) return null;
   const id = idOf("order", keyOf(maker, site));
   const asked = straight.slice(0, 5).map(([name]) => name);
   let items = shuffled(asked, chance(maker, id));

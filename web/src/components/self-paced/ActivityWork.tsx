@@ -4,7 +4,7 @@ import { KeatingGlyph } from "../../design-system/glyphs";
 import { Button, EmptyState, Note } from "../../design-system/kit";
 import type { CodeTexts } from "../../keating/codebase/library";
 import { ACTIVITY_LABELS, completionCondition, RIGHT_ANSWERS, type ActivityMaterial, type ActivityProgress, type CourseEvidence, type CourseSource, type SelfPacedCourse, type Verdict } from "../../keating/self-paced/contract";
-import { compareAnswer, hasFreshNotes, isAnswerFresh, recordOutcome, recordRead, reviewAnswer, submitAnswer } from "../../keating/self-paced/controller";
+import { compareAnswer, hasFreshNotes, isAnswerFresh, recordOutcome, recordRead, reviewAnswer, sawNotes, submitAnswer } from "../../keating/self-paced/controller";
 import { prepareAgain } from "../../keating/self-paced/jobs";
 import { canSettle, documentOf, isKeyed, outcomeOf, verdictOf, type Outcome } from "../../keating/self-paced/questions";
 import { selfPacedStore as store } from "../../keating/self-paced/store";
@@ -77,6 +77,10 @@ export function ActivityWork({ course, item, material, evidence, isChanging, now
 	const latest = useRef(evidence);
 	latest.current = evidence;
 	const files = useRepositoryFiles(course.source);
+	const isSeen = sawNotes(new Set([activity.id]), evidence, now);
+	/** Notes that were read before are on the screen again. Whatever asks about them from memory has to wait anew. */
+	const isReread = material !== undefined && !isAssessed && isDone && !isSeen;
+	useEffect(() => { if (isReread) recordRead(store(), course.id, activity.id).then(onChanged, () => undefined); }, [isReread, course.id, activity.id]);
 	if (!material) return <EmptyState role="status" heading="This activity is not prepared yet.">It appears here as soon as it is ready.</EmptyState>;
 
 	const { source } = course;
@@ -85,7 +89,7 @@ export function ActivityWork({ course, item, material, evidence, isChanging, now
 	const to = (id: string) => own.filter(({ questionId }) => questionId === id);
 	const help = (hintShown = false) => ({ hintShown, materialVisible: isAssessed && isNotesOpen });
 	const where = { courseId: course.id, activityId: activity.id };
-	const isFresh = hasFreshNotes(activity, evidence, now);
+	const isFresh = hasFreshNotes(course, activity, evidence, now);
 	const headingOf = (index: number) => isAssessed ? `Question ${index + 1}` : questions.length > 1 ? `Check yourself, question ${index + 1} (optional)` : "Check yourself (optional)";
 	const noteOn = (id: string) => !isAssessed ? undefined
 		: isNotesOpen ? "The notes are open, so this counts as “with help”."
@@ -94,7 +98,7 @@ export function ActivityWork({ course, item, material, evidence, isChanging, now
 		: undefined;
 	const showNotes = () => {
 		setNotesOpen(!isNotesOpen);
-		if (!isNotesOpen && !isDone && !isFresh) void run(() => recordRead(store(), course.id, activity.id), "That the notes were opened could not be saved.");
+		if (!isNotesOpen && !isSeen) void run(() => recordRead(store(), course.id, activity.id), "That the notes were opened could not be saved.");
 	};
 	/** A run that comes no further than the one before is not worth a line of its own. */
 	const record = (node: UiDocumentNode, outcome: Outcome) => {

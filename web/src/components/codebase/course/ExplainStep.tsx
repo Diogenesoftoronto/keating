@@ -1,16 +1,18 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { ExplainActivity } from "../../../../../shared/codebase/index.js";
 import { Button, Loading, TextArea } from "../../../design-system/kit";
+import { repositoryKey } from "../../../keating/codebase/address";
 import { reviewAccount } from "../../../keating/codebase/course-judge";
-import { evidenceNow, NO_HELP } from "../../../keating/codebase/course-progress";
+import { evidenceNow, isRested, NO_HELP } from "../../../keating/codebase/course-progress";
 import type { BrowserQuestionJudgement } from "../../../keating/judgement/browser-grading";
 import { creditOf } from "../../../keating/self-paced/marking";
 import { CodeSpans } from "../../lesson/CodeSpans";
+import { readAnswerDraft, writeAnswerDraft } from "../../self-paced/answer-draft";
 import { JudgeNote } from "../../self-paced/JudgeNote";
 import { CodeProse } from "../CodeProse";
 import { useDesk } from "../desk";
 import { WrittenWords } from "../WrittenWords";
-import type { StepProps } from "./Step";
+import { AskedAgain, type StepProps } from "./Step";
 import { useWork } from "./study";
 
 /** Words an explanation needs before there is something to compare. */
@@ -25,10 +27,13 @@ const LONGEST = 4000;
  */
 export function ExplainStep({ unit, activity, next }: StepProps<ExplainActivity>) {
 	const desk = useDesk();
-	const { before, settle } = useWork(unit, activity);
+	const { before, settle, again } = useWork(unit, activity);
 	const field = useId();
-	const [words, setWords] = useState("");
-	const [phase, setPhase] = useState<"writing" | "comparing" | "done">(before ? "done" : "writing");
+	const course = repositoryKey(desk.repo);
+	const [words, setText] = useState(() => readAnswerDraft(course, activity.id));
+	const setWords = (value: string) => { setText(value); writeAnswerDraft(course, activity.id, value); };
+	const [rested] = useState(() => isRested(before, Date.now()));
+	const [phase, setPhase] = useState<"writing" | "comparing" | "done">(before && !rested && !words ? "done" : "writing");
 	const [covered, setCovered] = useState<ReadonlySet<number>>(new Set());
 	const [review, setReview] = useState<BrowserQuestionJudgement | "asking" | undefined>();
 	const [help, setHelp] = useState(NO_HELP);
@@ -40,6 +45,7 @@ export function ExplainStep({ unit, activity, next }: StepProps<ExplainActivity>
 	const show = () => {
 		// The points come into view now, so what helped is settled before they do.
 		setHelp(desk.help?.since(activity.id) ?? NO_HELP);
+		desk.help?.reveal(activity.id);
 		setPhase("comparing");
 		requestAnimationFrame(() => compare.current?.focus({ preventScroll: false }));
 		if (!words.trim()) return;
@@ -53,6 +59,7 @@ export function ExplainStep({ unit, activity, next }: StepProps<ExplainActivity>
 		const credit = judged ?? covered.size / activity.points.length;
 		settle({ credit, words: words.trim() || "I don't know", by: judged === undefined ? "learner" : "model", kind: judged === undefined ? "assisted" : evidenceNow(unit, before, help, Date.now()) });
 		asking.current?.abort();
+		writeAnswerDraft(course, activity.id, "");
 		setPhase("done");
 		next.run();
 	};
@@ -63,6 +70,7 @@ export function ExplainStep({ unit, activity, next }: StepProps<ExplainActivity>
 	})}</ul>;
 
 	return <div className="cb-question cc-explain">
+		{rested && phase === "writing" && !words && <AskedAgain before={before!} next={next} />}
 		<p className="cb-prompt"><CodeSpans text={activity.prompt} /></p>
 		{phase === "writing" ? <>
 			<label className="k-sr" htmlFor={field}>Your explanation</label>
@@ -74,7 +82,7 @@ export function ExplainStep({ unit, activity, next }: StepProps<ExplainActivity>
 			{typeof review === "object" && <JudgeNote judgement={review} answer={words} />}
 			<section ref={compare} tabIndex={-1} className="cc-compare"><h4>{phase === "comparing" && words ? "What a full answer says. Tick what yours said too." : "What a full answer says"}</h4>{points}</section>
 			<div className="cb-actions">{phase === "comparing" ? <Button variant="primary" glyph="right" onClick={finish}>{next.label}</Button> : <Button variant="primary" glyph="right" onClick={next.run}>{next.label}</Button>}
-				{phase === "done" && <Button variant="ghost" glyph="undo" onClick={() => { setWords(""); setCovered(new Set()); setReview(undefined); setPhase("writing"); }}>Say it again</Button>}
+				{phase === "done" && <Button variant="ghost" glyph="undo" onClick={() => { again(); setWords(""); setCovered(new Set()); setReview(undefined); setPhase("writing"); }}>Say it again</Button>}
 				{phase === "comparing" && <span className="cb-faint">{words ? "Comparing for yourself is practice. The checkpoint asks without the answer beside it." : "Read them, then say it again when you come back."}</span>}</div>
 		</>}
 	</div>;

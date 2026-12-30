@@ -7,6 +7,7 @@ import type { ActivityRecord } from "../../../keating/codebase/course-progress";
 import { CodeSpans } from "../../lesson/CodeSpans";
 import { CodeProse } from "../CodeProse";
 import { useDesk } from "../desk";
+import { ago } from "../labels";
 import { WrittenWords } from "../WrittenWords";
 import { useStudy } from "./study";
 import { stepKind } from "./words";
@@ -75,6 +76,12 @@ export function LessonIntro({ lesson }: { lesson: CourseLesson }) {
 		<p><CodeSpans text={lesson.aim} /></p>
 		{lesson.reason && <Reason reason={lesson.reason} />}
 	</section>;
+}
+
+/** Above something the learner answered on another day: it is asked again, and its answer stays away until they have tried. */
+export function AskedAgain({ before, next }: { before: ActivityRecord; next: Onward }) {
+	const { now } = useStudy();
+	return <p className="cb-faint">You answered this {ago(before.at, now)}{before.credit === 1 ? " and had it right" : ""}. Try it again from memory, or <button type="button" className="cb-link" onClick={next.run}>go on</button>.</p>;
 }
 
 export interface VerdictProps {

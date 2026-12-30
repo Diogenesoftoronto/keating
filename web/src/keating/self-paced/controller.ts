@@ -116,9 +116,25 @@ export async function recordRead(store: SelfPacedStore, courseId: string, activi
 /** Whether something was on screen so lately that giving it back shows nothing about memory. */
 const isFresh = (at: number, now: number): boolean => now < recallOpensAt(at);
 
-/** Whether the notes of an activity were seen so lately that an answer from memory is not one. Practice may be done right after reading. */
-export const hasFreshNotes = (activity: CourseActivity, evidence: readonly CourseEvidence[], now: number): boolean =>
-	(activity.kind === "recall" || activity.kind === "transfer") && evidence.some((item) => item.activityId === activity.id && item.kind === "exposure" && !item.questionId && isFresh(item.at, now));
+/** Whether the notes of one of these activities were seen a short while ago. */
+export const sawNotes = (activityIds: ReadonlySet<string>, evidence: readonly CourseEvidence[], now: number): boolean =>
+	evidence.some((item) => activityIds.has(item.activityId) && item.kind === "exposure" && !item.questionId && isFresh(item.at, now));
+
+/** An activity and everything it builds on. */
+function upTo({ activities }: SelfPacedCourse, { id }: CourseActivity): Set<string> {
+	const ids = new Set([id]);
+	// A set goes on to what is added while it is walked.
+	for (const one of ids) for (const before of activities.find((other) => other.id === one)?.dependsOn ?? []) ids.add(before);
+	return ids;
+}
+
+/**
+ * Whether notes were seen so lately that an answer from memory is not one: its
+ * own, or for recall those of the work it goes back to. Practice may be done
+ * right after reading.
+ */
+export const hasFreshNotes = (course: SelfPacedCourse, activity: CourseActivity, evidence: readonly CourseEvidence[], now: number): boolean =>
+	(activity.kind === "recall" || activity.kind === "transfer") && sawNotes(activity.kind === "recall" ? upTo(course, activity) : new Set([activity.id]), evidence, now);
 
 /** Whether a question was answered, and its answer shown, so lately that answering it again says little. */
 export const isAnswerFresh = (questionId: string, evidence: readonly CourseEvidence[], now: number): boolean => evidence.some((item) => item.questionId === questionId && isFresh(item.at, now));
@@ -168,7 +184,7 @@ export async function submitAnswer(store: SelfPacedStore, input: AnswerInput & {
 	if (!question) throw new CourseValidationError("That question is no longer part of this course.");
 	if (!responseHasAnswer(response)) throw new CourseValidationError("Write an answer first.");
 	const { course, activity, evidence } = await openActivity(store, input, now);
-	const help = { ...input.help, materialVisible: input.help.materialVisible || hasFreshNotes(activity, evidence, now) || isAnswerFresh(question.id, evidence, now) };
+	const help = { ...input.help, materialVisible: input.help.materialVisible || hasFreshNotes(course, activity, evidence, now) || isAnswerFresh(question.id, evidence, now) };
 	const credit = isKeyed(question) ? gradeQuestionResponse(question, response) : undefined;
 	const saved: CourseEvidence = {
 		id: newId("ev", now), courseId: course.id, activityId: activity.id, kind: evidenceKindFor(activity.kind, help), at: now,
@@ -215,7 +231,7 @@ export async function recordOutcome(store: SelfPacedStore, input: AnswerInput & 
 	const now = options.now ?? Date.now();
 	const { course, activity, evidence } = await openActivity(store, input, now);
 	const { answer, credit } = input.outcome;
-	const help = { ...input.help, materialVisible: input.help.materialVisible || hasFreshNotes(activity, evidence, now) || (!KEEPS_ITS_ANSWER.has(node.type) && isAnswerFresh(node.id, evidence, now)) };
+	const help = { ...input.help, materialVisible: input.help.materialVisible || hasFreshNotes(course, activity, evidence, now) || (!KEEPS_ITS_ANSWER.has(node.type) && isAnswerFresh(node.id, evidence, now)) };
 	const saved: CourseEvidence = {
 		id: newId("ev", now), courseId: course.id, activityId: activity.id, kind: evidenceKindFor(activity.kind, help), at: now, questionId: node.id,
 		prompt: "title" in node && node.title ? node.title : activity.title, answer: answer.slice(0, COURSE_LIMITS.answer), help,
