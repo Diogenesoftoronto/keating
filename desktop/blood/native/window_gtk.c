@@ -1211,6 +1211,11 @@ void kw_show(uint32_t id) {
 		return;
 	}
 	part->at_end = TRUE;
+	// Whoever is shown a part of a scroll wants to see that part, and not the end.
+	for (GtkWidget *at = gtk_widget_get_parent(part->widget); at; at = gtk_widget_get_parent(at)) {
+		Part *around = g_object_get_data(G_OBJECT(at), "part");
+		if (around) around->at_end = FALSE;
+	}
 	int *frames = g_new(int, 1);
 	*frames = 1;
 	gtk_widget_add_tick_callback(part->widget, on_seen, frames, g_free);

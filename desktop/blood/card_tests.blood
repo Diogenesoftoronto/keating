@@ -98,6 +98,20 @@ test "no clock runs while the learner is elsewhere, or the tutor writes" {
     assert round_of(a).times(92_000).whole == 2_000 && round_of(a).at == 0
 }
 
+test "a quiz that is closed can be read and not used" {
+    let json = ""
+    for segments in lesson_with(a_quiz(THREE)).pieces.lookup_str("lesson") ?? [] {
+        for segment in segments { if segment is .Activity { document, .. } { json = document.json.clone() } }
+    }
+    for (state, open) in [("ready", true), ("completed", false), ("failed", false)] {
+        let a = lesson_with("```keating-ui id=q lifecycle=resumable\n${json.replace("\"lifecycle\":\"ready\"", "\"lifecycle\":\"$state\"")}\n```")
+        assert sheet_of(a).questions.len() == 3
+        assert a.next_change().is_some() == open
+        choose(mut a, 0, 0, 500)
+        assert a.answer(sheet_of(a), sheet_of(a).questions[0]).chosen.is_empty() != open
+    }
+}
+
 test "a choice is checked once, and again when it has changed" {
     let a = lesson_with(a_quiz(THREE))
     assert main_words(a) == "Next"

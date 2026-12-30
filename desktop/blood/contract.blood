@@ -201,8 +201,33 @@ const NAMED_ONLY: [str; 13] = [
     "language-practice", "goal", "artifact", "media", "task", "simulation", "coding-challenge", "lab", "manipulative", "interactive", "music-lab", "handoff", "elsewhere",
 ]
 
-/// Whether the parts of a document are what they should be, and can be told apart.
+const DOCUMENT_FIELDS: [str; 11] = ["schemaVersion", "id", "revision", "lifecycle", "retention", "supportedSurfaces", "title", "description", "nodes", "createdAt", "updatedAt"]
+const LIFECYCLES: [str; 7] = ["draft", "streaming", "ready", "submitted", "completed", "failed", "cancelled"]
+const SURFACES: [str; 4] = ["web", "desktop", "mobile", "terminal"]
+
+/// Milliseconds since 1970 of a time as the contract writes it: in UTC, with or without the milliseconds.
+priv fn contract_time(value: std.json.Value) -> Option<u64> {
+    let text = value.as_str()?
+    let at = (try std.time.parse_rfc3339(text)).ok()?.ns / 1_000_000
+    if at < 0 { return .None }
+    let whole = iso_time(at.to_u64())
+    if text == whole || text == whole.replace(".000Z", "Z") { .Some(at.to_u64()) } else { .None }
+}
+
+/// Whether what a document says about itself is what it should be.
+priv fn has_sound_header(document: std.json.Value) -> bool {
+    let surfaces = texts_at(document, "supportedSurfaces")
+    let (.Some(made), .Some(changed_at)) = (contract_time(field_of(document, "createdAt")), contract_time(field_of(document, "updatedAt"))) else { return false }
+    has_only(document, DOCUMENT_FIELDS) && has(document, "schemaVersion", { value => value.as_f64() == .Some(1.0) }) && has(document, "id", is_contract_name)
+        && has(document, "revision", { value => is_count(value, 0.0, LAST_WHOLE) }) && one_of(text_at(document, "lifecycle"), LIFECYCLES)
+        && may_have(document, "retention", { value => one_of(value.as_str() ?? "", ["ephemeral", "resumable", "workspace"]) })
+        && !surfaces.is_empty() && has(document, "supportedSurfaces", { value => value.len() == surfaces.len() }) && surfaces.all({ name => one_of(name, SURFACES) }) && all_different(surfaces)
+        && changed_at >= made
+}
+
+/// Whether a document is what all apps have agreed on, and its parts can be told apart.
 pub fn fits_contract(document: std.json.Value) -> bool {
+    if !has_sound_header(document) { return false }
     let nodes = field_of(document, "nodes")
     let sound = is_list_of(nodes, MAX_NODES, is_node) && may_have(document, "title", { value => is_text(value, 512) }) && may_have(document, "description", { value => is_text(value, 8192) })
     if !sound { return false }

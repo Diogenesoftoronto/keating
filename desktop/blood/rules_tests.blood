@@ -392,6 +392,14 @@ test "a part of a lesson may hold what it may hold in the web app" {
     provide { std.sys.SystemFs } {
         let problems: Vec<str> = []
         let compared: u64 = 0
+        for (whole, changes, wanted) in cases_of("ui-document", "acceptedDocument") {
+            for i in 0..changes.len() {
+                let change = changes.at(i) ?? std.json.Value.Null
+                let fits = every(wanted.len(), { k => (wanted.at(k) ?? std.json.Value.Null).as_u64() != .Some(i) })
+                compared += 1
+                if fits_contract(changed(whole, [part.clone() for part in ((change.at(0) ?? .Null).as_str() ?? "").split(".")], change)) == fits { problems.push("The document ${cut_to(change.encode(), 200)} should be ${if fits { "refused" } else { "kept" }}") }
+            }
+        }
         for (whole, changes, wanted) in cases_of("ui-document", "accepted") {
             let kind = text_at(whole, "type")
             if !(one_of(kind, DRAWN) || kind == "question" || kind == "poem") { continue }
@@ -401,7 +409,7 @@ test "a part of a lesson may hold what it may hold in the web app" {
                 let change = changes.at(i) ?? std.json.Value.Null
                 let node = changed(whole, [part.clone() for part in ((change.at(0) ?? .Null).as_str() ?? "").split(".")], change)
                 compared += 1
-                if fits_contract(std.json.Value.parse("{\"nodes\":[${node.encode()}]}") ?? .Null) != fits[i] { problems.push("$kind ${cut_to(change.encode(), 200)} should be ${if fits[i] { "kept" } else { "refused" }}") }
+                if fits_contract(std.json.Value.parse("{\"schemaVersion\":1,\"id\":\"whole\",\"revision\":0,\"lifecycle\":\"ready\",\"supportedSurfaces\":[\"web\"],\"createdAt\":\"2026-08-25T10:00:00Z\",\"updatedAt\":\"2026-08-25T10:00:00Z\",\"nodes\":[${node.encode()}]}") ?? .Null) != fits[i] { problems.push("$kind ${cut_to(change.encode(), 200)} should be ${if fits[i] { "kept" } else { "refused" }}") }
             }
         }
         assert compared > 3000
