@@ -57,7 +57,7 @@ impl Today {
     fn strip(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
         let desk = self.desk.read(cx);
         let due = desk.queue.due_card_count;
-        let next = desk.decks.iter().flat_map(|deck| &deck.cards).map(|card| card.srs.due_at).min();
+        let next = parts::next_due(desk.decks.iter().flat_map(|deck| &deck.cards));
         let (title, copy) = match (due, next) {
             (0, None) => (
                 "Review runway is clear".to_owned(),

@@ -7,6 +7,7 @@ use std::{
 };
 
 use gpui::{App, Entity};
+use jiff::{Timestamp, tz::TimeZone};
 use keating_contracts::learning::{
     anki::{self, Import, thousands},
     cards::Deck,
@@ -149,9 +150,15 @@ pub fn export(desk: &Entity<Desk>, only: Option<&str>, format: Format, cx: &mut 
     .detach();
 }
 
+/// How far the learner's clock is behind UTC, as JavaScript says it. Anki needs it to know where a day begins.
+fn minutes_west(now: i64) -> i64 {
+    let moment = Timestamp::from_millisecond(now).unwrap_or_default();
+    i64::from(-TimeZone::system().to_offset(moment).seconds()).div_euclid(60)
+}
+
 fn write(path: &Path, decks: &[Deck], format: Format, now: i64) -> Result<String> {
     let bytes = match format {
-        Format::Package => package::write(decks, now)?,
+        Format::Package => package::write(decks, now, minutes_west(now))?,
         Format::Text => anki::to_text(decks).into_bytes(),
     };
     std::fs::write(path, bytes).map_err(|error| Failure::file(&error))?;

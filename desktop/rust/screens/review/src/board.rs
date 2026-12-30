@@ -8,7 +8,10 @@ use gpui::{
     Window, div, prelude::*, px, relative,
 };
 use keating_contracts::{
-    learning::queue::{Item, Priority, Source, Target},
+    learning::{
+        cards::NEVER_DUE,
+        queue::{Item, Priority, Source, Target},
+    },
     srs::format_due,
 };
 use keating_frame::{ActiveKeating as _, sentence, work};
@@ -187,8 +190,8 @@ impl Board {
                 .child(label)
         };
         let due = (entry.target_type == Target::Deck).then(|| match (entry.due_count, entry.next_due_at) {
-            (0, None) => "No scheduled cards".to_owned(),
-            (0, Some(next)) => format!("Next {}", format_due(next, now)),
+            (0, Some(next)) if next < NEVER_DUE => format!("Next {}", format_due(next, now)),
+            (0, _) => "No scheduled cards".to_owned(),
             (due, next) => format!("{due} due · {}", next.map_or("now".to_owned(), |next| format_due(next, now))),
         });
         let name = {

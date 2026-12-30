@@ -2,10 +2,13 @@
 //! into them, says `keating_contracts::learning::anki`. A package can come from
 //! a stranger, so it is read in memory, up to a size, and nothing in it runs.
 
-use std::io::{Cursor, Read, Write as _};
+use std::{
+    collections::HashMap,
+    io::{Cursor, Read, Write as _},
+};
 
 use keating_contracts::learning::{
-    anki::{self, Import, MAX_CARDS, Row},
+    anki::{self, About, Import, MAX_CARDS, NoteType, Row},
     cards::Deck,
 };
 use keating_core::failure::{Failure, Result, told};
@@ -71,6 +74,9 @@ fn rows(mut collection: Vec<u8>, media_count: usize, format: &str, now: i64) -> 
     let mut database = Connection::open_in_memory().map_err(damaged)?;
     let size = collection.len();
     database.deserialize_read_exact("main", Cursor::new(collection), size, true).map_err(damaged)?;
+    // Anki puts names in an order of its own, and SQLite does not read a table with an order that it does not know.
+    let by_name = |one: &str, other: &str| one.to_lowercase().cmp(&other.to_lowercase());
+    database.create_collation("unicase", by_name).map_err(damaged)?;
     // Nothing that a stranger wrote into the plan of the database is called.
     database.execute_batch("PRAGMA trusted_schema = OFF; PRAGMA cell_size_check = ON;").map_err(damaged)?;
     let has = |table: &str| {
@@ -83,21 +89,30 @@ fn rows(mut collection: Vec<u8>, media_count: usize, format: &str, now: i64) -> 
             return Err(told("This package does not contain a compatible Anki collection."));
         }
     }
-    let (created_seconds, names) = database
-        .query_row("SELECT crt, decks FROM col LIMIT 1", [], |row| Ok((number(row.get_ref(0)?), text(row.get_ref(1)?))))
+    let (created_seconds, names, models) = database
+        .query_row("SELECT crt, decks, models FROM col LIMIT 1", [], |row| {
+            Ok((number(row.get_ref(0)?), text(row.get_ref(1)?), text(row.get_ref(2)?)))
+        })
         .map_err(|error| match error {
             rusqlite::Error::QueryReturnedNoRows => told("The Anki collection metadata is missing."),
             _ => broken(),
         })?;
     let today = now.div_euclid(1000).div_euclid(SECONDS_PER_DAY) * SECONDS_PER_DAY;
-    let mut names: Value = serde_json::from_str(&names).unwrap_or_default();
-    // The newest collections have a table for the decks instead.
-    if names.as_object().is_none_or(serde_json::Map::is_empty) && has("decks").map_err(damaged)? {
-        names = names_of(&database).unwrap_or_default();
-    }
+    // The newest collections have tables for decks and types of notes, instead of JSON in one cell.
+    let deck_names = if has("decks").map_err(damaged)? {
+        names_of(&database).map_err(damaged)?
+    } else {
+        serde_json::from_str(&names).unwrap_or_default()
+    };
+    let note_types = if has("fields").map_err(damaged)? && has("templates").map_err(damaged)? {
+        note_types_of(&database).map_err(damaged)?
+    } else {
+        anki::note_types(&models)
+    };
     let mut statement = database
         .prepare(
-            "SELECT c.id, c.did, c.type, c.queue, c.due, c.ivl, c.factor, c.reps, c.lapses, n.id, n.guid, n.tags, n.flds, n.mod
+            "SELECT c.id, c.did, c.type, c.queue, c.due, c.ivl, c.factor, c.reps, c.lapses, n.id, n.guid, n.tags, n.flds, n.mod,
+                    c.odid, c.odue, c.ord, n.mid
              FROM cards c JOIN notes n ON n.id = c.nid ORDER BY c.did, c.id LIMIT ?",
         )
         .map_err(damaged)?;
@@ -120,6 +135,10 @@ fn rows(mut collection: Vec<u8>, media_count: usize, format: &str, now: i64) -> 
                 tags: words(11)?,
                 flds: words(12)?,
                 note_mod: whole(13)?,
+                odid: whole(14)?,
+                odue: whole(15)?,
+                ord: whole(16)?,
+                mid: whole(17)?,
             })
         })
         .and_then(Iterator::collect::<rusqlite::Result<Vec<_>>>)
@@ -127,7 +146,9 @@ fn rows(mut collection: Vec<u8>, media_count: usize, format: &str, now: i64) -> 
     if rows.len() > MAX_CARDS {
         return Err(told("This package has more than 50,000 cards, above Keating's import limit."));
     }
-    Ok(anki::decks_of(&rows, created_seconds.unwrap_or(today), &names, media_count, format, now))
+    let created_seconds = created_seconds.unwrap_or(today);
+    let about = About { created_seconds, deck_names, note_types, media_count, format: format.to_owned() };
+    anki::decks_of(&rows, &about, now).map_err(told)
 }
 
 fn names_of(database: &Connection) -> rusqlite::Result<Value> {
@@ -137,6 +158,50 @@ fn names_of(database: &Connection) -> rusqlite::Result<Value> {
         Ok((number(row.get_ref(0)?).unwrap_or_default().to_string(), json!({ "name": name })))
     })?;
     names.collect::<rusqlite::Result<serde_json::Map<_, _>>>().map(Value::Object)
+}
+
+/// The types of notes by their numbers, from the tables of a newer collection.
+fn note_types_of(database: &Connection) -> rusqlite::Result<HashMap<i64, NoteType>> {
+    #[derive(Default)]
+    struct Parts {
+        names: Vec<String>,
+        templates: Vec<(String, String)>,
+    }
+    let mut found: HashMap<i64, Parts> = HashMap::new();
+    let mut fields = database.prepare("SELECT ntid, name FROM fields ORDER BY ntid, ord")?;
+    let mut rows = fields.query([])?;
+    while let Some(row) = rows.next()? {
+        let kind = number(row.get_ref(0)?).unwrap_or_default();
+        found.entry(kind).or_default().names.push(text(row.get_ref(1)?));
+    }
+    let mut templates = database.prepare("SELECT ntid, config FROM templates ORDER BY ntid, ord")?;
+    let mut rows = templates.query([])?;
+    while let Some(row) = rows.next()? {
+        let kind = number(row.get_ref(0)?).unwrap_or_default();
+        let config = match row.get_ref(1)? {
+            ValueRef::Blob(config) => config,
+            _ => &[],
+        };
+        found.entry(kind).or_default().templates.push(template_texts(config));
+    }
+    Ok(found.into_iter().map(|(kind, of)| (kind, NoteType::new(of.names, &of.templates))).collect())
+}
+
+/// The question and the answer of a template, which are the first two texts of a protobuf message.
+fn template_texts(mut message: &[u8]) -> (String, String) {
+    const QUESTION: u8 = 0x0a;
+    const ANSWER: u8 = 0x12;
+    let (mut question, mut answer) = (String::new(), String::new());
+    while let [tag @ (QUESTION | ANSWER), rest @ ..] = message {
+        let digits = rest.iter().take(5).take_while(|byte| **byte >= 0x80).count() + 1;
+        let (size, rest) = rest.split_at(digits.min(rest.len()).min(5));
+        let size = size.iter().rev().fold(0_u64, |size, byte| size << 7 | u64::from(byte & 0x7f));
+        let (text, rest) = rest.split_at(usize::try_from(size).unwrap_or(usize::MAX).min(rest.len()));
+        let text = String::from_utf8_lossy(text).into_owned();
+        *if *tag == QUESTION { &mut question } else { &mut answer } = text;
+        message = rest;
+    }
+    (question, answer)
 }
 
 fn number(value: ValueRef<'_>) -> Option<i64> {
@@ -163,9 +228,9 @@ CREATE TABLE graves (usn integer not null, oid integer not null, type integer no
 CREATE INDEX ix_notes_usn ON notes (usn); CREATE INDEX ix_cards_usn ON cards (usn); CREATE INDEX ix_cards_nid ON cards (nid); CREATE INDEX ix_cards_sched ON cards (did, queue, due); CREATE INDEX ix_revlog_cid ON revlog (cid); CREATE INDEX ix_notes_csum ON notes (csum);
 ";
 
-/// Writes all cards into a package that Anki opens.
-pub fn write(decks: &[Deck], now: i64) -> Result<Vec<u8>> {
-    let collection = anki::collection(decks, now).map_err(told)?;
+/// Writes all cards into a package that Anki opens. `minutes_west` is how far the learner's clock is behind UTC.
+pub fn write(decks: &[Deck], now: i64, minutes_west: i64) -> Result<Vec<u8>> {
+    let collection = anki::collection(decks, now, minutes_west).map_err(told)?;
     let database = database(&collection, now).map_err(Failure::hidden)?;
     let mut archive = ZipWriter::new(Cursor::new(Vec::new()));
     let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
@@ -179,12 +244,13 @@ pub fn write(decks: &[Deck], now: i64) -> Result<Vec<u8>> {
 fn database(collection: &anki::Collection, now: i64) -> rusqlite::Result<Vec<u8>> {
     let mut database = Connection::open_in_memory()?;
     database.execute_batch(TABLES)?;
-    let anki::Collection { created_seconds, model_id, models, decks, options, notes } = collection;
-    let [models, decks, options] = [models, decks, options].map(Value::to_string);
+    let anki::Collection { created_seconds, model_id, models, decks, options, settings, notes } = collection;
+    let [settings, models, decks, options] = [settings, models, decks, options].map(Value::to_string);
     let writing = database.transaction()?;
+    // Anki brings a file of version 11 up to date itself. A newer version would need tables that are not here.
     writing.execute(
-        "INSERT INTO col VALUES (1, ?1, ?2, ?2, 18, 0, -1, 0, '{}', ?3, ?4, ?5, '{}')",
-        params![created_seconds, now, models, decks, options],
+        "INSERT INTO col VALUES (1, ?1, ?2, ?2, 11, 0, -1, 0, ?3, ?4, ?5, ?6, '{}')",
+        params![created_seconds, now, settings, models, decks, options],
     )?;
     {
         let mut note_rows = writing.prepare("INSERT INTO notes VALUES (?, ?, ?, ?, -1, ?, ?, ?, ?, 0, '')")?;
@@ -203,7 +269,6 @@ fn database(collection: &anki::Collection, now: i64) -> rusqlite::Result<Vec<u8>
                 note.checksum
             ];
             note_rows.execute(text)?;
-            let kind = if note.is_new { 0 } else { 2 };
             let times = [note.due, note.interval_days, note.factor, note.reps, note.lapses];
             let [due, days, ease, reps, lapses] = times;
             card_rows.execute([
@@ -211,8 +276,8 @@ fn database(collection: &anki::Collection, now: i64) -> rusqlite::Result<Vec<u8>
                 *note_id,
                 *deck_id,
                 *changed_seconds,
-                kind,
-                kind,
+                note.kind,
+                note.queue,
                 due,
                 days,
                 ease,
@@ -227,19 +292,25 @@ fn database(collection: &anki::Collection, now: i64) -> rusqlite::Result<Vec<u8>
 
 #[cfg(test)]
 mod tests {
+    use keating_contracts::learning::cards::NEVER_DUE;
     use serde_json::json;
 
     use super::{read, write};
 
     const NOW: i64 = 1_787_616_000_000;
 
+    /// The clock of New York in summer.
+    const WEST: i64 = 240;
+
     #[test]
     fn packages_say_the_same_as_on_the_web() {
         let expected: serde_json::Value = serde_json::from_str(include_str!("../tests/files/packages.json")).unwrap();
-        let files: [(&str, &[u8]); 3] = [
+        // Two that Anki made, one from the web app, and one with everything that a stranger can leave out.
+        let files: [(&str, &[u8]); 4] = [
+            ("current.apkg", include_bytes!("../tests/files/current.apkg")),
+            ("older.apkg", include_bytes!("../tests/files/older.apkg")),
             ("web.apkg", include_bytes!("../tests/files/web.apkg")),
-            ("old.apkg", include_bytes!("../tests/files/old.apkg")),
-            ("modern.apkg", include_bytes!("../tests/files/modern.apkg")),
+            ("bare.apkg", include_bytes!("../tests/files/bare.apkg")),
         ];
         for (name, file) in files {
             assert_eq!(json!(read(file, NOW).unwrap()), expected[name], "{name}");
@@ -248,15 +319,22 @@ mod tests {
 
     #[test]
     fn a_written_package_keeps_every_card_and_its_dates() {
-        let first = read(include_bytes!("../tests/files/old.apkg"), NOW).unwrap().decks;
-        let package = write(&first, NOW).unwrap();
+        // A package is read in the order of its numbers.
+        let read = |file: &[u8]| {
+            let mut decks = read(file, NOW).unwrap().decks;
+            decks.sort_by(|one, other| one.id.cmp(&other.id));
+            decks.iter_mut().for_each(|deck| deck.cards.sort_by(|one, other| one.id.cmp(&other.id)));
+            decks
+        };
+        let first = read(include_bytes!("../tests/files/current.apkg"));
+        let package = write(&first, NOW, WEST).unwrap();
         if let Some(folder) = std::env::var_os("KEATING_PICTURES") {
             // For a look at it with the web app's reader.
             std::fs::write(std::path::Path::new(&folder).join("from-rust.apkg"), &package).unwrap();
         }
-        let second = read(&package, NOW).unwrap();
-        assert_eq!(second.decks.len(), first.len());
-        for (before, after) in first.iter().zip(&second.decks) {
+        let second = read(&package);
+        assert_eq!(second.len(), first.len());
+        for (before, after) in first.iter().zip(&second) {
             assert_eq!((&before.id, &before.title), (&after.id, &after.title));
             for (before, after) in before.cards.iter().zip(&after.cards) {
                 assert_eq!(
@@ -264,11 +342,23 @@ mod tests {
                     (&after.id, &after.front, &after.back, &after.tags)
                 );
                 assert_eq!((before.srs.interval_days, before.srs.reps), (after.srs.interval_days, after.srs.reps));
-                // Anki counts from the day of the file, so what was due before then is due on that day.
-                let due = before.srs.due_at.max(NOW);
-                assert!(before.srs.reps == 0 || (due - after.srs.due_at).abs() <= 86_400_000 / 2);
+                // Anki counts in days. A card that is suspended stays so.
+                let is_near = (before.srs.due_at - after.srs.due_at).abs() <= 86_400_000;
+                assert!(before.srs.reps == 0 || is_near, "{}: {} {}", before.id, before.srs.due_at, after.srs.due_at);
+                assert_eq!(before.srs.due_at >= NEVER_DUE, after.srs.due_at >= NEVER_DUE);
             }
         }
+    }
+
+    #[test]
+    fn a_template_that_is_cut_off_gives_what_it_has() {
+        let read = |message: &[u8]| super::template_texts(message);
+        assert_eq!(read(b""), (String::new(), String::new()));
+        assert_eq!(read(b"\x0a\x02{F\x12\x01B\x1a\x01x"), ("{F".into(), "B".into()));
+        assert_eq!(read(b"\x12"), (String::new(), String::new()));
+        assert_eq!(read(b"\x0a\xff\xff\xff\xff\x7fshort"), ("short".into(), String::new()));
+        let long = [&b"\x0a\x80\x01"[..], &[b'a'; 128], b"\x12\x01B"].concat();
+        assert_eq!(read(&long), ("a".repeat(128), "B".into()));
     }
 
     #[test]
@@ -276,11 +366,11 @@ mod tests {
         let said = |file: &[u8]| read(file, NOW).unwrap_err().to_string();
         assert_eq!(said(b""), "This Anki package is empty.");
         assert!(said(b"PK no archive").starts_with("This file is not an Anki package."));
-        let mut cut = include_bytes!("../tests/files/old.apkg").to_vec();
+        let mut cut = include_bytes!("../tests/files/older.apkg").to_vec();
         for byte in &mut cut[60..200] {
             *byte = 0x55;
         }
         assert!(said(&cut).starts_with("The Anki collection in this package is damaged."), "{}", said(&cut));
-        assert_eq!(write(&[], NOW).unwrap_err().to_string(), "There are no flashcards to export.");
+        assert_eq!(write(&[], NOW, WEST).unwrap_err().to_string(), "There are no flashcards to export.");
     }
 }

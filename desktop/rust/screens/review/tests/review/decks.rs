@@ -147,7 +147,7 @@ fn files_of_anki() {
     let window = size(px(1200.0), px(860.0));
     let stage = theatre.open(Place::new("review", "decks"), window);
     sees(&mut theatre, &stage, "Your data");
-    let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/files/old.apkg");
+    let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/files/bare.apkg");
     choose(&mut theatre, &stage, &[&from]);
     theatre.studio.click(&stage, "Import Anki");
     sees(&mut theatre, &stage, "Imported 4 cards across 2 decks · 4 added · 0 updated · 0 kept · 1 card was skipped");
@@ -172,18 +172,42 @@ fn files_of_anki() {
     theatre.studio.click(&stage, "TSV fallback");
     sees(&mut theatre, &stage, "Exported 8 cards as tab-separated text");
     let lines = std::fs::read_to_string(&text).unwrap();
-    assert!(lines.starts_with("Front\tBack\tTags\tDeck\n") && lines.contains("What is slack water?\tThe moment"));
+    assert!(lines.starts_with("#separator:tab\n#html:false\n") && lines.contains("What is slack water?\tThe moment"));
 
-    // What Keating wrote comes back as the same cards. Anki counts from today, so the one that waited is due today.
+    // What Keating wrote comes back as the same cards.
     choose(&mut theatre, &stage, &[&to]);
     theatre.studio.click(&stage, "Import Anki");
-    sees(&mut theatre, &stage, "Imported 8 cards across 3 decks · 4 added · 1 updated · 3 kept");
+    sees(&mut theatre, &stage, "Imported 8 cards across 3 decks · 4 added · 0 updated · 4 kept");
+
+    // The text file too: its first lines say which column holds the deck.
+    choose(&mut theatre, &stage, &[&text]);
+    theatre.studio.click(&stage, "Import Anki");
+    sees(&mut theatre, &stage, "Imported 8 cards across 3 decks");
 
     let other = theatre.folder().join("notes.apkg");
     std::fs::write(&other, "not a package").unwrap();
     choose(&mut theatre, &stage, &[&other]);
     theatre.studio.click(&stage, "Import Anki");
     sees(&mut theatre, &stage, "This file is not an Anki package. Export it from Anki again, as an .apkg file.");
+}
+
+#[test]
+fn cards_as_anki_shows_them() {
+    let mut theatre = theatre(&[]);
+    let stage = theatre.open(Place::new("review", "decks"), size(px(1200.0), px(860.0)));
+    let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/files/current.apkg");
+    choose(&mut theatre, &stage, &[&from]);
+    theatre.studio.click(&stage, "Import Anki");
+    let said = "Imported 25 cards across 3 decks · 25 added · 0 updated · 0 kept · 4 cards were skipped because a front or \
+                back has no text. 2 cards are suspended in Anki.";
+    sees(&mut theatre, &stage, said);
+    let decks = theatre.memory.all("keating-db/decks");
+    let biology = decks.iter().find(|deck| deck["title"] == "Biology").unwrap()["id"].as_str().unwrap().to_owned();
+    let stage = theatre.open(Place::new("review", format!("deck/{biology}")), size(px(1200.0), px(860.0)));
+    // Each gap is a card of its own, and a suspended card is here but asks for nothing.
+    sees(&mut theatre, &stage, "The [organelle] makes ATP.");
+    sees(&mut theatre, &stage, "Suspended. Yes. not due.");
+    theatre.studio.photograph_both(&stage, "review-26-from-anki");
 }
 
 #[test]

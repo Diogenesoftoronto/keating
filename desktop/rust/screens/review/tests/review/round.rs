@@ -300,6 +300,8 @@ fn the_board_by_keyboard_and_mouse() {
     // By its menu, and the due order follows what matters.
     theatre.studio.click(&stage, "Priority: Low priority");
     theatre.studio.photograph(&stage, "review-13-menu");
+    // It opens at the lane that the entry is in.
+    theatre.studio.press(&stage, "home");
     theatre.studio.press(&stage, "enter");
     sees(&mut theatre, &stage, "Tides is now focus.");
     theatre.studio.click(&stage, "Mark checklist complete");

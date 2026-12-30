@@ -17,7 +17,7 @@ use crate::{
     DECK, DECKS, ROUND,
     desk::Desk,
     facts::{Closed, FactsForm},
-    parts::{self, count, until},
+    parts::{self, count, next_due, until},
     screen::show,
     transfer::{self, Format},
 };
@@ -64,7 +64,7 @@ impl Decks {
         let mut facts = vec![count(stats.total, "card")];
         facts.extend((stats.due_now > 0).then(|| format!("{} due now", stats.due_now)));
         facts.extend((stats.fresh > 0).then(|| format!("{} new", stats.fresh)));
-        let next = deck.cards.iter().map(|card| card.srs.due_at).min().filter(|next| *next > now);
+        let next = next_due(&deck.cards).filter(|next| *next > now);
         facts.extend(next.map(|next| format!("next card {}", until(next, now))));
         let facts = facts.join(" · ");
         let about = [deck.description.as_deref().unwrap_or_default(), &deck.topic];
