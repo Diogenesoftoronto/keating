@@ -320,6 +320,8 @@ const BASIS: Readonly<Record<StoryBasis, string>> = { stated: "", linked: "", in
 const reasonWords = (basis: StoryBasis, text: string) => (text.startsWith("Keating found no reason") ? text : `${BASIS[basis]}${text}`);
 const monthOf = (date: string) => new Date(date).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
 
+const monthsOf = (from: string, to: string) => (monthOf(from) === monthOf(to) ? monthOf(from) : `${monthOf(from)} to ${monthOf(to)}`);
+
 export function storyPage(story: CodebaseStory): StudyPage {
   const { purpose, eras, threads, direction, foundations, takingPart, coverage, people, moments } = story;
   const source = (id: string) => story.sources.find((one) => one.id === id);
@@ -332,9 +334,9 @@ export function storyPage(story: CodebaseStory): StudyPage {
   return {
     id: "story", title: "Its story", explains: true,
     blocks: apart(
-      [quiet(`Read from ${listed(reach)}${coverage.from && coverage.to ? `, ${monthOf(coverage.from)} to ${monthOf(coverage.to)}` : ""}${coverage.complete ? ", back to the first" : ""}. No model wrote any of this.`)],
+      [quiet(`Read from ${listed(reach)}${coverage.from && coverage.to ? `, ${monthsOf(coverage.from, coverage.to)}` : ""}${coverage.complete ? ", back to the first" : ""}. No model wrote any of this.`)],
       purpose.length ? [heading("Why it exists"), ...purpose.map((quote) => quoteFrom(story, quote))] : [],
-      eras.length ? [heading("How it got here"), ...eras.flatMap(({ from, to, title, summary }) => [words(`${monthOf(from)}${monthOf(to) === monthOf(from) ? "" : ` to ${monthOf(to)}`}: ${title}`, { bold: true }), words(summary, { ink: "muted" })])] : [],
+      eras.length ? [heading("How it got here"), ...eras.flatMap(({ from, to, title, summary }) => [words(`${monthsOf(from, to)}: ${title}`, { bold: true }), words(summary, { ink: "muted" })])] : [],
       persons.length ? [heading("Who makes it", "in the order they came"), ...persons.slice(0, 12).map((one) => item(`${one.name}${one.roles.length ? ` ${listed(one.roles.map((role) => ROLES[role]))}` : ""}.${areas(one.areas)}`)),
         ...(persons.length > 12 ? [quiet(`And ${plural(persons.length - 12, "other")}.`)] : []), ...(programs.length ? [quiet(`Programs that wrote or updated parts of it: ${listed(programs)}.`)] : [])] : [],
       threads.length || direction.parts.length ? [heading("What is happening now"), ...direction.parts.slice(0, 5).map(({ module, text }) => item(`${folderName(module)}: ${text}`)), ...threads.filter(({ open }) => open).slice(0, 4).map(({ title }) => item(title))] : [],

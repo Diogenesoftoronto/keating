@@ -5,12 +5,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { CheckedActivity, CodeActivity, CodebaseCourse } from "../shared/codebase/course.js";
 import { resultOf } from "../shared/codebase/course-progress.js";
+import type { CodebaseStory } from "../shared/codebase/story-types.js";
 import type { CodebaseDesk } from "../src/core/codebase-desk.js";
 import { lookUpCode } from "../src/core/codebase-lookup.js";
 import { listCodebaseRecords } from "../src/core/codebase-record.js";
 import { latestCommits, studyChange, studyCodebase } from "../src/core/codebase-study.js";
 import { loadLearnerState } from "../src/core/learner-state.js";
 import { learnerStatePath } from "../src/core/paths.js";
+import { storyPage } from "../src/tui/codebase/pages.js";
 import { showCodebase, switchCodebase } from "../src/tui/host/flows/codebase.js";
 import type { StudySession } from "../src/tui/host/flows/codebase-session.js";
 import { readHome, runHomeAction, showHome } from "../src/tui/host/flows/home.js";
@@ -45,10 +47,10 @@ let opened: FlowHarness | null = null;
 afterEach(async () => { await opened?.destroy(); opened = null; });
 
 /** An interface in a project with a past, and what a learner can do with its page. */
-async function open(options: HarnessOptions = {}) {
+async function open({ more = {}, ...options }: HarnessOptions & { more?: Record<string, string> } = {}) {
   const cwd = join(home, `jotter-${count += 1}`);
   makeRepository(cwd, [
-    { on: "2026-02-03T10:00:00Z", message: "Keep notes in one file\n\nA folder of small files is hard to search, because each has to be opened.", files: { ".gitignore": ".keating/\n", ...NOTES } },
+    { on: "2026-02-03T10:00:00Z", message: "Keep notes in one file\n\nA folder of small files is hard to search, because each has to be opened.", files: { ".gitignore": ".keating/\n", ...NOTES, ...more } },
     { on: "2026-05-02T09:00:00Z", by: "Tomas Reyes", message: "List every note\n\nFind needs a word, and sometimes there is none to look for.", files: NOTES_NEXT },
   ]);
   const x = opened = await createFlowHarness({ cwd, codebases: deskIn(cwd), ...options });
@@ -297,6 +299,11 @@ describe("the overview", () => {
   });
 });
 
+test("a story within one month names that month once", () => {
+  const story = { purpose: [], eras: [], threads: [], direction: { parts: [], planned: [], wanted: [] }, foundations: [], takingPart: { firstIssues: [] }, people: [], moments: [], sources: [], coverage: { commits: 1, pulls: 0, issues: 0, from: "2026-02-03T10:00:00Z", to: "2026-02-20T10:00:00Z", complete: true, gaps: [] } } as unknown as CodebaseStory;
+  expect(storyPage(story).blocks[0]).toMatchObject({ text: "Read from 1 commit, February 2026, back to the first. No model wrote any of this." });
+});
+
 describe("the course", () => {
   test("a lesson is practice, and the place in it is found again", async () => {
     const one = await open();
@@ -391,6 +398,44 @@ describe("the course", () => {
     await one.until("the step before", () => one.screen.current !== before);
     await answerRight(one, activity);
     expect(one.study().record.activities[activity.id]!.credit).toBe(1);
+  });
+
+  test("the mistake in a copy of a function is found by reading, since nothing is run here", async () => {
+    const one = await open({ more: {
+      "src/shorten.ts": `/** Cuts a long note down to what fits on one line. */
+export function shorten(text: string, most: number): string {
+  if (text.length <= most) return text;
+  const cut = text.lastIndexOf(" ", most);
+  return text.slice(0, cut > 0 ? cut : most) + "...";
+}
+`,
+      "test/shorten.test.ts": `import { shorten } from "../src/shorten.js";
+import { expect, test } from "bun:test";
+
+test("a long note is cut at a word", () => {
+  expect(shorten("milk and eggs", 8)).toBe("milk and...");
+  expect(shorten("milk", 8)).toBe("milk");
+});
+`,
+    } });
+    await one.start();
+    const { activity } = await goTo(one, ({ kind }) => kind === "try");
+    if (activity.kind !== "try") throw new Error("The step is of another kind.");
+    const [real, copy] = [activity.source.split("\n"), activity.broken[0]!.source.split("\n")];
+    const wrong = copy.findIndex((line, at) => line !== real[at]);
+    expect(one.words()).toContain("Keating does not run other people's code in a terminal");
+    expect(await one.frame()).toContain(copy[wrong]!.trim());
+    await one.choose(String(wrong === 1 ? 2 : 1));
+    expect(one.words()).toContain("Not quite.");
+    // The line that is wrong is named as the file numbers it, and both versions stand under it.
+    expect(one.words()).toContain(`Line ${activity.citation.startLine + wrong}.`);
+    expect(await one.frame()).toContain(`- ${copy[wrong]}`);
+    await one.choose("Do it again");
+    await one.choose(String(wrong));
+    // The answer was on the page a moment ago.
+    expect(one.words()).toContain("Right.");
+    expect(one.words()).toContain("it counts as practice");
+    expect(await one.frame()).toContain(`+ ${real[wrong]}`);
   });
 
   test("an account in one's own words is compared by the learner, which proves nothing", async () => {
