@@ -329,6 +329,8 @@ impl FilmsPage {
                 match answer {
                     Ok(_) => {
                         page.players.remove(&film.id);
+                        // Keep the deleted card off the shelf while the reader reloads it.
+                        page.shelf = None;
                         page.stuck = None;
                         page.leave(cx);
                     }
