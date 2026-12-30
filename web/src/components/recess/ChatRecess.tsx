@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { Link } from "@tanstack/react-router";
 import type { Api, Model } from "@earendil-works/pi-ai/compat";
 import { useMotionAllowed } from "../../design-system/motion";
+import { useMediaQuery } from "../../hooks/use-media-query";
 import { useKeatingUiSettings } from "../../hooks/use-ui-settings";
 import { keatingStorage, sessions } from "../../hooks/keating-storage";
 import { quoted } from "../../keating/arcade/content";
@@ -43,10 +44,10 @@ const SETTINGS_TABS: { id: SettingsTab; label: string; glyph: "target" | "hand" 
   { id: "controls", label: "Controls", glyph: "hand" },
   { id: "look", label: "Look", glyph: "eye" },
 ];
-const CONTROL_MODES: { id: RecessFlightSettings["control"]; label: string; help: string }[] = [
-  { id: "follow", label: "Follow", help: "Move the pointer or drag to fly. Arrows or WASD work too." },
-  { id: "twin", label: "Twin-stick", help: "Use arrows or WASD to fly and point to aim." },
-  { id: "thrust", label: "Thrust", help: "Press, or hold an arrow, to burn toward the pointer. Gravity pulls you down and the floor bounces you back." },
+const CONTROL_MODES: { id: RecessFlightSettings["control"]; label: string; help: string; touch: string }[] = [
+  { id: "follow", label: "Follow", help: "Move the pointer or drag to fly. Arrows or WASD work too.", touch: "Drag anywhere to fly." },
+  { id: "twin", label: "Twin-stick", help: "Use arrows or WASD to fly and point to aim.", touch: "Drag to fly, and aim with a second finger." },
+  { id: "thrust", label: "Thrust", help: "Press, or hold an arrow, to burn toward the pointer. Gravity pulls you down and the floor bounces you back.", touch: "Press to burn toward your finger. Gravity pulls you down and the floor bounces you back." },
 ];
 const defaults: RecessFlightSettings = { control: "follow", skin: "toy", calm: false, sound: false, opacity: 36, bombKind: "eureka", bossScenes: true };
 const demos = Object.values(packs);
@@ -140,6 +141,9 @@ export default function ChatRecess({ lesson, sessionId, model, mode, host, onDra
   const [failure, setFailure] = useState("");
   const [dark, setDark] = useState(() => document.documentElement.classList.contains("dark"));
   const startKey = useRef<HTMLButtonElement>(null);
+  /** A phone has no pointer to move and no arrows to hold. */
+  const byFinger = useMediaQuery("(hover: none) and (pointer: coarse)");
+  const control = CONTROL_MODES.find(({ id }) => id === settings.control) ?? CONTROL_MODES[0], howToFly = byFinger ? control.touch : control.help;
   const strip = useRef<HTMLElement>(null);
 
   // ── the lesson: rules now, Jev's read in the background ──
@@ -231,6 +235,15 @@ export default function ChatRecess({ lesson, sessionId, model, mode, host, onDra
   /** The run the flight log describes: its pack holds each question's source in the chat. */
   const [landed, setLanded] = useState<Run | null>(null);
   const [citeNote, setCiteNote] = useState("");
+  /** The strip has stepped aside for the words in the chat. Coming back returns the focus to the link that was followed. */
+  const [aside, setAside] = useState(false);
+  const back = useRef<HTMLButtonElement>(null);
+  const followed = useRef<Element | null>(null);
+  useEffect(() => {
+    if (aside) { back.current?.focus({ preventScroll: true }); return; }
+    if (followed.current instanceof HTMLElement) followed.current.focus();
+    followed.current = null;
+  }, [aside]);
   const [recorded, setRecorded] = useState<Recorded | null>(null);
   const [settlement, setSettlement] = useState<Settlement | null>(null);
 
@@ -349,6 +362,7 @@ export default function ChatRecess({ lesson, sessionId, model, mode, host, onDra
       condition: { ...condition }, loadout, scope, host, column: measureColumn(),
     });
     setSettingsOpen(false);
+    setAside(false);
     if (!settings.flown) setSettings(s => ({ ...s, flown: true }));
     setStage("flight");
   }
@@ -403,7 +417,16 @@ export default function ChatRecess({ lesson, sessionId, model, mode, host, onDra
   function showSource(check: RecessCheckResult) {
     const item = landed && [...landed.pack.gates, ...(landed.pack.revive ?? [])].find(question => question.id && question.id === check.id);
     const quote = item?.source?.quote;
-    setCiteNote(!quote || !host ? "Keating can’t point to one place in the chat for that one." : citeInChat(host, quote, effective.calm) ? "" : "That part of the chat isn’t loaded any more.");
+    if (!quote || !host) { setCiteNote("Keating can’t point to one place in the chat for that one."); return; }
+    setCiteNote("");
+    followed.current = document.activeElement;
+    setAside(true);
+    // Once the log is out of the way, so the words land where the learner can see them. On a phone it covers them all.
+    requestAnimationFrame(() => {
+      if (citeInChat(host, quote, effective.calm)) return;
+      setAside(false);
+      setCiteNote("That part of the chat isn’t loaded any more.");
+    });
   }
   const askDraft = (check: RecessCheckResult) => check.picked
     ? `In Recess I picked ${quoted(check.picked)} for ${quoted(check.q)}, but the answer was ${quoted(check.right)}. Can you help me see why?`
@@ -427,16 +450,24 @@ export default function ChatRecess({ lesson, sessionId, model, mode, host, onDra
   const missed = checks.some(check => !check.ok);
   const winLabel = result?.bossName ? `Defeated ${result.bossName}` : "Flight complete";
   const reviewIsPrimary = stage === "log" && Boolean(review) && missed;
+  const quizKey = stage === "log" && review && <button type="button" className="recess-key" data-primary={reviewIsPrimary ? "true" : "false"} data-glyph-host
+    onClick={() => onDraft(review)}>
+    <RecessIcon name="quiz" size={14}/>{missed ? "Quiz me on what I missed" : "Quiz me on these"}
+  </button>;
   const title = choice.kind === "demo" ? pack?.title : chatPlayable ? chatPack?.title : readiness.topic ?? "Nothing to fly through yet";
 
-  return <section ref={strip} className="recess-root recess-strip" tabIndex={-1} aria-label="Recess" data-stage={stage} data-theme={dark ? "term" : "paper"} data-settings={settingsOpen ? "open" : undefined}
+  return <section ref={strip} className="recess-root recess-strip" tabIndex={-1} aria-label="Recess" data-stage={stage} data-theme={dark ? "term" : "paper"} data-settings={settingsOpen ? "open" : undefined} data-aside={aside || undefined}
     onKeyDown={event => {
       if (event.key !== "Escape" || stage === "flight") return;
       // An open dropdown menu is portalled but still bubbles here through React; let it close itself first.
       if ((event.target as Element).closest?.(".keating-select-menu, .keating-select[data-state='open']")) return;
       event.stopPropagation();
-      if (settingsOpen) closeSettings(); else onClose();
+      if (settingsOpen) closeSettings(); else if (aside) setAside(false); else onClose();
     }}>
+    {aside && <div className="recess-aside">
+      <p role="status">This is where Keating taught it.</p>
+      <button type="button" ref={back} className="recess-key" data-primary="true" onClick={() => setAside(false)}>Back to the flight log</button>
+    </div>}
     <header className="recess-strip-head">
       <span className="recess-strip-mark"><RecessIcon name="launch" size={13}/>Recess</span>
       <span className="recess-strip-title">
@@ -496,7 +527,7 @@ export default function ChatRecess({ lesson, sessionId, model, mode, host, onDra
             {option.label}
           </label>)}
         </div>
-        <p className="recess-fine" aria-live="polite">{CONTROL_MODES.find(option => option.id === settings.control)?.help} Auto-aim is tighter up close. Hold Shift to steady a distant shot.</p>
+        <p className="recess-fine" aria-live="polite">{howToFly} Auto-aim is tighter up close. Hold Shift to steady a distant shot.</p>
         <p className="recess-fine">On touch, hold still to focus, then drag to weave. Drag a second finger to aim or tap with two fingers to use your bomb. Space also uses your bomb, P pauses and Escape lands.</p>
       </div>
 
@@ -634,6 +665,7 @@ export default function ChatRecess({ lesson, sessionId, model, mode, host, onDra
       </div>
     </div> : stage !== "flight" && <div className="recess-plan-row">
       <div className="recess-plan-actions">
+        {reviewIsPrimary && quizKey}
         {artFailed ? <button type="button" ref={startKey} className="recess-key recess-start" data-primary="true" data-glyph-host
           onClick={() => setArtAttempt(n => n + 1)}>
           <RecessIcon name="replay" size={14}/>Retry artwork
@@ -641,10 +673,7 @@ export default function ChatRecess({ lesson, sessionId, model, mode, host, onDra
           disabled={!pack || !assets || pending || !conditionReady || picturesPending} onClick={launch}>
           <RecessIcon name={result ? "replay" : "launch"} size={14}/>{!pack ? "Choose a lesson" : !assets ? "Loading artwork…" : picturesPending ? "Loading pictures…" : pending ? "Saving charge…" : !conditionReady ? "Reading charge…" : result ? "Fly again" : "Start Recess"}
         </button>}
-        {stage === "log" && review && <button type="button" className="recess-key" data-primary={reviewIsPrimary ? "true" : "false"} data-glyph-host
-          onClick={() => onDraft(review)}>
-          <RecessIcon name="quiz" size={14}/>{missed ? "Quiz me on what I missed" : "Quiz me on these"}
-        </button>}
+        {!reviewIsPrimary && quizKey}
         {stage === "log" && recorded && recorded.play.cards.length > 0 && <button type="button" className="recess-key" data-glyph-host
           aria-disabled={recorded.cards.state === "saving" || recorded.cards.state === "saved" || undefined} onClick={() => void saveCards(recorded)}>
           <RecessIcon name="lessons" size={14}/>{recorded.cards.state === "saving" ? "Saving…"
@@ -665,7 +694,7 @@ export default function ChatRecess({ lesson, sessionId, model, mode, host, onDra
       </span>
     </div>}
 
-    {stage === "plan" && !settings.flown && !artFailed && <p className="recess-fine">{CONTROL_MODES.find(({ id }) => id === settings.control)!.help} Keating fires on his own.</p>}
+    {stage === "plan" && !showGuidance && !settings.flown && !artFailed && <p className="recess-fine">{howToFly} Keating fires on his own.</p>}
 
     {stage !== "flight" && picker === "other-chat" && <div className="recess-picker" aria-label="Chats ready for Recess">
       {others === null ? <p className="recess-fine">Looking through your recent chats…</p>

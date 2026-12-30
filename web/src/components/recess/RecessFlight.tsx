@@ -231,7 +231,7 @@ function WindQuestion({ wind, answer, stop }: { wind: RecessWind; answer(index: 
 const KIND_LABELS: Partial<Record<RecessQuestionKind, string>> = {
   truefalse: "True or false?", why: "Why?", example: "Pick the example", order: "What comes next?", meaning: "What does it mean?",
   oddone: "Odd one out", compare: "Tell them apart", formula: "Complete it", correction: "Fix the mistake", apply: "Try it",
-  swap: "Which did Keating say?", name: "Name the idea", cloze: "Fill the gap",
+  swap: "Keating’s own words", name: "Name the idea", cloze: "Fill the gap",
 };
 const GATE_HOW = { targets: "Shoot the one that doesn’t belong, or press its number.", lanes: "Fly into an answer, or press its number." };
 /** Read out the choices by the number that answers them: numbers are true for lanes and targets alike, positions are not. */
