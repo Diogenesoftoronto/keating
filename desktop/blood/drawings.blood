@@ -46,6 +46,7 @@ priv fn map_style() -> mermaid.Style {
 }
 
 /// How wide words are in a usual typeface, near enough to lay a map out.
+@derive(Copy)
 struct UsualMeasure {}
 
 priv fn width_of(text: str) -> f32 {
@@ -117,7 +118,7 @@ priv fn map_words(scene: mermaid.Scene) -> str {
 
 /// Draws a map that is written in the language of Mermaid. `.None` when that cannot be read.
 pub fn map_drawing(source: str) -> Option<Part> {
-    let scene = try { mermaid.layout_with(mermaid.parse(source)?, map_style(), UsualMeasure {})? } catch { _ => return .None }
+    let scene = try { mermaid.layout_with(mermaid.parse(source)?, map_style(), UsualMeasure {})? } catch { mermaid.Error.Empty | mermaid.Error.UnsupportedDiagram { .. } | mermaid.Error.Syntax { .. } | mermaid.Error.LimitExceeded { .. } => return .None }
     let sketch = Sketch { lines: ["size ${measure(scene.width)} ${measure(scene.height)}"] }
     for level in 0..4u8 {
         for fill in scene.fills {
@@ -155,7 +156,7 @@ pub fn map_drawing(source: str) -> Option<Part> {
 pub fn sum_drawing(source: str, with: SumFont) -> Part {
     let plain = Part { across: .Centre, ..text(sum_words(source), "sum") }
     if with.font is .Some(font) {
-        let set = try { math.tex.typeset_font(source, math.tex.LayoutOptions.display(SUM_SIZE), font)? } catch { _ => return plain }
+        let set = try { math.tex.typeset_font(source, math.tex.LayoutOptions.display(SUM_SIZE), font)? } catch { math.tex.Error.Parse { .. } | math.tex.Error.Layout { .. } => return plain }
         // The line on which the signs stand counts from below there, and from above here.
         let (margin, base) = (2.0f32, set.height + 2.0)
         let sketch = Sketch { lines: ["size ${measure(set.width + margin * 2.0)} ${measure(set.height + set.depth + margin * 2.0)}", "face $SUM_FACE"] }

@@ -345,9 +345,10 @@ priv fn question_part(q: Question, key: str, answer: Answer, done: bool, mark: O
             }
         },
         .Rows => {
+            let choices = q.choices.clone() ?? []
             for i in 0..q.items.len() {
                 let chips: Vec<Part> = []
-                for choice in q.choices.clone() ?? [] {
+                for choice in choices {
                     let chosen = i < answer.rows.len() && answer.rows[i] == choice.id
                     let look: str = if mark.is_none() || i >= q.matches.len() { "chip" } else if q.matches[i] == choice.id { "chip right" } else if chosen { "chip wrong" } else { "chip" }
                     chips.push(Part { key: choice.id.clone(), kind: .Radio, look: look.clone(), chosen, off: done, name: "${q.items[i]}: ${choice.label}", wish: .Match { key: key.clone(), row: i, choice: choice.id.clone() }, parts: [inline_text(choice.label, "").unmarkable()] })
