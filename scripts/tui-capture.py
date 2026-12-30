@@ -19,6 +19,7 @@ A scenario is JSON:
       "env": {"KEATING_THEME": "light"},
       "prompt": "Optional first message",
       "onboarded": true,
+      "project": "jotter", "copy": "path/to/a/repository",   the folder it runs in, and what is in it
       "files": {".keating/state/learner.json": {...}},   "{project}" in a string is its path
       "steps": [
         {"until": "Ask Keating"},          wait for text on screen
@@ -479,6 +480,8 @@ def write_json(path: Path, value) -> None:
 
 
 def prepare_project(root: Path, scenario: dict, port: int) -> None:
+    if "copy" in scenario:
+        shutil.copytree(scenario["copy"], root, dirs_exist_ok=True)
     fixtures = REPO / "docs" / "fixtures"
     if scenario.get("provider", True):
         config = root / ".keating" / "pi-config"

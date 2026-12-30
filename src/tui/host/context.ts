@@ -9,6 +9,7 @@
  * error and throws.
  */
 import type { CliRenderer } from "@opentui/core";
+import type { CodebaseDesk } from "../../core/codebase-desk.js";
 import type { HostController, HostSurface } from "../host-controller.js";
 import type { TuiPromptRecovery } from "../prompt-recovery.js";
 import type { TuiSessionInfo } from "../session-browser.js";
@@ -37,6 +38,8 @@ export interface HostContext {
   readonly surface: HostSurface;
   readonly controller: HostController;
   readonly sidebar: HostSidebarControl;
+  /** Reads repositories, in a worker. */
+  readonly codebases: CodebaseDesk;
   readonly promptRecovery: TuiPromptRecovery;
   readonly listSessions: (cwd: string) => Promise<TuiSessionInfo[]>;
   readonly openExternalUrl: (url: string) => void;

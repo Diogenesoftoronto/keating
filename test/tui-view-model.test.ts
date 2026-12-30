@@ -5,7 +5,6 @@ import {
   commandRow,
   sanitizeDiagnostic,
   transcriptEntriesFromMessages,
-  transcriptText,
 } from "../src/tui/view-model.js";
 
 describe("TUI view model", () => {
@@ -33,10 +32,11 @@ describe("TUI view model", () => {
     ]);
 
     expect(entries.map((entry) => entry.kind)).toEqual(["user", "assistant", "artifact", "error"]);
-    expect(transcriptText(entries)).toContain("Goal: Calculus");
-    expect(transcriptText(entries)).toContain("read failed");
-    expect(transcriptText(entries)).toContain("OPENAI_API_KEY=[redacted]");
-    expect(transcriptText(entries)).not.toContain("supersecretvalue");
+    const text = entries.map(({ title, body }) => `${title}\n${body}`).join("\n");
+    expect(text).toContain("Goal: Calculus");
+    expect(text).toContain("read failed");
+    expect(text).toContain("OPENAI_API_KEY=[redacted]");
+    expect(text).not.toContain("supersecretvalue");
   });
 
   test("hydrates an empty tool result as a failure instead of completion", () => {
@@ -74,7 +74,7 @@ describe("TUI view model", () => {
       "Study new-session",
       "Study sessions",
       "Study review",
-      "Study courses",
+      "Study courses", "Study codebase",
       "Study library",
       "Tutor model",
       "Tutor thinking",
@@ -95,7 +95,7 @@ describe("TUI view model", () => {
     });
     expect(TUI_COMMANDS.find((command) => command.id === "setup")).toMatchObject({
       label: "Profile & setup",
-      description: expect.stringContaining("image"),
+      description: expect.stringContaining("Name"),
     });
     expect(TUI_COMMANDS.find((command) => command.id === "library")?.shortcut).toBe("Ctrl+L");
   });

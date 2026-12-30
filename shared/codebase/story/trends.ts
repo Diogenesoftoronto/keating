@@ -59,6 +59,8 @@ export function readTrends(material: Material, pulse: StoryPulse): StoryDirectio
   const isAsleep = now - to > ASLEEP;
   /** A step as the beginning of a time: "October 2026", or the first day of a week. */
   const since = (step: number) => isMonthly ? monthOf(stepStart(clock, step)) : dayOf(stepStart(clock, step));
+  /** When something happened, as exactly as is kept: its month, or its own day. The first day of its week may lie before it. */
+  const on = (time: number) => isMonthly ? monthOf(time) : dayOf(time);
   const starts = startsOf(material, pulse);
 
   const hasCode = index.modules.some(({ kind }) => kind === "source");
@@ -78,8 +80,8 @@ export function readTrends(material: Material, pulse: StoryPulse): StoryDirectio
     const counts = pulse.modules[module]!;
     const own = touches[module]!;
     const recent = sum(counts, lately);
+    const last = own.reduce((late, { time }) => Math.max(late, time), -Infinity);
     const first = counts.findIndex(Boolean);
-    const latest = counts.length - 1 - [...counts].reverse().findIndex(Boolean);
 
     /* New: it came late in the life of the project, and not long ago. */
     const born = starts[module]!;
@@ -119,7 +121,7 @@ export function readTrends(material: Material, pulse: StoryPulse): StoryDirectio
       const best = isMonthly ? bestYear(counts, clock, known, calm) : null;
       const isLongAgo = best !== null && best.year < new Date(stepStart(clock, calm)).getUTCFullYear();
       const was = isLongAgo ? `It changed ${times(best.count)} in ${best.year}` : `It changed ${times(before)} ${known ? `from ${since(known)} ` : ""}before ${since(calm)}`;
-      say(module, "settling", 1 + Math.min(1.5, before / 60), after ? `${was}, and only ${times(after)} since${isLongAgo ? ` ${since(calm)}` : ""}.` : `${was}, and has not changed since ${since(latest)}.`);
+      say(module, "settling", 1 + Math.min(1.5, before / 60), after ? `${was}, and only ${times(after)} since${isLongAgo ? ` ${since(calm)}` : ""}.` : `${was}, and has not changed since ${on(last)}.`);
     }
 
     /* Settled: others lean on it, and nothing had to be changed for a long time. */
@@ -127,8 +129,7 @@ export function readTrends(material: Material, pulse: StoryPulse): StoryDirectio
     const rest = Math.min(365 * DAY, Math.max(180 * DAY, life * 0.15));
     const real = own.reduce((last, { time, isPassing }) => isPassing ? last : Math.max(last, time), -Infinity);
     if (weight >= 3 && isLarge(index.modules[module]!) && real > -Infinity && now - real > rest) {
-      const step = material.stepOf(real);
-      say(module, "settled", 1.2 + Math.min(1.5, Math.log2(1 + weight) / 4) + Math.min(0.5, (now - real) / (1500 * DAY)), `${words} on it, and ${latest === step ? `it has not changed since ${since(step)}` : `since ${since(step)} only upkeep and changes made everywhere at once have touched it`}.`);
+      say(module, "settled", 1.2 + Math.min(1.5, Math.log2(1 + weight) / 4) + Math.min(0.5, (now - real) / (1500 * DAY)), `${words} on it, and ${on(last) === on(real) ? `it has not changed since ${on(real)}` : `since ${on(real)} only upkeep and changes made everywhere at once have touched it`}.`);
     }
   }
 

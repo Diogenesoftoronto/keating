@@ -1,6 +1,7 @@
 import { documentsFromMessage, splitAssistantOpenUiDocuments, TUI_SUBMISSION_MESSAGE } from "./ui/assistant-documents.js";
 import { uiDocumentPresentation } from "./ui/render.js";
 import { toolResultCard } from "../core/cards.js";
+import { withoutQuotedCode } from "./codebase/quoting.js";
 import type { SacredMenuRow } from "./sacred-menu.js";
 import { createTuiPresentationProfile, type TuiPresentationProfile } from "./terminal-profile.js";
 import {
@@ -37,7 +38,7 @@ export const EMPTY_HEADER_STATE: TuiHeaderState = {
 };
 
 export interface TuiCommand {
-  id: "onboarding" | "setup" | "sessions" | "library" | "review" | "courses" | "share" | "settings" | "debug" | "model" | "thinking" | "new-session" | "abort" | "retry" | "shell" | "quit";
+  id: "onboarding" | "setup" | "sessions" | "library" | "review" | "courses" | "codebase" | "share" | "settings" | "debug" | "model" | "thinking" | "new-session" | "abort" | "retry" | "shell" | "quit";
   label: string;
   /** What the palette files it under. */
   group: "Study" | "Tutor" | "Keating";
@@ -52,13 +53,14 @@ export const TUI_COMMANDS: readonly TuiCommand[] = [
   { group: "Study", id: "sessions", label: "Sessions", shortcut: "Ctrl+S", description: "Resume, rename or fork" },
   { group: "Study", id: "review", label: "Review", description: "Due cards and fading topics" },
   { group: "Study", id: "courses", label: "Courses", shortcut: "Ctrl+O", description: "Pick up a lesson" },
+  { group: "Study", id: "codebase", label: "Learn a codebase", shortcut: "Ctrl+G", description: "A map, a course and its story" },
   { group: "Study", id: "library", label: "Library", shortcut: "Ctrl+L", description: "Plans, maps, decks and exports" },
   { group: "Tutor", id: "model", label: "Select model", shortcut: ":m", description: "Choose which model answers" },
   { group: "Tutor", id: "thinking", label: "Change thinking", shortcut: "Ctrl+T", description: "Cycle the reasoning level" },
   { group: "Tutor", id: "abort", label: "Stop response", shortcut: "Ctrl+X", description: "End the answer in progress" },
   { group: "Tutor", id: "retry", label: "Retry last prompt", shortcut: "Ctrl+R", description: "Send the last failed draft again" },
   { group: "Tutor", id: "share", label: "Share session", description: "Publish a read-only copy" },
-  { group: "Keating", id: "setup", label: "Profile & setup", description: "Name, image, provider and runtime" },
+  { group: "Keating", id: "setup", label: "Profile & setup", description: "Name, provider and runtime" },
   { group: "Keating", id: "settings", label: "Settings", description: "Model, runtime and privacy" },
   { group: "Keating", id: "onboarding", label: "Replay onboarding", description: "Take the keyboard tour again" },
   { group: "Keating", id: "debug", label: "Debug service", description: "Context, events, tools, processes" },
@@ -117,7 +119,8 @@ export function transcriptEntriesFromMessages(messages: readonly unknown[]): Tra
     const role = message.role;
     const body = messageText(message).trim();
     if (role === "user" && body) {
-      return [{ id: stableId("user", message, index), kind: "user", title: "You", body }];
+      const { words, repository } = withoutQuotedCode(body);
+      return [{ id: stableId("user", message, index), kind: "user", title: "You", body: words, ...(repository ? { detail: `With code from ${repository}` } : {}) }];
     }
     if (role === "assistant") {
       const entries: TranscriptEntry[] = [];
@@ -170,10 +173,6 @@ export function transcriptEntriesFromMessages(messages: readonly unknown[]): Tra
   });
 }
 
-function entryMark(kind: TranscriptEntryKind, profile: TuiPresentationProfile): string {
-  return profile.marks[kind];
-}
-
 /** Caret appended to the in-progress assistant entry so streaming reads as live. */
 export const STREAM_CARET = "▌";
 
@@ -181,41 +180,8 @@ export function streamCaret(profile: TuiPresentationProfile): string {
   return profile.design.glyphMode === "ascii" ? "_" : STREAM_CARET;
 }
 
-/** Entries whose whole payload fits one line collapse to a single labelled row. */
-const INLINE_BODY_LIMIT = 72;
-
-function isInlineBody(body: string): boolean {
-  const trimmed = body.trim();
-  return trimmed.length > 0 && !trimmed.includes("\n") && trimmed.length <= INLINE_BODY_LIMIT;
-}
-
-export function transcriptEntryText(
-  entry: TranscriptEntry,
-  profile = createTuiPresentationProfile(),
-): string {
-  const mark = entryMark(entry.kind, profile);
-  const detail = entry.detail ? `\n  ${entry.detail}` : "";
-  if (entry.kind === "user") {
-    return `${entry.body.split("\n").map((line) => `${mark} ${line}`.trimEnd()).join("\n")}${detail}`;
-  }
-  if (entry.kind !== "assistant" && isInlineBody(entry.body)) {
-    return `${mark} ${entry.title}  ·  ${entry.body.trim()}${detail}`;
-  }
-  return `${mark} ${entry.title}\n${entry.body}${detail}`;
-}
-
 export const TRANSCRIPT_EMPTY_TEXT =
   "Ask a question, continue a learning goal, or press Ctrl+P to explore commands.";
-
-export function transcriptText(
-  entries: readonly TranscriptEntry[],
-  streaming?: TranscriptEntry | null,
-  profile = createTuiPresentationProfile(),
-): string {
-  const all = streaming ? [...entries, streaming] : entries;
-  if (all.length === 0) return TRANSCRIPT_EMPTY_TEXT;
-  return all.map((entry) => transcriptEntryText(entry, profile)).join("\n\n");
-}
 
 export function commandOption(command: TuiCommand): string {
   return `${command.label}${command.shortcut ? `  ·  ${command.shortcut}` : ""}  —  ${command.description}`;

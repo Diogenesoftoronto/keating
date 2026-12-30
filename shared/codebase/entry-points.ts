@@ -138,6 +138,9 @@ export function findEntryPoints({ files, graph, reaches, resolver, manifests, re
   }
 
   const lines = (languages: readonly string[]) => files.reduce((sum, { category, analysis }) => sum + (category === "source" && (!languages.length || languages.includes(analysis.language ?? "")) ? analysis.code : 0), 0);
+  // Without a folder for them, the header named after the project is the public one, unless the project is a program of its own.
+  const isProgram = found.some(({ file, kind }) => (kind === "bin" || kind === "main-function") && !files[file]!.isExample);
+  if (!libraries.size && !isProgram) for (const { path, category, isExample } of files) if (category === "source" && !isExample && /\.(?:h|hh|hpp|hxx)$/.test(path) && plain(stem(path)) === plain(repoName)) libraries.add(path);
   const headers = lines(["c", "cpp"]) * 2 > lines([]) ? [...libraries].map((path) => position.get(path)!) : [];
   if (headers.length) {
     const using = new Map(headers.map((at) => [at, 0]));
@@ -153,6 +156,8 @@ export function findEntryPoints({ files, graph, reaches, resolver, manifests, re
       return { at, own };
     }).filter(({ own }) => own.length).sort((a, b) => b.own.length - a.own.length || graph[b.at]!.length - graph[a.at]!.length || a.at - b.at)[0];
     if (bodies) add(files[bodies.at]!.path, "exports", written, `${sentence(bodies.own.slice(0, 3).map((symbol) => code(symbol.parent ? `${symbol.parent}::${symbol.name}` : symbol.name)))}, which ${code(written)} declares, ${bodies.own.length === 1 ? "is" : "are"} written here.`, bodies.own[0]!.line);
+    // Declarations behind a macro cannot be read. The file of the same name holds what they declare.
+    else add(files.find(({ path: other, category }) => category === "source" && /\.(?:c|cc|cpp|cxx|m|mm)$/i.test(other) && stem(other) === stem(path))?.path, "exports", written, `What ${code(written)} declares is written here.`);
   }
 
   // A library in Python, Go, Ruby or Java need not say anywhere which file its users meet first.
@@ -182,12 +187,15 @@ export function findEntryPoints({ files, graph, reaches, resolver, manifests, re
     measured.set(file, value);
     return value;
   };
+  // Among several libraries the one with the project's name is the project. Another may be used more, as the one that every test needs.
+  const isShelf = found.every(({ file, kind }) => kind === "exports" || files[file]!.isExample);
   for (const entry of found) {
     const { path, category, isExample } = files[entry.file]!;
     const depth = path.split("/").length - 1;
     // A Rust crate's `lib.rs` often exists to serve the programs beside it, and those are where things happen.
     const servesPrograms = entry.kind === "exports" && baseName(path) === "lib.rs" && found.some((other) => other.kind === "bin" && directoryOf(files[other.file]!.path).startsWith(directoryOf(path)));
-    scores.set(entry, BASE[entry.kind] + (entry.file === foremost?.file ? 8 : 0) - (servesPrograms ? 25 : 0) + (/^(?:server|app|daemon)$/i.test(stem(path)) ? 4 : 0) - 2 * Math.min(depth, 8) + connection(entry.file) - (category !== "source" || isExample ? 60 : 0) - (isHelperPath(path) ? 20 : 0));
+    const isNamesake = isShelf && plain(entry.name) === plain(repoName);
+    scores.set(entry, BASE[entry.kind] + (entry.file === foremost?.file ? 8 : 0) + (isNamesake ? 40 : 0) - (servesPrograms ? 25 : 0) + (/^(?:server|app|daemon)$/i.test(stem(path)) ? 4 : 0) - 2 * Math.min(depth, 8) + connection(entry.file) - (category !== "source" || isExample ? 60 : 0) - (isHelperPath(path) ? 20 : 0));
   }
   const best = new Map<number, EntryPoint>();
   for (const entry of [...found].sort((a, b) => scores.get(b)! - scores.get(a)! || compareText(files[a.file]!.path, files[b.file]!.path) || compareText(a.name, b.name))) {

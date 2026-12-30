@@ -73,6 +73,7 @@ const TOOLS: ReadonlyMap<string, Activity> = new Map<string, Activity>([
   ["grep", { phase: "reading", label: "Searching", note: "the project" }],
   ["find", { phase: "reading", label: "Searching", note: "the project" }],
   ["ls", { phase: "reading", label: "Looking through", note: "the project" }],
+  ["look_up_code", { phase: "reading", label: "Reading the code" }],
   ["web_search", { phase: "reading", label: "Searching", note: "the web" }],
   ["learner_state", { phase: "reading", label: "Looking up", note: "what is on record about you" }],
   ["timeline", { phase: "reading", label: "Looking up", note: "what is on record about you" }],
