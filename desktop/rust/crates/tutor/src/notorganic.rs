@@ -19,6 +19,7 @@ use keating_core::{
     failure::{Failure, Result, told},
     oauth::{self, Provider},
 };
+use keating_store::Store;
 use reqwest::{
     Client, Method, RequestBuilder,
     header::{AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderValue},
@@ -107,6 +108,21 @@ pub trait Safe: Send + Sync {
     fn read<'a>(&'a self, name: &'a str) -> Boxed<'a, Result<Option<String>>>;
     fn write<'a>(&'a self, name: &'a str, secret: String) -> Boxed<'a, Result<()>>;
     fn remove<'a>(&'a self, name: &'a str) -> Boxed<'a, Result<()>>;
+}
+
+/// Together with the learner's keys, in the encrypted file of the app.
+impl Safe for Store {
+    fn read<'a>(&'a self, name: &'a str) -> Boxed<'a, Result<Option<String>>> {
+        Box::pin(self.keys().get(name))
+    }
+
+    fn write<'a>(&'a self, name: &'a str, secret: String) -> Boxed<'a, Result<()>> {
+        Box::pin(async move { self.keys().set(name, &secret).await })
+    }
+
+    fn remove<'a>(&'a self, name: &'a str) -> Boxed<'a, Result<()>> {
+        Box::pin(self.keys().remove(name))
+    }
 }
 
 /// Where Not Organic is. The default is the real one.
