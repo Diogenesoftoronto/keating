@@ -32,7 +32,7 @@ const STORY: CourseUnit = {
 	id: "story", kind: "story", title: "Why it is here", outcome: "say why this exists and who looks after it", modules: [],
 	lessons: [{ id: "story-1", title: "The first problem", aim: "Say what it was made for.", minutes: 4, activities: [
 		why("story-start", "Notes got lost between files", "I keep losing track of which file a note is in."),
-		{ id: "story-told", kind: "account", title: "One file for every note", text: "Notes used to be spread over many files.", basis: "stated", quotes: [said("I keep losing track of which file a note is in.")], citation: null, change: { pull: 7 } },
+		{ id: "story-told", kind: "account", title: "One file for every note", text: "Notes used to be spread over many files.", basis: "stated", quotes: [said("I keep losing track of which file a note is in."), { ...said("and then I write it down a second time"), isCutBefore: true, isCutAfter: true }], citation: null, change: { pull: 7 } },
 	] }],
 	checkpoint: [{ id: "story-check-1", activities: [
 		why("story-search", "It should find words, not only titles", "Search by word, please. I never remember the title."),
@@ -422,6 +422,20 @@ test("what is done in one tab outlives an answer in another", async () => {
 	await other.getByRole("button", { name: "I don't know" }).click();
 	await other.locator(".cb-verdict").waitFor();
 	expect(Object.keys((await recordOf(opened)).activities).sort()).toEqual([one.step.id, two.step.id].sort());
+	await opened.close();
+});
+
+test("what people wrote shows where it was cut, in the learner's own font, with room for a finger on what leads to it", async () => {
+	const opened = await visit(page({ lesson: "story-1", step: "story-told" }), { viewport: { width: 390, height: 844 }, hasTouch: true });
+	const words = opened.page.locator(".cb-words");
+	await words.nth(1).waitFor();
+	expect(await words.locator("blockquote").allTextContents()).toEqual(["I keep losing track of which file a note is in.", "… and then I write it down a second time …"]);
+	const source = words.getByRole("link", { name: /^Issue 7/ }).first();
+	expect((await source.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+	const font = () => words.locator("blockquote").first().evaluate((quote: HTMLElement) => getComputedStyle(quote).fontFamily);
+	expect(await font()).not.toContain("Atkinson");
+	await opened.page.evaluate(() => { document.documentElement.dataset.dyslexiaFont = "true"; });
+	expect(await font()).toStartWith('"Atkinson Hyperlegible"');
 	await opened.close();
 });
 

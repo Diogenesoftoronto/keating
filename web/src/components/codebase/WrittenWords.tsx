@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { asShown, type CutEnds } from "../../../../shared/codebase/index.js";
 import { KeatingGlyph } from "../../design-system/glyphs";
 import { ago } from "./labels";
 
@@ -30,7 +31,7 @@ export function Written({ text }: { text: string }): ReactNode {
 	</>;
 }
 
-export interface WrittenWordsProps {
+export interface WrittenWordsProps extends CutEnds {
 	text: string;
 	/** Title of what they were written in. */
 	title: string;
@@ -44,9 +45,9 @@ export interface WrittenWordsProps {
 }
 
 /** Words someone wrote about this code, and where they stand. A stranger wrote them, so they are only ever shown as text. */
-export function WrittenWords({ text, title, url, date, by, now, open }: WrittenWordsProps) {
+export function WrittenWords({ text, title, url, date, by, now, open, ...cuts }: WrittenWordsProps) {
 	return <figure className="cb-words">
-		<blockquote><Written text={flowing(text)} /></blockquote>
+		<blockquote><Written text={flowing(asShown({ text, ...cuts }))} /></blockquote>
 		<figcaption>{by && <b>{by}</b>}{open ? <button type="button" className="cb-link" onClick={open}>{title}</button> : url ? <a href={url} target="_blank" rel="noreferrer">{title}<KeatingGlyph name="ext" size={11} label="Opens in a new tab" /></a> : <span>{title}</span>}{date && <time dateTime={date} title={new Date(date).toLocaleDateString()}>{ago(date, now)}</time>}</figcaption>
 	</figure>;
 }

@@ -62,6 +62,8 @@ export interface VisitOptions {
 	/** Stands in for the forges: what the pages and the worker that reads repositories ask for outside the site, and `outside` does not answer, goes here. It says itself what is not there. */
 	forge?: FetchLike;
 	viewport?: { width: number; height: number };
+	/** The learner uses a finger, as on a phone. */
+	hasTouch?: boolean;
 }
 
 export interface CodebaseSite {
@@ -211,8 +213,8 @@ export async function openCodebaseSite({ tutor = false }: { tutor?: boolean } = 
 	const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE });
 
 	return {
-		async visit({ path, at, kept = [], learning = [], model, judge, indexer, replies = [], outside = {}, forge, viewport = { width: 1280, height: 900 } }) {
-			const context = await browser.newContext({ viewport, reducedMotion: "reduce" });
+		async visit({ path, at, kept = [], learning = [], model, judge, indexer, replies = [], outside = {}, forge, viewport = { width: 1280, height: 900 }, hasTouch = false }) {
+			const context = await browser.newContext({ viewport, hasTouch, reducedMotion: "reduce" });
 			await context.addInitScript((scripted: object) => { Object.assign(window, { scripted }); }, { model: model !== undefined, judge: judge !== undefined, replies });
 			if (indexer) await context.addInitScript(INDEXER);
 			const problems: string[] = [];

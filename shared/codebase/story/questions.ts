@@ -454,6 +454,6 @@ function write({ form, about, module, difficulty, question, quotes }: Draft, { s
   return {
     id, kind: "why", difficulty, question: { id, ...question }, stopId: null, module,
     citations: quotes.flatMap(({ source }): Citation[] => { const { citation } = known.get(source)!; return citation ? [citation] : []; }),
-    quotes: quotes.map(({ text, source }): QuestionQuote => { const { title, url, date } = known.get(source)!; return { text, title, url, date }; }),
+    quotes: quotes.map(({ source, ...words }): QuestionQuote => { const { title, url, date } = known.get(source)!; return { ...words, title, url, date }; }),
   };
 }

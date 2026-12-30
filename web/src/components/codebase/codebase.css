@@ -223,6 +223,8 @@ dl.cb-key > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0,
 .cb-words figcaption b { color: var(--ink); font-weight: 600; }
 .cb-words figcaption a { min-width: 0; color: var(--green-deep); text-underline-offset: .2em; overflow-wrap: anywhere; }
 .cb-words figcaption svg { display: inline-block; margin-inline-start: .2em; vertical-align: -.12em; }
+/* The words stay as close to their source as they are, but a finger gets the space around it. */
+@media (pointer: coarse) { .cb-words figcaption :is(a, .cb-link) { display: inline-block; padding-block: .67rem; margin-block: -.67rem; } }
 .cb-mutation { display: grid; gap: .14rem; }
 .cb-mutation > div { display: grid; grid-template-columns: 4.4rem minmax(0, 1fr); padding: .14rem .3rem; }
 .cb-mutation > [data-tone=added] { background: var(--cb-minus); }
@@ -377,7 +379,7 @@ dl.cb-key > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0,
 }
 
 /* ── Learner settings ──────────────────────────────────────────────────── */
-html[data-dyslexia-font=true] :is(.cb-why, .cb-lede, .cb-note > h3, .cb-matters p, .cb-changes h2, .cb-about h2, .cb-opening h2) { font-family: "Atkinson Hyperlegible", sans-serif; }
+html[data-dyslexia-font=true] :is(.cb-why, .cb-lede, .cb-note > h3, .cb-matters p, .cb-changes h2, .cb-about h2, .cb-opening h2, .cb-words blockquote) { font-family: "Atkinson Hyperlegible", sans-serif; }
 html[data-high-contrast=true] .cb { --line: var(--ink); --line-soft: var(--ink-soft); --cb-comment: var(--ink); --cb-quiet: var(--ink); }
 @media (forced-colors: active) {
   .cb-line:is([data-tone=focus], [data-tone=cited], [data-tone=picked]) .cb-n { border-inline-start: 4px solid Highlight; }

@@ -379,7 +379,13 @@ export interface QuestionCode {
 }
 
 /** Words from the record of a repository that settle a question. */
-export interface QuestionQuote {
+/** Whether the sentence that words were taken from began before them, or goes on after them. */
+export interface CutEnds {
+  isCutBefore?: true;
+  isCutAfter?: true;
+}
+
+export interface QuestionQuote extends CutEnds {
   /** At most 400 characters. */
   text: string;
   /** Title of the commit, issue, pull request, release or document they come from. */

@@ -5,7 +5,7 @@ import { tellsBefore, wasWeighed } from "../shared/codebase/story/cues.js";
 import { readChangelogs } from "../shared/codebase/story/documents.js";
 import { readMessage, shortTitle } from "../shared/codebase/story/messages.js";
 import { itemQuote } from "../shared/codebase/story/notes.js";
-import { isWhole, quoteAround, readable, readability, sentencesOf } from "../shared/codebase/story/text.js";
+import { asShown, cutsOf, isWhole, quoteAround, readable, readability, sentencesOf } from "../shared/codebase/story/text.js";
 
 const commit = (message: string, more: Partial<HistoryCommit> = {}): HistoryCommit => ({ sha: "a".repeat(40), author: "Ada Writer", handle: "ada", coAuthors: [], date: "2024-05-01T10:00:00Z", message, parents: 1, files: [{ path: "src/reader.ts", additions: 40, deletions: 20 }], ...more });
 const issue = (more: Partial<HistoryDiscussion>): HistoryDiscussion => ({ kind: "issue", number: 7, title: "", body: "", author: "bo", url: "https://github.com/a/b/issues/7", openedAt: "2024-04-01T10:00:00Z", closedAt: null, state: "closed", labels: [], comments: 0, support: 0, ...more });
@@ -128,6 +128,21 @@ describe("a quote", () => {
   test("does not stop where a list or an example has to follow", () => {
     const { reasons } = why("Check error handlers in order\n\nThis allows adding error handlers like this:\n\n    app.handle(404)\n");
     expect(reasons.flatMap(({ quotes }) => quotes)).toEqual([]);
+  });
+
+  test("shows a cut only where the sentence goes on", () => {
+    const shown = (text: string, whole: string) => asShown({ text, ...cutsOf(text, whole) });
+    const words = "Postbox keeps a job until its worker is done";
+    expect(shown(words, `We decided that ${words}, whatever happens.`)).toBe(`… ${words} …`);
+    expect(shown(words, `Three things hold here: ${words}:\n\n- it is kept\n- it is counted`)).toBe(`… ${words} …`);
+    // The end of a sentence, of a paragraph, of an item or of a message is no cut, and neither is a line break of the author's.
+    for (const whole of [`It is slow. ${words}. It is safe.`, `# Jobs\n\n${words}\n\nMore about it.`, `- ${words}\n- another thing`, `${words}\nCloses #12`, `* ${words}`]) expect(shown(words, whole)).toBe(words);
+    expect(shown("a job stays until\nits worker is done", "a job stays until\nits worker is done")).toBe("a job stays until\nits worker is done");
+    // A number in front of an item or behind it is none of its words, and what a package file says of itself stands between quotation marks.
+    for (const whole of [`- 907a2a4: ${words} (#21)`, `- ${words} by @bo in https://github.com/acme/postbox/pull/21`, `{\n  "description": "${words}",\n}`]) expect(shown(words, whole)).toBe(words);
+    // The brackets of a link are left out of a quote, and it is still found.
+    expect(shown("Reads WSGI files", "Reads [WSGI] files and nothing else.\n\n[wsgi]: https://example.com")).toBe("Reads WSGI files …");
+    expect(cutsOf("words from nowhere", "Another text.")).toEqual({});
   });
 });
 

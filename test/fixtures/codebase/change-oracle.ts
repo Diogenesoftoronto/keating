@@ -144,7 +144,7 @@ export function createChangeOracle(older: ChangeSide | undefined, newer: ChangeS
       case "moved": must(declares(now, bare(right[0]!), first!) && wrong.every((label) => !declares(now, bare(label), first!)), "another file declares it too"); break;
       case "went-to": must(wentTo.get(first!) === bare(right[0]!) && !now.has(first!) && wrong.every((label) => !now.has(bare(label)) || now.lines(bare(label)).join("\n") !== now.lines(bare(right[0]!)).join("\n")), "another file is as good an answer"); break;
       case "followed": must(wentTo.get(first!) === second && right.every((label) => now.imports(bare(label)).includes(second!) && was.imports(bare(label)).includes(first!)) && wrong.every((label) => !now.imports(bare(label)).includes(second!)), "a file is on the wrong side"); break;
-      case "renamed": must(mine === undefined && old !== undefined && declares(now, cameFrom.get(old.path) ?? old.path, right[0]!) && !declares(was, old.path, right[0]!), "it has no new name"); break;
+      case "renamed": must(mine === undefined && old !== undefined && declares(now, wentTo.get(old.path) ?? old.path, right[0]!) && !declares(was, old.path, right[0]!), "it has no new name"); break;
       case "reaches": {
         const [start, target] = [first!, bare(right[0]!)];
         const from = cameFrom.get(start) ?? start;

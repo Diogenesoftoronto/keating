@@ -5,13 +5,8 @@ import type { ChangelogEntry, ChangelogItem } from "./documents.js";
 import { shortTitle } from "./messages.js";
 import type { Note } from "./reasons.js";
 import type { Sources } from "./sources.js";
-import { fitQuote, holdsPrivate, isTornOff, isWhole, leansBack, plainLine, quoteAround, readability, readable, sentencesOf } from "./text.js";
+import { fitQuote, holdsPrivate, isTornOff, isWhole, leansBack, plainLine, quoteAround, readability, readable, sentencesOf, withoutReference } from "./text.js";
 import { shared } from "./topics.js";
-
-/** References at the end of a changelog item: ":pr:`2352`", "(#1799, #1810)", "by @name in https://…". */
-const LAST_REFERENCES = /(?:[\s,;(]+(?::(?:pr|issue|gh\w*|ticket|pull|user)s?:`[^`]*`|(?:gh-|#)\d+|\[(?:gh-|#)?\d+\](?:\([^)\s]*\))?|by @[\w-]+|(?=[0-9a-f]*\d)(?=\d*[a-f])[0-9a-f]{7,40}|(?:in )?https?:\/\/\S+))+[\s).,;]*$/i;
-/** A changelog item without the references in front of it and behind it: `[BUG #820](https://…): `. The rest stays as it was written. */
-export const withoutReference = (text: string) => text.replace(LAST_REFERENCES, "").replace(/^(?:\[[^\]]{1,60}\]\([^)]{1,300}\)|\*\*\[?[^*]{1,60}\]?(?:\([^)]{1,300}\))?\*\*|\[?(?:gh-|#)\d+\]?|[A-Z]{3,12} #?\d+|(?=[0-9a-f]*\d)(?=\d*[a-f])[0-9a-f]{7,40}(?=:))\s*[:.–-]?\s+/, "");
 
 /** Items of a changelog by the number they name, ready to be quoted. */
 export function notesByNumber(changelogs: readonly ChangelogEntry[], sources: Sources): ReadonlyMap<string, Note[]> {

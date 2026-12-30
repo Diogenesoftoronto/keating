@@ -9,7 +9,7 @@
  * and nothing that ranks one person against another.
  */
 import type { RepoChangeRequest } from "./source.js";
-import type { Citation, IndexReference } from "./types.js";
+import type { Citation, CutEnds, IndexReference } from "./types.js";
 
 export const STORY_SCHEMA_VERSION = 1 as const;
 
@@ -39,7 +39,7 @@ export interface StorySource {
  * characters. A stranger wrote them. Only the brackets of a link whose address
  * stands elsewhere in the document are gone: `[WSGI]` is quoted as `WSGI`.
  */
-export interface StoryQuote {
+export interface StoryQuote extends CutEnds {
   text: string;
   /** Id of the source. */
   source: string;

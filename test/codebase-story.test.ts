@@ -1,7 +1,8 @@
 /** The story of a repository: read from git, told in one document, true to what was read. */
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
-import { buildStory, buildStoryQuestions, buildStoryUnits, checkCitation, courseProblems, createGitLogParser, isStoryOf, parseGitLog, parseGitTags, stepAt, validateCodebaseStory, validateQuestionBank, type BuiltIndex, type CodebaseStory, type HistoryCommit, type HistoryDiscussion, type RepositoryHistory } from "../shared/codebase/index.js";
+import { asShown, buildStory, buildStoryQuestions, buildStoryUnits, checkCitation, courseProblems, createGitLogParser, isStoryOf, parseGitLog, parseGitTags, stepAt, validateCodebaseStory, validateQuestionBank, type BuiltIndex, type CodebaseStory, type HistoryCommit, type HistoryDiscussion, type RepositoryHistory } from "../shared/codebase/index.js";
+import { storyToMarkdown } from "../src/core/codebase-story.js";
 import { cleanWords } from "../shared/codebase/plain.js";
 import { withoutReferences } from "../shared/codebase/story/text.js";
 import { COMMITS, FILES, gitLog, history, index, sha, TAGS } from "./fixtures/codebase/story-repository.js";
@@ -237,6 +238,20 @@ describe("the story of a small repository", () => {
     expect(changes[0]).toBe(stepAt(story.pulse, "2023-01-20T10:00:00Z"));
     expect(changes.filter((_, at) => at % 2).reduce((sum, count) => sum + count, 0)).toBe(5);
     expect(fixes).toBe(1);
+  });
+
+  test("marks a quote that was cut, and its page shows the mark", () => {
+    const read = history();
+    const long = `A letter that nobody could deliver ${"was put back at the end of the queue and tried again and again ".repeat(8)}because nothing ever counted how often it had failed`;
+    const told = buildStory(built.index, built.files, { ...read, commits: read.commits.map((one) => one.sha === sha(9) ? { ...one, message: `${one.message.split("\n")[0]}\n\n${long}.` } : one) });
+    const cut = quotesOf(told).filter(({ source }) => source === `commit:${sha(9)}`);
+    expect(cut.length).toBeGreaterThan(0);
+    for (const quote of cut) expect([quote.isCutBefore, quote.isCutAfter]).toContain(true);
+    expect(validateCodebaseStory(told)).toBe(true);
+    expect(validateCodebaseStory({ ...told, purpose: told.purpose.map((quote) => ({ ...quote, isCutAfter: false as never })) })).toBe(false);
+    expect(storyToMarkdown(told, built.index, [], { link: () => null, change: () => null })).toContain(asShown(cut[0]!).replace(/\s+/g, " "));
+    // Words that nobody cut carry no mark.
+    expect(quotesOf(story).filter((quote) => quote.isCutBefore || quote.isCutAfter)).toEqual([]);
   });
 
   test("holds together, and comes out the same every time", () => {

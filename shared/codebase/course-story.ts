@@ -73,7 +73,7 @@ function reasonsOf(story: CodebaseStory): Recorded[] {
       return {
         // The story says what "it" did, under a title of its own.
         text: `${monthOf(date)}: “${title}”. ${text}`, basis,
-        quotes: said.slice(0, 4).map(({ text: words, source: id }): QuestionQuote => { const source = sources.get(id)!; return { text: words, title: source.title, url: source.url, date: source.date }; }),
+        quotes: said.slice(0, 4).map(({ source, ...words }): QuestionQuote => { const { title: name, url, date: written } = sources.get(source)!; return { ...words, title: name, url, date: written }; }),
       };
     }
     return undefined;

@@ -61,7 +61,7 @@ Every reason says which of three kinds it is:
 
 Keating looks for the words in this order: what was asked for in a recorded session, the pull request, the commit message, the issue it settles, a decision record, the changelog. It prefers the sentence that carries the reason ("because", "so that", "to avoid", "previously") over the one that says what was changed.
 
-Words are quoted as they were written, cut only at the ends, and each quote names its writer, its date and the place it is from. A sentence of Keating's own, such as "Something new in `src/flask`: 34 lines in two files", can be checked against the change.
+Words are quoted as they were written, cut only at the ends, with "…" where the sentence goes on, and each quote names its writer, its date and the place it is from. A sentence of Keating's own, such as "Something new in `src/flask`: 34 lines in two files", can be checked against the change.
 
 The rules miss some reasons and take a few sentences for reasons that are none. To know how often, an AI model read 101 changes in flask, ripgrep, python-tuf, express and Keating, and noted for each which words say why, or that none do. The rules agree with it on 88.
 

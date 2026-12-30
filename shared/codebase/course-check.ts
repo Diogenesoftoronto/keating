@@ -12,7 +12,7 @@ import { splitLines } from "./lex.js";
 import { isSafeRepoPath } from "./source.js";
 import { STORY_BASES, STORY_ROLES } from "./story-types.js";
 import { MUTATION_OPERATORS, type Citation, type CodebaseIndex, type CodebaseTour, type FileTexts, type QuestionCode, type TourStop } from "./types.js";
-import { citation, integer, isCommitId, isTimestamp, isWebAddress, list, nullable, oneOf, prose, shape, text, validateQuestionBank, words, type Check } from "./validate.js";
+import { citation, integer, isCommitId, isTimestamp, isWebAddress, list, nullable, oneOf, prose, quote, shape, text, validateQuestionBank, words, type Check } from "./validate.js";
 
 export interface LineRange {
   path: string;
@@ -242,7 +242,6 @@ const isValue: Check = (value) => {
   try { return JSON.stringify(value).length <= 2000; } catch { return false; }
 };
 const excerpt = shape({ path: isSafeRepoPath, startLine: line, language: nullable(isLanguage), text: code });
-const quote = shape({ text: words(400), title: text(300), url: nullable(isWebAddress), date: nullable(isTimestamp) });
 const person = shape({
   id: text(200), name: text(200), handle: nullable(text(200)), url: nullable(isWebAddress), kind: oneOf(["person", "agent", "bot"]), roles: list(oneOf(STORY_ROLES), 6), areas: list(isDirectory, 4),
   since: nullable(isTimestamp), latest: nullable(isTimestamp),
