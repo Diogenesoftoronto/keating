@@ -50,6 +50,9 @@ impl Provider {
 
 /// These need a sign-in. A key that a learner could paste does not exist.
 const SIGN_IN_ONLY: [&str; 2] = ["openai-codex", "github-copilot"];
+/// The subscriptions with which a learner can sign in to the older app, under their names among the saved keys.
+const OLD_SIGN_INS: [(&str, &str); 3] =
+    [("oauth:anthropic", "Claude"), ("oauth:openai-codex", "ChatGPT"), ("oauth:github-copilot", "GitHub Copilot")];
 /// Who answers a learner that has connected several providers and chosen none.
 const FIRST_CHOICES: [&str; 5] = [notorganic::ID, "anthropic", "openai", "google", "inception"];
 
@@ -126,6 +129,13 @@ pub fn of(provider: &str) -> Arc<[Model]> {
 pub fn find(name: &str) -> Option<Model> {
     let (provider, id) = name.split_once('/')?;
     of(provider).iter().find(|model| model.id() == id).cloned()
+}
+
+/// The learner's sign-ins that only the older app can use, as the learner knows them. `keys` are the names of all
+/// saved keys. The sign-ins themselves stay as they are, for a learner who goes back.
+pub fn unusable_sign_ins(keys: impl IntoIterator<Item = impl AsRef<str>>) -> Vec<&'static str> {
+    let known = |key: &str| OLD_SIGN_INS.iter().find(|(name, _)| *name == key).map(|(_, subscription)| *subscription);
+    keys.into_iter().filter_map(|key| known(key.as_ref())).collect()
 }
 
 /// The model for a learner who has not chosen one, of the providers that are connected.

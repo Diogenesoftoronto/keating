@@ -97,6 +97,21 @@ fn a_new_learner_gets_a_model_of_a_connected_provider() {
 }
 
 #[tokio::test]
+async fn a_sign_in_of_the_older_app_is_named_and_kept() {
+    let folder = tempfile::tempdir().unwrap();
+    let store = keating_store::fake::open(folder.path());
+    let names =
+        ["anthropic", "oauth:anthropic", "oauth:github-copilot", "oauth:openai-codex", "openai", "oauth:nobody"];
+    for name in names {
+        store.keys().set(name, "secret").await.unwrap();
+    }
+    let keys = store.keys().ids().await.unwrap();
+    assert_eq!(models::unusable_sign_ins(&keys), ["Claude", "GitHub Copilot", "ChatGPT"]);
+    assert!(models::unusable_sign_ins(["anthropic", "openai"]).is_empty());
+    assert_eq!(store.keys().ids().await.unwrap().len(), names.len());
+}
+
+#[tokio::test]
 async fn finds_the_models_on_a_learners_own_server() {
     for case in list(&contract("servers.json")["cases"]) {
         let replies = case["replies"].clone();
