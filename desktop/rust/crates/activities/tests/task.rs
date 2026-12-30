@@ -57,6 +57,7 @@ fn a_task_is_worked_on_and_handed_in() {
     bench.click("Choose a place at the water");
     bench.expect("1 of 3 done");
     // A note goes with the step.
+    bench.until("Add a note to Write down when the water is highest");
     bench.click("Add a note to Write down when the water is highest");
     bench.write("At ten past nine");
     bench.click("Write down when the water is highest");
@@ -136,8 +137,7 @@ fn a_task_can_be_read_before_it_opens_and_handed_in_late() {
     };
     let early = task("early", "A task for next week", json!({ "availableFrom": in_hours(24 * 7) }));
     let mut bench = Bench::new(json!([early]), px(420.0));
-    bench.click("Link for A task for next week");
-    bench.write("https://example.org/bulges");
+    bench.fill("Link for A task for next week", "https://example.org/bulges");
     bench.click("Submit assignment");
     assert_eq!(last(&mut bench), None);
 
@@ -146,8 +146,7 @@ fn a_task_can_be_read_before_it_opens_and_handed_in_late() {
     // An empty page is not work.
     bench.click("Submit assignment");
     assert_eq!(last(&mut bench), None);
-    bench.click("Link for A task from last week");
-    bench.write("https://example.org/bulges");
+    bench.fill("Link for A task from last week", "https://example.org/bulges");
     bench.photograph("task-4-late");
     bench.click("Submit assignment");
     let work = TaskWork { submission: "https://example.org/bulges".to_owned(), attachments: None, round: None };

@@ -85,6 +85,7 @@ fn an_exam_is_answered_in_any_order_and_handed_in_once() {
     let mut bench = Bench::new(exam(), px(1500.0));
     bench.expect("30 minutes. The time starts when you begin, and goes on if you close Keating.");
     bench.photograph("exam-1-before");
+    bench.until_open("Start exam");
     bench.click("Start exam");
     bench.expect("1 of 20");
 
