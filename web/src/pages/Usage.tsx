@@ -236,7 +236,7 @@ function UsageContent() {
   const pendingCounts = artifactMetrics === "failed" ? "Artifact counts could not be read." : <Loading size="inline" label="Loading artifact counts…"/>;
   const openSession = (sessionId: string) => navigate({ to: "/chat", search: { session: sessionId } });
   const metrics = [
-    {label:"Learning sessions", value:formatNumber(totals.sessions), detail:totals.sessions ? `${totals.activeDays} active ${totals.activeDays === 1 ? "day" : "days"}` : "No sessions yet", comparison:change(totals.sessions, previous?.sessions)},
+    {label:"Sessions", value:formatNumber(totals.sessions), detail:totals.sessions ? `${totals.activeDays} active ${totals.activeDays === 1 ? "day" : "days"}` : "No sessions yet", comparison:change(totals.sessions, previous?.sessions)},
     {label:"Turns", value:formatNumber(totals.messages), detail:`${dailyMessages.toFixed(1)} messages per active day`, comparison:change(totals.messages, previous?.messages)},
     {label:"Estimated spend", value:formatCost(totals.cost), detail:"From the usage each provider reported", comparison:change(totals.cost, previous?.cost)},
   ];
