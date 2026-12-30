@@ -209,6 +209,9 @@ export function plainWords(text: string): string {
     .replace(/\s+/g, " ").replace(/ (?=[.,;](?: |$))/g, "").trim();
 }
 
+/** Words that help no learner. A sentence with one of them is not quoted, in a list as little as in a question. */
+const CRUDE = /\b(?:shit\w*|fuck\w*|crap\w*|damn\w*|bullshit|bitch\w*|asshole\w*|wtf)\b/i;
+
 const ABBREVIATION = /(?:\b(?:e\.g|i\.e|etc|vs|cf|approx|incl|resp|esp|Dr|Mr|Ms|St|No|Fig|Inc|Ltd|al)|\b[A-Z])\.$/;
 
 /** The first sentence of some prose, at most `max` characters; empty when it holds no sentence worth showing. */
@@ -223,7 +226,7 @@ export function firstSentence(text: string, max = MAX_DOC): string {
     break;
   }
   const sentence = words.slice(0, end).replace(/[\s:;,-]+$/, "").trim();
-  return sentence.length < 3 || !/[A-Za-zÀ-￿]{2}/.test(sentence) || LABEL.test(sentence) || FILE_NAME.test(sentence) ? "" : clip(sentence, max);
+  return sentence.length < 3 || !/[A-Za-zÀ-￿]{2}/.test(sentence) || LABEL.test(sentence) || FILE_NAME.test(sentence) || CRUDE.test(sentence) ? "" : clip(sentence, max);
 }
 
 /** The first useful sentence of a comment, or "" for licences, linter directives, separators and tag-only blocks. */
