@@ -6,7 +6,12 @@ use std::{borrow::Cow, rc::Rc};
 use gpui::{AppContext as _, Context, Entity, SharedString, WeakEntity, base::TextViewState};
 use keating_contracts::{
     message::{Message, Part as Piece, StopReason},
-    openui::{self, Activity, Header, Problem, Scope, State, shown::Source},
+    openui::{
+        self, Activity, Header, Problem, Scope, State,
+        shown::Source,
+        tags::{self, Tag},
+    },
+    page::Page,
     review_notice::Notice,
     time,
 };
@@ -37,6 +42,8 @@ pub enum Shown {
     /// What the tutor thought before it answered. Closed until the learner opens it.
     Thoughts(Entity<TextViewState>),
     Tool(ToolUse),
+    /// The tutor wrote it in HTML, for the learner's browser.
+    Page(Rc<Page>),
 }
 
 /// The tutor uses one of its tools.
@@ -47,7 +54,12 @@ pub struct ToolUse {
     pub arguments: Value,
     /// What came back. Nothing while the tool is at work.
     pub result: Option<Message>,
+    /// The page that the tutor made with it.
+    pub page: Option<Rc<Page>>,
 }
+
+/// These tools bring a page of the tutor. What others bring can come from strangers, who may not speak for the tutor.
+const PAGE_TOOLS: [&str; 2] = ["interactive_page", "animate"];
 
 pub struct Reply {
     message: Message,
@@ -207,6 +219,13 @@ impl Reply {
         });
         let Some(tool) = call else { return false };
         tool.result = Some(result.clone());
+        if PAGE_TOOLS.contains(&&*tool.name) {
+            let page = result.texts().flat_map(tags::split).find_map(|part| match part {
+                tags::Part::Tag(tag) => Page::of_tag(&tag),
+                tags::Part::Text(_) => None,
+            });
+            tool.page = page.map(Rc::new);
+        }
         cx.notify();
         true
     }
@@ -250,6 +269,7 @@ impl Reply {
                     name: call.name.to_owned().into(),
                     arguments: call.arguments.clone(),
                     result: None,
+                    page: None,
                 };
                 (None, vec![Shown::Tool(tool)])
             }
@@ -267,6 +287,11 @@ impl Reply {
         let mut before = std::mem::take(piece).into_iter();
         let written_at = self.message.timestamp();
         let show = |part: &openui::Part| {
+            let page = match part {
+                // Most cards of older versions name saved work. The screen for that work shows them, and nothing is here.
+                openui::Part::Tag { kind, payload } => Some(Page::of_tag(&Tag { kind: *kind, payload })?),
+                _ => None,
+            };
             let old = before.next();
             Some(match part {
                 openui::Part::Text(text) => {
@@ -291,8 +316,7 @@ impl Reply {
                 },
                 openui::Part::Activity(Activity { state: State::Arriving, .. }) => Shown::Arriving,
                 openui::Part::Activity(Activity { state: State::Failed(_), .. }) => Shown::Failed,
-                // Cards of older versions name saved work; the screen for that work shows them.
-                openui::Part::Tag { .. } => return None,
+                openui::Part::Tag { .. } => Shown::Page(page?.into()),
             })
         };
         *piece = reader.parts().iter().filter_map(show).collect();

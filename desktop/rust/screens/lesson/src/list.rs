@@ -144,6 +144,8 @@ impl List {
         let home = session.home();
         let label = match &home {
             Some(home) => format!("{title}, about {}. {facts}", home.name()),
+            // Many lessons are called by their first question.
+            None if title.ends_with(['.', '?', '!', '…']) => format!("{title} {facts}"),
             None => format!("{title}. {facts}"),
         };
         let home = home.map(|home| {

@@ -11,8 +11,8 @@ use keating_contracts::{
 };
 use keating_frame::{ActiveKeating as _, Place, go, leave, sentence, work};
 use keating_kit::{
-    ActiveLook as _, Dress as _, Glyph, app_bar, button, empty, glyph, heading, hint, icon, icon_button, named, rem,
-    warning, words,
+    ActiveLook as _, Dress as _, Glyph, alarm, app_bar, button, empty, glyph, heading, hint, icon, icon_button, named,
+    rem, words,
 };
 use keating_tutor::plans::{self as changes, Proposal, Status};
 
@@ -354,7 +354,7 @@ impl Render for PlanPage {
                 let from = plan.session_title.as_ref().map(|title| hint(format!("From “{title}”"), cx));
                 page.children(proposals)
                     .children(self.activity.clone())
-                    .children(trouble.map(|trouble| warning(trouble, cx)))
+                    .children(trouble.map(|trouble| alarm(trouble, cx)))
                     .child(div().flex().items_center().gap(rem(0.5)).child(open).children(from))
                     .child(self.changes(&plan, cx))
             }

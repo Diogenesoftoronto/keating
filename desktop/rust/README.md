@@ -11,7 +11,7 @@ The Electron app is what is released. This one is not finished; the lists at the
 | Folder | What it is | Knows a window |
 | --- | --- | --- |
 | `crates/contracts` | Rules and data shared with the web app: messages, sessions, the lesson language, grading, spaced repetition | no |
-| `crates/core` | What an app does with the computer: workspace, programs, credentials, sign-in callbacks, offline models, the Node host | no |
+| `crates/core` | What an app does with the computer: workspace, programs, credentials, sign-in callbacks, pages for the browser, offline models, the Node host | no |
 | `crates/store` | What the learner has: lessons, settings, keys, decks, results | no |
 | `crates/tutor` | Model providers, the conversation, the prompt, the teaching tools | no |
 | `crates/kit` | Keating's look: colours, typefaces, icons, controls, menus, sheets, prose, formulas | yes |
@@ -181,6 +181,30 @@ library of its own to ship and to update for every system, MuPDF is under the AG
 The tests use Keating's own paper, which comes with the app. Those of the index are not in the repository: put `wei-2022.pdf`, `weinstein-2018.pdf`
 and so on, named like their entries in `web/public/papers`, in a folder and name it in `KEATING_PAPER_FILES`; without it these tests do nothing.
 
+## Settings, and what somebody new sees
+
+`screens/settings` has the groups and sections of the web app. Every section has an address, and so has every single setting:
+`go(Place::new("settings", "models.providers"), window, cx)` leads to the providers, `text-size` to the text size. The names that the
+web app used before still work. What is chosen is saved at once and seen at once in every window.
+
+| Group | What a learner decides there |
+| --- | --- |
+| Interface | colours, contrast, text size, typefaces and motion. The keys of the app stand there too |
+| Learning | who they are, how the tutor teaches, and what Keating remembers: where each thing came from, and forgetting it |
+| Models and connections | which model teaches, keys, servers and models of their own, the offline tutors, the account, web search |
+| Data and support | what leaves the computer, a file with everything that the web app reads too, a report for support, developer switches |
+
+- A new setting is a line in `rows.rs`, with the words by which somebody would look for it, and a control on the page of its section.
+  A new section is an entry in `groups.rs`.
+- A key goes in through `store.keys()` and never comes back to the window. `keating_core::note!` writes what went wrong into the
+  log that the report for support shows, without keys and without the learner's home folder. Use it in the place of `eprintln!`, and
+  don't put a learner's words into it.
+- `keating_frame::files` asks for a file or a folder, and `Chosen` answers in a test.
+- `keating_frame::offline` knows the tutors that run on this computer. `OfflineTutors` is the view that downloads and removes them, on
+  the page of the settings and in the card that asks who should answer.
+- What somebody new sees is in `screens/lesson/src/first_run`: a question, who answers it, a few words about them, and then the question
+  waits in the composer. The switches for the same things are in the settings.
+
 ## Test it and photograph it
 
 `keating_frame::stage::Theatre` opens a screen without a window, with an empty data folder and a tutor that reads from a script:
@@ -245,10 +269,16 @@ A second one reads codebases and papers (`desktop/contract/reader`). It starts w
 - A tutor that runs on this computer reads only 4096 tokens. It gets short instructions of its own and as much of the lesson as
   fits, and it answers in words: no activities, tools or searches. It is not asked for a title either, so the lesson keeps the words of
   its first question. A question to one that is not downloaded yet leads to its download.
+- Pages and animations that the tutor writes in HTML open in the learner's own browser. The app gives each to it at an address on
+  this computer that nobody can guess and that ends half an hour after the last visit, or saves it as a file. The page around it is
+  Keating's own (`desktop/contract/page`) and keeps it in a frame with the rules of the web app: it can load only the libraries that
+  are allowed there, and send nothing. One way out stays open there as here: through WebRTC, and in Firefox also by looking up names,
+  a hostile page could tell another computer what was typed into it. Nothing comes back by itself. The learner copies a result and
+  pastes it into the chat.
 
 ## What is not there yet
 
-- The screens for courses, memory, progress, settings and games.
+- The screens for courses, memory, progress and games.
 - In "Codebases": the course, practice, the map, films and changes. The tutor says nothing of them, and links to them are left out.
   A repository on GitHub that ships with the app has its texts only with a network, as in the web app.
 - In "Papers": printing the text as a text. "Open the PDF to print" gives the file to the program that the learner has for it.
@@ -257,6 +287,11 @@ A second one reads codebases and papers (`desktop/contract/reader`). It starts w
   The forecasts of the web app (how ready a learner is, what a review is worth) need a judging model and are not shown.
   A round has no sounds and no swipes; the keyboard and the buttons do the same.
 - A way of teaching that the learner adopted from Keating's own trials. The tutor teaches in the usual one.
-- Pages that the tutor writes in HTML. They cannot be drawn without a browser; they are meant to open in the learner's own.
+- Films that explain code line by line. Their player is not in the page for the browser, so the tutor is not offered the tool for them.
 - Speech, and the sounds of the web app.
+- Settings of the web app that need a part this app does not have: another typeface for the whole app, the companion, visual effects and
+  cursors, the layout of a chat, a model for pictures, a second model that checks replies, connections to sources of knowledge, chats on
+  several devices, two answers side by side, and the language of the app.
+- From the web app's data page: files for training a model, the review of a session, and links that share a lesson.
+- In the welcome: the tour, the talk in which the tutor asks for a learner's interests, and bringing Anki decks along.
 - Packages to install. macOS and Windows have only been type-checked in parts.

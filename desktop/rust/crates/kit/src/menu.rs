@@ -92,7 +92,10 @@ pub struct Menu<T: Selectable + IntoElement + 'static> {
     trigger: T,
     entries: Vec<Entry>,
     opens_left: bool,
+    on_open: Option<OnOpen>,
 }
+
+type OnOpen = Box<dyn Fn(&mut App)>;
 
 pub fn menu<T: Selectable + IntoElement + 'static>(
     id: impl Into<SharedString>,
@@ -100,13 +103,20 @@ pub fn menu<T: Selectable + IntoElement + 'static>(
     trigger: T,
     entries: impl IntoIterator<Item = Entry>,
 ) -> Menu<T> {
-    Menu { id: id.into(), label: label.into(), trigger, entries: entries.into_iter().collect(), opens_left: false }
+    let entries = entries.into_iter().collect();
+    Menu { id: id.into(), label: label.into(), trigger, entries, opens_left: false, on_open: None }
 }
 
 impl<T: Selectable + IntoElement + 'static> Menu<T> {
     /// Lines the menu up with the button's left edge instead of its right one.
     pub fn to_the_right(mut self) -> Self {
         self.opens_left = true;
+        self
+    }
+
+    /// What happens whenever the menu is opened, for example to look for newer entries.
+    pub fn on_open(mut self, act: impl Fn(&mut App) + 'static) -> Self {
+        self.on_open = Some(Box::new(act));
         self
     }
 }
@@ -137,6 +147,9 @@ impl<T: Selectable + IntoElement + 'static> RenderOnce for Menu<T> {
             .offset(px(4.0))
             .trigger(self.trigger)
             .on_open_change(move |is_open, window, cx| {
+                if *is_open && let Some(act) = &self.on_open {
+                    act(cx);
+                }
                 if *is_open && let Some(first) = first.clone() {
                     scrolled.scroll_to_item(start_row);
                     window.defer(cx, move |window, cx| window.focus(&first, cx));

@@ -1,5 +1,7 @@
 //! How the words of a lesson are drawn: the learner's on a card at the right, the tutor's across the page.
 
+use std::rc::Rc;
+
 use gpui::{
     AnyElement, App, ClickEvent, ClipboardItem, Context, ElementId, Entity, IntoElement, Role, SharedString, Window,
     base::{self, TextView},
@@ -7,7 +9,8 @@ use gpui::{
     prelude::*,
     px, relative,
 };
-use keating_contracts::{openui, passage_quote::Quote, review_notice::Notice, text::cut};
+use keating_activities::page_card;
+use keating_contracts::{openui, page::Page, passage_quote::Quote, review_notice::Notice, text::cut};
 use keating_frame::{Deed, Exercise, Lesson, Mood, Reply, Said, Shown, ToolUse, browse, plans, ui_settings};
 use keating_kit::{
     ActiveLook as _, AloudExt as _, Dress as _, Glyph, button, card, dress, eyebrow, hint, icon, icon_button, loading,
@@ -265,6 +268,7 @@ enum Piece {
     Activity(Entity<Exercise>),
     Remark(&'static str),
     Thoughts(Entity<base::TextViewState>),
+    Page(Rc<Page>),
     Tool(ToolUse),
 }
 
@@ -280,6 +284,7 @@ impl Piece {
             Shown::Arriving => Self::Remark(openui::ARRIVING),
             Shown::Failed => Self::Remark(if is_mended { MENDED } else { openui::NOT_SHOWN }),
             Shown::Thoughts(text) => Self::Thoughts(text.clone()),
+            Shown::Page(page) | Shown::Tool(ToolUse { page: Some(page), .. }) => Self::Page(page.clone()),
             Shown::Tool(tool) => Self::Tool(tool.clone()),
         }
     }
@@ -304,6 +309,7 @@ impl Piece {
                 .child(words(remark).ui(0.625, cx).text_color(of.ink_soft))
                 .into_any_element(),
             Self::Thoughts(text) => thoughts(chat, text, place, cx),
+            Self::Page(page) => page_card(format!("page {} {}", reply.entity_id(), place.1), page).into_any_element(),
             Self::Tool(tool) => match plans::proposed(&tool) {
                 Some(proposal) => chat.plan_change(proposal, cx).into_any_element(),
                 None => tool_line(&tool, cx),
@@ -334,6 +340,7 @@ fn thoughts(
                 .small()
                 .glyph(Glyph::Bulb)
                 .after(if is_open { Glyph::Chevu } else { Glyph::Chev })
+                .expanded(is_open)
                 .on_click(cx.listener(move |chat, _, _, cx| {
                     if !chat.open_thoughts.remove(&key) {
                         chat.open_thoughts.insert(key);

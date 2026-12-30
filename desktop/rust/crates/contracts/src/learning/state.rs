@@ -180,7 +180,7 @@ pub(super) fn belief_key(belief: &Value) -> String {
 }
 
 /// Whether it quotes the learner. Older versions kept what the tutor claimed without a check.
-fn is_quoted(belief: &Value) -> bool {
+pub fn is_quoted(belief: &Value) -> bool {
     belief["quotedFrom"].is_object()
 }
 

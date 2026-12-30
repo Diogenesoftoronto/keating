@@ -184,7 +184,7 @@ fn view(run: &SimulationRun) -> Value {
 }
 
 fn explored(simulation: &Simulation, settings: &Value, wanted: &Value) -> Value {
-    let mut run = SimulationRun::new(simulation);
+    let mut run = SimulationRun::new(simulation.clone().into());
     let start = view(&run);
     for (place, parameter) in simulation.parameters.iter().enumerate() {
         if let Some(value) = settings[&parameter.id].as_f64() {
@@ -242,7 +242,7 @@ fn activities_are_used_and_kept_like_on_the_web() {
         "explored" => gives(explored(&simulation_in(args), &args.get(1), &args.get(2))),
         "resettled" => {
             let simulation = simulation_in(args);
-            let run = SimulationRun::resume(&simulation, &kept(&args.get(1)));
+            let run = SimulationRun::resume(simulation.into(), &kept(&args.get(1)));
             let mut found = view(&run);
             found["values"] = run.json()["values"].clone();
             gives(found)

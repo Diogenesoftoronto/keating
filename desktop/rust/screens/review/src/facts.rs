@@ -9,7 +9,7 @@ use gpui::{
 };
 use keating_contracts::learning::cards::Deck;
 use keating_frame::{ActiveKeating as _, sentence, work};
-use keating_kit::{button, rem, sheet, text_area, text_field, warning};
+use keating_kit::{alarm, button, rem, sheet, text_area, text_field};
 
 use crate::{
     desk::Desk,
@@ -106,7 +106,7 @@ impl Render for FactsForm {
             .flex()
             .flex_col()
             .gap(rem(0.5))
-            .children(self.problem.clone().map(|problem| warning(problem, cx)))
+            .children(self.problem.clone().map(|problem| alarm(problem, cx)))
             .child(text_field("Title", &self.title))
             .child(
                 text_field("Topic", &self.topic)

@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use gpui::{
     AnyElement, Context, Entity, FocusHandle, Hsla, IntoElement, KeyDownEvent, Render, Role, ScrollHandle,
-    SharedString, Task, WeakEntity, Window, base, div, prelude::*, px, relative,
+    SharedString, Subscription, Task, WeakEntity, Window, base, div, prelude::*, px, relative,
 };
 use keating_contracts::{
     learning::{
@@ -18,8 +18,8 @@ use keating_contracts::{
 use keating_core::failure::Failure;
 use keating_frame::{ActiveKeating as _, Place, everywhere, leave, sentence, work};
 use keating_kit::{
-    ActiveLook as _, Dress as _, Entry, Glyph, app_bar, button, card, dress, glyph, headline, hint, icon, icon_button,
-    item, key, menu, meter, named, rem, warning, words,
+    ActiveLook as _, AloudExt as _, Dress as _, Entry, Glyph, alarm, app_bar, button, card, dress, glyph, headline,
+    hint, icon, icon_button, item, key, menu, meter, named, rem, words,
 };
 
 use crate::{
@@ -52,6 +52,7 @@ pub struct RoundView {
     scroll: ScrollHandle,
     _saving: Option<Task<()>>,
     _ticking: Option<Task<()>>,
+    _refocusing: Subscription,
 }
 
 /// How one rating is named, and what it says about the answer.
@@ -70,6 +71,8 @@ impl RoundView {
         desk.update(cx, |desk, _| desk.notice = None);
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
+        // What had the keyboard can go away, such as the button that asked for a picture. The keys of the round go on.
+        let refocusing = cx.on_focus_lost(window, |round, window, cx| window.focus(&round.focus, cx));
         let bookmarks = bookmarks::all(cx);
         let mut round = Self {
             desk,
@@ -86,6 +89,7 @@ impl RoundView {
             scroll: ScrollHandle::new(),
             _saving: None,
             _ticking: None,
+            _refocusing: refocusing,
         };
         round.begin(cx);
         round
@@ -407,6 +411,8 @@ impl RoundView {
                 .w_full()
                 .font_weight(weight)
                 .child(card_text(shown, side, size, cx).line_height(relative(1.5)))
+                // The keyboard stays where it is from one card to the next, so nothing else says what is on them.
+                .aloud()
         };
         let mark =
             icon_button("bookmark", Glyph::Bookmark, if is_marked { "Remove bookmark" } else { "Bookmark card" })
@@ -767,7 +773,7 @@ impl Render for RoundView {
                         .child(column().py(rem(0.5)).children(middle)),
                 )
                 .children(
-                    self.problem.clone().map(|problem| column().flex_none().pb(rem(0.4)).child(warning(problem, cx))),
+                    self.problem.clone().map(|problem| column().flex_none().pb(rem(0.4)).child(alarm(problem, cx))),
                 )
                 .children(bottom.map(|bottom| {
                     div()

@@ -13,7 +13,7 @@ use url::form_urlencoded;
 
 use crate::{
     parts::{actions, landing, sentence},
-    rows::{rows, status},
+    rows::{outcome, rows, status},
 };
 
 const SUPPORT: &str = "support@keating.help";
@@ -179,7 +179,7 @@ impl Health {
                 let report = words(report()).mono(0.5, cx).line_height(relative(1.45));
                 this.child(div().p(rem(0.5)).framed(of.line_soft).bg(of.paper_deep).child(report))
             })
-            .children(self.notice.clone().map(|(state, told)| status(state, told, cx)))
+            .children(self.notice.clone().map(|(state, told)| outcome(state, told, cx)))
     }
 }
 

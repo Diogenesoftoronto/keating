@@ -177,7 +177,10 @@ impl Chat {
             _opening: None,
             _following: Vec::new(),
         };
-        chat.turn_to(chat.new_page(), window, cx);
+        // Nothing is written here yet. What the learner began before and did not send comes back.
+        chat.page = chat.new_page();
+        let draft = cx.keating().lessons.read(cx).draft(&chat.page);
+        chat.composer.update(cx, |composer, cx| composer.go_on_with(draft, window, cx));
         chat
     }
 
@@ -715,7 +718,9 @@ impl Chat {
         );
         let trigger = button("model", now.name().to_owned()).ghost().after(Glyph::Chev);
         let trigger = if self.subject.is_some() { trigger.small() } else { trigger };
-        Some(menu("models", "Who answers", trigger, entries))
+        // Models that came out since stand there a moment later.
+        let look = |cx: &mut App| models::refresh(false, cx).detach();
+        Some(menu("models", "Who answers", trigger, entries).on_open(look))
     }
 
     /// The learner's other chats about the same thing, for the head of the pane. `what` is it called in a sentence,

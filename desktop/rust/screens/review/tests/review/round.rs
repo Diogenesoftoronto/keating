@@ -1,15 +1,39 @@
 //! What is due, a round through it with the keyboard alone, and the board.
 
+use base64::{Engine as _, prelude::BASE64_STANDARD};
 use gpui::{
-    px, size,
+    App, SharedString, Task, px, size,
     test::{TestEventExt as _, TestQueryExt as _, TestWindowExt as _},
 };
 use keating_core::failure::told;
 use keating_frame::Place;
-use keating_kit::{Choices, TextScale};
+use keating_kit::{
+    Choices, TextScale,
+    picture::{Pictures, set_pictures},
+};
 use serde_json::json;
 
 use super::*;
+
+/// A web with one picture in it.
+struct Web;
+
+impl Pictures for Web {
+    fn site(&self, _: &str) -> Option<String> {
+        Some("example.com".to_owned())
+    }
+
+    fn fetch(&self, _: &str, _: &mut App) -> Task<Result<Vec<u8>, SharedString>> {
+        let picture = PICTURE.trim().split_once(',').unwrap().1;
+        Task::ready(Ok(BASE64_STANDARD.decode(picture).unwrap()))
+    }
+
+    fn is_welcome(&self, _: &str, _: &App) -> bool {
+        false
+    }
+
+    fn welcome(&self, _: &str, _: &mut App) {}
+}
 
 #[test]
 fn a_round_with_the_keyboard_alone() {
@@ -61,6 +85,12 @@ fn a_round_with_the_keyboard_alone() {
     assert_eq!(saved_card(&theatre, "tides", "code")["srs"], new());
     theatre.studio.press(&stage, "1");
     sees(&mut theatre, &stage, "Front: Which tide is this?");
+    // A picture from the web waits for the learner, and to ask for it does not turn the card.
+    theatre.studio.act(&stage, |_, cx| set_pictures(Web, cx));
+    theatre.studio.click(&stage, "Show it");
+    theatre.until(&stage, "the picture", |window, _| !starts(window, "A picture from example.com"));
+    assert!(theatre.studio.has(&stage, "Reveal answer"));
+    // The button is gone, and the keys are the round's again.
     theatre.studio.press(&stage, "enter");
     sees(&mut theatre, &stage, "Answer: A semidiurnal tide");
     theatre.studio.photograph_both(&stage, "review-5-picture");

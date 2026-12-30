@@ -22,8 +22,8 @@ use keating_contracts::{
 };
 use keating_frame::{ActiveKeating as _, Lesson, Place, go, leave};
 use keating_kit::{
-    ActiveLook as _, Dress as _, Glyph, app_bar, button, checkbox, dress, empty, heading, hint, icon, icon_button,
-    loading, named, rem, text_area, text_field, warning, words,
+    ActiveLook as _, Dress as _, Glyph, alarm, app_bar, button, checkbox, dress, empty, heading, hint, icon,
+    icon_button, loading, named, rem, text_area, text_field, words,
 };
 
 use crate::{
@@ -378,7 +378,7 @@ impl AssignmentView {
                 .children(target.map(|target| hint(target, cx)))
                 .children(paper.map(|paper| hint(paper, cx)))
                 .child(self.files.clone())
-                .children(self.trouble(cx).map(|trouble| warning(trouble, cx)))
+                .children(self.trouble(cx).map(|trouble| alarm(trouble, cx)))
                 .child(div().flex().items_center().gap(rem(0.5)).child(submit).children(saved.map(|saved| {
                     named("draft-saved", Role::Status, saved.clone())
                         .mono(0.5048, cx)
@@ -594,7 +594,7 @@ impl Render for AssignmentView {
                 let work = self.work(&entry, &names, cx);
                 // Without a field the reason stands alone.
                 let alone = work.is_none() || entry.handed_in.is_some() || entry.task.diagram.is_some();
-                let trouble = self.trouble(cx).filter(|_| alone).map(|trouble| warning(trouble, cx));
+                let trouble = self.trouble(cx).filter(|_| alone).map(|trouble| alarm(trouble, cx));
                 page.child(brief).children(earlier).children(work).children(trouble)
             }
         };
