@@ -18,6 +18,7 @@ pub mod message;
 pub mod model;
 pub mod number;
 pub mod openui;
+pub mod page;
 pub mod passage_quote;
 pub mod profile;
 pub mod pursuit;

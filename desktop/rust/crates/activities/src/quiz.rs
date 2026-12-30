@@ -15,7 +15,7 @@ use keating_contracts::{
     document::Quiz,
 };
 use keating_kit::{
-    ActiveLook as _, Dress as _, Glyph, button, dress, hint, icon, icon_button, meter, named, rem, words,
+    ActiveLook as _, AloudExt as _, Dress as _, Glyph, button, dress, hint, icon, icon_button, meter, named, rem, words,
 };
 
 use crate::{
@@ -232,6 +232,7 @@ impl QuizView {
                 .child(div().flex_none().mt(rem(0.1)).text_color(colour).child(icon(glyph).size(14.0)))
                 .child(div().flex_none().font_weight(dress::BOLD).text_color(colour).child(word))
                 .child(div().flex_1().min_w_0().children(why))
+                .aloud()
         });
         let remark = |said: &'static str, colour| hint(said, cx).text_color(colour);
         let next = match () {

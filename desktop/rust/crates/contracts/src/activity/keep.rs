@@ -72,11 +72,11 @@ pub fn typed(document: &Document, node_id: &str, sentence: &str) -> Option<Typed
         names.next().unwrap_or("the quick check").to_owned()
     };
     match document.node(node_id)? {
-        Node::Question(question) if question.can_be_typed() => Some(Typed {
-            deed: answer(question)?.into(),
-            sentence: format!("Answered: {}", question.prompt),
-            label: named([question.header.as_ref(), None]),
-        }),
+        Node::Question(question) if question.can_be_typed() => {
+            let answer = answer(question)?;
+            let label = named([question.header.as_ref(), None]);
+            Some(Typed { sentence: question.answered(&answer), deed: answer.into(), label })
+        }
         Node::QuestionGroup(group) => {
             let [question] = &group.questions[..] else { return None };
             let question = Some(question).filter(|question| question.can_be_typed())?;

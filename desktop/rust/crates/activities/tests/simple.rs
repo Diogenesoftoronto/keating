@@ -106,6 +106,24 @@ fn notes_that_keating_began_are_not_saved_yet() {
     assert!(!bench.has("Edit"));
 }
 
+#[test]
+fn what_is_written_beside_a_choice_reaches_the_tutor() {
+    let question = json!({
+        "type": "question", "id": "count", "kind": "choice", "prompt": "How many high tides does a day have?",
+        "choices": [{ "id": "one", "label": "One" }, { "id": "two", "label": "Two" }], "allowText": true,
+    });
+    let mut bench = Bench::new(json!([question]), px(420.0));
+    bench.click("Two");
+    bench.click("Your answer");
+    bench.write("The Earth turns through both. ");
+    bench.click("Send answer");
+    bench.expect("Answer saved.");
+    assert_eq!(last(&mut bench), Deed::ChooseOption { option_ids: vec!["two".to_owned()] });
+    let said = bench.table(|table| table.said.clone());
+    let told = "Answered: How many high tides does a day have?\nIn my own words: The Earth turns through both.";
+    assert_eq!(said, [told]);
+}
+
 fn check() -> Value {
     let questions = json!([
         { "id": "count", "prompt": "How many high tides does a day have?",

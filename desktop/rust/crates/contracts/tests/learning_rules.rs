@@ -317,6 +317,31 @@ fn both_sides_of_a_card_from_anki() {
     });
 }
 
+#[test]
+fn what_the_first_run_says_of_decks_from_anki() {
+    hold("anki-first-run", |call, args, _| match call {
+        "ankiInterestProposals" => {
+            let found = anki::interests(&args.get::<Vec<Deck>>(0));
+            // In the web app they share a type with what a model reads out of the learner's words.
+            let proposal = |anki::Interest { value, evidence }| json!({ "field": "interests", "value": value, "evidence": evidence, "confidence": null, "source": "anki-import" });
+            gives(found.into_iter().map(proposal).collect::<Vec<_>>())
+        }
+        "describeAnkiImport" => {
+            let result = args.get::<Value>(0);
+            let count = |name: &str| result[name].as_u64().unwrap() as usize;
+            let joined = anki::Joined {
+                decks: count("deckCount"),
+                added: count("cardsAdded"),
+                updated: count("cardsUpdated"),
+                unchanged: count("cardsUnchanged"),
+                ..Default::default()
+            };
+            gives(joined.told())
+        }
+        _ => panic!("{call} is not written in Rust"),
+    });
+}
+
 /// What the web app gives for one document of a lesson.
 fn evidence(from: &Value) -> homework::Evidence {
     let work = json!({ "version": 1, "document": from["document"], "deliveries": [], "journal": {

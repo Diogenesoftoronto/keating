@@ -28,7 +28,7 @@ use keating_contracts::{
 use keating_core::failure::Result;
 use keating_frame::{ActiveKeating as _, day_and_time, day_or_time, due, now, sentence, work};
 use keating_kit::{
-    ActiveLook as _, Dress as _, Glyph, button, hint, icon, named, note, rem, still_prose, warning, words,
+    ActiveLook as _, Dress as _, Glyph, alarm, button, hint, icon, named, note, rem, still_prose, words,
 };
 use keating_store::tasks::{Earlier, Kept};
 
@@ -689,7 +689,7 @@ impl Render for TaskView {
             .children(self.steps(&names, cx))
             .children(self.criteria(&names, cx))
             .children(self.work(cx))
-            .children(self.trouble.clone().map(|trouble| warning(trouble, cx)));
+            .children(self.trouble.clone().map(|trouble| alarm(trouble, cx)));
         let takes_work = self.field.is_some() && self.done.is_none();
         if takes_work {
             let files = self.files.read(cx);

@@ -47,6 +47,7 @@ import { MarkdownBlock } from "../../components/MarkdownBlock";
 import { parseQuestionTemplate } from "../../components/question-template";
 import { QuizGradesContext } from "../../components/quiz-grades-context";
 import { applyReview, formatInterval, initialSrsState } from "../srs";
+import { answeredMessage } from "./chat-answer";
 import { objectiveCredit, type QuizGrade, type QuizOutcome, quizOutcome, quizResultId, summarizeQuiz } from "./quiz-progress";
 import type { SharedUiActionIntent } from "./shared-actions";
 import { planFrameRepeats } from "./plan-frame-copy";
@@ -142,10 +143,6 @@ export function questionResponseHasWork(question: UiQuestion, response: UiQuesti
 	if (response.type === "order") return response.items.join("\u0000") !== (question.items ?? []).join("\u0000");
 	return response.rows.some((row) => row.optionId !== "" || (row.reason ?? "").trim() !== "");
 }
-
-/** What the tutor is told. The recorded answer is the choice; what was written beside it would otherwise reach nobody. */
-export const answeredMessage = (question: UiQuestion, besideChoice: string): string =>
-	`Answered: ${question.prompt}${question.allowText && besideChoice.trim() ? `\nIn my own words: ${besideChoice.trim()}` : ""}`;
 
 export function Question({ node, receipt, disabled, onAction, groupResponse, hideSubmit = false, completed: completedOverride = false, onResponseChange, onHint, checked = false, onAdvance }: { node: UiQuestion; receipt?: UiActionReceipt; disabled: boolean; onAction?: (event: SharedUiActionEvent) => boolean; groupResponse?: UiQuestionGroupResponse; hideSubmit?: boolean; completed?: boolean; onResponseChange?: (response: UiQuestionGroupResponse, ready: boolean) => void; onHint?: () => void; checked?: boolean; onAdvance?: () => void }) {
 	const savedAction = receipt?.action;

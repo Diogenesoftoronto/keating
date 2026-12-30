@@ -13,7 +13,7 @@ use keating_frame::{
     files::{choose_files, choose_new_file},
     sentence, work,
 };
-use keating_kit::{ActiveLook as _, Dress as _, Glyph, button, hint, icon, icon_button, named, rem, warning};
+use keating_kit::{ActiveLook as _, Dress as _, Glyph, alarm, button, hint, icon, icon_button, named, rem};
 
 /// A piece of work takes so many files.
 const MOST: usize = 10;
@@ -210,7 +210,7 @@ impl Render for Attached {
             .children(rows)
             .children(add)
             .children(self.said.clone().map(|said| hint(said, cx)))
-            .children(self.trouble.clone().map(|trouble| warning(trouble, cx)))
+            .children(self.trouble.clone().map(|trouble| alarm(trouble, cx)))
             .children(again)
     }
 }

@@ -7,7 +7,8 @@ use std::{
 };
 
 use gpui::{
-    App, AppContext as _, Context, Entity, IntoElement, Pixels, Render, SharedString, Window, div, prelude::*, px, size,
+    App, AppContext as _, Context, Entity, IntoElement, Pixels, Render, SharedString, Window, div, prelude::*, px,
+    size, test::TestQueryExt as _,
 };
 use keating_activities::{Act, Activity, Ask, Known};
 use keating_contracts::{activity::Work, document::Document, time};
@@ -22,6 +23,8 @@ pub struct Table {
     /// The next deed cannot be saved.
     pub is_full: bool,
     pub asks: Vec<String>,
+    /// What the tutor would be told with each deed.
+    pub said: Vec<String>,
 }
 
 pub struct Bench {
@@ -55,7 +58,7 @@ impl Table {
         let activity = cx.new(|cx| Activity::new(known(&work), window, cx));
         cx.subscribe(&activity, |table, _, act: &Act, cx| table.keep(act, cx)).detach();
         cx.subscribe(&activity, |table, _, ask: &Ask, _| table.asks.push(ask.0.clone())).detach();
-        Self { activity, work, is_full: false, asks: Vec::new() }
+        Self { activity, work, is_full: false, asks: Vec::new(), said: Vec::new() }
     }
 
     fn keep(&mut self, act: &Act, cx: &mut Context<Self>) {
@@ -66,6 +69,7 @@ impl Table {
             Ok(work) => {
                 activity.take(known(&work), cx);
                 self.work = work;
+                self.said.push(act.sentence.clone());
             }
             Err(reason) => activity.refuse(SharedString::from(reason), cx),
         });
@@ -121,12 +125,44 @@ impl Bench {
     /// Waits for something that the store has to answer first.
     #[track_caller]
     pub fn until(&mut self, name: &str) {
+        self.wait_for(|bench| bench.has(name));
+        self.expect(name);
+    }
+
+    /// Waits until this button can be pressed. A card is locked until the store has said what the learner did in it
+    /// before.
+    #[track_caller]
+    pub fn until_open(&mut self, name: &str) {
+        let is_open = |bench: &mut Self| {
+            let found = bench.theatre.studio.act(&bench.stage, |window, _| window.find_all_by_label(name));
+            found.iter().any(|element| element.disabled() != Some(true))
+        };
+        assert!(self.wait_for(is_open), "“{name}” stays locked");
+    }
+
+    /// Writes into the empty field of a card that may still be locked. A locked field takes no words, and nothing in
+    /// the window tells that it is locked.
+    #[track_caller]
+    pub fn fill(&mut self, name: &str, words: &str) {
+        let is_written = |bench: &mut Self| {
+            bench.click(name);
+            bench.write(words);
+            let found = bench.theatre.studio.act(&bench.stage, |window, _| window.find_by_label(name));
+            found.value() == Some(words)
+        };
+        assert!(self.wait_for(is_written), "“{name}” takes no words");
+    }
+
+    fn wait_for(&mut self, is_so: impl Fn(&mut Self) -> bool) -> bool {
         let start = Instant::now();
-        while !self.has(name) && start.elapsed() < Duration::from_secs(10) {
+        while start.elapsed() < Duration::from_secs(10) {
+            if is_so(self) {
+                return true;
+            }
             self.theatre.studio.wait(&self.stage, Duration::from_millis(20));
             std::thread::sleep(Duration::from_millis(5));
         }
-        self.expect(name);
+        false
     }
 
     /// The learner closes the window, whatever they were doing.
