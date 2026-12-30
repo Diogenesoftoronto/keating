@@ -6,10 +6,10 @@ use gpui::{
     prelude::*, px, relative,
 };
 use keating_contracts::paper::{Progress, Summary};
-use keating_frame::{ActiveKeating as _, Place, everywhere, go, now, sentence, work};
+use keating_frame::{ActiveKeating as _, Place, browse, everywhere, go, now, sentence, work};
 use keating_kit::{
     ActiveLook as _, Dress as _, Glyph, app_bar, button, card, chip, confirm, dress::SEMIBOLD, heading, headline,
-    icon_button, loading, meter, named, question, rem, words,
+    icon_button, loading, meter, named, question, rem, warning, words,
 };
 use keating_store::learning::PAPERS;
 use serde_json::json;
@@ -39,6 +39,8 @@ pub(crate) struct Gallery {
     only: Option<SharedString>,
     shows_all: bool,
     forgetting: Option<Shelved>,
+    /// Why a file is still on this computer.
+    trouble: Option<SharedString>,
     /// What came of taking the index.
     taken: Option<Result<SharedString, SharedString>>,
     scroll: ScrollHandle,
@@ -59,6 +61,7 @@ impl Gallery {
             only: None,
             shows_all: false,
             forgetting: None,
+            trouble: None,
             taken: None,
             scroll: ScrollHandle::new(),
             _loading: [Task::ready(()), Task::ready(())],
@@ -116,8 +119,14 @@ impl Gallery {
         let forgetting =
             work(async move { reader.ask::<serde_json::Value>("paper.forget", json!({ "key": paper.key })).await }, cx);
         self._changing = cx.spawn(async move |this, cx| {
-            forgetting.await.ok();
-            this.update(cx, |gallery, cx| gallery._loading[1] = gallery.load_shelf(cx)).ok();
+            let trouble = forgetting.await.err();
+            this.update(cx, |gallery, cx| {
+                let says = "The file could not be removed. It is still on this computer. Try it again.";
+                gallery.trouble = trouble.map(|cause| sentence(cause.into(), says));
+                gallery._loading[1] = gallery.load_shelf(cx);
+                cx.notify();
+            })
+            .ok();
         });
         cx.notify();
     }
@@ -203,7 +212,8 @@ impl Gallery {
                 .min_w(rem(14.0))
                 .max_w(rem(17.0))
                 .child(body)
-                .children(paper.kept.then(|| div().absolute().top(rem(0.3)).right(rem(0.3)).child(bin)))
+                // It lies on the card, and a click on it is none on the card.
+                .children(paper.kept.then(|| div().occlude().absolute().top(rem(0.3)).right(rem(0.3)).child(bin)))
         });
         let more = (self.shelf.len() > shown).then(|| {
             button("all-shelved", format!("Show all {}", self.shelf.len())).small().ghost().on_click(cx.listener(
@@ -220,6 +230,7 @@ impl Gallery {
             .gap(rem(0.6))
             .pb(rem(2.2))
             .child(heading(2, "Carry on", cx).text_size(rem(0.9135)))
+            .children(self.trouble.clone().map(|trouble| warning(trouble, cx)))
             .child(div().flex().flex_wrap().w_full().gap(rem(0.6)).children(cards))
             .children(more)
     }
@@ -456,7 +467,7 @@ impl Gallery {
                         button("add-paper", "How to add a paper")
                             .ghost()
                             .glyph(Glyph::Plus)
-                            .on_click(move |_, _, cx| cx.open_url(&url)),
+                            .on_click(move |_, _, cx| browse(&url, cx)),
                     ),
             )
             .children(came)

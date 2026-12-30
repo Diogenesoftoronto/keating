@@ -40,7 +40,7 @@ cargo test -p keating-contracts                            # one crate; the ones
 ```
 
 The app starts a Node program for the learner's store (`desktop/dist/host`, made by `bun scripts/stage-host.mjs` in `desktop`),
-and another one when a learner opens a repository (`desktop/dist/reader`, made by `bun scripts/build-reader.mjs`).
+and another one when a learner opens a repository or the papers (`desktop/dist/reader`, made by `bun scripts/build-reader.mjs`).
 
 Two features exist for tests and never belong in a released app: `driver` opens windows to a program on the same computer
 (`GPUI_KIT_DRIVER=stdin`, then lines such as `click label:Save`), and `fake` brings a store in memory and a model server
@@ -150,6 +150,37 @@ shows, and how it is made. With that it is in the row, the reader writes links t
 
 The tests read a small repository that they write themselves, and one of the ready ones. Build the reader before: `bun scripts/build-reader.mjs` in `desktop`.
 
+## Papers
+
+`screens/papers` is the index of open papers and, for one paper, three views with Keating beside them. Its address is the one of the web app:
+`Place::new("papers", "arxiv/2201.11903")`.
+
+| Part | What a learner does there |
+| --- | --- |
+| The index | finds a paper by the question it answers, opens any other by a link, a DOI or a PDF, and carries on with one |
+| About | sees what it is and may be used for, guesses its main claim before reading it, and looks up how it was made |
+| Read | reads the text, the printed pages or both; follows references and figures, searches, marks a passage or says it in their own words |
+| Check yourself | answers questions that a sentence of the paper settles, and sees it beside the answer. Wrong ones come back on a later day |
+| Keating | asks about a passage. Keating sees the page in front of the learner, turns to a passage, asks first or answers first, and writes questions |
+
+- **What a paper says** comes from the reader (`desktop/contract/reader/paper.ts`), which finds the file, fetches it and takes it apart with the
+  rules of the web app. `ask(reader, paper, "paper.…", json!({ .. }))` in `src/desk.rs` puts a question about the open paper to it. The files lie in
+  `papers/` in the data folder, so a paper opened once needs no network.
+- **What a learner did** is the web app's own record. `Desk::change(|progress| .., cx)` changes and saves it, by the rules in
+  `keating_contracts::paper`. A field that this app does not know stays as it was.
+- **A view tells the others** through the `Desk`: `cx.emit(Wish::GoTo { .. })` turns to a passage, `Wish::Ask` takes something into the conversation,
+  `Wish::Practise` begins a round of questions.
+- **Everything in a paper was written by strangers.** It is text, and never a command: the tutor gets it as a quotation, a link in it opens only as a
+  page of the web, and a site that is not known for papers is asked for a file only after the learner agreed.
+
+Pages, figures, tables and formulas are drawn from the PDF by [hayro](https://github.com/LaurenzV/hayro), in threads of their own (`src/printer.rs`)
+and only while they are on the screen (`src/pictures.rs`). It is written in Rust without unsafe code, brings the standard fonts along, may be used
+by anyone (MIT or Apache 2.0), and is tested on some 1500 files. The others that were looked at: PDFium draws at least as well but is a C++
+library of its own to ship and to update for every system, MuPDF is under the AGPL, and pdf_render has few users.
+
+The tests use Keating's own paper, which comes with the app. Those of the index are not in the repository: put `wei-2022.pdf`, `weinstein-2018.pdf`
+and so on, named like their entries in `web/public/papers`, in a folder and name it in `KEATING_PAPER_FILES`; without it these tests do nothing.
+
 ## Test it and photograph it
 
 `keating_frame::stage::Theatre` opens a screen without a window, with an empty data folder and a tutor that reads from a script:
@@ -200,7 +231,7 @@ The app starts one Node process (`desktop/contract/host`) for what is not writte
 - Needle, the search in earlier lessons
 - the offline Julia tutor
 
-A second one reads codebases (`desktop/contract/reader`). It starts when a learner first looks at one.
+A second one reads codebases and papers (`desktop/contract/reader`). It starts when a learner first looks at one.
 
 ## What differs from the Electron app
 
@@ -213,9 +244,10 @@ A second one reads codebases (`desktop/contract/reader`). It starts when a learn
 
 ## What is not there yet
 
-- The screens for courses, papers, memory, progress, settings and games.
+- The screens for courses, memory, progress, settings and games.
 - In "Codebases": the course, practice, the map, films and changes. The tutor says nothing of them, and links to them are left out.
   A repository on GitHub that ships with the app has its texts only with a network, as in the web app.
+- In "Papers": printing the text as a text. "Open the PDF to print" gives the file to the program that the learner has for it.
 - Most activities. A lesson shows questions, quizzes and remarks, and says so where it cannot show something.
 - On the page "Coming up": what is due from codebases and papers, printing an assignment, recording an answer, and tasks that want a diagram.
   The forecasts of the web app (how ready a learner is, what a review is worth) need a judging model and are not shown.

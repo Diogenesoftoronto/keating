@@ -13,6 +13,7 @@ use gpui::{
     px, relative,
 };
 use keating_contracts::paper::{Passage, Summary};
+use keating_frame::browse;
 use keating_kit::{ActiveLook as _, Dress as _, Glyph, Named, dress::SEMIBOLD, icon, rem, words};
 
 use crate::{
@@ -57,7 +58,7 @@ pub(crate) fn link(
 
 /// A link that opens in the learner's own browser.
 pub(crate) fn web_link(id: impl Into<ElementId>, label: impl Into<SharedString>, url: SharedString) -> Link {
-    let mut link = link(id, label, move |_, cx| cx.open_url(&url));
+    let mut link = link(id, label, move |_, cx| browse(&url, cx));
     link.is_out = true;
     link
 }

@@ -72,3 +72,32 @@ fn a_paper_that_was_begun_waits_at_the_top() {
     theatre.studio.photograph(&stage, "papers-list-begun");
     assert_eq!(PAPERS, "papers");
 }
+
+/// Its file goes. What the learner did with it is theirs, and stays.
+#[test]
+fn a_file_dropped_on_the_list_opens_and_can_be_removed_again() {
+    let mut theatre = support::theatre();
+    let stage = theatre.open(Place::at("papers"), size(px(1280.0), px(860.0)));
+    theatre.until(&stage, "the list", |window, _| !window.find_all_by_label("Medicine").is_empty());
+    support::drop_file(&mut theatre, &stage, support::own_file());
+    theatre.until(&stage, "the paper", |window, _| !window.find_all_by_label("Check yourself").is_empty());
+    theatre.studio.click(&stage, "About");
+    theatre.studio.click(&stage, "Your guess");
+    theatre.studio.write(&stage, "That a tutor is hard to measure");
+    theatre.studio.click(&stage, "Keep my guess");
+    theatre.studio.click(&stage, "Papers");
+    let files = |theatre: &keating_frame::stage::Theatre| {
+        let kept = std::fs::read_dir(theatre.folder().join("papers")).expect("the folder of the papers");
+        kept.filter(|file| file.as_ref().is_ok_and(|file| file.path().extension().is_some_and(|end| end == "pdf")))
+            .count()
+    };
+    let bin = "Remove Keating: A Metaharness for Agency-Preserving AI Instruction from this computer";
+    theatre.until(&stage, "its card", |window, _| !window.find_all_by_label(bin).is_empty());
+    assert_eq!(files(&theatre), 1);
+    theatre.studio.click(&stage, bin);
+    theatre.studio.photograph(&stage, "papers-list-remove");
+    theatre.studio.click(&stage, "Remove it");
+    theatre.until(&stage, "the file is gone", |window, _| window.find_all_by_label(bin).is_empty());
+    assert_eq!(files(&theatre), 0);
+    assert_eq!(theatre.memory.all("keating-db/papers").len(), 1);
+}

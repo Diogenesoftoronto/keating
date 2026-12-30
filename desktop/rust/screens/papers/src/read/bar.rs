@@ -14,7 +14,7 @@ use gpui::{
     px,
 };
 use keating_contracts::paper::{SavedAs, page_of_source};
-use keating_frame::work;
+use keating_frame::{browse, work};
 use keating_kit::{
     ActiveLook as _, Dress as _, Entry, Glyph, button, choice, dress::SEMIBOLD, icon_button, item, menu, named, note,
     rem, segmented, warning, words,
@@ -155,7 +155,7 @@ impl Read {
         let print = act(|read, _, cx| cx.open_with_system(&read.paper.file));
         entries.push(item("Open the PDF to print", print).glyph(Glyph::Print).into());
         if let Some(page) = self.paper.page.clone() {
-            let open = move |_: &mut Window, cx: &mut App| cx.open_url(&page);
+            let open = move |_: &mut Window, cx: &mut App| browse(&page, cx);
             entries.push(item("Open its page at the source", open).glyph(Glyph::Ext).into());
         }
         let trigger = icon_button("options", Glyph::Gear, "Reading options");

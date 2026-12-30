@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use gpui::{App, Div, ExternalPaths, IntoElement, Role, Window, div, prelude::*, px, relative};
-use keating_frame::{Place, go};
+use keating_frame::{Place, browse, go};
 use keating_kit::{ActiveLook as _, Dress as _, Glyph, button, dress::SEMIBOLD, icon, meter, named, rem, words};
 
 use crate::{
@@ -145,7 +145,7 @@ pub(crate) fn failed(failure: &Failure, ways: Ways, cx: &App) -> impl IntoElemen
         }))
         .child(own.on_click(move |_, window, cx| choose(window, cx)))
         .children(source.clone().filter(|_| !asks).map(|source| {
-            button("page", "Open its page").glyph(Glyph::Ext).on_click(move |_, _, cx| cx.open_url(&source))
+            button("page", "Open its page").glyph(Glyph::Ext).on_click(move |_, _, cx| browse(&source, cx))
         }))
         .child(button("all", "All papers").ghost().on_click(|_, window, cx| go(Place::at(PATH), window, cx)));
     let says =

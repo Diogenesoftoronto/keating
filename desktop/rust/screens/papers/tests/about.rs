@@ -43,6 +43,8 @@ fn a_prepared_paper() {
     let stage = theatre.open(Place::new("papers", "doi/10.1186/s41235-017-0087-y"), size(px(1280.0), px(1000.0)));
     theatre.until(&stage, "no network", |window, _| !window.find_all_by_label("Choose the PDF").is_empty());
     theatre.studio.photograph_both(&stage, "papers-failure");
+    theatre.studio.click(&stage, "Open its page");
+    assert_eq!(theatre.visited.borrow().as_slice(), ["https://doi.org/10.1186/s41235-017-0087-y"]);
     support::drop_file(&mut theatre, &stage, file);
     theatre.until(&stage, "the paper", |window, _| !window.find_all_by_label("Keep my guess").is_empty());
     theatre.studio.photograph_both(&stage, "papers-about");
