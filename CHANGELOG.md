@@ -43,6 +43,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `keating tui` is rebuilt as one page in the colors of your terminal. It opens on what there is to do: sessions, cards that are due, courses and questions to start from.
 - It asks every kind of question a quiz can hold, one at a time, and keeps your answers when you leave. Formulas are drawn instead of printed as TeX.
 - Press Ctrl+G to learn the project you are in. You get its parts drawn in cells, its story, a course with checkpoints, practice, and any change explained step by step. When you ask something there, the tutor gets the lines you are looking at.
+- The tutor in the terminal can make plans, ask and grade quizzes, and save your goals and notes. Pi held Keating's own tools back until now, so it could only talk about them.
+- What you did last is saved when you close the terminal in the middle of a session.
 - Your name stays in the side panel, and the portrait beside it is gone. So are the portrait options of `keating profile`.
 
 ### What Keating remembers
