@@ -34,7 +34,7 @@ test "a reply is split into words and cards" {
 }
 
 test "a card grows while it arrives" {
-    let whole = "```openui id=q\nnote = Explanation(\"Read this.\")\ncheck = Question([{\"question\":\"Why?\"}])\nroot = LearningSurface([note, check])\n```\n"
+    let whole = "```openui id=q\nnote = Explanation(\"Read this.\")\ncheck = Question([{\"question\":\"Why?\",\"allowText\":true}])\nroot = LearningSurface([note, check])\n```\n"
     let most: u64 = 0
     for end in 1..whole.len() {
         let part = whole[..end].clone()
@@ -73,12 +73,15 @@ priv fn asked(question: str) -> Question { only_question("```openui\nq = Quiz(\"
 
 test "answers are marked as in every Keating app" {
     let one = asked("{\"id\":\"moon\",\"type\":\"choice\",\"question\":\"What pulls?\",\"options\":[\"Moon\",\"Sun\"],\"correctAnswer\":\"moon\"}")
-    assert one.id == "quiz-moon" && one.correct == "quiz-moon-choice-1"
-    assert one.mark(one.response(Answer { chosen: ["quiz-moon-choice-1"] })) == .Right
-    assert one.mark(one.response(Answer { chosen: ["quiz-moon-choice-2"] })) == .Wrong
+    assert one.id == "q-moon" && one.correct == "q-moon-choice-1"
+    assert one.mark(one.response(Answer { chosen: ["q-moon-choice-1"] })) == .Right
+    assert one.mark(one.response(Answer { chosen: ["q-moon-choice-2"] })) == .Wrong
+    let own_words = asked("{\"id\":\"own\",\"type\":\"choice\",\"question\":\"What pulls?\",\"options\":[\"Moon\",\"Sun\"],\"correctAnswer\":\"moon\",\"allowText\":true}")
+    // Nobody but the tutor can judge what a learner writes instead of a choice.
+    assert own_words.mark(own_words.response(Answer { text: "The Moon, mostly." })) == .Waiting
     let several = asked("{\"id\":\"all\",\"type\":\"multi_select\",\"question\":\"Which?\",\"options\":[\"A\",\"B\",\"C\"],\"correctAnswers\":[\"A\",\"C\"]}")
-    assert several.mark(several.response(Answer { chosen: ["quiz-all-choice-3", "quiz-all-choice-1"] })) == .Right
-    assert several.mark(several.response(Answer { chosen: ["quiz-all-choice-1"] })) == .Wrong
+    assert several.mark(several.response(Answer { chosen: ["q-all-choice-3", "q-all-choice-1"] })) == .Right
+    assert several.mark(several.response(Answer { chosen: ["q-all-choice-1"] })) == .Wrong
     let open = asked("{\"id\":\"why\",\"type\":\"short_answer\",\"question\":\"Why?\",\"correctAnswer\":\"Gravity\"}")
     assert open.mark(open.response(Answer { text: " gravity " })) == .Right
     assert open.mark(open.response(Answer { text: "it pulls" })) == .Waiting
@@ -89,10 +92,10 @@ test "answers are marked as in every Keating app" {
     assert slider.mark(slider.response(Answer { text: "4.0" })) == .Right
     assert slider.mark(slider.response(Answer { text: "6" })) == .Wrong
     let pairs = asked("{\"id\":\"m\",\"type\":\"matching\",\"question\":\"Match\",\"items\":[\"high\",\"low\"],\"options\":[\"flood\",\"ebb\"],\"correctMatches\":[\"flood\",\"ebb\"]}")
-    assert pairs.matches == ["quiz-m-choice-1", "quiz-m-choice-2"]
+    assert pairs.matches == ["q-m-choice-1", "q-m-choice-2"]
     // The answers stood beside their rows, so they are dealt anew.
-    assert (pairs.choices ?? [])[0].id != "quiz-m-choice-1"
-    assert pairs.mark(pairs.response(Answer { rows: ["quiz-m-choice-1", "quiz-m-choice-2"] })) == .Right
+    assert (pairs.choices ?? [])[0].id != "q-m-choice-1"
+    assert pairs.mark(pairs.response(Answer { rows: ["q-m-choice-1", "q-m-choice-2"] })) == .Right
     let steps = asked("{\"id\":\"o\",\"type\":\"ordering\",\"question\":\"Order\",\"items\":[\"one, then\",\"two\",\"three\"],\"correctAnswers\":[\"one, then\",\"two\",\"three\"]}")
     assert steps.items != ["one, then", "two", "three"]
     assert steps.mark(steps.response(Answer { order: ["one, then", "two", "three"] })) == .Right
@@ -108,7 +111,7 @@ test "answers can be read back from a lesson" {
     ]
     let answers = [
         Answer { order: ["one", "one, then", "two"] }, Answer { blanks: ["ebb", "flow, too"] },
-        Answer { rows: ["quiz-c-choice-2", "quiz-c-choice-1"], reasons: ["because", "so"] }, Answer { chosen: ["quiz-d-choice-2"] },
+        Answer { rows: ["q-c-choice-2", "q-c-choice-1"], reasons: ["because", "so"] }, Answer { chosen: ["q-d-choice-2"] },
     ]
     for i in 0..questions.len() {
         let response = questions[i].response(answers[i])
@@ -216,11 +219,11 @@ test "a quiz goes to the tutor, into the lesson and back" {
     let .Some(done) = lesson.submission(document.id, "quiz") else { return std.test.fail_msg("not found again") }
     assert done.title == "Quiz submitted" && done.items[0] == ("Total time", "1 min 1 s") && done.items[1] == ("Auto-scored", "1 of 2")
     assert done.result.starts_with("quiz-") && done.result.ends_with("-result")
-    assert questions[1].restore(done.answers.lookup_str("quiz-why") ?? .Null).text == "It pulls the water."
+    assert questions[1].restore(done.answers.lookup_str("q-why") ?? .Null).text == "It pulls the water."
     // The tutor's verdicts are found again too, and only those for this quiz.
-    assert grade_quiz("{\"result_id\":${json_text(done.result)},\"grades\":[{\"question_id\":\"quiz-why\",\"verdict\":\"partial\"}]}", [done.result.clone()])? == "Recorded 1 open-ended grade(s)."
+    assert grade_quiz("{\"result_id\":${json_text(done.result)},\"grades\":[{\"question_id\":\"q-why\",\"verdict\":\"partial\"}]}", [done.result.clone()])? == "Recorded 1 open-ended grade(s)."
     assert (try grade_quiz("{\"result_id\":\"other\",\"grades\":[{\"question_id\":\"x\",\"verdict\":\"correct\"}]}", [done.result.clone()])) is .Err(_)
-    let raw = "{\"role\":\"assistant\",\"content\":[{\"type\":\"toolCall\",\"id\":\"c\",\"name\":\"grade_quiz\",\"arguments\":{\"result_id\":${json_text(done.result)},\"grades\":[{\"question_id\":\"quiz-why\",\"verdict\":\"partial\",\"note\":\"Nearly.\"}]}}],\"timestamp\":3}"
+    let raw = "{\"role\":\"assistant\",\"content\":[{\"type\":\"toolCall\",\"id\":\"c\",\"name\":\"grade_quiz\",\"arguments\":{\"result_id\":${json_text(done.result)},\"grades\":[{\"question_id\":\"q-why\",\"verdict\":\"partial\",\"note\":\"Nearly.\"}]}}],\"timestamp\":3}"
     lesson.add(read_message(std.json.Value.parse(raw)?))
     let verdicts = lesson.verdicts(done.result)
     assert verdicts.len() == 1 && verdicts[0].mark == .Partly && verdicts[0].note == "Nearly."

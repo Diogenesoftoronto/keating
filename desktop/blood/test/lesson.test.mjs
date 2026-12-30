@@ -35,7 +35,7 @@ before(async () => {
 			};
 			if (count === 2) return reply(quiz);
 			const result = /"resultId":"([^"]+)"/.exec(JSON.stringify(body.messages).replaceAll("\\", ""))?.[1];
-			if (count === 3) return reply({ name: "grade_quiz", input: { result_id: result, grades: [{ question_id: "quiz-why", verdict: "partial", note: "Say **which** cells remember." }] } });
+			if (count === 3) return reply({ name: "grade_quiz", input: { result_id: result, grades: [{ question_id: "q-why", verdict: "partial", note: "Say **which** cells remember." }] } });
 			return reply("Good: memory cells are the point. What would happen without them?");
 		},
 	});
@@ -96,7 +96,7 @@ step("a quiz is marked at once, and the tutor judges the open answer", async () 
 	await photograph("quiz-judged-light");
 	const sent = models.asked[2].messages.at(-1).content.at(-1).text;
 	const envelope = JSON.parse(/>\n([^]*)\n</.exec(sent)[1]);
-	assert.deepEqual(envelope.payload.action.pendingGradeQuestionIds, ["quiz-why"]);
+	assert.deepEqual(envelope.payload.action.pendingGradeQuestionIds, ["q-why"]);
 	assert.equal(envelope.payload.action.score, 1);
 	const result = models.asked[3].messages.at(-1).content[0];
 	assert.deepEqual([result.type, result.content, result.is_error], ["tool_result", "Recorded 1 open-ended grade(s).", false]);

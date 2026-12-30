@@ -39,9 +39,6 @@ pub struct Submission {
     result: str,
 }
 
-/// What a tutor thinks of an open answer.
-pub struct Verdict { question: str, mark: Mark, note: str }
-
 pub struct Lesson {
     id: str,
     title: str,
@@ -366,9 +363,13 @@ pub fn questions_message(document: Document, node: str, topic: str, questions: V
     envelope(parts, "Your response", "$count ${if count == 1 { "question" } else { "questions" }} answered$about.", items, "Answered $count questions$about", at)
 }
 
+/// What a tutor's verdicts on a quiz are filed under. Nearly every lesson calls its quiz `quiz`, so the document is part
+/// of the name.
+pub fn quiz_result(document: str, node: str) -> str { "${cut_to(node, 100)}-${short_hash("$document:$node")}-result" }
+
 /// The answers to a quiz. What has one right answer is marked already, and `took` says how long it was, in milliseconds.
 pub fn quiz_message(document: Document, node: str, title: str, questions: Vec<Question>, answers: std.Map<str, Answer>, took: u64, at: u64) -> str {
-    let result = "${cut_to(node, 100)}-${short_hash("${document.id}:$node")}-result"
+    let result = quiz_result(document.id, node)
     let given: Vec<str> = []
     let pending: Vec<str> = []
     let skipped: Vec<str> = []

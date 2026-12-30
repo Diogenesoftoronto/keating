@@ -273,7 +273,7 @@ priv fn App.questions_card(a: App, lesson: Lesson, document: Document, node: str
     for q in questions {
         let answer = a.answer_to(document.id, q, done)
         answered = answered || answer.is_begun()
-        let mark: Option<Mark> = if done.is_some() && q.has_key() { .Some(q.mark(q.response(answer))) } else { .None }
+        let mark: Option<Mark> = if done.is_some() && (q.is_judged() || q.credit(q.response(answer)).is_some()) { .Some(q.mark(q.response(answer))) } else { .None }
         parts.push(question_part(q, answer_key(document.id, q.id), answer, done.is_some(), mark, "").with_key(q.id))
     }
     if done.is_none() {
@@ -340,7 +340,7 @@ priv fn question_part(q: Question, key: str, answer: Answer, done: bool, mark: O
         },
         .Gaps => {
             for i in 0..std.num.max(q.gaps(), 1) {
-                let hint = if q.blanks is .Some(all) { if i < all.len() { all[i].clone() } else { "" } } else { "" }
+                let hint = if q.blanks is .Some(all) { if i < all.len() { all[i].placeholder.clone() } else { "" } } else { "" }
                 parts.push(Part { key: "gap$i", off: done, ..field(.Field, "Gap ${i + 1}", if hint.is_empty() { "Gap ${i + 1}" } else { hint }, if i < answer.blanks.len() { answer.blanks[i].clone() } else { "" }, .Fill { key: key.clone(), slot: .Gap { at: i } }) })
             }
         },
@@ -379,7 +379,6 @@ priv fn question_part(q: Question, key: str, answer: Answer, done: bool, mark: O
         let look: str = match found { .Right => "small strong good", .Wrong => "small strong bad", .Partly => "small strong amber", .Waiting => "small strong soft" }
         let words: str = match found { .Right => "Right", .Wrong => if q.response(answer).says() { "Not right" } else { "Not answered" }, .Partly => "Partly right", .Waiting => "Your tutor will look at this" }
         parts.push(label(words, look).with_key("mark"))
-        if found != .Right && found != .Waiting { if q.key_words() is .Some(key_words) { parts.push(inline_text("Answer: $key_words", "small")) } }
         if !note.is_empty() { parts.push(inline_text(note, "small").with_key("note")) }
         if !q.explanation.is_empty() && found != .Waiting { parts.push(inline_text(q.explanation, "small soft")) }
     } else if !q.hint.is_empty() && !done { parts.push(inline_text(q.hint, "small soft")) }

@@ -1,0 +1,220 @@
+/// What a document may hold, and every limit of it, as Keating's apps have agreed
+/// (`packages/learner-contracts/src/ui.ts`). Without these checks a learner could be left with a question that has
+/// nothing to choose from. Of the parts that this app only names, no more than the names are checked.
+namespace keating
+
+const MAX_WORDS: u64 = 16_384
+const MAX_MARKDOWN: u64 = 65_536
+const MAX_RESOURCE: u64 = 131_072
+const MAX_PER_LIST: u64 = 32
+const MAX_NODES: u64 = 64
+const MAX_CARDS: u64 = 256
+const MAX_STEPS: u64 = 256
+const MAX_STEP_DEPTH: u64 = 6
+const LONGEST_LIMIT: f64 = 86_400.0
+const LAST_WHOLE: f64 = 9_007_199_254_740_991.0
+
+const QUESTION_FIELDS: [str; 28] = [
+    "id", "prompt", "kind", "header", "choices", "items", "blanks", "hint", "allowText", "multiSelect", "requireReasons", "itemLabel", "choiceLabel", "reasonLabel",
+    "uniqueMatches", "correctMatches", "level", "correctAnswer", "correctAnswers", "explanation", "rubric", "timeLimit", "min", "max", "step", "mathProblem",
+    "citations", "type",
+]
+const QUESTION_KINDS: [str; 14] = [
+    "choice", "text", "blanks", "classification", "matching", "multiple_choice", "multi_select", "true_false", "fill_in", "short_answer", "transfer", "slider",
+    "dropdown", "ordering",
+]
+const SURFACES: [str; 4] = ["web", "desktop", "mobile", "terminal"]
+
+/// A name that every app can use.
+priv fn is_contract_name(value: std.json.Value) -> bool { if value.as_str() is .Some(text) { is_document_id(text) } else { false } }
+
+/// A text of at most `limit` characters that is not blank.
+priv fn is_words(value: std.json.Value, limit: u64) -> bool { if value.as_str() is .Some(text) { js_len(text) <= limit && !js_trim(text).is_empty() } else { false } }
+
+/// A text of at most `limit` characters.
+priv fn is_text(value: std.json.Value, limit: u64) -> bool { if value.as_str() is .Some(text) { js_len(text) <= limit } else { false } }
+
+priv fn is_count(value: std.json.Value, least: f64, most: f64) -> bool {
+    if value.as_f64() is .Some(number) { number == number.floor() && number >= least && number <= most } else { false }
+}
+
+priv fn is_list_of(value: std.json.Value, limit: u64, holds: std.json.Value -> bool) -> bool {
+    value.is_array() && value.len() <= limit && every(value.len(), { i => if value.at_view(i) is .Some(one) { holds(one) } else { false } })
+}
+
+/// A field that has to be there.
+priv fn has(value: std.json.Value, name: str, holds: std.json.Value -> bool) -> bool { if value.get_view(name) is .Some(found) { holds(found) } else { false } }
+
+/// A field that may be missing.
+priv fn may_have(value: std.json.Value, name: str, holds: std.json.Value -> bool) -> bool { if value.get_view(name) is .Some(found) { holds(found) } else { true } }
+
+priv fn is_missing(value: std.json.Value, name: str) -> bool { value.get_view(name).is_none() }
+
+/// Whether this is an object without any other field.
+priv fn has_only(value: std.json.Value, names: [str]) -> bool {
+    let .Object { keys, .. } = value else { return false }
+    every(keys.len()) { i => one_of(keys[i], names) }
+}
+
+priv fn all_different(names: Vec<str>) -> bool { every(names.len()) { i => !one_of(names[i], names[..i]) } }
+
+/// Whether the entries of a list all have names of their own.
+priv fn have_own_names(value: std.json.Value, list: str, field: str) -> bool { all_different(each_at(value, list, { one => text_at(one, field) })) }
+
+priv fn is_question(q: std.json.Value) -> bool {
+    let kind = text_at(q, "kind")
+    let (choices, items) = (!is_missing(q, "choices"), !is_missing(q, "items"))
+    let limits = has_only(q, QUESTION_FIELDS) && has(q, "id", is_contract_name) && has(q, "prompt", { value => is_words(value, 4096) }) && may_have(q, "kind", { value => one_of(value.as_str() ?? "", QUESTION_KINDS) })
+        && may_have(q, "level", { value => one_of(value.as_str() ?? "", ["recall", "comprehension", "application", "analysis", "transfer"]) })
+        && may_have(q, "choices", { value => value.len() > 0 && is_list_of(value, MAX_PER_LIST, { one => has_only(one, ["id", "label"]) && has(one, "id", is_contract_name) && has(one, "label", { label => is_words(label, 512) }) }) })
+        && have_own_names(q, "choices", "id") && may_have(q, "items", { value => value.len() > 0 && is_list_of(value, MAX_PER_LIST, { one => is_words(one, 2048) }) })
+        && may_have(q, "blanks", { value => is_list_of(value, MAX_PER_LIST, { one => has_only(one, ["placeholder", "hint"]) && may_have(one, "placeholder", { text => is_text(text, 512) }) && may_have(one, "hint", { text => is_text(text, 1024) }) }) })
+        && may_have(q, "citations", { value => is_list_of(value, MAX_CITATIONS, { one => read_citation(one).is_some() }) }) && may_have(q, "timeLimit", { value => is_count(value, 0.0, LAST_WHOLE) })
+    if !limits { return false }
+    for name in ["header", "hint", "itemLabel", "choiceLabel", "reasonLabel", "correctAnswer"] { if !may_have(q, name, { value => is_text(value, 4096) }) { return false } }
+    for name in ["explanation", "rubric"] { if !may_have(q, name, { value => is_text(value, 8192) }) { return false } }
+    for name in ["allowText", "multiSelect", "requireReasons", "uniqueMatches"] { if !may_have(q, name, { value => value.is_bool() }) { return false } }
+    for name in ["correctMatches", "correctAnswers"] { if !may_have(q, name, { value => is_list_of(value, MAX_PER_LIST, { one => is_text(one, 4096) }) }) { return false } }
+    for name in ["min", "max", "step"] { if !may_have(q, name, { value => value.is_number() }) { return false } }
+    if !is_missing(q, "min") && !is_missing(q, "max") && number_at(q, "min") >= number_at(q, "max") { return false }
+    if !is_missing(q, "step") && number_at(q, "step") <= 0.0 { return false }
+    if q.get_view("mathProblem") is .Some(problem) {
+        let .Some(sum) = read_sum(problem.to_owned()) else { return false }
+        if sum.check(text_at(q, "correctAnswer")).proof != .Right || sum.prompt() != text_at(q, "prompt") { return false }
+    }
+    // Something to choose from, or something to put in order.
+    if is_on(q, "multiSelect") && !choices { return false }
+    match kind {
+        "ordering" => items,
+        "classification" => items && choices,
+        "matching" => {
+            let (rows, names) = (field_of(q, "items").len(), each_at(q, "choices", { one => text_at(one, "id") }))
+            items && choices && may_have(q, "correctMatches", { value => value.len() == rows && is_list_of(value, MAX_PER_LIST, { one => names.contains(one.as_str() ?? "") }) })
+        },
+        "choice" | "multiple_choice" | "multi_select" | "dropdown" => choices || is_on(q, "allowText"),
+        _ => true,
+    }
+}
+
+/// `names` gathers the names of all steps.
+priv fn is_plan_step(step: std.json.Value, depth: u64, mut names: Vec<str>) -> bool {
+    let id = text_at(step, "id")
+    let sound = depth <= MAX_STEP_DEPTH && has_only(step, ["id", "title", "detail", "dependsOn", "estimatedMinutes", "outcomes", "status", "children"]) && has(step, "id", is_contract_name)
+        && !names.contains(id) && has(step, "title", { value => is_words(value, 512) }) && may_have(step, "detail", { value => is_text(value, 8192) })
+        && may_have(step, "estimatedMinutes", { value => is_count(value, 1.0, 600.0) }) && may_have(step, "status", { value => one_of(value.as_str() ?? "", ["not_started", "in_progress", "done"]) })
+        && may_have(step, "dependsOn", { value => is_list_of(value, 32, is_contract_name) }) && all_different(texts_at(step, "dependsOn"))
+        && may_have(step, "outcomes", { value => is_list_of(value, 32, { one => is_words(one, 2048) }) })
+    if !sound { return false }
+    names.push(id)
+    let .Some(parts) = step.get_view("children") else { return true }
+    if !parts.is_array() || parts.len() == 0 || parts.len() > 20 { return false }
+    for i in 0..parts.len() { if !is_plan_step(parts.at(i) ?? .Null, depth + 1, mut names) { return false } }
+    true
+}
+
+/// Whether every step waits only for others of the plan, and none in the end for itself.
+priv fn can_be_followed(steps: Vec<PlanStep>) -> bool {
+    let names = [step.id.clone() for step in steps]
+    if !steps.all({ step => step.after.all({ name => name != step.id && names.contains(name) }) }) { return false }
+    let done: Vec<str> = []
+    // Every round takes the steps that nothing holds up any more.
+    while done.len() < steps.len() {
+        let ready = [step.id.clone() for step in steps if !done.contains(step.id) && step.after.all({ name => done.contains(name) })]
+        if ready.is_empty() { return false }
+        done.append_move(move ready)
+    }
+    true
+}
+
+priv fn is_plan(node: std.json.Value) -> bool {
+    let sound = has_only(node, ["type", "id", "title", "overview", "items", "relatedPlans", "resource"]) && may_have(node, "resource", { value => is_resource(value, false) })
+    if !sound || is_missing(node, "items") { return sound && !is_missing(node, "resource") }
+    let items = field_of(node, "items")
+    if !items.is_array() || items.len() == 0 || items.len() > 12 { return false }
+    let names: Vec<str> = []
+    for i in 0..items.len() { if !is_plan_step(items.at(i) ?? .Null, 0, mut names) { return false } }
+    let steps: Vec<PlanStep> = []
+    add_steps(mut steps, node, "items", 0)
+    names.len() <= MAX_STEPS && can_be_followed(steps) && has(node, "title", { value => is_words(value, 512) }) && may_have(node, "overview", { value => is_text(value, 8192) })
+        && may_have(node, "relatedPlans", { value => is_list_of(value, 16, { link => has_only(link, ["planId", "title", "relation", "detail"]) && has(link, "planId", is_contract_name)
+            && has(link, "title", { title => is_words(title, 512) }) && may_have(link, "relation", { relation => one_of(relation.as_str() ?? "", ["prerequisite", "follow-up", "related"]) })
+            && may_have(link, "detail", { detail => is_text(detail, 4096) }) }) })
+        && have_own_names(node, "relatedPlans", "planId")
+}
+
+/// An address without a password, a query or a place in the page: on the web, on this computer, or of something kept.
+priv fn is_plain_address(value: std.json.Value) -> bool {
+    if !is_words(value, 4096) { return false }
+    let url = std.url.parse(js_trim(value.as_str() ?? "")) ?? { return false }
+    if !url.userinfo.is_empty() || !(url.query ?? "").is_empty() || !(url.fragment ?? "").is_empty() { return false }
+    match url.scheme {
+        "https" => !url.host.is_empty(),
+        "artifact" => is_document_id(if url.host.is_empty() { url.path.trim_matches("/").clone() } else { url.host.clone() }),
+        "http" => one_of(url.host, ["127.0.0.1", "localhost", "[::1]"]),
+        _ => false,
+    }
+}
+
+priv fn is_resource(value: std.json.Value, by_address: bool) -> bool {
+    let (content, address) = (!is_missing(value, "content"), !is_missing(value, "uri"))
+    has_only(value, ["id", "title", "format", "content", "uri", "mimeType"]) && has(value, "id", is_contract_name) && has(value, "title", { title => is_words(title, 512) })
+        && has(value, "format", { format => one_of(format.as_str() ?? "", ["markdown", "text", "json", "uri"]) }) && may_have(value, "content", { text => is_text(text, MAX_RESOURCE) })
+        && may_have(value, "uri", is_plain_address) && may_have(value, "mimeType", { kind => is_words(kind, 256) }) && (address || text_at(value, "format") != "uri") && (address || (content && !by_address))
+}
+
+priv fn is_quiz(node: std.json.Value) -> bool {
+    let exam = !is_missing(node, "mode")
+    has_only(node, ["type", "id", "title", "questions", "timeLimit", "mode", "examTimeLimit"]) && has(node, "title", { value => is_words(value, 512) }) && may_have(node, "mode", { value => value.as_str() == .Some("exam") })
+        && may_have(node, "timeLimit", { value => if value.as_f64() is .Some(limit) { limit >= 0.0 && limit <= LONGEST_LIMIT } else { false } })
+        && may_have(node, "examTimeLimit", { value => exam && is_count(value, 1.0, LONGEST_LIMIT) }) && has(node, "questions", { value => is_list_of(value, MAX_PER_LIST, is_nested_question) })
+        && have_own_names(node, "questions", "id") && (!exam || field_of(node, "questions").len() >= MIN_EXAM_QUESTIONS)
+}
+
+priv fn is_nested_question(q: std.json.Value) -> bool { is_missing(q, "type") && is_question(q) }
+
+priv fn is_card(card: std.json.Value) -> bool {
+    has_only(card, ["id", "front", "back", "tags"]) && has(card, "id", is_contract_name) && has(card, "front", { value => is_words(value, 4096) }) && has(card, "back", { value => is_words(value, 8192) })
+        && may_have(card, "tags", { value => is_list_of(value, 32, { tag => is_words(tag, 256) }) })
+}
+
+priv fn is_node(node: std.json.Value) -> bool {
+    if !has(node, "id", is_contract_name) { return false }
+    match text_at(node, "type") {
+        "markdown" => has_only(node, ["type", "id", "markdown"]) && has(node, "markdown", { value => is_text(value, MAX_MARKDOWN) }),
+        "callout" => has_only(node, ["type", "id", "markdown", "tone", "title"]) && has(node, "markdown", { value => is_text(value, MAX_MARKDOWN) })
+            && has(node, "tone", { value => one_of(value.as_str() ?? "", ["info", "hint", "check", "warning"]) }) && may_have(node, "title", { value => is_text(value, 512) }),
+        "question" => is_question(node),
+        "question-group" => has_only(node, ["type", "id", "title", "intro", "topic", "questions"]) && may_have(node, "title", { value => is_text(value, 512) }) && may_have(node, "intro", { value => is_text(value, 8192) })
+            && may_have(node, "topic", { value => is_text(value, 512) }) && has(node, "questions", { value => value.len() > 0 && is_list_of(value, MAX_PER_LIST, is_nested_question) }) && have_own_names(node, "questions", "id"),
+        "quiz" => is_quiz(node),
+        "deck" => has_only(node, ["type", "id", "title", "topic", "description", "cards"]) && has(node, "title", { value => is_words(value, 512) }) && has(node, "topic", { value => is_words(value, 512) })
+            && may_have(node, "description", { value => is_text(value, 8192) }) && has(node, "cards", { value => is_list_of(value, MAX_CARDS, is_card) }) && have_own_names(node, "cards", "id"),
+        "study-plan" => is_plan(node),
+        "concept-map" => has_only(node, ["type", "id", "title", "source"]) && has(node, "source", { value => is_words(value, MAX_MARKDOWN) }) && may_have(node, "title", { value => is_text(value, 512) }),
+        "notes" => has_only(node, ["type", "id", "title", "value", "placeholder"]) && has(node, "title", { value => is_words(value, 512) }) && has(node, "value", { value => is_text(value, MAX_RESOURCE) })
+            && may_have(node, "placeholder", { value => is_text(value, 4096) }),
+        "image" => has_only(node, ["type", "id", "alt", "resource"]) && has(node, "alt", { value => is_words(value, 4096) }) && has(node, "resource", { value => is_resource(value, true) }),
+        other => one_of(other, NAMED_ONLY),
+    }
+}
+
+/// Parts of a document that this app names and does not draw.
+const NAMED_ONLY: [str; 13] = [
+    "language-practice", "goal", "artifact", "media", "task", "simulation", "coding-challenge", "lab", "manipulative", "interactive", "music-lab", "handoff", "elsewhere",
+]
+
+/// Whether the parts of a document are what they should be, and can be told apart.
+pub fn fits_contract(document: std.json.Value) -> bool {
+    let nodes = field_of(document, "nodes")
+    let sound = is_list_of(nodes, MAX_NODES, is_node) && may_have(document, "title", { value => is_text(value, 512) }) && may_have(document, "description", { value => is_text(value, 8192) })
+    if !sound { return false }
+    let names: Vec<str> = []
+    let resources: Vec<str> = []
+    for i in 0..nodes.len() {
+        let node = nodes.at(i) ?? std.json.Value.Null
+        names.push(text_at(node, "id"))
+        if one_of(text_at(node, "type"), ["quiz", "question-group"]) { names.append_move(each_at(node, "questions", { q => text_at(q, "id") })) }
+        if node.get_view("resource") is .Some(resource) { resources.push(text_at(resource, "id")) }
+    }
+    all_different(names) && all_different(resources)
+}

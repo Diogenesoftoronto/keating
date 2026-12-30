@@ -1,0 +1,258 @@
+/// Checks sums and equations with one unknown, exactly. What it can check, and the words for what it cannot, are those
+/// of every Keating app (`packages/learner-contracts/src/math-verification.ts`).
+namespace keating
+
+const MAX_SUM: u64 = 512
+const MAX_SUM_TOKENS: u64 = 256
+const MAX_SUM_DEPTH: u64 = 32
+const MAX_DIGITS: u64 = 64
+const MAX_BITS: u64 = 4096
+
+const EXACT_SIGNS: [u8; 7] = ['x', '(', ')', '+', '-', '*', '/']
+
+/// Something that has one number for an answer. The unknown of an equation is `x`.
+pub enum Sum { Arithmetic { expression: str }, Equation { left: str, right: str } }
+
+/// What a check found.
+@derive(Copy, Eq, Show)
+pub enum Proof { Right, Wrong, Unknown }
+
+/// `expected` and `actual` are whole numbers or fractions, empty where there is none.
+pub struct SumCheck { proof: Proof, reason: str, expected: str = "", actual: str = "" }
+
+/// Why something cannot be checked.
+struct NotExact { reason: str }
+
+priv fn not_exact(reason: str) -> NotExact { NotExact { reason: reason.clone() } }
+
+/// In its lowest terms, with a number above zero below the line.
+struct Fraction { top: std.bigint.BigInt, bottom: std.bigint.BigInt }
+
+priv fn is_too_large(number: std.bigint.BigInt) -> bool { number.bit_len() + (if number.is_neg() { 1 } else { 0 }) > MAX_BITS }
+
+priv fn fraction(top: std.bigint.BigInt, bottom: std.bigint.BigInt) -> Fraction fails { NotExact } {
+    if bottom.is_zero() { fail not_exact("Division by zero is undefined.") }
+    if is_too_large(top) || is_too_large(bottom) { fail not_exact("Exact calculation exceeds the size limit.") }
+    let (over, under) = if bottom.is_neg() { (top.neg(), bottom.neg()) } else { (top.clone(), bottom.clone()) }
+    let (common, rest) = (over.abs(), under.clone())
+    while !rest.is_zero() {
+        let next = common.rem(rest) ?? std.bigint.BigInt.zero()
+        common = rest
+        rest = next
+    }
+    Fraction { top: over.div(common) ?? over, bottom: under.div(common) ?? under }
+}
+
+priv fn whole_number(number: u64) -> Fraction { Fraction { top: std.bigint.BigInt.from_u64(number), bottom: std.bigint.BigInt.one() } }
+
+priv fn Fraction.plus(f: Fraction, other: Fraction) -> Fraction fails { NotExact } { fraction(f.top.mul(other.bottom).add(other.top.mul(f.bottom)), f.bottom.mul(other.bottom))? }
+priv fn Fraction.times(f: Fraction, other: Fraction) -> Fraction fails { NotExact } { fraction(f.top.mul(other.top), f.bottom.mul(other.bottom))? }
+priv fn Fraction.over(f: Fraction, other: Fraction) -> Fraction fails { NotExact } { fraction(f.top.mul(other.bottom), f.bottom.mul(other.top))? }
+priv fn Fraction.minus(f: Fraction) -> Fraction { Fraction { top: f.top.neg(), bottom: f.bottom.clone() } }
+priv fn Fraction.words(f: Fraction) -> str { if f.bottom == std.bigint.BigInt.one() { f.top.to_str() } else { "${f.top.to_str()}/${f.bottom.to_str()}" } }
+
+/// Reads digits with at most one point among them.
+priv fn read_fraction(text: str) -> Fraction fails { NotExact } {
+    let point = (try text.find(".")).ok() ?? text.len()
+    let digits = "${text[..point]}${text[std.num.min(point + 1, text.len())..]}"
+    if digits.len() > MAX_DIGITS { fail not_exact("A numeric literal exceeds 64 digits.") }
+    let places = digits.len() - point
+    fraction(std.bigint.BigInt.parse(digits) ?? std.bigint.BigInt.zero(), std.bigint.BigInt.from_u64(10).pow(places.to_u32()))?
+}
+
+/// `times` times the unknown, and `more`.
+struct Linear { times: Fraction, more: Fraction }
+
+/// One step of a calculation. The others are named by their places.
+enum SumStep { Number { value: Fraction }, Unknown, Minus { of: u64 }, Join { sign: str, left: u64, right: u64 } }
+
+/// Reads a calculation from its words. `steps` grows, and the last one is the whole.
+struct ExactReader { tokens: Vec<str>, at: u64, has_unknown: bool, steps: Vec<SumStep> }
+
+priv fn sum_tokens(text: str) -> Vec<str> fails { NotExact } {
+    if text.is_empty() || js_len(text) > MAX_SUM { fail not_exact("An expression must contain 1 to 512 characters.") }
+    let tokens: Vec<str> = []
+    let bytes = std.bytes.of_str(text)
+    let at: u64 = 0
+    while at < text.len() {
+        let gap = space_len(bytes, at)
+        if gap > 0 {
+            at += gap
+            continue
+        }
+        let digits = text.skip_bytes(at) { byte => std.text.is_ascii_digit(byte) }
+        let end = digits
+        if digits < text.len() && text[digits..].starts_with(".") {
+            end = text.skip_bytes(digits + 1) { byte => std.text.is_ascii_digit(byte) }
+            // A point alone is no number.
+            if digits == at && end == digits + 1 { end = at }
+        }
+        if end == at && EXACT_SIGNS.any({ sign => sign == bytes[at] }) { end = at + 1 }
+        if end == at { fail not_exact("Only decimal numbers, x, parentheses, and + - * / are supported.") }
+        tokens.push(text[at..end].clone())
+        at = end
+        if tokens.len() > MAX_SUM_TOKENS { fail not_exact("An expression exceeds 256 tokens.") }
+    }
+    tokens
+}
+
+priv fn read_steps(text: str, has_unknown: bool) -> Vec<SumStep> fails { NotExact } {
+    let reader = ExactReader { tokens: sum_tokens(text)?, at: 0, has_unknown, steps: [] }
+    let _ = reader.expression(0)?
+    if reader.at != reader.tokens.len() { fail not_exact("Unexpected trailing input; multiplication must use *.") }
+    reader.steps
+}
+
+priv fn ExactReader.peek(r: ExactReader) -> str { if r.at < r.tokens.len() { r.tokens[r.at].clone() } else { "" } }
+
+priv fn ExactReader.add(mut r: ExactReader, move step: SumStep) -> u64 {
+    r.steps.push(step)
+    r.steps.len() - 1
+}
+
+priv fn ExactReader.primary(mut r: ExactReader, depth: u64) -> u64 fails { NotExact } {
+    if depth > MAX_SUM_DEPTH { fail not_exact("An expression exceeds the nesting limit.") }
+    let token = r.peek()
+    r.at += 1
+    match token {
+        "+" => r.primary(depth + 1)?,
+        "-" => {
+            let of = r.primary(depth + 1)?
+            r.add(.Minus { of })
+        },
+        "(" => {
+            let inside = r.expression(depth + 1)?
+            let closing = r.peek()
+            r.at += 1
+            if closing != ")" { fail not_exact("Unmatched parentheses.") }
+            inside
+        },
+        "x" if r.has_unknown => r.add(.Unknown),
+        "" | "x" | ")" | "*" | "/" => fail not_exact("Expected a numeric expression."),
+        number => {
+            let value = read_fraction(number)?
+            r.add(.Number { value })
+        },
+    }
+}
+
+priv fn ExactReader.product(mut r: ExactReader, depth: u64) -> u64 fails { NotExact } {
+    let left = r.primary(depth)?
+    while one_of(r.peek(), ["*", "/"]) {
+        let sign = r.peek()
+        r.at += 1
+        let right = r.primary(depth)?
+        left = r.add(.Join { sign, left, right })
+    }
+    left
+}
+
+priv fn ExactReader.expression(mut r: ExactReader, depth: u64) -> u64 fails { NotExact } {
+    let left = r.product(depth)?
+    while one_of(r.peek(), ["+", "-"]) {
+        let sign = r.peek()
+        r.at += 1
+        let right = r.product(depth)?
+        left = r.add(.Join { sign, left, right })
+    }
+    left
+}
+
+priv fn names_unknown(steps: Vec<SumStep>, at: u64) -> bool {
+    match steps[at] {
+        .Number { .. } => false,
+        .Unknown => true,
+        .Minus { of } => names_unknown(steps, of),
+        .Join { left, right, .. } => names_unknown(steps, left) || names_unknown(steps, right),
+    }
+}
+
+priv fn work_out(steps: Vec<SumStep>, at: u64) -> Linear fails { NotExact } {
+    match steps[at] {
+        .Number { value } => Linear { times: whole_number(0), more: value.clone() },
+        .Unknown => Linear { times: whole_number(1), more: whole_number(0) },
+        .Minus { of } => {
+            let inside = work_out(steps, of)?
+            Linear { times: inside.times.minus(), more: inside.more.minus() }
+        },
+        .Join { sign, left, right } => {
+            let one = work_out(steps, left)?
+            let other = work_out(steps, right)?
+            match sign {
+                "+" => Linear { times: one.times.plus(other.times)?, more: one.more.plus(other.more)? },
+                "-" => Linear { times: one.times.plus(other.times.minus())?, more: one.more.plus(other.more.minus())? },
+                "*" => {
+                    if !one.times.top.is_zero() && !other.times.top.is_zero() { fail not_exact("Nonlinear expressions require another verifier.") }
+                    Linear { times: one.times.times(other.more)?.plus(one.more.times(other.times)?)?, more: one.more.times(other.more)? }
+                },
+                _ => {
+                    // Also in x - x + 1: an unknown below the line may not vanish without a word.
+                    if names_unknown(steps, right) { fail not_exact("Variable denominators require domain-aware verification.") }
+                    Linear { times: one.times.over(other.more)?, more: one.more.over(other.more)? }
+                },
+            }
+        },
+    }
+}
+
+priv fn exact_number(text: str) -> Fraction fails { NotExact } {
+    let steps = read_steps(text, false)?
+    work_out(steps, steps.len() - 1)?.more
+}
+
+priv fn Sum.solve(s: Sum) -> Fraction fails { NotExact } {
+    match s {
+        .Arithmetic { expression } => exact_number(expression)?,
+        .Equation { left, right } => {
+            let (steps, others) = (read_steps(left, true)?, read_steps(right, true)?)
+            let (one, other) = (work_out(steps, steps.len() - 1)?, work_out(others, others.len() - 1)?)
+            let times = one.times.plus(other.times.minus())?
+            let more = other.more.plus(one.more.minus())?
+            if times.top.is_zero() {
+                fail not_exact(if more.top.is_zero() { "The equation has infinitely many solutions; a single numeric answer cannot verify it." } else { "The equation has no solution; a single numeric answer cannot verify it." })
+            }
+            more.over(times)?
+        },
+    }
+}
+
+/// Whether a sum is written in a way that can be read. It may still have no answer.
+priv fn Sum.is_readable(s: Sum) -> bool {
+    match s {
+        .Arithmetic { expression } => (try read_steps(expression, false)) is .Ok(_),
+        .Equation { left, right } => (try read_steps(left, true)) is .Ok(_) && (try read_steps(right, true)) is .Ok(_),
+    }
+}
+
+/// Reads a sum of a question. `.None` when it cannot be read.
+pub fn read_sum(value: std.json.Value) -> Option<Sum> {
+    let sum: Sum = match text_at(value, "kind") {
+        "arithmetic" if field_of(value, "expression").is_str() => .Arithmetic { expression: text_at(value, "expression") },
+        "linear-equation" if text_at(value, "variable") == "x" && field_of(value, "left").is_str() && field_of(value, "right").is_str() => .Equation { left: text_at(value, "left"), right: text_at(value, "right") },
+        _ => return .None,
+    }
+    if !sum.is_readable() { return .None }
+    .Some(match sum { .Arithmetic { expression } => .Arithmetic { expression: js_trim(expression) }, .Equation { left, right } => .Equation { left: js_trim(left), right: js_trim(right) } })
+}
+
+/// What a question asks that has this sum. Nobody else words it.
+pub fn Sum.prompt(s: Sum) -> str { match s { .Arithmetic { expression } => "Calculate: $expression", .Equation { left, right } => "Solve for x: $left = $right" } }
+
+pub fn Sum.json(s: Sum) -> str {
+    match s {
+        .Arithmetic { expression } => "{\"kind\":\"arithmetic\",\"expression\":${json_text(expression)}}",
+        .Equation { left, right } => "{\"kind\":\"linear-equation\",\"left\":${json_text(left)},\"right\":${json_text(right)},\"variable\":\"x\"}",
+    }
+}
+
+/// Checks an answer, be it the author's or a learner's. One that cannot be read is not called wrong.
+pub fn Sum.check(s: Sum, answer: str) -> SumCheck {
+    let expected = try { s.solve()? } catch { NotExact { reason } => return SumCheck { proof: .Unknown, reason } }
+    let words = expected.words()
+    let actual = try { exact_number(answer)? } catch { NotExact { .. } => return SumCheck { proof: .Unknown, reason: "Answer needs review: enter a supported numeric expression.", expected: words } }
+    let right = expected.top == actual.top && expected.bottom == actual.bottom
+    SumCheck {
+        proof: if right { .Right } else { .Wrong }, expected: words, actual: actual.words(),
+        reason: if right { "Answer matches an independently computed exact rational result." } else { "Answer differs from the independently computed exact rational result." },
+    }
+}
