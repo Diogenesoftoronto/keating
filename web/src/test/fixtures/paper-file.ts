@@ -54,7 +54,7 @@ type Part = { heading: string } | { text: string } | { entry: string } | { figur
 /** Sets a paper in one column, page by page, the way a word processor would. */
 function typeset(front: { title: string; authors: string }, pages: ReadonlyArray<readonly Part[]>): Drawn[] {
 	return pages.map((parts, index) => {
-		const page: Required<Drawn> = { runs: [], lines: [] };
+		const page: Drawn & { lines: NonNullable<Drawn["lines"]> } = { runs: [], lines: [] };
 		let y = 80;
 		const write = (text: string, size: number, more: { font?: "bold"; hang?: number } = {}) => {
 			let line = "";
