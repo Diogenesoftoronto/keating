@@ -25,7 +25,7 @@ import { accountBlocks, apart, codeBlock, coursePage, GAP, lessonEndPage, lesson
 import { askQuestion, type QuestionSurface } from "../../question-walk.js";
 import type { SacredMenuRow } from "../../sacred-menu.js";
 import { countToday } from "../state.js";
-import type { StudySession } from "./codebase.js";
+import type { StudySession } from "./codebase-session.js";
 import type { StudiedCodebase } from "./codebase-study.js";
 
 const words = (text: string, more: Partial<Omit<PageBlock & { kind: "words" }, "kind" | "text">> = {}): PageBlock => ({ kind: "words", text, ...more });

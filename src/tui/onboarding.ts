@@ -85,8 +85,7 @@ export function tuiOnboardingPages(options: TuiOnboardingOptions = {}): readonly
     {
       title: "Bring your own context",
       body: [
-        "`/codebase` opens a whole repository to learn: its parts, its story, and a course in it. Ask about what is on the page, and the lines go along.",
-        "`@path/to/file` sends a text file from this project along with your question. If it cannot be read, nothing is sent and your words stay where they are.",
+        "`/codebase` opens a whole repository to learn: its parts, its story and a course. `@path/to/file` sends one file along with a question; if it cannot be read, nothing is sent.",
         "A line that begins with `!` runs in your shell. The tutor itself reads, searches, and writes study material here; it runs no commands and changes no code. `/shell` carries the session over to Pi, which can.",
       ],
     },
