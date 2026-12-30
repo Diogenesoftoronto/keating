@@ -354,7 +354,7 @@ pub fn practice(topic: &str, window: &mut Window, cx: &mut gpui::App) {
     let Some((model, thinking)) = models::chosen(cx) else {
         return go(Place::new("lesson", "new"), window, cx);
     };
-    let lesson = Lessons::begin(model, thinking, cx);
+    let lesson = Lessons::begin(model, thinking, None, cx);
     let ask = format!("Can we practice {topic} again? Ask me something about it before you explain.");
     lesson.update(cx, |lesson, cx| lesson.ask(&ask, cx));
     let id = lesson.read(cx).id().to_owned();
