@@ -35,6 +35,7 @@
 pub mod activities;
 mod checkpoint;
 pub mod chromium;
+pub mod codebases;
 #[cfg(feature = "fake")]
 pub mod fake;
 pub mod files;
@@ -72,6 +73,7 @@ pub use start::START;
 
 use crate::{
     activities::Activities,
+    codebases::Codebases,
     files::Files,
     import::{Imported, Importer},
     keeper::{Keeper, Plan, Service, Stats},
@@ -111,6 +113,7 @@ struct Inner {
     settings: Settings,
     learning: Learning,
     activities: Activities,
+    codebases: Codebases,
     tasks: Tasks,
     files: Files,
     providers: Providers,
@@ -132,6 +135,7 @@ impl Store {
         let clock = Arc::new(now_millis);
         #[cfg(feature = "fake")]
         let clock = fake::clock(plan.fake.clone());
+        let reader = plan.reader.clone();
         let keeper = Keeper::new(plan);
         let writer = Writer::new(keeper.clone(), data.store());
         let sessions = Sessions::new(writer.clone(), start.sessions);
@@ -143,6 +147,7 @@ impl Store {
             learning: Learning::new(writer.clone(), clock),
             sessions,
             activities,
+            codebases: Codebases::new(writer.clone(), reader),
             imported: watch::Sender::default(),
             providers: Providers::new(writer.clone()),
             keys: Keys::new(data.credentials(), keyring, keeper.clone()),
@@ -198,6 +203,11 @@ impl Store {
     /// How far the learner is in the activities of their lessons.
     pub fn activities(&self) -> &Activities {
         &self.0.activities
+    }
+
+    /// What the learner has done with codebases, and the program that reads them.
+    pub fn codebases(&self) -> &Codebases {
+        &self.0.codebases
     }
 
     /// What the learner writes in the tasks of their lessons.

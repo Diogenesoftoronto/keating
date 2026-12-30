@@ -39,7 +39,8 @@ cargo run -p keating-kit --features driver --example gallery   # every control i
 cargo test -p keating-contracts                            # one crate; the ones without a window take seconds
 ```
 
-The app starts a Node program for the learner's store (`desktop/dist/host`, made by `bun scripts/stage-host.mjs` in `desktop`).
+The app starts a Node program for the learner's store (`desktop/dist/host`, made by `bun scripts/stage-host.mjs` in `desktop`),
+and another one when a learner opens a repository (`desktop/dist/reader`, made by `bun scripts/build-reader.mjs`).
 
 Two features exist for tests and never belong in a released app: `driver` opens windows to a program on the same computer
 (`GPUI_KIT_DRIVER=stdin`, then lines such as `click label:Save`), and `fake` brings a store in memory and a model server
@@ -124,6 +125,31 @@ deed, writes it into the learner's records and tells the tutor.
 - What is done with a task or a plan goes the way it would go in the chat: `Behind` opens the lesson, which keeps the deed and tells
   the tutor. So a page never says that something is done when its lesson does not know of it.
 
+## Codebases, and a new view of them
+
+`screens/codebases` asks a program of its own what a repository means: the reader (`desktop/contract/reader`), which has the rules of the
+web app. It starts with the first question, keeps what it has read on the disk, and ends with the app. Nothing of it is written
+again in Rust.
+
+An open repository is one `Study` that all views share:
+
+- `study.ask("code.file", json!({ .. }), cx)` asks the reader about it, `study.job(..)` does so for what takes a while and ends when the
+  task is dropped. The methods are listed in [`desktop/contract/README.md`](../contract/README.md#a-reader-of-codebases).
+- `study.progress()` is the learner's record in the web app's own JSON. `study.did(json!({ "stop": id }), cx)` changes it by the web's rules
+  and saves it.
+- `study.go(Address::Code(spot), cx)` goes to a file, a part, a turning point, a stop of the course or another view, and `study.here()` is
+  where the learner is. Pages that the reader writes (`blocks`) have the same addresses as links. `Address::Ask` and `Address::Lines`
+  bring a question or some lines into the conversation.
+- `study.see(json!({ "view": "map", .. }))` says what is in front of the learner, for the tutor.
+- `StudyEvent::Moved` says that the code is another commit now, and `StudyEvent::Practise` that the tutor begins a round of practice.
+
+A view is a module with an ordinary GPUI view and one entry in `VIEWS` in `src/lib.rs`: its path, name and icon, the kinds of address that it
+shows, and how it is made. With that it is in the row, the reader writes links to it, and the tutor gets the tool that needs it:
+`start_practice` with a view named `practice`. For `make_film` with a view named `films`, the reader's `tutor.ts` must hand the film over first. `panes(..)` puts a list and a margin beside a page, and
+`CodePane` shows a file with its names and lines.
+
+The tests read a small repository that they write themselves, and one of the ready ones. Build the reader before: `bun scripts/build-reader.mjs` in `desktop`.
+
 ## Test it and photograph it
 
 `keating_frame::stage::Theatre` opens a screen without a window, with an empty data folder and a tutor that reads from a script:
@@ -175,6 +201,8 @@ The app starts one Node process (`desktop/contract/host`) for what is not writte
 - Needle, the search in earlier lessons
 - Julia, the judge that runs on this computer
 
+A second one reads codebases (`desktop/contract/reader`). It starts when a learner first looks at one.
+
 ## What differs from the Electron app
 
 - The Not Organic account needs one sign-in in this app. The Electron app keeps its session in the page, tied to a key that cannot leave it.
@@ -189,7 +217,9 @@ The app starts one Node process (`desktop/contract/host`) for what is not writte
 
 ## What is not there yet
 
-- The screens for courses, codebases, papers, memory, progress, settings and games.
+- The screens for courses, papers, memory, progress, settings and games.
+- In "Codebases": the course, practice, the map, films and changes. The tutor says nothing of them, and links to them are left out.
+  A repository on GitHub that ships with the app has its texts only with a network, as in the web app.
 - Most activities. A lesson shows questions, quizzes and remarks, and says so where it cannot show something.
 - On the page "Coming up": what is due from codebases and papers, printing an assignment, recording an answer, and tasks that want a diagram.
   The forecasts of the web app (how ready a learner is, what a review is worth) need a judging model and are not shown.
