@@ -12,6 +12,7 @@ mod health;
 mod interface;
 mod jobs;
 mod memory;
+mod offline;
 mod own_models;
 mod parts;
 mod picker;
