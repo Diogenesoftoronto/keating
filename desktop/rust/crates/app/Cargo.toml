@@ -16,7 +16,7 @@ path = "src/main.rs"
 
 [features]
 # Lets a program on this computer drive the window. Never part of a released app.
-driver = ["keating-frame/driver", "keating-screen-lesson/driver"]
+driver = ["keating-frame/driver", "keating-screen-lesson/driver", "keating-screen-review/driver"]
 
 [dependencies]
 dirs = "7"
@@ -25,6 +25,7 @@ keating-core.workspace = true
 keating-frame.workspace = true
 keating-kit.workspace = true
 keating-screen-lesson.workspace = true
+keating-screen-review.workspace = true
 keating-store.workspace = true
 tokio.workspace = true
 

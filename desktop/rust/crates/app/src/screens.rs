@@ -2,4 +2,4 @@
 
 use keating_frame::Screen;
 
-pub static SCREENS: &[Screen] = &[keating_screen_lesson::SCREEN];
+pub static SCREENS: &[Screen] = &[keating_screen_lesson::SCREEN, keating_screen_review::SCREEN];
