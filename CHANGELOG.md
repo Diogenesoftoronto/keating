@@ -33,6 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Flashcards show formulas and code, and keep their schedule when a deck is rewritten.
 - Cards from Anki come in as Anki shows them: each side of a reversed card, one gap at a time, in their own decks and on the right day. Suspended cards come along without being due. Decks that you imported before stay as they are.
 - A missed answer in another language is marked word by word before it is given away.
+- A quiz can be handed in with questions skipped. It was refused every time before.
 
 ### Films about code
 
