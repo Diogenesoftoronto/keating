@@ -9,9 +9,11 @@ interface Asked {
 	isReady: boolean;
 	/** The ones that are only on this page, because the browser refused to keep them, with how often it did. */
 	loose: ReadonlyMap<string, number>;
+	/** The one that was to be deleted last and could not be. */
+	stuck: string | null;
 }
 
-const emptyOf = (key: string): Asked => ({ key, films: [], isReady: false, loose: new Map() });
+const emptyOf = (key: string): Asked => ({ key, films: [], isReady: false, loose: new Map(), stuck: null });
 
 /** The films somebody asked the tutor for. They stay on this device; a browser that refuses to keep them has them until the page closes, which the page then has to say. */
 export function useAskedFilms(key: string) {
@@ -42,10 +44,11 @@ export function useAskedFilms(key: string) {
 		for (const one of [film, ...films.filter(({ id }) => loose.has(id))]) store(one);
 	}, [change, store, films, loose]);
 	const remove = useCallback((id: string) => {
+		change(() => ({ stuck: null }));
 		const drop = () => change((known) => { const now = new Map(known.loose); now.delete(id); return { films: known.films.filter((film) => film.id !== id), loose: now }; });
-		// One that is kept and could not be deleted would be back with the next visit, so it stays on the shelf.
+		// One that is kept and could not be deleted would be back with the next visit, so it stays on the shelf, which says so.
 		if (loose.has(id)) drop();
-		void deleteFilm(key, id).then(drop, () => undefined);
+		void deleteFilm(key, id).then(drop, () => change(({ films }) => ({ stuck: films.some((film) => film.id === id) ? id : null })));
 	}, [key, change, loose]);
-	return { films, isReady: shelf.isReady, loose, keep, store, remove };
+	return { films, isReady: shelf.isReady, loose, stuck: shelf.stuck, keep, store, remove };
 }

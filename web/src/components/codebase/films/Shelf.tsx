@@ -37,15 +37,17 @@ function Ask() {
 }
 
 /** Every film there is about this repository, and the way to ask for another. */
-export function Shelf({ shelf, loose, waiting }: { shelf: FilmShelf; /** How many of those the learner asked for the browser refused to keep. */ loose: number; waiting?: ReactNode }) {
+export function Shelf({ shelf, loose, stuck, waiting }: { shelf: FilmShelf; /** How many of those the learner asked for the browser refused to keep. */ loose: number; /** The one that could not be deleted. */ stuck: string | null; waiting?: ReactNode }) {
 	const { tour, navigator: { index } } = useDesk();
 	const { asked, whole, units, updates } = shelf;
+	const still = asked.find(({ id }) => id === stuck);
 	const made = useMemo(() => new Map(onShelf(shelf).map((film) => [film.id, filmOf(film, tour, index)])), [shelf, tour, index]);
 	const row = (title: string, films: readonly ShelvedFilm[], note?: string) => films.length > 0 && <section aria-label={title}>
 		<h3>{title}</h3>{note && <p className="cb-faint">{note}</p>}
 		<ul className="cf-films">{films.map((film) => <Card key={film.id} film={film} made={made.get(film.id)} />)}</ul>
 	</section>;
 	return <div className="cf-shelf">
+		{still && <p role="alert" className="cb-unkept"><b>“<CodeSpans text={still.title} />” is still here.</b> This browser could not delete it. Open it and try again.</p>}
 		<header><Eyebrow>Films</Eyebrow><h2 tabIndex={-1}>Watch how this code works</h2>
 			<p>Short films that walk through the code itself, a place at a time. Each has captions and chapters, and any line in it opens in the file.</p></header>
 		{whole && <ul className="cf-films"><Card film={whole} made={made.get(whole.id)} isLarge /></ul>}

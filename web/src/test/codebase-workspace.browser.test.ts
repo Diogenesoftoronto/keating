@@ -113,6 +113,12 @@ test.concurrent("a device that keeps nothing more says so, and stops saying it w
 	await close();
 });
 
+/** What the tutor does when it is asked for a film. */
+const makeFilm = (page: CodebaseVisit["page"], title: string): Promise<void> => page.evaluate(async ([title, path]: [string, string]) => {
+	const tools = (window as unknown as { tutorTools(): Array<{ name: string; execute(id: string, params: object): Promise<unknown> }> }).tutorTools();
+	await tools.find(({ name }) => name === "make_film")!.execute("1", { title, steps: [{ title: "Newer notes first", why: "This decides which note stands first.", path, start_line: 1, end_line: 12 }] });
+}, [title, RANK] as [string, string]);
+
 test.concurrent("a film that the browser will not keep says so, and can be kept once there is room", async () => {
 	const { page, problems, close } = await open("/code/acme/jotter?view=films", { viewport: { width: 390, height: 844 } }, talking);
 	await page.getByRole("heading", { name: "Watch how this code works" }).waitFor();
@@ -124,14 +130,10 @@ test.concurrent("a film that the browser will not keep says so, and can be kept 
 			return put.apply(this, row);
 		};
 	});
-	const make = (title: string) => page.evaluate(async ([title, path]: [string, string]) => {
-		const tools = (window as unknown as { tutorTools(): Array<{ name: string; execute(id: string, params: object): Promise<unknown> }> }).tutorTools();
-		await tools.find(({ name }) => name === "make_film")!.execute("1", { title, steps: [{ title: "Newer notes first", why: "This decides which note stands first.", path, start_line: 1, end_line: 12 }] });
-	}, [title, RANK] as [string, string]);
 	const warning = page.getByRole("alert").filter({ hasText: "This film is only on this page." });
 	await page.getByRole("button", { name: "Ask", exact: true }).click();
 	await page.getByRole("region", { name: "Conversation" }).waitFor({ state: "attached" });
-	await make("How notes are ranked");
+	await makeFilm(page, "How notes are ranked");
 	await page.keyboard.press("Escape");
 	await warning.waitFor();
 	expect(await page.evaluate(() => ({ width: innerWidth, content: document.documentElement.scrollWidth }))).toEqual({ width: 390, content: 390 });
@@ -154,6 +156,63 @@ test.concurrent("a film that the browser will not keep says so, and can be kept 
 	await page.reload();
 	await page.getByRole("region", { name: "How notes are ranked" }).waitFor();
 	expect(await page.getByRole("alert").count()).toBe(0);
+	expect(problems).toEqual([]);
+	await close();
+});
+
+test.concurrent("a new film brings along those that were not kept, and one that cannot be deleted stays and says so", async () => {
+	const { page, problems, close } = await open("/code/acme/jotter?view=films", {}, talking);
+	await page.getByRole("heading", { name: "Watch how this code works" }).waitFor();
+	await page.evaluate(() => {
+		const { put } = IDBObjectStore.prototype;
+		const here = Object.assign(window as unknown as { full: boolean }, { full: true });
+		IDBObjectStore.prototype.put = function (this: IDBObjectStore, ...row: Parameters<typeof put>) {
+			if (here.full && this.name === "films") throw new DOMException("No room", "QuotaExceededError");
+			return put.apply(this, row);
+		};
+	});
+	const warning = page.getByRole("alert").filter({ hasText: "This film is only on this page." });
+	const shelf = page.getByRole("region", { name: "You asked for" });
+	const films = page.getByRole("button", { name: "Films", exact: true });
+	await page.getByRole("button", { name: "Ask", exact: true }).click();
+	await page.getByRole("region", { name: "Conversation" }).waitFor({ state: "attached" });
+	for (const title of ["How notes are ranked", "How `notes` are found"]) {
+		await makeFilm(page, title);
+		await warning.waitFor();
+	}
+	await films.click();
+	await shelf.getByText("This browser could not keep them. They are gone once you close or reload this page.").waitFor();
+	await page.evaluate(() => Object.assign(window, { full: false }));
+	await makeFilm(page, "How notes are written");
+	await films.click();
+	await shelf.getByText("This browser could not keep", { exact: false }).waitFor({ state: "detached" });
+	await page.reload();
+	await shelf.waitFor();
+	expect(await shelf.getByRole("listitem").count()).toBe(3);
+	await page.evaluate(() => {
+		const { delete: remove } = IDBObjectStore.prototype;
+		const here = Object.assign(window as unknown as { stuck: boolean }, { stuck: true });
+		IDBObjectStore.prototype.delete = function (this: IDBObjectStore, ...key: Parameters<typeof remove>) {
+			if (here.stuck && this.name === "films") throw new DOMException("The disk is asleep", "UnknownError");
+			return remove.apply(this, key);
+		};
+	});
+	const remove = async () => {
+		await shelf.getByRole("button", { name: /^How notes are found/ }).click();
+		await page.getByRole("button", { name: "Delete this film" }).click();
+	};
+	await remove();
+	const stuck = page.getByRole("alert").filter({ hasText: "“How notes are found” is still here. This browser could not delete it. Open it and try again." });
+	await stuck.waitFor();
+	expect(await shelf.getByRole("listitem").count()).toBe(3);
+	await page.evaluate(() => Object.assign(window, { stuck: false }));
+	await remove();
+	await stuck.waitFor({ state: "detached" });
+	await shelf.getByRole("button", { name: /^How notes are found/ }).waitFor({ state: "detached" });
+	expect(await page.getByRole("alert").count()).toBe(0);
+	await page.reload();
+	await shelf.waitFor();
+	expect(await shelf.getByRole("listitem").count()).toBe(2);
 	expect(problems).toEqual([]);
 	await close();
 });
