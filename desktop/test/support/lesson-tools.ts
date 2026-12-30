@@ -8,8 +8,9 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { createKeatingTools } from "../../../web/src/keating/browser-tools";
 import { KeatingStorage } from "../../../web/src/keating/storage";
 
-/** Names that contain chance lose it. */
+/** Names that contain chance lose it. The field of an animation's topic is left out, because nothing reads it. */
 const named = (text: string): string => text
+  .replace(/\\"domain\\": \\"[^"\\]+\\",\\n {2}/g, "")
   .replace(/\b(goal|step\d+)-[a-z0-9]+-[a-z0-9]+\b/g, "$1-new")
   .replace(/\b\d{13}-[a-z0-9]{1,9}\b/g, "new");
 

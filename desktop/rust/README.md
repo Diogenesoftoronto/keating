@@ -11,7 +11,7 @@ The Electron app is what is released. This one is not finished; the lists at the
 | Folder | What it is | Knows a window |
 | --- | --- | --- |
 | `crates/contracts` | Rules and data shared with the web app: messages, sessions, the lesson language, grading, spaced repetition | no |
-| `crates/core` | What an app does with the computer: workspace, programs, credentials, sign-in callbacks, offline models, the Node host | no |
+| `crates/core` | What an app does with the computer: workspace, programs, credentials, sign-in callbacks, pages for the browser, offline models, the Node host | no |
 | `crates/store` | What the learner has: lessons, settings, keys, decks, results | no |
 | `crates/tutor` | Model providers, the conversation, the prompt, the teaching tools | no |
 | `crates/kit` | Keating's look: colours, typefaces, icons, controls, menus, sheets, prose, formulas | yes |
@@ -210,6 +210,12 @@ The app starts one Node process (`desktop/contract/host`) for what is not writte
 - A tutor that runs on this computer reads only 4096 tokens. It gets short instructions of its own and as much of the lesson as
   fits, and it answers in words: no activities, tools or searches. It is not asked for a title either, so the lesson keeps the words of
   its first question. A question to one that is not downloaded yet leads to its download.
+- Pages and animations that the tutor writes in HTML open in the learner's own browser. The app gives each to it at an address on
+  this computer that nobody can guess and that ends half an hour after the last visit, or saves it as a file. The page around it is
+  Keating's own (`desktop/contract/page`) and keeps it in a frame with the rules of the web app: it can load only the libraries that
+  are allowed there, and send nothing. One way out stays open there as here: through WebRTC, and in Firefox also by looking up names,
+  a hostile page could tell another computer what was typed into it. Nothing comes back by itself. The learner copies a result and
+  pastes it into the chat.
 
 ## What is not there yet
 
@@ -219,7 +225,7 @@ The app starts one Node process (`desktop/contract/host`) for what is not writte
   The forecasts of the web app (how ready a learner is, what a review is worth) need a judging model and are not shown.
   A round has no sounds and no swipes; the keyboard and the buttons do the same.
 - A way of teaching that the learner adopted from Keating's own trials. The tutor teaches in the usual one.
-- Pages that the tutor writes in HTML. They cannot be drawn without a browser; they are meant to open in the learner's own.
+- Films that explain code line by line. Their player is not in the page for the browser, so the tutor is not offered the tool for them.
 - Speech, and the sounds of the web app.
 - Settings of the web app that need a part this app does not have: another typeface for the whole app, the companion, visual effects and
   cursors, the layout of a chat, a model for pictures, a second model that checks replies, connections to sources of knowledge, chats on
