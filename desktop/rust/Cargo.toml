@@ -19,6 +19,7 @@ keating-frame = { path = "crates/frame" }
 keating-kit = { path = "crates/kit" }
 keating-screen-codebases = { path = "screens/codebases" }
 keating-screen-lesson = { path = "screens/lesson" }
+keating-screen-papers = { path = "screens/papers" }
 keating-screen-review = { path = "screens/review" }
 keating-screen-settings = { path = "screens/settings" }
 keating-store = { path = "crates/store" }

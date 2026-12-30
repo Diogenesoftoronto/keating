@@ -1,6 +1,7 @@
 import { authorLine, OWN_PAPER, PAPER_SOURCES, paperKey, type OpenPaperIndex, type PaperRef } from "../../../../shared/papers/index.js";
 import { loadPrepared } from "./library";
 import { summarise, type PaperProgress, type PaperSummary } from "./progress";
+import type { Asking } from "./sources";
 import { deletePaper, listPapers, listProgress, type ShelvedPaper } from "./store";
 
 /** A paper the learner opened, with how far they are. */
@@ -52,10 +53,10 @@ export const forgetFile = ({ key }: Pick<ShelfEntry, "key">) => deletePaper(key)
 export const forgetPaper = ({ key, keys }: Pick<ShelfEntry, "key" | "keys">) => deletePaper(key, { progress: keys });
 
 /** The whole index in one file: the list, and for every paper its outline and questions. */
-export async function wholeIndex(index: OpenPaperIndex, onDone: (count: number) => void): Promise<Blob> {
+export async function wholeIndex(index: OpenPaperIndex, onDone: (count: number) => void, asking: Asking = {}): Promise<Blob> {
 	const prepared: unknown[] = [];
 	for (const entry of index.papers) {
-		prepared.push({ slug: entry.slug, ...await loadPrepared(entry) });
+		prepared.push({ slug: entry.slug, ...await loadPrepared(entry, asking) });
 		onDone(prepared.length);
 	}
 	return new Blob([`${JSON.stringify({ index, prepared }, null, "\t")}\n`], { type: "application/json" });

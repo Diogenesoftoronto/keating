@@ -4,7 +4,7 @@ Keating's page is the same web app everywhere. In a desktop app it also finds fo
 
 - `bridge.js`: the script that makes the four objects over one text channel.
 - `host/`: a small Node program for the parts that need JavaScript or native Node modules.
-- `reader/`: a second Node program that reads codebases, for shells without a page.
+- `reader/`: a second Node program that reads what a learner brings along, codebases and papers, for shells without a page. It has the rules of the web app and speaks the same JSON lines. `reader/paper.ts` lists its methods for papers. `bun desktop/scripts/build-reader.mjs` builds it into `desktop/dist/reader`.
 - `offline-models.json`: the models that run on the computer, and the exact files behind them. Its part `models`, what the page knows of each, is [recorded](#recorded-for-an-app-without-the-page).
 - `cases/`: the rules as inputs and expected outcomes. A shell in any language runs the same files.
 - `rules/`, `exchanges/`, `prompts/` and the files beside them: what the page does, [recorded](#recorded-for-an-app-without-the-page) for an app that has none.
@@ -166,7 +166,7 @@ A shell may run all services in one host or give each a host of its own.
 `reader/` answers everything about a codebase, with the code of the web app and the command line: opening it, its story, its files, its map, its course and its questions, and what a tutor beside it needs. A shell that draws its own screens starts one when the learner first opens the page, and keeps it until the app ends. It runs at a low priority, reads repositories in threads of its own, and calls no model.
 
 ```sh
-bun desktop/scripts/build-reader.mjs     # makes desktop/dist/reader/reader.js, one file
+bun desktop/scripts/build-reader.mjs     # makes the folder desktop/dist/reader
 node desktop/dist/reader/reader.js       # Node 24
 ```
 
@@ -207,6 +207,8 @@ It speaks like the host: `host.ready` first, JSON lines, `close`, and it ends wh
 - **A folder** can name programs in its settings for git. The reader takes those back before it calls git, and never downloads what a partial clone left out.
 - `open`, `plate`, `file` and `search` without `code.` show one folder and keep nothing. The app in Blood uses them.
 
+It reads papers too, with a second set of methods that `reader/paper.ts` lists, all with `paper.` before their name. `KEATING_PAPERS` names the folder for their files, and `public/` beside the program holds the open index. Its events are `paper.stage`. What a learner does with a paper is the web app's own record as well (`web/src/keating/papers/progress.ts`).
+
 ## The data folder
 
 All shells use the folder of the Electron app, so that a learner can change shells, and change back:
@@ -219,6 +221,7 @@ All shells use the folder of the Electron app, so that a learner can change shel
 | `workspace/` | the learner's files |
 | `nitro/courses/`, `nitro/courses-pear/` | the server's data |
 | `codebases/` | copies of repositories that the reader keeps; all of it can be made again, except the films in it |
+| `papers/` | the files of the papers a learner opened, with a list of them, `shelf.json` |
 | `offline-tutor/` | downloaded models, with `bonsai-2-27b/` and `julia-1/` inside |
 
 `safe-storage.json` describes how Electron encrypts. Where no keyring is available, new sign-ins stay in memory until the app closes, and `status` says `session`. Never fall back to Chromium's built-in password.
@@ -254,7 +257,7 @@ Each file begins with `about`, which explains its fields. Long values are writte
 Text lengths are measured as JavaScript measures them, in UTF-16 units, except where a limit is given in bytes.
 
 ```sh
-cd desktop && bun test ./test/contract-cases.test.ts ./test/contract-bridge.test.ts ./test/contract-host.test.ts ./test/contract-reader.test.ts
+cd desktop && bun test ./test/contract-cases.test.ts ./test/contract-bridge.test.ts ./test/contract-host.test.ts ./test/contract-reader.test.ts ./test/contract-reader-papers.test.ts
 ```
 
 The tests need Node 24 and a built `packages/p2p-core`. They use no network.

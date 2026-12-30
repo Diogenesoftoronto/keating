@@ -34,7 +34,7 @@ use crate::{
     files::Files,
     join_all,
     keys::Keys,
-    learning::{Desk, KINDS, LEARNER_STATE, Learning, is_removed, name_of, sum},
+    learning::{Desk, KINDS, LEARNER_STATE, Learning, PAPERS, is_removed, name_of, sum},
     sessions::Sessions,
     settings::{Entry, Settings},
     tasks::{self, Tasks},
@@ -43,8 +43,10 @@ use crate::{
 
 const IMPORTS: &str = "imports";
 /// Goes up when this can read or place more than before. Then every page is read again.
-const VERSION: u32 = 4;
+const VERSION: u32 = 5;
 const WORK: &str = "keating-db";
+/// What the learner did with papers: the database and its store.
+const READING: (&str, &str) = ("keating-papers", "progress");
 const CHATS: &str = "keating-flue-runtime-v1";
 /// Where the page puts lessons that its local storage has no room for.
 const LESSONS: &str = "keating-lesson-shelf-v1";
@@ -126,7 +128,9 @@ impl Importer {
     }
 
     async fn take(&self, mut page: Page, seen: &mut Seen, imported: &mut Imported) -> Result<()> {
-        let is_wanted = |database: &str, _: &str| [WORK, CHATS, LESSONS, HOMEWORK].contains(&database);
+        let is_wanted = |database: &str, kind: &str| {
+            [WORK, CHATS, LESSONS, HOMEWORK].contains(&database) || (database, kind) == READING
+        };
         let databases = match page.origin.clone() {
             Some(origin) => self.read(move |profile| indexed_db::read(profile, &origin, is_wanted)).await?,
             None => Ok(Default::default()),
@@ -150,6 +154,7 @@ impl Importer {
         self.take_texts(&page, seen, imported).await?;
         let mut work = Vec::new();
         for ((database, kind), contents) in databases {
+            let kind = if database == READING.0 { PAPERS.to_owned() } else { kind };
             if database == CHATS {
                 self.take_chats(contents, seen, imported).await;
             } else if database == HOMEWORK {

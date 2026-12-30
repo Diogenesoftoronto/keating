@@ -2,7 +2,6 @@
  * The jobs that take long, each in a thread of its own: reading a repository, telling its story, comparing two
  * commits. The rules of the web app start them with the browser's `Worker`, so there is one here that does the same.
  */
-import { fileURLToPath } from "node:url";
 import { parentPort, Worker as Thread } from "node:worker_threads";
 import { RepoSourceError } from "../../../shared/codebase/index.js";
 import { runIndexer, type IndexerOptions } from "../../../web/src/keating/codebase/indexer.js";
@@ -11,9 +10,9 @@ import { doInFolder, type FolderJob, type FolderResults } from "./folder.js";
 
 type Listener = (event: { data: unknown; message: string }) => void;
 
-/** A browser's worker, as far as `runIndexer` uses one. The program is one file, and that file knows when it runs in a thread. */
+/** A browser's worker, as far as `runIndexer` uses one. The program itself knows when it runs in a thread. */
 class ReaderWorker {
-	private readonly thread = new Thread(fileURLToPath(import.meta.url));
+	private readonly thread = new Thread(process.argv[1]!);
 	addEventListener(type: "message" | "error", listener: Listener) {
 		if (type === "message") this.thread.on("message", (data) => listener({ data, message: "" }));
 		else this.thread.on("error", (error: Error) => listener({ data: undefined, message: error.message }));

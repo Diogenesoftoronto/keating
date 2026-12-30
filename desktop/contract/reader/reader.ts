@@ -1,14 +1,17 @@
 /**
- * Reads codebases for the desktop apps, with the same code as the web app and the command line (shared/codebase). It
- * calls no model. The network is asked for repositories on a forge, and only when a learner opens one.
+ * Reads codebases and papers for the desktop apps, with the same code as the web app and the command line
+ * (shared/codebase, shared/papers). It calls no model. The network is asked for repositories on a forge and for papers
+ * at their source, and only when a learner opens one.
  *
- * An app starts it as a child of its own when a learner first looks at a codebase, so that a large one never keeps the
+ * An app starts it as a child of its own when a learner first looks at one of them, so that a large one never keeps the
  * lessons waiting. It speaks JSON lines like the host process (desktop/contract/host), and ends when its input does.
- * The methods are in desktop/contract/README.md.
+ * The methods are in desktop/contract/README.md, and those for papers in paper.ts. `KEATING_PAPERS` names the folder
+ * for the papers. `public`, beside this program, holds what the web app would ask its server for.
  */
 import { Console } from "node:console";
 import { homedir, setPriority } from "node:os";
-import { resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { isMainThread } from "node:worker_threads";
 import { buildAtlas, searchCodebase, targetOf, type Atlas, type RepoRef } from "../../../shared/codebase/index.js";
 import { languageName } from "../../../shared/codebase/tour.js";
@@ -191,6 +194,20 @@ const lasting: Record<string, Method> = {
 	"tutor.starters": async ({ key, view }) => tutor.starters(await known(key), String(view), views),
 };
 
+/* Papers, which are read by code of their own when the first is asked for */
+
+type Papers = ReturnType<typeof import("./paper.js").paperMethods>;
+let papers: Promise<Papers> | undefined;
+const paperMethods = () => papers ??= import("./paper.js").then(({ paperMethods }) => paperMethods({
+	folder: process.env.KEATING_PAPERS ?? "",
+	bundled: join(dirname(fileURLToPath(import.meta.url)), "public"),
+	tell: (event, payload) => send({ event, payload }),
+}));
+const ofPaper = async (name: string): Promise<Method | undefined> => {
+	const known = await paperMethods();
+	return Object.hasOwn(known, name) ? known[name] : undefined;
+};
+
 const methods = new Map<string, Method>([...Object.entries(simple), ...Object.entries(lasting).map(([name, method]) => [`code.${name}`, method] as const)]);
 
 /** Jobs that can be stopped, by the name that the app gave them. */
@@ -198,7 +215,7 @@ const running = new Map<string, AbortController>();
 
 async function answer({ method: name, params = {} }: { method?: unknown; params?: Params }): Promise<unknown> {
 	if (name === "stop") { running.get(String(params.job))?.abort(); return {}; }
-	const method = typeof name === "string" ? methods.get(name) : undefined;
+	const method = typeof name !== "string" ? undefined : name.startsWith("paper.") ? await ofPaper(name.slice(6)) : methods.get(name);
 	if (!method) throw new Error("The reader has no such method.");
 	const stop = new AbortController();
 	const job = typeof params.job === "string" ? params.job : undefined;
