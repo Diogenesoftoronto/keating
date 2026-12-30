@@ -28,6 +28,8 @@ pub trait Citations {
     /// The Markdown of an answer with its references as links, for example
     /// `[src/app.py:12-30](#code-src/app.py:12-30)`. It is called again for every
     /// piece of an answer that arrives. `written_at` is the time of the answer in milliseconds.
+    /// One that must look them up elsewhere gives the text back as it is, and says later that it knows them, with
+    /// [`crate::Lesson::cite_again`].
     fn link<'a>(&self, markdown: &'a str, written_at: Option<i64>) -> Cow<'a, str>;
 
     /// Opens such a link. False when it is an ordinary one, which then opens in the browser.
