@@ -41,16 +41,19 @@ use crate::{
     sessions::Sessions,
     settings::{Entry, Settings},
     tasks::{self, Tasks},
+    teaching::{self, Teaching},
     writer::{Change, Writer, takes},
 };
 
 const IMPORTS: &str = "imports";
 /// Goes up when this can read or place more than before. Then every page is read again.
-const VERSION: u32 = 4;
+const VERSION: u32 = 5;
 const WORK: &str = "keating-db";
 const CHATS: &str = "keating-flue-runtime-v1";
 /// Where the page puts lessons that its local storage has no room for.
 const LESSONS: &str = "keating-lesson-shelf-v1";
+/// How the tutor tried to teach better.
+const TEACHING: &str = "keating-teaching-evolution";
 const HOMEWORK: &str = "keating-submissions";
 /// The cookies by which the local server knows the learner's courses.
 const COOKIES: [&str; 2] = ["keating_course_account", "keating_course_session"];
@@ -96,6 +99,7 @@ pub(crate) struct Importer {
     pub writer: Writer,
     pub sessions: Sessions,
     pub learning: Learning,
+    pub teaching: Teaching,
     pub settings: Settings,
     pub tasks: Tasks,
     pub files: Files,
@@ -129,7 +133,7 @@ impl Importer {
     }
 
     async fn take(&self, mut page: Page, seen: &mut Seen, imported: &mut Imported) -> Result<()> {
-        let is_wanted = |database: &str, _: &str| [WORK, CHATS, LESSONS, HOMEWORK].contains(&database);
+        let is_wanted = |database: &str, _: &str| [WORK, CHATS, LESSONS, HOMEWORK, TEACHING].contains(&database);
         let databases = match page.origin.clone() {
             Some(origin) => self.read(move |profile| indexed_db::read(profile, &origin, is_wanted)).await?,
             None => Ok(Default::default()),
@@ -157,6 +161,12 @@ impl Importer {
                 self.take_chats(contents, seen, imported).await;
             } else if database == HOMEWORK {
                 is_done &= self.take_homework(&kind, contents, page.changed_at, seen, imported).await?;
+            } else if database == TEACHING {
+                let records = contents.entries.into_iter().filter_map(|entry| {
+                    let key = entry.key.text().filter(|key| teaching::is_name(key))?.to_owned();
+                    entry.value.into_json().filter(|value| takes(&key, value)).map(|value| (key, value))
+                });
+                imported.records += self.teaching.take(records.collect()).await?;
             } else if KINDS.contains(&kind.as_str()) {
                 let records = contents.entries.into_iter().filter_map(|entry| entry.value.into_json());
                 let is_usable = |record: &Value| name_of(&kind, record).is_some_and(|name| takes(&name, record));

@@ -51,6 +51,7 @@ pub mod settings;
 mod shown;
 mod start;
 pub mod tasks;
+pub mod teaching;
 pub mod writer;
 
 use std::{
@@ -81,6 +82,7 @@ use crate::{
     settings::{SETTINGS, Settings},
     start::Start,
     tasks::Tasks,
+    teaching::Teaching,
     writer::Writer,
 };
 
@@ -110,6 +112,7 @@ struct Inner {
     sessions: Sessions,
     settings: Settings,
     learning: Learning,
+    teaching: Teaching,
     activities: Activities,
     tasks: Tasks,
     files: Files,
@@ -140,6 +143,7 @@ impl Store {
             tasks: Tasks::new(writer.clone(), sessions.clone(), activities.clone(), clock.clone()),
             files: Files::new(&data, writer.clone()),
             settings: Settings::new(writer.clone(), start.settings),
+            teaching: Teaching::new(writer.clone(), clock.clone()),
             learning: Learning::new(writer.clone(), clock),
             sessions,
             activities,
@@ -193,6 +197,11 @@ impl Store {
     /// The learner's work: goals, decks, answers, results, and what they say.
     pub fn learning(&self) -> &Learning {
         &self.0.learning
+    }
+
+    /// How the tutor tried to teach better, and which of its rules are in use.
+    pub fn teaching(&self) -> &Teaching {
+        &self.0.teaching
     }
 
     /// How far the learner is in the activities of their lessons.
@@ -274,6 +283,7 @@ impl Inner {
             writer: self.writer.clone(),
             sessions: self.sessions.clone(),
             learning: self.learning.clone(),
+            teaching: self.teaching.clone(),
             settings: self.settings.clone(),
             tasks: self.tasks.clone(),
             files: self.files.clone(),

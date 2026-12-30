@@ -71,6 +71,8 @@ struct Learner {
     profile: Value,
     /// What was saved about earlier lessons. Nothing when it could not be read.
     records: Option<Records>,
+    /// The usual instructions with the rules that passed a test, when some are in use.
+    taught: Option<String>,
 }
 
 impl Learner {
@@ -81,6 +83,7 @@ impl Learner {
             about: settings.text("keating:learner-profile").unwrap_or_default(),
             profile: settings.get("keating:learner-profile:v2").unwrap_or_default(),
             records: None,
+            taught: None,
         }
     }
 }
@@ -129,10 +132,20 @@ fn persona_of(described: &str) -> &str {
     }
 }
 
+/// What every tutor of this learner is told: who it is, and how Keating teaches. Rules that were tried out were tried
+/// with exactly this, and count for nothing else.
+pub fn usual(settings: &Settings) -> String {
+    usual_of(&settings.text(PERSONA_NAME).unwrap_or_default())
+}
+
+fn usual_of(described: &str) -> String {
+    format!("{}\n\n{}", persona_of(described), trim(PROTOCOL))
+}
+
 /// The system prompt. `workspace` is the folder that the tutor can work in, and
 /// `beside` the instructions of what the conversation stands beside.
 fn system(learner: &Learner, can_speak: bool, workspace: Option<&str>, beside: Option<String>) -> String {
-    let mut sections = vec![persona_of(&learner.persona).to_owned(), trim(PROTOCOL).to_owned()];
+    let mut sections = vec![learner.taught.clone().unwrap_or_else(|| usual_of(&learner.persona))];
     sections.extend(about_learner(learner));
     if can_speak {
         // Without the empty line before it, as in the web app.
@@ -207,7 +220,14 @@ pub fn desk(store: Store, session: &str, here: Surroundings) -> Arc<dyn Desk> {
     let mut tools: Vec<_> = here.search.iter().map(tools::of_the_web).collect();
     tools.extend(tools::of_a_lesson(&store));
     tools.extend(here.workspace.iter().flat_map(tools::of_a_workspace));
-    Arc::new(LessonDesk { store, session: session.to_owned(), here, tools, records: tokio::sync::Mutex::new(None) })
+    Arc::new(LessonDesk {
+        store,
+        session: session.to_owned(),
+        here,
+        tools,
+        records: Default::default(),
+        taught: Default::default(),
+    })
 }
 
 /// Whether the learner lets the tutor search the web.
@@ -222,6 +242,24 @@ struct LessonDesk {
     tools: Vec<Arc<dyn Tool>>,
     /// As they were when the lesson began. The prompt stays the same then, and a provider can keep it.
     records: tokio::sync::Mutex<Option<Records>>,
+    /// The usual instructions of this lesson, and those with the rules that were in use when it began.
+    taught: tokio::sync::Mutex<Option<(String, Option<String>)>>,
+}
+
+impl LessonDesk {
+    /// What the rules in use make of the usual instructions. A rule that comes or goes later is for the next lesson.
+    async fn taught(&self) -> Option<String> {
+        let usual = usual(self.store.settings());
+        let mut taught = self.taught.lock().await;
+        if let Some((_, told)) = taught.as_ref().filter(|(known, _)| *known == usual) {
+            return told.clone();
+        }
+        let told = self.store.teaching().instructions(&usual).await;
+        let told =
+            told.inspect_err(|cause| keating_core::note!("a lesson began without tested rules: {cause}")).ok()?;
+        *taught = Some((usual, told.clone()));
+        told
+    }
 }
 
 impl Desk for LessonDesk {
@@ -235,7 +273,8 @@ impl Desk for LessonDesk {
                     Err(cause) => keating_core::note!("a lesson began without the learner's records: {cause}"),
                 }
             }
-            let learner = Learner { records: records.clone(), ..Learner::told(self.store.settings()) };
+            let taught = self.taught().await;
+            let learner = Learner { records: records.clone(), taught, ..Learner::told(self.store.settings()) };
             let mut tools = self.tools.clone();
             if !may_search(self.store.settings()) {
                 tools.retain(|tool| tool.text().name != tools::SEARCH);
@@ -291,6 +330,7 @@ mod tests {
                     about: text("about"),
                     profile: parts["profile"].clone(),
                     records: parts.get("records").map(|_| records),
+                    taught: None,
                 };
                 let long = [
                     ("{persona}", PERSONA),
@@ -414,6 +454,35 @@ mod tests {
         store.close().await.unwrap();
         let prompt = told(&desk(store, "lesson", Surroundings::default())).await;
         assert!(prompt.starts_with(PERSONA) && !prompt.contains("learner profile payload"));
+    }
+
+    #[tokio::test]
+    async fn a_rule_that_passed_is_told_until_it_is_taken_back() {
+        let (folder, memory) = (tempfile::tempdir().unwrap(), Arc::new(Memory::default()));
+        let recorded: Value =
+            serde_json::from_str(include_str!("../../../../contract/teaching-evolution.json")).unwrap();
+        for (key, value) in recorded["records"].as_object().unwrap() {
+            memory.set("keating-teaching-evolution/records", key, json!({ "id": key, "value": value }));
+        }
+        let store = memory.store(folder.path());
+        let new = || desk(store.clone(), "lesson", Surroundings::default());
+        const RULE: &str = "### Ask for the reason";
+        assert!(!told(&new()).await.contains(RULE), "it was tested with other instructions");
+
+        // With exactly the instructions that it was tested with.
+        let base = recorded["base"].as_str().unwrap();
+        let taught = store.teaching().instructions(base).await.unwrap().unwrap();
+        assert!(taught.starts_with(base) && taught.contains(RULE));
+        let prompt = system(&Learner { taught: Some(taught.clone()), ..Learner::default() }, false, None, None);
+        assert!(prompt.starts_with(&taught) && prompt.ends_with(LESSON_LANGUAGE.trim_end()));
+
+        use keating_contracts::learning::evolution::Change;
+        let first = "00000000-0000-4000-8000-000000000001";
+        store.teaching().change(Change::TakeBack(first)).await.unwrap();
+        assert_eq!(store.teaching().instructions(base).await.unwrap(), None);
+        store.teaching().change(Change::Use(first)).await.unwrap();
+        assert!(store.teaching().instructions(base).await.unwrap().unwrap().contains(RULE));
+        assert!(store.teaching().change(Change::Use("none")).await.is_err());
     }
 
     #[test]
