@@ -385,6 +385,10 @@ impl ExamRun {
         }
     }
 
+    pub fn quiz(&self) -> &Arc<Quiz> {
+        &self.quiz
+    }
+
     pub fn question(&self) -> Option<&Question> {
         self.quiz.questions.get(self.place)
     }
@@ -415,12 +419,22 @@ impl ExamRun {
         self.given(place).is_some() && self.drafts[place].is_ready(&self.quiz.questions[place])
     }
 
+    /// Whether a question has any answer, also one that is not whole.
+    pub fn is_begun(&self, place: usize) -> bool {
+        self.given(place).is_some()
+    }
+
     pub fn answered(&self) -> usize {
         (0..self.quiz.questions.len()).filter(|place| self.is_ready(*place)).count()
     }
 
     pub fn is_flagged(&self, place: usize) -> bool {
         self.quiz.questions.get(place).is_some_and(|question| self.flagged.contains(&question.id))
+    }
+
+    /// How many questions the learner wants to look at again.
+    pub fn flagged(&self) -> usize {
+        self.flagged.len()
     }
 
     pub fn flag(&mut self) {

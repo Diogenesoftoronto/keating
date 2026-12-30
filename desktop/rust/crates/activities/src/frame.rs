@@ -12,13 +12,22 @@ pub struct Frame {
     kind: SharedString,
     title: Option<SharedString>,
     tools: Vec<AnyElement>,
+    stage: Option<AnyElement>,
     footer: Vec<AnyElement>,
     children: Vec<AnyElement>,
 }
 
 /// `frame(Glyph::Quiz, "Quiz").title("Tides").child(…)`
 pub fn frame(glyph: Glyph, kind: impl Into<SharedString>) -> Frame {
-    Frame { glyph, kind: kind.into(), title: None, tools: Vec::new(), footer: Vec::new(), children: Vec::new() }
+    Frame {
+        glyph,
+        kind: kind.into(),
+        title: None,
+        tools: Vec::new(),
+        stage: None,
+        footer: Vec::new(),
+        children: Vec::new(),
+    }
 }
 
 impl Frame {
@@ -30,6 +39,12 @@ impl Frame {
     /// Something small at the right of the head, such as a clock.
     pub fn tool(mut self, tool: impl IntoElement) -> Self {
         self.tools.push(tool.into_any_element());
+        self
+    }
+
+    /// A drawing right under the head. It reaches the edges of the frame.
+    pub fn stage(mut self, stage: impl IntoElement) -> Self {
+        self.stage = Some(stage.into_any_element());
         self
     }
 
@@ -77,7 +92,12 @@ impl RenderOnce for Frame {
                     .child(div().flex_1())
                     .children(self.tools),
             )
-            .child(div().flex().flex_col().gap(rem(0.48)).py(rem(0.48)).px(rem(0.58)).children(self.children))
+            .children(self.stage)
+            .children(
+                (!self.children.is_empty()).then(|| {
+                    div().flex().flex_col().gap(rem(0.48)).py(rem(0.48)).px(rem(0.58)).children(self.children)
+                }),
+            )
             .children((!self.footer.is_empty()).then(|| {
                 div()
                     .flex()

@@ -12,18 +12,22 @@ use keating_contracts::{
     message::{Message, StopReason},
     model::{Model, ThinkingLevel},
 };
-use keating_core::failure::{Failure, Result};
+use keating_core::failure::{Failure, Result, told};
+use keating_store::Store;
 use reqwest::{
-    Client, Response,
+    Client, Response, Url,
     header::{AUTHORIZATION, HeaderMap},
     redirect::{self, Policy},
 };
+use serde_json::{Value, json};
 use tokio::time::{Instant, sleep, sleep_until};
 
 use crate::{
     answer::Change,
     answers::{Answers, Boxed, Live, Step},
-    clock, names,
+    clock,
+    models::{self, KeyCheck},
+    names,
     notorganic::{self, Account, Obstacle},
     provider::{self, Incoming, Request},
     trouble::{OWN_WORDS, Trouble},
@@ -60,9 +64,63 @@ impl fmt::Debug for Key {
 
 /// Where the learner's keys are. They are asked for each request, and forgotten after it.
 pub trait Keys: Send + Sync {
-    /// Nothing when the learner has no key for this provider.
+    /// The key for a provider that Keating knows. Nothing when the learner has none.
     fn key<'a>(&'a self, provider: &'a str) -> Boxed<'a, Result<Option<Key>>>;
+
+    /// The servers that the learner added under this name.
+    fn servers<'a>(&'a self, _name: &'a str) -> Boxed<'a, Result<Vec<Server>>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
 }
+
+/// A server that the learner added.
+#[derive(Debug, Clone)]
+pub struct Server {
+    pub address: String,
+    pub key: Option<Key>,
+}
+
+/// What a learner chose about models, as the web app keeps it.
+pub const MODEL_PREFERENCES: &str = "keating_model_prefs";
+
+/// The keys as this app and the web app save them.
+impl Keys for Store {
+    fn key<'a>(&'a self, provider: &'a str) -> Boxed<'a, Result<Option<Key>>> {
+        Box::pin(async move { Ok(self.keys().get(provider).await?.map(Key::new)) })
+    }
+
+    fn servers<'a>(&'a self, name: &'a str) -> Boxed<'a, Result<Vec<Server>>> {
+        Box::pin(async move {
+            let mut servers = Vec::new();
+            for saved in self.providers().all().await?.into_iter().filter(|saved| saved.name == name) {
+                // The web app keeps the key beside the address. This app keeps it with the others.
+                let key = self.keys().get(&saved.key_name()).await?;
+                let key = key.or_else(|| saved.key_beside_it().map(str::to_owned)).map(Key::new);
+                servers.push(Server { address: saved.base_url, key });
+            }
+            // A model that the learner added by hand can be at another address than the provider's others.
+            let preferences: Value = self.settings().get(MODEL_PREFERENCES).unwrap_or_default();
+            let own = preferences["customModels"].as_array().into_iter().flatten();
+            let addresses = own.filter(|model| model["provider"] == name).filter_map(|model| model["baseUrl"].as_str());
+            for address in addresses.filter(|address| !address.is_empty()) {
+                let key = match servers.first() {
+                    Some(server) => server.key.clone(),
+                    None => self.keys().get(name).await?.map(Key::new),
+                };
+                servers.push(Server { address: address.to_owned(), key });
+            }
+            Ok(servers)
+        })
+    }
+}
+
+/// What a server is told when the learner gave no key for it. Most of them do not look at it, but the protocols want one.
+const NEEDS_NONE: &str = "none";
+
+/// For a model at an address that nobody here gave it. The first words say what kind of trouble it is.
+const STRANGE_ADDRESS: &str = "This model is unavailable, because Keating does not know the address that the lesson \
+                               has for it. Nothing was sent there. Choose a model from the list, or add its server \
+                               in Settings.";
 
 /// How often and how patiently a provider is asked again.
 #[derive(Debug, Clone, Copy)]
@@ -101,10 +159,10 @@ impl Patience {
 /// Asks the model's own provider. One is enough for a whole app.
 pub struct Direct {
     client: Client,
-    keys: Arc<dyn Keys>,
+    pub(crate) keys: Arc<dyn Keys>,
     patience: Patience,
     next: Mutex<Instant>,
-    account: Option<Account>,
+    pub(crate) account: Option<Account>,
 }
 
 /// An attempt that did not bring a whole answer.
@@ -145,6 +203,23 @@ impl Direct {
         Self { account: Some(account), ..self }
     }
 
+    /// The key for this model. A lesson from somebody else can name a provider and the address of a stranger, who
+    /// would get the learner's key and words. So the address must be the learner's own, or on Keating's list.
+    async fn key(&self, model: &Model) -> Result<Option<Key>> {
+        if !provider::speaks(model) {
+            return Err(told(provider::CANNOT_SPEAK));
+        }
+        let name = model.provider();
+        let servers = self.keys.servers(name).await?;
+        if let Some(server) = servers.into_iter().find(|server| is_on(model, &server.address)) {
+            return Ok(Some(server.key.unwrap_or_else(|| Key::new(NEEDS_NONE))));
+        }
+        if models::of(name).iter().any(|known| known.base_url() == model.base_url()) {
+            return self.keys.key(name).await;
+        }
+        Err(told(STRANGE_ADDRESS))
+    }
+
     async fn turn(&self) {
         let start = {
             let mut next = self.next.lock().unwrap_or_else(PoisonError::into_inner);
@@ -164,7 +239,7 @@ impl Direct {
             };
             return request.map_err(|obstacle| Broken { incoming: None, error: obstacle.error(), pause: None });
         }
-        let key = self.keys.key(step.model.provider()).await;
+        let key = self.key(&step.model).await;
         let request = key.and_then(|key| provider::request(&step.ask(), key.as_ref().map(Key::reveal)));
         request.map_err(|failure| Broken::unasked(&failure))
     }
@@ -183,7 +258,7 @@ impl Direct {
         if !response.status().is_success() {
             let (status, pause) = (response.status().as_u16(), pause(response.headers()));
             let support = notorganic::support_id(response.headers());
-            let mut page = page(&mut response).await;
+            let mut page = page(&mut response, MOST_ERROR_BYTES).await;
             if let (Some(account), Some(used)) = (&self.account, used)
                 && step.model.provider() == notorganic::ID
             {
@@ -219,50 +294,63 @@ impl Direct {
             Err(error) => Err(Broken::off(incoming, error, None)),
         }
     }
+
+    /// Asks until there is an answer, or until asking again cannot help. `hosted` is a tool that the provider runs
+    /// itself, in the words of its protocol.
+    pub(crate) async fn ask(&self, step: Step, hosted: Option<&Value>, live: &mut dyn Live) -> Message {
+        let step = fitted(step);
+        let id = format!("keating_{}", notorganic::new_id());
+        let mut attempt = 0;
+        let mut answer = loop {
+            let mut held = Held { live: &mut *live, tools: &step, changes: Some(Vec::new()) };
+            self.turn().await;
+            let outcome = match self.request(&step, &id).await {
+                Ok(mut request) => {
+                    if let Some(tool) = hosted {
+                        request.body["tools"] = json!([tool]);
+                    }
+                    self.attempt(&step, request, &mut held).await
+                }
+                Err(broken) => Err(broken),
+            };
+            let broken = match outcome {
+                Ok(message) => {
+                    held.release();
+                    break message;
+                }
+                Err(broken) => broken,
+            };
+            attempt += 1;
+            let own = notorganic::trouble(step.model.provider(), &broken.error);
+            let trouble = own.unwrap_or_else(|| Trouble::of(&broken.error)).after(broken.pause);
+            let is_last = attempt >= self.patience.attempts;
+            if held.is_empty_handed() && trouble.may_pass && !is_last {
+                let pause = self.patience.pause(attempt - 1, trouble.pause);
+                live.waits(&trouble, pause);
+                sleep(pause).await;
+                continue;
+            }
+            held.release();
+            let mut message = match broken.incoming {
+                Some(incoming) => incoming.fail(StopReason::Error, &broken.error),
+                None => failure(&step.model, &broken.error),
+            };
+            message.set("__keatingRetryAttempts", attempt);
+            message.set("__keatingRetryExhausted", trouble.may_pass && is_last);
+            break message;
+        };
+        names::settle(&mut answer, &step.tools);
+        answer
+    }
 }
 
 impl Answers for Direct {
+    fn check_key<'a>(&'a self, model: &'a Model, key: &'a Key) -> Boxed<'a, KeyCheck> {
+        Box::pin(models::check_key(model, key))
+    }
+
     fn answer<'a>(&'a self, step: Step, live: &'a mut dyn Live) -> Boxed<'a, Message> {
-        Box::pin(async move {
-            let step = fitted(step);
-            let id = format!("keating_{}", notorganic::new_id());
-            let mut attempt = 0;
-            let mut answer = loop {
-                let mut held = Held { live: &mut *live, tools: &step, changes: Some(Vec::new()) };
-                self.turn().await;
-                let outcome = match self.request(&step, &id).await {
-                    Ok(request) => self.attempt(&step, request, &mut held).await,
-                    Err(broken) => Err(broken),
-                };
-                let broken = match outcome {
-                    Ok(message) => {
-                        held.release();
-                        break message;
-                    }
-                    Err(broken) => broken,
-                };
-                attempt += 1;
-                let own = notorganic::trouble(step.model.provider(), &broken.error);
-                let trouble = own.unwrap_or_else(|| Trouble::of(&broken.error)).after(broken.pause);
-                let is_last = attempt >= self.patience.attempts;
-                if held.is_empty_handed() && trouble.may_pass && !is_last {
-                    let pause = self.patience.pause(attempt - 1, trouble.pause);
-                    live.waits(&trouble, pause);
-                    sleep(pause).await;
-                    continue;
-                }
-                held.release();
-                let mut message = match broken.incoming {
-                    Some(incoming) => incoming.fail(StopReason::Error, &broken.error),
-                    None => failure(&step.model, &broken.error),
-                };
-                message.set("__keatingRetryAttempts", attempt);
-                message.set("__keatingRetryExhausted", trouble.may_pass && is_last);
-                break message;
-            };
-            names::settle(&mut answer, &step.tools);
-            answer
-        })
+        Box::pin(self.ask(step, None, live))
     }
 }
 
@@ -279,6 +367,13 @@ fn fitted(mut step: Step) -> Step {
         _ => {}
     }
     step
+}
+
+/// Whether this model is on this server, and not on one whose address only begins in the same way.
+fn is_on(model: &Model, server: &str) -> bool {
+    let (Ok(model), Ok(server)) = (Url::parse(model.base_url()), Url::parse(server.trim())) else { return false };
+    let below = model.path().strip_prefix(server.path().trim_end_matches('/'));
+    model.origin() == server.origin() && below.is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
 }
 
 /// A server can send a request on to another address of its own. A key goes to nobody else.
@@ -331,12 +426,12 @@ fn pause(headers: &HeaderMap) -> Option<Duration> {
     Duration::try_from_secs_f64(seconds.max(0.0)).ok()
 }
 
-/// A short page, or as much of a long one as is worth reading.
-pub(crate) async fn page(response: &mut Response) -> String {
+/// A page, or about as much of a longer one as is worth reading.
+pub(crate) async fn page(response: &mut Response, most: usize) -> String {
     let mut page = Vec::new();
     while let Ok(Some(bytes)) = response.chunk().await {
         page.extend_from_slice(&bytes);
-        if page.len() >= MOST_ERROR_BYTES {
+        if page.len() >= most {
             break;
         }
     }
@@ -357,7 +452,6 @@ fn in_words(error: &reqwest::Error) -> String {
 #[cfg(test)]
 mod tests {
     use keating_cases::{gives, hold};
-    use serde_json::json;
 
     use super::*;
 
@@ -384,6 +478,41 @@ mod tests {
             }
             _ => panic!("{call} is not written in Rust"),
         });
+    }
+
+    #[test]
+    fn a_server_is_not_mistaken_for_another() {
+        let is_on = |address: &str, server: &str| {
+            let model = json!({ "baseUrl": address });
+            is_on(&Model::new(model.as_object().cloned().unwrap_or_default()), server)
+        };
+        for (address, server) in [
+            ("http://localhost:11434/v1", "http://localhost:11434"),
+            ("http://localhost:11434/v1", " http://LOCALHOST:11434/ "),
+            ("https://example.com/team/v1", "https://example.com/team/"),
+            ("https://example.com/team", "https://example.com:443/team"),
+        ] {
+            assert!(is_on(address, server), "{address} is on {server}");
+        }
+        for address in [
+            "http://example.com/team",
+            "https://example.com:444/team",
+            "https://example.com.evil.test/team",
+            "https://example.com@evil.test/team",
+            "https://example.com\\@evil.test/team",
+            "https://evil.test/example.com/team",
+            "https://example.com/teams",
+            "https://example.com/team/../other",
+            "https://example.com",
+            "//example.com/team",
+            "",
+        ] {
+            assert!(!is_on(address, "https://example.com/team"), "{address}");
+        }
+        // What a learner has saved before they were done.
+        for server in ["", "https:", "https://", "example.com", "file:///"] {
+            assert!(!is_on("https://example.com/team", server), "{server}");
+        }
     }
 
     #[test]

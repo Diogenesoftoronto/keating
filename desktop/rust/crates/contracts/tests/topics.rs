@@ -1,13 +1,14 @@
-//! Topics are filed under the same keys as in the web app.
+//! Topics are filed under the same keys and shown with the same names as in the web app.
 
 use keating_cases::{gives, hold};
 use keating_contracts::topic;
 
 #[test]
-fn keys_of_topics() {
+fn keys_and_names_of_topics() {
     hold("topic-slug", |call, args, _| match call {
         "topicSlug" => gives(topic::slug(&args.get::<String>(0))),
         "topicKey" => gives(topic::key(&args.get::<String>(0))),
+        "topicTitle" => gives(topic::title(&args.get::<String>(0))),
         _ => panic!("{call} is not written in Rust"),
     });
 }

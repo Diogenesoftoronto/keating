@@ -10,6 +10,7 @@ use keating_tutor::{
     answer::Change,
     ask::{Ask, ToolText},
     provider::{self, Incoming},
+    trouble::{Kind, Trouble},
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
@@ -116,10 +117,34 @@ fn question(file: &Value, item: &Value) -> Option<String> {
         .or_else(|| difference("headers", &headers.into(), &recorded["headers"]))
 }
 
+/// The bytes of a reply: a text, or the messages of Amazon's event stream.
+fn bytes(body: &Value) -> Vec<u8> {
+    let Some(messages) = body.as_array() else { return text(body).into() };
+    let message = |message: &Value| {
+        let (kind, name) = (text(&message[0]), text(&message[1]));
+        let (headers, content) = match kind {
+            "error" => (vec![(":error-code".to_owned(), name), (":error-message".to_owned(), text(&message[2]))], None),
+            _ => (vec![(format!(":{kind}-type"), name)], Some(message[2].to_string())),
+        };
+        let mut head = Vec::new();
+        for (name, value) in std::iter::once((":message-type".to_owned(), kind)).chain(headers) {
+            head.extend(
+                [&[name.len() as u8], name.as_bytes(), &[7], &(value.len() as u16).to_be_bytes(), value.as_bytes()]
+                    .concat(),
+            );
+        }
+        let content = content.unwrap_or_default();
+        let lengths = [head.len() + content.len() + 16, head.len()].map(|length| (length as u32).to_be_bytes());
+        [&lengths.concat(), &[0; 4][..], &head, content.as_bytes(), &[0; 4]].concat()
+    };
+    messages.iter().flat_map(message).collect()
+}
+
 /// The reply must be understood in one piece, byte by byte, and cut in two anywhere.
 fn answer(file: &Value, item: &Value) -> Option<String> {
     let asked = Asked::new(file, item);
-    let body = text(&item["reply"]["body"]).as_bytes();
+    let body = bytes(&item["reply"]["body"]);
+    let body = body.as_slice();
     let whole = (String::from("in one piece"), vec![body]);
     let bytes = (String::from("byte by byte"), body.chunks(1).collect());
     let halves = (1..body.len()).map(|at| (format!("cut at {at}"), vec![&body[..at], &body[at..]]));
@@ -183,11 +208,84 @@ fn asks_nobody_without_a_key_and_never_with_a_claude_subscription() {
 
 #[test]
 fn a_refusal_without_words_names_its_number() {
-    for api in ["openai-completions", "anthropic-messages", "openai-responses", "google-generative-ai"] {
+    for api in [
+        "openai-completions",
+        "anthropic-messages",
+        "openai-responses",
+        "google-generative-ai",
+        "bedrock-converse-stream",
+    ] {
         let model: Model = read(&json!({ "id": "m", "api": api, "provider": "p" }));
         let said = Incoming::new(&Ask::new(&model, &[]), 0).unwrap().refusal(503, " ");
         assert!(said.contains("503 status code (no body)"), "{api}: {said}");
     }
+}
+
+/// Pi calls such an event invalid, and nobody learns what happened.
+#[test]
+fn mistral_says_why_it_breaks_off() {
+    let model: Model = read(&json!({ "id": "m", "api": "mistral-conversations", "provider": "mistral" }));
+    let mut incoming = Incoming::new(&Ask::new(&model, &[]), 0).unwrap();
+    let error = json!({ "object": "error", "message": "Service tier capacity exceeded", "code": "3505" });
+    let said = incoming.feed(format!("data: {error}\n\n").as_bytes()).unwrap_err();
+    assert_eq!(said, "Mistral API error: Service tier capacity exceeded");
+}
+
+#[test]
+fn what_amazon_says_is_understood() {
+    let model: Model = read(&json!({ "id": "m", "api": "bedrock-converse-stream", "provider": "amazon-bedrock" }));
+    let refusal = |status, body: &str| Incoming::new(&Ask::new(&model, &[]), 0).unwrap().refusal(status, body);
+    for (status, sentence, kind) in [
+        (400, "Input is too long for requested model.", Kind::ContextLength),
+        (400, "The provided model identifier is invalid.", Kind::InvalidRequest),
+        (403, "Authentication failed: Please make sure your API Key is valid.", Kind::Auth),
+        (403, "The security token included in the request is invalid.", Kind::Auth),
+        (403, "You don't have access to the model with the specified model ID.", Kind::Permission),
+        (404, "This model version has reached the end of its life.", Kind::ModelUnavailable),
+        (408, "Processing time exceeded the model timeout length.", Kind::Timeout),
+        (424, "The request failed due to an error while processing the model.", Kind::Server),
+        (429, "Too many tokens, please wait before trying again.", Kind::RateLimit),
+        (500, "The system encountered an unexpected error during processing.", Kind::Server),
+        (503, "Bedrock is unable to process your request.", Kind::Server),
+        (529, "Overloaded", Kind::Server),
+    ] {
+        for field in ["message", "Message"] {
+            let said = refusal(status, &json!({ field: sentence }).to_string());
+            assert!(said.contains(sentence), "{said}");
+            assert_eq!(Trouble::of(&said).kind, kind, "{said}");
+        }
+    }
+    assert_eq!(refusal(502, "<html>Bad Gateway</html>"), "502 <html>Bad Gateway</html>");
+    for word in ["content_filtered", "guardrail_intervened"] {
+        assert_eq!(Trouble::of(&format!("Provider stopped with: {word}")).kind, Kind::Safety);
+    }
+}
+
+/// Pi leaves them open, and whoever watches the changes would wait for the arguments of the tool.
+#[test]
+fn pieces_that_amazon_does_not_end_are_ended() {
+    let model: Model = read(&json!({ "id": "m", "api": "bedrock-converse-stream", "provider": "amazon-bedrock" }));
+    let mut incoming = Incoming::new(&Ask::new(&model, &[]), 0).unwrap();
+    let call = json!({ "toolUse": { "toolUseId": "t", "name": "quiz" } });
+    let stream = json!([
+        ["event", "contentBlockStart", { "contentBlockIndex": 0, "start": call }],
+        ["event", "contentBlockDelta", { "contentBlockIndex": 0, "delta": { "toolUse": { "input": "{\"topic\":\"tides\"}" } } }],
+        ["event", "messageStop", { "stopReason": "tool_use" }],
+    ]);
+    incoming.feed(&bytes(&stream)).unwrap();
+    incoming.end().unwrap();
+    assert_eq!(incoming.take_changes().pop(), Some(Change::ToolCallEnded(0, json!({ "topic": "tides" }))));
+}
+
+#[test]
+fn amazon_takes_only_some_kinds_of_pictures() {
+    let model =
+        json!({ "id": "m", "api": "bedrock-converse-stream", "provider": "amazon-bedrock", "input": ["image"] });
+    let model: Model = read(&model);
+    let picture = json!([{ "type": "image", "mimeType": "image/bmp", "data": "YQ==" }]);
+    let messages: Vec<Message> = read(&json!([{ "role": "user", "content": picture }]));
+    let problem = provider::request(&Ask::new(&model, &messages), Some("key")).unwrap_err().to_string();
+    assert!(problem.contains("JPEG, PNG, GIF and WebP"), "{problem}");
 }
 
 /// Some servers send the arguments of a tool whole, at its beginning. Pi loses them.
@@ -225,4 +323,14 @@ fn openai_responses() {
 #[test]
 fn google_generative_ai() {
     hold("google-generative-ai");
+}
+
+#[test]
+fn mistral_conversations() {
+    hold("mistral-conversations");
+}
+
+#[test]
+fn bedrock_converse_stream() {
+    hold("bedrock-converse-stream");
 }

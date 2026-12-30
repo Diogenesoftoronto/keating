@@ -2,8 +2,8 @@ import type { Api, Model } from "@earendil-works/pi-ai/compat";
 import { getCloudProviderIds } from "./models-dev-catalog";
 import { BROWSER_MODELS, checkWebGpuAvailable } from "../stores/local-model";
 import { loadModelPrefs, shouldShowModelProvider } from "../keating/model-prefs";
-import { isNotOrganicFeatureEnabled, NOTORGANIC_PROVIDER_ID } from "../notorganic-provider";
-import { buildSavedModel, getCustomProviders, getSelectableModels, hasProviderCredential } from "./provider-models";
+import { isNotOrganicFeatureEnabled, NOTORGANIC_DEFAULT_MODEL, NOTORGANIC_PROVIDER_ID } from "../notorganic-provider";
+import { buildSavedModel, getCustomProviders, getSelectableModels, hasProviderCredential, resolveAvailableChatModel } from "./provider-models";
 
 export { hasProviderCredential } from "./provider-models";
 
@@ -118,6 +118,20 @@ export function makeBrowserModels(availableIds?: ReadonlySet<string>): Model<Api
 		contextWindow: spec.kind === "multimodal" ? 4096 : 0,
 		maxTokens: spec.kind === "multimodal" ? 512 : 0,
 	}));
+}
+
+/**
+ * Finds the model that a chat from a file goes on with, or gives the other one.
+ * Only the provider and the id in the file count: the file can come from anyone,
+ * and the learner's key is sent to the address of the model.
+ */
+export async function modelsForImportedChats(instead: Model<Api> = NOTORGANIC_DEFAULT_MODEL): Promise<(named: unknown) => Model<Api>> {
+	const [listed, other] = await Promise.all([getSelectableModels().catch(() => []), resolveAvailableChatModel(instead)]);
+	const known = [...listed, ...loadModelPrefs().customModels.map(buildSavedModel), ...makeBrowserModels()];
+	return (named) => {
+		const { provider, id } = (named ?? {}) as { provider?: unknown; id?: unknown };
+		return known.find((model) => model.provider === provider && model.id === id) ?? other;
+	};
 }
 
 export async function checkBrowserModelAvailability(): Promise<BrowserModelAvailability> {

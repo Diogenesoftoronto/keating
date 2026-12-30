@@ -5,14 +5,18 @@
 use std::collections::HashSet;
 
 use serde::{Deserialize, Deserializer, Serialize};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 use crate::{
+    json,
     number::{self, round},
     srs::Rating,
     text::{length, trim},
 };
 
+/// A due date that no review can reach, for a card that is suspended in Anki. It has its place in the deck, and nothing
+/// asks for it.
+pub const NEVER_DUE: i64 = 32_503_680_000_000;
 const MILLIS_PER_DAY: f64 = 86_400_000.0;
 const AGAIN_MILLIS: i64 = 600_000;
 const MIN_EASE: f64 = 1.3;
@@ -80,6 +84,11 @@ impl Schedule {
         self.due_at <= now
     }
 
+    /// The card is not asked for until the learner takes it up again.
+    pub fn is_paused(&self) -> bool {
+        self.due_at >= NEVER_DUE
+    }
+
     pub fn review(&self, rating: Rating, now: i64) -> Outcome {
         let mut next = Self { last_reviewed_at: now, last_rating: Some(rating), ..self.clone() };
         if rating == Rating::Again {
@@ -105,9 +114,20 @@ impl Schedule {
             (_, Rating::Easy) => round(grown * 1.3).max(1.0),
             _ => grown,
         };
-        next.due_at = now + (next.interval_days * MILLIS_PER_DAY) as i64;
+        next.due_at = in_days(now, next.interval_days);
         Outcome { applied_interval_days: next.interval_days, next, is_lapse: false }
     }
+
+    /// A review for which a screen has given the card these days and this ease already.
+    pub fn reported(&self, rating: Rating, days: f64, ease: f64, now: i64) -> Outcome {
+        let Outcome { next, is_lapse, .. } = self.review(rating, now);
+        let due_at = if is_lapse { next.due_at } else { in_days(now, days) };
+        Outcome { next: Self { ease, interval_days: days, due_at, ..next }, applied_interval_days: days, is_lapse }
+    }
+}
+
+fn in_days(now: i64, days: f64) -> i64 {
+    now.saturating_add((days * MILLIS_PER_DAY) as i64)
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -124,7 +144,7 @@ pub struct Card {
     #[serde(deserialize_with = "whole")]
     pub updated_at: i64,
     #[serde(flatten)]
-    rest: Map<String, Value>,
+    pub(super) rest: Map<String, Value>,
 }
 
 impl Card {
@@ -167,7 +187,7 @@ pub struct Deck {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session_id: Option<String>,
     #[serde(flatten)]
-    rest: Map<String, Value>,
+    pub(super) rest: Map<String, Value>,
 }
 
 /// How far the cards of a deck are.
@@ -211,6 +231,49 @@ impl Deck {
             } += 1;
         }
         stats
+    }
+
+    /// When the first of its cards comes back. Nothing when none is scheduled: a paused card is not.
+    pub fn next_due(&self) -> Option<i64> {
+        self.cards.iter().filter(|card| !card.srs.is_paused()).map(|card| card.srs.due_at).min()
+    }
+
+    /// Gives a card its new schedule, and makes the record of the review.
+    pub fn take_review(
+        &mut self,
+        card: &str,
+        id: &str,
+        rating: Rating,
+        outcome: &Outcome,
+        now: i64,
+        session: Option<&str>,
+    ) -> Value {
+        let Outcome { next, applied_interval_days, is_lapse } = outcome;
+        let mut review = json!({
+            "id": id,
+            "deckId": self.id,
+            "cardId": card,
+            "topic": self.topic,
+            "slug": self.slug,
+            "rating": rating,
+            "appliedIntervalDays": json::number(*applied_interval_days),
+            "easeAfter": json::number(next.ease),
+            "previousIntervalDays": 0,
+            "nextDueAt": next.due_at,
+            "repetitionsAfter": next.reps,
+            "lapsesAfter": next.lapses,
+            "isLapse": is_lapse,
+            "createdAt": now,
+        });
+        if let Some(session) = session {
+            review["sessionId"] = session.into();
+        }
+        if let Some(card) = self.cards.iter_mut().find(|known| known.id == card) {
+            review["previousIntervalDays"] = json::number(card.srs.interval_days);
+            (card.srs, card.updated_at) = (next.clone(), now);
+        }
+        self.updated_at = now;
+        review
     }
 
     /// The cards to go through now. Those that were forgotten before come first, then those that wait longest.

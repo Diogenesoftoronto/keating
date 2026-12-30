@@ -11,6 +11,7 @@ use serde_json::{Map, Value, json};
 
 use crate::{
     attachment_text::{self, Segment, segments},
+    chat_home::Home,
     learner_response,
     message::{Cost, Message, Role, StopReason, Usage},
     model::{Model, ThinkingLevel},
@@ -24,9 +25,10 @@ const MAX_PREVIEW_UNITS: usize = 8_192;
 const MAX_SHOWN_UNITS: usize = 400;
 const MESSAGES: &str = "messages";
 /// What a session and its entry in the list both say, before and after the numbers of the entry.
-const SHARED: [&str; 8] = [
+const SHARED: [&str; 9] = [
     "id",
     "documentId",
+    "home",
     "title",
     "parentSessionId",
     "forkedAt",
@@ -124,9 +126,14 @@ impl Session {
         self.text("title")
     }
 
-    /// The paper that the conversation is about. Nothing for the ordinary chat.
+    /// The paper or the repository that the conversation is about. Nothing for the ordinary chat.
     pub fn document_id(&self) -> Option<&str> {
         self.get("documentId").as_str()
+    }
+
+    /// The page that shows what the conversation is about. Anywhere else it opens there, and not on its own.
+    pub fn home(&self) -> Option<Home> {
+        Home::read(self.get("home"))
     }
 
     /// The conversation that this one branched off from.
@@ -158,9 +165,14 @@ impl Session {
         self.messages
     }
 
-    /// Marks the conversation as one about a paper.
-    pub fn about(mut self, document_id: &str) -> Self {
-        self.fields.shift_insert(1, "documentId".to_owned(), document_id.into());
+    /// Says that the conversation is about a paper or a repository, and which
+    /// page shows it. What it says of that already stays.
+    pub fn about(mut self, document_id: &str, home: Option<&Home>) -> Self {
+        for (field, value) in [("documentId", json!(document_id)), ("home", json!(home))] {
+            if self.get(field).is_null() && !value.is_null() {
+                self.set(field, value);
+            }
+        }
         self
     }
 
@@ -176,14 +188,30 @@ impl Session {
         }
     }
 
-    /// Takes over how the conversation stands now. The title follows the
-    /// learner's first message until the learner or a model has chosen one.
-    pub fn update(&mut self, messages: Vec<Message>, model: &Model, thinking_level: ThinkingLevel, now: &str) {
+    /// The title follows the learner's first message until the learner or a model has chosen one.
+    fn take_messages(&mut self, messages: Vec<Message>) {
         let follows = self.title_source() == TitleSource::Messages;
         self.messages = messages;
         if follows {
             self.set("title", title(&self.messages));
         }
+    }
+
+    /// This copy of a conversation with the messages of both copies, and with what else only the other one says.
+    pub fn joined(mut self, other: &Self, messages: Vec<Message>) -> Self {
+        self.take_messages(messages);
+        if other.last_modified() > self.last_modified() {
+            self.set("lastModified", other.last_modified());
+        }
+        for (field, value) in &other.fields {
+            self.fields.entry(field.clone()).or_insert_with(|| value.clone());
+        }
+        self
+    }
+
+    /// Takes over how the conversation stands now.
+    pub fn update(&mut self, messages: Vec<Message>, model: &Model, thinking_level: ThinkingLevel, now: &str) {
+        self.take_messages(messages);
         self.set("model", model.fields().clone());
         self.set("thinkingLevel", thinking_level.name());
         self.set("lastModified", now);
@@ -225,6 +253,11 @@ impl Session {
         }));
         if answer.is_none() {
             fields.shift_remove("forkedFromMessageTimestamp");
+        }
+        for field in ["documentId", "home"] {
+            if !self.get(field).is_null() {
+                fields.insert(field.to_owned(), self.get(field).clone());
+            }
         }
         Ok(Self { fields, messages })
     }
@@ -308,6 +341,11 @@ impl SessionSummary {
 
     pub fn document_id(&self) -> Option<&str> {
         self.get("documentId").as_str()
+    }
+
+    /// The page that shows what the conversation is about. It opens there, and not on its own.
+    pub fn home(&self) -> Option<Home> {
+        Home::read(self.get("home"))
     }
 
     pub fn parent(&self) -> Option<&str> {

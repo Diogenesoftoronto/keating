@@ -17,6 +17,7 @@ The Electron app is what is released. This one is not finished; the lists at the
 | `crates/kit` | Keating's look: colours, typefaces, icons, controls, menus, sheets, prose, formulas | yes |
 | `crates/activities` | Questions, quizzes and everything else a lesson can hold besides text | yes |
 | `crates/frame` | What all screens share: the open lessons, the way from place to place, the look the learner chose | yes |
+| `crates/chat` | The conversation with the tutor, as a view that fills a screen or stands beside something | yes |
 | `screens/*` | One crate for each screen | yes |
 | `crates/app` | The program: start, one app per data folder, window, end | yes |
 | `crates/cases` | Reads the cases in `desktop/contract`. For tests only | no |
@@ -63,8 +64,89 @@ that reads its answers from a list.
 
 A screen draws with `keating_kit` and begins with an `app_bar(…)` that ends in `everywhere(cx)`. It reads and writes through
 `cx.keating().store`. Work that waits for the disk or the network goes through `work(future, cx)`, and its failure is shown
-with `sentence(failure, "…")`. Colours come from `cx.colours()`, sizes from `rem(…)`: one `rem` of the web app's style sheets,
+with `sentence(failure, "…")`. Links go through `browse(address, cx)`: a page of the web opens in the learner's browser, and
+nothing else opens. Colours come from `cx.colours()`, sizes from `rem(…)`: one `rem` of the web app's style sheets,
 so measures can be copied from there. Give everything a name for a screen reader; the tests find it by the same name.
+
+## A conversation beside it
+
+A screen that shows a paper, a repository or a course can have the tutor beside it, with `keating-chat`:
+
+```rust
+let (page, lesson) = place::split(detail);              // the list of lessons leads here with a lesson
+let subject = Subject {
+    about: format!("paper:{page}"),                     // the web app's name for the chats about it (`documentId`)
+    name: paper.title.clone(),
+    place: Place::new("papers", page.to_owned()),
+    tutor: Arc::new(PaperTutor { .. }),                 // implements `Beside`: a part of the prompt, and tools
+    citations: Some(Rc::new(Pages { .. })),             // implements `Citations`: `[p. 4]` opens page 4
+};
+let chat = cx.new(|cx| Chat::beside(subject, welcome, lesson, window, cx));
+```
+
+Draw `chat.clone()` in a pane under a head of your own. The rest is there: the suggestions before the first question, the last chat
+about the same thing, where the learner writes, activities, who answers.
+
+- The tutor's tools run beside the window. One that shows something sends it through a channel to the screen. Make it with
+  `tool::from_function`; text that strangers wrote is marked as a quotation in what it gives back.
+- `chat.ask(words, quotes, …)` sends something from the page, `chat.quote(quote, …)` takes lines or a passage along with the next message.
+  A click on such a quote comes back as `ChatEvent::Reveal`.
+- `chat.set_ways(…)` offers "Guide me" and "Just answer" under the field. The screen keeps the choice and hears of it as `ChatEvent::Way`.
+- `chat.suggest(…)` offers short answers, such as "Give me a hint". `chat.others("this paper", cx)` is the menu of the other chats about it.
+- The list of lessons leads back only when the screen is **named like its page in the web app**: `papers` for `/papers/…`, `code` for `/code/…`.
+
+`screens/lesson/tests/beside.rs` is a whole small screen of this kind.
+
+## A new kind of activity
+
+What an activity is, what can be done in it and what the tutor hears of it is decided in `keating_contracts::{document, activity}`.
+`crates/activities` draws it: a module with a view that implements `Working`, and an arm for its node in `Part::new`. The view
+emits an `Act` when the learner does something, and shows a thing as done only when `show` brings it back. The lesson saves the
+deed, writes it into the learner's records and tells the tutor.
+
+## What comes back to a learner
+
+`screens/review` is the page "Coming up". One `Desk` reads everything that is due and follows the store; all pages look at it.
+
+| Page | Its place | What a learner does there |
+| --- | --- | --- |
+| What is due | `review` | sees how much is due and how long that takes, begins a round, and moves the board of what matters most |
+| A round | `review/round`, `review/round/<deck>` | recalls one card after the other, rates it, undoes the last answer, stops at any point |
+| Decks | `review/decks`, `review/deck/<id>` | looks through cards, changes them, and brings decks in and out as Anki packages and text files, like the web app |
+| An assignment | `review/assignment/<key>` | ticks off its steps, writes, attaches files, hands in, reads the answer and earlier rounds |
+| An open check | `review/check/<id>` | answers what a lesson left open, in that lesson |
+| Goals and plans | `review/goals`, `review/plan/<document>` | moves a goal, follows a study plan, and agrees to a change of it or not |
+
+- When a card returns, what the board shows first and what a file holds is decided in `keating_contracts::learning`, as in the web app
+  to the day: `cards`, `queue`, `round`, `anki`. The package around an Anki collection is read and written in the screen itself.
+- `Store::homework` and `Store::plans` find what lessons gave a learner, without opening the chats. For that each lesson notes what
+  it showed, under the names that the web app uses.
+- What is done with a task or a plan goes the way it would go in the chat: `Behind` opens the lesson, which keeps the deed and tells
+  the tutor. So a page never says that something is done when its lesson does not know of it.
+
+## Settings, and what somebody new sees
+
+`screens/settings` has the groups and sections of the web app. Every section has an address, and so has every single setting:
+`go(Place::new("settings", "models.providers"), window, cx)` leads to the providers, `text-size` to the text size. The names that the
+web app used before still work. What is chosen is saved at once and seen at once in every window.
+
+| Group | What a learner decides there |
+| --- | --- |
+| Interface | colours, contrast, text size, typefaces and motion. The keys of the app stand there too |
+| Learning | who they are, how the tutor teaches, and what Keating remembers: where each thing came from, and forgetting it |
+| Models and connections | which model teaches, keys, servers and models of their own, the offline tutors, the account, web search |
+| Data and support | what leaves the computer, a file with everything that the web app reads too, a report for support, developer switches |
+
+- A new setting is a line in `rows.rs`, with the words by which somebody would look for it, and a control on the page of its section.
+  A new section is an entry in `groups.rs`.
+- A key goes in through `store.keys()` and never comes back to the window. `keating_core::note!` writes what went wrong into the
+  log that the report for support shows, without keys and without the learner's home folder. Use it in the place of `eprintln!`, and
+  don't put a learner's words into it.
+- `keating_frame::files` asks for a file or a folder, and `Chosen` answers in a test.
+- `keating_frame::offline` knows the tutors that run on this computer. `OfflineTutors` is the view that downloads and removes them, on
+  the page of the settings and in the card that asks who should answer.
+- What somebody new sees is in `screens/lesson/src/first_run`: a question, who answers it, a few words about them, and then the question
+  waits in the composer. The switches for the same things are in the settings.
 
 ## Test it and photograph it
 
@@ -82,6 +164,12 @@ fn a_learner_finds_a_lesson_again() {
     theatre.studio.photograph_both(&stage, "library");
 }
 ```
+
+`theatre.connect()` gives the learner a key, so that a chat can begin. In the place of `Script`, `Play` has a tutor that also uses
+tools, and `stage::last_answer(cx)` is what it said last. `Theatre::with(|store| Services { .. }, &SCREENS)` has more than a tutor:
+an account (`Services::at` with `keating_tutor::fake::FakeNotOrganic`), a search of the web, a workspace, or tutors that run on this
+computer (`.with_offline(fake.open())` with `keating_core::offline::fake::FakeOffline`, which has small files and a server for their
+download). `theatre.visited` has the pages that the app opened in the browser, and `theatre.finish(task)` waits for a task of the app.
 
 `photograph_both` writes `library-light.png` and `library-dark.png` to `$KEATING_PICTURES`. `studio.choose` tries more
 contrast, larger text, the reading typeface and the other two colour schemes. The features of a screen's tests come from
@@ -109,21 +197,33 @@ The app starts one Node process (`desktop/contract/host`) for what is not writte
 - the learner's store, a Hyperbee that other devices of the learner can follow
 - the local web server, for the parts of Keating that are only there
 - Needle, the search in earlier lessons
-- the offline Julia tutor
+- Julia, the judge that runs on this computer
 
 ## What differs from the Electron app
 
 - The Not Organic account needs one sign-in in this app. The Electron app keeps its session in the page, tied to a key that cannot leave it.
   Both stay signed in beside each other.
-- Signing in with a Claude subscription is not offered. The library behind the web app does it by presenting itself as another program.
-  An API key works.
+- Signing in with a subscription to Claude, ChatGPT or GitHub Copilot is not offered. The library behind the web app does it under
+  the client id of another program. An API key works. Such a sign-in stays where it is, for the Electron app, and the card for a key
+  says so.
 - A model server on the learner's own computer can be used without a key.
+- A tutor that runs on this computer reads only 4096 tokens. It gets short instructions of its own and as much of the lesson as
+  fits, and it answers in words: no activities, tools or searches. It is not asked for a title either, so the lesson keeps the words of
+  its first question. A question to one that is not downloaded yet leads to its download.
 
 ## What is not there yet
 
-- The screens for review, courses, codebases, papers, memory, progress, settings and games.
+- The screens for courses, codebases, papers, memory, progress and games.
 - Most activities. A lesson shows questions, quizzes and remarks, and says so where it cannot show something.
-- Signing in with an account instead of a key.
+- On the page "Coming up": what is due from codebases and papers, printing an assignment, recording an answer, and tasks that want a diagram.
+  The forecasts of the web app (how ready a learner is, what a review is worth) need a judging model and are not shown.
+  A round has no sounds and no swipes; the keyboard and the buttons do the same.
+- A way of teaching that the learner adopted from Keating's own trials. The tutor teaches in the usual one.
 - Pages that the tutor writes in HTML. They cannot be drawn without a browser; they are meant to open in the learner's own.
 - Speech, and the sounds of the web app.
+- Settings of the web app that need a part this app does not have: another typeface for the whole app, the companion, visual effects and
+  cursors, the layout of a chat, a model for pictures, a second model that checks replies, connections to sources of knowledge, chats on
+  several devices, two answers side by side, and the language of the app.
+- From the web app's data page: files for training a model, the review of a session, and links that share a lesson.
+- In the welcome: the tour, the talk in which the tutor asks for a learner's interests, and bringing Anki decks along.
 - Packages to install. macOS and Windows have only been type-checked in parts.

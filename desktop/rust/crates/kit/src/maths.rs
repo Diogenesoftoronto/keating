@@ -46,8 +46,10 @@ impl Formula {
                 }
             },
         )
-        .w(text_size * width)
-        .h(text_size * height)
+        // Whole pixels, or a layout that rounds them down leaves the line of the letters below the box, and the text
+        // shows the source of the formula instead.
+        .w((text_size * width).ceil())
+        .h((text_size * height).ceil())
         .flex_none()
     }
 }

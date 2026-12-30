@@ -28,7 +28,7 @@ impl Failure {
         match self {
             Self::Told(message) => message,
             Self::Hidden(cause) => {
-                eprintln!("keating: {general} {cause}");
+                crate::note!("{general} {cause}");
                 general.into()
             }
         }

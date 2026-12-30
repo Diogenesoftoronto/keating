@@ -4,7 +4,7 @@
 
 mod profile;
 
-use std::{collections::BTreeMap, fs, sync::Arc};
+use std::{collections::BTreeMap, fs, path::PathBuf, sync::Arc};
 
 use keating_contracts::{
     activity::{Work, work},
@@ -63,19 +63,12 @@ impl Learner {
         (store, imported)
     }
 
-    fn files(&self) -> BTreeMap<String, Vec<u8>> {
-        let mut files = BTreeMap::new();
-        let mut folders = vec![self.folder.path().to_owned()];
-        while let Some(folder) = folders.pop() {
-            for entry in fs::read_dir(folder).unwrap().map(|entry| entry.unwrap().path()) {
-                if entry.is_dir() {
-                    folders.push(entry);
-                } else {
-                    files.insert(entry.to_str().unwrap().to_owned(), fs::read(entry).unwrap());
-                }
-            }
-        }
-        files.retain(|name, _| ["IndexedDB", "Local Storage", "Cookies"].iter().any(|part| name.contains(part)));
+    /// What belongs to Electron.
+    fn files(&self) -> BTreeMap<PathBuf, Vec<u8>> {
+        let mut files = profile::files(self.folder.path());
+        files.retain(|name, _| {
+            ["IndexedDB", "Local Storage", "Cookies"].iter().any(|part| name.to_string_lossy().contains(part))
+        });
         files
     }
 }

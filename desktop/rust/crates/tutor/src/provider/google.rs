@@ -10,7 +10,9 @@ use keating_core::failure::{Result, told};
 use reqwest::header::{HeaderMap, HeaderName};
 use serde_json::{Map, Value, json};
 
-use super::{Protocol, Read, Request, cut, data, headers, history, is_there, plain_id, said, sign, url};
+use super::{
+    Protocol, Read, Request, cut, data, headers, history, in_path, is_there, plain_id, said, sign, stopped, url,
+};
 use crate::{answer::Answer, ask::Ask, size, sse};
 
 pub struct Gemini;
@@ -23,7 +25,7 @@ impl Protocol for Gemini {
     fn request(&self, ask: &Ask, key: Option<&str>) -> Result<Request> {
         let mut headers = headers(ask.model, &[]);
         self.sign(&mut headers, key)?;
-        let path = format!("models/{}:streamGenerateContent?alt=sse", ask.model.id());
+        let path = format!("models/{}:streamGenerateContent?alt=sse", in_path(ask.model.id()));
         Ok(Request { url: url(ask.model, &path), headers, body: body(ask)? })
     }
 
@@ -329,9 +331,7 @@ impl Read for Reader {
         self.close(answer);
         match answer.stop_reason() {
             StopReason::Pending => Err("Google stream ended without a finish reason".to_owned()),
-            StopReason::Error => {
-                Err(format!("Provider stopped with: {}", answer.message().get("rawStopReason").as_str().unwrap_or("?")))
-            }
+            StopReason::Error => Err(stopped(answer)),
             _ => Ok(()),
         }
     }

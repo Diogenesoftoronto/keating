@@ -11,6 +11,8 @@ use keating_contracts::{
 use crate::{
     answer::Change,
     ask::{Ask, ToolText},
+    models::KeyCheck,
+    network::Key,
     trouble::Trouble,
 };
 
@@ -54,6 +56,11 @@ pub trait Live: Send {
     fn waits(&mut self, _trouble: &Trouble, _pause: Duration) {}
 }
 
+/// Nobody listens: only the whole answer counts.
+impl Live for () {
+    fn changed(&mut self, _change: Change) {}
+}
+
 /// Gives answers: whole messages, and on the way to them what changes.
 ///
 /// [`crate::network::Direct`] asks the provider. A wrapper holds other
@@ -65,4 +72,9 @@ pub trait Live: Send {
 /// Dropping the future stops the answer.
 pub trait Answers: Send + Sync {
     fn answer<'a>(&'a self, step: Step, live: &'a mut dyn Live) -> Boxed<'a, Message>;
+
+    /// Tries whether the provider of this model takes the key.
+    fn check_key<'a>(&'a self, _model: &'a Model, _key: &'a Key) -> Boxed<'a, KeyCheck> {
+        Box::pin(async { KeyCheck::unknown("This provider can't be checked here. Send a message to try the key.") })
+    }
 }
