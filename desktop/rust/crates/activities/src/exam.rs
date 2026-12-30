@@ -287,6 +287,7 @@ impl ExamView {
         for question in &self.questions {
             question.update(cx, |question, cx| question.set_locked(true, cx));
         }
+        keating_sound::play("quiz.complete");
         cx.emit(Act { node: self.quiz.id.clone(), deed, sentence });
         cx.notify();
     }

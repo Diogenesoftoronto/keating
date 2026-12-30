@@ -231,6 +231,10 @@ impl QuestionView {
         if self.is_alone && !self.is_locked && self.is_ready() {
             self.is_locked = true;
             let answer = self.answer();
+            // An answer that the tutor still has to read has no verdict yet. Sending it makes a sound of its own.
+            if let Some(credit) = self.question.credit(&answer) {
+                keating_sound::play(keating_sound::answer(credit));
+            }
             let sentence = self.question.answered(&answer);
             cx.emit(Act { node: self.question.id.clone(), deed: Deed::from(answer), sentence });
             cx.notify();
