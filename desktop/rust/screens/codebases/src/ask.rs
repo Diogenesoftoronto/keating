@@ -273,7 +273,7 @@ impl AskPane {
                     self.go(&address, cx);
                 }
                 if let Some(round) = practise {
-                    self.study.update(cx, |_, cx| cx.emit(StudyEvent::Practise(round)));
+                    self.study.update(cx, |study, cx| study.practise(round, cx));
                 }
             }
         }

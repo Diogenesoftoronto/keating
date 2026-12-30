@@ -8,13 +8,13 @@ use gpui::{
     Role, ScrollStrategy, SharedString, StyledText, Task, TextLayout, UnderlineStyle, UniformListScrollHandle, Window,
     anchored, base, component::ActiveTheme as _, deferred, div, point, prelude::*, px, relative, uniform_list,
 };
-use keating_kit::{ActiveLook as _, Dress as _, Glyph, button, dress, icon, named, rem, tip::Tip as _, words};
+use keating_kit::{ActiveLook as _, Dress as _, Glyph, button, dress, icon, icon_button, named, rem, tip::Tip as _, words};
 use serde_json::json;
 
 use crate::{
     Address, Study,
     blocks::LineOf,
-    data::{FileText, NameInfo, StopAt},
+    data::{FileText, NameInfo, Spot, StopAt},
     dress::{Reading as _, way},
     inline::{plain, spans},
     study::Go,
@@ -286,6 +286,54 @@ impl CodePane {
         let below = (offset.y + line * lines.from as f32).clamp(px(0.0), bounds.size.height);
         let at = bounds.origin + point(gutter(self.rows.len()).to_pixels(window.rem_size()), below);
         self.explain(name, lines.from, at, window, cx);
+    }
+
+    /// What can be done with the lines that are selected, for under the code.
+    pub fn picked_bar(pane: &Entity<Self>, cx: &App) -> Option<impl IntoElement + use<>> {
+        let of = cx.colours();
+        let this = pane.read(cx);
+        let lines = this.picked()?;
+        let (study, path) = (this.study.clone(), this.file.path.clone());
+        let names = this.names().into_iter().map(|name| {
+            let pane = pane.clone();
+            button(SharedString::from(format!("name {name}")), name.clone())
+                .small()
+                .ghost()
+                .on_click(move |_, window, cx| pane.update(cx, |pane, cx| pane.explain_picked(&name, window, cx)))
+        });
+        let names: Vec<_> = names.collect();
+        let (copied, cleared) = (pane.clone(), pane.clone());
+        let ask = if lines.from == lines.to { "Ask about it" } else { "Ask about these" };
+        let spot = Spot { path, start_line: Some(lines.from), end_line: Some(lines.to), is_missing: false };
+        Some(
+            named("picked", Role::Toolbar, "Selected lines")
+                .flex()
+                .flex_none()
+                .flex_wrap()
+                .items_center()
+                .gap(rem(0.34))
+                .px(rem(0.58))
+                .py(rem(0.34))
+                .border_t_1()
+                .border_color(of.line)
+                .bg(of.paper)
+                .mono(0.5529, cx)
+                .line_height(relative(1.4))
+                .child(words(lines.says()).mr_auto())
+                .child(button("ask-lines", ask).small().primary().glyph(Glyph::Message).on_click(move |_, _, cx| {
+                    study.update(cx, |study, cx| study.go(Address::Lines(spot.clone()), cx));
+                }))
+                .child(button("copy", "Copy").small().glyph(Glyph::Copy).on_click(move |_, _, cx| {
+                    let copied = copied.clone();
+                    copied.update(cx, |pane, cx| pane.copy(cx));
+                }))
+                .children(names)
+                .child(
+                    icon_button("clear", Glyph::X, "Clear the selection")
+                        .small()
+                        .on_click(move |_, _, cx| cleared.update(cx, |pane, cx| pane.pick(None, cx))),
+                ),
+        )
     }
 
     fn close_card(&mut self, window: &mut Window, cx: &mut Context<Self>) {

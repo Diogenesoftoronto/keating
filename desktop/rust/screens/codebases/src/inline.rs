@@ -192,7 +192,7 @@ fn dressed(markdown: &str, window: &Window, cx: &App) -> (String, Vec<TextRun>) 
         let weight = if piece.is_strong { FontWeight::SEMIBOLD } else { around.weight };
         let slant = if piece.is_slanted { FontStyle::Italic } else { around.style };
         let font = if piece.is_code {
-            Font { fallbacks: around.fallbacks.clone(), ..code.clone() }
+            Font { fallbacks: around.fallbacks.clone(), weight, ..code.clone() }
         } else {
             Font { weight, style: slant, ..around.clone() }
         };
@@ -202,7 +202,7 @@ fn dressed(markdown: &str, window: &Window, cx: &App) -> (String, Vec<TextRun>) 
             font,
             color: style.color,
             background_color: None,
-            underline: None,
+            underline: style.underline,
             strikethrough: None,
         });
     }

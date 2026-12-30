@@ -3,7 +3,6 @@ import type { CodeActivity, CourseLesson, CourseUnit, ReadActivity } from "../..
 import { KeatingGlyph } from "../../../design-system/glyphs";
 import { Button, Eyebrow } from "../../../design-system/kit";
 import { LESSON_END } from "../../../keating/codebase/course-place";
-import type { UnitStanding } from "../../../keating/codebase/course-progress";
 import { CodeSpans } from "../../lesson/CodeSpans";
 import type { CodeRange } from "../code-text";
 import { CodeProse } from "../CodeProse";
@@ -11,6 +10,7 @@ import { CodeReader } from "../CodeReader";
 import { useDesk } from "../desk";
 import { AccountStep } from "./AccountStep";
 import { BoardStep } from "./BoardStep";
+import { afterLesson, endWords } from "./check-words";
 import { CardsStep } from "./CardsStep";
 import { ChangeStep } from "./ChangeStep";
 import { ExplainStep } from "./ExplainStep";
@@ -116,32 +116,20 @@ export function LessonStage({ unit, lesson, activity }: LessonStepProps) {
 	</article>;
 }
 
-/** What to do after a lesson: the next one with something left, then the checkpoint, then the next unit. */
-function useAfter({ unit, lessons, shownAt }: UnitStanding, lesson: CourseLesson): Onward & { why: string } {
-	const { course, go } = useStudy();
-	const at = lessons.findIndex((one) => one.lesson === lesson);
-	const left = [...lessons.slice(at + 1), ...lessons.slice(0, at)].find((one) => !one.isDone);
-	if (left) return { label: "Next lesson", why: left.lesson.title, run: () => go({ lesson: left.lesson.id }) };
-	if (shownAt === undefined) return { label: "Go to the checkpoint", why: "You have been through every lesson of this unit. The checkpoint asks what you can do without them.", run: () => go({ check: unit.id }) };
-	const following = course.units[course.units.indexOf(unit) + 1];
-	return following ? { label: "Next unit", why: following.title, run: () => go({ unit: following.id }) } : { label: "Back to the course", why: "That was the last lesson of the course.", run: () => go({}) };
-}
-
 /** A lesson summed up: what each step came to, and where to go from here. */
 export function LessonEnd({ unit, lesson }: Omit<LessonStepProps, "activity">) {
-	const { record, standing, go } = useStudy();
-	const after = useAfter(standing.units.find((one) => one.unit === unit)!, lesson);
+	const { course, record, standing, go } = useStudy();
+	const after = afterLesson(course, standing, unit, lesson);
 	const page = useArrival<HTMLElement>(`${lesson.id}-end`);
-	const missed = lesson.activities.filter((activity) => (record.activities[activity.id]?.credit ?? 1) < 1).length;
 	return <article ref={page} tabIndex={-1} className="cc-page" aria-label="How the lesson went">
 		<LessonHead unit={unit} lesson={lesson} step={undefined} />
 		<header><h2><CodeSpans text={lesson.title} /></h2>
-			<p>{missed ? `${missed === 1 ? "One step" : `${missed} steps`} did not come out right. Doing ${missed === 1 ? "it" : "them"} again is worth more than reading on.` : "A lesson is practice, so none of this is held against you or for you. The checkpoint decides."}</p></header>
+			<p>{endWords(record, lesson)}</p></header>
 		<ol className="cc-ended">{lesson.activities.map((activity) => {
 			const done = record.activities[activity.id];
 			const subject = stepSubject(activity);
 			return <li key={activity.id}><button type="button" onClick={() => go({ lesson: lesson.id, step: activity.id })}><StepMark done={done} /><span><b>{stepKind(activity)}</b>{subject && <small><CodeSpans text={subject} /></small>}</span><em>{outcomeWords(done)}</em></button></li>;
 		})}</ol>
-		<section className="cc-after"><Eyebrow muted>Next</Eyebrow><p><CodeSpans text={after.why} /></p><div className="cb-actions"><Button variant="primary" glyph="right" onClick={after.run}>{after.label}</Button></div></section>
+		<section className="cc-after"><Eyebrow muted>Next</Eyebrow><p><CodeSpans text={after.why} /></p><div className="cb-actions"><Button variant="primary" glyph="right" onClick={() => go(after.at)}>{after.label}</Button></div></section>
 	</article>;
 }

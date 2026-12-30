@@ -124,6 +124,7 @@ impl Workspace {
 
     fn find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.is_finding = true;
+        self.study.update(cx, |study, cx| study.set_finding(true, cx));
         match &self.finder {
             Some(finder) => finder.update(cx, |finder, cx| finder.show(window, cx)),
             None => {
@@ -131,6 +132,7 @@ impl Workspace {
                 cx.subscribe_in(&finder, window, |workspace, _, event: &FinderEvent, window, cx| {
                     let FinderEvent::Close = event;
                     workspace.is_finding = false;
+                    workspace.study.update(cx, |study, cx| study.set_finding(false, cx));
                     window.focus(&workspace.keyboard, cx);
                     cx.notify();
                 })

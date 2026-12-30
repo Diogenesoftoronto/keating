@@ -359,7 +359,9 @@ fn links(rows: &[Line], page: &Page, cx: &App) -> AnyElement {
 
 fn facts(rows: &[Fact], page: &Page, cx: &App) -> AnyElement {
     let of = cx.colours();
-    let is_wide = page.room > 24.0;
+    // Beside an answer the names are short.
+    let (least, names) = if page.is_note { (18.0, 4.4) } else { (24.0, 14.0) };
+    let is_wide = page.room > least;
     let row = |(index, fact): (usize, &Fact)| {
         let name = div()
             .mono(0.5048, cx)
@@ -370,7 +372,7 @@ fn facts(rows: &[Fact], page: &Page, cx: &App) -> AnyElement {
         let what = text(&fact.md, &page.within(index, page.room), cx).text_size(rem(0.5769)).line_height(relative(1.5));
         if is_wide {
             let row = div().flex().gap(rem(1.0)).py(rem(0.24)).border_t_1().border_color(of.line_soft);
-            row.child(name.w(rem(14.0)).flex_none()).child(div().flex_1().min_w_0().child(what))
+            row.child(name.w(rem(names)).flex_none()).child(div().flex_1().min_w_0().child(what))
         } else {
             div().flex().flex_col().child(name).child(what)
         }

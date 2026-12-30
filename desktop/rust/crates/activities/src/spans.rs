@@ -1,6 +1,8 @@
 //! A short text in which `code` stands between backticks, as in a question.
 
-use gpui::{App, Font, FontFeatures, FontWeight, IntoElement, StyledText, TextRun, Window, font};
+use gpui::{
+    App, Font, FontFeatures, FontWeight, IntoElement, RenderOnce, SharedString, StyledText, TextRun, Window, font,
+};
 use keating_kit::{ActiveLook as _, dress};
 
 /// The text without its backticks, and with code in the typeface for code.
@@ -27,6 +29,21 @@ pub fn with_code(text: &str, weight: FontWeight, window: &Window, cx: &App) -> i
         });
     }
     StyledText::new(shown).with_runs(runs)
+}
+
+/// The same in the text style of its place, which is only known when it is drawn.
+#[derive(IntoElement)]
+pub(crate) struct WithCode(pub SharedString);
+
+impl RenderOnce for WithCode {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        with_code(&self.0, window.text_style().font_weight, window, cx)
+    }
+}
+
+/// The words alone, for a screen reader or a control that shows plain text.
+pub(crate) fn bare(text: &str) -> String {
+    pieces(text).concat()
 }
 
 /// Text and code in turns, beginning with text. A backtick without a partner is a backtick.

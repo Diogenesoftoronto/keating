@@ -23,7 +23,7 @@ use keating_kit::{
 
 use crate::{
     Act, Known, Working, frame,
-    spans::{self, with_code},
+    spans::{self, WithCode, bare, with_code},
 };
 
 /// The learner changed something in a question.
@@ -49,6 +49,8 @@ pub struct QuestionView {
     is_saved: bool,
     /// The key has been shown, so right and wrong are marked.
     is_checked: bool,
+    /// The question itself stands somewhere else on the page.
+    is_bare: bool,
     is_hint_open: bool,
     focus: FocusHandle,
     _fields: Vec<Subscription>,
@@ -157,10 +159,21 @@ impl QuestionView {
             is_locked: false,
             is_saved: false,
             is_checked: false,
+            is_bare: false,
             is_hint_open: false,
             focus: cx.focus_handle(),
             _fields: fields,
         }
+    }
+
+    /// Draws only what the learner answers with. A sentence with gaps is still there, because they stand in it.
+    pub fn bare(self) -> Self {
+        Self { is_bare: true, ..self }
+    }
+
+    /// Whether the learner writes into the question itself.
+    pub fn is_sentence(&self) -> bool {
+        !self.gaps.is_empty() && pieces(&self.question.prompt).iter().any(|piece| matches!(piece, Piece::Gap))
     }
 
     pub fn question(&self) -> &Question {
@@ -181,7 +194,7 @@ impl QuestionView {
     }
 
     /// Takes the keyboard. Where the learner writes, the field has it; elsewhere a letter chooses and Enter goes on.
-    pub(crate) fn focus(&self, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn focus(&self, window: &mut Window, cx: &mut Context<Self>) {
         let is_written = matches!(self.draft.answer(&self.question), Answer::Text { .. });
         let field = match (&self.words, self.gaps.first()) {
             _ if self.is_locked => None,
@@ -195,7 +208,7 @@ impl QuestionView {
         self.focus.contains_focused(window, cx)
     }
 
-    /// The answer can no longer be changed.
+    /// Closes the answer, or opens it again.
     pub fn set_locked(&mut self, is_locked: bool, cx: &mut Context<Self>) {
         self.is_locked = is_locked;
         cx.notify();
@@ -205,7 +218,7 @@ impl QuestionView {
         self.is_checked
     }
 
-    /// Marks what was right and what was wrong.
+    /// Marks what is right and wrong. The question must know its key.
     pub fn set_checked(&mut self, is_checked: bool, cx: &mut Context<Self>) {
         self.is_checked = is_checked;
         cx.notify();
@@ -291,7 +304,7 @@ impl QuestionView {
                     .mono(0.52, cx)
                     .child(letter)
                     .into_any_element(),
-                div().flex_1().min_w_0().child(choice.label.clone()).into_any_element(),
+                div().flex_1().min_w_0().child(WithCode(choice.label.clone().into())).into_any_element(),
             ]
             .into_iter()
             .chain(mark.map(|(glyph, word, colour)| {
@@ -313,16 +326,16 @@ impl QuestionView {
             };
             let is_open = !self.is_locked;
             if takes_several {
-                row(base::Checkbox::new(id), edge, is_chosen, is_open, cx)
-                    .accessibility_label(choice.label.clone())
+                row(base::Checkbox::new(id), edge, is_chosen, is_open, self.is_bare, cx)
+                    .accessibility_label(bare(&choice.label))
                     .checked(is_chosen)
                     .disabled(self.is_locked)
                     .on_change(move |_, _, _, cx| pick(cx))
                     .children(content)
                     .into_any_element()
             } else {
-                row(base::Radio::new(id), edge, is_chosen, is_open, cx)
-                    .accessibility_label(choice.label.clone())
+                row(base::Radio::new(id), edge, is_chosen, is_open, self.is_bare, cx)
+                    .accessibility_label(bare(&choice.label))
                     .checked(is_chosen)
                     .set_position(index + 1, choices.len())
                     .disabled(self.is_locked)
@@ -385,12 +398,12 @@ impl QuestionView {
         let choices = self.question.choices.clone().unwrap_or_default();
         let lines = rows.iter().enumerate().map(|(index, row)| {
             let chosen = choices.iter().find(|choice| choice.id == row.option_id);
-            let label = chosen.map_or_else(|| "Choose".to_owned(), |choice| choice.label.clone());
+            let label = chosen.map_or_else(|| "Choose".to_owned(), |choice| bare(&choice.label));
             let entries: Vec<Entry> = choices
                 .iter()
                 .map(|choice| {
                     let (view, id) = (cx.weak_entity(), choice.id.clone());
-                    item(choice.label.clone(), move |_, cx| {
+                    item(bare(&choice.label), move |_, cx| {
                         drop(view.update(cx, |view, cx| view.assign(index, &id, cx)))
                     })
                     .chosen(choice.id == row.option_id)
@@ -402,7 +415,7 @@ impl QuestionView {
             let picker = if self.is_locked {
                 trigger.disabled(true).into_any_element()
             } else {
-                menu(format!("{key} choices"), format!("What fits {}", row.item), trigger, entries).into_any_element()
+                menu(format!("{key} choices"), format!("What fits {}", bare(&row.item)), trigger, entries).into_any_element()
             };
             div()
                 .flex()
@@ -416,7 +429,7 @@ impl QuestionView {
                         .flex()
                         .items_center()
                         .gap(rem(0.34))
-                        .child(div().flex_1().min_w_0().child(row.item.clone()))
+                        .child(div().flex_1().min_w_0().child(WithCode(row.item.clone().into())))
                         .child(picker),
                 )
                 .children(self.reasons.get(index).map(|reason| {
@@ -439,7 +452,7 @@ impl QuestionView {
         let lines = items.iter().enumerate().map(|(index, thing)| {
             let step = |down: bool, glyph, word: &str, is_end: bool| {
                 let id = SharedString::from(format!("{word} {} {index}", self.question.id));
-                icon_button(id, glyph, format!("Move {thing} {word}"))
+                icon_button(id, glyph, format!("Move {} {word}", bare(thing)))
                     .small()
                     .disabled(self.is_locked || is_end)
                     .on_click(cx.listener(move |view, _, _, cx| {
@@ -455,7 +468,7 @@ impl QuestionView {
                 .border_t_1()
                 .border_color(of.line_soft)
                 .child(number(index + 1, cx))
-                .child(div().flex_1().min_w_0().child(thing.clone()))
+                .child(div().flex_1().min_w_0().child(WithCode(thing.clone().into())))
                 .child(step(false, Glyph::Chevu, "up", index == 0))
                 .child(step(true, Glyph::Chev, "down", index == last))
         });
@@ -520,6 +533,7 @@ fn row<T: Styled + StatefulInteractiveElement + FluentBuilder>(
     edge: Hsla,
     is_chosen: bool,
     is_open: bool,
+    is_framed: bool,
     cx: &App,
 ) -> T {
     let of = cx.colours();
@@ -535,6 +549,11 @@ fn row<T: Styled + StatefulInteractiveElement + FluentBuilder>(
         .border_color(edge)
         .ui(0.6, cx)
         .line_height(relative(1.45))
+        // Without a card around the question each choice has a frame of its own.
+        .when(is_framed, |this| {
+            let edge = if edge.a > 0.0 { edge } else { of.line };
+            this.border_t_1().border_r_1().border_b_1().border_color(edge).rounded(rem(0.1923)).bg(of.card)
+        })
         .when(is_chosen, |this| this.bg(of.wash))
         .when(is_open, |this| this.cursor_pointer().hover(|style| style.bg(of.wash)))
         .focus_visible(|style| style.inner_focus_line(of.green_deep))
@@ -550,8 +569,7 @@ fn is_key(question: &Question, id: &str) -> bool {
 impl Render for QuestionView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let of = cx.colours();
-        let has_sentence =
-            !self.gaps.is_empty() && pieces(&self.question.prompt).iter().any(|piece| matches!(piece, Piece::Gap));
+        let has_sentence = self.is_sentence();
         let prompt = if has_sentence {
             let title = self.question.header.clone().unwrap_or_else(|| "Fill in the blanks".to_owned());
             div().child(title).into_any_element()
@@ -619,13 +637,15 @@ impl Render for QuestionView {
                 .children(is_open.then(|| div().px(rem(0.3846)).ui(0.57, cx).text_color(of.ink_soft).child(text)))
         });
         let id = ElementId::Name(format!("question {}", self.question.id).into());
-        let question = named(id, gpui::Role::Group, self.question.prompt.clone())
+        let question = named(id, gpui::Role::Group, bare(&self.question.prompt))
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::press))
             .flex()
             .flex_col()
             .gap(rem(0.48))
-            .child(div().ui(0.673, cx).font_weight(dress::SEMIBOLD).line_height(relative(1.4)).child(prompt))
+            .when(has_sentence || !self.is_bare, |this| {
+                this.child(div().ui(0.673, cx).font_weight(dress::SEMIBOLD).line_height(relative(1.4)).child(prompt))
+            })
             .child(answer)
             .children(hint_text);
         if !self.is_alone {

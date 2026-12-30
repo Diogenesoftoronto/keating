@@ -56,7 +56,7 @@ use keating_kit::Glyph;
 
 pub use address::Address;
 pub use screen::Codebases;
-pub use study::{Go, Remark, Study, StudyEvent};
+pub use study::{Go, Remark, Standing, Study, StudyEvent};
 pub use timeline::number;
 
 /// Its place names a codebase by its link, or by `folder:` and a path. Without a name it is the first page.

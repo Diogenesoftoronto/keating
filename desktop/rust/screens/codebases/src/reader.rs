@@ -104,6 +104,11 @@ impl Reader {
         unreachable!("the second try returns")
     }
 
+    /// Asks from a task that runs already.
+    pub(crate) async fn now<T: DeserializeOwned>(self, method: &'static str, params: Value) -> Result<T> {
+        read(&self.answer(method, params).await?)
+    }
+
     /// Asks for something that is there at once, or nearly so.
     pub fn ask<T: DeserializeOwned + Send + 'static>(
         &self,

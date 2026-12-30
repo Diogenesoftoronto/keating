@@ -179,8 +179,6 @@ pub struct Spot {
 pub struct Updated {
     pub about: About,
     pub has_moved: bool,
-    /// The learner's record, carried over.
-    pub progress: Option<Value>,
 }
 
 /* What a page holds. `desktop/contract/reader/blocks.ts` has the words for it. */

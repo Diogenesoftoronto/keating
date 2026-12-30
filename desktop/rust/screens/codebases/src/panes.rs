@@ -22,6 +22,7 @@ pub struct Panes {
     main: AnyElement,
     margin: Option<AnyElement>,
     is_open: bool,
+    is_even: bool,
     on_side: OnSide,
 }
 
@@ -38,6 +39,7 @@ pub fn panes(
         main: main.into_any_element(),
         margin: None,
         is_open,
+        is_even: false,
         on_side: Box::new(on_side),
     }
 }
@@ -50,6 +52,7 @@ pub fn page(label: impl Into<SharedString>, main: impl IntoElement) -> Panes {
         main: main.into_any_element(),
         margin: None,
         is_open: false,
+        is_even: false,
         on_side: Box::new(|_, _, _| ()),
     }
 }
@@ -58,6 +61,11 @@ impl Panes {
     pub fn margin(mut self, margin: Option<impl IntoElement>) -> Self {
         self.margin = margin.map(IntoElement::into_any_element);
         self
+    }
+
+    /// Gives the margin as much room as the page, for a lesson beside its code.
+    pub fn even(self) -> Self {
+        Self { is_even: true, ..self }
     }
 }
 
@@ -116,8 +124,10 @@ impl RenderOnce for Panes {
                 div().w_full().h(relative(0.4)).flex_none().border_t(px(1.5)).border_color(of.line_strong).child(margin)
             }
             false => div()
-                .flex_none()
-                .w(share(window, 15.0, 0.27, 19.5))
+                .map(|this| match self.is_even {
+                    true => this.flex_1().min_w_0(),
+                    false => this.flex_none().w(share(window, 15.0, 0.27, 19.5)),
+                })
                 .h_full()
                 .border_l_1()
                 .border_color(of.line)

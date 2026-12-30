@@ -104,7 +104,9 @@ fn a_folder_opens_by_its_path_and_can_be_stopped() {
     wait_for(&mut theatre, &stage, "How far it is");
     theatre.studio.click(&stage, "Stop");
     wait_for(&mut theatre, &stage, "Worth reading");
+    // Stop opens a fresh shelf. Give it the path again before retrying.
     theatre.studio.click(&stage, FIELD);
+    theatre.studio.write(&stage, &long.display().to_string());
     theatre.studio.press(&stage, "enter");
     wait_for(&mut theatre, &stage, "How far it is");
     picture(&mut theatre, &stage, "code-opening");

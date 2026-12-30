@@ -13,23 +13,28 @@ import { homedir, setPriority } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMainThread } from "node:worker_threads";
-import { aboutOf, buildAtlas, searchCodebase, targetOf, type Atlas, type RepoRef } from "../../../shared/codebase/index.js";
+import { aboutOf as repositorySummary, buildAtlas, searchCodebase, targetOf, type Atlas, type RepoRef } from "../../../shared/codebase/index.js";
 import { languageName } from "../../../shared/codebase/tour.js";
-import { bankWithStory } from "../../../web/src/keating/codebase/course-story.js";
+import type { Help } from "../../../shared/evidence.js";
+import { afterUpdate, withAnswer, withFilmWatched, withStopRead, type CodebaseProgress } from "../../../web/src/keating/codebase/progress.js";
 import { blankMapQuestion } from "../../../web/src/keating/codebase/map.js";
-import { dueQuestions, withAnswer, withFilmWatched, withStopRead, type CodebaseProgress } from "../../../web/src/keating/codebase/progress.js";
 import type { TutorStance } from "../../../web/src/keating/codebase/tutor.js";
 import { readLines } from "../host/lines.js";
-import { about, destination, failureOf, forget, known, open, openFolder, Trouble, update, type Study, type Work } from "./desk.js";
+import type { Answer } from "../../../web/src/keating/codebase/course-answers.js";
+import { course } from "./course.js";
+import { about, destination, failureOf, forget, known, open, openFolder, Trouble, update, type Work } from "./desk.js";
 import * as files from "./files.js";
 import type { ReadFolder } from "./folder.js";
 import { serveGallery, shelf } from "./gallery.js";
+import { answerQuestion, learn, lookedUp, type CourseDeed, type Learnt } from "./learn.js";
 import * as map from "./map.js";
 import { lookUp, note } from "./note.js";
 import { overview } from "./overview.js";
 import { plate } from "./plate.js";
+import { aboutOf, question as questionOf, questionCalled, round, start } from "./practice.js";
 import { deleteCodebase, openShelf, settled } from "./shelf.js";
 import { doJobs, installWorkers, runInFolder } from "./threads.js";
+import { standing } from "./taught.js";
 import * as tutor from "./tutor.js";
 
 type Params = Record<string, unknown>;
@@ -57,6 +62,12 @@ const lines = (value: unknown) => {
 };
 const record = (value: unknown) => (value && typeof value === "object" && "stops" in value && "questions" in value ? value as CodebaseProgress : undefined);
 
+const learner = (value: unknown): CodebaseProgress => {
+	const found = record(value);
+	if (!found) throw new Error("The record of the learner is missing.");
+	return found;
+};
+
 /* What a folder is, for an app that shows one at a time and keeps nothing */
 
 let folder: (ReadFolder & { atlas: Atlas; files: Map<string, string> }) | undefined;
@@ -80,7 +91,7 @@ const simple: Record<string, Method> = {
 		const { index, tour } = read;
 		const { repo, stats, readme, license, entryPoints, dependencies, skipped } = index;
 		return {
-			directory, name: repo.name, commit: repo.committedAt && !repo.dirty ? repo.sha.slice(0, 10) : "", changed: repo.dirty === true, summary: aboutOf(index),
+			directory, name: repo.name, commit: repo.committedAt && !repo.dirty ? repo.sha.slice(0, 10) : "", changed: repo.dirty === true, summary: repositorySummary(index),
 			title: readme?.title ?? repo.name, licence: license?.spdx ?? "", files: stats.analysedFiles, lines: stats.lines,
 			languages: stats.languages.slice(0, 5).map(({ language, lines }) => ({ name: languageName(language), lines })),
 			doors: entryPoints.slice(0, 6).map(({ file, name, reason, line }) => ({ path: index.files[file]!.path, name, reason, line: line ?? 1 })),
@@ -114,10 +125,6 @@ const simple: Record<string, Method> = {
 
 let views: ReadonlySet<string> = new Set();
 
-/** The learner's answers that are due again, among the questions there are. */
-const due = ({ codebase: { documents: { questions, index } }, story }: Study, progress: CodebaseProgress | undefined, now: number) =>
-	progress ? dueQuestions(bankWithStory(questions, index, story.current().story), progress, now).length : 0;
-
 /** Whatever may go wrong with a forge comes back as words for the learner. */
 const orFailure = (work: () => Promise<unknown>) => work().catch((error: unknown) => {
 	if (error instanceof Trouble) return { failure: error.failure };
@@ -148,7 +155,7 @@ const lasting: Record<string, Method> = {
 		return { about: about(study), ...rest };
 	}),
 	about: async ({ key }) => about(await known(key)),
-	async overview({ key, progress }) { const study = await known(key); return overview(study, views, due(study, record(progress), Date.now())); },
+	async overview({ key, progress }) { const study = await known(key); return overview(study, views, (await standing(study, record(progress), Date.now())).due); },
 	/** Finds or reads how it came to be. The answer comes when there is something to show; ask for the overview then. */
 	async story({ key, again }) { const { story } = await known(key); await (again === true ? story.read() : story.look()); return { status: story.current().status }; },
 	async tree({ key, open, path, filter }) {
@@ -188,19 +195,34 @@ const lasting: Record<string, Method> = {
 		if (name === "tour" || name === "questions" || name === "updates") return documents[name];
 		throw new Error("There is no such document.");
 	},
-	/** What the learner did, in the web app's own record. The app keeps what comes back. */
-	async did({ key, progress, stop, question, credit, helped, film }) {
-		const { codebase: { documents }, story, map: { atlas, plate: plateOf } } = await known(key);
-		const before = record(progress);
-		if (!before) throw new Error("The record of the learner is missing.");
+	/** What stands behind the names of the views: how much is due, and how much of the course was shown. */
+	standing: async ({ key, progress }) => standing(await known(key), record(progress), Date.now()),
+	/** A page of the course: what stands behind `course:` in an address, or `stop/<id>`. */
+	course: ({ key, at, progress }) => orFailure(async () => course(await known(key), typeof at === "string" ? at : "", record(progress), views, Date.now())),
+	practice: async ({ key, progress, ...about }) => start(await known(key), learner(progress), aboutOf(about), Date.now()),
+	round: async ({ key, progress, about }) => round(await known(key), learner(progress), aboutOf(about), Date.now()),
+	question: async ({ key, id, progress }) => questionOf(await known(key), record(progress), text(id, "The question")),
+	/** What the learner did, in the web app's own record. The app keeps the `progress` that comes back, if there is any. */
+	async did({ key, progress, stop, film, moved, lookedUp: hasLookedUp, course: deed, question, answer, help, credit, helped }): Promise<Learnt> {
+		const study = await known(key);
+		const before = learner(progress);
 		const now = Date.now();
-		if (typeof stop === "string") return withStopRead(before, stop, now);
-		if (typeof film === "string") return withFilmWatched(before, film, now);
+		if (typeof stop === "string") return { progress: withStopRead(before, stop, now) };
+		if (typeof film === "string") return { progress: withFilmWatched(before, film, now) };
+		if (moved === true) {
+			const [update] = study.codebase.documents.updates;
+			return update && before.sha !== update.to ? { progress: afterUpdate(before, update, now) } : {};
+		}
+		if (hasLookedUp === true) return lookedUp(study, before, now);
+		if (deed && typeof deed === "object") return learn(study, before, deed as CourseDeed, now);
 		// A map without its names is asked for as it is drawn, so it is in no list of questions.
+		const { atlas, plate: plateOf } = study.map;
 		const part = typeof question === "string" && question.startsWith("map:") ? atlas.nodes.get(question === "map:." ? "" : question.slice(4)) : undefined;
-		const found = part ? blankMapQuestion(atlas, plateOf(part.id)) : bankWithStory(documents.questions, documents.index, story.current().story).questions.find(({ id }) => id === question);
-		if (!found) throw new Error("There is no such question.");
-		return withAnswer(before, found, Number(credit) || 0, now, helped === true);
+		const found = part ? blankMapQuestion(atlas, plateOf(part.id)) : await questionCalled(study, before, text(question, "The question"));
+		if (credit !== undefined) return { progress: withAnswer(before, found, Number(credit) || 0, now, helped === true) };
+		const given = answer as Answer | undefined;
+		const { credit: earned, helped: _, ...rest } = await answerQuestion(study, before, found, given?.kind === "question" ? given.response : undefined, { hintShown: false, materialVisible: false, ...(help as Partial<Help> | undefined) }, now);
+		return { ...rest, told: { ...rest.told!, credit: earned } };
 	},
 	async "tutor.prompt"({ key, stance, ...params }) { return { text: tutor.prompt(await known(key), stance === "answer" ? "answer" : "guide" satisfies TutorStance, asked(params)) }; },
 	"tutor.tools": async ({ key, ...params }) => tutor.tools(await known(key), asked(params)),

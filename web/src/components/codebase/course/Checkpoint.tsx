@@ -3,19 +3,18 @@ import type { CheckpointSet, CourseUnit } from "../../../../../shared/codebase/i
 import { KeatingGlyph } from "../../../design-system/glyphs";
 import { Button, Eyebrow } from "../../../design-system/kit";
 import { answerWords, creditFor, promptOf } from "../../../keating/codebase/course-answers";
-import { askedNow, isRecalled, lessonsToRevisit, resultOf, withFinish, withSittingAnswer, type Sitting } from "../../../keating/codebase/course-progress";
+import { askedNow, resultOf, withFinish, withSittingAnswer, type Sitting } from "../../../keating/codebase/course-progress";
 import { recordCheckpoint } from "../../../keating/codebase/course-records";
 import { playCue } from "../../../keating/sound/cue";
 import { CodeSpans } from "../../lesson/CodeSpans";
 import { useDesk } from "../desk";
-import { ago, plural } from "../labels";
 import { AnswerBoard, useAnswer } from "./AnswerBoard";
+import { LOOKED_UP, resultWords } from "./check-words";
 import { CheckPanel } from "./CheckPanel";
 import { useNext } from "./NextStep";
 import { Solution } from "./Solution";
 import { useArrival } from "./Step";
 import { useStudy } from "./study";
-import { scoreWords, whenOpens } from "./words";
 
 /** What the learner answered to each question of a sitting, by its id. Known only for what was answered since the page opened. */
 type Words = Readonly<Record<string, string>>;
@@ -33,7 +32,7 @@ function Asked({ unit, set, sitting, position, finished }: { unit: CourseUnit; s
 	return <article ref={card} tabIndex={-1} className="cc-stage cc-check" aria-label={`Question ${position + 1} of ${set.activities.length}`}>
 		<header className="cc-head"><Eyebrow muted>{sitting.purpose === "recall" ? "From memory" : "Checkpoint"} · <CodeSpans text={unit.title} /></Eyebrow>
 			<div><Eyebrow>Question {position + 1} of {set.activities.length}</Eyebrow><ol className="cc-steps" aria-hidden="true">{set.activities.map((one, at) => <li key={one.id} data-now={at === position || undefined} data-result={sitting.credits[one.id] === undefined ? undefined : "read"} />)}</ol></div></header>
-		{sitting.helped && <p className="cc-brief" role="status">You looked something up, so this one is practice now. Finish it to see what to work on. The next one counts again.</p>}
+		{sitting.helped && <p className="cc-brief" role="status">{LOOKED_UP}</p>}
 		{set.brief && <p className="cc-brief"><CodeSpans text={set.brief} /></p>}
 		<AnswerBoard activity={activity} checked={false} onAnswer={heard} onEnter={() => answer(true)} />
 		<div className="cb-actions"><Button variant="primary" glyph="right" disabled={!ready} onClick={() => answer(true)}>{last ? "Answer and finish" : "Answer and go on"}</Button><Button variant="ghost" onClick={() => answer(false)}>I don't know</Button></div>
@@ -45,20 +44,7 @@ function Results({ unit, sitting, words }: { unit: CourseUnit; sitting: Sitting;
 	const { standing, now, go } = useStudy();
 	const page = useArrival<HTMLElement>(`${sitting.set}-${sitting.at}`);
 	const next = useNext();
-	const set = unit.checkpoint.find((one) => one.id === sitting.set);
-	const { needed, passed } = resultOf(sitting);
-	const score = scoreWords(sitting.credits);
-	// An update can have given the set other questions since. What was never asked was not missed either.
-	const asked = set?.activities.filter((one) => Object.hasOwn(sitting.credits, one.id)) ?? [];
-	const gone = Object.keys(sitting.credits).length - asked.length;
-	const state = standing.units.find((one) => one.unit === unit)!;
-	const revisit = passed ? [] : lessonsToRevisit(unit, sitting);
-	const opens = state.next.from <= now ? "The next one asks different questions." : `The next one opens ${whenOpens(state.next.from, now)}, so that it asks what you know and not what you just saw.`;
-	const [title, text] = sitting.helped ? [`Practice: ${score}`, `You looked something up on the way, so this shows nothing yet. It does tell you what to work on. ${opens}`]
-		: !passed ? [`${score}, and it takes ${needed}`, `This unit is not shown yet, and nothing is lost: every question below comes with the lines that settle it. ${opens}`]
-		: sitting.purpose === "recall" ? [`Still there: ${score}`, `You answered this from memory, after showing it ${ago(state.shownAt!, sitting.endedAt!)}.`]
-		: isRecalled(unit) ? [`Shown: ${score}`, `You answered these without help, and you had not seen them before. More questions about this unit come ${state.next.from > now ? whenOpens(state.next.from, now) : "later"}, to see what stays.`]
-		: [`Shown: ${score}`, "You worked out what a change needs, without help, in code nobody walked you through."];
+	const { title, text, passed, asked, gone, revisit } = resultWords(standing.units.find((one) => one.unit === unit)!, sitting, now);
 	return <article ref={page} tabIndex={-1} className="cc-page" aria-label="How the checkpoint went">
 		<header className="cc-head"><Eyebrow muted><button type="button" className="cc-up" onClick={() => go({ unit: unit.id })}><KeatingGlyph name="left" size={12} /><span><CodeSpans text={unit.title} /></span></button></Eyebrow></header>
 		<header><h2>{title}</h2><p>{text}</p></header>
@@ -70,7 +56,7 @@ function Results({ unit, sitting, words }: { unit: CourseUnit; sitting: Sitting;
 				<div>{credit < 1 && words[activity.id] && <p className="cb-faint">You said: {words[activity.id]}</p>}<Solution activity={activity} /></div>
 			</details></li>;
 		})}</ol>}
-		{gone > 0 && <p className="cb-faint">This code has changed since, and {plural(gone, "question")} went with it.</p>}
+		{gone && <p className="cb-faint">{gone}</p>}
 		<section className="cc-after"><Eyebrow muted>Next</Eyebrow>
 			{passed ? <><p><CodeSpans text={next.title} /></p><div className="cb-actions"><Button variant="primary" glyph="right" onClick={next.run ?? (() => go({}))}>{next.run ? next.label : "Back to the course"}</Button></div></>
 				: <><p>{revisit.length ? "These lessons opened the code you missed." : "Go through the answers while the questions are fresh."}</p><div className="cb-actions">

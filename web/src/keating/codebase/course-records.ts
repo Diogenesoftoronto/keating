@@ -2,10 +2,9 @@ import type { CardsActivity, CheckpointSet, RepoIdentity } from "../../../../sha
 import { withoutCodeSpans } from "../../components/lesson/CodeSpans";
 import type { FlashcardDeck } from "../flashcard-types";
 import { initialSrsState } from "../srs";
-import { repositoryKey } from "./address";
 import { promptOf } from "./course-answers";
 import { resultOf, type Sitting } from "./course-progress";
-import { repositoryTopic } from "./topic";
+import { deckOf, repositoryTopic } from "./topic";
 
 /**
  * Writes what a learner did here into the records the rest of Keating reads:
@@ -55,18 +54,16 @@ export async function recordCheckpoint(repo: RepoIdentity, set: CheckpointSet, s
 	await (await storage()).saveQuizResult(credits.filter((one) => one >= 1).length, credit, asked, topicOf(repo), { answers, partialCredits, timing: { totalMs: sitting.endedAt - sitting.at, perQuestionMs: {} } });
 }
 
-const deckSlug = (repo: RepoIdentity) => `codebase-${repositoryKey(repo).replace(/[^a-z0-9]+/g, "-")}`;
-
 /** Ids of the cards of this repository that are already kept for review. */
 export async function keptCards(repo: RepoIdentity): Promise<ReadonlySet<string>> {
-	const deck = await (await storage()).getDeckBySlug(deckSlug(repo));
+	const deck = await (await storage()).getDeckBySlug(deckOf(repo).slug);
 	return new Set(deck?.cards.map((card) => card.id));
 }
 
 /** Adds cards to the one deck of a repository. A card that is already there keeps its place in the schedule. */
 export async function keepCards(repo: RepoIdentity, cards: CardsActivity["cards"], now: number): Promise<FlashcardDeck> {
 	const store = await storage();
-	const before = await store.getDeckBySlug(deckSlug(repo));
+	const before = await store.getDeckBySlug(deckOf(repo).slug);
 	const held = new Map(before?.cards.map((card) => [card.id, card]));
 	for (const card of cards) {
 		// Cards are studied in places that show their text as it is.
@@ -76,6 +73,6 @@ export async function keepCards(repo: RepoIdentity, cards: CardsActivity["cards"
 	}
 	return store.saveDeck({
 		...(before ? { id: before.id, createdAt: before.createdAt } : {}),
-		topic: topicOf(repo), slug: deckSlug(repo), title: `Names in ${repo.name}`, cards: [...held.values()],
+		...deckOf(repo), cards: [...held.values()],
 	});
 }

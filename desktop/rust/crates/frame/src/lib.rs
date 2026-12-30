@@ -58,7 +58,7 @@ pub use reply::{Reply, Shown, ToolUse};
 pub use row::{Deed, Row, Said};
 pub use shell::{Back, CloseWindow, Larger, Open, Quit, Shell, Smaller, UsualSize, everywhere, shell};
 pub use subject::{Citations, Subject};
-pub use work::work;
+pub use work::{work, work_to_the_end};
 
 /// Whether something was saved, and if not, why.
 pub type Saved = keating_core::failure::Result<()>;

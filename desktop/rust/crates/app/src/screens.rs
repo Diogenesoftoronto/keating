@@ -13,4 +13,5 @@ pub static SCREENS: &[Screen] = &[
 /// Gives the screens what other crates add to them. Call it before the first window.
 pub fn furnish() {
     keating_screen_codebases::bring(keating_screen_codebase_map::VIEWS);
+    keating_screen_codebases::bring(keating_screen_codebase_course::VIEWS);
 }

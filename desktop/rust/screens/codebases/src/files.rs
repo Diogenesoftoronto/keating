@@ -429,55 +429,6 @@ impl FilesPage {
         .detach();
     }
 
-    /// What can be done with the lines that are selected.
-    fn picked(&self, pane: &Entity<CodePane>, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
-        let of = cx.colours();
-        let lines = pane.read(cx).picked()?;
-        let path = pane.read(cx).file().path.clone();
-        let names = pane.read(cx).names().into_iter().map(|name| {
-            let pane = pane.clone();
-            button(SharedString::from(format!("name {name}")), name.clone())
-                .small()
-                .ghost()
-                .on_click(move |_, window, cx| pane.update(cx, |pane, cx| pane.explain_picked(&name, window, cx)))
-        });
-        let names: Vec<_> = names.collect();
-        let (copied, cleared) = (pane.clone(), pane.clone());
-        let ask = if lines.from == lines.to { "Ask about it" } else { "Ask about these" };
-        let spot = Spot { path, start_line: Some(lines.from), end_line: Some(lines.to), is_missing: false };
-        Some(
-            named("picked", Role::Toolbar, "Selected lines")
-                .flex()
-                .flex_none()
-                .flex_wrap()
-                .items_center()
-                .gap(rem(0.34))
-                .px(rem(0.58))
-                .py(rem(0.34))
-                .border_t_1()
-                .border_color(of.line)
-                .bg(of.paper)
-                .mono(0.5529, cx)
-                .line_height(relative(1.4))
-                .child(words(lines.says()).mr_auto())
-                .child(button("ask-lines", ask).small().primary().glyph(Glyph::Message).on_click(cx.listener(
-                    move |page, _, _, cx| {
-                        page.study.update(cx, |study, cx| study.go(Address::Lines(spot.clone()), cx));
-                    },
-                )))
-                .child(button("copy", "Copy").small().glyph(Glyph::Copy).on_click(move |_, _, cx| {
-                    let copied = copied.clone();
-                    copied.update(cx, |pane, cx| pane.copy(cx));
-                }))
-                .children(names)
-                .child(
-                    icon_button("clear", Glyph::X, "Clear the selection")
-                        .small()
-                        .on_click(move |_, _, cx| cleared.update(cx, |pane, cx| pane.pick(None, cx))),
-                ),
-        )
-    }
-
     fn folder(&self, path: &str, tree: &Tree, cx: &mut Context<Self>) -> AnyElement {
         let of = cx.colours();
         let place = tree.rows.iter().position(|row| row.path == path);
@@ -625,7 +576,7 @@ impl FilesPage {
                     .bg(of.card)
                     .child(self.head(&file, window, cx))
                     .child(div().flex_1().min_h(px(0.0)).child(pane.clone()))
-                    .children(self.picked(pane, cx))
+                    .children(CodePane::picked_bar(pane, cx))
                     .into_any_element()
             }
         }
