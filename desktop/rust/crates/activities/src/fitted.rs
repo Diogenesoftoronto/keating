@@ -7,7 +7,7 @@ use gpui::{
     Style, Window, px, relative, size,
 };
 
-use super::pen::zoom;
+use crate::pen::zoom;
 
 type Plan<P> = Rc<dyn Fn(f32, &mut Window, &mut App) -> P>;
 type Draw<P> = Box<dyn FnOnce(Rc<P>, &mut Window, &mut App) -> AnyElement>;

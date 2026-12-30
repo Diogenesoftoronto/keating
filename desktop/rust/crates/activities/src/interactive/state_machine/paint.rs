@@ -8,7 +8,7 @@ use keating_contracts::{
 use keating_kit::{ActiveLook as _, Colours};
 
 use super::{Aim, Plan, icons};
-use crate::interactive::{
+use crate::{
     outline::{Step, outline},
     pen::{From, Pen, Stroke, Tints, at, face, mix, stroke},
 };

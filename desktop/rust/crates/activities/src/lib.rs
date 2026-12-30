@@ -15,25 +15,34 @@
 //! is decided in `keating_contracts::activity`, not here. Everything inside the
 //! frame lies on wells and soft lines: no box inside a box.
 
+mod aloud;
 mod attached;
 mod callout;
 mod deck;
 mod exam;
+mod fitted;
 mod frame;
 mod goal;
 mod group;
 mod handoff;
 mod interactive;
 mod map;
+mod memory;
 mod notes;
+mod outline;
 mod page;
 mod parts;
+mod pen;
 mod plan;
+mod plot;
 mod question;
 mod quiz;
 mod resource;
 mod result;
+mod ruler;
+mod simulation;
 mod spans;
+mod table;
 mod task;
 
 use gpui::{
@@ -61,6 +70,7 @@ use plan::PlanView;
 pub use question::QuestionView;
 pub use quiz::QuizView;
 use resource::ResourceView;
+use simulation::SimulationView;
 pub use spans::with_code;
 use task::TaskView;
 pub use task::{Names, names};
@@ -191,6 +201,7 @@ impl Part {
             }
             Node::ConceptMap(map) => Self::looked_at(cx.new(|cx| MapView::new(map.clone(), cx))),
             Node::Interactive(activity) => interactive::part(activity, known, cx),
+            Node::Simulation(model) => Self::live(cx.new(|cx| SimulationView::new(model.clone(), known, cx)), cx),
             _ => ResourceView::new(node, known).map_or(Self::Still, |view| Self::live(cx.new(|_| view), cx)),
         }
     }

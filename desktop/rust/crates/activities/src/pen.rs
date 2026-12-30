@@ -1,14 +1,16 @@
 //! A pen that draws in the pixels of the web app's pictures, wherever the picture stands and however large it is.
 
+use std::{cell::Cell, rc::Rc};
+
 use gpui::{
     App, BorderStyle, Bounds, Font, FontWeight, Hsla, IndentAdjustment, IntoElement, LineFragment, PathBuilder,
     PathStyle, Pixels, Rgba, ShapedLine, SharedString, StrokeOptions, TextAlign, TextRun, Window, canvas, point,
     prelude::*, px, quad, size,
 };
-use keating_contracts::document::chart::{Area, Point};
+use keating_contracts::document::chart::{Area, Point, Size};
 use keating_kit::{ActiveLook as _, dress, fonts};
 
-use super::outline::Step;
+use crate::outline::Step;
 
 /// How large one pixel of the web app is here. It grows with the size that the learner chose for texts.
 pub(crate) fn zoom(window: &Window) -> f32 {
@@ -21,6 +23,34 @@ pub(crate) fn at(x: f32, y: f32) -> Point {
 
 pub(crate) fn distance(from: Point, to: Point) -> f32 {
     (from.x - to.x).hypot(from.y - to.y)
+}
+
+/// Where a drawing stands in the window, and how large a pixel of the web app is there.
+#[derive(Clone, Default)]
+pub(crate) struct Ground(Rc<Cell<(Bounds<Pixels>, f32)>>);
+
+impl Ground {
+    pub fn set(&self, bounds: Bounds<Pixels>, window: &Window) {
+        self.0.set((bounds, zoom(window)));
+    }
+
+    /// An empty sheet that fills its parent, and keeps in mind where that is.
+    pub fn sheet(&self) -> impl IntoElement + use<> {
+        let ground = self.clone();
+        let place = move |bounds, window: &mut Window, _: &mut App| ground.set(bounds, window);
+        canvas(place, |_, (), _, _| {}).absolute().inset_0().size_full()
+    }
+
+    pub fn spot(&self, position: gpui::Point<Pixels>) -> Point {
+        let (bounds, zoom) = self.0.get();
+        let from_corner = position - bounds.origin;
+        at(f32::from(from_corner.x) / zoom, f32::from(from_corner.y) / zoom)
+    }
+
+    pub fn size(&self) -> Size {
+        let (bounds, zoom) = self.0.get();
+        Size { width: f32::from(bounds.size.width) / zoom, height: f32::from(bounds.size.height) / zoom }
+    }
 }
 
 /// A colour with a part of another one in it. As with `color-mix` on the web, it is as clear as both of them together.
@@ -76,6 +106,14 @@ pub(crate) const fn face(size: f32) -> Face {
 }
 
 impl Face {
+    pub const fn mono(self) -> Self {
+        Self { is_mono: true, ..self }
+    }
+
+    pub const fn medium(self) -> Self {
+        Self { weight: dress::MEDIUM, ..self }
+    }
+
     pub const fn strong(self) -> Self {
         Self { weight: dress::SEMIBOLD, ..self }
     }
@@ -166,6 +204,8 @@ impl Stroke {
 pub(crate) struct Pen<'a> {
     corner: gpui::Point<Pixels>,
     zoom: f32,
+    /// How large the picture is.
+    pub size: Size,
     pub window: &'a mut Window,
     pub cx: &'a mut App,
 }
@@ -173,7 +213,8 @@ pub(crate) struct Pen<'a> {
 /// A picture that fills its parent.
 pub(crate) fn picture(zoom: f32, draw: impl FnOnce(&mut Pen) + 'static) -> impl IntoElement {
     let paint = move |bounds: Bounds<Pixels>, (), window: &mut Window, cx: &mut App| {
-        draw(&mut Pen { corner: bounds.origin, zoom, window, cx });
+        let size = Size { width: f32::from(bounds.size.width) / zoom, height: f32::from(bounds.size.height) / zoom };
+        draw(&mut Pen { corner: bounds.origin, zoom, size, window, cx });
     };
     canvas(|_, _, _| (), paint).absolute().inset_0().size_full()
 }
@@ -190,7 +231,8 @@ impl Pen<'_> {
     /// Draws a picture inside this one, with its corner at a spot and some times as large.
     pub fn inside(&mut self, corner: Point, zoom: f32, draw: impl FnOnce(&mut Pen)) {
         let corner = self.place(corner);
-        draw(&mut Pen { corner, zoom: self.zoom * zoom, window: self.window, cx: self.cx });
+        let size = Size { width: self.size.width / zoom, height: self.size.height / zoom };
+        draw(&mut Pen { corner, zoom: self.zoom * zoom, size, window: self.window, cx: self.cx });
     }
 
     /// A line through all of these.

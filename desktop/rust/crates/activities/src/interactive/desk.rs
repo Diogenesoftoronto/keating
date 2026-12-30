@@ -1,20 +1,22 @@
 //! What all of these activities have in common: the frame, the way back, and sharing the work with the tutor.
 
 use gpui::{
-    AnyElement, Context, ElementId, EventEmitter, FocusHandle, IntoElement, Render, Role, SharedString,
-    TestSupportExt as _, Window, component::live_region::LiveRegion, div, prelude::*, px, relative,
+    AnyElement, Context, ElementId, EventEmitter, FocusHandle, IntoElement, Render, Role, SharedString, Window, div,
+    prelude::*, relative,
 };
 use keating_contracts::{
     activity::Deed,
     document::interactive::{Interactive, Share},
     interactive::{Note, Tone, shared},
 };
-use keating_kit::{ActiveLook as _, Dress as _, Glyph, button, hint, named, rem, still_prose, words};
+use keating_kit::{ActiveLook as _, AloudExt as _, Dress as _, Glyph, button, hint, named, rem, still_prose, words};
 
-use super::{hold::Ground, pen::Tints};
 use crate::{
-    Act, Known, Working, frame,
+    Act, Known, Working,
+    aloud::aloud,
+    frame,
     parts::{fact, state},
+    pen::{Ground, Tints},
 };
 
 /// What came of a move, in words for a screen reader.
@@ -217,23 +219,17 @@ impl<K: Kind> Render for Desk<K> {
                 desk.moved(said, cx);
             }));
 
+        // What the learner did on another day is no news.
+        let is_news = matches!(self.sharing, Sharing::Refused | Sharing::Shared);
         let standing = self.standing().map(|(words, tone)| {
             let colour = match tone {
                 Tone::Plain => of.ink_soft,
                 Tone::Good => of.green_deep,
                 Tone::Warning => tints.warn_words,
             };
-            state(words, colour, cx)
+            let standing = state(words, colour, cx);
+            if is_news { standing.aloud().into_any_element() } else { standing.into_any_element() }
         });
-        // Without a role, the box is only there for tests. A screen reader reads out what is in it.
-        let said = div()
-            .id("said")
-            .test_support()
-            .aria_label(self.said.clone())
-            .absolute()
-            .size(px(1.0))
-            .overflow_hidden()
-            .child(LiveRegion::new("aloud", self.said.clone()));
         let brief = self.activity.brief.clone().map(|brief| {
             let id = SharedString::from(format!("brief {}", self.activity.id));
             still_prose(id, brief, cx).text_size(rem(0.625)).line_height(relative(1.55))
@@ -254,7 +250,7 @@ impl<K: Kind> Render for Desk<K> {
             .children(brief)
             .child(frame.footer(share).footer(undo).footer(restart))
             .children(standing)
-            .child(said)
+            .children((!self.said.is_empty()).then(|| aloud(self.said.clone())))
     }
 }
 

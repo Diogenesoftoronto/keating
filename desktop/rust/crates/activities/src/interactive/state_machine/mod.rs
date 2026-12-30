@@ -27,8 +27,10 @@ use keating_kit::{ActiveLook as _, Dress as _, Glyph, button, dress, named, rem,
 
 use super::{
     desk::{Desk, Drawn, Kind, Said},
-    fitted::fitted,
     hold::{Held, Holding, glide, keys},
+};
+use crate::{
+    fitted::fitted,
     pen::{Tints, distance, face, picture, zoom},
 };
 use paint::Paint;

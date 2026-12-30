@@ -5,10 +5,7 @@
 
 mod art;
 mod desk;
-mod fitted;
 mod hold;
-mod outline;
-mod pen;
 mod sort_board;
 mod state_machine;
 
