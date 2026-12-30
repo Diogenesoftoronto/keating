@@ -113,7 +113,7 @@ export function Papers() {
 		void how(forgetting).catch(() => undefined).then(() => loadShelf(Date.now())).then(setShelf);
 	};
 	return <div className="pp-gallery">
-		<AppBar title="Papers" subtitle="Read research, and check what you took from it"><ButtonLink href="/chat" glyph="message" data-collapse="">Chat</ButtonLink></AppBar>
+		<AppBar isSection title="Papers" subtitle="Read research, and check what you took from it" />
 		<main>
 			<header className="pp-hero"><h1>Read any paper</h1>
 				<p>Paste a link. Keating opens the paper with its sections, sources and figures at hand. You guess what it found, read, and answer questions that its own words settle.</p>

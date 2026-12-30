@@ -4,7 +4,7 @@ import { galleryRepo, parseRepoRef, type GalleryCatalogue, type GalleryEntry } f
 import { ForgeMark } from "../components/codebase/ForgeMark";
 import { ago, languageName, plural } from "../components/codebase/labels";
 import { KeatingGlyph } from "../design-system/glyphs";
-import { AppBar, Button, ButtonLink, Chip, ConfirmDialog, IconButton, Loading, Meter } from "../design-system/kit";
+import { AppBar, Button, Chip, ConfirmDialog, IconButton, Loading, Meter } from "../design-system/kit";
 import { useSeo } from "../hooks/useSeo";
 import { codeSplat, repositoryKey, repositoryName, repositorySplat, savedSplat, splatOfKey } from "../keating/codebase/address";
 import { loadCatalogue } from "../keating/codebase/library";
@@ -114,7 +114,7 @@ export function Codebases() {
 		void deleteCodebase(forgetting.key, { progress: withProgress }).catch(() => undefined).then(look);
 	};
 	return <div className="cb-gallery">
-		<AppBar title="Codebases" subtitle="Learn how real software works"><ButtonLink href="/chat" glyph="message" data-collapse="">Chat</ButtonLink></AppBar>
+		<AppBar isSection title="Codebases" subtitle="Learn how real software works" />
 		<main>
 			<header className="cb-hero"><h1>Learn any codebase</h1>
 				<p>Paste a link. Keating reads the repository, then takes you through it: where it starts, what leans on what, and why each part is there. It asks you questions the code itself can settle.</p>

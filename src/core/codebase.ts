@@ -1,6 +1,7 @@
 /** `keating codebase`: a repository read, toured, asked about, searched and compared from the terminal. */
 import { createHash } from "node:crypto";
 import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
 import { join, relative, resolve } from "node:path";
 
 import {
@@ -19,18 +20,26 @@ import { setIn, tellReason, whyCommitted, whyProposed, type ChangeReason } from 
 import { codebasesDir, keatingRoot } from "./paths.js";
 import { color } from "./theme.js";
 
-export interface CodebaseTools {
-  say(line: string): void;
+/** What reading a repository needs, whoever asks for it. */
+export interface ReadingTools {
   /** Shows how far reading a repository is; null takes that away again. */
   progress(line: string | null): void;
-  /** Makes titles stand out. */
-  strong(text: string): string;
-  /** Columns of the terminal. */
-  width: number;
+  /** The same as numbers, for whoever draws it. */
+  watch?(progress: IndexProgress): void;
+  /** Stops the reading. */
+  signal?: AbortSignal;
   fetch?: FetchLike;
   /** For GitHub. */
   token?: string;
   now(): number;
+}
+
+export interface CodebaseTools extends ReadingTools {
+  say(line: string): void;
+  /** Makes titles stand out. */
+  strong(text: string): string;
+  /** Columns of the terminal. */
+  width: number;
 }
 
 const ASKED_KINDS = ["locate", "structure", "trace", "read", "bug-hunt"] as const satisfies readonly QuestionKind[];
@@ -109,7 +118,7 @@ function readArguments(command: Command, args: readonly string[]): { words: stri
 }
 
 /** Where a repository is, before anything of it has been read. */
-interface Place {
+export interface Place {
   /** What to type to mean it again. */
   name: string;
   /** Null for one on a forge. */
@@ -120,8 +129,11 @@ interface Place {
   open(ref: string | null): RepoSource;
 }
 
-async function findPlace(cwd: string, name: string, { fetch, token }: CodebaseTools): Promise<Place> {
-  const folder = resolve(cwd, name);
+/** `~` is read by a shell, and in the terminal interface there is none before the name arrives here. */
+export const folderNamed = (cwd: string, name: string) => resolve(cwd, name.replace(/^~(?=$|[\\/])/, homedir));
+
+export async function findPlace(cwd: string, name: string, { fetch, token }: Pick<ReadingTools, "fetch" | "token">): Promise<Place> {
+  const folder = folderNamed(cwd, name);
   const there = await stat(folder).catch(() => null);
   if (there && !there.isDirectory()) throw new Error(`${name} is a file. Name the folder of its project, or ask keating codebase why ${name}.`);
   if (there) return { name, folder, link: null, open: (ref) => createLocalSource(folder, { ref }) };
@@ -169,17 +181,19 @@ async function hold(path: string, held: Held): Promise<void> {
   for (const { name } of others.sort((a, b) => b.at - a.at).slice(MOST_HELD)) await rm(join(folder, name), { force: true });
 }
 
-const PHASES: Readonly<Record<IndexProgress["phase"], string>> = { resolving: "Finding the commit", listing: "Reading the list of files", fetching: "Reading files", analysing: "Taking the code apart", linking: "Connecting the files" };
+export const PHASES: Readonly<Record<IndexProgress["phase"], string>> = { resolving: "Finding the commit", listing: "Reading the list of files", fetching: "Reading files", analysing: "Taking the code apart", linking: "Connecting the files" };
 
-interface ReadOptions {
+export interface ReadOptions {
   ref?: string | null;
   /** Ask the forge for the newest state, even when it was asked a moment ago. */
   isNew?: boolean;
   /** Another commit of the same repository, whose files need not be read again. */
   beside?: BuiltIndex;
+  /** Hears what was kept from the last time, when the repository has moved on since. */
+  replaced?(older: BuiltIndex): void;
 }
 
-async function read(cwd: string, place: Place, { ref = null, isNew = false, beside }: ReadOptions, { progress, now }: CodebaseTools): Promise<BuiltIndex> {
+export async function read(cwd: string, place: Place, { ref = null, isNew = false, beside, replaced }: ReadOptions, { progress, watch, signal, now }: ReadingTools): Promise<BuiltIndex> {
   const path = heldPath(cwd, place, ref);
   const found = await readHeld(path);
   // What an older Keating made of the same commit says other things. Its files are still the files.
@@ -190,22 +204,27 @@ async function read(cwd: string, place: Place, { ref = null, isNew = false, besi
   const source = place.open(ref);
   progress(PHASES.resolving);
   try {
-    if (held && (await source.describe()).sha === held.index.repo.sha) {
+    if (held && (await source.describe(signal)).sha === held.index.repo.sha) {
       await hold(path, { ...held, at: now() });
       return built(held);
     }
     const known = new Map([...(found ? [built(found)] : []), ...(beside ? [beside] : [])].flatMap(({ blobs, files }) => [...blobs].flatMap(([file, blob]) => files.has(file) ? [[blob, files.get(file)!] as const] : [])));
     const result = await buildCodebaseIndex(source, {
-      known, onProgress: ({ phase, filesDone, filesTotal }) => progress(filesTotal ? `${PHASES[phase]}, ${filesDone} of ${filesTotal}` : PHASES[phase]),
+      known, signal, onProgress: (report) => {
+        const { phase, filesDone, filesTotal } = report;
+        watch?.(report);
+        progress(filesTotal ? `${PHASES[phase]}, ${filesDone} of ${filesTotal}` : PHASES[phase]);
+      },
     });
-    if (!result.index.files.length) throw new Error(`There is nothing in ${place.name} that Keating can read.`);
+    if (found && found.index.repo.sha !== result.index.repo.sha) replaced?.(built(found));
+    if (!result.index.files.length) throw new Error(`There is nothing in ${place.folder ?? place.name} that Keating can read.`);
     await hold(path, { at: now(), index: result.index, repository: result.repository, files: [...result.files], blobs: [...result.blobs] });
     return result;
   } finally { progress(null); }
 }
 
 /** A failure in words that say what to do about it. */
-function explain(error: unknown, { link, name }: Place): unknown {
+export function explain(error: unknown, { link, name }: Pick<Place, "link" | "name">): unknown {
   if (!(error instanceof RepoSourceError) || !link) return error;
   const { detail, message } = error;
   if (detail.code === "rate_limited") {
@@ -222,7 +241,7 @@ function explain(error: unknown, { link, name }: Place): unknown {
 const counted = (count: number, one: string) => `${count.toLocaleString("en-GB")} ${one}${count === 1 ? "" : "s"}`;
 
 /** The folder for what is made from a repository. Its forge is named, except for GitHub. */
-function folderFor(cwd: string, { repo }: CodebaseIndex, out: string | undefined): string {
+export function folderFor(cwd: string, { repo }: CodebaseIndex, out: string | undefined): string {
   if (out) return resolve(cwd, out);
   const parts = repo.kind === "local" ? [repo.name, repo.subpath] : [repo.kind === "github" ? "" : repo.kind, repo.owner ?? "", repo.name, repo.subpath];
   return join(codebasesDir(cwd), topicSlug(parts.join(" "), 120) || "repository");
@@ -243,16 +262,16 @@ export interface Voice { strong(text: string): string; wrap(text: string, indent
 const voiceOf = ({ strong, width }: CodebaseTools): Voice => ({ strong: (text) => strong(plainText(text)), wrap: (text, indent = "") => setIn(plainText(text), indent, Math.max(40, Math.min(width, 100))) });
 
 /** The commit that was read, in words. */
-const stateOf = (repo: CodebaseIndex["repo"]) => repo.dirty ? "The files as they are now, with changes that are not committed" : repo.committedAt ? `Commit ${shortId(repo.sha)} of ${dayOf(repo.committedAt)}` : repo.kind === "local" ? "The files as they are now" : `Commit ${shortId(repo.sha)}`;
+export const stateOf = (repo: CodebaseIndex["repo"]) => repo.dirty ? "The files as they are now, with changes that are not committed" : repo.committedAt ? `Commit ${shortId(repo.sha)} of ${dayOf(repo.committedAt)}` : repo.kind === "local" ? "The files as they are now" : `Commit ${shortId(repo.sha)}`;
 
-const SKIPPED: Readonly<Record<SkipReason, string>> = {
+export const SKIPPED: Readonly<Record<SkipReason, string>> = {
   generated: "written by a program", vendored: "code of others", lockfile: "lists of exact versions", binary: "not text", asset: "pictures, fonts and the like", link: "links to somewhere else", "too-large": "too large",
   "over-file-budget": "more files than Keating reads", "over-byte-budget": "more text than Keating reads", unreadable: "could not be read",
 };
 const MOST_PARTS = 12;
 
 /** "TypeScript 80%, Python 20%, with a little Shell". */
-function mixOf({ languages, lines }: CodebaseIndex["stats"]): string {
+export function mixOf({ languages, lines }: CodebaseIndex["stats"]): string {
   const named = languages.slice(0, 5).map((one) => ({ name: languageName(one.language), share: Math.round(one.lines / Math.max(1, lines) * 100) }));
   const [most, few] = [named.filter(({ share }) => share > 0), named.filter(({ share }) => share === 0).map(({ name }) => name)];
   const main = most.length === 1 ? `${few.length ? "nearly all" : "all"} of it ${most[0]!.name}` : most.map(({ name, share }) => `${name} ${share}%`).join(", ");
@@ -314,7 +333,7 @@ function tellChange({ steps, summary }: ChangeWalkthrough, title: string, why: C
 
 /* What changed */
 
-interface Compared {
+export interface Compared {
   older: BuiltIndex | undefined;
   newer: BuiltIndex;
   title: string;
@@ -342,7 +361,7 @@ async function createdAt(source: RepoSource, name: string): Promise<RepoDescript
   return found;
 }
 
-async function compare(cwd: string, place: Place, [first, second]: readonly string[], tools: CodebaseTools): Promise<Compared> {
+export async function compare(cwd: string, place: Place, [first, second]: readonly string[], tools: ReadingTools): Promise<Compared> {
   const { folder, link } = place;
   const pair = async (from: string | null, to: string | null, title: string, why: ChangeReason | null = null): Promise<Compared> => {
     const newer = await read(cwd, place, { ref: to, isNew: true }, tools);
@@ -372,7 +391,7 @@ async function compare(cwd: string, place: Place, [first, second]: readonly stri
  * finding one takes a few questions more. Without one the learner is asked to
  * look for it, in what `history` says; that is null where nothing was recorded.
  */
-async function withRealChange(course: CodebaseCourse, { index, repository }: BuiltIndex, place: Place, { ref }: Options, { progress }: CodebaseTools): Promise<{ course: CodebaseCourse; history: string | null; trouble?: string }> {
+export async function withRealChange(course: CodebaseCourse, { index, repository }: BuiltIndex, place: Place, { ref }: Pick<Options, "ref">, { progress }: ReadingTools): Promise<{ course: CodebaseCourse; history: string | null; trouble?: string }> {
   const { folder, link } = place;
   const history = link ? `Its commits are listed on [${FORGES[link.forge].name}](${forgeLink(repository)}).` : "`git log --oneline` lists what changed, the newest first.";
   if (!courseLessons(course).some(({ lesson }) => lesson.activities.some((one) => one.kind === "change"))) return { course, history };
@@ -391,7 +410,7 @@ async function withRealChange(course: CodebaseCourse, { index, repository }: Bui
 /* How it came to be */
 
 /** The story of a folder, from what git keeps about it, and where the project is on a forge. */
-async function storyInFolder({ index, files }: BuiltIndex, folder: string, { ref }: Options, { now, progress }: CodebaseTools): Promise<FolderHistory & { story: CodebaseStory }> {
+export async function storyInFolder({ index, files }: BuiltIndex, folder: string, { ref }: Pick<Options, "ref">, { now, progress }: ReadingTools): Promise<FolderHistory & { story: CodebaseStory }> {
   const past = await readFolderHistory(folder, { ref, now, onCommits: (count) => progress(`Reading its history, ${counted(count, "commit")}`) }).finally(() => progress(null));
   // A folder that the repository around it ignores is a project of its own.
   const story = past.subpath === index.repo.subpath ? buildStory(index, files, past.history) : null;
@@ -400,13 +419,13 @@ async function storyInFolder({ index, files }: BuiltIndex, folder: string, { ref
 }
 
 /** The story that was told of this very commit before, when there is one. */
-async function keptStory(folder: string, index: CodebaseIndex): Promise<CodebaseStory | null> {
+export async function keptStory(folder: string, index: CodebaseIndex): Promise<CodebaseStory | null> {
   const kept = await readFile(join(folder, "story.json"), "utf8").then((text): unknown => JSON.parse(text)).catch(() => null);
   return validateCodebaseStory(kept) && isStoryOf(index, kept) ? kept : null;
 }
 
 /** The story of a repository on a forge, which is asked for it once an hour at most, and only when it has enough answers left. */
-async function storyOnForge({ index, files, repository }: BuiltIndex, out: string, { fetch, token, now, progress }: CodebaseTools): Promise<CodebaseStory> {
+export async function storyOnForge({ index, files, repository }: BuiltIndex, out: string, { fetch, token, now, progress }: ReadingTools): Promise<CodebaseStory> {
   const kept = await keptStory(out, index);
   if (kept && now() - Date.parse(kept.readAt) < HOUR) return kept;
   const reader = createHistoryReader({ ...index.repo, host: repository.host }, { fetch, token, now })!;

@@ -44,7 +44,7 @@ describe("CLI command catalog", () => {
     const cli = cliCommandSections().flatMap((section) => section.commands.map((command) => command.usage));
     const shell = shellCommandSections().flatMap((section) => section.commands.map((command) => command.usage));
 
-    expect(cli).toEqual(expect.arrayContaining(["keating due [--readiness]", "keating auto-improve [--cases <JSON pack>] [--force]", "keating setup [--yes]"]));
+    expect(cli).toEqual(expect.arrayContaining(["keating due [--readiness]", "keating auto-improve [--cases <JSON pack>] [--force]", "keating setup [--yes]", "keating profile [--name=NAME]"]));
     expect(shell).toEqual(expect.arrayContaining(["/due", "/auto-improve", "/setup"]));
   });
 });

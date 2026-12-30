@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
-import { classifyPath, homeOf, isExamplePath, languageOfShebang, looksBinary, looksGenerated } from "../shared/codebase/classify.js";
+import { classifyPath, homeOf, isExamplePath, languageOfShebang, looksBinary, looksGenerated, spokenName } from "../shared/codebase/classify.js";
 import { FILE_CATEGORIES } from "../shared/codebase/types.js";
 
 const cases: Array<[string, string, string | null]> = [
@@ -12,6 +12,8 @@ const cases: Array<[string, string, string | null]> = [
   ["src/test/java/org/x/OwnerTests.java", "test", "java"], ["src/OwnerControllerTest.java", "test", "java"], ["spec/helpers_spec.rb", "test", "ruby"],
   ["src/__tests__/a.jsx", "test", "javascript"], ["test/fixtures/data.json", "test", "json"], ["src/latest.ts", "source", "typescript"], ["src/contest.py", "source", "python"],
   ["test-d/index.ts", "test", "typescript"], ["type-tests/get.ts", "test", "typescript"], ["tests-proc-macro/src/lib.rs", "test", "rust"], ["src/test-runner/run.ts", "source", "typescript"],
+  ["fuzzing/inputs/one.json", "config", "json"], ["fuzzing/afl.c", "test", "c"], ["fuzz/fuzz_targets/read.rs", "test", "rust"], ["src/fuzzing/engine.py", "source", "python"], ["fuzz/run.go", "test", "go"],
+  ["test.c", "test", "c"], ["tests.py", "test", "python"], ["src/test.c", "source", "c"],
   ["README.md", "docs", "markdown"], ["LICENSE", "docs", "text"], ["docs/guide.rst", "docs", "restructuredtext"], ["CHANGELOG", "docs", "text"], [".github/CODEOWNERS", "docs", "text"], ["src/history.ts", "source", "typescript"],
   ["package.json", "config", "json"], ["tsconfig.json", "config", "json"], [".eslintrc", "config", "json"], [".npmrc", "config", "ini"], ["vite.config.ts", "config", "typescript"],
   ["Makefile", "build", "makefile"], ["Dockerfile", "build", "dockerfile"], [".github/workflows/ci.yml", "build", "yaml"], ["setup.py", "build", "python"],
@@ -54,6 +56,11 @@ test("a project that lies in such a folder is no example of itself", () => {
   expect(homeOf(files("examples/a/x.ts", "examples/b/y.ts", "docs/z.py"), "")).toBe("examples");
   expect(homeOf(files("README.md"), "docs")).toBe("docs");
   expect([isExamplePath("examples/todo/src/a.ts", "examples/todo"), isExamplePath("examples/todo/demo/a.ts", "examples/todo"), isExamplePath("examples/other/a.ts", "examples/todo")]).toEqual([false, true, true]);
+});
+
+test("a file is called by its own name, or with its folder where many have that name", () => {
+  const spoken = { "src/engine.py": "engine.py", "src/benchmark/mod.rs": "benchmark/mod.rs", "lib/index.js": "lib/index.js", "index.js": "index.js", "pkg/click/__init__.py": "click/__init__.py", "src/maintain.rs": "maintain.rs" };
+  for (const [path, name] of Object.entries(spoken)) expect(spokenName(path)).toBe(name);
 });
 
 test("a shebang names the language of a script without an extension", () => {

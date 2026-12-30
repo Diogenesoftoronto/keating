@@ -20,6 +20,7 @@ import { readable } from "./terminal-words.js";
 import { TuiPromptRecovery } from "./prompt-recovery.js";
 import { loadTuiOnboardingState, shouldShowTuiOnboarding } from "./onboarding.js";
 import { detectTuiEditorMode } from "./editor-mode.js";
+import { createCodebaseDesk } from "../core/codebase-desk.js";
 import { KEATING_VERSION } from "../core/version.js";
 import { loadTuiProfile } from "./profile.js";
 import { listProjectTuiSessions, type TuiSessionInfo } from "./session-browser.js";
@@ -189,6 +190,7 @@ export async function launchOpenTui(cwd: string, initialPrompt?: string, options
     view,
     dialogs,
     surface,
+    codebases: createCodebaseDesk(cwd),
     promptRecovery,
     listSessions,
     openExternalUrl: options.openExternalUrl ?? tryOpenExternalUrl,

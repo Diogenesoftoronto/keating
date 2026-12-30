@@ -12,7 +12,7 @@ import { playCue } from "../../keating/sound/cue";
 import { answerCue } from "../../keating/sound/cue-ids";
 import { CodeSpans, withoutCodeSpans } from "../lesson/CodeSpans";
 import { OpenSourceContext, SourceCitations } from "../lesson/SourceCitations";
-import { CodeExcerpt, type CodeTone } from "./code-text";
+import { CodeExcerpt, GapExcerpt, type CodeTone } from "./code-text";
 import { CodeProse } from "./CodeProse";
 import { useDesk } from "./desk";
 import { WrittenWords } from "./WrittenWords";
@@ -72,7 +72,7 @@ export function QuestionBody({ question, checked, given, onAnswer, onEnter, onHi
 		onAnswer({ questionId: question.question.id, type: "choice", optionIds: [choice] });
 	};
 	return <>
-		{code && !lines && <CodeExcerpt text={code.text} path={code.path} language={code.language} startLine={code.startLine} tones={tones} label={`Code for this question, from ${code.path}`} />}
+		{code && !lines && <GapExcerpt code={code} isTold={checked} tones={tones} label={`Code for this question, from ${code.path}`} />}
 		{lines ? <>
 			<p className="cb-prompt" id={`${question.id}-prompt`}><CodeSpans text={question.question.prompt} /></p>
 			<CodeExcerpt text={code!.text} path={code!.path} language={code!.language} startLine={code!.startLine} tones={tones} label={withoutCodeSpans(question.question.prompt)} onPick={pick} picked={pickedLine} disabled={checked} />
