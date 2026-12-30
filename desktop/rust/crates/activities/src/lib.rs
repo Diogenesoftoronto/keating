@@ -1,13 +1,17 @@
 //! Draws what a lesson can hold besides text: questions, quizzes, callouts.
 //!
-//! An [`Activity`] is a view of one document. It asks for nothing and saves
-//! nothing: when the learner has finished something, it emits a [`Done`], and the
-//! lesson passes that on to the tutor and to the store.
+//! An [`Activity`] is a view of one document with what the learner did in it. It
+//! saves nothing and tells nobody: when the learner does something, it emits an
+//! [`Act`]. The lesson saves that, tells the tutor, and gives the view what is
+//! saved now. Only then a part says that it is done, so that no learner believes
+//! in an answer that is not kept.
 //!
 //! ## A new kind
 //!
 //! Each kind of node has a module of its own with a GPUI view. To add one, write
-//! the module and give its node an arm in [`Part::new`]. Everything inside the
+//! the module, implement [`Working`] for the view, and give its node an arm in
+//! [`Part::new`]. What can be done, what is saved of it and what the tutor hears
+//! is decided in `keating_contracts::activity`, not here. Everything inside the
 //! frame lies on wells and soft lines: no box inside a box.
 
 mod callout;
@@ -16,16 +20,16 @@ mod question;
 mod quiz;
 mod spans;
 
-use std::sync::Arc;
-
 use gpui::{
-    AnyView, App, AppContext as _, Context, Entity, EventEmitter, IntoElement, Render, Window, div, prelude::*,
+    AnyElement, AnyView, App, AppContext as _, Context, Entity, EventEmitter, IntoElement, Render, SharedString,
+    Window, div, prelude::*,
 };
 use keating_contracts::{
-    document::{Document, Node},
-    question::{Answer, Grade},
+    activity::{Deed, Work},
+    document::Node,
+    question::Grade,
 };
-use keating_kit::{rem, still_prose, words};
+use keating_kit::{rem, still_prose, warning, words};
 
 pub use frame::{Frame, frame};
 pub use question::QuestionView;
@@ -34,117 +38,114 @@ pub use spans::with_code;
 
 /// What the learner did with a part of an activity.
 #[derive(Clone, Debug, PartialEq)]
-pub enum Done {
-    /// Answered a question that stands alone.
-    Answered { node: String, answer: Answer },
-    /// Handed in a quiz.
-    Quiz(quiz::Result),
+pub struct Act {
+    /// The part.
+    pub node: String,
+    pub deed: Deed,
+    /// The same in a short sentence, for the tutor.
+    pub sentence: String,
 }
 
-impl Done {
-    /// What the tutor reads about it, as a message of the learner.
-    pub fn words(&self, document: &Document) -> String {
-        let question = |id: &str| {
-            document.nodes.iter().find_map(|node| match node {
-                Node::Question(question) if question.id == id => Some(question),
-                Node::Quiz(quiz) => quiz.questions.iter().find(|question| question.id == id),
-                _ => None,
-            })
-        };
-        let line = |id: &str, answer: &Answer| {
-            let Some(question) = question(id) else { return String::new() };
-            let labels = |ids: &[String]| {
-                let choices = question.choices.iter().flatten().filter(|choice| ids.contains(&choice.id));
-                choices.map(|choice| choice.label.as_str()).collect::<Vec<_>>().join(", ")
-            };
-            let said = match answer {
-                Answer::Choice { option_ids, text } => [labels(option_ids), text.clone().unwrap_or_default()]
-                    .into_iter()
-                    .filter(|part| !part.is_empty())
-                    .collect::<Vec<_>>()
-                    .join("; "),
-                answer => answer.saved(),
-            };
-            format!("{}\n> {said}", question.prompt)
-        };
-        match self {
-            Self::Answered { node, answer } => line(node, answer),
-            Self::Quiz(result) => {
-                let lines = result.answers.iter().map(|(id, answer)| line(id, answer));
-                format!("I finished the quiz ({}).\n\n{}", result.result_id, lines.collect::<Vec<_>>().join("\n\n"))
-            }
-        }
-    }
-}
-
-/// What is known of an activity from before: answers that were given, grades that came back.
-#[derive(Clone, Debug, Default)]
+/// What is known of an activity: what the learner did in it, and what the tutor said about it.
+#[derive(Clone, Debug)]
 pub struct Known {
-    pub done: Vec<Done>,
-    /// The tutor's grades, with the name of the quiz they belong to.
-    pub grades: Vec<(String, Vec<Grade>)>,
+    pub work: Work,
+    /// The tutor's grades, each with the name of the quiz that it belongs to.
+    pub grades: Vec<(String, Grade)>,
+}
+
+/// A part in which the learner does something.
+trait Working: Render + EventEmitter<Act> {
+    /// Brings the part up to date with what is saved. This is called after every
+    /// deed: one that is not in `known` could not be kept, and the part is open again.
+    fn show(&mut self, known: &Known, cx: &mut Context<Self>)
+    where
+        Self: Sized;
 }
 
 /// One document of a lesson.
 pub struct Activity {
-    document: Arc<Document>,
+    known: Known,
     parts: Vec<Part>,
+    /// What the learner did and nobody has kept yet. A button that is pressed twice does nothing twice.
+    waiting: Vec<Act>,
+    /// Why the last deed was not kept.
+    trouble: Option<SharedString>,
 }
 
-impl EventEmitter<Done> for Activity {}
+impl EventEmitter<Act> for Activity {}
 
 impl Activity {
-    pub fn new(document: Arc<Document>, known: &Known, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let parts = document.nodes.iter().map(|node| Part::new(node, &document.id, known, window, cx)).collect();
-        Self { document, parts }
+    pub fn new(known: Known, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let document = known.work.document.clone();
+        let parts = document.nodes.iter().map(|node| Part::new(node, &known, window, cx)).collect();
+        Self { known, parts, waiting: Vec::new(), trouble: None }
     }
 
-    pub fn document(&self) -> &Arc<Document> {
-        &self.document
+    /// Shows what is saved now.
+    pub fn take(&mut self, known: Known, cx: &mut Context<Self>) {
+        (self.known, self.trouble) = (known, None);
+        self.show_all(cx);
     }
 
-    /// Shows the tutor's grades for a quiz that was handed in.
-    pub fn take_grades(&mut self, quiz: &str, grades: &[Grade], cx: &mut Context<Self>) {
+    /// Says why the last deed was not kept. The learner's work is still there, and can be sent again.
+    pub fn refuse(&mut self, reason: SharedString, cx: &mut Context<Self>) {
+        self.trouble = Some(reason);
+        self.show_all(cx);
+    }
+
+    fn show_all(&mut self, cx: &mut Context<Self>) {
+        self.waiting.clear();
         for part in &self.parts {
-            if let Part::Quiz(view) = part {
-                view.update(cx, |view, cx| view.take_grades(quiz, grades, cx));
+            if let Part::Live { show, .. } = part {
+                show(&self.known, cx);
             }
         }
+        cx.notify();
     }
 }
 
 enum Part {
-    /// It never changes, so it is drawn from the document.
+    /// Nothing can be done with it, so it is drawn from the document.
     Still,
-    Question(Entity<QuestionView>),
-    Quiz(Entity<QuizView>),
+    Live {
+        view: AnyView,
+        show: Show,
+    },
 }
 
+/// [`Working::show`] of a view, whatever kind it is.
+type Show = Box<dyn Fn(&Known, &mut App)>;
+
 impl Part {
-    fn new(node: &Node, document: &str, known: &Known, window: &mut Window, cx: &mut Context<Activity>) -> Self {
+    fn new(node: &Node, known: &Known, window: &mut Window, cx: &mut Context<Activity>) -> Self {
         match node {
             Node::Question(question) => {
-                let answer = known.done.iter().rev().find_map(|done| match done {
-                    Done::Answered { node, answer } if *node == question.id => Some(answer.clone()),
-                    _ => None,
-                });
-                let view = cx.new(|cx| QuestionView::alone(question.clone(), answer, window, cx));
-                cx.subscribe(&view, |_, _, done: &Done, cx| cx.emit(done.clone())).detach();
-                Self::Question(view)
+                Self::live(cx.new(|cx| QuestionView::alone(question.clone(), known, window, cx)), cx)
             }
-            Node::Quiz(quiz) => {
-                let view = cx.new(|cx| QuizView::new(quiz.clone(), document, known, window, cx));
-                cx.subscribe(&view, |_, _, done: &Done, cx| cx.emit(done.clone())).detach();
-                Self::Quiz(view)
-            }
+            Node::Quiz(quiz) => Self::live(cx.new(|cx| QuizView::new(quiz.clone(), known, window, cx)), cx),
             _ => Self::Still,
         }
     }
 
-    fn view(&self, node: &Node, cx: &App) -> gpui::AnyElement {
+    fn live<V: Working>(view: Entity<V>, cx: &mut Context<Activity>) -> Self {
+        cx.subscribe(&view, |activity, _, act: &Act, cx| {
+            if !activity.waiting.contains(act) {
+                activity.waiting.push(act.clone());
+                activity.trouble = None;
+                cx.emit(act.clone());
+                cx.notify();
+            }
+        })
+        .detach();
+        let shown = view.clone();
+        let show = move |known: &Known, cx: &mut App| shown.update(cx, |view, cx| view.show(known, cx));
+        Self::Live { view: view.into(), show: Box::new(show) }
+    }
+
+    fn draw(&self, node: &Node, cx: &App) -> AnyElement {
         match (self, node) {
-            (Self::Question(view), _) => AnyView::from(view.clone()).into_any_element(),
-            (Self::Quiz(view), _) => AnyView::from(view.clone()).into_any_element(),
+            (Self::Live { view, .. }, _) => view.clone().into_any_element(),
             (Self::Still, Node::Markdown(text)) => {
                 still_prose(gpui::ElementId::Name(text.id.clone().into()), text.markdown.clone(), cx).into_any_element()
             }
@@ -159,7 +160,12 @@ const NOT_YET: &str =
 
 impl Render for Activity {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let parts = self.parts.iter().zip(&self.document.nodes).map(|(part, node)| part.view(node, cx));
-        div().flex().flex_col().gap(rem(0.48)).children(parts.collect::<Vec<_>>())
+        let parts = self.parts.iter().zip(&self.known.work.document.nodes).map(|(part, node)| part.draw(node, cx));
+        div()
+            .flex()
+            .flex_col()
+            .gap(rem(0.48))
+            .children(parts.collect::<Vec<_>>())
+            .children(self.trouble.clone().map(|trouble| warning(trouble, cx)))
     }
 }

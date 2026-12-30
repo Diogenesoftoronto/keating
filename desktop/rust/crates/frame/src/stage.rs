@@ -4,13 +4,17 @@
 use std::{path::Path, sync::Arc, time::Duration};
 
 use gpui::{App, Pixels, Size, Window};
-use keating_contracts::message::Message;
+use keating_contracts::message::{Message, Role};
 use keating_kit::studio::{Stage, Studio};
 use keating_store::fake::Memory;
-use keating_tutor::answers::{Answers, Boxed, Live, Step};
+use keating_tutor::{
+    answer::Change,
+    answers::{Answers, Boxed, Live, Step},
+};
+use serde_json::Value;
 use tokio::runtime::Runtime;
 
-use crate::{Place, Screen, Shell, shell};
+use crate::{ActiveKeating as _, Place, Screen, Shell, keys, shell};
 
 /// The app of a test, with its own empty data folder.
 pub struct Theatre {
@@ -55,6 +59,13 @@ impl Theatre {
         self.folder.path()
     }
 
+    /// Gives the learner a key, so that the tutor can answer.
+    pub fn connect(&mut self) {
+        let store = self.studio.cx.update(|cx| cx.keating().store.clone());
+        self.runtime.block_on(store.keys().set("anthropic", "not-a-real-key")).expect("the key is saved");
+        self.studio.cx.update(|cx| keys::refresh(cx).detach());
+    }
+
     pub fn open(&mut self, place: Place, size: Size<Pixels>) -> Stage<Shell> {
         self.studio.open(size, move |window, cx| shell(place, window, cx))
     }
@@ -75,29 +86,78 @@ impl Theatre {
     }
 }
 
+/// What the tutor said last in the lesson that was opened last. Empty until it is done with it. For
+/// [`Theatre::until`].
+pub fn last_answer(cx: &App) -> String {
+    let lesson = cx.keating().lessons.read(cx).last().map(|lesson| lesson.read(cx)).filter(|lesson| !lesson.is_busy());
+    lesson.and_then(|lesson| lesson.last_reply()).map(|reply| reply.read(cx).text()).unwrap_or_default()
+}
+
 /// A tutor that gives these answers one after the other, word by word.
 pub struct Script(pub Vec<String>);
 
+/// The same with tools: each line is one step of the tutor.
+pub struct Play(pub Vec<Line>);
+
+pub enum Line {
+    Say(&'static str),
+    /// Uses a tool with these arguments. The next line comes when the tool has answered.
+    Use(&'static str, Value),
+    /// Decides when it is its turn, by what the tutor was told.
+    Then(fn(&Step) -> Line),
+}
+
 impl Answers for Script {
     fn answer<'a>(&'a self, step: Step, live: &'a mut dyn Live) -> Boxed<'a, Message> {
+        let text = self.0.get(turn(&step)).map(String::as_str);
+        Box::pin(async move { say(&step, text, live).await })
+    }
+}
+
+impl Answers for Play {
+    fn answer<'a>(&'a self, step: Step, live: &'a mut dyn Live) -> Boxed<'a, Message> {
         Box::pin(async move {
-            use keating_contracts::message::Role;
-            use keating_tutor::answer::Change;
-            let turn = step.messages.iter().filter(|message| message.role() == Role::Assistant).count();
-            let text = self.0.get(turn).map_or("I have nothing more to say.", String::as_str);
+            let turn = turn(&step);
+            let decided = match self.0.get(turn) {
+                Some(Line::Then(decide)) => Some(decide(&step)),
+                _ => None,
+            };
+            let (name, arguments) = match decided.as_ref().or_else(|| self.0.get(turn)) {
+                Some(Line::Use(name, arguments)) => (*name, arguments.clone()),
+                Some(Line::Say(text)) => return say(&step, Some(text), live).await,
+                Some(Line::Then(_)) | None => return say(&step, None, live).await,
+            };
             let mut message = Message::answer(&step.model, crate::now());
-            let mut tell = |change: Change| {
+            let id = format!("call_{turn}");
+            for change in [Change::ToolCallStarted(0, id, name.to_owned()), Change::ToolCallEnded(0, arguments)] {
                 change.apply(&mut message);
                 live.changed(change);
-            };
-            tell(Change::TextStarted(0));
-            for word in text.split_inclusive(' ') {
-                tell(Change::Text(0, word.to_owned()));
-                tokio::time::sleep(Duration::from_millis(1)).await;
             }
-            tell(Change::TextEnded(0));
-            message.set("stopReason", "stop");
+            message.set("stopReason", "toolUse");
             message
         })
     }
+}
+
+/// How often the tutor has spoken before.
+fn turn(step: &Step) -> usize {
+    step.messages.iter().filter(|message| message.role() == Role::Assistant).count()
+}
+
+async fn say(step: &Step, text: Option<&str>, live: &mut dyn Live) -> Message {
+    let mut message = Message::answer(&step.model, crate::now());
+    // A question beside the lesson, such as the one for a title, is not in the script.
+    let text = if step.session.is_empty() { "" } else { text.unwrap_or("I have nothing more to say.") };
+    let mut tell = |change: Change| {
+        change.apply(&mut message);
+        live.changed(change);
+    };
+    tell(Change::TextStarted(0));
+    for word in text.split_inclusive(' ') {
+        tell(Change::Text(0, word.to_owned()));
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+    tell(Change::TextEnded(0));
+    message.set("stopReason", "stop");
+    message
 }

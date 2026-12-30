@@ -21,26 +21,32 @@
 //! `keating_frame::stage` opens it in a test, without a window.
 
 mod clock;
+mod exercise;
 mod keating;
 pub mod keys;
 mod lesson;
 mod look;
 pub mod models;
-mod place;
+pub mod place;
 mod reply;
+mod row;
 mod shell;
 #[cfg(feature = "driver")]
 pub mod stage;
+mod subject;
 mod work;
 
 pub use clock::{day_or_time, now};
+pub use exercise::{Exercise, ExerciseEvent};
 pub use keating::{ActiveKeating, Keating, init};
 pub use keys::Connected;
-pub use lesson::{Lesson, LessonEvent, Lessons, Mood, Row, sentence};
+pub use lesson::{Draft, Lesson, LessonEvent, Lessons, Mood, sentence};
 pub use look::{PROFILE, Theme};
 pub use place::{Place, Screen, go, go_back};
 pub use reply::{Reply, Shown, ToolUse};
+pub use row::{Deed, Row, Said};
 pub use shell::{Back, CloseWindow, Larger, Open, Quit, Shell, Smaller, UsualSize, everywhere, shell};
+pub use subject::{Citations, Subject};
 pub use work::work;
 
 /// Whether something was saved, and if not, why.
