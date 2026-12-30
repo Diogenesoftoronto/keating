@@ -1,0 +1,347 @@
+{
+ "web.apkg": {
+  "decks": [
+   {
+    "id": "anki-deck-1003146323979",
+    "topic": "Tides",
+    "slug": "anki-sea-tides-1003146323979",
+    "title": "Sea::Tides",
+    "description": "Imported from Anki · 2 cards",
+    "anki": {
+     "deckId": 1003146323979
+    },
+    "cards": [
+     {
+      "id": "anki-card-1002936331271",
+      "front": "New",
+      "back": "Card",
+      "tags": [],
+      "anki": {
+       "noteGuid": "keating-two",
+       "noteId": 1000989052265,
+       "cardId": 1002936331271,
+       "deckId": 1003146323979
+      },
+      "srs": {
+       "ease": 2.5,
+       "intervalDays": 0,
+       "reps": 0,
+       "lapses": 0,
+       "dueAt": 1787616000000,
+       "lastReviewedAt": 0,
+       "lastRating": null
+      },
+      "createdAt": 1787616000000,
+      "updatedAt": 1787616000000
+     },
+     {
+      "id": "anki-card-1003663887565",
+      "front": "Why **two** tides?",
+      "back": "Two bulges \\(d^{-3}\\)",
+      "tags": [
+       "sea",
+       "moon"
+      ],
+      "anki": {
+       "noteGuid": "keating-one",
+       "noteId": 1000922214959,
+       "cardId": 1003663887565,
+       "deckId": 1003146323979
+      },
+      "srs": {
+       "ease": 2.35,
+       "intervalDays": 6,
+       "reps": 2,
+       "lapses": 1,
+       "dueAt": 1787788800000,
+       "lastReviewedAt": 0,
+       "lastRating": null
+      },
+      "createdAt": 1787616000000,
+      "updatedAt": 1787616000000
+     }
+    ],
+    "createdAt": 1787616000000,
+    "updatedAt": 1787616000000
+   }
+  ],
+  "cardCount": 2,
+  "mediaCount": 0,
+  "warnings": [],
+  "collectionFormat": "collection.anki21"
+ },
+ "old.apkg": {
+  "decks": [
+   {
+    "id": "anki-deck-9",
+    "topic": "Anki deck 9",
+    "slug": "anki-anki-deck-9-9",
+    "title": "Anki deck 9",
+    "description": "Imported from Anki · 2 cards",
+    "anki": {
+     "deckId": 9
+    },
+    "cards": [
+     {
+      "id": "anki-card-13",
+      "front": "Learning",
+      "back": "now",
+      "tags": [],
+      "anki": {
+       "noteGuid": "g4",
+       "noteId": 4,
+       "cardId": 13,
+       "deckId": 9
+      },
+      "srs": {
+       "ease": 2.5,
+       "intervalDays": 0,
+       "reps": 1,
+       "lapses": 0,
+       "dueAt": 1787616600000,
+       "lastReviewedAt": 0,
+       "lastRating": null
+      },
+      "createdAt": 1787616000000,
+      "updatedAt": 1787616000000
+     },
+     {
+      "id": "anki-card-14",
+      "front": "What is a cell?",
+      "back": "The unit of life\na cell",
+      "tags": [
+       "bio",
+       "basics"
+      ],
+      "anki": {
+       "noteGuid": "g1",
+       "noteId": 1,
+       "cardId": 14,
+       "deckId": 9
+      },
+      "srs": {
+       "ease": 2.5,
+       "intervalDays": 4,
+       "reps": 3,
+       "lapses": 0,
+       "dueAt": 1786752000000,
+       "lastReviewedAt": 0,
+       "lastRating": null
+      },
+      "createdAt": 1787615950000,
+      "updatedAt": 1787615950000
+     }
+    ],
+    "createdAt": 1787615950000,
+    "updatedAt": 1787616000000
+   },
+   {
+    "id": "anki-deck-77",
+    "topic": "Cells",
+    "slug": "anki-biology-cells-77",
+    "title": "Biology::Cells",
+    "description": "Imported from Anki · 2 cards",
+    "anki": {
+     "deckId": 77
+    },
+    "cards": [
+     {
+      "id": "anki-card-10",
+      "front": "What is a cell?",
+      "back": "The unit of life\na cell",
+      "tags": [
+       "bio",
+       "basics"
+      ],
+      "anki": {
+       "noteGuid": "g1",
+       "noteId": 1,
+       "cardId": 10,
+       "deckId": 77
+      },
+      "srs": {
+       "ease": 2.3,
+       "intervalDays": 12,
+       "reps": 5,
+       "lapses": 1,
+       "dueAt": 1787875200000,
+       "lastReviewedAt": 0,
+       "lastRating": null
+      },
+      "createdAt": 1787615950000,
+      "updatedAt": 1787615950000
+     },
+     {
+      "id": "anki-card-11",
+      "front": "The [organelle] makes […].",
+      "back": "The mitochondrion makes ATP.\n\nExtra & more",
+      "tags": [],
+      "anki": {
+       "noteGuid": "g2",
+       "noteId": 2,
+       "cardId": 11,
+       "deckId": 77
+      },
+      "srs": {
+       "ease": 2.5,
+       "intervalDays": 0,
+       "reps": 0,
+       "lapses": 0,
+       "dueAt": 1787616000000,
+       "lastReviewedAt": 0,
+       "lastRating": null
+      },
+      "createdAt": 1787615950000,
+      "updatedAt": 1787615950000
+     }
+    ],
+    "createdAt": 1787615950000,
+    "updatedAt": 1787616000000
+   }
+  ],
+  "cardCount": 4,
+  "mediaCount": 1,
+  "warnings": [
+   "1 card was skipped because a front or back was empty.",
+   "Card media and template styling were not imported; Keating keeps the review text safe and local."
+  ],
+  "collectionFormat": "collection.anki2"
+ },
+ "modern.apkg": {
+  "decks": [
+   {
+    "id": "anki-deck-9",
+    "topic": "Anki deck 9",
+    "slug": "anki-anki-deck-9-9",
+    "title": "Anki deck 9",
+    "description": "Imported from Anki · 2 cards",
+    "anki": {
+     "deckId": 9
+    },
+    "cards": [
+     {
+      "id": "anki-card-13",
+      "front": "Learning",
+      "back": "now",
+      "tags": [],
+      "anki": {
+       "noteGuid": "g4",
+       "noteId": 4,
+       "cardId": 13,
+       "deckId": 9
+      },
+      "srs": {
+       "ease": 2.5,
+       "intervalDays": 0,
+       "reps": 1,
+       "lapses": 0,
+       "dueAt": 1787616600000,
+       "lastReviewedAt": 0,
+       "lastRating": null
+      },
+      "createdAt": 1787616000000,
+      "updatedAt": 1787616000000
+     },
+     {
+      "id": "anki-card-14",
+      "front": "What is a cell?",
+      "back": "The unit of life\na cell",
+      "tags": [
+       "bio",
+       "basics"
+      ],
+      "anki": {
+       "noteGuid": "g1",
+       "noteId": 1,
+       "cardId": 14,
+       "deckId": 9
+      },
+      "srs": {
+       "ease": 2.5,
+       "intervalDays": 4,
+       "reps": 3,
+       "lapses": 0,
+       "dueAt": 1786752000000,
+       "lastReviewedAt": 0,
+       "lastRating": null
+      },
+      "createdAt": 1787615950000,
+      "updatedAt": 1787615950000
+     }
+    ],
+    "createdAt": 1787615950000,
+    "updatedAt": 1787616000000
+   },
+   {
+    "id": "anki-deck-77",
+    "topic": "Cells",
+    "slug": "anki-biology-cells-77",
+    "title": "Biology::Cells",
+    "description": "Imported from Anki · 2 cards",
+    "anki": {
+     "deckId": 77
+    },
+    "cards": [
+     {
+      "id": "anki-card-10",
+      "front": "What is a cell?",
+      "back": "The unit of life\na cell",
+      "tags": [
+       "bio",
+       "basics"
+      ],
+      "anki": {
+       "noteGuid": "g1",
+       "noteId": 1,
+       "cardId": 10,
+       "deckId": 77
+      },
+      "srs": {
+       "ease": 2.3,
+       "intervalDays": 12,
+       "reps": 5,
+       "lapses": 1,
+       "dueAt": 1787875200000,
+       "lastReviewedAt": 0,
+       "lastRating": null
+      },
+      "createdAt": 1787615950000,
+      "updatedAt": 1787615950000
+     },
+     {
+      "id": "anki-card-11",
+      "front": "The [organelle] makes […].",
+      "back": "The mitochondrion makes ATP.\n\nExtra & more",
+      "tags": [],
+      "anki": {
+       "noteGuid": "g2",
+       "noteId": 2,
+       "cardId": 11,
+       "deckId": 77
+      },
+      "srs": {
+       "ease": 2.5,
+       "intervalDays": 0,
+       "reps": 0,
+       "lapses": 0,
+       "dueAt": 1787616000000,
+       "lastReviewedAt": 0,
+       "lastRating": null
+      },
+      "createdAt": 1787615950000,
+      "updatedAt": 1787615950000
+     }
+    ],
+    "createdAt": 1787615950000,
+    "updatedAt": 1787616000000
+   }
+  ],
+  "cardCount": 4,
+  "mediaCount": 1,
+  "warnings": [
+   "1 card was skipped because a front or back was empty.",
+   "Card media and template styling were not imported; Keating keeps the review text safe and local."
+  ],
+  "collectionFormat": "collection.anki21b"
+ }
+}

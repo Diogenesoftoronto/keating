@@ -6,6 +6,7 @@ use keating_contracts::{
     learning::cards::{Card, Deck, Sides},
     srs::Rating,
 };
+use keating_core::failure::told;
 use keating_store::{
     fake::Memory,
     learning::{CARD_REVIEWS, VERIFICATIONS},
@@ -68,4 +69,25 @@ async fn an_open_check_can_be_done_and_opened_again() {
     learning.complete_check("v", false).await.unwrap();
     assert_eq!(learning.get(VERIFICATIONS, "v").await.unwrap(), Some(check));
     assert!(learning.complete_check("gone", true).await.is_err());
+}
+
+#[tokio::test]
+async fn a_screen_can_go_on_while_the_disk_is_full() {
+    let folder = tempfile::tempdir().unwrap();
+    let memory = Arc::new(Memory::default());
+    memory.set_time(NOW);
+    let store = memory.store(folder.path());
+    store.ready().await.unwrap();
+    store.learning().save_deck(deck()).await.unwrap();
+    memory.refuse(Some(told("The disk is full.")));
+    let outcome = store.learning().at_once().review_card("tides", "one", Rating::Good, None).await.unwrap();
+    // It holds here, the window is told, and it is written once when there is space again.
+    assert_eq!(store.learning().decks().await.unwrap()[0].cards[0].srs, outcome.next);
+    store.trouble().wait_for(Option::is_some).await.unwrap();
+    assert_eq!(memory.get("keating-db/decks", "tides").unwrap()["cards"][0]["srs"]["reps"], 0);
+    memory.refuse(None);
+    store.close().await.unwrap();
+    assert_eq!(memory.get("keating-db/decks", "tides").unwrap()["cards"][0]["srs"]["reps"], 1);
+    // What cannot be done at all is still said.
+    assert!(store.learning().at_once().review_card("tides", "gone", Rating::Good, None).await.is_err());
 }

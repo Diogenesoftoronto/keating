@@ -93,6 +93,8 @@ pub struct Learning {
     clock: Clock,
     /// Held while a deed is taken, so that the same one is not taken twice at once.
     taking: Arc<Mutex<()>>,
+    /// Whether a change is done as soon as it holds here, before it is on the disk.
+    is_at_once: bool,
 }
 
 pub(crate) type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
@@ -239,7 +241,20 @@ pub struct Reaction<'a> {
 
 impl Learning {
     pub(crate) fn new(writer: Writer, clock: Clock) -> Self {
-        Self { shelves: Arc::default(), writer, changes: watch::Sender::default(), clock, taking: Arc::default() }
+        Self {
+            shelves: Arc::default(),
+            writer,
+            changes: watch::Sender::default(),
+            clock,
+            taking: Arc::default(),
+            is_at_once: false,
+        }
+    }
+
+    /// The same records, for a screen that does not wait for the disk. What cannot be written now is kept and tried
+    /// again, and the window says so for as long as it lasts. So a learner must not be asked to do it a second time.
+    pub fn at_once(&self) -> Self {
+        Self { is_at_once: true, ..self.clone() }
     }
 
     /// Counts the changes, for whoever shows something of it.
@@ -278,7 +293,9 @@ impl Learning {
             }
         }
         self.changes.send_modify(|count| *count += 1);
-        written.await?;
+        if !self.is_at_once {
+            written.await?;
+        }
         Ok(result)
     }
 

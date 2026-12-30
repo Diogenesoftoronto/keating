@@ -130,7 +130,7 @@ fn checksum(text: &str) -> i64 {
 }
 
 /// `50,000`
-fn thousands(number: usize) -> String {
+pub fn thousands(number: usize) -> String {
     let digits = number.to_string();
     let mut written = String::new();
     for (index, digit) in digits.chars().enumerate() {
