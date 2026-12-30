@@ -10,7 +10,7 @@ use std::{
     sync::{Arc, LazyLock},
 };
 
-use keating_core::failure::Result;
+use keating_core::{failure::Result, workspace::Workspace};
 use keating_store::Store;
 use serde::Deserialize;
 use serde_json::Value;
@@ -22,6 +22,7 @@ use crate::{
 
 mod grading;
 mod learner;
+mod workspace;
 
 #[derive(Deserialize)]
 struct Recorded {
@@ -66,6 +67,15 @@ pub fn of_a_lesson(store: &Store) -> Vec<Arc<dyn Tool>> {
         recorded("set_learner_goal", store, learner::set_goal),
         recorded("update_goal_step", store, learner::update_goal_step),
         recorded("revise_study_plan", store, learner::revise_study_plan),
+    ]
+}
+
+/// The tools for a folder on this computer. Its programs run with the learner's own rights.
+pub fn of_a_workspace(workspace: &Arc<Workspace>) -> Vec<Arc<dyn Tool>> {
+    vec![
+        recorded("workspace_inspect", workspace, workspace::inspect),
+        recorded("workspace_exec", workspace, workspace::execute),
+        recorded("workspace_change", workspace, workspace::change),
     ]
 }
 
