@@ -37,6 +37,7 @@ test("prose keeps its code spans and loses all other mark-up", () => {
     ["<Note kind=\"tip\">short</Note> of the <para>rest</para>", "short of the rest"],
     // Links in doc comments: the label, or else the name as code.
     ["all {@link Vet Vet's} and {@link Vet#visits|visits}", "all Vet's and visits"],
+    ["read with [Source.select], as [`Source`] says in [Vec::push] and [1.0, 2.0]", "read with `Source.select`, as `Source` says in Vec::push and [1.0, 2.0]"],
     ["see {@link #visits}, {@link Vet#visits(int)} and {@code a < b}", "see `visits`, `Vet.visits(int)` and `a < b`"],
     ["as {@link https://x.org/spec the spec} and {@link https://x.org/a} say", "as the spec and https://x.org/a say"],
   ];
