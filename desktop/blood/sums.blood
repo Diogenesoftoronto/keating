@@ -2,7 +2,7 @@
 /// and below the line.
 namespace keating
 
-const SUM_SIGNS: [(str, str); 96] = [
+const SUM_SIGNS: [(str, str); 144] = [
     ("alpha", "α"), ("beta", "β"), ("gamma", "γ"), ("delta", "δ"), ("epsilon", "ε"), ("varepsilon", "ε"), ("zeta", "ζ"), ("eta", "η"), ("theta", "θ"), ("iota", "ι"),
     ("kappa", "κ"), ("lambda", "λ"), ("mu", "μ"), ("nu", "ν"), ("xi", "ξ"), ("pi", "π"), ("rho", "ρ"), ("sigma", "σ"), ("tau", "τ"), ("phi", "φ"), ("varphi", "φ"), ("chi", "χ"),
     ("psi", "ψ"), ("omega", "ω"), ("Gamma", "Γ"), ("Delta", "Δ"), ("Theta", "Θ"), ("Lambda", "Λ"), ("Xi", "Ξ"), ("Pi", "Π"), ("Sigma", "Σ"), ("Phi", "Φ"), ("Psi", "Ψ"), ("Omega", "Ω"),
@@ -12,6 +12,11 @@ const SUM_SIGNS: [(str, str); 96] = [
     ("subset", " ⊂ "), ("subseteq", " ⊆ "), ("cup", " ∪ "), ("cap", " ∩ "), ("emptyset", "∅"), ("forall", "∀"), ("exists", "∃"), ("neg", "¬"), ("land", " ∧ "), ("lor", " ∨ "),
     ("ldots", "…"), ("dots", "…"), ("cdots", "⋯"), ("circ", "∘"), ("degree", "°"), ("prime", "′"), ("angle", "∠"), ("perp", " ⊥ "), ("parallel", " ∥ "), ("odot", " ⊙ "),
     ("oplus", " ⊕ "), ("otimes", " ⊗ "), ("langle", "⟨"), ("rangle", "⟩"), ("hbar", "ħ"), ("ell", "ℓ"), ("quad", "  "), ("qquad", "   "), ("sin", "sin "), ("cos", "cos "), ("tan", "tan "), ("log", "log "),
+    ("mid", " | "), ("vert", "|"), ("lvert", "|"), ("rvert", "|"), ("Vert", "‖"), ("lVert", "‖"), ("rVert", "‖"), ("ln", "ln "), ("exp", "exp "), ("lim", "lim "), ("max", "max "), ("min", "min "),
+    ("det", "det "), ("Pr", "Pr "), ("ll", " ≪ "), ("gg", " ≫ "), ("simeq", " ≃ "), ("cong", " ≅ "), ("supset", " ⊃ "), ("supseteq", " ⊇ "), ("setminus", " ∖ "), ("mapsto", " ↦ "),
+    ("longrightarrow", " → "), ("Leftarrow", " ⇐ "), ("Leftrightarrow", " ⇔ "), ("uparrow", "↑"), ("downarrow", "↓"), ("wedge", " ∧ "), ("vee", " ∨ "), ("lnot", "¬"), ("therefore", " ∴ "),
+    ("because", " ∵ "), ("ast", " ∗ "), ("star", " ⋆ "), ("bullet", " • "), ("dagger", "†"), ("lfloor", "⌊"), ("rfloor", "⌋"), ("lceil", "⌈"), ("rceil", "⌉"), ("vdots", "⋮"), ("oint", "∮"),
+    ("iint", "∬"), ("upsilon", "υ"), ("Upsilon", "Υ"), ("varnothing", "∅"), ("models", " ⊨ "), ("vdash", " ⊢ "),
 ]
 const ABOVE: str = "⁰¹²³⁴⁵⁶⁷⁸⁹"
 const BELOW: str = "₀₁₂₃₄₅₆₇₈₉"

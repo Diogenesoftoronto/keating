@@ -1,0 +1,188 @@
+/// What a deed on a card leaves in the learner's records, besides the message in the lesson: answers with their marks,
+/// flashcards with their dates, plans and notes. The records are those of the web app
+/// (`materializeCanonicalOpenUiAction` in `web/src/keating/storage.ts`), under the names that every Keating app reads.
+namespace keating
+
+/// The stores that every Keating app shares.
+pub const DECKS: str = "keating-db/decks"
+pub const CARD_REVIEWS: str = "keating-db/card-reviews"
+pub const QUESTION_CHECKS: str = "keating-db/question-checks"
+pub const LESSON_PLANS: str = "keating-db/lesson-plans"
+/// Which deeds have left their records already.
+const TAKEN: str = "keating-db/_meta"
+
+/// Something for one of the stores.
+pub struct Record { store: str, id: str, json: str }
+
+/// What the host process has to do to keep it.
+pub fn Record.change(r: Record) -> str { put_change(r.store, r.id, r.json) }
+
+/// What the records of one deed have in common.
+struct Taking { document: Document, lesson: str, now: f64 }
+
+/// The name of a record is the same however often a deed arrives.
+priv fn Taking.name(t: Taking, kind: str, name: str) -> str { "openui:$kind:${t.document.about.id}:$name" }
+
+/// The first of these that says something.
+priv fn Taking.topic(t: Taking, topics: Vec<str>) -> str {
+    for one in topics { if !js_trim(one).is_empty() { return js_trim(one) } }
+    "OpenUI ${t.document.about.id}"
+}
+
+/// The answer to a question of the part `node`. One that nobody can mark yet waits for the tutor.
+priv fn Taking.check(t: Taking, name: str, node: str, q: Question, topics: Vec<str>, answer: str, mark: Mark) -> Vec<(str, str)> {
+    let id = t.name("question-check", name)
+    let fields: Vec<(str, str)> = [("id", json_text(id)), ("topic", json_text(t.topic(topics))), ("question", json_text(q.prompt)), ("answer", json_text(answer)), ("grading", if mark == .Waiting { "\"pending\"" } else { "\"auto\"" })]
+    if mark != .Waiting { fields.push(("score", if mark == .Right { "1" } else { "0" })) }
+    fields.push(("createdAt", number_text(t.now)))
+    if !t.lesson.is_empty() { fields.push(("sessionId", json_text(t.lesson))) }
+    fields.push(("source", "{\"documentId\":${json_text(t.document.about.id)},\"revision\":${t.document.about.revision},\"nodeId\":${json_text(node)}}"))
+    fields
+}
+
+/// An answer as somebody would write it down.
+priv fn Response.written(r: Response, q: Question) -> str {
+    match r {
+        .Text { answer } => answer.clone(),
+        .Choice { chosen, text } => {
+            let parts: Vec<str> = [std.text.join([q.label(id) for id in chosen], ", "), js_trim(text ?? "")]
+            std.text.join([part.clone() for part in parts if !part.is_empty()], "\n")
+        },
+        .Blanks { answers } => std.text.join(answers, "\n"),
+        .Order { items } => std.text.join(["${i + 1}. ${items[i]}" for i in 0..items.len()], "\n"),
+        .Rows { rows } => std.text.join(["${row.item}: ${q.label(row.choice)}${if (row.reason ?? "").is_empty() { "" } else { " — ${row.reason ?? ""}" }}" for row in rows], "\n"),
+    }
+}
+
+/// The question that an action answers, and the part of the document in which it stands.
+priv fn Taking.asked(t: Taking, node: str) -> Option<(str, Question)> {
+    for one in t.document.nodes {
+        let (.Questions { id, questions, .. } | .Quiz { id, questions, .. }) = one else { continue }
+        for q in questions { if q.id == node { return .Some((id.clone(), q.clone())) } }
+    }
+    .None
+}
+
+priv fn as_check(fields: Vec<(str, str)>) -> Record { Record { store: QUESTION_CHECKS, id: (std.json.Value.parse(fields[0].1) ?? .Null).as_str() ?? "", json: fields_json(fields) } }
+
+/// The records that a deed leaves. `action` is as the contract writes it, and `after` the document as the deed left it.
+/// `deck` and `plan` are what is saved for the part already.
+pub fn records_of(document: Document, action: std.json.Value, after: std.json.Value, lesson: str, now: f64, deck: Option<SavedDeck>, plan: std.json.Value) -> Vec<Record> {
+    let t = Taking { document: document.clone(), lesson: lesson.clone(), now }
+    let (key, node) = (text_at(action, "idempotencyKey"), text_at(action, "nodeId"))
+    let title = document.title.clone()
+    let all: Vec<Record> = []
+    match text_at(action, "type") {
+        "submit-answer" | "choose-option" => {
+            let (part, q) = t.asked(node) ?? { return [] }
+            let answer = q.restore(action)
+            let response = q.response(answer)
+            // Texts are written down as they were given.
+            let given = field_of(action, "answer")
+            let words = if given.as_str() is .Some(text) { text.clone() } else if given.is_array() && q.shape() != .Rows { std.text.join(texts_at(action, "answer"), "\n") } else { response.written(q) }
+            all.push(as_check(t.check(key, part, q, [title, q.header.clone()], words, q.mark(response))))
+        },
+        "submit-question-group" => {
+            for one in values_at(action, "responses") {
+                let (part, q) = t.asked(text_at(one, "questionId")) ?? { continue }
+                let response = read_response(one) ?? { continue }
+                all.push(as_check(t.check("$key:${q.id}", part, q, [document.topic_of(node), q.header.clone(), title.clone()], response.written(q), q.mark(response))))
+            }
+        },
+        "complete-quiz" => {
+            for one in document.nodes {
+                let .Quiz { id, title: name, questions, .. } = one else { continue }
+                if id != node { continue }
+                let given = each_at(action, "answers", { one => (text_at(one, "questionId"), text_at(one, "answer")) })
+                for q in questions {
+                    let answer = given.find({ one => one.0 == q.id }) ?? (q.id.clone(), "")
+                    let mark = if texts_at(action, "skippedQuestionIds").contains(q.id) { Mark.Wrong } else { q.mark(q.saved_response(answer.1)) }
+                    let fields = t.check("$key:${q.id}", id, q, [name.clone(), q.header.clone(), title.clone()], answer.1, mark)
+                    fields.push(("quiz", "{\"resultId\":${json_text(text_at(action, "resultId"))},\"questionId\":${json_text(q.id)}}"))
+                    all.push(as_check(fields))
+                }
+            }
+        },
+        "complete-plan-item" | "update-notes" | "save-artifact" => all.push(t.plan(after, plan)),
+        "rate-card" | "complete-deck" => all.append_move(t.reviews(action, node, key, deck)),
+        _ => {},
+    }
+    if !key.is_empty() {
+        let name = "openui-action:v1:${document.about.id}-$key"
+        all.push(Record { store: TAKEN, id: name.clone(), json: "{\"key\":${json_text(name)},\"createdAt\":${number_text(now)}}" })
+    }
+    all
+}
+
+/// What a group of questions is about.
+priv fn Document.topic_of(d: Document, node: str) -> str {
+    for one in d.nodes { if one is .Questions { id, topic, .. } && id == node { return topic.clone() } }
+    ""
+}
+
+/// The deck of a lesson with these reviews.
+priv fn Taking.reviews(t: Taking, action: std.json.Value, node: str, key: str, known: Option<SavedDeck>) -> Vec<Record> {
+    for one in t.document.nodes {
+        let .Some(mine) = one.deck(t.document) else { continue }
+        if mine.node != node { continue }
+        let deck = mine.saved(t.lesson, t.now, known)
+        let reviews: Vec<Record> = []
+        let is_whole_deck = text_at(action, "type") == "complete-deck"
+        let ratings: Vec<std.json.Value> = if is_whole_deck { values_at(action, "ratings") } else { [action.clone()] }
+        for given in ratings {
+            let card = text_at(given, "cardId")
+            let (rating, saved) = (read_rating(field_of(given, "rating")) ?? { continue }, deck.cards.find({ one => one.id == card }) ?? { continue })
+            // Somebody who went through a whole deck has seen when each card comes back.
+            let done = if is_whole_deck { saved.schedule.reported(rating, number_at(given, "appliedIntervalDays"), number_at(given, "easeAfter"), t.now) } else { saved.schedule.review(rating, t.now) }
+            let name = t.name("card-review", if is_whole_deck { "$key:$card" } else { key })
+            reviews.push(Record { store: CARD_REVIEWS, id: name.clone(), json: deck.take_review(card, name, rating, done, t.lesson, t.now) })
+        }
+        reviews.push(Record { store: DECKS, id: deck.id.clone(), json: deck.json() })
+        return reviews
+    }
+    []
+}
+
+/// The name of the record with the plan of a lesson.
+pub fn plan_name(document: str) -> str { "openui:lesson-plan:$document:projection" }
+
+/// The plans, notes and materials of a lesson as one text.
+priv fn Taking.plan(t: Taking, after: std.json.Value, known: std.json.Value) -> Record {
+    let id = plan_name(t.document.about.id)
+    let title = js_trim(text_at(after, "title"))
+    let parts: Vec<str> = ["# ${if title.is_empty() { "OpenUI learning record" } else { title }}"]
+    for node in values_at(after, "nodes") {
+        match text_at(node, "type") {
+            "study-plan" => {
+                let name = text_at(node, "title")
+                let lines: Vec<str> = ["## ${if name.is_empty() { "Study plan" } else { name }}"]
+                if !text_at(node, "overview").is_empty() { lines.append_move(["", text_at(node, "overview")]) }
+                list_steps(mut lines, field_of(node, "items"), 0)
+                parts.push(std.text.join(lines, "\n"))
+            },
+            "notes" => parts.push("## ${text_at(node, "title")}\n\n${text_at(node, "value")}"),
+            "artifact" | "image" | "media" => {
+                let thing = field_of(node, "resource")
+                parts.push("## ${text_at(thing, "title")}\n\n${if field_of(thing, "content").is_str() { text_at(thing, "content") } else { text_at(thing, "uri") }}")
+            },
+            _ => {},
+        }
+    }
+    let made = field_of(known, "createdAt")
+    let fields: Vec<(str, str)> = [
+        ("id", json_text(id)), ("topic", json_text(t.topic([text_at(after, "title")]))), ("createdAt", if made.is_number() { made.encode() } else { number_text(t.now) }), ("updatedAt", number_text(t.now)),
+        ("content", json_text(std.text.join(parts, "\n\n"))), ("metadata", "{\"source\":\"openui\",\"documentId\":${json_text(text_at(after, "id"))},\"documentRevision\":${count_at(after, "revision")}}"),
+    ]
+    let first = text_at(known, "sessionId")
+    if !(first.is_empty() && t.lesson.is_empty()) { fields.push(("sessionId", json_text(if first.is_empty() { t.lesson } else { first }))) }
+    Record { store: LESSON_PLANS, id, json: fields_json(fields) }
+}
+
+priv fn list_steps(mut lines: Vec<str>, steps: std.json.Value, depth: u64) {
+    for i in 0..steps.len() {
+        let step = steps.at(i) ?? std.json.Value.Null
+        let detail = text_at(step, "detail")
+        lines.push("${"  ".repeat(depth)}- [${if text_at(step, "status") == "done" { "x" } else { " " }}] ${text_at(step, "title")}${if detail.is_empty() { "" } else { " — $detail" }}")
+        list_steps(mut lines, field_of(step, "children"), depth + 1)
+    }
+}

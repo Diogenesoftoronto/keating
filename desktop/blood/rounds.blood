@@ -1,0 +1,216 @@
+/// How a learner goes through the questions of one card, and how long it takes them. The rules are those of the web app
+/// (`web/src/keating/openui/shared-renderer.tsx`, `web/src/components/quiz/timing.ts`, `web/src/components/exam/attempt.ts`).
+namespace keating
+
+/// A question of a quiz has this long unless its author says otherwise. One that could be sat on for ever would test
+/// nothing.
+const USUAL_QUESTION_SECONDS: f64 = 120.0
+
+/// Milliseconds that went by, all in all and for each question.
+pub struct Clock {
+    whole: u64,
+    spent: std.Map<str, u64>,
+    /// The question that time goes to now, empty when it goes to none of them, and since when. `.None` while the clock
+    /// stands still.
+    priv running: Option<(str, u64)>,
+}
+
+@derive(Copy, Eq, Show)
+pub enum Stage {
+    /// An exam that has not begun.
+    Ready,
+    Answering,
+    /// All questions stand in a list, and can be handed in.
+    LookingBack,
+}
+
+/// What a learner does with a card as a whole.
+@derive(Copy)
+pub enum Turn { Begin, To { question: u64 }, Onward, Skip, Flag, LookBack }
+
+pub struct Round {
+    stage: Stage,
+    /// The place of the question that is on the card.
+    at: u64,
+    /// The names of the questions, with the milliseconds that there are for each. 0 is as long as it takes.
+    priv questions: Vec<(str, u64)>,
+    priv seen: Vec<str>,
+    skipped: Vec<str>,
+    flagged: Vec<str>,
+    /// Questions whose time ran out.
+    late: Vec<str>,
+    /// The question that was checked last, and the answer it had then.
+    checked: Option<(str, str)>,
+    clock: Clock,
+    /// Milliseconds for a whole exam, `.None` when this is none.
+    exam: Option<u64>,
+    /// When an exam that has begun is over.
+    deadline: Option<u64>,
+}
+
+// ---- The clock ----
+
+pub fn Clock.new() -> Clock { Clock { whole: 0, spent: std.Map.new(), running: .None } }
+
+priv fn Clock.count(mut c: Clock, now: u64) {
+    let .Some((question, since)) = c.running.clone() else { return }
+    // Somebody may have set the time of the computer back.
+    let until = std.num.max(now, since)
+    c.whole += until - since
+    if !question.is_empty() { c.spent.insert(question.clone(), (c.spent.lookup_str(question) ?? 0) + (until - since)) }
+    c.running = .Some((question, until))
+}
+
+/// Time goes to `next` from now on.
+priv fn Clock.turn(mut c: Clock, next: Option<str>, now: u64) {
+    c.count(now)
+    let from = if c.running is .Some((_, since)) { std.num.max(now, since) } else { now }
+    c.running = if next is .Some(question) { .Some((question.clone(), from)) } else { .None }
+}
+
+/// The clock as it will stand then.
+priv fn Clock.at(c: Clock, now: u64) -> Clock {
+    let later = c.clone()
+    later.count(now)
+    later
+}
+
+// ---- The round ----
+
+/// `limit` is in seconds and for each question that says nothing else, `exam` for all of them together.
+pub fn Round.new(questions: Vec<Question>, limit: Option<f64>, exam: Option<f64>) -> Round {
+    let each = [(q.id.clone(), if exam.is_some() { 0 } else { milliseconds(q.limit ?? limit ?? USUAL_QUESTION_SECONDS) }) for q in questions]
+    Round {
+        stage: if exam.is_some() { .Ready } else { .Answering }, at: 0, questions: each, seen: [], skipped: [], flagged: [], late: [], checked: .None, clock: Clock.new(),
+        exam: if exam is .Some(seconds) { .Some(milliseconds(seconds)) } else { .None }, deadline: .None,
+    }
+}
+
+priv fn milliseconds(seconds: f64) -> u64 { (std.num.max(seconds, 0.0) * 1000.0).to_u64() }
+
+pub fn Round.is_exam(r: Round) -> bool { r.exam.is_some() }
+
+/// Whether the time for a whole exam has run out.
+pub fn Round.is_over(r: Round, now: u64) -> bool { if r.deadline is .Some(end) { now >= end } else { false } }
+
+/// The name of the question on the card, `.None` while there is none.
+priv fn Round.current(r: Round) -> Option<str> { if r.stage == .Answering && r.at < r.questions.len() { .Some(r.questions[r.at].0.clone()) } else { .None } }
+
+priv fn Round.has_seen(r: Round, id: str) -> bool { r.seen.contains(id) || r.current() == .Some(id.clone()) }
+
+/// Whether nothing is open about a question any more. The order in which its items were given is an answer too, once the
+/// learner has seen it.
+pub fn Round.is_ready(r: Round, q: Question, answer: Answer) -> bool {
+    if q.shape() == .Order && answer.order.is_empty() { r.has_seen(q.id) } else { q.response(answer).is_ready() }
+}
+
+/// Whether nothing of a question goes along when the card is handed in. An exam takes also what is half done.
+pub fn Round.leaves_out(r: Round, q: Question, answer: Answer) -> bool {
+    if !r.is_exam() { return r.skipped.contains(q.id) }
+    if q.shape() == .Order && answer.order.is_empty() { !r.has_seen(q.id) } else { !q.response(answer).says() }
+}
+
+/// Whether the time ran out before a question was done.
+pub fn Round.is_late(r: Round, q: Question, answer: Answer, now: u64) -> bool {
+    if r.is_exam() { r.is_over(now) && !r.is_ready(q, answer) } else { r.late.contains(q.id) }
+}
+
+/// How many questions are answered or skipped.
+pub fn Round.settled(r: Round, questions: Vec<Question>, answers: std.Map<str, Answer>) -> u64 {
+    questions.count({ q => r.skipped.contains(q.id) || r.is_ready(q, answers.lookup_str(q.id) ?? Answer {}) })
+}
+
+/// The time that went by until now.
+pub fn Round.times(r: Round, now: u64) -> Clock { r.clock.at(if r.deadline is .Some(end) { std.num.min(now, end) } else { now }) }
+
+/// Milliseconds that are left for the question on the card, or for the whole exam. `.None` when nobody counts.
+pub fn Round.left(r: Round, now: u64) -> Option<u64> {
+    if r.exam is .Some(whole) { return .Some(if r.deadline is .Some(end) { end - std.num.min(now, end) } else { whole }) }
+    let id = r.current()?
+    let limit = r.questions[r.at].1
+    if limit == 0 || r.late.contains(id) { return .None }
+    .Some(limit - std.num.min(limit, r.clock.at(now).spent.lookup_str(id) ?? 0))
+}
+
+/// Milliseconds that there are in all for what `left` counts.
+pub fn Round.allowed(r: Round) -> u64 { r.exam ?? (if r.at < r.questions.len() { r.questions[r.at].1 } else { 0 }) }
+
+/// Milliseconds until the card shows another time, `.None` when it shows none or its time stands still.
+pub fn Round.next_change(r: Round, now: u64) -> Option<u64> {
+    if r.clock.running.is_none() { return .None }
+    let left = r.left(now)?
+    if left == 0 { if r.is_exam() { .None } else { .Some(1) } } else { .Some((left - 1) % 1000 + 1) }
+}
+
+/// Lets the clock run, or stand still while the learner does something else.
+pub fn Round.run(mut r: Round, runs: bool, now: u64) {
+    let next: Option<str> = if !runs || r.stage == .Ready || r.is_over(now) { .None } else { .Some(r.current() ?? "") }
+    if next.is_none() && r.clock.running.is_none() { return }
+    r.clock.turn(next, std.num.min(now, r.deadline ?? now))
+}
+
+/// Puts another question on the card, or the look back.
+priv fn Round.go(mut r: Round, to: Option<u64>, now: u64) {
+    let runs = r.clock.running.is_some()
+    if r.current() is .Some(id) {
+        let is_late = !r.is_exam() && r.left(now) == .Some(0)
+        r.run(runs, now)
+        if is_late {
+            // What went by after the end is charged to nobody.
+            r.clock.spent.insert(id.clone(), r.questions[r.at].1)
+            r.late.push(id.clone())
+        }
+        if !r.seen.contains(id) { r.seen.push(id) }
+    }
+    if to is .Some(at) {
+        r.stage = .Answering
+        r.at = std.num.min(at, r.questions.len() - std.num.min(r.questions.len(), 1))
+    } else { r.stage = .LookingBack }
+    r.run(runs, now)
+}
+
+priv fn Round.advance(mut r: Round, now: u64) { r.go(if r.at + 1 < r.questions.len() { .Some(r.at + 1) } else { .None }, now) }
+
+/// Goes on when the time for a question is over, and ends the answering when the one for an exam is. The answer stays.
+/// Whether anything has changed.
+pub fn Round.keep_time(mut r: Round, now: u64) -> bool {
+    if r.stage != .Answering || r.left(now) != .Some(0) { return false }
+    if r.is_exam() { r.go(.None, now) } else if r.clock.running.is_some() { r.advance(now) } else { return false }
+    true
+}
+
+pub fn Round.take(mut r: Round, turn: Turn, now: u64) {
+    match turn {
+        .Begin => {
+            r.stage = .Answering
+            r.deadline = .Some(now + (r.exam ?? 0))
+            r.run(true, now)
+        },
+        .To { question } => r.go(.Some(question), now),
+        .Onward => r.advance(now),
+        .Skip => {
+            if r.current() is .Some(id) { if !r.skipped.contains(id) { r.skipped.push(id) } }
+            r.advance(now)
+        },
+        .Flag => if r.current() is .Some(id) { if r.flagged.contains(id) { r.flagged.retain { one => one != id } } else { r.flagged.push(id) } },
+        .LookBack => r.go(.None, now),
+    }
+}
+
+/// An answer takes the skipping of its question back, and so does coming back to one that has an answer.
+pub fn Round.settle(mut r: Round, q: Question, answer: Answer) {
+    if r.current() == .Some(q.id.clone()) && r.is_ready(q, answer) { r.skipped.retain { one => one != q.id } }
+}
+
+/// What a check of the question on the card would say, `.None` when it cannot be checked now. Only what a learner chooses
+/// is checked before the end, and nothing in an exam.
+pub fn Round.verdict(r: Round, q: Question, answer: Answer) -> Option<bool> {
+    if r.is_exam() || is_nothing(q.choices) || !r.is_ready(q, answer) { return .None }
+    q.credit(q.saved_response(q.response(answer).as_text()))
+}
+
+/// Whether the question was checked with the answer that it has now.
+pub fn Round.is_checked(r: Round, q: Question, answer: Answer) -> bool { r.checked == .Some((q.id.clone(), q.response(answer).as_text())) }
+
+/// Whether an answer took no more than a quarter of its time. That says nothing about whether it is right.
+pub fn is_quick(ms: u64, allowed: u64) -> bool { allowed > 0 && ms * 4 <= allowed }

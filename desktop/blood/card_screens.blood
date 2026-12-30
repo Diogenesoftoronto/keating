@@ -1,0 +1,678 @@
+/// The cards of a lesson as they are drawn. What happens on them is in `cards.blood`.
+namespace keating
+
+/// The one framed thing around an activity: what it is, what is in it, and what can be done.
+pub fn frame(glyph: Glyph, title: str, kind: str, move tools: Vec<Part>, move body: Vec<Part>, move foot: Vec<Part>) -> Part {
+    let head: Vec<Part> = [Part { look: "glyph", ..icon(glyph, 16) }]
+    if !title.is_empty() { head.push(Part { down: .Centre, ..heading(title, "strong", 3) }) }
+    head.push(Part { down: .Centre, lines: 1, ..label(kind, "meta") })
+    head.push(space())
+    head.append_move(tools)
+    let parts: Vec<Part> = [row("frame-head gap8", head)]
+    if !body.is_empty() { parts.push(column("frame-body gap12", body)) }
+    if !foot.is_empty() { parts.push(row("frame-foot gap4", foot)) }
+    column("frame", parts)
+}
+
+/// Something that stands folded up until the learner opens it.
+pub fn App.fold(a: App, name: str, words: str, move before: Vec<Part>, move inside: Vec<Part>) -> Part {
+    let open = a.is_unfolded(name)
+    let line = move before
+    line.push(Part { down: .Centre, lines: 1, ..label(words, "") })
+    line.push(icon(if open { .Chevu } else { .Chev }, 13))
+    let parts: Vec<Part> = [row("", [Part { kind: .Button, look: "fold", chosen: open, name: words.clone(), wish: .Card { wish: .Unfold { name: name.clone() } }, parts: [row("gap6", line)] }.with_key("$name:fold")])]
+    if open { parts.append_move(inside) }
+    column("gap6", parts).with_key(name)
+}
+
+/// Words without the signs that make parts of them code.
+priv fn bare_words(text: str) -> str { text.replace("`", "").replace("{{blank}}", "___") }
+
+priv fn Question.title(q: Question) -> str { bare_words(if q.header.is_empty() { q.prompt } else { q.header }) }
+
+/// A title before something else that is said about it. It may end like a sentence already.
+priv fn closed(title: str) -> str { if title.ends_with(".") || title.ends_with("?") || title.ends_with("!") { title.clone() } else { "$title." } }
+
+priv fn index_part(words: str) -> Part { Part { silent: true, down: .Centre, across: .Centre, ..label(words, "index") } }
+
+priv fn choice_letter(at: u64) -> str { if at < 26 { std.text.from_utf8_lossy(['A' + at.to_u8()]) } else { "${at + 1}" } }
+
+/// One part of a document. `live` when it can be used: one that the tutor is still writing cannot.
+pub fn App.node_card(a: App, document: Document, node: Node, live: bool) -> Part {
+    match node {
+        .Words { markdown: words, .. } => markdown(words, a.sums),
+        .Callout { markdown: words, tone, title, .. } => {
+            let parts: Vec<Part> = if title.is_empty() { [] } else { [label(title, "strong")] }
+            parts.push(markdown(words, a.sums))
+            let (glyph, look): (Glyph, str) = match tone { "success" | "check" => (.Check, "note"), "warning" => (.Alert, "note warning"), "danger" => (.Alert, "note failed"), "hint" => (.Bulb, "note warning"), _ => (.Info, "note") }
+            row("$look gap8", [Part { down: .Start, ..icon(glyph, 16) }, column("gap4", parts).growing_wide()])
+        },
+        .Questions { .. } | .Quiz { .. } => if node.sheet(document) is .Some(sheet) { a.sheet_card(sheet, live) } else { row("", []) },
+        .Plan { title, overview, steps, .. } => a.plan_card(title, overview, steps),
+        .Map { title, source, .. } => {
+            let drawn = map_drawing(source)
+            frame(.Route, if title.is_empty() { "How it fits together" } else { title }, "Concept map", [], [if drawn is .Some(map) { map.clone() } else { code_block(source, "") }], [])
+        },
+        .Deck { .. } => if node.deck(document) is .Some(deck) { a.deck_card(deck, live) } else { row("", []) },
+        .Picture { title, alt, address, .. } => frame(.Image, title, "Image", [], [text(alt, "soft")], [button("Open the picture", "quiet", .Browse { address: address.clone() })]),
+        .Notes { title, words, .. } => frame(.Note, title, "Notes", [], [markdown(words, a.sums)], []),
+        .Elsewhere { component, title, .. } => elsewhere_card(component, title, ""),
+    }
+}
+
+/// Something that this app can only name.
+pub fn elsewhere_card(kind: str, title: str, about: str) -> Part {
+    let body: Vec<Part> = if about.is_empty() { [] } else { [text(about, "")] }
+    body.push(text("This desktop app cannot show this. It is kept in the lesson, and Keating's web app shows it.", "small soft"))
+    frame(.Shapes, title, kind, [], body, [])
+}
+
+/// A page that a tutor wrote in HTML.
+pub fn page_card(page: TutorPage) -> Part {
+    let body: Vec<Part> = if page.about.is_empty() { [] } else { [text(page.about, "")] }
+    let words = "Open in your browser"
+    // A lesson can have several, and only their titles tell them apart.
+    let name: str = if page.title.is_empty() { words.clone() } else { "$words: ${page.title}" }
+    frame(.Shapes, page.title, if page.is_animation() { "Animation" } else { "Interactive page" }, [], body, [Part { name, ..labelled_button(.Ext, words, "plain", .OpenPage { name: page.name.clone() }) }])
+}
+
+priv fn App.plan_card(a: App, title: str, overview: str, steps: Vec<PlanStep>) -> Part {
+    let body: Vec<Part> = []
+    if !overview.is_empty() { body.push(markdown(overview, a.sums)) }
+    let numbers: std.Map<str, str> = std.Map.new()
+    let counts: Vec<u64> = []
+    let rows: Vec<Part> = []
+    for step in steps {
+        for _ in counts.len()..step.depth + 1 { counts.push(0) }
+        counts.truncate(step.depth + 1)
+        counts[step.depth] += 1
+        let number = std.text.join(["$count" for count in counts], ".")
+        numbers.insert(step.id.clone(), number.clone())
+        let about: Vec<str> = []
+        if step.minutes > 0.0 { about.push("${number_text(step.minutes)} minutes") }
+        let after = [numbers.lookup_str(id) ?? "" for id in step.after]
+        after.retain { one => !one.is_empty() }
+        if !after.is_empty() { about.push("after ${std.text.join(after, " and ")}") }
+        let words: Vec<Part> = [inline_text(step.title, "strong")]
+        if !step.detail.is_empty() { words.push(inline_text(step.detail, "")) }
+        for outcome in step.outcomes { words.push(inline_text("• $outcome", "small soft")) }
+        if !about.is_empty() { words.push(label(std.text.join(about, " · "), "meta")) }
+        rows.push(row("lined item gap8", [Part { width: (28 + step.depth * 16).to_u32(), down: .Start, across: .End, ..label(number, "meta") }, column("gap2", words).growing_wide()]).with_key(step.id))
+    }
+    body.push(column("", rows))
+    frame(.Route, title, "Study plan", [], body, [])
+}
+
+// ---- Questions ----
+
+/// A card with questions.
+priv fn App.sheet_card(a: App, sheet: Sheet, live: bool) -> Part {
+    let sent: Option<Submission> = if live { a.handed_in(sheet) } else { .None }
+    let round = a.round(sheet)
+    let card = match sent {
+        .Some(done) => if sheet.is_quiz { a.result_card(sheet, done) } else { a.answered_card(sheet, done) },
+        .None => if !sheet.is_quiz { a.check_card(sheet, round, live) } else if round.is_exam() { a.exam_card(sheet, round, live) } else { a.quiz_card(sheet, round, live) },
+    }
+    Part { listens: true, wish: .Card { wish: .Keys { card: sheet.key() } }, ..card }
+}
+
+priv fn step_button(step: NextStep, card: str, live: bool) -> Part {
+    let inside = row("gap6", [Part { kind: .Text, words: step.words.clone(), lines: 1, down: .Centre }, icon(step.glyph, 14)])
+    Part { key: "$card:on", kind: .Button, look: "primary", off: step.off || !live, name: step.words.clone(), wish: .Card { wish: step.wish.clone() }, parts: [Part { across: .Centre, down: .Centre, ..inside }] }
+}
+
+priv fn turning(card: str, turn: Turn) -> Wish { .Card { wish: .Go { card: card.clone(), turn } } }
+
+/// A bar and the same in words.
+priv fn progress(at: u64, of: u64, words: str) -> Part {
+    row("gap8", [Part { kind: .Meter, grows: .Wide, down: .Centre, most: of.to_f64(), value: at.to_f64(), name: words.clone() }, Part { down: .Centre, ..label(words, "meta") }]).with_key("progress")
+}
+
+priv fn step_back(card: str, round: Round, words: str, live: bool) -> Part {
+    Part { off: !live || round.at == 0, ..icon_button(.Left, words, "round quiet", turning(card, .To { question: if round.at == 0 { 0 } else { round.at - 1 } })) }
+}
+
+/// A question that stands alone, or a check of several, one at a time and without a clock.
+priv fn App.check_card(a: App, sheet: Sheet, round: Round, live: bool) -> Part {
+    let .Some(q) = sheet.on_card(round) else { return frame(.Help, sheet.title, "Quick check", [], [label("No questions in this check.", "small soft")], []) }
+    let (card, count) = (sheet.key(), sheet.questions.len())
+    let body: Vec<Part> = []
+    if !sheet.intro.is_empty() { body.push(a.fold("$card:intro", "Before you start", [], [inline_text(sheet.intro, "small")])) }
+    if !sheet.is_alone() { body.push(progress(round.at + 1, count, "Question ${round.at + 1} of $count")) }
+    body.push(a.question_part(sheet, q, a.answer(sheet, q), !live, false))
+    let foot: Vec<Part> = if sheet.is_alone() { [] } else { [step_back(card, round, "Previous question", live)] }
+    foot.push(space())
+    foot.push(step_button(a.next_step(sheet, round), card, live))
+    frame(.Help, sheet.title, "Quick check", [], body, foot)
+}
+
+/// The same once it is with the tutor. What was right is for the tutor to say.
+priv fn App.answered_card(a: App, sheet: Sheet, sent: Submission) -> Part {
+    let body: Vec<Part> = []
+    let answers: Vec<Part> = [a.answered_question(sheet, q, sent) for q in sheet.questions]
+    if sheet.is_alone() {
+        body.append_move(answers)
+        body.push(done_mark("Answer saved.", ""))
+    } else {
+        body.push(done_mark("Check complete", "Answers saved."))
+        body.push(a.fold("${sheet.key()}:answers", "Your answers", [], answers))
+    }
+    frame(.Help, sheet.title, "Quick check", [], body, [])
+}
+
+priv fn done_mark(words: str, below: str) -> Part {
+    let parts: Vec<Part> = [icon(.Check, 16), Part { down: .Centre, ..label(words, "strong") }]
+    if !below.is_empty() { parts.push(Part { down: .Centre, ..label(below, "small soft") }) }
+    row("gap8 good", parts).with_key("done")
+}
+
+/// A question with the answer that was sent.
+priv fn App.answered_question(a: App, sheet: Sheet, q: Question, sent: Submission) -> Part {
+    let answer = if sent.answers.lookup_str(q.id) is .Some(value) { q.restore(value) } else { Answer {} }
+    let parts: Vec<Part> = [a.question_part(sheet, q, answer, true, false)]
+    parts.append_move(a.citation_parts(q.citations))
+    column("gap8", parts).with_key(q.id)
+}
+
+/// A question and what the learner has answered so far. `off` when that cannot be changed, and `checked` when the card
+/// shows what is right.
+priv fn App.question_part(a: App, sheet: Sheet, q: Question, answer: Answer, off: bool, checked: bool) -> Part {
+    let key = sheet.question_key(q)
+    let shape = q.shape()
+    let sentence = shape == .Gaps && q.has_gaps_inside()
+    let parts: Vec<Part> = [if sentence { label(if q.header.is_empty() { "Fill in the blanks" } else { q.header }, "ask") } else { inline_text(q.prompt, "ask") }]
+    match shape {
+        .Choices => parts.push(choices_part(q, key, answer, off, checked)),
+        .Gaps => parts.push(if sentence { gaps_part(q, key, answer, off) } else {
+            column("gap6", [row("gap8", [index_part("${i + 1}"), Part { grows: .Wide, ..gap_field(q, key, answer, i, off) }]) for i in 0..std.num.max(q.gaps(), 1)])
+        }),
+        .Rows => parts.push(rows_part(q, key, answer, off, checked)),
+        .Order => parts.push(order_part(q, key, answer, off, a.work.moved.lookup_str(key) ?? "")),
+        .Slider => parts.push(row("gap12", [
+            Part { key: "$key:0", kind: .Slider, off, grows: .Wide, name: q.title(), least: q.least, most: q.most, step: q.step, value: std.num.parse_f64(answer.text) ?? q.least, wish: .Card { wish: .Slide { key: key.clone() } } },
+            Part { width: 48, down: .Centre, ..label(if answer.text.is_empty() { "–" } else { answer.text }, "mono strong") },
+        ])),
+        .Words => parts.push(Part { key: "$key:0", off, height: 64, tallest: 220, ..field(.Editor, "Your answer", "Type your answer", answer.text, .Card { wish: .Fill { key: key.clone(), slot: .Whole } }) }),
+    }
+    if !q.hint.is_empty() && !off { parts.push(a.fold("$key:hint", "Hint", [icon(.Bulb, 14)], [inline_text(q.hint, "small soft")])) }
+    Part { name: q.title(), ..column("gap8", parts) }.with_key(q.id)
+}
+
+/// What a choice says about itself once the answer is checked. A right one that the learner did not pick must not read like
+/// one they did.
+priv fn Question.verdict_on(q: Question, choice: str, chosen: bool) -> str {
+    if !q.is_key(choice) { return if chosen { "Your answer" } else { "" } }
+    if chosen { "Correct" } else if q.several { "You missed this" } else { "Right answer" }
+}
+
+priv fn choices_part(q: Question, key: str, answer: Answer, off: bool, checked: bool) -> Part {
+    let rows: Vec<Part> = if q.several { [label("Choose all that fit", "meta")] } else { [] }
+    let choices = q.choices.clone() ?? []
+    for i in 0..choices.len() {
+        let choice = choices[i]
+        let chosen = answer.chosen.contains(choice.id)
+        let verdict = if checked { q.verdict_on(choice.id, chosen) } else { "" }
+        let right = q.is_key(choice.id)
+        let inside: Vec<Part> = [index_part(choice_letter(i)), inline_text(choice.label, "").unmarkable()]
+        if !verdict.is_empty() { inside.push(row(if right { "gap4 good" } else { "gap4 bad" }, [icon(if right { .Check } else { .X }, 13), Part { down: .Centre, ..label(verdict, "small") }])) }
+        rows.push(Part {
+            key: "$key:$i", kind: if q.several { .Check } else { .Radio }, look: if verdict.is_empty() { "option" } else if right { "option right" } else { "option wrong" }, chosen, off,
+            name: if verdict.is_empty() { bare_words(choice.label) } else { "${bare_words(choice.label)}. $verdict" }, wish: .Card { wish: .Choose { key: key.clone(), choice: choice.id.clone() } },
+            parts: [row("gap8", inside)],
+        })
+    }
+    if q.allow_text { rows.push(Part { key: "$key:own", off, tallest: 160, ..field(.Editor, "Your own answer", "Or explain your own answer", answer.text, .Card { wish: .Fill { key: key.clone(), slot: .Whole } }) }) }
+    column("gap4", rows)
+}
+
+/// Every item with all the places it could go to.
+priv fn rows_part(q: Question, key: str, answer: Answer, off: bool, checked: bool) -> Part {
+    let choices = q.choices.clone() ?? []
+    let key_of = if q.matches.is_empty() { q.corrects.clone() } else { q.matches.clone() }
+    let reason: str = if q.reason_label.is_empty() { "Reason" } else { q.reason_label.clone() }
+    let rows: Vec<Part> = []
+    for i in 0..q.items.len() {
+        let chips: Vec<Part> = []
+        for c in 0..choices.len() {
+            let choice = choices[c]
+            let chosen = entry(answer.rows, i) == choice.id
+            let right = checked && i < key_of.len() && key_of[i] == choice.id
+            chips.push(Part {
+                key: if i == 0 && c == 0 { "$key:0" } else { choice.id.clone() }, kind: .Radio, look: if right { "chip right" } else if checked && chosen { "chip wrong" } else { "chip" }, chosen, off,
+                name: "${bare_words(q.items[i])}: ${bare_words(choice.label)}${if right { ". Correct" } else { "" }}", wish: .Card { wish: .Match { key: key.clone(), row: i, choice: choice.id.clone() } },
+                parts: [inline_text(choice.label, "").unmarkable()],
+            })
+        }
+        let whole: Vec<Part> = [inline_text(q.items[i], ""), Part { kind: .Wrap, x: 6.0, y: 6.0, parts: chips }]
+        if q.reasons {
+            whole.push(Part { key: "reason", off, ..field(.Field, "$reason for ${bare_words(q.items[i])}", reason, entry(answer.reasons, i), .Card { wish: .Fill { key: key.clone(), slot: .Reason { at: i } } }) })
+        }
+        rows.push(column("lined item gap6", whole).with_key("row$i"))
+    }
+    let list = column("", rows)
+    if q.item_label.is_empty() && q.choice_label.is_empty() { return list }
+    column("gap4", [label("${if q.item_label.is_empty() { "To place" } else { q.item_label }} · ${if q.choice_label.is_empty() { "Choice" } else { q.choice_label }}", "meta"), list])
+}
+
+priv fn order_part(q: Question, key: str, answer: Answer, off: bool, moved: str) -> Part {
+    let items = if answer.order.is_empty() { q.items.clone() } else { answer.order.clone() }
+    let rows: Vec<Part> = []
+    for i in 0..items.len() {
+        let (item, name) = (items[i].clone(), bare_words(items[i]))
+        rows.push(row(if item == moved { "lined item gap8 moved" } else { "lined item gap8" }, [
+            index_part("${i + 1}"), Part { down: .Centre, ..inline_text(item, "").growing_wide() },
+            Part { key: move_key(key, item, true), off: off || i == 0, ..icon_button(.Rise, "Move $name up", "round quiet", .Card { wish: .MoveRow { key: key.clone(), row: i, up: true } }) },
+            Part { key: move_key(key, item, false), off: off || i + 1 == items.len(), ..icon_button(.Down, "Move $name down", "round quiet", .Card { wish: .MoveRow { key: key.clone(), row: i, up: false } }) },
+        ]).with_key(item))
+    }
+    column("", rows)
+}
+
+// ---- Gaps in a sentence ----
+
+enum SentencePiece { Said { text: str }, Gap { at: u64 } }
+
+/// How long the sign for a gap is that starts at `at`, 0 when none does.
+priv fn gap_len(bytes: [u8], at: u64) -> u64 {
+    let end = at
+    while end < bytes.len() && bytes[end] == '_' { end += 1 }
+    if end - at >= 3 { return end - at }
+    let sign = std.bytes.of_str("{{blank}}")
+    if every(sign.len(), { i => at + i < bytes.len() && bytes[at + i] == sign[i] }) { sign.len() } else { 0 }
+}
+
+/// A sentence word by word. What touches a gap, such as a full stop, stays with it.
+pub fn sentence_words(sentence: str) -> Vec<Vec<SentencePiece>> {
+    let all: Vec<Vec<SentencePiece>> = []
+    let word: Vec<SentencePiece> = []
+    let bytes = std.bytes.of_str(sentence)
+    let (from, at, gaps) = (0u64, 0u64, 0u64)
+    while at <= bytes.len() {
+        let gap = gap_len(bytes, at)
+        let blank = if at == bytes.len() { 1 } else { space_len(bytes, at) }
+        if gap == 0 && blank == 0 {
+            at += 1
+            continue
+        }
+        if at > from { word.push(.Said { text: sentence[from..at].clone() }) }
+        if gap > 0 {
+            word.push(.Gap { at: gaps })
+            gaps += 1
+        } else if !word.is_empty() { all.push(std.mem.take(mut word)) }
+        at += std.num.max(gap, blank)
+        from = at
+    }
+    all
+}
+
+/// Whether every gap stands in the sentence. Otherwise they are listed below it.
+priv fn Question.has_gaps_inside(q: Question) -> bool {
+    let gaps: u64 = 0
+    for word in sentence_words(q.prompt) { for piece in word { if piece is .Gap { .. } { gaps += 1 } } }
+    gaps > 0 && gaps == q.gaps()
+}
+
+/// A field as wide as what is written in it, like a gap on paper.
+priv fn gap_field(q: Question, key: str, answer: Answer, at: u64, off: bool) -> Part {
+    let own = if q.blanks is .Some(all) && at < all.len() { all[at].clone() } else { Gap { placeholder: "", hint: "" } }
+    let hint: str = if !own.placeholder.is_empty() { own.placeholder.clone() } else if !own.hint.is_empty() { own.hint.clone() } else { "___" }
+    let words = entry(answer.blanks, at)
+    Part {
+        key: "$key:$at", look: "gap", off, down: .Centre, widest: (std.num.max(std.num.max(js_len(words), js_len(hint)), 4) + 2).to_u32(),
+        ..field(.Field, if own.hint.is_empty() { "Blank ${at + 1}" } else { "${own.hint} blank" }, hint, words, .Card { wish: .Fill { key: key.clone(), slot: .Gap { at } } })
+    }
+}
+
+priv fn gaps_part(q: Question, key: str, answer: Answer, off: bool) -> Part {
+    let words: Vec<Part> = []
+    for word in sentence_words(q.prompt) {
+        let pieces: Vec<Part> = [match piece {
+            .Said { text: said } => Part { silent: true, down: .Centre, lines: 1, ..label(said, "") },
+            .Gap { at } => gap_field(q, key, answer, at, off),
+        } for piece in word]
+        words.push(if pieces.len() == 1 { pieces[0].clone() } else { Part { down: .Centre, ..row("", pieces) } })
+    }
+    // A screen reader says the sentence as a whole, and not word by word.
+    Part { kind: .Wrap, look: "sentence", x: 4.0, y: 5.0, name: bare_words(q.prompt), parts: words }
+}
+
+// ---- After an answer ----
+
+/// The lines that settle an answer. They stand after it, because a path can give it away.
+priv fn App.citation_parts(a: App, list: Vec<Citation>) -> Vec<Part> {
+    if list.is_empty() { return [] }
+    let here = a.desk.codebase.is_some() && a.desk.lesson == a.open
+    let all: Vec<Part> = []
+    for one in list {
+        let (words, address) = (one.place.address(), one.address())
+        let wish: Wish = if here { going_to(one.place) } else if !address.is_empty() { .Browse { address } } else { .Nothing }
+        if wish is .Nothing { all.push(row("gap4 soft", [icon(.Code, 13), label(words, "mono")])) } else { all.push(labelled_button(.Code, words, "line", wish)) }
+    }
+    [Part { kind: .Wrap, x: 6.0, y: 6.0, name: "Lines that settle this", parts: all }]
+}
+
+priv fn App.feedback(a: App, q: Question, right: bool) -> Part {
+    let parts: Vec<Part> = [row(if right { "gap6 good" } else { "gap6 bad" }, [icon(if right { .Check } else { .X }, 14), Part { down: .Centre, ..label(verdict_words(right), "strong") }])]
+    if !q.explanation.is_empty() { parts.push(inline_text(q.explanation, "")) }
+    parts.append_move(a.citation_parts(q.citations))
+    column(if right { "verdict gap6 right" } else { "verdict gap6 wrong" }, parts).with_key("feedback")
+}
+
+// ---- A quiz ----
+
+/// How much time is left. It gets louder when that is little.
+priv fn clock_part(left: u64, whole: u64, name: str, short: bool, urgent: bool, word: str) -> Part {
+    let seconds = (left + 999) / 1000
+    let parts: Vec<Part> = [icon(if short || urgent { .Alert } else { .Clock }, 14), Part { down: .Centre, ..label(clock_words(seconds), "mono strong") }]
+    if !word.is_empty() { parts.push(Part { down: .Centre, ..label(word, "meta") }) }
+    parts.push(Part { kind: .Meter, width: 46, down: .Centre, most: whole.to_f64(), value: left.to_f64(), name: name.clone() })
+    Part { down: .Centre, ..row(if urgent { "gap6 bad" } else if short { "gap6 amber" } else { "gap6" }, parts) }.with_key("clock")
+}
+
+priv fn question_clock(left: u64, whole: u64) -> Part {
+    let (seconds, all) = ((left + 999) / 1000, whole / 1000)
+    let short = seconds <= std.num.min(20, std.num.max(10, (all + 3) / 4))
+    clock_part(left, whole, "Time left for this question", short, seconds <= 5, if seconds * 10 < all { "Critical" } else if seconds * 4 < all { "Hurry" } else { "" })
+}
+
+priv fn App.quiz_card(a: App, sheet: Sheet, round: Round, live: bool) -> Part {
+    let (card, count) = (sheet.key(), sheet.questions.len())
+    let next = a.next_step(sheet, round)
+    let step = step_button(next, card, live)
+    let .Some(q) = sheet.on_card(round) else {
+        let settled = round.settled(sheet.questions, a.answers_on(sheet))
+        let body: Vec<Part> = [label("Review answers", "strong"), progress(settled, count, "$settled of $count answered or skipped"), column("", a.review_rows(sheet, round, live))]
+        if settled < count { body.push(label("Answer or skip every question to submit.", "meta")) }
+        let back = Part { off: !live, ..button("Back to questions", "quiet", turning(card, .To { question: count })) }.with_key("$card:back")
+        return frame(.Quiz, sheet.title, "Quiz", [], body, [back, space(), step])
+    }
+    let answer = a.answer(sheet, q)
+    let flagged = round.flagged.contains(q.id)
+    let checked = round.is_checked(q, answer)
+    let body: Vec<Part> = [progress(round.at + 1, count, "Question ${round.at + 1} of $count")]
+    if round.late.contains(q.id) { body.push(label("Time ran out here. You can still answer it.", "small bad").with_key("late")) }
+    if flagged { body.push(label("Flagged for review.", "small amber").with_key("flagged")) }
+    body.push(a.question_part(sheet, q, answer, !live, checked))
+    if checked { body.push(a.feedback(q, round.verdict(q, answer) ?? false)) }
+    let tools: Vec<Part> = if round.left(a.work.now) is .Some(left) { [question_clock(left, round.allowed())] } else { [] }
+    frame(.Quiz, sheet.title, "Quiz", tools, body, [
+        step_back(card, round, "Previous question", live),
+        Part { off: !live, chosen: flagged, ..icon_button(.Flag, if flagged { "Unflag" } else { "Flag for review" }, "round quiet", turning(card, .Flag)) },
+        Part { off: !live, ..button("Skip", "quiet", turning(card, .Skip)) },
+        space(), step,
+    ])
+}
+
+/// Every question with how it stands. Each leads back to itself.
+priv fn App.review_rows(a: App, sheet: Sheet, round: Round, live: bool) -> Vec<Part> {
+    let rows: Vec<Part> = []
+    for i in 0..sheet.questions.len() {
+        let q = sheet.questions[i]
+        let answer = a.answer(sheet, q)
+        let ready = round.is_ready(q, answer)
+        let (state, look): (str, str) = if round.skipped.contains(q.id) { ("skipped", "meta") } else if ready { (if round.is_exam() { "answered" } else { "answered" }, "meta good") }
+            else if round.is_exam() && !round.leaves_out(q, answer) { ("incomplete", "meta amber") } else { ("unanswered", if round.is_exam() { "meta" } else { "meta bad" }) }
+        let marks: Vec<(str, str)> = [(state, look)]
+        if round.flagged.contains(q.id) { marks.push(("flagged", "meta amber")) }
+        if !round.is_exam() && round.late.contains(q.id) { marks.push(("timed out", "meta bad")) }
+        let inside: Vec<Part> = [index_part("${i + 1}"), Part { down: .Centre, ..line_of(q.title(), "") }]
+        // Nothing can be opened any more, so the answers stand here.
+        if round.is_over(a.work.at) && !round.leaves_out(q, answer) { inside.push(Part { down: .Centre, ..line_of(bare_words(q.response(answer).words(q)), "small soft") }) }
+        for (word, how) in marks { inside.push(Part { down: .Centre, lines: 1, ..label(word, how) }) }
+        rows.push(Part {
+            key: q.id.clone(), kind: .Button, look: "lined step", off: !live, name: "Question ${i + 1}: ${closed(q.title())} ${std.text.join([word.clone() for (word, _) in marks], ", ")}",
+            wish: turning(sheet.key(), .To { question: i }), parts: [row("gap8", inside)],
+        })
+    }
+    rows
+}
+
+// ---- Results ----
+
+/// What became of every answer, in the order of the questions.
+priv fn Sheet.outcomes(s: Sheet, sent: Submission, verdicts: Vec<Verdict>) -> Vec<Outcome> {
+    [q.outcome(if sent.answers.lookup_str(q.id) is .Some(value) { .Some(text_at(value, "answer")) } else { .None }, sent.skipped.contains(q.id), verdicts) for q in s.questions]
+}
+
+priv fn Outcome.in_words(o: Outcome, exam: bool) -> (str, str) {
+    let mark: Mark = match o {
+        .Checked { right } => if right { .Right } else { .Wrong },
+        .Judged { mark: found, .. } => found,
+        .Waiting => return ("Your tutor is grading this", "meta"),
+        .NoAnswer | .Skipped => return (if exam { "Unanswered" } else if o is .Skipped { "Skipped" } else { "No answer" }, "meta"),
+    }
+    match mark { .Right => ("Correct", "meta good"), .Partly => ("Partly right", "meta amber"), .Wrong | .Waiting => ("Not quite", "meta bad") }
+}
+
+priv fn Outcome.glyph(o: Outcome) -> Glyph {
+    match o.credit() {
+        .Some(credit) => if o is .Skipped { .Minus } else if credit == 1.0 { .Check } else if credit > 0.0 { .Minus } else { .X },
+        .None => .Ring,
+    }
+}
+
+priv fn stat(name: str, value: str, beside: str) -> Part {
+    let line: Vec<Part> = [label(value, "figure")]
+    if !beside.is_empty() { line.push(Part { down: .Centre, ..label(beside, "meta") }) }
+    column("gap2", [label(name, "meta"), row("gap8", line)])
+}
+
+const BAR_WIDTH: u64 = 320
+
+/// The graded answers as one bar, and how many of each kind there are.
+priv fn score_bar(score: Score, missed: u64) -> Vec<Part> {
+    let whole = score.right + score.partly + missed
+    if whole == 0 { return [] }
+    let shapes: Vec<str> = ["size $BAR_WIDTH 8"]
+    let words: Vec<str> = []
+    let legend: Vec<Part> = []
+    let from: u64 = 0
+    for (count, colour, look, word) in [(score.right, "accentDim", "meta good", "correct"), (score.partly, "amber", "meta amber", "partly right"), (missed, "destructive", "meta bad", "not quite")] {
+        if count == 0 { continue }
+        let to = from + count
+        shapes.push("fill $colour M${from * BAR_WIDTH / whole} 0H${to * BAR_WIDTH / whole - (if to == whole { 0 } else { 2 })}V8H${from * BAR_WIDTH / whole}Z")
+        from = to
+        words.push("$count $word")
+        legend.push(label("$count $word", look))
+    }
+    [column("gap4", [Part { kind: .Picture, across: .Start, shapes: std.text.join(shapes, "\n"), name: "Graded answers: ${std.text.join(words, ", ")}" }, row("gap12", legend)]).with_key("bar")]
+}
+
+const ABOUT_TIME: str = "The time of a question counts every visit to it, and not the look back over all of them. The whole time counts both. Quick means that an answer took at most a quarter of its time, and says nothing about whether it is right."
+
+/// A quiz or an exam that was handed in. It follows what the tutor thinks of the open answers.
+priv fn App.result_card(a: App, sheet: Sheet, sent: Submission) -> Part {
+    let card = sheet.key()
+    let exam = sheet.exam.is_some()
+    let verdicts: Vec<Verdict> = if a.lessons.get_view_str(a.open) is .Some(lesson) { lesson.verdicts(sent.result) } else { [] }
+    let outcomes = sheet.outcomes(sent, verdicts)
+    let score = score_of(outcomes)
+    let skipped = outcomes.count({ one => one is .Skipped })
+    let figures: Vec<Part> = [if score.decided == 0 { stat("Score", "Waiting for your tutor", "") } else { stat("Score", "${number_text(score.points)} of ${score.decided}", "${score.percent()}%") }]
+    if sent.took is .Some(took) { figures.push(stat("Time", duration_words(took), "")) }
+    let body: Vec<Part> = [done_mark(if exam { "Exam submitted" } else { "Round complete" }, if sent.exam_over { "Time limit reached" } else { "" }), row("gap24", figures)]
+    body.append_move(score_bar(score, score.decided - skipped - score.right - score.partly))
+    if score.waiting > 0 { body.push(label("${counted(score.waiting, "answer")} still to be graded by your tutor", "meta").with_key("waiting")) }
+    let all = exam || a.is_unfolded("$card:all")
+    body.push(column("", a.result_rows(sheet, sent, outcomes, all)).with_key("rows"))
+    if sent.took.is_some() && !exam { body.push(a.fold("$card:time", "About timing", [], [text(ABOUT_TIME, "small soft")])) }
+    if exam { return frame(.Quiz, sheet.title, "Exam", [], body, []) }
+    let toggle = Part { chosen: all, ..button(if all { "Only what to look at again" } else { "All answers" }, "quiet", .Card { wish: .Unfold { name: "$card:all" } }) }
+    frame(.Quiz, sheet.title, "Quiz result", [], body, [toggle])
+}
+
+/// The questions that are worth another look, or all of them. Each opens on the answer that was given.
+priv fn App.result_rows(a: App, sheet: Sheet, sent: Submission, outcomes: Vec<Outcome>, all: bool) -> Vec<Part> {
+    let rows: Vec<Part> = []
+    let (card, exam) = (sheet.key(), sheet.exam.is_some())
+    for i in 0..sheet.questions.len() {
+        let (q, outcome) = (sheet.questions[i].clone(), outcomes[i].clone())
+        let (flagged, late) = (sent.flagged.contains(q.id), sent.late.contains(q.id))
+        if !all && !flagged && !late && outcome.credit() == .Some(1.0) { continue }
+        let (verdict, look) = outcome.in_words(exam)
+        let time = sent.times.lookup_str(q.id)
+        let answered = !(outcome is .NoAnswer | .Skipped)
+        let facts: Vec<str> = []
+        if answered && q.sum.is_some() && !(outcome is .Checked { .. }) { facts.push("Not independently checked") }
+        if time is .Some(ms) { facts.push(duration_words(ms)) } else if exam { facts.push("Not visited") }
+        let quick = if time is .Some(ms) { is_quick(ms, milliseconds(q.limit ?? sheet.limit ?? USUAL_QUESTION_SECONDS)) } else { false }
+        if quick && !exam && answered && !late { facts.push("Quick") }
+        if late { facts.push("Timed out") }
+        if flagged { facts.push("Flagged") }
+        let name = "$card:row$i"
+        let open = a.is_unfolded(name)
+        let words: Vec<Part> = [Part { lines: 2, ..label("${i + 1}. ${q.title()}", "").unmarkable() }, row("gap12", [label(verdict, look), label(std.text.join(facts, " · "), "meta")])]
+        let whole: Vec<Part> = [Part {
+            kind: .Button, look: "step", chosen: open, name: "${i + 1}. ${closed(q.title())} $verdict. ${std.text.join(facts, ", ")}", wish: .Card { wish: .Unfold { name: name.clone() } },
+            parts: [row("gap8", [Part { look: look.replace("meta", ""), down: .Start, ..icon(outcome.glyph(), 14) }, column("gap2", words).growing_wide(), icon(if open { .Chevu } else { .Chev }, 13)])],
+        }]
+        if outcome is .Judged { note, .. } { if !note.is_empty() { whole.push(column("inset", [inline_text(note, "small")]).with_key("note")) } }
+        if open {
+            let inside: Vec<Part> = [a.answered_question(sheet, q, sent)]
+            if exam && !q.explanation.is_empty() { inside.push(markdown(q.explanation, a.sums)) }
+            whole.push(column("inset gap8", inside).with_key("open"))
+        }
+        rows.push(column("lined", whole).with_key(q.id))
+    }
+    rows
+}
+
+// ---- An exam ----
+
+priv fn minutes_words(seconds: f64) -> str { if seconds < 60.0 { "${number_text(seconds)} seconds" } else { "${number_text((seconds / 6.0).round() / 10.0)} minutes" } }
+
+priv fn fact_part(glyph: Glyph, words: str) -> Part { row("lined item gap8", [icon(glyph, 13), label(words, "")]) }
+
+priv fn App.exam_card(a: App, sheet: Sheet, round: Round, live: bool) -> Part {
+    let (card, count) = (sheet.key(), sheet.questions.len())
+    let step = step_button(a.next_step(sheet, round), card, live)
+    let whole = sheet.exam ?? 0.0
+    if round.stage == .Ready {
+        return frame(.Quiz, sheet.title, "Exam", [], [
+            label("Before you start", "strong"),
+            column("", [
+                fact_part(.Quiz, counted(count, "question")), fact_part(.Clock, "${minutes_words(whole)}. The timer starts when you begin, and goes on whatever else you do. Keep Keating open: closing it ends this attempt."),
+                fact_part(.Flag, "Flag a question and come back to it."),
+            ]),
+        ], [space(), step])
+    }
+    let over = round.is_over(a.work.at)
+    let usable = live && !over
+    let left = round.left(a.work.at) ?? 0
+    let urgent = left > 0 && left <= std.num.min(round.allowed() / 10, 60_000)
+    let tools: Vec<Part> = [clock_part(left, round.allowed(), "Time left for the exam", false, urgent, "")]
+    let ready = sheet.questions.count({ q => round.is_ready(q, a.answer(sheet, q)) })
+    let current = sheet.on_card(round)
+    let body: Vec<Part> = [
+        progress(ready, count, if current.is_some() { "Question ${round.at + 1} of $count" } else { "$ready of $count answered" }),
+        a.fold("$card:map", "Questions", [icon(.Hash, 13)], [exam_map(sheet, round, a.answers_on(sheet), usable)]),
+        row("gap12", [label("$ready answered", "meta good"), label("${round.flagged.len()} flagged", "meta amber"), label("${count - ready} left", "meta")]).with_key("legend"),
+    ]
+    let .Some(q) = current else {
+        body.push(label(if over { "Time is up" } else { "Ready to submit?" }, "strong").with_key("$card:state"))
+        if over { body.push(label("Your answers are locked. Look over them and submit when you are ready.", "small").with_key("words")) }
+        else if ready < count { body.push(label("${counted(count - ready, "answer")} ${if count - ready == 1 { "is" } else { "are" }} incomplete.", "small").with_key("words")) }
+        body.push(column("", a.review_rows(sheet, round, usable)).with_key("rows"))
+        let back = Part { off: !usable, ..button("Back to questions", "quiet", turning(card, .To { question: count })) }.with_key("$card:back")
+        return frame(.Quiz, sheet.title, "Exam", tools, body, [back, space(), step])
+    }
+    let flagged = round.flagged.contains(q.id)
+    body.push(a.question_part(sheet, q, a.answer(sheet, q), !usable, false))
+    let foot: Vec<Part> = [
+        step_back(card, round, "Back", usable),
+        Part { off: !usable, chosen: flagged, ..labelled_button(.Flag, if flagged { "Flagged" } else { "Flag" }, "quiet", turning(card, .Flag)) },
+    ]
+    if round.at + 1 < count { foot.push(Part { off: !usable, ..labelled_button(.Eye, "Review all answers", "quiet", turning(card, .LookBack)) }) }
+    foot.push(space())
+    foot.push(step)
+    frame(.Quiz, sheet.title, "Exam", tools, body, foot)
+}
+
+/// All questions as small numbers, to go to any of them.
+priv fn exam_map(sheet: Sheet, round: Round, answers: std.Map<str, Answer>, usable: bool) -> Part {
+    let all: Vec<Part> = []
+    for i in 0..sheet.questions.len() {
+        let q = sheet.questions[i]
+        let ready = round.is_ready(q, answers.lookup_str(q.id) ?? Answer {})
+        let flagged = round.flagged.contains(q.id)
+        let here = round.stage == .Answering && round.at == i
+        all.push(Part {
+            key: q.id.clone(), kind: .Button, look: "number${if ready { " ready" } else { "" }}${if flagged { " flagged" } else { "" }}", chosen: here, off: !usable,
+            name: "Question ${i + 1}, ${if ready { "answered" } else { "unanswered" }}${if flagged { ", flagged" } else { "" }}", wish: turning(sheet.key(), .To { question: i }),
+            parts: [Part { across: .Centre, down: .Centre, ..label("${i + 1}", "") }],
+        })
+    }
+    Part { kind: .Wrap, x: 4.0, y: 4.0, name: "Questions of the exam", parts: all }
+}
+
+// ---- Flashcards ----
+
+/// What stands on a side of a flashcard. A card is short, so a line break in it was meant.
+pub fn card_side(words: str, plain: bool, look: str, sums: SumFont) -> Part {
+    if plain { return Part { across: .Centre, ..text(words.trim(), look) } }
+    let whole = markdown(if words.contains("```") { words.clone() } else { words.trim().replace("\n", "  \n") }, sums)
+    for i in 0..whole.parts.len() {
+        if whole.parts[i].look == "reading" { whole.parts[i].look = look.clone() }
+        // What may be wider than the card needs all of its width, and stands in the middle by itself.
+        if !(whole.parts[i].kind is .Sideways | .Pile) { whole.parts[i].across = .Centre }
+    }
+    whole
+}
+
+/// Words that are drawn on a button cannot be marked, wherever they stand on it.
+priv fn on_button(move p: Part) -> Part {
+    let whole = move p
+    whole.selects = false
+    whole.parts = [on_button(move part) for part in move std.mem.take(mut whole.parts)]
+    whole
+}
+
+/// A flashcard on the table: its front, and its back once the learner has turned it over. `ask` says what to do.
+pub fn face(key: str, front: Part, back: Part, ask: str, shown: bool, move turn: Wish) -> Part {
+    if shown { return Part { ..column("face gap8", [
+        front.clone(), Part { kind: .Row, look: "rule" }, Part { across: .Centre, ..label("Answer", "meta") }, back.clone(),
+    ]) }.with_key(key) }
+    let words: Vec<Part> = [Part { across: .Centre, ..label(ask, "meta") }, on_button(front.clone()), Part { across: .Centre, ..label("Reveal · Space", "meta") }]
+    Part { key: key.clone(), kind: .Button, look: "face", name: "${closed(front.spoken())} Reveal the answer", wish: turn, parts: [Part { down: .Centre, ..column("gap12", words) }] }
+}
+
+/// The four ways in which an answer can have come, each with the time until the card comes back.
+pub fn rating_row(card: str, schedule: Schedule, now: f64, off: bool, wish: Rating -> Wish) -> Part {
+    let all: Vec<Part> = []
+    for rating in RATINGS {
+        let (glyph, meaning): (Glyph, str) = match rating { .Again => (.Refresh, "Missed"), .Hard => (.Bulb, "Strained"), .Good => (.Up, "Recalled"), .Easy => (.Spark, "Instant") }
+        let wait = interval_words(schedule.review(rating, now).days)
+        let inside: Vec<Part> = [
+            Part { across: .Centre, ..row("gap6", [icon(glyph, 14), Part { down: .Centre, lines: 1, ..label(rating.word(), "strong") }, Part { down: .Centre, lines: 1, ..label("${rating.number() + 1}", "hint") }]) },
+            Part { across: .Centre, lines: 1, ..label("$meaning · $wait", "meta") },
+        ]
+        all.push(Part {
+            key: rating_key(card, rating), kind: .Button, look: "rating rating${rating.number()}", off, grows: .Wide, width: 104, name: "${rating.word()}: $meaning. The card comes back after $wait", wish: wish(rating), parts: [column("gap2", inside)],
+        })
+    }
+    Part { name: "How easily did it come to you?", ..row("gap4", all) }.with_key("ratings")
+}
+
+/// The flashcards of a lesson, one after the other.
+priv fn App.deck_card(a: App, deck: LessonDeck, live: bool) -> Part {
+    let (card, count) = (deck.key(), deck.cards.len())
+    if count == 0 || (live && a.is_deck_done(deck)) {
+        return frame(.Layers, deck.title, "Flashcards", [], [done_mark("Deck complete", "Session complete. ${counted(count, "card")} reviewed.")], [button("See what is coming up", "quiet", .Review { wish: .Show })])
+    }
+    let turn = a.deck_turn(deck)
+    let at = turn.ratings.len()
+    if at >= count {
+        let finish = Part { key: "$card:on", off: !live || !a.can_finish(deck), ..labelled_button(.Check, "Finish deck", "primary", .Card { wish: .HandIn { card: card.clone() } }) }
+        return frame(.Layers, deck.title, "Flashcards", [], [progress(count, count, "Card $count of $count"), label("Every card is rated. Finish the deck when your tutor has stopped writing.", "small soft")], [space(), finish])
+    }
+    let one = deck.cards[at]
+    let shown = turn.shown && live
+    let front = card_side(one.front, false, if shown { "asked soft" } else { "recall" }, a.sums)
+    let body: Vec<Part> = [
+        progress(at + 1, count, "Card ${at + 1} of $count"),
+        Part { off: !live, ..face(face_key(card), front, card_side(one.back, false, "recall", a.sums), "Recall the answer", shown, .Card { wish: .TurnOver { card: card.clone() } }) },
+    ]
+    if shown { body.push(rating_row(card, Schedule.new(a.work.at.to_f64()), a.work.at.to_f64(), false, { rating => .Card { wish: .Rate { card: card.clone(), rating } } })) }
+    let said: str = if shown { "How easily did it come to you?" } else if at > 0 { rating_words(turn.ratings[at - 1]) } else { "Think first, then reveal" }
+    Part { listens: true, wish: .Card { wish: .Keys { card: card.clone() } }, ..frame(.Layers, deck.title, "Flashcards", [], body, [Part { down: .Centre, ..label(said, "small soft") }]) }
+}

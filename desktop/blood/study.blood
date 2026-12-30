@@ -1,0 +1,195 @@
+/// The learner's work as the app knows it while it runs: flashcards and their dates, answers, open checks, and the record
+/// that every Keating app makes of all that. It is read when the app starts. Every change gives records, and the app keeps
+/// them in one step with whatever they came from.
+namespace keating
+
+const VERIFICATIONS: str = "keating-db/verifications"
+const QUIZ_RESULTS: str = "keating-db/quiz-results"
+const FEEDBACK: str = "keating-db/feedback"
+/// This store has one record, and that is its name.
+const LEARNER_STATE: str = "keating-db/learner-state"
+const LEARNER: str = "learner-state"
+
+/// All of these are read before anything is written. A deck that nobody has read yet would lose its dates.
+pub const STUDY_STORES: [str; 8] = [DECKS, CARD_REVIEWS, QUESTION_CHECKS, LESSON_PLANS, QUIZ_RESULTS, FEEDBACK, VERIFICATIONS, LEARNER_STATE]
+
+/// How long the words about days and minutes stay true.
+const RECOUNT_MS: f64 = 60_000.0
+
+pub struct Study {
+    decks: Vec<SavedDeck>,
+    /// What came back when it was counted last.
+    queue: Queue,
+    /// When the next card is due that was not due then.
+    next: Option<f64>,
+    priv counted: f64,
+    priv state: std.json.Value,
+    /// By store and name, with the marks that removed records leave.
+    priv records: std.Map<str, std.json.Value>,
+    priv missing: Vec<str>,
+}
+
+/// What a review has changed, so that it can be taken back.
+pub struct ReviewMark {
+    deck: str,
+    card: str,
+    priv before: Schedule,
+    priv changed: f64,
+    priv after: Schedule,
+    priv review: str,
+}
+
+pub fn Study.new() -> Study {
+    Study { decks: [], queue: Queue {}, next: .None, counted: 0.0, state: normal_state(.Null), records: std.Map.new(), missing: [store.clone() for store in STUDY_STORES] }
+}
+
+/// Whether everything is read.
+pub fn Study.is_ready(s: Study) -> bool { s.missing.is_empty() }
+
+/// Takes in what one of the stores has.
+pub fn Study.read(mut s: Study, store: str, list: std.json.Value, now: f64) {
+    for i in 0..list.len() {
+        let one = list.at(i) ?? { continue }
+        s.records.insert("$store|${text_at(one, "id")}", one)
+    }
+    s.missing.retain { one => one != store }
+    if s.is_ready() {
+        s.state = normal_state(s.get(LEARNER_STATE, LEARNER))
+        s.count(now)
+    }
+}
+
+/// `.Null` for a record that is not there, or not any more.
+priv fn Study.get(s: Study, store: str, id: str) -> std.json.Value {
+    let one = s.records.lookup_str("$store|$id") ?? std.json.Value.Null
+    if one.get_view("removedAt").is_some() { .Null } else { one }
+}
+
+/// The records of a store in the order of their names.
+priv fn Study.all(s: Study, store: str) -> Vec<std.json.Value> {
+    let names = s.records.keys()
+    names.retain { name => name.starts_with("$store|") }
+    names.sort()
+    let all = [s.records.lookup_str(name) ?? std.json.Value.Null for name in names]
+    all.retain { one => one.get_view("removedAt").is_none() }
+    all
+}
+
+/// How many knowledge checks are open.
+pub fn Study.open_checks(s: Study) -> u64 { s.all(VERIFICATIONS).count({ one => !is_on(one, "completed") }) }
+
+pub fn Study.deck(s: Study, id: str) -> Option<SavedDeck> { s.decks.find({ deck => deck.id == id }) }
+
+pub fn Study.card(s: Study, deck: str, card: str) -> Option<SavedCard> {
+    for one in s.decks { if one.id == deck { return one.cards.find({ saved => saved.id == card }) } }
+    .None
+}
+
+/// What the learner is to go through in a check, as Markdown.
+pub fn Study.checklist(s: Study, check: str) -> str { text_at(s.get(VERIFICATIONS, check), "checklist") }
+
+/// Finds out anew what is due.
+pub fn Study.count(mut s: Study, now: f64) {
+    s.decks = [read_deck(one) for one in s.all(DECKS)]
+    s.queue = queue_of(s.decks, s.all(VERIFICATIONS), s.state, now)
+    s.next = .None
+    for deck in s.decks { for card in deck.cards { if !card.schedule.is_due(now) { s.next = .Some(std.num.min(card.schedule.due, s.next ?? card.schedule.due)) } } }
+    s.counted = now
+}
+
+/// Whether the count is too old. A clock can also be set back.
+pub fn Study.is_stale(s: Study, now: f64) -> bool { s.is_ready() && (now < s.counted || now >= s.counted + RECOUNT_MS || now >= (s.next ?? now + 1.0)) }
+
+/// Milliseconds until it has to be counted anew. `seen` while the numbers are on the screen, with words about minutes and days.
+pub fn Study.wait(s: Study, now: f64, seen: bool) -> Option<u64> {
+    let at = if seen { std.num.min(s.counted + RECOUNT_MS, s.next ?? now + RECOUNT_MS) } else { s.next? }
+    .Some(std.num.max(at - now, 1.0).to_u64())
+}
+
+/// Takes records in. Everything that it gives has to be kept: them, and the learner's record when that says something else now.
+pub fn Study.take(mut s: Study, move records: Vec<Record>, now: f64) -> Vec<Record> {
+    if records.is_empty() { return records }
+    for one in records { s.records.insert("${one.store}|${one.id}", std.json.Value.parse(one.json) ?? .Null) }
+    let state = s.state.clone()
+    s.settle(state, move records, now)
+}
+
+/// `state` is the learner's record without what follows from the work.
+priv fn Study.settle(mut s: Study, state: std.json.Value, move records: Vec<Record>, now: f64) -> Vec<Record> {
+    let after = LearnerWork { feedback: s.all(FEEDBACK), quizzes: s.all(QUIZ_RESULTS), checks: s.all(QUESTION_CHECKS), reviews: s.all(CARD_REVIEWS) }.refresh(state)
+    let all = move records
+    if sorted_json(after) != sorted_json(s.state) { all.push(Record { store: LEARNER_STATE, id: LEARNER, json: with_fields(after, [("id", json_text(LEARNER))]) }) }
+    s.state = after
+    s.count(now)
+    all
+}
+
+// ---- What changes the records. Each gives what `Study.take` wants, or has taken it already. ----
+
+/// The records of a deed on a card of a lesson. `document` is how it was before.
+pub fn Study.records(s: Study, document: Document, done: DoneDeed, lesson: str, now: f64) -> Vec<Record> {
+    let action = std.json.Value.parse(done.action) ?? std.json.Value.Null
+    let deck = s.get(DECKS, deck_name(document.about.id, text_at(action, "nodeId")))
+    let known: Option<SavedDeck> = if deck.is_object() { .Some(read_deck(deck)) } else { .None }
+    records_of(document, action, std.json.Value.parse(done.after) ?? .Null, lesson, now, known, s.get(LESSON_PLANS, plan_name(document.about.id)))
+}
+
+/// The answers of a quiz with the marks that the tutor gives them in a call of `grade_quiz`. Of several tries the last one
+/// counts. What was marked by the key stays.
+pub fn Study.graded(s: Study, arguments: std.json.Value) -> Vec<Record> {
+    let (result, verdicts) = (text_at(arguments, "result_id"), read_verdicts(arguments))
+    let answers: Vec<(std.json.Value, Mark)> = []
+    let newest: std.json.Value = .Null
+    for check in s.all(QUESTION_CHECKS) {
+        let quiz = field_of(check, "quiz")
+        if result.is_empty() || text_at(quiz, "resultId") != result { continue }
+        let mark: Option<Mark> = .None
+        for verdict in verdicts { if verdict.question == text_at(quiz, "questionId") { mark = .Some(verdict.mark) } }
+        if mark is .Some(found) {
+            if newest.is_null() || number_at(check, "createdAt") > number_at(newest, "createdAt") { newest = check.clone() }
+            answers.push((check.clone(), found))
+        }
+    }
+    let all: Vec<Record> = []
+    for (check, mark) in answers {
+        let is_same_try = number_at(check, "createdAt") == number_at(newest, "createdAt") && text_at(field_of(check, "source"), "documentId") == text_at(field_of(newest, "source"), "documentId")
+        if !is_same_try || text_at(check, "grading") == "auto" { continue }
+        all.push(Record {
+            store: QUESTION_CHECKS, id: text_at(check, "id"),
+            json: with_fields(without(check, ["misconception"]), [("score", match mark { .Right => "1", .Partly => "0.5", _ => "0" }), ("grading", "\"model\"")]),
+        })
+    }
+    all
+}
+
+/// Gives a card its next date. `name` is one that no review has yet. `.None` when the card is gone.
+pub fn Study.review(mut s: Study, deck: str, card: str, rating: Rating, name: str, now: f64) -> Option<(Vec<Record>, ReviewMark)> {
+    let mine = s.deck(deck) ?? { return .None }
+    let known = mine.cards.find({ one => one.id == card }) ?? { return .None }
+    let done = known.schedule.review(rating, now)
+    let review = mine.take_review(card, name, rating, done, "", now)
+    let records = s.take([Record { store: CARD_REVIEWS, id: name.clone(), json: review }, Record { store: DECKS, id: deck.clone(), json: mine.json() }], now)
+    .Some((records, ReviewMark { deck: deck.clone(), card: card.clone(), before: known.schedule, changed: known.changed, after: done.next, review: name.clone() }))
+}
+
+/// Takes a review back. `.None` when the card was reviewed again since, in a lesson for instance.
+pub fn Study.take_back(mut s: Study, mark: ReviewMark, now: f64) -> Option<Vec<Record>> {
+    let mine = s.deck(mark.deck) ?? { return .None }
+    let at = mine.cards.find_index({ one => one.id == mark.card }) ?? { return .None }
+    if fields_json(mine.cards[at].schedule.fields()) != fields_json(mark.after.fields()) { return .None }
+    mine.cards[at].schedule = mark.before
+    mine.cards[at].changed = mark.changed
+    mine.changed = now
+    let gone = "{\"id\":${json_text(mark.review)},\"removedAt\":${number_text(now)}}"
+    .Some(s.take([Record { store: DECKS, id: mark.deck.clone(), json: mine.json() }, Record { store: CARD_REVIEWS, id: mark.review.clone(), json: gone }], now))
+}
+
+/// Puts something into another lane.
+pub fn Study.prioritize(mut s: Study, kind: Target, target: str, to: Priority, now: f64) -> Vec<Record> { s.settle(prioritize(s.state, kind.key(), target, to.key(), now), [], now) }
+
+/// The learner went through an open check.
+pub fn Study.complete(mut s: Study, check: str, now: f64) -> Vec<Record> {
+    let known = s.get(VERIFICATIONS, check)
+    if !known.is_object() { return [] }
+    s.take([Record { store: VERIFICATIONS, id: check.clone(), json: with_fields(known, [("completed", "true")]) }], now)
+}

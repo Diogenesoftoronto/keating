@@ -1,0 +1,220 @@
+/// How a server wants to be asked in OpenAI's older way. Many speak it, and each a little differently: the catalogue
+/// says what is special about a model, and the rest follows from its provider and address.
+namespace keating
+
+pub struct Habits {
+    /// Understands that it should not store the question.
+    stores: bool,
+    /// Calls the instructions of a model that thinks `developer`.
+    developer: bool,
+    /// Knows levels of thinking by name.
+    effort: bool,
+    /// Knows whether arguments must follow the schema to the letter.
+    strict: bool,
+    /// Tells how many tokens an answer took.
+    counts: bool,
+    /// Says why an answer ended.
+    says_why: bool,
+    /// The name of the field that limits an answer.
+    limit: str,
+    names_results: bool,
+    /// Wants a word of the tutor between the result of a tool and the learner's next message.
+    bridges: bool,
+    thinks_in_text: bool,
+    /// Wants a field for thoughts with every earlier answer.
+    rereads: bool,
+    streams_tools: bool,
+    /// Keeps what is marked in Anthropic's way.
+    marks: bool,
+    /// The headers that name the lesson, so that it is answered where it is known.
+    affinity: str,
+    /// How thinking is asked for.
+    form: str,
+    /// The field that limits thinking, or none.
+    thinking_limit: str,
+}
+
+/// Tokens that stay for the answer when thinking counts against the same limit.
+const ROOM_FOR_ANSWER: u64 = 1024
+
+/// Whether a model belongs to one of these providers or answers at one of these places.
+pub fn Model.is_at(m: Model, names: [str], places: [str]) -> bool {
+    let base = m.base.lower()
+    one_of(m.provider, names) || places.any({ place => base.contains(place) })
+}
+
+priv fn said_or(own: std.json.Value, name: str, usual: bool) -> bool { field_of(own, name).as_bool() ?? usual }
+
+priv fn word_or(own: std.json.Value, name: str, usual: str) -> str { if field_of(own, name).as_str() is .Some(word) { word.clone() } else { usual.clone() } }
+
+pub fn Model.habits(m: Model, facts: std.json.Value) -> Habits {
+    let zai = m.is_at(["zai", "zai-coding-cn"], ["api.z.ai", "open.bigmodel.cn"])
+    let together = m.is_at(["together"], ["api.together.ai", "api.together.xyz"])
+    let moonshot = m.is_at(["moonshotai", "moonshotai-cn"], ["api.moonshot."])
+    let openrouter = m.is_at(["openrouter"], ["openrouter.ai"])
+    let cloudflare = m.is_at(["cloudflare-workers-ai"], ["api.cloudflare.com"])
+    let gateway = m.is_at(["cloudflare-ai-gateway"], ["gateway.ai.cloudflare.com"])
+    let nvidia = m.is_at(["nvidia"], ["integrate.api.nvidia.com"])
+    let ant = m.is_at(["ant-ling"], ["api.ant-ling.com"])
+    let deepseek = m.is_at(["deepseek"], ["deepseek.com"])
+    let grok = m.is_at(["xai"], ["api.x.ai"])
+    let other = m.is_at(["cerebras", "opencode"], ["cerebras.ai", "opencode.ai", "chutes.ai"])
+    // The web app asks these two in ways of their own. They refuse a field that they do not know.
+    let google = m.is_at(["google"], ["generativelanguage.googleapis.com"])
+    let mistral = m.is_at(["mistral"], ["api.mistral.ai"])
+    let short = deepseek || moonshot || gateway || together || nvidia || ant || zai || mistral || m.base.contains("chutes.ai")
+    let standard = !(short || grok || cloudflare || other || google)
+    let own = field_of(facts, "compat")
+    let usual_form: str = if mistral { "mistral" } else if google { "google" } else if deepseek { "deepseek" } else if zai { "zai" } else if together { "together" } else if ant { "ant-ling" } else if openrouter { "openrouter" } else { "openai" }
+    let budget: str = if is_on(own, "supportsThinkingTokenBudget") { "thinking_token_budget" } else { "" }
+    let affinity: str = if mistral { "mistral" } else if !is_on(own, "sendSessionAffinityHeaders") { "" } else { word_or(own, "sessionAffinityFormat", if openrouter { "openrouter" } else { "openai" }) }
+    Habits {
+        stores: said_or(own, "supportsStore", standard),
+        developer: said_or(own, "supportsDeveloperRole", if openrouter { m.id.starts_with("anthropic/") || m.id.starts_with("openai/") } else { standard }),
+        effort: said_or(own, "supportsReasoningEffort", !(grok || zai || moonshot || together || gateway || nvidia || ant || mistral)),
+        strict: said_or(own, "supportsStrictMode", !(moonshot || together || gateway || nvidia || google)),
+        // Mistral tells it unasked.
+        counts: said_or(own, "supportsUsageInStreaming", !mistral),
+        says_why: said_or(own, "supportsFinishReason", true),
+        limit: word_or(own, "maxTokensField", if short { "max_tokens" } else { "max_completion_tokens" }),
+        names_results: said_or(own, "requiresToolResultName", mistral),
+        bridges: is_on(own, "requiresAssistantAfterToolResult"),
+        thinks_in_text: said_or(own, "requiresThinkingAsText", mistral),
+        rereads: said_or(own, "requiresReasoningContentOnAssistantMessages", deepseek),
+        streams_tools: is_on(own, "zaiToolStream"),
+        marks: word_or(own, "cacheControlFormat", if m.provider == "openrouter" && m.id.starts_with("anthropic/") { "anthropic" } else { "" }) == "anthropic",
+        affinity,
+        form: word_or(own, "thinkingFormat", usual_form),
+        thinking_limit: word_or(own, "thinkingTokenBudgetField", budget),
+    }
+}
+
+// ---- Thinking ----
+
+/// How long a model may think before it answers, from not at all to as long as it likes.
+pub const LEVELS: [str; 7] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
+
+/// What a provider calls a level: `.None` when the catalogue does not say, and nothing when the model has no such level.
+priv fn level_name(facts: std.json.Value, level: str) -> Option<str> {
+    let names = field_of(facts, "thinkingLevelMap")
+    let found = names.get_view(level)?
+    .Some(if found.as_str() is .Some(name) { name.clone() } else { "" })
+}
+
+/// The levels that a model has.
+pub fn levels_of(facts: std.json.Value) -> Vec<str> {
+    if !is_on(facts, "reasoning") { return ["off"] }
+    let all: Vec<str> = []
+    for level in LEVELS {
+        // The two highest exist only where the catalogue names them.
+        let has = if level_name(facts, level) is .Some(name) { !name.is_empty() } else { !one_of(level, ["xhigh", "max"]) }
+        if has { all.push(level.clone()) }
+    }
+    all
+}
+
+priv fn height_of(level: str) -> u64 {
+    for at in 0..LEVELS.len() { if LEVELS[at] == level { return at } }
+    0
+}
+
+/// The level that the learner wants, or else the next higher one that the model has, or else its highest.
+pub fn nearest_level(facts: std.json.Value, wanted: str) -> str {
+    let levels = levels_of(facts)
+    for level in levels { if height_of(level) >= height_of(wanted) { return level.clone() } }
+    if levels.is_empty() { "off" } else { levels[levels.len() - 1].clone() }
+}
+
+/// The tokens that a model may think, with room left for the answer.
+pub fn thinking_budget(level: str, limit: u64) -> u64 {
+    let wanted: u64 = match level { "off" => 0, "minimal" => 1024, "low" => 2048, "medium" => 8192, _ => 16_384 }
+    std.num.min(wanted, if limit > ROOM_FOR_ANSWER { limit - ROOM_FOR_ANSWER } else { 0 })
+}
+
+/// The fields that ask for thinking, or for none, as this server understands it. `room` is the limit of the answer.
+pub fn Habits.thinking(h: Habits, facts: std.json.Value, wanted: str, room: u64) -> Vec<(str, str)> {
+    if !is_on(facts, "reasoning") { return [] }
+    let level = nearest_level(facts, wanted)
+    let thinks = wanted != "off" && level != "off"
+    let off = level_name(facts, "off")
+    // What it is told when it should not think: `off`, in its own word if it has one.
+    let can_stop = off != .Some("")
+    let named = level_name(facts, level)
+    let own_name: str = named.clone() ?? level.clone()
+    let effort: str = if !thinks { "" } else if own_name.is_empty() { level.clone() } else { own_name.clone() }
+    let none: str = if can_stop { off.clone() ?? "none" } else { "" }
+    let budget: u64 = if thinks { thinking_budget(level, if room > 0 { room } else { count_at(facts, "maxTokens") }) } else { 0 }
+    let own = field_of(facts, "compat")
+    let all: Vec<(str, str)> = []
+    match h.form {
+        "zai" => {
+            all.push(("thinking", if thinks { "{\"type\":\"enabled\",\"clear_thinking\":false}" } else { "{\"type\":\"disabled\"}" }))
+            if thinks && h.effort && !own_name.is_empty() { all.push(("reasoning_effort", json_text(own_name))) }
+        },
+        "qwen" => {
+            all.push(("enable_thinking", "$thinks"))
+            if h.effort && !effort.is_empty() { all.push(("reasoning_effort", json_text(effort))) }
+        },
+        "qwen-chat-template" => all.push(("chat_template_kwargs", "{\"enable_thinking\":$thinks,\"preserve_thinking\":true}")),
+        "chat-template" => all.append_move(template_values("chat_template_kwargs", field_of(own, "chatTemplateKwargs"), facts, if thinks { level } else { "" }, budget)),
+        "baseten" => {
+            all.append_move(template_values("chat_template_args", field_of(own, "chatTemplateArgs"), facts, if thinks { level } else { "" }, budget))
+            let said: str = if thinks { own_name.clone() } else { off.clone() ?? "" }
+            if h.effort && !said.is_empty() { all.push(("reasoning_effort", json_text(said))) }
+        },
+        "deepseek" => {
+            if thinks || can_stop { all.push(("thinking", if thinks { "{\"type\":\"enabled\"}" } else { "{\"type\":\"disabled\"}" })) }
+            if h.effort && !effort.is_empty() { all.push(("reasoning_effort", json_text(effort))) }
+        },
+        "openrouter" => {
+            let said = if thinks { effort } else { none }
+            if !said.is_empty() { all.push(("reasoning", "{\"effort\":${json_text(said)}}")) }
+        },
+        "ant-ling" => { if thinks && !(named.clone() ?? "").is_empty() { all.push(("reasoning", "{\"effort\":${json_text(own_name)}}")) } },
+        "together" => {
+            all.push(("reasoning", "{\"enabled\":$thinks}"))
+            if h.effort && !effort.is_empty() { all.push(("reasoning_effort", json_text(effort))) }
+        },
+        "mistral" => {
+            // Its older thinkers have a mode, and the newer ones one level.
+            if thinks { all.push(if text_at(facts, "id").starts_with("magistral") { ("prompt_mode", "\"reasoning\"") } else { ("reasoning_effort", json_text(named.clone() ?? "high")) }) }
+        },
+        "google" => {
+            let said: str = if thinks { effort.clone() } else { off.clone() ?? "" }
+            if !said.is_empty() { all.push(("reasoning_effort", json_text(said.lower()))) }
+        },
+        "string-thinking" => {
+            let said = if thinks { effort } else { none }
+            if !said.is_empty() { all.push(("thinking", json_text(said))) }
+        },
+        _ => {
+            let said: str = if thinks { effort.clone() } else { off.clone() ?? "" }
+            if h.effort && !said.is_empty() { all.push(("reasoning_effort", json_text(said))) }
+        },
+    }
+    if !h.thinking_limit.is_empty() && budget > 0 { all.push((h.thinking_limit.clone(), "$budget")) }
+    all
+}
+
+/// The values that a server hands to the model's own template. `level` is empty when it should not think.
+priv fn template_values(field: str, wanted: std.json.Value, facts: std.json.Value, level: str, budget: u64) -> Vec<(str, str)> {
+    let .Object { keys, values } = wanted else { return [] }
+    let all: Vec<(str, str)> = []
+    // The model's word for the level, or for none.
+    let said: str = level_name(facts, if level.is_empty() { "off" } else { level }) ?? level.clone()
+    let word: str = if said.is_empty() { "" } else { json_text(said) }
+    for i in 0..keys.len() {
+        let name = field_of(values[i], "$$var")
+        if name.is_null() {
+            all.push((keys[i].clone(), values[i].encode()))
+            continue
+        }
+        if level.is_empty() && is_on(values[i], "omitWhenOff") { continue }
+        match js_string(.Some(name)) {
+            "thinking.enabled" => all.push((keys[i].clone(), "${!level.is_empty()}")),
+            "thinking.budget" => if budget > 0 { all.push((keys[i].clone(), "$budget")) },
+            _ => if !word.is_empty() { all.push((keys[i].clone(), "$word")) },
+        }
+    }
+    if all.is_empty() { [] } else { [(field.clone(), fields_json(all))] }
+}

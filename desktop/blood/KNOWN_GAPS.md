@@ -73,14 +73,13 @@ pub fn listed(all: std.Map<str, Found>) -> Vec<Entry> {
 }
 ```
 
-Expected: no finding, or a fix that works. Happened: `needless_clone` advises to take the `.clone()` away, and without it `blood check` says `view_escapes`: "borrowed view kept past its lender". `boxed` keeps nothing of what it is given. **Instead:** the app looks at a copy of the whole entry (`provider_part` in `screens.blood`).
+Expected: no finding, or a fix that works. Happened: `needless_clone` advises to take the `.clone()` away, and without it `blood check` says `view_escapes`: "borrowed view kept past its lender". `boxed` keeps nothing of what it is given. **Instead:** the app looks at a copy of the whole entry.
 
 ## Missing from the standard library
 
 - **AES in CBC mode** (`std.crypto` has GCM and ChaCha20-Poly1305). Chromium's old secrets need it, so `safe_storage.blood` builds it from single blocks, for reading only. It is held to values that a real Electron has written.
-- **Unicode normalisation** (`std.text` has none; `std.path.normalize` is about paths). Names in documents are made from the plain letters inside of accented ones, so `contract_id` in `source.blood` has a small table for the languages of Europe. A name in another script loses those letters, where the web app would take them apart first.
-- **Who owns a file** (`std.sys.Stat` has nine fields, and none is the owner). The app checks a file's mode, and cannot check its owner.
+- **Unicode normalisation** (`std.text` has none; `std.path.normalize` is about paths). Names in documents are made from the plain letters inside of accented ones, so `contract_id` in `source.blood` has a small table for the languages of Europe. A name in another script loses those letters, where the web app would take them apart first. A topic in another script that has a letter and its accent apart, as й can be written, is filed beside the same topic with both in one.
 
-## Slow to test
+## No formatter
 
-`blood test` says "test verdict cache disabled: native link inputs could not be proved" for a package that links a library, and then runs every test again each time: 40 to 60 seconds here. A single test takes about ten.
+`blood fmt` says "formatting is not implemented yet". Every line here was set by hand, after the examples of Blood's own guides.

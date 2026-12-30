@@ -1,0 +1,383 @@
+/// What a learner did on a card: the message in which the tutor hears of it and the lesson keeps it. Every Keating app
+/// writes it the same way (`web/src/keating/learner-response.ts`, `web/src/keating/openui/shared-actions.ts`).
+namespace keating
+
+const RESPONSE_TAG: str = "keating-learner-response"
+const INSTRUCTION: str = "Continue from this learner action using the complete structured payload."
+/// More than these say nothing to a reader.
+const MAX_REVIEW_ITEMS: u64 = 8
+
+/// Something that a learner did with one part of a document.
+pub struct Deed {
+    /// The part.
+    node: str,
+    /// What was done, as the shared contract calls it.
+    kind: str,
+    /// What only this kind of deed has, name and JSON.
+    fields: Vec<(str, str)>,
+    /// The deed in a sentence.
+    words: str,
+}
+
+/// What a person reads of a message from a card.
+struct Review { title: str, summary: str, items: Vec<(str, str)> }
+
+/// What a learner sent from a card.
+pub struct Submission {
+    title: str,
+    summary: str,
+    items: Vec<(str, str)>,
+    document: str,
+    node: str,
+    /// What was done, as the shared contract calls it.
+    kind: str,
+    /// The answer to each question, as the contract writes it.
+    answers: std.Map<str, std.json.Value>,
+    /// Of a quiz: what the tutor's judgement of its open answers is filed under.
+    result: str,
+    skipped: Vec<str>,
+    flagged: Vec<str>,
+    /// Questions whose time ran out.
+    late: Vec<str>,
+    /// Milliseconds for the whole quiz, `.None` when nobody counted.
+    took: Option<u64>,
+    /// Milliseconds for each question.
+    times: std.Map<str, u64>,
+    /// Whether the time for a whole exam ran out.
+    exam_over: bool,
+    /// The document as the deed left it, as JSON. Empty when the message does not say.
+    after: str,
+}
+
+// ---- Reading ----
+
+/// What stands between the tags of a card's message. `.None` when it is none.
+priv fn between_tags(text: str) -> Option<str> {
+    let inner = js_trim(text)
+    let end = "</$RESPONSE_TAG>"
+    if !inner.starts_with("<$RESPONSE_TAG") || !inner.ends_with(end) { return .None }
+    let start = (try inner.find(">")).ok()?
+    let version = inner[RESPONSE_TAG.len() + 1..start].clone()
+    if start + 1 > inner.len() - end.len() || !(version.is_empty() || (space_len(version, 0) > 0 && js_trim(version).replace("'", "\"") == "version=\"1\"")) { return .None }
+    .Some(js_trim(inner[start + 1..inner.len() - end.len()]))
+}
+
+/// Reads what a learner sent from a card. `.None` for words they wrote themselves.
+pub fn read_submission(text: str) -> Option<Submission> {
+    let whole = (try std.json.Value.parse(between_tags(text)?)).ok()?
+    let review = field_of(whole, "review")
+    if number_at(whole, "version") != 1.0 || !one_of(text_at(whole, "kind"), ["question", "openui-action"]) || !field_of(review, "title").is_str() || !field_of(review, "items").is_array() { return .None }
+    let payload = field_of(whole, "payload")
+    let action = field_of(payload, "action")
+    let node = text_at(action, "nodeId")
+    let answers: std.Map<str, std.json.Value> = std.Map.new()
+    for name in ["responses", "answers"] {
+        let list = field_of(action, name)
+        for i in 0..list.len() {
+            if list.at_view(i) is .Some(one) { answers.insert(text_at(one, "questionId"), one.to_owned()) }
+        }
+    }
+    // A question that stands alone has the name of its part.
+    if one_of(text_at(action, "type"), ["submit-answer", "choose-option"]) { answers.insert(node.clone(), action.clone()) }
+    let after = field_of(field_of(field_of(payload, "receipt"), "result"), "resultingDocument")
+    let timing = field_of(action, "timing")
+    let times: std.Map<str, u64> = std.Map.new()
+    if field_of(timing, "perQuestionMs") is .Object { keys, values } { for i in 0..keys.len() { times.insert(keys[i].clone(), values[i].as_u64() ?? 0) } }
+    .Some(Submission {
+        title: text_at(review, "title"), summary: text_at(review, "summary"), items: each_at(review, "items", { one => (js_string(one.get_view("label")), js_string(one.get_view("value"))) }),
+        document: text_at(action, "documentId"), node, kind: text_at(payload, "type"), answers, result: text_at(action, "resultId"),
+        skipped: texts_at(action, "skippedQuestionIds"), flagged: texts_at(action, "flaggedQuestionIds"), late: texts_at(action, "timedOutQuestionIds"),
+        took: field_of(timing, "totalMs").as_u64(), times, exam_over: is_on(action, "examTimedOut"),
+        after: if after.is_object() { after.encode() } else { "" },
+    })
+}
+
+/// What a card sent, in words that anybody can read.
+pub fn Submission.readable(s: Submission) -> str {
+    let all: Vec<str> = []
+    if !s.title.is_empty() { all.push(s.title.clone()) }
+    if !s.summary.is_empty() { all.push(s.summary.clone()) }
+    for (label_, value) in s.items { all.push("$label_: $value") }
+    std.text.join(all, "\n")
+}
+
+// ---- In words ----
+
+/// How long something took, to the millisecond that was measured.
+pub fn duration_words(ms: u64) -> str {
+    let seconds = ms / 1000
+    let rest = "000${ms % 1000}"
+    let fraction = rest[rest.len() - 3..]
+    if seconds < 60 { return "$seconds.${fraction}s" }
+    "${clock_words(seconds)}.$fraction"
+}
+
+/// Seconds as on a clock: `1:05`.
+pub fn clock_words(seconds: u64) -> str { "${seconds / 60}:${if seconds % 60 < 10 { "0" } else { "" }}${seconds % 60}" }
+
+/// `optionIds` as `Option Ids`.
+priv fn key_words(key: str) -> str {
+    let out: Vec<u8> = []
+    let before: u8 = '_'
+    for byte in std.bytes.of_str(key) {
+        let is_gap = byte == '_' || byte == '-'
+        let is_start = std.text.is_ascii_upper(byte) && (std.text.is_ascii_lower(before) || std.text.is_ascii_digit(before))
+        if is_start || (is_gap && before != '_' && before != '-') { out.push(' ') }
+        if !is_gap { out.push(byte) }
+        before = byte
+    }
+    if out.len() > 0 && std.text.is_ascii_lower(out[0]) { out[0] -= 32 }
+    std.text.from_utf8_lossy(out)
+}
+
+/// A value of an action as a reader sees it, empty for what is no use to one.
+priv fn value_words(value: std.json.Value) -> str {
+    match value {
+        .Str { value: text } => js_trim(text),
+        .Number { .. } | .Bool { .. } => js_string(.Some(value)),
+        .List { items } => if every(items.len(), { i => items[i] is .Str { .. } | .Number { .. } | .Bool { .. } }) { std.text.join([js_string(.Some(items[i])) for i in 0..items.len()], ", ") } else { "" },
+        _ => "",
+    }
+}
+
+priv fn node_in(document: std.json.Value, id: str) -> std.json.Value {
+    let nodes = field_of(document, "nodes")
+    for i in 0..nodes.len() { if nodes.at_view(i) is .Some(one) { if text_at(one, "id") == id { return one.to_owned() } } }
+    .Null
+}
+
+priv fn group_review(document: std.json.Value, action: std.json.Value) -> Review {
+    let group = node_in(document, text_at(action, "nodeId"))
+    let questions = each_at(group, "questions", read_question)
+    let responses = field_of(action, "responses")
+    let items: Vec<(str, str)> = []
+    for i in 0..responses.len() {
+        let one = responses.at(i) ?? std.json.Value.Null
+        let id = text_at(one, "questionId")
+        let q = questions.find({ q => q.id == id }) ?? read_question(.Null)
+        let words = if read_response(one) is .Some(response) { response.words(q) } else { "" }
+        let name = if js_trim(q.header).is_empty() { js_trim(q.prompt) } else { js_trim(q.header) }
+        items.push((if name.is_empty() { "Answer ${i + 1}" } else { name }, if words.is_empty() { "No answer provided." } else { words }))
+    }
+    let topic = js_trim(text_at(group, "topic"))
+    Review { title: "Your response", summary: "${counted(items.len(), "question")} answered${if topic.is_empty() { "" } else { " about $topic" }}.", items }
+}
+
+priv fn names_at(action: std.json.Value, field: str) -> str { std.text.join(texts_at(action, field), ", ") }
+
+/// The names of the questions are for the tutor, who has to grade some of them.
+priv fn quiz_review(action: std.json.Value) -> Review {
+    let pending = texts_at(action, "pendingGradeQuestionIds")
+    let items: Vec<(str, str)> = [
+        ("Total time", duration_words(count_at(field_of(action, "timing"), "totalMs"))), ("Timed out", names_at(action, "timedOutQuestionIds")),
+        ("Exam timer", if is_on(action, "examTimedOut") { "Time limit reached" } else { "" }), ("Auto-scored", "${number_text(number_at(action, "score"))} of ${field_of(action, "answers").len()}"),
+        ("Points", number_text(number_at(action, "partialCreditPoints"))), ("Skipped", names_at(action, "skippedQuestionIds")), ("Flagged for review", names_at(action, "flaggedQuestionIds")),
+        ("Needs grading", if pending.is_empty() { "" } else { "Call $GRADE_QUIZ with result_id ${text_at(action, "resultId")} for: ${std.text.join(pending, ", ")}" }),
+    ]
+    items.retain { one => !one.1.is_empty() }
+    let summary = if pending.is_empty() { "Results saved." } else { "Objective questions are scored. ${pending.len()} open-ended ${if pending.len() == 1 { "answer" } else { "answers" }} still need your judgement." }
+    Review { title: "Quiz submitted", summary, items }
+}
+
+/// `action` without the fields that every action has.
+priv fn review_of(document: std.json.Value, action: std.json.Value, words: str) -> Review {
+    match text_at(action, "type") {
+        "submit-question-group" => group_review(document, action),
+        "complete-quiz" => quiz_review(action),
+        _ => {
+            let items: Vec<(str, str)> = []
+            if action is .Object { keys, values } {
+                for i in 0..keys.len() {
+                    let value = value_words(values[i])
+                    if !value.is_empty() && items.len() < MAX_REVIEW_ITEMS { items.push((key_words(keys[i]), value)) }
+                }
+            }
+            let summary = js_trim(words)
+            Review { title: "Your response", summary: if summary.is_empty() { "Response submitted." } else { summary }, items }
+        },
+    }
+}
+
+// ---- Writing ----
+
+priv fn in_envelope(id: str, when: str, review: Review, payload: str) -> str {
+    let items = ["{\"label\":${json_text(label_)},\"value\":${json_text(value)}}" for (label_, value) in review.items]
+    let whole = "{\"version\":1,\"kind\":\"openui-action\",\"id\":${json_text(id)},\"submittedAt\":\"$when\",\"review\":{\"title\":${json_text(review.title)},\"summary\":${json_text(review.summary)},\"items\":${json_list(items)}},"
+        .concat("\"payload\":$payload,\"agentInstruction\":${json_text(INSTRUCTION)}}")
+    "<$RESPONSE_TAG version=\"1\">\n$whole\n</$RESPONSE_TAG>"
+}
+
+/// What a message says about the document it belongs to.
+priv fn document_words(about: DocumentHeader, lesson: str) -> str {
+    "{\"id\":${json_text(about.id)},\"lifecycle\":\"${about.retention}\",\"revision\":${about.revision},\"sessionId\":${json_text(lesson)}}"
+}
+
+/// The later one of two times. A learner's clock may be behind the one that wrote the document.
+priv fn later_time(one: str, other: str) -> str {
+    let (.Some(first), .Some(second)) = ((try std.time.parse_rfc3339(one)).ok(), (try std.time.parse_rfc3339(other)).ok()) else { return other.clone() }
+    if first.ns > second.ns { one.clone() } else { other.clone() }
+}
+
+/// A part of the document as the deed leaves it. Only what learners write into a part itself changes it.
+priv fn Deed.leaves(d: Deed, node: std.json.Value) -> str {
+    if text_at(node, "id") != d.node { return node.encode() }
+    match d.kind {
+        "update-notes" => with_fields(node, d.fields),
+        "complete-plan-item" => {
+            let given = std.json.Value.parse("{${std.text.join(["\"$name\":$value" for (name, value) in d.fields], ",")}}") ?? .Null
+            with_fields(node, [("items", marked_steps(field_of(node, "items"), text_at(given, "itemId"), is_on(given, "completed")))])
+        },
+        _ => node.encode(),
+    }
+}
+
+/// The steps of a plan with one of them done, or not done any more.
+priv fn marked_steps(steps: std.json.Value, id: str, done: bool) -> str {
+    let all: Vec<str> = []
+    for i in 0..steps.len() {
+        let step = steps.at(i) ?? std.json.Value.Null
+        let changes: Vec<(str, str)> = []
+        if text_at(step, "id") == id { changes.push(("status", if done { "\"done\"" } else { "\"not_started\"" })) }
+        if step.get_view("children") is .Some(inside) { changes.push(("children", marked_steps(inside.to_owned(), id, done))) }
+        all.push(with_fields(step, changes))
+    }
+    json_list(all)
+}
+
+/// A deed as the shared contract writes it, all in JSON.
+pub struct DoneDeed {
+    /// The same deed has the same name, so that it counts once wherever it arrives twice.
+    key: str,
+    /// What is only true of this deed, and then the whole action.
+    params: str,
+    action: str,
+    /// The document as the deed leaves it.
+    after: str,
+}
+
+/// `document` is how it was before the deed.
+pub fn Deed.done(d: Deed, document: Document, at: u64) -> DoneDeed {
+    let revision = document.about.revision
+    let id = json_text(document.about.id)
+    let intent = JsonObject.new()
+    intent.put("type", json_text(d.kind))
+    intent.put("nodeId", json_text(d.node))
+    for (name, value) in d.fields { intent.put(name, value) }
+    let params = intent.finish()
+    let named = std.json.Value.parse("{\"documentId\":$id,\"documentRevision\":$revision,\"intent\":$params}") ?? .Null
+    let key = "web-ui-${short_hash(sorted_json(named))}"
+    for (name, value) in [("schemaVersion", "1"), ("documentId", id.clone()), ("documentRevision", "$revision"), ("idempotencyKey", json_text(key))] { intent.put(name, value) }
+    let before = std.json.Value.parse(document.json) ?? .Null
+    let nodes = [d.leaves(node) for node in values_at(before, "nodes")]
+    let after = with_fields(before, [("revision", "${revision + 1}"), ("nodes", json_list(nodes)), ("updatedAt", json_text(later_time(text_at(before, "updatedAt"), iso_time(at))))])
+    DoneDeed { key, params, action: intent.finish(), after }
+}
+
+/// The message to the tutor. `document` is how it was before the deed, and `lesson` the lesson in which it stands.
+pub fn Deed.message(d: Deed, document: Document, lesson: str, at: u64) -> str {
+    let when = iso_time(at)
+    let revision = document.about.revision
+    let id = json_text(document.about.id)
+    let before = std.json.Value.parse(document.json) ?? .Null
+    let DoneDeed { key, params, action, after } = d.done(document, at)
+    let result = "{\"schemaVersion\":1,\"documentId\":$id,\"sourceRevision\":$revision,\"actionIdempotencyKey\":${json_text(key)},\"status\":\"completed\",\"documentLifecycle\":${json_text(text_at(before, "lifecycle"))},\"resultingDocument\":$after}"
+    let receipt = "{\"schemaVersion\":1,\"action\":$action,\"actionFingerprint\":${json_text(js_sorted_json(std.json.Value.parse(action) ?? .Null))},\"state\":\"completed\",\"createdAt\":\"$when\",\"updatedAt\":\"$when\",\"result\":$result}"
+    let payload = "{\"kind\":\"canonical\",\"type\":${json_text(d.kind)},\"humanFriendlyMessage\":${json_text(d.words)},\"params\":$params,\"document\":${document_words(document.about, lesson)},"
+        .concat("\"action\":$action,\"sourceDocument\":${document.json},\"receipt\":$receipt}")
+    in_envelope("openui:${document.about.id}-$key", when, review_of(before, std.json.Value.parse(params) ?? .Null, d.words), payload)
+}
+
+/// Asks the tutor to write a part again that nobody can read. `fresh` is a name that nothing has yet.
+pub fn repair_message(problem: str, fault: str, about: DocumentHeader, lesson: str, fresh: str, at: u64) -> str {
+    let items: Vec<(str, str)> = [
+        ("Compiler error", problem.clone()), ("Attempt", "1 of $MAX_REPAIRS"),
+        ("What to do", "Check the component's argument count and order against the OpenUI grammar, then stream the corrected component again. Do not apologize in prose or repeat the broken source."),
+    ]
+    let review = Review { title: "Interaction failed to build", summary: "The component you streamed could not be compiled, so the learner saw nothing. Re-emit a corrected version of it.", items }
+    let payload = "{\"kind\":\"legacy\",\"type\":\"$REGENERATE\",\"humanFriendlyMessage\":\"This interaction could not be built and needs regenerating\",\"params\":{\"interaction\":\"regenerate\",\"reason\":${json_text(problem)},"
+        .concat("\"failureKind\":${json_text(fault)},\"attempt\":1,\"maxAttempts\":$MAX_REPAIRS},\"document\":${document_words(about, lesson)}}")
+    in_envelope("learner:$fresh", iso_time(at), review, payload)
+}
+
+/// How often the web app asks by itself. Here a learner asks, so every time is the first.
+const MAX_REPAIRS: u64 = 3
+const REGENERATE: str = "regenerate-interaction"
+
+// ---- The deeds of the cards ----
+
+/// Flashcards that a learner went through, with how easily each came and when it comes back. There is a rating for every
+/// card.
+pub fn deck_deed(node: str, topic: str, cards: Vec<Card>, ratings: Vec<Rating>, now: f64) -> Deed {
+    let given: Vec<str> = []
+    let missed: u64 = 0
+    for i in 0..ratings.len() {
+        let done = Schedule.new(now).review(ratings[i], now)
+        if done.lapse { missed += 1 }
+        given.push(fields_json([("cardId", json_text(cards[i].id)), ("rating", "${ratings[i].number()}"), ("appliedIntervalDays", number_text(done.days)), ("easeAfter", number_text(done.next.ease))]))
+    }
+    let words = "Completed ${ratings.len()} flashcards on $topic${if missed == 0 { "" } else { " with ${counted(missed, "difficult recall")}" }}"
+    Deed { node: node.clone(), kind: "complete-deck", fields: [("ratings", json_list(given)), ("summary", "{\"reviewed\":${ratings.len()},\"lapses\":$missed}")], words }
+}
+
+/// The answers to a group of questions. All of them are ready.
+pub fn questions_deed(node: str, topic: str, questions: Vec<Question>, answers: std.Map<str, Answer>) -> Deed {
+    let responses = [q.response(answers.lookup_str(q.id) ?? Answer {}).json(q.id) for q in questions]
+    let about = if topic.is_empty() { "" } else { " about $topic" }
+    Deed { node: node.clone(), kind: "submit-question-group", fields: [("responses", json_list(responses))], words: "Answered ${questions.len()} questions$about" }
+}
+
+/// The answer to a question that stands alone.
+pub fn question_deed(q: Question, answer: Answer) -> Deed {
+    let words = "Answered: ${q.prompt}"
+    let (kind, name, value) = match q.response(answer) {
+        .Choice { chosen, text } => {
+            let own = js_trim(text ?? "")
+            if chosen.is_empty() && !own.is_empty() { ("submit-answer", "answer", json_text(text ?? "")) } else {
+                // The recorded answer is the choice. What was written beside it would otherwise reach nobody.
+                if !own.is_empty() { words = "$words\nIn my own words: $own" }
+                ("choose-option", "optionIds", json_texts(chosen))
+            }
+        },
+        .Text { answer: text } => ("submit-answer", "answer", json_text(text)),
+        .Blanks { answers } => ("submit-answer", "answer", json_texts(answers)),
+        .Order { items } => ("submit-answer", "answer", json_texts(items)),
+        .Rows { rows } => ("submit-answer", "answer", rows_json(rows)),
+    }
+    Deed { node: q.id.clone(), kind, fields: [(name, value)], words }
+}
+
+/// What a tutor's verdicts on a quiz are filed under. Nearly every lesson calls its quiz `quiz`, so the document is part
+/// of the name.
+pub fn quiz_result(document: str, node: str) -> str { "${cut_to(node, 100)}-${short_hash("$document:$node")}-result" }
+
+/// A quiz as it is handed in, or an exam. What has one right answer is marked already.
+pub fn quiz_deed(document: str, node: str, title: str, questions: Vec<Question>, answers: std.Map<str, Answer>, round: Round, now: u64) -> Deed {
+    let given: Vec<str> = []
+    let credits = JsonObject.new()
+    let times = JsonObject.new()
+    let (flagged, pending, skipped, late): (Vec<str>, Vec<str>, Vec<str>, Vec<str>) = ([], [], [], [])
+    let right: u64 = 0
+    let clock = round.times(now)
+    for q in questions {
+        let answer = answers.lookup_str(q.id) ?? Answer {}
+        // A question that was skipped counts nothing, also when something stands there.
+        let text: Option<str> = if round.leaves_out(q, answer) { .None } else { .Some(q.response(answer).as_text()) }
+        if text is .Some(said) { given.push("{\"questionId\":${json_text(q.id)},\"answer\":${json_text(said)}}") } else { skipped.push(q.id.clone()) }
+        let credit = q.credit(q.saved_response(text ?? ""))
+        if credit is .Some(is_right) {
+            credits.put(q.id, if is_right { "1" } else { "0" })
+            if is_right { right += 1 }
+        } else if text.is_some() { pending.push(q.id.clone()) } else if round.is_exam() { credits.put(q.id, "0") }
+        if round.flagged.contains(q.id) { flagged.push(q.id.clone()) }
+        if round.is_late(q, answer, now) { late.push(q.id.clone()) }
+        if clock.spent.lookup_str(q.id) is .Some(ms) { times.put(q.id, "$ms") }
+    }
+    let fields: Vec<(str, str)> = [
+        ("resultId", json_text(quiz_result(document, node))), ("answers", json_list(given)), ("score", "$right"), ("partialCreditPoints", "$right"), ("partialCredits", credits.finish()),
+        ("timing", "{\"totalMs\":${clock.whole},\"perQuestionMs\":${times.finish()}}"), ("flaggedQuestionIds", json_texts(flagged)), ("pendingGradeQuestionIds", json_texts(pending)), ("skippedQuestionIds", json_texts(skipped)),
+    ]
+    if round.is_exam() || !late.is_empty() { fields.push(("timedOutQuestionIds", json_texts(late))) }
+    if round.is_exam() { fields.push(("examTimedOut", "${round.is_over(now)}")) }
+    let words = if round.is_exam() { "Submitted exam: $title. ${given.len()}/${questions.len()} answered in ${duration_words(clock.whole)}.${if round.is_over(now) { " Time limit reached." } else { "" }}" } else { "Completed $title" }
+    Deed { node: node.clone(), kind: "complete-quiz", fields, words }
+}

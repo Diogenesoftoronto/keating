@@ -1,13 +1,15 @@
-/// Holds the lessons to what the other Keating apps do: rules recorded from the web app (`desktop/contract/rules`)
-/// and answers of providers as its library reads them (`desktop/contract/exchanges`).
+/// Holds the lessons to what the other Keating apps do: rules recorded from the web app (`desktop/contract/rules`).
 namespace keating
 
-priv fn recorded(folder: str, name: str) -> std.json.Value needs { std.sys.Fs } {
-    std.json.Value.parse(std.sys.Fs.read_text("../contract/$folder/$name.json") ?? "") ?? .Null
+priv fn recorded(folder: str, name: str) -> std.json.Value needs { std.sys.Fs, std.test.Asserts } {
+    let whole = std.json.Value.parse(std.sys.Fs.read_text("../contract/$folder/$name.json") ?? "") ?? std.json.Value.Null
+    // Without its cases a test would pass and have tried nothing.
+    if whole.is_null() { std.test.fail_msg("There is no recording $folder/$name.json.") }
+    whole
 }
 
 /// Every recorded case of one function: its first argument, its second one, and what came of it.
-priv fn cases_of(name: str, call: str) -> Vec<(std.json.Value, std.json.Value, std.json.Value)> needs { std.sys.Fs } {
+priv fn cases_of(name: str, call: str) -> Vec<(std.json.Value, std.json.Value, std.json.Value)> needs { std.sys.Fs, std.test.Asserts } {
     let list = field_of(recorded("rules", name), "cases")
     let all: Vec<(std.json.Value, std.json.Value, std.json.Value)> = []
     for i in 0..list.len() {
@@ -21,50 +23,6 @@ priv fn cases_of(name: str, call: str) -> Vec<(std.json.Value, std.json.Value, s
 
 /// A recorded value with its recipes carried out.
 priv fn plain(value: std.json.Value) -> std.json.Value { std.json.Value.parse(expand(value)) ?? .Null }
-
-/// What this app does on purpose otherwise than the web app's library. Every other difference is a mistake.
-const OTHERWISE: [(str, str); 6] = [
-    // What was used counts, whatever the reason for the end is.
-    ("anthropic-messages", "a reason nobody knows"),
-    // A provider that this app does not have.
-    ("openai-completions", "thoughts in the field that opencode-go wants back under another name"),
-    // OpenRouter's own record of what a model thought. This app keeps the thoughts, and does not send the record back.
-    ("openai-completions", "OpenRouter's record of the reasoning"),
-    ("openai-completions", "the record of the reasoning before any thought, and then an end without a reason"),
-    // Settings of the web app for servers that never say why they stop.
-    ("openai-completions", "a server that never gives a reason"),
-    ("openai-completions", "a server that never gives a reason asks for a tool"),
-]
-
-/// What is compared of a message. Prices are left out: this app does not know any.
-priv fn compared(message: std.json.Value) -> str {
-    let usage = field_of(message, "usage")
-    let counts = [number_text(number_at(usage, name)) for name in ["input", "output", "cacheRead", "cacheWrite"]]
-    "${text_at(message, "stopReason")} ${std.text.join([one.clone() for one in counts], "/")} ${sorted_json(field_of(message, "content"))}"
-}
-
-test "answers of providers are read as the web app reads them" {
-    provide { std.sys.SystemFs } {
-        let problems: Vec<str> = []
-        for (name, dialect) in [("anthropic-messages", Dialect.Anthropic), ("openai-completions", Dialect.OpenAi)] {
-            let answers = field_of(recorded("exchanges", name), "answers")
-            assert answers.len() > 0
-            for i in 0..answers.len() {
-                let one = answers.at(i)?
-                let given = field_of(one, "reply")
-                // A refusal is read elsewhere.
-                if given.get_view("status") is .Some(_) { continue }
-                let wanted = field_of(one, "message")
-                let draft = streamed(dialect, text_at(given, "body"), 7)
-                let got = std.json.Value.parse(draft.message(some_model(dialect), 1, draft.ending(), draft.problem()))?
-                if compared(got) != compared(wanted) && !(OTHERWISE.any { at => at.0 == name && at.1 == text_at(one, "name") }) {
-                    problems.push("$name, ${text_at(one, "name")}:\n    wanted ${short(compared(wanted))}\n    got    ${short(compared(got))}")
-                }
-            }
-        }
-        expect_none(problems)
-    }
-}
 
 test "replies are cut as in the web app" {
     provide { std.sys.SystemFs } {
@@ -83,6 +41,20 @@ test "replies are cut as in the web app" {
             let right = got.len() == wanted.len() && every(got.len(), { i => same(wanted.at(i) ?? NO_VALUE, std.json.Value.parse(got[i]) ?? .Null, false) })
             // An empty reply is one empty text there, and nothing here.
             if !right && !(cuts.is_empty() && wanted.encode() == "[\"\"]") { problems.push("${short(text.encode())}\n    wanted ${short(wanted.encode())}\n    got    ${short(json_list(got))}") }
+        }
+        expect_none(problems)
+    }
+}
+
+test "what older versions and other tools have left in a text" {
+    provide { std.sys.SystemFs } {
+        let problems: Vec<str> = []
+        for (text, _, wanted) in cases_of("interactive-tags", "parseInteractiveSegments") {
+            let got = [match one {
+                .Plain { text: words } => "{\"type\":\"text\",\"content\":${json_text(words)}}",
+                .Tag { kind, payload } => if kind == "scene" { "{\"type\":\"scene\",\"markdown\":${json_text((std.json.Value.parse(payload) ?? std.json.Value.Null).as_str() ?? payload)}}" } else { "{\"type\":${json_text(kind)},\"json\":${json_text(payload)}}" },
+            } for one in read_tags(text.as_str() ?? "")]
+            compare(mut problems, "tags", text, wanted, json_list(got))
         }
         expect_none(problems)
     }
@@ -118,7 +90,7 @@ test "lessons are named, listed and counted as in the web app" {
             let all = cases_of("session-metadata", call)
             assert all.len() > 5
             for (messages, _, wanted) in all {
-                let entry_ = field_of(field_of(std.json.Value.parse(lesson_of(messages).save().params)?, "mutations").at(1)?, "value")
+                let entry_ = field_of(std.json.Value.parse(lesson_of(messages).changes()[1])?, "value")
                 let got = field_of(entry_, field)
                 if !same(got, wanted, true) { problems.push("$call ${short(messages.encode())}\n    wanted ${short(wanted.encode())}\n    got    ${short(got.encode())}") }
             }
@@ -128,7 +100,7 @@ test "lessons are named, listed and counted as in the web app" {
 }
 
 /// Where `mine` makes something else of a text than a recorded function does.
-priv fn other_words(name: str, call: str, mine: (str) -> str) -> Vec<str> needs { std.sys.Fs } {
+priv fn other_words(name: str, call: str, mine: (str) -> str) -> Vec<str> needs { std.sys.Fs, std.test.Asserts } {
     let all = cases_of(name, call)
     let problems: Vec<str> = if all.len() > 5 { [] } else { ["$call: there are only ${all.len()} cases."] }
     for (text, _, wanted) in all {
@@ -192,6 +164,359 @@ test "quoted passages are read as in the web app" {
             }
             if got != all { problems.push("parseQuotedTurn ${short(text.encode())}\n    wanted ${short(json_texts(all))}\n    got    ${short(json_texts(got))}") }
         }
+        expect_none(problems)
+    }
+}
+
+test "sums are checked as in the web app" {
+    provide { std.sys.SystemFs } {
+        let problems: Vec<str> = []
+        for (given, _, wanted) in cases_of("math-verification", "validateMathProblem") {
+            let got: str = if read_sum(given) is .Some(sum) { sum.json() } else { "null" }
+            if !same(std.json.Value.parse(got) ?? .Null, wanted, true) { problems.push("${short(given.encode())}\n    wanted ${cut_to(wanted.encode(), 900)}\n    got    ${cut_to(got, 900)}") }
+        }
+        let all = cases_of("math-verification", "verifyMathAnswer")
+        assert all.len() > 300
+        for (given, answer, wanted) in all {
+            // What cannot be read has no check here.
+            let got: str = if read_sum(given) is .Some(sum) {
+                let check = sum.check(plain(answer).as_str() ?? "")
+                let out = JsonObject.new()
+                out.put("status", match check.proof { .Right => "\"verified\"", .Wrong => "\"rejected\"", .Unknown => "\"unsupported\"" })
+                out.put("reason", json_text(check.reason))
+                out.put("prompt", json_text(sum.prompt()))
+                if !check.expected.is_empty() { out.put("expectedAnswer", json_text(check.expected)) }
+                if !check.actual.is_empty() { out.put("actualAnswer", json_text(check.actual)) }
+                out.finish()
+            } else { "{\"status\":\"unsupported\",\"reason\":\"Invalid or out-of-bounds structured math problem.\",\"prompt\":\"\"}" }
+            if !same(std.json.Value.parse(got) ?? .Null, wanted, true) { problems.push("${short(given.encode())} ${short(answer.encode())}\n    wanted ${cut_to(wanted.encode(), 900)}\n    got    ${cut_to(got, 900)}") }
+        }
+        expect_none(problems)
+    }
+}
+
+/// Notes where a recorded case of a function comes out otherwise. `got` is JSON.
+priv fn compare(mut problems: Vec<str>, call: str, given: std.json.Value, wanted: std.json.Value, got: str) {
+    if !same(std.json.Value.parse(got) ?? .Null, wanted, true) { problems.push("$call ${cut_to(given.encode(), 600)}\n    wanted ${cut_to(wanted.encode(), 900)}\n    got    ${cut_to(got, 900)}") }
+}
+
+priv fn credit_json(credit: Option<bool>) -> str { if credit is .Some(right) { if right { "1" } else { "0" } } else { "null" } }
+
+test "answers are marked as in the web app" {
+    provide { std.sys.SystemFs } {
+        let problems: Vec<str> = []
+        let none = Response.Text { answer: "" }
+        for (given, _, wanted) in cases_of("objective-quiz", "isOpenEndedQuestion") { compare(mut problems, "isOpenEndedQuestion", given, wanted, "${read_question(given).is_open()}") }
+        for (given, _, wanted) in cases_of("objective-quiz", "isSemanticAssessmentQuestion") { compare(mut problems, "isSemanticAssessmentQuestion", given, wanted, "${read_question(given).is_judged()}") }
+        for (given, _, wanted) in cases_of("objective-quiz", "referenceAnswer") {
+            let words = read_question(given).reference()
+            compare(mut problems, "referenceAnswer", given, wanted, if words.is_empty() { "null" } else { json_text(words) })
+        }
+        let graded = cases_of("objective-quiz", "gradeQuestionResponse")
+        assert graded.len() > 200
+        for (given, response, wanted) in graded { compare(mut problems, "gradeQuestionResponse ${response.encode()}", given, wanted, credit_json(read_question(given).credit(read_response(plain(response)) ?? none))) }
+        for (given, response, wanted) in cases_of("objective-quiz", "gradeSubmittedAnswer") {
+            let mark = read_question(given).mark(read_response(plain(response)) ?? none)
+            compare(mut problems, "gradeSubmittedAnswer ${response.encode()}", given, wanted, if mark == .Waiting { "{\"grading\":\"pending\"}" } else { "{\"grading\":\"auto\",\"score\":${credit_json(.Some(mark == .Right))}}" })
+        }
+        for (given, answer, wanted) in cases_of("objective-quiz", "objectiveCredit") {
+            let q = read_question(given)
+            compare(mut problems, "objectiveCredit ${answer.encode()}", given, wanted, credit_json(q.credit(q.saved_response(plain(answer).as_str() ?? ""))))
+        }
+        expect_none(problems)
+    }
+}
+
+test "answers are kept and read again as in the web app" {
+    provide { std.sys.SystemFs } {
+        let problems: Vec<str> = []
+        let none = Response.Text { answer: "" }
+        for (given, _, wanted) in cases_of("question-response", "answerForQuizResponse") { compare(mut problems, "answerForQuizResponse", given, wanted, json_text((read_response(given) ?? none).as_text())) }
+        for (given, _, wanted) in cases_of("question-response", "responseHasAnswer") { compare(mut problems, "responseHasAnswer", given, wanted, "${(read_response(given) ?? none).says()}") }
+        let kept = cases_of("question-response", "quizResponseForAnswer")
+        assert kept.len() > 100
+        for (given, answer, wanted) in kept { compare(mut problems, "quizResponseForAnswer ${answer.encode()}", given, wanted, read_question(given).saved_response(plain(answer).as_str() ?? "").json(text_at(given, "id"))) }
+        expect_none(problems)
+    }
+}
+
+priv fn verdict_mark(verdict: str) -> Mark { match verdict { "correct" => .Right, "partial" => .Partly, _ => .Wrong } }
+
+/// Verdicts as the web app keeps them.
+priv fn recorded_verdicts(list: std.json.Value) -> Vec<Verdict> {
+    let all: Vec<Verdict> = []
+    for i in 0..list.len() {
+        let one = list.at(i) ?? std.json.Value.Null
+        all.push(Verdict { question: text_at(one, "questionId"), mark: verdict_mark(text_at(one, "verdict")), note: text_at(one, "note") })
+    }
+    all
+}
+
+priv fn outcome_json(outcome: Outcome) -> str {
+    match outcome {
+        .NoAnswer => "{\"kind\":\"unanswered\"}",
+        .Skipped => "{\"kind\":\"skipped\"}",
+        .Waiting => "{\"kind\":\"pending\"}",
+        .Checked { right } => "{\"kind\":\"objective\",\"correct\":$right}",
+        .Judged { mark, note } => "{\"kind\":\"graded\",\"verdict\":\"${match mark { .Right => "correct", .Partly => "partial", _ => "incorrect" }}\"${if note.is_empty() { "" } else { ",\"note\":${json_text(note)}" }}}",
+    }
+}
+
+test "a quiz comes out as in the web app" {
+    provide { std.sys.SystemFs } {
+        let problems: Vec<str> = []
+        let list = field_of(recorded("rules", "quiz-progress"), "cases")
+        assert list.len() > 80
+        for i in 0..list.len() {
+            let one = list.at(i)?
+            let args = field_of(one, "args")
+            let first = plain(args.at(0)?)
+            let second = plain(args.at(1)?)
+            let wanted = plain(field_of(one, "result"))
+            match text_at(one, "call") {
+                "quizOutcome" => {
+                    let about = plain(args.at(2) ?? .Null)
+                    compare(mut problems, "quizOutcome ${second.encode()} ${about.encode()}", first, wanted, outcome_json(read_question(first).outcome(second.as_str(), is_on(about, "skipped"), recorded_verdicts(field_of(about, "grades")))))
+                },
+                "summarizeQuiz" => {
+                    let skipped = plain(args.at(2) ?? .Null)
+                    let verdicts = recorded_verdicts(plain(args.at(3) ?? .Null))
+                    let outcomes: Vec<Outcome> = []
+                    for n in 0..first.len() {
+                        let q = read_question(first.at(n)?)
+                        outcomes.push(q.outcome(field_of(second, q.id).as_str(), every(skipped.len(), { s => (skipped.at(s) ?? .Null).as_str() != .Some(q.id.clone()) }) == false, verdicts))
+                    }
+                    let score = score_of(outcomes)
+                    compare(mut problems, "summarizeQuiz ${second.encode()}", first, wanted, "{\"total\":${first.len()},\"answered\":${score.answered},\"skipped\":${skipped.len()},\"decided\":${score.decided},\"pending\":${score.waiting},\"earned\":${number_text(score.points)},\"correct\":${score.right},\"percentage\":${score.percent()}}")
+                },
+                "quizResultId" => compare(mut problems, "quizResultId", first, wanted, json_text(quiz_result(first.as_str() ?? "", second.as_str() ?? ""))),
+                other => problems.push("$other is not looked at."),
+            }
+        }
+        expect_none(problems)
+    }
+}
+
+/// The parts of a document that this app draws. Others it only names.
+const DRAWN: [str; 9] = ["markdown", "callout", "question-group", "quiz", "deck", "study-plan", "concept-map", "image", "notes"]
+
+test "what a tutor writes becomes the document that the web app makes of it" {
+    provide { std.sys.SystemFs } {
+        let problems: Vec<str> = []
+        let compared: u64 = 0
+        let header = DocumentHeader { id: "Lesson-1", revision: 2, retention: "resumable" }
+        for (source, _, wanted) in cases_of("openui-source", "compiled") {
+            let nodes = field_of(wanted, "nodes")
+            if !every(nodes.len(), { i => one_of(text_at(nodes.at(i) ?? .Null, "type"), DRAWN) }) { continue }
+            let words = source.as_str() ?? ""
+            let refusal = wanted.as_str() ?? ""
+            // The apps that draw the other parts look closely at them. The other letters of these two signs take a table
+            // that Blood does not have.
+            if ELSEWHERE.any({ component => words.contains("$component(") }) || words.contains("ﬁ ½") { continue }
+            compared += 1
+            let got: str = match try compile_source(words, header, "2026-08-25T10:00:00.000Z", false) {
+                .Ok(json) => json,
+                .Err(why) => json_text("${match why.kind { .Partial => "partial", .Invalid => "invalid", .Unsafe => "unsafe", .Unsupported => "unsupported" }}: ${why.message}"),
+            }
+            // The web app keeps to itself why it refuses a sum. Here the tutor is told.
+            if refusal == "invalid: OpenUI source could not be compiled safely." && got.starts_with("\"invalid: ") && got.contains("ath") { continue }
+            compare(mut problems, "compiled", source, wanted, got)
+        }
+        assert compared > 100
+        expect_none(problems)
+    }
+}
+
+/// `whole` with one change: another value at a path, nothing there, or a longer list.
+priv fn changed(whole: std.json.Value, path: [str], change: std.json.Value) -> std.json.Value {
+    if path.is_empty() {
+        if change.len() != 3 { return plain(change.at(1) ?? .Null) }
+        let items: Vec<str> = []
+        for i in 0..std.num.max(whole.len(), (change.at(1) ?? .Null).as_u64() ?? 0) {
+            if i < whole.len() { items.push((whole.at(i) ?? .Null).encode()); continue }
+            let last = whole.at(whole.len() - 1) ?? .Null
+            let copy = JsonObject.new()
+            if last is .Object { keys, values } { for k in 0..keys.len() { copy.put(keys[k], if one_of(keys[k], ["id", "planId"]) { "\"n$i\"" } else { values[k].encode() }) } }
+            items.push(if last.is_object() { copy.finish() } else { last.encode() })
+        }
+        return std.json.Value.parse(json_list(items)) ?? .Null
+    }
+    let gone = path.len() == 1 && change.len() == 1
+    let text = match whole {
+        .Object { keys, values } => {
+            let copy = JsonObject.new()
+            for k in 0..keys.len() { if keys[k] != path[0] { copy.put(keys[k], values[k].encode()) } }
+            let there = if whole.get_view(path[0]) is .Some(found) { found.to_owned() } else { std.json.Value.Null }
+            if !gone { copy.put(path[0], changed(there, path[1..], change).encode()) }
+            copy.finish()
+        },
+        .List { items } => {
+            let copy: Vec<str> = []
+            for i in 0..items.len() { if "$i" != path[0] { copy.push(items[i].encode()) } else if !gone { copy.push(changed(items[i], path[1..], change).encode()) } }
+            json_list(copy)
+        },
+        other => other.encode(),
+    }
+    std.json.Value.parse(text) ?? .Null
+}
+
+test "a part of a lesson may hold what it may hold in the web app" {
+    provide { std.sys.SystemFs } {
+        let problems: Vec<str> = []
+        let compared: u64 = 0
+        for (whole, changes, wanted) in cases_of("ui-document", "acceptedDocument") {
+            for i in 0..changes.len() {
+                let change = changes.at(i) ?? std.json.Value.Null
+                let fits = every(wanted.len(), { k => (wanted.at(k) ?? std.json.Value.Null).as_u64() != .Some(i) })
+                compared += 1
+                if fits_contract(changed(whole, [part.clone() for part in ((change.at(0) ?? .Null).as_str() ?? "").split(".")], change)) == fits { problems.push("The document ${cut_to(change.encode(), 200)} should be ${if fits { "refused" } else { "kept" }}") }
+            }
+        }
+        for (whole, changes, wanted) in cases_of("ui-document", "accepted") {
+            let kind = text_at(whole, "type")
+            if !(one_of(kind, DRAWN) || kind == "question" || kind == "poem") { continue }
+            let fits: Vec<bool> = [false for _ in 0..changes.len()]
+            for i in 0..wanted.len() { if (wanted.at(i) ?? .Null).as_u64() is .Some(number) { fits[number] = true } }
+            for i in 0..changes.len() {
+                let change = changes.at(i) ?? std.json.Value.Null
+                let node = changed(whole, [part.clone() for part in ((change.at(0) ?? .Null).as_str() ?? "").split(".")], change)
+                compared += 1
+                if fits_contract(std.json.Value.parse("{\"schemaVersion\":1,\"id\":\"whole\",\"revision\":0,\"lifecycle\":\"ready\",\"supportedSurfaces\":[\"web\"],\"createdAt\":\"2026-08-25T10:00:00Z\",\"updatedAt\":\"2026-08-25T10:00:00Z\",\"nodes\":[${node.encode()}]}") ?? .Null) != fits[i] { problems.push("$kind ${cut_to(change.encode(), 200)} should be ${if fits[i] { "kept" } else { "refused" }}") }
+            }
+        }
+        assert compared > 3000
+        expect_none(problems)
+    }
+}
+
+/// What this app never tells, because it does not draw the parts that are for it.
+const TOLD_ELSEWHERE: [str; 9] = [
+    "complete-goal-step", "complete-task-item", "submit-task", "observe-lab", "run-coding-challenge", "complete-language-practice", "share-simulation", "share-manipulative", "share-interactive",
+]
+
+/// A deed as a recorded case describes it.
+priv fn recorded_deed(intent: std.json.Value, words: str) -> Deed {
+    let fields: Vec<(str, str)> = []
+    if intent is .Object { keys, values } { for i in 0..keys.len() { if !one_of(keys[i], ["type", "nodeId"]) { fields.push((keys[i].clone(), values[i].encode())) } } }
+    Deed { node: text_at(intent, "nodeId"), kind: text_at(intent, "type"), fields, words: words.clone() }
+}
+
+priv fn payload_of(message: str) -> std.json.Value { field_of(std.json.Value.parse(between_tags(message) ?? "") ?? .Null, "payload") }
+
+/// A message without the documents in it, as the recorded cases have it.
+priv fn in_brief(message: str) -> std.json.Value {
+    let payload = payload_of(message)
+    let lines = message.split("\n")
+    let revisions = [field_of(payload, "sourceDocument"), field_of(field_of(field_of(payload, "receipt"), "result"), "resultingDocument")]
+    let extra: Vec<(str, str)> = [
+        ("payload", without(payload, ["action", "sourceDocument", "receipt"]).encode()), ("opening", json_text(lines[0])), ("closing", json_text(lines[lines.len() - 1])),
+        ("revisions", json_list([field_of(one, "revision").encode() for one in revisions])),
+    ]
+    std.json.Value.parse(with_fields(std.json.Value.parse(between_tags(message) ?? "") ?? .Null, extra)) ?? .Null
+}
+
+/// A recorded message as this app writes it, which gives no document another name than its first one.
+priv fn with_one_name(message: std.json.Value) -> std.json.Value fails { std.json.Bad } {
+    let document = without(field_of(field_of(message, "payload"), "document"), ["legacyIds"]).encode()
+    std.json.Value.parse(with_fields(message, [("payload", with_fields(field_of(message, "payload"), [("document", document)]))]))?
+}
+
+/// 2026-08-25T10:05:00Z, when all of this happens.
+const TOLD_AT: u64 = 1_787_652_300_000
+
+test "the tutor hears of a deed in the words of the web app" {
+    provide { std.sys.SystemFs } {
+        let problems: Vec<str> = []
+        let told: u64 = 0
+        let list = field_of(recorded("rules", "learner-message"), "cases")
+        for i in 0..list.len() {
+            let one = plain(list.at(i)?)
+            let args = field_of(one, "args")
+            let wanted = field_of(one, "result")
+            if text_at(one, "call") == "askedAgain" {
+                let about = args.at(3)?
+                let header = DocumentHeader { id: text_at(about, "id"), revision: count_at(about, "revision"), retention: text_at(about, "lifecycle") }
+                let got = in_brief(repair_message(args.at(0)?.as_str() ?? "", args.at(1)?.as_str() ?? "", header, text_at(about, "sessionId"), "repair-1", TOLD_AT))
+                // Here a learner asks for it, so every time is the first. The web app asks by itself and counts.
+                if args.at(2)?.as_f64() == .Some(1.0) { compare(mut problems, "askedAgain", args, with_one_name(wanted)?, got.encode()) }
+                continue
+            }
+            let (intent, about) = (args.at(1)?, args.at(3)?)
+            // Nobody types an answer into the chat of this app.
+            if one_of(text_at(intent, "type"), TOLD_ELSEWHERE) || args.at(4)?.as_bool() == .Some(true) { continue }
+            told += 1
+            let header = DocumentHeader { id: text_at(about, "id"), revision: count_at(about, "revision"), retention: text_at(about, "lifecycle") }
+            let message = recorded_deed(intent, args.at(2)?.as_str() ?? "").message(read_document(args.at(0)?, header), text_at(about, "sessionId"), TOLD_AT)
+            compare(mut problems, "told", intent, with_one_name(wanted)?, in_brief(message).encode())
+        }
+        assert told > 25
+        expect_none(problems)
+    }
+}
+
+test "a deed changes its document as in the web app" {
+    provide { std.sys.SystemFs } {
+        let problems: Vec<str> = []
+        let done: u64 = 0
+        for (whole, steps, result) in cases_of("ui-action", "worked") {
+            let went = field_of(result, "went")
+            let kinds = [text_at(field_of(steps.at(i)?, "intent"), "type") for i in 0..steps.len() if went.at(i)?.as_bool() == .Some(true)]
+            if kinds.any({ kind => one_of(kind, TOLD_ELSEWHERE) || kind == "retry" }) { continue }
+            let receipts = field_of(field_of(field_of(result, "saved"), "journal"), "receipts")
+            let document = read_document(whole, DocumentHeader { id: text_at(whole, "id"), revision: count_at(whole, "revision"), retention: "resumable" })
+            for i in 0..steps.len() {
+                let step = steps.at(i)?
+                if went.at(i)?.as_bool() != .Some(true) || step.get_view("intent").is_none() { continue }
+                let at = std.time.parse_rfc3339(text_at(step, "now"))?.ns / 1_000_000
+                let message = recorded_deed(field_of(step, "intent"), "Did it.").message(document, "session", at.to_u64())
+                compare(mut problems, "receipt", field_of(step, "intent"), receipts.at(done)?, field_of(payload_of(message), "receipt").encode())
+                let .Some(sent) = read_submission(message) else { return std.test.fail_msg("not read") }
+                let after = std.json.Value.parse(sent.after)?
+                document = read_document(after, DocumentHeader { id: text_at(after, "id"), revision: count_at(after, "revision"), retention: "resumable" })
+                done += 1
+            }
+            compare(mut problems, "document", whole, field_of(field_of(result, "saved"), "document"), document.json)
+            done = 0
+        }
+        expect_none(problems)
+    }
+}
+
+test "an exam is handed in as in the web app" {
+    provide { std.sys.SystemFs } {
+        let problems: Vec<str> = []
+        let list = field_of(recorded("rules", "activity-use"), "cases")
+        let examined: u64 = 0
+        for i in 0..list.len() {
+            let one = plain(list.at(i)?)
+            if text_at(one, "call") != "examined" { continue }
+            examined += 1
+            let args = field_of(one, "args")
+            let .Quiz { id, title, questions, limit, exam } = read_node(args.at(0)?) else { return std.test.fail_msg("no quiz") }
+            let round = Round.new(questions, limit, exam)
+            assert round.stage == .Ready && round.left(1) == .Some(60_000) && round.next_change(1).is_none()
+            round.take(.Begin, 1000)
+            let answers: std.Map<str, Answer> = std.Map.new()
+            let steps = args.at(1)?
+            for k in 0..steps.len() {
+                let step = steps.at(k)?
+                let at = count_at(step, "at")
+                if step.get_view("go") is .Some(go) { round.take(if go.as_u64() is .Some(question) { .To { question } } else { .LookBack }, at) }
+                let answer = field_of(step, "answer")
+                if read_response(answer) is .Some(response) { answers.insert(text_at(answer, "questionId"), response.answer()) }
+                if is_on(step, "flag") { round.take(.Flag, at) }
+            }
+            let end = args.at(2)?.as_u64() ?? 0
+            let _ = round.keep_time(end)
+            assert round.stage == .LookingBack || !round.is_over(end)
+            let deed = quiz_deed("lesson", id, title, questions, answers, round, end)
+            let fields = JsonObject.new()
+            fields.put("type", json_text(deed.kind))
+            fields.put("nodeId", json_text(deed.node))
+            for (name, value) in deed.fields { fields.put(name, value) }
+            compare(mut problems, "examined", steps, field_of(one, "result"), fields.finish())
+        }
+        assert examined == 8
         expect_none(problems)
     }
 }

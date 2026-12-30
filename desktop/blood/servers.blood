@@ -1,0 +1,271 @@
+/// Servers with models that the learner has added: what is kept of them, and how they say which models they have. The
+/// web app keeps them under the same names.
+namespace keating
+
+pub const SERVERS: str = "custom-providers"
+
+/// The kinds, in the words of the web app, and where such a server usually is.
+pub const SERVER_KINDS: [(str, str, str); 9] = [
+    ("ollama", "Ollama", "http://localhost:11434"),
+    ("lmstudio", "LM Studio", "http://localhost:1234"),
+    ("llama.cpp", "llama.cpp", "http://localhost:8080"),
+    ("vllm", "vLLM", "http://localhost:8000"),
+    ("openai-completions", "Compatible with OpenAI", ""),
+    ("openai-responses", "OpenAI Responses", ""),
+    ("anthropic-messages", "Compatible with Anthropic", ""),
+    ("gateway", "Gateway", "http://localhost:4000"),
+    ("synthetic", "Synthetic", "https://api.synthetic.new/openai/v1"),
+]
+/// These answer under `/v1`. Their address is kept without it.
+const UNDER_V1: [str; 4] = ["ollama", "lmstudio", "llama.cpp", "vllm"]
+/// The one kind that has no list of its models.
+const LISTS_NONE: str = "anthropic-messages"
+/// What is said of an address where something else answers.
+const NOT_A_SERVER: str = "This server does not answer like a model server. Check its address and its kind."
+
+pub struct Server {
+    id: str,
+    /// Its models are known under this name.
+    name: str,
+    kind: str,
+    address: str,
+    /// Its models, as JSON.
+    models: Vec<str>,
+    /// All that is kept of it, as JSON, with what this app does not know.
+    kept: str,
+}
+
+pub fn Server.new(id: str, kind: str) -> Server {
+    let address: str = ""
+    for (one, _, usual) in SERVER_KINDS { if one == kind { address = usual.clone() } }
+    Server { id: id.clone(), name: "", kind: kind.clone(), address, models: [], kept: "{}" }
+}
+
+pub fn read_server(value: std.json.Value) -> Option<Server> {
+    let id = text_at(value, "id")
+    if id.is_empty() || text_at(value, "name").is_empty() { return .None }
+    .Some(Server {
+        id, name: text_at(value, "name"), kind: text_at(value, "type"), address: text_at(value, "baseUrl"),
+        models: [model.encode() for model in values_at(value, "models")], kept: value.encode(),
+    })
+}
+
+/// What the store keeps. A key that the web app has left there stays, also when the learner gives this app another one,
+/// because that app still reads it there.
+pub fn Server.json(s: Server) -> str {
+    let old = std.json.Value.parse(s.kept) ?? .Null
+    let changes: Vec<(str, str)> = [("id", json_text(s.id)), ("name", json_text(s.name)), ("type", json_text(s.kind)), ("baseUrl", json_text(s.address)), ("models", json_list(s.models))]
+    if s.kind == "gateway" && text_at(old, "gatewayKind").is_empty() { changes.push(("gatewayKind", "\"generic\"")) }
+    let gone: Vec<str> = if s.kind == "gateway" { [] } else { ["gatewayKind"] }
+    with_fields(without(old, gone), changes)
+}
+
+/// The key that the web app has left beside it. This app writes none there, because the store is shared between
+/// devices.
+pub fn Server.spare_key(s: Server) -> str { text_at(std.json.Value.parse(s.kept) ?? .Null, "apiKey") }
+
+/// The name of its key among the others. Its own name could be that of a provider.
+pub fn Server.key_name(s: Server) -> str { "server:${s.id.lower()}" }
+
+pub fn Server.kind_name(s: Server) -> str {
+    for (id, name, _) in SERVER_KINDS { if id == s.kind { return name.clone() } }
+    s.kind.clone()
+}
+
+/// The address as it is kept. People copy one with the path that other programs want.
+pub fn Server.settle(mut s: Server) {
+    let plain_ = s.address.trim().trim_matches("/")
+    if one_of(s.kind, UNDER_V1) && plain_.ends_with("/v1") { s.address = plain_[..plain_.len() - 3].clone() }
+}
+
+/// Where a model answers that does not say so: where the others on this server do, or where its kind usually does.
+priv fn Server.usual_base(s: Server) -> str {
+    let place = s.address.trim().trim_matches("/")
+    for one in s.models {
+        let base = text_at(std.json.Value.parse(one) ?? .Null, "baseUrl")
+        if base.starts_with(place) { return base }
+    }
+    if one_of(s.kind, UNDER_V1) { "$place/v1" } else { s.address.clone() }
+}
+
+/// The server as one of those that can be asked. A model that was added by hand may lack what the server says itself.
+pub fn Server.provider(s: Server) -> Provider {
+    let api = if one_of(s.kind, ["openai-responses", "anthropic-messages"]) { s.kind.clone() } else { "openai-completions" }
+    let base = s.usual_base()
+    let models: Vec<Model> = []
+    for text in s.models {
+        let one = std.json.Value.parse(text) ?? .Null
+        let missing: Vec<(str, str)> = [("provider", json_text(s.name))]
+        if text_at(one, "baseUrl").is_empty() { missing.push(("baseUrl", json_text(base))) }
+        if text_at(one, "api").is_empty() { missing.push(("api", json_text(api))) }
+        let whole = std.json.Value.parse(with_fields(one, missing)) ?? .Null
+        // The server knows best how much its model may write. Only Anthropic's way of asking wants a number.
+        if model_in(whole, s.name, "") is .Some(model) { models.push(Model { longest: if model.dialect == .Anthropic { model.longest } else { 0 }, ..model.clone() }) }
+    }
+    Provider { id: s.name.clone(), name: s.name.clone(), key: s.key_name(), page: "", models, server: .Some(s.clone()) }
+}
+
+/// What must be put right before a server can be saved. Empty when nothing is.
+pub fn Server.problem(s: Server, known: Vec<Provider>) -> str {
+    if s.name.is_empty() { return "Give the server a name." }
+    // The settings of the web app name a model by its provider, with these between them.
+    if s.name.contains("::") { return "Choose a name without two colons in a row." }
+    if one_of(s.name, ["notorganic", "openai-codex", "github-copilot"]) { return "Keating has a provider with this name already. Choose another one." }
+    for one in known {
+        if one.id != s.name { continue }
+        if one.server is .Some(other) { if other.id != s.id { return "You have a server with this name already. Choose another one." } } else { return "Keating has a provider with this name already. Choose another one." }
+    }
+    let .Some(url) = (try std.url.parse(s.address)).ok() else { return "Write the whole address, with http:// or https:// at the beginning." }
+    if !one_of(url.scheme, ["http", "https"]) || url.host.is_empty() { return "Write the whole address, with http:// or https:// at the beginning." }
+    if url.userinfo.is_empty() { "" } else { "Leave the name and the password out of the address. A key has a field of its own." }
+}
+
+/// A model that the learner names, because the server names none.
+pub fn model_by_hand(id: str) -> str { fields_json([("id", json_text(id)), ("name", json_text(id)), ("input", "[\"text\"]"), ("contextWindow", "0"), ("maxTokens", "$USUAL_REPLY")]) }
+
+// ---- Asking a server which models it has ----
+
+/// Asks one thing of a server.
+priv fn Server.ask(s: Server, number: u64, key: str, path: str, body: Option<str>) -> std.json.Value needs { Web } fails { Refused } {
+    let headers = key_headers(.OpenAi, key)
+    if body.is_some() { headers.push("content-type: application/json") }
+    let (status, text) = fetch(number, WebRequest { address: "${s.address.trim().trim_matches("/")}$path", headers, body: body.clone() }, MAX_MODEL_LIST) ?? {
+        fail Refused { message: "Keating could not reach this server. Check that it is running and that its address is right." }
+    }
+    if status == 401 || status == 403 { fail Refused { message: "This server wants a key, or refused the one it got. Check the key and try again." } }
+    if status < 200 || status >= 300 { fail Refused { message: NOT_A_SERVER } }
+    std.json.Value.parse(text) ?? { fail Refused { message: NOT_A_SERVER } }
+}
+
+/// The models of a server, as JSON.
+pub fn Server.find_models(s: Server, number: u64, key: str) -> Vec<str> needs { Web } fails { Refused } {
+    match s.kind {
+        "ollama" => s.ollama(number, key)?,
+        "llama.cpp" | "vllm" | "lmstudio" => s.list(number, key, "/v1")?,
+        "gateway" => s.first_list(number, key, ["/v1", "/openai/v1", ""])?,
+        "openai-completions" | "openai-responses" | "synthetic" => s.first_list(number, key, ["", "/v1"])?,
+        _ => fail Refused { message: "This server does not say which models it has. Add them by hand." },
+    }
+}
+
+/// Its list under one path.
+priv fn Server.list(s: Server, number: u64, key: str, path: str) -> Vec<str> needs { Web } fails { Refused } {
+    let answer = s.ask(number, key, "$path/models", .None)?
+    let models = if answer.is_array() { answer } else { field_of(answer, "data") }
+    let all: Vec<str> = []
+    for i in 0..models.len() { if models.at_view(i) is .Some(one) { if s.describe(one, path) is .Some(model) { all.push(model.clone()) } } }
+    all
+}
+
+/// Servers have their list under different paths. The first that has models counts.
+priv fn Server.first_list(s: Server, number: u64, key: str, paths: [str]) -> Vec<str> needs { Web } fails { Refused } {
+    let whole = s.address.trim().trim_matches("/").ends_with("/v1")
+    let problem = ""
+    for path in paths {
+        if whole && !path.is_empty() { continue }
+        try {
+            let models = s.list(number, key, path)?
+            if !models.is_empty() { return models }
+            problem = " "
+        } catch { Refused { message } => { if problem.is_empty() { problem = message.clone() } } }
+    }
+    if problem.trim().is_empty() { [] } else { fail Refused { message: problem } }
+}
+
+/// Ollama tells about each model only when it is asked for it.
+priv fn Server.ollama(s: Server, number: u64, key: str) -> Vec<str> needs { Web } fails { Refused } {
+    let all: Vec<str> = []
+    for one in values_at(s.ask(number, key, "/api/tags", .None)?, "models") {
+        let name = text_at(one, "name")
+        // One that cannot be read does not hide the others.
+        let .Some(about) = (try s.ask(number, key, "/api/show", .Some("{\"model\":${json_text(name)}}"))).ok() else { continue }
+        let can = texts_at(about, "capabilities")
+        // Without tools it cannot be a tutor.
+        if !can.contains("tools") { continue }
+        let facts = field_of(about, "model_info")
+        let window = size_in(field_of(facts, "${text_at(facts, "general.architecture")}.context_length")) ?? 8192
+        all.push(s.model_json(name, name, "/v1", can.contains("thinking"), .None, window, window))
+    }
+    all
+}
+
+priv fn wording(value: std.json.Value) -> str { js_string(.Some(value)) }
+
+/// A number, or a text that begins with one.
+priv fn size_in(value: std.json.Value) -> Option<u64> {
+    if value.as_f64() is .Some(number) { return if number >= 0.0 { .Some(number.to_u64()) } else { .None } }
+    let text = (value.as_str()?).trim()
+    let end: u64 = 0
+    while end < text.len() && text.byte(end) >= '0' && text.byte(end) <= '9' { end += 1 }
+    (try std.num.parse_u64(text[..end])).ok()
+}
+
+/// The first of these fields that is there.
+priv fn first_field(value: std.json.Value, names: [str]) -> std.json.Value {
+    for name in names { if !field_of(value, name).is_null() { return field_of(value, name) } }
+    .Null
+}
+
+priv fn Server.model_json(s: Server, id: str, name: str, path: str, thinks: bool, inputs: Option<Vec<str>>, window: u64, most: u64) -> str {
+    let all: Vec<(str, str)> = [
+        ("id", json_text(id)), ("name", json_text(name)), ("api", if s.kind == "openai-responses" { "\"openai-responses\"" } else { "\"openai-completions\"" }), ("provider", json_text(s.name)),
+        ("baseUrl", json_text("${s.address.trim().trim_matches("/")}$path")), ("reasoning", "$thinks"),
+    ]
+    if inputs is .Some(given) {
+        let silent = [one.clone() for one in given if one != "audio"]
+        if silent.is_empty() { silent.push("text") }
+        all.push(("input", json_texts(silent)))
+        all.push(("inputModalities", json_texts(given)))
+    } else { all.push(("input", "[\"text\"]")) }
+    all.push(("cost", "{\"input\":0,\"output\":0,\"cacheRead\":0,\"cacheWrite\":0}"))
+    all.push(("contextWindow", "$window"))
+    all.push(("maxTokens", "$most"))
+    fields_json(all)
+}
+
+/// Reads one model in a list, as this kind of server writes it.
+priv fn Server.describe(s: Server, one: std.json.Value, path: str) -> Option<str> {
+    let id = text_at(one, "id")
+    match s.kind {
+        "llama.cpp" | "vllm" if id.is_empty() => .None,
+        "llama.cpp" => .Some(s.model_json(id, id, path, false, .None, size_in(field_of(one, "context_length")) ?? 8192, size_in(field_of(one, "max_tokens")) ?? 4096)),
+        "vllm" => {
+            let window = size_in(field_of(one, "max_model_len")) ?? 8192
+            .Some(s.model_json(id, id, path, false, .None, window, std.num.min(window, 4096)))
+        },
+        "lmstudio" if id.is_empty() => .None,
+        "lmstudio" => {
+            let window = size_in(first_field(one, ["context_length", "max_context_length"])) ?? 8192
+            let name = text_at(one, "name")
+            .Some(s.model_json(id, if name.is_empty() { id.clone() } else { name }, path, can_think(one), .Some(inputs_of(one)), window, size_in(field_of(one, "max_tokens")) ?? window))
+        },
+        _ => {
+            let name = wording(first_field(one, ["id", "name"])).trim()
+            if name.is_empty() { return .None }
+            let window = size_in(first_field(one, ["context_window", "context_length", "max_context_length", "max_model_len"])) ?? 0
+            let shown = first_field(one, ["display_name", "name"])
+            let most = size_in(first_field(one, ["max_tokens", "max_output_tokens"])) ?? (if window == 0 { 4096 } else { window })
+            .Some(s.model_json(name, if shown.is_null() { name.clone() } else { wording(shown) }, path, can_think(one), .Some(inputs_of(one)), window, most))
+        },
+    }
+}
+
+priv fn can_think(one: std.json.Value) -> bool {
+    for name in ["reasoning", "supports_reasoning"] { if field_of(one, name).as_bool() is .Some(said) { return said } }
+    if field_of(one, "capabilities").is_array() { return texts_at(one, "capabilities").contains("thinking") }
+    let name = wording(first_field(one, ["id", "name"])).lower()
+    name.contains("thinking") || name.contains("reasoning")
+}
+
+/// What a model takes. Servers have many names for it.
+priv fn inputs_of(one: std.json.Value) -> Vec<str> {
+    let named: Vec<str> = []
+    for name in ["input", "inputModalities", "input_modalities", "modalities"] { named.append_move(texts_at(one, name)) }
+    named.append_move(texts_at(field_of(one, "architecture"), "input_modalities"))
+    if is_on(one, "vision") { named.push("image") }
+    if one_of(text_at(one, "id").lower(), ["thinkingmachines/inkling", "thinkingmachines/inkling:free"]) { named.push("audio") }
+    let all: Vec<str> = []
+    for input in named { if one_of(input, ["text", "image", "audio"]) && !all.contains(input) { all.push(input.clone()) } }
+    if all.is_empty() { all.push("text") }
+    all
+}

@@ -7,6 +7,12 @@ pub struct DocumentHeader { id: str, revision: u64, retention: str }
 
 pub struct Choice { id: str, label: str }
 
+/// A gap in a sentence: what it says while it is empty, and what helps to fill it.
+pub struct Gap { placeholder: str, hint: str }
+
+/// Lines of a program that settle an answer. `repository` is empty when it is the one that the learner reads.
+pub struct Citation { place: CodePlace, repository: str, commit: str }
+
 pub struct Question {
     id: str,
     prompt: str,
@@ -15,12 +21,19 @@ pub struct Question {
     header: str,
     choices: Option<Vec<Choice>>,
     items: Vec<str>,
-    /// What each gap says while it is empty. `.None` when the question has no list of gaps.
-    blanks: Option<Vec<str>>,
+    /// `.None` when the question has no list of gaps.
+    blanks: Option<Vec<Gap>>,
     hint: str,
     allow_text: bool,
     several: bool,
+    /// Whether each row wants a reason too.
     reasons: bool,
+    /// What the rows, their choices and their reasons are called.
+    item_label: str,
+    choice_label: str,
+    reason_label: str,
+    /// Whether a choice belongs to one row at most.
+    unique: bool,
     correct: str,
     corrects: Vec<str>,
     matches: Vec<str>,
@@ -29,11 +42,15 @@ pub struct Question {
     least: f64,
     most: f64,
     step: f64,
-    /// A sum that only an exact check can grade.
-    sum: bool,
+    /// Seconds for this question. 0 is as long as it takes, `.None` what the quiz says.
+    limit: Option<f64>,
+    /// What an exact check can grade.
+    sum: Option<Sum>,
+    /// Shown after the answer, because a path can give it away.
+    citations: Vec<Citation>,
 }
 
-pub struct Card { id: str, front: str, back: str }
+pub struct Card { id: str, front: str, back: str, tags: Vec<str> }
 
 /// One step of a plan. `depth` counts the steps it is part of.
 pub struct PlanStep { id: str, title: str, detail: str, after: Vec<str>, minutes: f64, outcomes: Vec<str>, depth: u64 }
@@ -42,8 +59,10 @@ pub struct PlanStep { id: str, title: str, detail: str, after: Vec<str>, minutes
 pub enum Node {
     Words { id: str, markdown: str },
     Callout { id: str, markdown: str, tone: str, title: str },
-    Questions { id: str, topic: str, intro: str, questions: Vec<Question> },
-    Quiz { id: str, title: str, exam: bool, questions: Vec<Question> },
+    Questions { id: str, title: str, intro: str, topic: str, questions: Vec<Question> },
+    /// `limit` is for each question that says nothing else. `exam` is for the whole, `.None` when it is no exam. Both
+    /// are in seconds.
+    Quiz { id: str, title: str, questions: Vec<Question>, limit: Option<f64>, exam: Option<f64> },
     Deck { id: str, title: str, topic: str, cards: Vec<Card> },
     Plan { id: str, title: str, overview: str, steps: Vec<PlanStep> },
     Map { id: str, title: str, source: str },
@@ -54,11 +73,12 @@ pub enum Node {
 }
 
 pub struct Document {
-    id: str,
-    revision: u64,
+    about: DocumentHeader,
     title: str,
     description: str,
     nodes: Vec<Node>,
+    /// Why it can be read and not used, in the contract's word for it. Empty for one that can be used.
+    closed: str,
     /// The document as every Keating app writes it.
     json: str,
 }
@@ -68,8 +88,12 @@ pub enum Segment {
     Prose { text: str },
     /// `whole` when nothing more of it is to come.
     Activity { document: Document, whole: bool },
-    /// The tutor made a mistake in it. `message` is for the tutor.
-    Broken { message: str },
+    /// The tutor made a mistake in it. `message` and `fault` are for the tutor.
+    Broken { about: DocumentHeader, message: str, fault: str },
+    /// Something that a tool of the web app has made. `kind` and `about` say in words what it is.
+    Named { kind: str, title: str, about: str },
+    /// A page that the learner's browser can show.
+    Page { page: TutorPage },
 }
 
 /// The hash that Keating's documents are named with (FNV-1a over the units of a JavaScript text), in base 36.
@@ -250,11 +274,11 @@ pub fn split_reply(text: str, scope: str, at: str, running: bool) -> Vec<Segment
 
 priv fn read_block(block: Block, at: str, running: bool) -> Segment {
     let Block { header, source: program, is_json, whole } = block
-    let coming = Document { id: header.id.clone(), revision: header.revision, title: "", description: "", nodes: [], json: "" }
+    let coming = Document { about: header.clone(), title: "", description: "", nodes: [], closed: "", json: "" }
     if is_json {
         if !whole && running { return .Activity { document: coming, whole: false } }
         let given = std.json.Value.parse(program.trim()) ?? .Null
-        if !given.is_object() || !(given.get_view("nodes") is .Some(_)) { return .Broken { message: "The OpenUI JSON document is invalid." } }
+        if !fits_contract(given) { return .Broken { about: header.clone(), message: "The OpenUI JSON document does not satisfy the learner contract.", fault: "invalid" } }
         return .Activity { document: read_document(given, header), whole: true }
     }
     // A reply that ended without closing the document may still have said everything.
@@ -262,7 +286,7 @@ priv fn read_block(block: Block, at: str, running: bool) -> Segment {
     let source = if whole { program.trim_end() } else if lenient { committed(program) } else { program.trim_end() }
     match try compile_source(source, header, at, lenient) {
         .Ok(json) => .Activity { document: read_document(std.json.Value.parse(json) ?? .Null, header), whole: !lenient },
-        .Err(problem) => if lenient { .Activity { document: coming, whole: false } } else { .Broken { message: problem.message.clone() } },
+        .Err(problem) => if lenient { .Activity { document: coming, whole: false } } else { .Broken { about: header.clone(), message: problem.message.clone(), fault: problem.kind.word() } },
     }
 }
 
@@ -282,16 +306,73 @@ priv fn each_at<T>(value: std.json.Value, name: str, read: std.json.Value -> T) 
 
 priv fn read_question(q: std.json.Value) -> Question {
     let choices: Option<Vec<Choice>> = if q.get_view("choices") is .Some(_) { .Some(each_at(q, "choices", { one => Choice { id: text_at(one, "id"), label: text_at(one, "label") } })) } else { .None }
-    let blanks: Option<Vec<str>> = if q.get_view("blanks") is .Some(_) { .Some(each_at(q, "blanks", { one => text_at(one, "placeholder") })) } else { .None }
+    let blanks: Option<Vec<Gap>> = if q.get_view("blanks") is .Some(_) { .Some(each_at(q, "blanks", { one => Gap { placeholder: text_at(one, "placeholder"), hint: text_at(one, "hint") } })) } else { .None }
     let kind = text_at(q, "kind")
     Question {
         id: text_at(q, "id"), prompt: text_at(q, "prompt"), kind: if kind.is_empty() && choices.is_none() { "text" } else { kind.clone() }, header: text_at(q, "header"),
         choices, items: texts_at(q, "items"), blanks, hint: text_at(q, "hint"), allow_text: is_on(q, "allowText"),
-        several: is_on(q, "multiSelect") || kind == "multi_select", reasons: is_on(q, "requireReasons"), correct: text_at(q, "correctAnswer"),
+        several: is_on(q, "multiSelect") || kind == "multi_select", reasons: is_on(q, "requireReasons"), item_label: text_at(q, "itemLabel"), choice_label: text_at(q, "choiceLabel"),
+        reason_label: text_at(q, "reasonLabel"), unique: kind == "matching" && field_of(q, "uniqueMatches").as_bool() != .Some(false), correct: text_at(q, "correctAnswer"),
         corrects: texts_at(q, "correctAnswers"), matches: texts_at(q, "correctMatches"), explanation: text_at(q, "explanation"), rubric: text_at(q, "rubric"),
         least: number_at(q, "min"), most: if q.get_view("max") is .Some(_) { number_at(q, "max") } else { 100.0 },
-        step: if number_at(q, "step") > 0.0 { number_at(q, "step") } else { 1.0 }, sum: q.get_view("mathProblem") is .Some(_),
+        step: if number_at(q, "step") > 0.0 { number_at(q, "step") } else { 1.0 }, limit: field_of(q, "timeLimit").as_f64(),
+        // One that cannot be read cannot be checked either, and is left to the tutor.
+        sum: if q.get_view("mathProblem") is .Some(problem) { .Some(read_sum(problem.to_owned()) ?? Sum.Arithmetic { expression: "" }) } else { .None },
+        citations: read_citations(field_of(q, "citations")),
     }
+}
+
+const MAX_CITATIONS: u64 = 8
+
+priv fn is_line(value: std.json.Value) -> bool { if value.as_u64() is .Some(line) { line >= 1 && line <= 9_007_199_254_740_991 } else { false } }
+
+priv fn each_byte(text: str, holds: u8 -> bool) -> bool { std.bytes.of_str(text).all({ byte => holds(byte) }) }
+
+/// Whether this is a path as a repository writes it, without a way out of it.
+priv fn is_repository_path(path: str) -> bool {
+    !js_trim(path).is_empty() && js_len(path) <= 1024 && each_byte(path, { byte => byte >= 0x20 && byte != 0x7f && byte != '\\' }) && path.split("/").all({ part => !one_of(part, ["", ".", ".."]) })
+}
+
+/// Whether this is `owner/name`, as on GitHub.
+priv fn is_repository_name(name: str) -> bool {
+    let parts = name.split("/")
+    if parts.len() != 2 || name.len() > 141 || parts[0].is_empty() || parts[0].starts_with("-") || one_of(parts[1], ["", ".", ".."]) { return false }
+    each_byte(parts[0], { byte => std.text.is_ascii_alnum(byte) || byte == '-' }) && each_byte(parts[1], { byte => std.text.is_ascii_alnum(byte) || byte == '_' || byte == '.' || byte == '-' })
+}
+
+/// Reads one place in a program. `.None` when it is not written as the contract says.
+pub fn read_citation(value: std.json.Value) -> Option<Citation> {
+    let .Object { keys, .. } = value else { return .None }
+    let (path, repository, commit, print) = (text_at(value, "path"), text_at(value, "repo"), text_at(value, "sha"), text_at(value, "excerptHash"))
+    let (first, last) = (field_of(value, "startLine"), field_of(value, "endLine"))
+    let known = every(keys.len()) { i => one_of(keys[i], ["path", "startLine", "endLine", "repo", "sha", "excerptHash"]) }
+    let whole = known && is_repository_path(path) && is_line(first) && is_line(last) && (last.as_u64() ?? 0) >= (first.as_u64() ?? 0)
+        && (value.get_view("repo").is_none() || is_repository_name(repository))
+        && (value.get_view("sha").is_none() || (commit.len() >= 7 && commit.len() <= 64 && each_byte(commit, { byte => std.text.is_ascii_digit(byte) || (byte >= 'a' && byte <= 'f') })))
+        && (value.get_view("excerptHash").is_none() || (!print.is_empty() && print.len() <= 128 && each_byte(print, { byte => std.text.is_ascii_alnum(byte) || byte == ':' || byte == '.' || byte == '_' || byte == '-' })))
+    if !whole { return .None }
+    .Some(Citation { place: CodePlace { path, first: first.as_u64() ?? 0, last: last.as_u64() ?? 0 }, repository, commit })
+}
+
+/// Those worth showing of whatever a model wrote.
+pub fn read_citations(list: std.json.Value) -> Vec<Citation> {
+    let all: Vec<Citation> = []
+    for i in 0..list.len() {
+        if all.len() == MAX_CITATIONS { break }
+        if read_citation(list.at(i) ?? .Null) is .Some(one) { all.push(one) }
+    }
+    all
+}
+
+/// Where the lines stand on GitHub. Empty when nobody said in which repository they are.
+pub fn Citation.address(c: Citation) -> str {
+    if c.repository.is_empty() { return "" }
+    let path = ""
+    for part in c.place.path.split("/") {
+        if !path.is_empty() { path.push("/") }
+        std.url.encode_component(mut path, part)
+    }
+    "https://github.com/${c.repository}/blob/${if c.commit.is_empty() { "HEAD" } else { c.commit }}/$path#L${c.place.first}${if c.place.last == c.place.first { "" } else { "-L${c.place.last}" }}"
 }
 
 priv fn add_steps(mut all: Vec<PlanStep>, value: std.json.Value, name: str, depth: u64) {
@@ -306,16 +387,21 @@ priv fn add_steps(mut all: Vec<PlanStep>, value: std.json.Value, name: str, dept
     }
 }
 
+const USUAL_EXAM_SECONDS: f64 = 1800.0
+
 priv fn read_node(node: std.json.Value) -> Node {
     let id = text_at(node, "id")
     let title = text_at(node, "title")
     match text_at(node, "type") {
         "markdown" => .Words { id, markdown: text_at(node, "markdown") },
         "callout" => .Callout { id, markdown: text_at(node, "markdown"), tone: text_at(node, "tone"), title },
-        "question-group" => .Questions { id, topic: text_at(node, "topic"), intro: text_at(node, "intro"), questions: each_at(node, "questions", read_question) },
-        "question" => .Questions { id: id.clone(), topic: "", intro: "", questions: [read_question(node)] },
-        "quiz" => .Quiz { id, title, exam: text_at(node, "mode") == "exam", questions: each_at(node, "questions", read_question) },
-        "deck" => .Deck { id, title, topic: text_at(node, "topic"), cards: each_at(node, "cards", { one => Card { id: text_at(one, "id"), front: text_at(one, "front"), back: text_at(one, "back") } }) },
+        "question-group" => .Questions { id, title, intro: text_at(node, "intro"), topic: text_at(node, "topic"), questions: each_at(node, "questions", read_question) },
+        "question" => .Questions { id: id.clone(), title: "", intro: "", topic: "", questions: [read_question(node)] },
+        "quiz" => .Quiz {
+            id, title, questions: each_at(node, "questions", read_question), limit: field_of(node, "timeLimit").as_f64(),
+            exam: if text_at(node, "mode") == "exam" { .Some(field_of(node, "examTimeLimit").as_f64() ?? USUAL_EXAM_SECONDS) } else { .None },
+        },
+        "deck" => .Deck { id, title, topic: text_at(node, "topic"), cards: each_at(node, "cards", { one => Card { id: text_at(one, "id"), front: text_at(one, "front"), back: text_at(one, "back"), tags: texts_at(one, "tags") } }) },
         "study-plan" => {
             let steps: Vec<PlanStep> = []
             add_steps(mut steps, node, "items", 0)
@@ -331,9 +417,11 @@ priv fn read_node(node: std.json.Value) -> Node {
 
 /// Reads a document that is written as JSON. Its name and revision are those of the reply it stands in.
 pub fn read_document(value: std.json.Value, header: DocumentHeader) -> Document {
+    let state = text_at(value, "lifecycle")
     Document {
-        id: header.id.clone(), revision: header.revision, title: text_at(value, "title"), description: text_at(value, "description"),
-        nodes: each_at(value, "nodes", read_node), json: value.encode(),
+        about: header.clone(), title: text_at(value, "title"), description: text_at(value, "description"), nodes: each_at(value, "nodes", read_node),
+        closed: if state != "ready" { state } else if !texts_at(value, "supportedSurfaces").contains("web") { "not for this device" } else { "" },
+        json: with_fields(value, [("id", json_text(header.id)), ("revision", "${header.revision}")]),
     }
 }
 

@@ -89,12 +89,14 @@ pub enum Theme { System, Light, Dark }
 /// What the app remembers from one start to the next, in a file of its own beside the learner's.
 @derive(Eq, Show)
 pub struct Remembered {
-    size: Size,
+    size: Size = Size {},
     /// The model of the last lesson, as JSON.
-    model: str,
-    theme: Theme,
+    model: str = "",
+    /// How long a tutor thinks, one of `LEVELS`.
+    thinking: str = "medium",
+    theme: Theme = .System,
     /// Folders with code that the learner has read, the last one first.
-    folders: Vec<str>,
+    folders: Vec<str> = [],
 }
 
 const REMEMBERED_FILE: str = "blood-app.json"
@@ -117,6 +119,7 @@ pub fn read_remembered(data: str) -> Remembered needs { std.sys.Fs } {
             filled: is_on(value, "filled"),
         },
         model: if value.get_view("model") is .Some(model) { model.encode() } else { "" },
+        thinking: if one_of(text_at(value, "thinking"), LEVELS) { text_at(value, "thinking") } else { "medium" },
         theme: match text_at(value, "theme") { "light" => .Light, "dark" => .Dark, _ => .System },
         folders: texts_at(value, "folders"),
     }
@@ -126,7 +129,7 @@ pub fn write_remembered(data: str, r: Remembered) needs { std.sys.Fs } fails { s
     let size = r.size
     let theme: str = match r.theme { .System => "system", .Light => "light", .Dark => "dark" }
     let model = if r.model.is_empty() { "null" } else { r.model.clone() }
-    write_private(std.path.join(data, REMEMBERED_FILE), "{\"width\":${size.width},\"height\":${size.height},\"filled\":${size.filled},\"theme\":\"$theme\",\"model\":$model,\"folders\":${json_texts(r.folders)}}\n")?
+    write_private(std.path.join(data, REMEMBERED_FILE), "{\"width\":${size.width},\"height\":${size.height},\"filled\":${size.filled},\"theme\":\"$theme\",\"model\":$model,\"thinking\":${json_text(r.thinking)},\"folders\":${json_texts(r.folders)}}\n")?
 }
 
 /// What the host is asked for as soon as it runs.

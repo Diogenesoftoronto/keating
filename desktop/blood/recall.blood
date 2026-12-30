@@ -1,0 +1,98 @@
+/// A review of flashcards: which card is next, what a rating does to those that follow, and how the last rating is taken
+/// back. A card that is missed comes once more behind the others of its deck, so that it is recalled before the review ends
+/// (`web/src/components/flashcards/game.ts`).
+namespace keating
+
+/// A flashcard in a review. `again` when it was missed in this review and comes once more.
+@derive(Eq, Show)
+pub struct Dealt { deck: str, card: str, again: bool = false }
+
+/// What the learner has done. A card counts once, however often it comes.
+@derive(Copy, Eq, Show)
+pub struct Tally {
+    reviewed: u64 = 0,
+    missed: u64 = 0,
+    /// Cards in a row that came well, now and at best.
+    run: u64 = 0,
+    best: u64 = 0,
+}
+
+/// A rating, and how the review was before it. `returned` is where the card was put in once more.
+struct Rated { at: u64, tally: Tally, returned: Option<u64>, mark: ReviewMark }
+
+pub struct Recall {
+    /// Deck by deck, as they were due when the review began.
+    cards: Vec<Dealt>,
+    at: u64,
+    /// Whether the answer is on the table.
+    shown: bool,
+    tally: Tally,
+    priv past: Vec<Rated>,
+}
+
+pub fn Recall.new(cards: Vec<Dealt>) -> Recall { Recall { cards: cards.clone(), at: 0, shown: false, tally: Tally {}, past: [] } }
+
+/// The cards of these decks that are due, in the order of the names.
+pub fn due_cards(decks: Vec<SavedDeck>, names: Vec<str>, now: f64) -> Vec<Dealt> {
+    let all: Vec<Dealt> = []
+    for name in names { for deck in decks { if deck.id == name { for card in deck.due(now) { all.push(Dealt { deck: name.clone(), card: card.id.clone() }) } } } }
+    all
+}
+
+/// The card on the table, `.None` when the review is over.
+pub fn Recall.card(r: Recall) -> Option<Dealt> { if r.at < r.cards.len() { .Some(r.cards[r.at].clone()) } else { .None } }
+
+/// The decks of this review, in their order.
+pub fn Recall.decks(r: Recall) -> Vec<str> {
+    let all: Vec<str> = []
+    for one in r.cards { if !all.contains(one.deck) { all.push(one.deck.clone()) } }
+    all
+}
+
+/// Whether the learner can leave this card for later. The last one stays, unless it has been rated before.
+pub fn Recall.can_skip(r: Recall) -> bool { r.at + 1 < r.cards.len() || (r.at < r.cards.len() && r.cards[r.at].again) }
+
+pub fn Recall.can_go_back(r: Recall) -> bool { r.at > 0 && r.at < r.cards.len() }
+
+/// Goes to the next card or to the one before, without a rating. Whether it could.
+pub fn Recall.step(mut r: Recall, forward: bool) -> bool {
+    if !(if forward { r.can_skip() } else { r.can_go_back() }) { return false }
+    r.at = if forward { r.at + 1 } else { r.at - 1 }
+    r.shown = false
+    true
+}
+
+/// Goes on after a rating. `mark` is what the learner's records say about it.
+pub fn Recall.rate(mut r: Recall, rating: Rating, move mark: ReviewMark) {
+    let .Some(card) = r.card() else { return }
+    let before = r.tally
+    let is_known = r.past.any({ one => one.mark.deck == card.deck && one.mark.card == card.card })
+    if !is_known {
+        r.tally.reviewed += 1
+        if rating == .Again { r.tally.missed += 1 }
+    }
+    r.tally.run = if rating == .Good || rating == .Easy { before.run + 1 } else { 0 }
+    r.tally.best = std.num.max(before.best, r.tally.run)
+    let returned: Option<u64> = .None
+    if rating == .Again && !r.cards.contains(Dealt { again: true, ..card.clone() }) {
+        let place = r.at + 1
+        while place < r.cards.len() && r.cards[place].deck == card.deck { place += 1 }
+        let _ = (try r.cards.insert(place, Dealt { again: true, ..card.clone() })).ok()
+        returned = .Some(place)
+    }
+    r.past.push(Rated { at: r.at, tally: before, returned, mark })
+    r.at += 1
+    r.shown = false
+}
+
+/// What the last rating has changed, as long as it can be taken back.
+pub fn Recall.last(r: Recall) -> Option<ReviewMark> { if r.past.is_empty() { .None } else { .Some(r.past[r.past.len() - 1].mark.clone()) } }
+
+/// Goes back to before the last rating. The learner has seen this answer already and wants to rate it anew.
+pub fn Recall.take_back(mut r: Recall) {
+    let last = r.past.pop() ?? { return }
+    if last.returned is .Some(place) { let _ = (try r.cards.remove(place)).ok() }
+    r.at = last.at
+    r.tally = last.tally
+    r.shown = true
+}

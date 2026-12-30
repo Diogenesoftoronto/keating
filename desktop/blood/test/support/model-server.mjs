@@ -1,4 +1,5 @@
-// A provider of models that says what a test tells it to, over the interface of Anthropic's.
+// A provider of models that says what a test tells it to, over the interface of Anthropic's, and a server of the
+// learner's own that speaks like OpenAI's.
 import { createServer } from "node:http";
 
 const event = (value) => `event: ${value.type}\ndata: ${JSON.stringify(value)}\n\n`;
@@ -49,6 +50,33 @@ export async function startModels({ key, models, answer }) {
 		else for (const value of given) response.write(event(value));
 		response.end();
 	});
+	return listening(server, asked);
+}
+
+async function listening(server, asked) {
 	await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
 	return { asked, address: `http://127.0.0.1:${server.address().port}`, stop: () => { server.closeAllConnections(); server.close(); } };
+}
+
+/** A server that lists its models under `/v1` and gives the words of `answer(body)`. `asked` has the keys as well. */
+export function startServer({ models, answer }) {
+	const asked = [];
+	const server = createServer(async (request, response) => {
+		let text = "";
+		for await (const part of request) text += part;
+		if (request.url === "/v1/models") {
+			asked.push({ key: request.headers.authorization, list: true });
+			response.writeHead(200, { "content-type": "application/json" });
+			return response.end(JSON.stringify({ data: models }));
+		}
+		if (request.url !== "/v1/chat/completions") return response.writeHead(404).end();
+		const body = JSON.parse(text);
+		asked.push({ key: request.headers.authorization, body });
+		response.writeHead(200, { "content-type": "text/event-stream" });
+		const say = (choice) => response.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta: {}, ...choice }] })}\n\n`);
+		for (const content of answer(body).match(/[^]{1,12}/gu)) say({ delta: { content } });
+		say({ finish_reason: "stop" });
+		response.end("data: [DONE]\n\n");
+	});
+	return listening(server, asked);
 }

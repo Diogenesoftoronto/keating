@@ -1,0 +1,54 @@
+/// Asking a model for the next reply of a lesson, in the way that its provider understands.
+namespace keating
+
+/// Something the tutor may do besides writing. `schema` is JSON.
+pub struct Tool { name: str, about: str, schema: str }
+
+/// What the tutor is told with every question of a lesson.
+pub struct Brief {
+    system: str,
+    tools: Vec<Tool>,
+    /// How long it may think, one of `LEVELS`.
+    thinking: str,
+    /// How many tokens a reply may have. 0 leaves that to the server.
+    most: u64,
+    /// The name of the lesson. A provider finds what it has read of it before.
+    session: str,
+}
+
+/// What is sent to ask for the next reply. `messages` are the kept messages of the lesson.
+pub fn reply_request(model: Model, key: str, brief: Brief, messages: Vec<std.json.Value>) -> WebRequest {
+    let facts = std.json.Value.parse(model.kept) ?? .Null
+    let headers = key_headers(model.dialect, key)
+    headers.append_move(more_headers(model, facts, brief))
+    headers.push("content-type: application/json")
+    headers.push("accept: text/event-stream")
+    match model.dialect {
+        .Anthropic => WebRequest { address: "${model.base}/v1/messages", headers, body: .Some(anthropic_body(model, facts, brief, messages)) },
+        .OpenAi => WebRequest { address: "${model.base}/chat/completions", headers, body: .Some(completions_body(model, facts, brief, messages)) },
+        .Responses => WebRequest { address: "${model.base}/responses", headers, body: .Some(responses_body(model, facts, brief, messages)) },
+    }
+}
+
+/// What a provider wants to hear besides the key.
+priv fn more_headers(model: Model, facts: std.json.Value, brief: Brief) -> Vec<str> {
+    let own = field_of(facts, "compat")
+    let all: Vec<str> = []
+    if model.dialect == .Anthropic {
+        let extras: Vec<str> = []
+        // Lets the arguments of a tool arrive piece by piece where a tool cannot ask for it itself.
+        if !brief.tools.is_empty() && !said_or(own, "supportsEagerToolInputStreaming", true) { extras.push("fine-grained-tool-streaming-2025-05-14") }
+        // Lets a model think again between two tools.
+        if !is_on(own, "forceAdaptiveThinking") { extras.push("interleaved-thinking-2025-05-14") }
+        if !values_at(own, "allowedFallbackModels").is_empty() { extras.push("server-side-fallback-2026-07-01") }
+        if !extras.is_empty() { all.push("anthropic-beta: ${std.text.join(extras, ",")}") }
+        if is_on(own, "sendSessionAffinityHeaders") && !brief.session.is_empty() { all.push("x-session-affinity: ${brief.session}") }
+    } else if !brief.session.is_empty() {
+        let names: Vec<str> = if model.dialect == .Responses { responses_headers(model, own) } else { completions_headers(model.habits(facts)) }
+        all.append_move(["$name: ${brief.session}" for name in names])
+    }
+    for (name, value) in model.headers { all.push("${name.lower()}: $value") }
+    all
+}
+
+priv fn text_part(text: str) -> str { "{\"type\":\"text\",\"text\":${json_text(text)}}" }

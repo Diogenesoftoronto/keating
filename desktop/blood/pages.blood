@@ -1,0 +1,119 @@
+/// Pages and animations that a tutor of the web app wrote in HTML. This app draws none. Keating's own page around them,
+/// `desktop/contract/page`, locks them in and opens in the learner's browser.
+namespace keating
+
+/// What a page can ask for. The policies of `desktop/contract/page` have the exact address of each.
+const PAGE_LIBRARIES: [str; 3] = ["d3", "katex", "three"]
+const ANIMATION: str = "animation"
+/// The most that is kept of each, as in the web app.
+const MAX_PAGE_TITLE: u64 = 200
+const MAX_PAGE_ABOUT: u64 = 2_000
+const MAX_PAGE_LIBRARIES: u64 = 8
+const MAX_PAGE_ID: u64 = 128
+/// A shorter animation has nothing in it.
+const MIN_SCENE: u64 = 20
+/// Pages that can be fetched at the same time. The oldest goes first.
+const MAX_SHOWN: u64 = 20
+
+pub struct TutorPage {
+    /// The app finds it by this name again.
+    name: str,
+    title: str,
+    /// What it shows, in words. Some animations have none.
+    about: str,
+    /// The name of its policy: the libraries it asks for, or "animation".
+    policy: str,
+    /// All of it, as the tag in the lesson has it.
+    json: str,
+}
+
+pub fn TutorPage.is_animation(p: TutorPage) -> bool { p.policy == ANIMATION }
+
+/// The page in a tag of a lesson. `about` is what the tag holds. `.None` when no page can be made of it.
+pub fn read_page(kind: str, about: std.json.Value) -> Option<TutorPage> {
+    match kind {
+        "interactive" => read_interactive(about),
+        "animation" => read_animation(if about.as_str() is .Some(inside) { std.json.Value.parse(inside) ?? .Null } else { about.clone() }),
+        _ => .None,
+    }
+}
+
+priv fn is_page_id(id: str) -> bool {
+    let bytes = std.bytes.of_str(id)
+    if bytes.is_empty() || bytes.len() > MAX_PAGE_ID || !std.text.is_ascii_alnum(bytes[0]) { return false }
+    for byte in bytes { if !(std.text.is_ascii_alnum(byte) || byte == '.' || byte == '_' || byte == ':' || byte == '-') { return false } }
+    true
+}
+
+priv fn read_interactive(from: std.json.Value) -> Option<TutorPage> {
+    let id = text_at(from, "id")
+    let title = js_cut(std.text.join(js_words(text_at(from, "title")), " "), MAX_PAGE_TITLE)
+    let about = js_cut(text_at(from, "description"), MAX_PAGE_ABOUT)
+    let html = text_at(from, "html")
+    if !is_page_id(id) || title.is_empty() || about.is_empty() || html.is_empty() { return .None }
+    let libraries = texts_at(from, "libraries")
+    libraries.truncate(MAX_PAGE_LIBRARIES)
+    let purpose = text_at(from, "purpose")
+    let json = fields_json([
+        ("id", json_text(id)), ("title", json_text(title)), ("description", json_text(about)), ("html", json_text(html)),
+        ("libraries", json_list([json_text(one) for one in libraries])), ("purpose", json_text(if one_of(purpose, ["exercise", "assignment"]) { purpose } else { "explore" })),
+    ])
+    let policy = std.text.join([one.clone() for one in PAGE_LIBRARIES if libraries.contains(one)], " ")
+    .Some(TutorPage { name: short_hash(json), title, about, policy, json })
+}
+
+priv fn read_animation(from: std.json.Value) -> Option<TutorPage> {
+    let body = text_at(from, "body")
+    if text_at(from, "kind") != "hyperframes" || js_len(js_trim(body)) < MIN_SCENE { return .None }
+    let title: str = if from.get_view("topic") is .Some(topic) { topic.as_str() ?? "Animation" } else { "Animation" }
+    let about = text_at(from, "summary")
+    let fields: Vec<(str, str)> = [("topic", json_text(title)), ("kind", json_text("hyperframes")), ("body", json_text(body))]
+    if !about.is_empty() { fields.push(("summary", json_text(about))) }
+    let json = fields_json(fields)
+    .Some(TutorPage { name: short_hash(json), title, about, policy: ANIMATION, json })
+}
+
+/// What the learner's browser gets. `made` and `policies` are `made.html` and `policies.json` of
+/// `desktop/contract/page`. The second result is the policy, which goes along with the page as well.
+pub fn TutorPage.document(p: TutorPage, made: str, policies: str, dark: bool) -> Option<(str, str)> {
+    let policy = text_at(std.json.Value.parse(policies) ?? .Null, p.policy)
+    if policy.is_empty() { return .None }
+    let kind = if p.is_animation() { ANIMATION } else { "page" }
+    // Nothing that the tutor wrote may end the script in which it stands.
+    let given = "{\"$kind\":${p.json},\"dark\":$dark,\"still\":false}".replace("<", "\\u003c")
+    let start = (try std.text.split_once(made, "{{policy}}")).ok()?
+    let end = (try std.text.split_once(start.after, "{{page}}")).ok()?
+    .Some(("${start.before}$policy${end.before}$given${end.after}", policy))
+}
+
+// ---- Giving it to the browser ----
+
+/// A page under a name that nobody can guess.
+pub struct ShownPage { address: str, document: str, policy: str }
+
+/// Puts a page where the browser can fetch it.
+pub fn show_page(mut shown: Vec<ShownPage>, move page: ShownPage) {
+    if shown.len() >= MAX_SHOWN {
+        let oldest = shown[0].address.clone()
+        shown.retain { one => one.address != oldest }
+    }
+    shown.push(move page)
+}
+
+/// Whether the browser has said all it wants to say.
+pub fn is_whole_question(got: str) -> bool { got.contains("\r\n\r\n") }
+
+/// What a browser gets for a question. Only somebody who knows the name of a page gets one.
+pub fn page_answer(question: str, shown: Vec<ShownPage>) -> str {
+    let first = question.split("\r\n")[0]
+    for one in shown {
+        for version in ["1.1", "1.0"] {
+            if std.crypto.ct_eq(std.bytes.of_str(first), std.bytes.of_str("GET /${one.address} HTTP/$version")) { return http_answer("200 OK", one.document, "content-security-policy: ${one.policy}\r\ncross-origin-opener-policy: same-origin\r\n") }
+        }
+    }
+    http_answer("404 Not Found", "<!doctype html><meta charset=\"utf-8\"><title>Keating</title><p>This page is not there any more. Open it again in Keating.", "")
+}
+
+priv fn http_answer(status: str, document: str, more: str) -> str {
+    "HTTP/1.1 $status\r\ncontent-type: text/html; charset=utf-8\r\ncontent-length: ${document.len()}\r\n${more}cache-control: no-store\r\nreferrer-policy: no-referrer\r\nx-content-type-options: nosniff\r\nconnection: close\r\n\r\n$document"
+}

@@ -1,0 +1,86 @@
+/// The learner's flashcards as they are kept in the store that every Keating app shares
+/// (`web/src/keating/flashcard-types.ts`). A record stays the JSON it was read from, so that nothing is lost of what only
+/// another app knows.
+namespace keating
+
+pub struct SavedCard {
+    id: str,
+    front: str,
+    back: str,
+    schedule: Schedule,
+    /// When it was changed last.
+    changed: f64,
+    priv record: std.json.Value,
+}
+
+pub struct SavedDeck { id: str, topic: str, slug: str, title: str, about: str, cards: Vec<SavedCard>, created: f64, changed: f64, priv record: std.json.Value }
+
+priv fn read_card(value: std.json.Value) -> SavedCard {
+    SavedCard {
+        id: text_at(value, "id"), front: text_at(value, "front"), back: text_at(value, "back"), schedule: read_schedule(field_of(value, "srs")),
+        changed: number_at(value, "updatedAt"), record: value.clone(),
+    }
+}
+
+pub fn read_deck(value: std.json.Value) -> SavedDeck {
+    SavedDeck {
+        id: text_at(value, "id"), topic: text_at(value, "topic"), slug: text_at(value, "slug"), title: text_at(value, "title"), about: js_trim(text_at(value, "description")),
+        cards: each_at(value, "cards", read_card), created: number_at(value, "createdAt"), changed: number_at(value, "updatedAt"), record: value.clone(),
+    }
+}
+
+/// A card from an Anki deck is plain text. Any other is Markdown, and so is one of Keating's own that came back from there.
+pub fn SavedCard.is_plain(c: SavedCard) -> bool {
+    if c.record.get_view("anki") is .Some(note) { !text_at(note, "noteGuid").starts_with("keating-") } else { false }
+}
+
+priv fn SavedCard.json(c: SavedCard) -> str {
+    with_fields(c.record, [("srs", with_fields(field_of(c.record, "srs"), c.schedule.fields())), ("updatedAt", number_text(c.changed))])
+}
+
+pub fn SavedDeck.json(d: SavedDeck) -> str { with_fields(d.record, [("cards", json_list([card.json() for card in d.cards])), ("updatedAt", number_text(d.changed))]) }
+
+pub fn SavedDeck.due(d: SavedDeck, now: f64) -> Vec<SavedCard> { d.cards.filter({ card => card.schedule.is_due(now) }) }
+
+/// The name of the deck that a lesson has made.
+pub fn deck_name(document: str, node: str) -> str { "openui:deck:$document:$node" }
+
+/// The deck as it is kept. A card that is known already keeps its dates. `lesson` is empty when nobody knows which it was.
+pub fn LessonDeck.saved(d: LessonDeck, lesson: str, now: f64, known: Option<SavedDeck>) -> SavedDeck {
+    let document = d.document.about.id.clone()
+    let all: Vec<str> = []
+    for card in d.cards {
+        let saved: Option<SavedCard> = if known is .Some(deck) { deck.cards.find { one => one.id == card.id } } else { .None }
+        let (dates, made, changed) = if saved is .Some(one) { (field_of(one.record, "srs").encode(), number_at(one.record, "createdAt"), one.changed) } else { (fields_json(Schedule.new(now).fields()), now, now) }
+        let fields: Vec<(str, str)> = [("id", json_text(card.id)), ("front", json_text(card.front)), ("back", json_text(card.back))]
+        if !card.tags.is_empty() { fields.push(("tags", json_texts(card.tags))) }
+        fields.append_move([("srs", dates), ("createdAt", number_text(made)), ("updatedAt", number_text(changed))])
+        all.push(fields_json(fields))
+    }
+    let whole: Vec<(str, str)> = [
+        ("id", json_text(deck_name(document, d.node))), ("topic", json_text(d.topic)), ("slug", json_text("openui-$document-${d.node}")), ("title", json_text(d.title)), ("cards", json_list(all)),
+        ("createdAt", number_text(if known is .Some(deck) { deck.created } else { now })), ("updatedAt", number_text(now)),
+    ]
+    let first = if known is .Some(deck) { text_at(deck.record, "sessionId") } else { "" }
+    if !(first.is_empty() && lesson.is_empty()) { whole.push(("sessionId", json_text(if first.is_empty() { lesson } else { first }))) }
+    read_deck(std.json.Value.parse(fields_json(whole)) ?? .Null)
+}
+
+/// Gives a card its new date, and makes the record of the review.
+pub fn SavedDeck.take_review(mut d: SavedDeck, card: str, id: str, rating: Rating, done: Reviewed, lesson: str, now: f64) -> str {
+    let before: f64 = 0.0
+    for i in 0..d.cards.len() {
+        if d.cards[i].id != card { continue }
+        before = d.cards[i].schedule.days
+        d.cards[i].schedule = done.next
+        d.cards[i].changed = now
+    }
+    d.changed = now
+    let fields: Vec<(str, str)> = [
+        ("id", json_text(id)), ("deckId", json_text(d.id)), ("cardId", json_text(card)), ("topic", json_text(d.topic)), ("slug", json_text(d.slug)), ("rating", "${rating.number()}"),
+        ("appliedIntervalDays", number_text(done.days)), ("easeAfter", number_text(done.next.ease)), ("previousIntervalDays", number_text(before)), ("nextDueAt", number_text(done.next.due)),
+        ("repetitionsAfter", number_text(done.next.reps)), ("lapsesAfter", number_text(done.next.lapses)), ("isLapse", "${done.lapse}"), ("createdAt", number_text(now)),
+    ]
+    if !lesson.is_empty() { fields.push(("sessionId", json_text(lesson))) }
+    fields_json(fields)
+}

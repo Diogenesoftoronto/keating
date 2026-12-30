@@ -1,0 +1,192 @@
+/// The page of what is coming up, and the review of flashcards on it. What happens there is in `review.blood`.
+namespace keating
+
+/// A card is read more easily when it is not as wide as the board.
+const TABLE_WIDTH: u32 = 640
+/// Lanes that would be narrower stand below each other.
+const LANE_WIDTH: u32 = 220
+
+/// When something comes, in a sentence: `in 10 minutes`, `tomorrow`, `in 6 days`.
+pub fn until_words(then: f64, now: f64) -> str {
+    let minutes = ((then - now + 59_999.0) / 60_000.0).floor()
+    let days = ((then - now + DAY_MS / 2.0) / DAY_MS).floor()
+    if minutes <= 0.0 { "now" }
+    else if minutes < 60.0 { "in ${counted(minutes.to_u64(), "minute")}" }
+    else if minutes < 1440.0 { "in ${counted((minutes.to_u64() + 30) / 60, "hour")}" }
+    else if days <= 1.0 { "tomorrow" }
+    else { "in ${counted(days.to_u64(), "day")}" }
+}
+
+pub fn App.review_page(a: App) -> Part {
+    let now = a.work.at.to_f64()
+    if !a.study.is_ready() { return column("", [review_header("Coming up", ""), long_page("review", "Coming up", TABLE_WIDTH, [Part { kind: .Busy, across: .Start, name: "Loading what is due" }])]).growing() }
+    let shown: Vec<Part> = if a.recall is .Some(recall) {
+        [review_header("Review", "End the review"), long_page("table", "Review", TABLE_WIDTH, if recall.card().is_none() { [a.review_end(recall, now)] } else { a.table_parts(recall, now) })]
+    } else if a.study.deck(a.looking) is .Some(deck) { [review_header("Coming up", "Back to what is coming up"), long_page("deck:${deck.id}", deck.title, CODE_WIDTH, a.deck_parts(deck, now))] }
+    else { [review_header("Coming up", ""), long_page("review", "Coming up", CODE_WIDTH, a.coming_parts(now))] }
+    if a.problems.lookup_str(REVIEW) is .Some(problem) { shown.push(text(problem, "note failed").with_key("problem")) }
+    if !a.notice.is_empty() { shown.push(row("said gap8", [Part { look: "good", ..icon(.Check, 14) }, label(a.notice, "small")]).with_key("notice")) }
+    Part { listens: true, wish: .Review { wish: .Keys }, ..column("", shown).growing() }
+}
+
+/// `back` is what the way back is called, empty where there is none.
+priv fn review_header(title: str, back: str) -> Part {
+    let parts: Vec<Part> = []
+    if !back.is_empty() { parts.push(Part { down: .Centre, ..icon_button(.Left, back, "round quiet", .Review { wish: .Done }) }.with_key("review-back")) }
+    parts.push(Part { down: .Centre, lines: 1, ..heading(title, "strong", 1) })
+    row("header gap8", parts).with_key("review-header")
+}
+
+// ---- What is due, and what matters ----
+
+priv fn App.coming_parts(a: App, now: f64) -> Vec<Part> {
+    let queue = a.study.queue
+    let numbers: Vec<Part> = [
+        number_card("Cards due now", grouped(queue.due), if queue.overdue == 0 { "Nothing overdue by more than a day" } else { "${grouped(queue.overdue)} overdue by more than a day" }),
+        number_card("Review time", "~${queue.minutes} min", "Estimated from the due cards, not the whole board"),
+        number_card("Learning items", grouped(queue.items.len()), "${counted(a.study.decks.len(), "deck")} · ${counted(a.study.open_checks(), "open check")}"),
+    ]
+    [
+        Part { kind: .Wrap, x: 8.0, y: 8.0, columns: 3, parts: numbers },
+        a.due_strip(now),
+        column("gap4", [heading("Priority board", "heading2", 2), text("Put what matters most to you into Focus. Moving an entry changes no review date.", "soft")]),
+        Part { kind: .Wrap, x: 24.0, y: 24.0, columns: 3, parts: [a.lane(level, now) for level in PRIORITIES] },
+    ]
+}
+
+priv fn number_card(name: str, value: str, support: str) -> Part {
+    Part { width: 190, name: "$name: $value. $support", ..column("card gap2", [label(name, "meta"), label(value, "figure big"), label(support, "small soft")]) }
+}
+
+/// The one button that starts. It says as well when there is nothing to do.
+priv fn App.due_strip(a: App, now: f64) -> Part {
+    let due = a.study.queue.due
+    let (title, more): (str, str) = if due > 0 { (if due == 1 { "1 card is ready" } else { "${grouped(due)} cards are ready" }, "Priority chooses the order; recall evidence chooses what is due.") }
+        else { ("Review runway is clear", if a.study.next is .Some(next) { "The next card comes back ${until_words(next, now)}." } else { "Ask for flashcards in a lesson, and they come back here on the day they should." }) }
+    row("card hard gap12", [
+        column("gap4", [heading(title, "heading2", 2), text(more, "soft")]).growing_wide(),
+        Part { off: due == 0, down: .Centre, ..labelled_button(.Play, "Start due review", "primary", .Review { wish: .Start { deck: "" } }) }.with_key("review-start"),
+    ])
+}
+
+priv fn App.lane(a: App, level: Priority, now: f64) -> Part {
+    let (name, note) = level.words()
+    let entries = [a.board_entry(item, now) for item in a.study.queue.items if item.priority == level]
+    let count = entries.len()
+    let head = row("gap8", [column("gap2", [heading(name, "strong", 3), label(note, "small soft")]).growing_wide(), label("$count", "meta")])
+    if entries.is_empty() { entries.push(label("Nothing here yet.", "hint item")) }
+    Part { key: level.key(), width: LANE_WIDTH, name: "$name: ${if count == 1 { "1 entry" } else { "$count entries" }}", ..column("lane gap6", [head, column("", entries)]) }
+}
+
+priv fn small_fact(glyph: Glyph, words: str, look: str) -> Part { row("$look gap4", [icon(glyph, 12), Part { down: .Centre, lines: 1, ..label(words, "") }]) }
+
+/// One thing to come back to, with what can be done about it.
+priv fn App.board_entry(a: App, item: QueueItem, now: f64) -> Part {
+    let key = entry_key(item.kind, item.target)
+    let facts: Vec<Part> = []
+    if item.kind == .Deck {
+        facts.push(small_fact(.Layers, if item.next is .Some(next) { if item.due > 0 { "${grouped(item.due)} due · ${due_words(next, now)}" } else { "Next ${due_words(next, now)}" } } else { "No scheduled cards" }, "meta"))
+    }
+    if item.overdue > 0 { facts.push(small_fact(.Alert, "${grouped(item.overdue)} overdue", "meta bad")) }
+    facts.push(small_fact(.Clock, "~${item.minutes} min", "meta"))
+    if !item.chosen { facts.push(label("Keating suggested", "meta")) }
+    let parts: Vec<Part> = [
+        heading(item.title, "strong", 4),
+        Part { lines: 2, ..label(item.about, "small soft") },
+        Part { kind: .Wrap, x: 10.0, y: 2.0, parts: facts },
+    ]
+    if !item.weak.is_empty() { parts.push(label("Needs attention: ${std.text.join(item.weak[..std.num.min(item.weak.len(), 2)].to_vec(), " · ")}", "weak small")) }
+    if item.kind == .Check { parts.push(a.fold("$key:questions", "The questions", [], [markdown(a.study.checklist(item.target), a.sums)])) }
+    let (glyph, words, wish): (Glyph, str, ReviewWish) = match item.kind {
+        .Deck => if item.due > 0 { (.Play, "Review this deck", .Start { deck: item.target.clone() }) } else { (.Layers, "Look at the cards", .Look { deck: item.target.clone() }) },
+        .Check => (.Check, "Mark checklist complete", .Complete { check: item.target.clone(), title: item.title.clone() }),
+        .Topic => (.Message, "Practice in chat", .Practise { topic: item.target.clone() }),
+    }
+    parts.push(row("", [Part { name: "$words: ${item.title}", ..labelled_button(glyph, words, "line", .Review { wish }) }.with_key("$key:use")]))
+    let lanes: Vec<Part> = []
+    for level in PRIORITIES { lanes.push(chip(level.words().0, level == item.priority, .Review { wish: .Move { kind: item.kind, target: item.target.clone(), title: item.title.clone(), to: level } })) }
+    parts.push(a.fold(key, "Priority: ${item.priority.words().0}", [], [Part { kind: .Wrap, x: 4.0, y: 4.0, name: "Priority of ${item.title}", parts: lanes }]))
+    column("lined entry gap6", parts).with_key("$key:entry")
+}
+
+// ---- The cards of a deck ----
+
+priv fn App.deck_parts(a: App, deck: SavedDeck, now: f64) -> Vec<Part> {
+    let due = deck.due(now).len()
+    let facts = "${counted(deck.cards.len(), "card")} · ${if due == 0 { "nothing due" } else { "${grouped(due)} due" }}"
+    let parts: Vec<Part> = [column("gap4", [heading(deck.title, "title", 2), label(facts, "hint")])]
+    if !deck.about.is_empty() { parts.push(text(deck.about, "reading soft")) }
+    if due > 0 { parts.push(row("", [labelled_button(.Play, "Review this deck", "primary", .Review { wish: .Start { deck: deck.id.clone() } })])) }
+    let rows: Vec<Part> = []
+    for card in deck.cards {
+        if rows.len() == MAX_LISTED { break }
+        rows.push(column("lined item gap4", [
+            Part { kind: .Wrap, x: 24.0, y: 6.0, columns: 2, parts: [Part { width: LANE_WIDTH, ..a.side_of(card, card.front) }, Part { width: LANE_WIDTH, ..a.side_of(card, card.back) }] },
+            label(if card.schedule.reviewed == 0.0 { "New" } else { "Comes back ${due_words(card.schedule.due, now)}" }, "meta"),
+        ]).with_key(card.id))
+    }
+    parts.push(column("", rows).with_key("cards"))
+    if deck.cards.len() > MAX_LISTED { parts.push(label("And ${counted(deck.cards.len() - MAX_LISTED, "more card")}.", "small soft")) }
+    parts
+}
+
+priv fn App.side_of(a: App, card: SavedCard, words: str) -> Part { if card.is_plain() { text(words, "reading") } else { markdown(words, a.sums) } }
+
+// ---- The review ----
+
+priv fn App.deck_title(a: App, id: str) -> str { if a.study.queue.items.find({ item => item.kind == .Deck && item.target == id }) is .Some(item) { item.title.clone() } else { "Flashcards" } }
+
+/// How well a learner knows a card, from its record.
+priv fn Schedule.history(s: Schedule, now: f64) -> str {
+    if s.reviewed == 0.0 { return "New card" }
+    let ease = (s.ease * 100.0).round().to_u64()
+    let facts: Vec<str> = ["Reps ${number_text(s.reps)}", "Ease ${ease / 100}.${ease / 10 % 10}${ease % 10}"]
+    if s.lapses > 0.0 { facts.push("Lapses ${number_text(s.lapses)}") }
+    let days = ((now - s.reviewed) / DAY_MS).floor()
+    facts.push("Last seen ${if days <= 0.0 { "today" } else if days == 1.0 { "yesterday" } else { "${counted(days.to_u64(), "day")} ago" }}")
+    std.text.join(facts, " · ")
+}
+
+/// The card on the table, and what can be done with it.
+priv fn App.table_parts(a: App, recall: Recall, now: f64) -> Vec<Part> {
+    let (.Some(one), .Some(card)) = (recall.card(), a.card_on_table(recall)) else { return [] }
+    let (key, shown, count, decks) = (recall.key(), recall.shown, recall.cards.len(), recall.decks())
+    let front = card_side(card.front, card.is_plain(), if shown { "asked soft" } else { "recall" }, a.sums)
+    let body: Vec<Part> = [
+        progress(recall.at + 1, count, "Card ${recall.at + 1} of $count"),
+        face(face_key(key), front, card_side(card.back, card.is_plain(), "recall", a.sums), if one.again { "Try it again" } else { "Recall the answer" }, shown, .Review { wish: .TurnOver }),
+    ]
+    if shown {
+        body.push(rating_row(key, card.schedule, now, false, { rating => .Review { wish: .Rate { rating } } }))
+        body.push(Part { across: .Centre, ..label(card.schedule.history(now), "meta") })
+    }
+    let place = (decks.find_index({ deck => deck == one.deck }) ?? 0) + 1
+    let foot: Vec<Part> = [
+        Part { off: !recall.can_go_back(), ..labelled_button(.Chevl, "Back", "quiet", .Review { wish: .Step { forward: false } }) },
+        Part { off: !recall.can_skip(), ..labelled_button(.Chevr, "Skip", "quiet", .Review { wish: .Step { forward: true } }) },
+        space(),
+        Part { off: recall.last().is_none(), ..labelled_button(.Undo, "Take back the last answer", "quiet", .Review { wish: .TakeBack }) },
+    ]
+    [
+        frame(.Layers, a.deck_title(one.deck), if decks.len() == 1 { "Flashcards" } else { "Deck $place of ${decks.len()}" }, [], body, foot),
+        Part { across: .Centre, ..label("${if shown { "1–4 to rate" } else { "Space to flip" }} · ← → to go from card to card · Z to take back · Esc to stop", "hint") },
+    ]
+}
+
+/// What the review was, and when the first of its cards comes back.
+priv fn App.review_end(a: App, recall: Recall, now: f64) -> Part {
+    let tally = recall.tally
+    let next: Option<f64> = .None
+    for one in recall.cards { if a.study.card(one.deck, one.card) is .Some(card) { if !card.schedule.is_due(now) { next = .Some(std.num.min(card.schedule.due, next ?? card.schedule.due)) } } }
+    let parts: Vec<Part> = [
+        row("gap8 good", [icon(.Verified, 24), Part { down: .Centre, ..heading(if tally.missed == 0 { "Clean sweep" } else { "Round complete" }, "title", 2) }]),
+        text("${counted(tally.reviewed, "card")} reviewed · ${if tally.missed == 0 { "all recalled" } else { "${grouped(tally.missed)} missed the first time" }}", "reading"),
+        row("gap24", [stat("Reviewed", grouped(tally.reviewed), ""), stat("Best run", grouped(tally.best), "")]),
+    ]
+    if next is .Some(due) { parts.push(text("Your next review is scheduled. The first card comes back ${until_words(due, now)}.", "soft")) }
+    parts.push(row("gap8", [
+        labelled_button(.Check, "Done", "primary", .Review { wish: .Done }).with_key("review-done"),
+        labelled_button(.Undo, "Take back the last answer", "quiet", .Review { wish: .TakeBack }),
+    ]))
+    column("card hard gap12", parts).with_key("review-end")
+}

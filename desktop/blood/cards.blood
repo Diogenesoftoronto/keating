@@ -1,0 +1,542 @@
+/// What a learner does on the cards of a lesson: answering, going through a quiz or an exam, handing in. How the cards look
+/// is in `card_screens.blood`, how time counts in `rounds.blood`, and what the tutor hears in `sending.blood`.
+namespace keating
+
+/// Where in an answer something is written.
+@derive(Copy, Eq, Show)
+pub enum Slot { Whole, Gap { at: u64 }, Reason { at: u64 } }
+
+/// What a learner can want of a card. `card` names a document and a part of it, `key` a document and a question.
+pub enum CardWish {
+    Choose { key: str, choice: str },
+    Fill { key: str, slot: Slot },
+    Slide { key: str },
+    Match { key: str, row: u64, choice: str },
+    MoveRow { key: str, row: u64, up: bool },
+    Go { card: str, turn: Turn },
+    HandIn { card: str },
+    /// Show the answer of a flashcard, and say how easily it came.
+    TurnOver { card: str },
+    Rate { card: str, rating: Rating },
+    /// Open or close what is folded up under this name.
+    Unfold { name: str },
+    /// Keys that are pressed somewhere on the card.
+    Keys { card: str },
+    /// Let the tutor write a part again that cannot be read.
+    Rebuild { problem: str, fault: str, about: DocumentHeader },
+}
+
+/// What learners have done on cards and not handed in, by the names that `CardWish` uses.
+pub struct Work {
+    answers: std.Map<str, Answer>,
+    rounds: std.Map<str, Round>,
+    decks: std.Map<str, DeckTurn>,
+    /// The card that was used last.
+    last: str,
+    unfolded: Vec<str>,
+    /// The item of an order that was moved last, by question.
+    moved: std.Map<str, str>,
+    /// What time it is: in milliseconds since 1970, and on a clock that nobody can set.
+    at: u64,
+    now: u64,
+}
+
+pub fn Work.new() -> Work { Work { answers: std.Map.new(), rounds: std.Map.new(), decks: std.Map.new(), last: "", unfolded: [], moved: std.Map.new(), at: 0, now: 0 } }
+
+/// The time that a round goes by. An exam goes on while the app is closed, so it needs the one everybody has.
+priv fn Work.clock(w: Work, round: Round) -> u64 { if round.is_exam() { w.at } else { w.now } }
+
+/// A part of a document that asks questions.
+pub struct Sheet {
+    document: Document,
+    node: str,
+    title: str,
+    intro: str,
+    topic: str,
+    questions: Vec<Question>,
+    /// Seconds, as `Round.new` takes them.
+    limit: Option<f64>,
+    exam: Option<f64>,
+    is_quiz: bool,
+}
+
+/// The name under which an answer is kept, or a card.
+pub fn answer_key(document: str, question: str) -> str { "$document|$question" }
+
+pub fn Node.sheet(n: Node, document: Document) -> Option<Sheet> {
+    match n {
+        .Questions { id, title, intro, topic, questions } => .Some(Sheet {
+            document: document.clone(), node: id.clone(), title: title.clone(), intro: intro.clone(), topic: topic.clone(), limit: .None, exam: .None, is_quiz: false,
+            // Only a quiz has a clock.
+            questions: [Question { limit: .Some(0.0), ..q.clone() } for q in questions],
+        }),
+        .Quiz { id, title, questions, limit, exam } => .Some(Sheet {
+            document: document.clone(), node: id.clone(), title: title.clone(), intro: "", topic: "", questions: questions.clone(), limit, exam, is_quiz: true,
+        }),
+        _ => .None,
+    }
+}
+
+pub fn Sheet.key(s: Sheet) -> str { answer_key(s.document.about.id, s.node) }
+
+pub fn Sheet.question_key(s: Sheet, q: Question) -> str { answer_key(s.document.about.id, q.id) }
+
+/// Whether this is one question that stands by itself, and no check with several steps.
+pub fn Sheet.is_alone(s: Sheet) -> bool { !s.is_quiz && s.questions.len() == 1 && s.questions[0].id == s.node }
+
+priv fn Sheet.round(s: Sheet) -> Round { Round.new(s.questions, s.limit, s.exam) }
+
+/// The question that a learner looks at, `.None` before an exam and while they look back.
+pub fn Sheet.on_card(s: Sheet, round: Round) -> Option<Question> { if round.stage == .Answering && round.at < s.questions.len() { .Some(s.questions[round.at].clone()) } else { .None } }
+
+// ---- Finding things ----
+
+/// The cards with questions in the lesson on the screen that can be used.
+priv fn App.sheets(a: App) -> Vec<Sheet> {
+    let all: Vec<Sheet> = []
+    for segments in a.pieces.lookup_str(a.open) ?? [] {
+        for segment in segments {
+            let .Activity { document, .. } = segment else { continue }
+            if !document.closed.is_empty() { continue }
+            for node in document.nodes { if node.sheet(document) is .Some(sheet) { all.push(sheet) } }
+        }
+    }
+    all
+}
+
+priv fn App.sheet(a: App, card: str) -> Option<Sheet> { a.sheets().find({ sheet => sheet.key() == card }) }
+
+/// The card with a question, and which of its questions that is.
+priv fn App.sheet_with(a: App, key: str) -> Option<(Sheet, u64)> {
+    for sheet in a.sheets() { for i in 0..sheet.questions.len() { if sheet.question_key(sheet.questions[i]) == key { return .Some((sheet.clone(), i)) } } }
+    .None
+}
+
+/// What was handed in, `.None` while the card is open.
+pub fn App.handed_in(a: App, sheet: Sheet) -> Option<Submission> {
+    let .Some(lesson) = a.lessons.get_view_str(a.open) else { return .None }
+    lesson.submission(sheet.document.about.id, sheet.node)
+}
+
+pub fn App.round(a: App, sheet: Sheet) -> Round { a.work.rounds.lookup_str(sheet.key()) ?? sheet.round() }
+
+pub fn App.answer(a: App, sheet: Sheet, q: Question) -> Answer { a.work.answers.lookup_str(sheet.question_key(q)) ?? Answer {} }
+
+pub fn App.answers_on(a: App, sheet: Sheet) -> std.Map<str, Answer> {
+    let all: std.Map<str, Answer> = std.Map.new()
+    for q in sheet.questions { if a.work.answers.lookup_str(sheet.question_key(q)) is .Some(answer) { all.insert(q.id.clone(), answer) } }
+    all
+}
+
+pub fn App.is_unfolded(a: App, name: str) -> bool { a.work.unfolded.contains(name) }
+
+/// Puts what a deed has left of its document in the place of the document, so that the next deed starts from there.
+pub fn follow_deed(mut pieces: Vec<Vec<Segment>>, done: Submission) {
+    if done.after.is_empty() { return }
+    let after = std.json.Value.parse(done.after) ?? .Null
+    if text_at(after, "id") != done.document || !fits_contract(after) { return }
+    for i in 0..pieces.len() {
+        for j in 0..pieces[i].len() {
+            let .Activity { document: before, .. } = pieces[i][j].clone() else { continue }
+            if before.about.id != done.document { continue }
+            pieces[i][j] = .Activity { document: read_document(after, DocumentHeader { revision: count_at(after, "revision"), ..before.about }), whole: true }
+        }
+    }
+}
+
+// ---- What comes next ----
+
+/// What the main button of a card does.
+pub struct NextStep { words: str, glyph: Glyph, wish: CardWish, off: bool }
+
+/// Whether the learner has done everything that a card needs before it goes to the tutor.
+priv fn App.is_done(a: App, sheet: Sheet, round: Round) -> bool {
+    if sheet.is_quiz { return round.stage == .LookingBack && (round.is_exam() || round.settled(sheet.questions, a.answers_on(sheet)) == sheet.questions.len()) }
+    sheet.questions.all({ q => round.is_ready(q, a.answer(sheet, q)) })
+}
+
+/// Whether "Check" tells something that the learner does not know yet.
+priv fn App.can_check(a: App, sheet: Sheet, round: Round) -> bool {
+    let .Some(q) = sheet.on_card(round) else { return false }
+    let answer = a.answer(sheet, q)
+    sheet.is_quiz && round.verdict(q, answer).is_some() && !round.is_checked(q, answer)
+}
+
+pub fn App.next_step(a: App, sheet: Sheet, round: Round) -> NextStep {
+    let card = sheet.key()
+    // One reply after the other.
+    let waits = !a.ready || a.reply_in(a.open).is_some() || !a.is_done(sheet, round)
+    let last = round.at + 1 >= sheet.questions.len()
+    let on: CardWish = .Go { card: card.clone(), turn: .Onward }
+    let send: CardWish = .HandIn { card: card.clone() }
+    if !sheet.is_quiz {
+        if sheet.is_alone() { return NextStep { words: "Send answer", glyph: .Send, wish: send, off: waits } }
+        if last { return NextStep { words: "Finish check", glyph: .Check, wish: send, off: waits } }
+        let ready = if sheet.on_card(round) is .Some(q) { round.is_ready(q, a.answer(sheet, q)) } else { false }
+        return NextStep { words: "Next", glyph: .Right, wish: on, off: !ready }
+    }
+    match round.stage {
+        .Ready => NextStep { words: "Start exam", glyph: .Play, wish: .Go { card, turn: .Begin }, off: false },
+        .LookingBack => NextStep { words: if round.is_exam() { "Submit exam" } else { "Submit quiz" }, glyph: .Send, wish: send, off: waits },
+        .Answering => {
+            let words: str = if a.can_check(sheet, round) { "Check" } else if !last { "Next" } else if round.is_exam() { "Review exam" } else { "Review" }
+            NextStep { words, glyph: .Right, wish: on, off: false }
+        },
+    }
+}
+
+/// The part to which the keyboard goes when a card shows something new.
+priv fn App.first_part(a: App, sheet: Sheet, round: Round) -> str {
+    let card = sheet.key()
+    let .Some(q) = sheet.on_card(round) else { return if a.next_step(sheet, round).off { "$card:back" } else { "$card:on" } }
+    let key = sheet.question_key(q)
+    if q.shape() != .Order { return "$key:0" }
+    let order = a.answer(sheet, q).order
+    move_key(key, if !order.is_empty() { order[0].clone() } else if q.items.is_empty() { "" } else { q.items[0].clone() }, false)
+}
+
+/// The name of the button that moves an item.
+pub fn move_key(key: str, item: str, up: bool) -> str { "$key:$item:${if up { "up" } else { "down" }}" }
+
+// ---- Time ----
+
+/// The card whose clock runs: the one that was used last, or else the first quiz of the last reply. While a learner does
+/// something else no clock runs, so that nobody loses time to a second quiz, to the settings or to a reply.
+priv fn App.at_work(a: App) -> str {
+    if a.page != .Lesson || a.reply_in(a.open).is_some() { return "" }
+    let first = ""
+    let pieces = a.pieces.lookup_str(a.open) ?? []
+    for i in 0..pieces.len() {
+        for segment in pieces[i] {
+            let .Activity { document, .. } = segment else { continue }
+            if !document.closed.is_empty() { continue }
+            for node in document.nodes {
+                let .Some(sheet) = node.sheet(document) else { continue }
+                if a.handed_in(sheet).is_some() { continue }
+                if sheet.key() == a.work.last { return sheet.key() }
+                if i + 1 == pieces.len() && first.is_empty() && sheet.is_quiz { first = sheet.key() }
+            }
+        }
+    }
+    first
+}
+
+const SHORT_WARNING_MS: u64 = 5000
+
+/// Tells the clocks what time it is. Where the time for a question is over, the quiz goes on.
+pub fn App.keep_time(mut a: App, moment: Moment) -> Vec<Act> {
+    let card = a.at_work()
+    if !card.is_empty() && !a.work.rounds.contains_str(card) { if a.sheet(card) is .Some(sheet) { a.work.rounds.insert(card.clone(), sheet.round()) } }
+    let acts: Vec<Act> = []
+    for key in a.work.rounds.keys() {
+        let .Some(round) = a.work.rounds.lookup_str(key) else { continue }
+        let (before, now) = if round.is_exam() { (a.work.at, moment.at) } else { (a.work.now, moment.now) }
+        let had = round.left(before) ?? 0
+        round.run(round.is_exam() || key == card, now)
+        if round.keep_time(now) {
+            acts.push(.Announce { text: if round.is_exam() { "Time is up. Your answers are locked." } else { "Time ran out. The next question is here." } })
+            // The part that had the keyboard is gone. Somebody who writes to the tutor goes on writing.
+            if a.sheet(key) is .Some(sheet) { acts.push(.Regain { key: a.first_part(sheet, round) }) }
+            if round.is_exam() { acts.push(.Reveal { key: "$key:state" }) }
+        } else if had > SHORT_WARNING_MS && (round.left(now) ?? had) <= SHORT_WARNING_MS { acts.push(.Announce { text: "Five seconds left." }) }
+        a.work.rounds.insert(key.clone(), round)
+    }
+    a.work.at = moment.at
+    a.work.now = moment.now
+    if a.study.is_stale(moment.at.to_f64()) { a.study.count(moment.at.to_f64()) }
+    acts
+}
+
+/// Milliseconds until something on the screen has to change by itself, `.None` when nothing does.
+pub fn App.next_change(a: App) -> Option<u64> {
+    let soonest = a.study.wait(a.work.at.to_f64(), a.page == .Review)
+    if a.page != .Lesson { return soonest }
+    for sheet in a.sheets() {
+        let .Some(round) = a.work.rounds.lookup_str(sheet.key()) else { continue }
+        let .Some(left) = round.next_change(a.work.clock(round)) else { continue }
+        soonest = .Some(std.num.min(left, soonest ?? left))
+    }
+    soonest
+}
+
+// ---- What a learner does ----
+
+/// Changes the answer to a question that is still open.
+priv fn App.answer_with(mut a: App, key: str, change: (mut Answer, Question) -> ()) {
+    let .Some((sheet, at)) = a.sheet_with(key) else { return }
+    let round = a.round(sheet)
+    if a.handed_in(sheet).is_some() || round.is_over(a.work.clock(round)) { return }
+    let q = sheet.questions[at].clone()
+    let answer = a.answer(sheet, q)
+    change(mut answer, q)
+    round.settle(q, answer)
+    a.work.answers.insert(key.clone(), answer)
+    a.work.rounds.insert(sheet.key(), round)
+    a.work.last = sheet.key()
+}
+
+/// Puts `text` at a place of a list that may be shorter.
+priv fn put_at(mut list: Vec<str>, at: u64, text: str) {
+    for _ in list.len()..at + 1 { list.push("") }
+    list[at] = text.clone()
+}
+
+/// Something was written on a card.
+pub fn App.on_card_words(mut a: App, wish: CardWish, text: str) {
+    let .Fill { key, slot } = wish else { return }
+    a.answer_with(key) { answer, _ =>
+        match slot {
+            .Whole => { answer.text = text.clone() },
+            .Gap { at } => put_at(mut answer.blanks, at, text),
+            .Reason { at } => put_at(mut answer.reasons, at, text),
+        }
+    }
+}
+
+/// A slider was moved.
+pub fn App.on_card_slid(mut a: App, wish: CardWish, to: f64) { if wish is .Slide { key } { a.answer_with(key) { answer, _ => answer.text = number_text(to) } } }
+
+/// Enter in a gap leads to the next one, and from the last one on.
+pub fn App.on_card_sent(mut a: App, wish: CardWish, moment: Moment) -> Vec<Act> {
+    let .Fill { key, slot } = wish else { return [] }
+    let .Some((sheet, i)) = a.sheet_with(key) else { return [] }
+    if slot is .Gap { at } { if at + 1 < sheet.questions[i].gaps() { return [.Focus { key: "$key:${at + 1}" }] } }
+    a.on_card_key(sheet.key(), "Return", moment)
+}
+
+pub fn App.on_card_wish(mut a: App, move wish: CardWish, moment: Moment) -> Vec<Act> {
+    match move wish {
+        .Fill { .. } | .Slide { .. } | .Keys { .. } => [],
+        .Choose { key, choice } => {
+            a.answer_with(key) { answer, q =>
+                if !q.several { answer.chosen = [choice.clone()] }
+                else if answer.chosen.contains(choice) { answer.chosen.retain { one => one != choice } }
+                else { answer.chosen.push(choice.clone()) }
+            }
+            []
+        },
+        .Match { key, row, choice } => {
+            a.answer_with(key) { answer, q =>
+                let again = row < answer.rows.len() && answer.rows[row] == choice
+                // What belongs to one item only is taken away from the other.
+                if q.unique { for i in 0..answer.rows.len() { if answer.rows[i] == choice { answer.rows[i] = "" } } }
+                put_at(mut answer.rows, row, if again { "" } else { choice })
+            }
+            []
+        },
+        .MoveRow { key, row, up } => a.move_row(key, row, up),
+        .Go { card, turn } => a.go_on(card, turn),
+        .HandIn { card } => if a.lesson_deck(card).is_some() { a.finish_deck(card, moment) } else { a.hand_in(card, moment) },
+        .TurnOver { card } => a.turn_over(card),
+        .Rate { card, rating } => a.rate(card, rating, moment),
+        .Unfold { name } => {
+            if a.work.unfolded.contains(name) { a.work.unfolded.retain { one => one != name } } else { a.work.unfolded.push(name) }
+            []
+        },
+        .Rebuild { problem, fault, about } => {
+            let id = a.open.clone()
+            if a.reply_in(id).is_some() { return [] }
+            a.send_from_card(repair_message(problem, fault, about, id, moment.fresh, moment.at), [], moment)
+        },
+    }
+}
+
+priv fn App.move_row(mut a: App, key: str, row: u64, up: bool) -> Vec<Act> {
+    let moved = ""
+    let other = if up { if row == 0 { return [] } else { row - 1 } } else { row + 1 }
+    let rows: u64 = 0
+    a.answer_with(key) { answer, q =>
+        if answer.order.is_empty() { answer.order = q.items.clone() }
+        rows = answer.order.len()
+        if row < rows && other < rows {
+            moved = answer.order[row].clone()
+            answer.order[row] = answer.order[other].clone()
+            answer.order[other] = moved.clone()
+        }
+    }
+    if moved.is_empty() { return [] }
+    a.work.moved.insert(key.clone(), moved.clone())
+    // The keyboard goes along with the item, and turns around at the end.
+    [.Focus { key: move_key(key, moved, if other == 0 { false } else if other + 1 == rows { true } else { up }) }]
+}
+
+priv fn verdict_words(right: bool) -> str { if right { "Correct." } else { "Not quite." } }
+
+priv fn App.go_on(mut a: App, card: str, turn: Turn) -> Vec<Act> {
+    let .Some(sheet) = a.sheet(card) else { return [] }
+    let round = a.round(sheet)
+    let now = a.work.clock(round)
+    if a.handed_in(sheet).is_some() || round.is_over(now) { return [] }
+    a.work.last = card.clone()
+    if turn is .Onward && a.can_check(sheet, round) {
+        if sheet.on_card(round) is .Some(q) {
+            let answer = a.answer(sheet, q)
+            let right = round.verdict(q, answer) ?? false
+            round.checked = .Some((q.id.clone(), q.response(answer).as_text()))
+            a.work.rounds.insert(card.clone(), round)
+            return [.Announce { text: "${verdict_words(right)} ${q.explanation.replace("`", "")}" }]
+        }
+    }
+    round.take(turn, now)
+    if sheet.on_card(round) is .Some(q) { round.settle(q, a.answer(sheet, q)) }
+    a.work.rounds.insert(card.clone(), round.clone())
+    if turn is .Flag { [] } else { [.Focus { key: a.first_part(sheet, round) }] }
+}
+
+/// The key with which a choice is made: its letter, or its number.
+priv fn place_of_key(name: str) -> Option<u64> {
+    let bytes = std.bytes.of_str(name)
+    if bytes.len() != 1 { return .None }
+    let byte = bytes[0]
+    if byte >= '1' && byte <= '9' { .Some((byte - '1').to_u64()) } else if byte >= 'A' && byte <= 'Z' { .Some((byte - 'A').to_u64()) } else { .None }
+}
+
+/// The keys that count on a card, as `Window.open` takes them.
+pub fn card_keys() -> Vec<str> {
+    let all: Vec<str> = ["?Return", "?Left", "?Right"]
+    for byte in std.bytes.of_str("ABCDEFGHIJKLMNOPQRSTUVWXYZ123456789") { all.push("?${std.text.from_utf8_lossy([byte])}") }
+    all
+}
+
+pub fn App.on_card_key(mut a: App, card: str, name: str, moment: Moment) -> Vec<Act> {
+    let .Some(sheet) = a.sheet(card) else { return a.on_deck_key(card, name, moment) }
+    if a.handed_in(sheet).is_some() { return [] }
+    let round = a.round(sheet)
+    let step = a.next_step(sheet, round)
+    let .Some(q) = sheet.on_card(round) else {
+        if name == "Left" && round.stage == .LookingBack { return a.go_on(card, .To { question: sheet.questions.len() }) }
+        return if name == "Return" && !step.off { a.on_card_wish(step.wish, moment) } else { [] }
+    }
+    let answer = a.answer(sheet, q)
+    match name {
+        "Left" => if sheet.is_quiz && round.at > 0 { a.go_on(card, .To { question: round.at - 1 }) } else { [] },
+        "Right" => if !sheet.is_quiz { [] } else if round.at + 1 < sheet.questions.len() { a.go_on(card, .To { question: round.at + 1 }) } else { a.go_on(card, .LookBack) },
+        "Return" => if !step.off && round.is_ready(q, answer) { a.on_card_wish(step.wish, moment) } else { [] },
+        _ => {
+            let choices = q.choices.clone() ?? []
+            let .Some(at) = place_of_key(name) else { return [] }
+            if q.shape() != .Choices || at >= choices.len() || round.is_checked(q, answer) { return [] }
+            let key = sheet.question_key(q)
+            let acts = a.on_card_wish(.Choose { key: key.clone(), choice: choices[at].id.clone() }, moment)
+            acts.push(.Focus { key: "$key:$at" })
+            acts
+        },
+    }
+}
+
+/// Puts a message that a card has written into the lesson, and what it leaves into the learner's records. The tutor
+/// answers it, once there is one.
+priv fn App.send_from_card(mut a: App, message: str, move records: Vec<Record>, moment: Moment) -> Vec<Act> {
+    let id = a.open.clone()
+    let acts = a.add(id, learner_message(message, moment.at), move records)
+    acts.append_move(a.begin_reply(id))
+    if a.page == .Lesson {
+        // What was right stands on the card now, and the tutor's words will follow below.
+        acts.push(.Reveal { key: "thread:$id" })
+        acts.push(.Focus { key: "ask" })
+    }
+    acts
+}
+
+/// Hands in a card of the lesson on the screen.
+priv fn App.hand_in(mut a: App, card: str, moment: Moment) -> Vec<Act> {
+    let .Some(sheet) = a.sheet(card) else { return [] }
+    let round = a.round(sheet)
+    if !a.ready || a.reply_in(a.open).is_some() || a.handed_in(sheet).is_some() || !a.is_done(sheet, round) { return [] }
+    let answers = a.answers_on(sheet)
+    let deed = if sheet.is_quiz { quiz_deed(sheet.document.about.id, sheet.node, sheet.title, sheet.questions, answers, round, a.work.clock(round)) }
+        else if sheet.is_alone() { question_deed(sheet.questions[0], a.answer(sheet, sheet.questions[0])) }
+        else { questions_deed(sheet.node, sheet.topic, sheet.questions, answers) }
+    let _ = a.work.rounds.remove(card)
+    a.send_deed(sheet.document, deed, moment)
+}
+
+/// Tells the tutor what the learner did, and keeps what follows from it.
+priv fn App.send_deed(mut a: App, document: Document, deed: Deed, moment: Moment) -> Vec<Act> {
+    let records = a.study.records(document, deed.done(document, moment.at), a.open, moment.at.to_f64())
+    a.send_from_card(deed.message(document, a.open, moment.at), move records, moment)
+}
+
+// ---- Flashcards in a lesson ----
+
+/// How far a learner is with some flashcards.
+pub struct DeckTurn { ratings: Vec<Rating> = [], shown: bool = false }
+
+/// Flashcards that stand in a lesson. All of them are new.
+pub struct LessonDeck { document: Document, node: str, title: str, topic: str, cards: Vec<Card> }
+
+pub fn Node.deck(n: Node, document: Document) -> Option<LessonDeck> {
+    if n is .Deck { id, title, topic, cards } { .Some(LessonDeck { document: document.clone(), node: id.clone(), title: title.clone(), topic: topic.clone(), cards: cards.clone() }) } else { .None }
+}
+
+pub fn LessonDeck.key(d: LessonDeck) -> str { answer_key(d.document.about.id, d.node) }
+
+/// The flashcards with this name in the lesson on the screen, when they can be used.
+priv fn App.lesson_deck(a: App, card: str) -> Option<LessonDeck> {
+    for segments in a.pieces.lookup_str(a.open) ?? [] {
+        for segment in segments {
+            let .Activity { document, .. } = segment else { continue }
+            if !document.closed.is_empty() { continue }
+            for node in document.nodes { if node.deck(document) is .Some(deck) { if deck.key() == card { return .Some(deck) } } }
+        }
+    }
+    .None
+}
+
+pub fn App.deck_turn(a: App, deck: LessonDeck) -> DeckTurn { a.work.decks.lookup_str(deck.key()) ?? DeckTurn {} }
+
+/// Whether the learner has gone through all of it and the tutor knows.
+pub fn App.is_deck_done(a: App, deck: LessonDeck) -> bool {
+    let .Some(lesson) = a.lessons.get_view_str(a.open) else { return false }
+    if lesson.submission(deck.document.about.id, deck.node) is .Some(sent) { sent.kind == "complete-deck" } else { false }
+}
+
+/// What a learner hears after a rating.
+pub fn rating_words(rating: Rating) -> str { if rating == .Again || rating == .Hard { "Marked for more practice. Keep going." } else { "Got it. On to the next." } }
+
+priv fn App.turn_over(mut a: App, card: str) -> Vec<Act> {
+    let deck = a.lesson_deck(card) ?? { return [] }
+    let turn = a.deck_turn(deck)
+    let at = turn.ratings.len()
+    if turn.shown || at >= deck.cards.len() || a.is_deck_done(deck) { return [] }
+    turn.shown = true
+    a.work.decks.insert(card.clone(), turn)
+    [.Announce { text: "Answer: ${card_side(deck.cards[at].back, false, "", a.sums).spoken()}" }, .Focus { key: rating_key(card, .Good) }]
+}
+
+/// The name of the button for a rating, and of the part that uncovers an answer.
+pub fn rating_key(card: str, rating: Rating) -> str { "$card:rate${rating.number()}" }
+
+pub fn face_key(card: str) -> str { "$card:face" }
+
+priv fn App.rate(mut a: App, card: str, rating: Rating, moment: Moment) -> Vec<Act> {
+    let deck = a.lesson_deck(card) ?? { return [] }
+    let turn = a.deck_turn(deck)
+    if !turn.shown { return [] }
+    turn.ratings.push(rating)
+    turn.shown = false
+    let is_last = turn.ratings.len() == deck.cards.len()
+    a.work.decks.insert(card.clone(), turn)
+    if !is_last { return [.Announce { text: rating_words(rating) }, .Focus { key: face_key(card) }] }
+    let acts = a.finish_deck(card, moment)
+    // It waits for the tutor to finish writing. A button is there for it then.
+    if acts.is_empty() { [.Focus { key: "ask" }] } else { acts }
+}
+
+/// Whether a deck that is gone through can go to the tutor now.
+pub fn App.can_finish(a: App, deck: LessonDeck) -> bool { a.ready && a.reply_in(a.open).is_none() && a.deck_turn(deck).ratings.len() == deck.cards.len() && !a.is_deck_done(deck) }
+
+priv fn App.finish_deck(mut a: App, card: str, moment: Moment) -> Vec<Act> {
+    let deck = a.lesson_deck(card) ?? { return [] }
+    if !a.can_finish(deck) { return [] }
+    let deed = deck_deed(deck.node, deck.topic, deck.cards, a.deck_turn(deck).ratings, moment.at.to_f64())
+    let _ = a.work.decks.remove(card)
+    a.send_deed(deck.document, deed, moment)
+}
+
+/// The numbers from 1 to 4 rate an answer that is shown.
+priv fn App.on_deck_key(mut a: App, card: str, name: str, moment: Moment) -> Vec<Act> {
+    for rating in RATINGS { if name == "${rating.number() + 1}" { return a.rate(card, rating, moment) } }
+    let deck = a.lesson_deck(card) ?? { return [] }
+    if name != "Return" { [] } else if a.can_finish(deck) { a.finish_deck(card, moment) } else { a.turn_over(card) }
+}

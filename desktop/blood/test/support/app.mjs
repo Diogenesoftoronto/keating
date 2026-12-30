@@ -12,13 +12,14 @@ const browserLog = join(home, "browser.log");
 
 export const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** Asks again and again until there is an answer. */
+/** Asks again and again until there is an answer. Says at the end why the last question had none. */
 export async function until(what, ask, ms = 20_000) {
 	const end = Date.now() + ms;
 	for (;;) {
-		const answer = await Promise.resolve().then(ask).catch(() => undefined);
+		let why = "";
+		const answer = await Promise.resolve().then(ask).catch((error) => { why = ` ${error.message}`; });
 		if (answer) return answer;
-		if (Date.now() > end) throw new Error(`Waited ${ms} ms for ${what}.`);
+		if (Date.now() > end) throw new Error(`Waited ${ms} ms for ${what}.${why}`);
 		await pause(50);
 	}
 }
@@ -82,7 +83,7 @@ function startReader() {
 	const child = spawn("python3", [fileURLToPath(new URL("screen_reader.py", import.meta.url))], { stdio: ["pipe", "pipe", "inherit"] });
 	const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
 	const ask = async (question) => { child.stdin.write(`${JSON.stringify(question)}\n`); return JSON.parse((await lines.next()).value); };
-	return { stop: () => child.stdin.end(), parts: (pid) => ask({ pid }), press: (number) => ask({ press: number }) };
+	return { stop: () => child.stdin.end(), parts: (pid) => ask({ pid }), press: (number) => ask({ press: number }), focused: () => ask({ focused: true }) };
 }
 
 const started = [];
@@ -127,18 +128,27 @@ export async function start(folder, { env = {}, args = [] } = {}) {
 					return last.find((part) => part.role === role && (matches(name, part.name) || (part.text !== undefined && matches(name, part.text))));
 				}, ms);
 			} catch (error) {
-				throw new Error(`${error.message} There is:\n${last.map((part) => `  ${part.role} "${part.name}" ${part.text ? JSON.stringify(part.text) : ""} ${part.states.join(" ")}`).join("\n")}`);
+				const there = last.map((part) => `  ${part.role} "${part.name}" ${part.text ? JSON.stringify(part.text) : ""} ${part.states.join(" ")}`).join("\n");
+				throw new Error(`${error.message} The app ${over ? "has ended" : "is running"}${errors ? ` and wrote:\n${errors}` : "."}\nThere is:\n${there}`);
 			}
 		},
 		/** Waits until these words are on the screen. */
 		reads: (words, ms) => until(`the words ${words}`, async () => matches(words, await app.words()) || (typeof words === "string" && (await app.words()).includes(words)), ms),
+		/** Presses a key that moves the keyboard, and gives the part that has it then. */
+		async move(key = "Tab") {
+			const { moves } = await reader.focused();
+			await app.press(key);
+			// A key that leads nowhere is no reason to wait for long.
+			const now = await until("the keyboard to move", async () => { const at = await reader.focused(); return at.moves > moves && at; }, 1000).catch(() => undefined);
+			return now?.part ?? undefined;
+		},
 		/** Brings the keyboard to a part with the Tab key, as somebody does who uses no mouse. */
 		async focus(role, name, key = "Tab") {
-			await app.find(role, name);
-			for (let count = 0; count < 60; count += 1) {
-				const part = await app.find(role, name);
-				if (part.states.includes("focused")) return part;
-				await app.press(key);
+			const part = await app.find(role, name);
+			if (part.states.includes("focused")) return part;
+			for (let count = 0; count < 80; count += 1) {
+				const now = await app.move(key);
+				if (now?.role === role && (matches(name, now.name) || (now.text !== undefined && matches(name, now.text)))) return now;
 			}
 			throw new Error(`The Tab key does not lead to ${role} ${name}.`);
 		},

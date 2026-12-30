@@ -1,27 +1,47 @@
-/// Whose models a tutor can be, and how to find out which there are.
+/// Whose models a tutor can be: the providers that Keating knows, and the learner's own servers.
 namespace keating
 
-/// The two ways of asking a model that nearly every provider understands.
+/// The ways of asking a model that nearly every provider understands one of: Anthropic's, and OpenAI's older and newer
+/// one.
 @derive(Copy, Eq, Show)
-pub enum Dialect { Anthropic, OpenAi }
+pub enum Dialect { Anthropic, OpenAi, Responses }
 
-pub struct Provider {
-    /// The name its key is kept under, as in the other Keating apps.
+/// One model that can be asked.
+@derive(Eq, Show)
+pub struct Model {
+    /// The name that lessons know its provider by.
+    provider: str,
     id: str,
     name: str,
     dialect: Dialect,
     base: str,
-    /// What its keys start with.
-    prefix: str,
-    /// Where a learner gets one.
-    page: str,
-    /// The models a new learner gets first: the newest whose name has one of these in it.
-    families: Vec<str>,
+    /// How much it can read, 0 when nobody says.
+    context: u64,
+    /// How much it may write in one reply. 0 leaves that to its server.
+    longest: u64,
+    /// It can think before it answers.
+    thinks: bool,
+    /// It can see pictures.
+    sees: bool,
+    /// What its provider wants to hear with every question besides the key.
+    headers: Vec<(str, str)>,
+    /// How all Keating apps keep it, as JSON.
+    kept: str,
 }
 
-/// One model that can be asked.
-@derive(Eq, Show)
-pub struct Model { provider: str, id: str, name: str, dialect: Dialect, base: str, context: u64, longest: u64 }
+pub struct Provider {
+    /// The name that lessons know it by. A server has the one that the learner gave it.
+    id: str,
+    name: str,
+    /// The name its key is kept under.
+    key: str,
+    /// Where it says how to get one.
+    page: str,
+    /// The one for a new learner comes first.
+    models: Vec<Model>,
+    /// A server of the learner's own.
+    server: Option<Server>,
+}
 
 /// What a model may write at most in one reply when nobody says how much it can.
 const USUAL_REPLY: u64 = 8192
@@ -29,111 +49,199 @@ const USUAL_REPLY: u64 = 8192
 const LONGEST_REPLY: u64 = 32_000
 const ANTHROPIC_VERSION: str = "2023-06-01"
 const MAX_MODEL_LIST: u64 = 8 * 1024 * 1024
-/// Models that make or hear something other than text.
-const NOT_FOR_TEXT: [str; 19] = [
-    "embedding", "whisper", "tts", "audio", "realtime", "image", "dall-e", "moderation", "transcribe", "sora", "imagen", "veo", "live", "aqa", "guard", "robotics", "computer-use", "instruct", "search",
+
+/// These want a sign-in. There is no key that a learner could paste.
+const SIGN_IN_ONLY: [str; 2] = ["openai-codex", "github-copilot"]
+/// The web app asks these in ways of their own. Here they answer as nearly everybody does.
+const ALSO_USUAL: [(str, str); 2] = [("mistral", "https://api.mistral.ai/v1"), ("google", "https://generativelanguage.googleapis.com/v1beta/openai")]
+/// Where the first model of the catalogue is no tutor for a new learner.
+const BETTER_FIRST: [(str, str); 4] = [
+    ("openrouter", "openrouter/auto"), ("groq", "openai/gpt-oss-120b"), ("mistral", "mistral-large-latest"), ("vercel-ai-gateway", "anthropic/claude-sonnet-5"),
+]
+/// What their keys begin with.
+const KEY_BEGINNINGS: [(str, str); 12] = [
+    ("sk-ant-", "anthropic"), ("sk-or-", "openrouter"), ("sk-proj-", "openai"), ("sk-svcacct-", "openai"), ("AIza", "google"), ("gsk_", "groq"),
+    ("xai-", "xai"), ("csk-", "cerebras"), ("hf_", "huggingface"), ("nvapi-", "nvidia"), ("fw_", "fireworks"), ("vck_", "vercel-ai-gateway"),
+]
+/// Every key of OpenAI has this in it. Others start with `sk-` too, so nothing less tells whose it is.
+const OPENAI_MARK: str = "T3BlbkFJ"
+/// Anybody may read the lists of these, so that one says nothing about a key.
+const PUBLIC_LISTS: [str; 6] = ["inception", "huggingface", "nvidia", "vercel-ai-gateway", "opencode", "opencode-go"]
+/// OpenRouter's list is public too, but it tells about a key when it is asked for it.
+const ABOUT_KEY: str = "https://openrouter.ai/api/v1/key"
+/// Models that make or hear something other than text, or that cannot be asked in this way.
+const NOT_FOR_LESSONS: [str; 20] = [
+    "embedding", "whisper", "tts", "audio", "realtime", "image", "dall-e", "moderation", "transcribe", "sora", "imagen", "veo", "-live", "aqa", "guard", "robotics",
+    "computer-use", "instruct", "search", "deep-research",
 ]
 
-/// Every provider this app knows. The variables that the providers' own programs read may name another address.
-pub fn providers(environment: Vec<(str, str)>) -> Vec<Provider> {
-    let all = [
-        Provider { id: "anthropic", name: "Anthropic", dialect: .Anthropic, base: "https://api.anthropic.com", prefix: "sk-ant-", page: "https://console.anthropic.com/settings/keys", families: ["claude-sonnet", "claude-opus", "claude-fable", "claude-haiku"] },
-        Provider { id: "openrouter", name: "OpenRouter", dialect: .OpenAi, base: "https://openrouter.ai/api/v1", prefix: "sk-or-", page: "https://openrouter.ai/settings/keys", families: ["openrouter/auto"] },
-        Provider { id: "google", name: "Google", dialect: .OpenAi, base: "https://generativelanguage.googleapis.com/v1beta/openai", prefix: "AIza", page: "https://aistudio.google.com/app/apikey", families: ["gemini"] },
-        Provider { id: "groq", name: "Groq", dialect: .OpenAi, base: "https://api.groq.com/openai/v1", prefix: "gsk_", page: "https://console.groq.com/keys", families: ["llama", "gpt-oss"] },
-        Provider { id: "xai", name: "xAI", dialect: .OpenAi, base: "https://api.x.ai/v1", prefix: "xai-", page: "https://console.x.ai", families: ["grok"] },
-        Provider { id: "openai", name: "OpenAI", dialect: .OpenAi, base: "https://api.openai.com/v1", prefix: "sk-", page: "https://platform.openai.com/api-keys", families: ["-sol", "-astra", "gpt-"] },
-    ]
-    for i in 0..all.len() {
-        let variable = "${all[i].id.upper()}_BASE_URL"
-        for (name, value) in environment {
-            let address = value.trim().trim_matches("/")
-            if name == variable && may_hold_key(address) { all[i].base = address }
+/// Whether a tutor can be this model. Lists of providers do not say what a model is for.
+priv fn is_for_lessons(id: str) -> bool { !NOT_FOR_LESSONS.any({ word => id.contains(word) }) }
+
+priv fn value_for(table: [(str, str)], name: str) -> str {
+    for (one, value) in table { if one == name { return value.clone() } }
+    ""
+}
+
+/// Reads a model as the Keating apps keep it. `base` is where it answers instead of what it says itself.
+pub fn model_in(value: std.json.Value, provider: str, base: str) -> Option<Model> {
+    let (id, name) = (text_at(value, "id"), text_at(value, "name"))
+    let address: str = if base.is_empty() { text_at(value, "baseUrl").trim().trim_matches("/") } else { base.clone() }
+    if id.is_empty() || address.is_empty() || address.contains("{") { return .None }
+    let dialect: Dialect = if !base.is_empty() { .OpenAi } else {
+        match text_at(value, "api") { "anthropic-messages" => .Anthropic, "openai-completions" => .OpenAi, "openai-responses" => .Responses, _ => { return .None } }
+    }
+    let longest = number_at(value, "maxTokens").to_u64()
+    .Some(Model {
+        provider: provider.clone(), name: if name.is_empty() { id.clone() } else { cut_to(name, 200) }, id, dialect, base: address, context: number_at(value, "contextWindow").to_u64(),
+        longest: if longest == 0 { USUAL_REPLY } else { std.num.min(longest, LONGEST_REPLY) },
+        thinks: is_on(value, "reasoning"), sees: texts_at(value, "input").contains("image"), headers: [], kept: value.encode(),
+    })
+}
+
+/// Every provider that this app can ask with a key. `catalogue` is `desktop/contract/models.json`. The variables that
+/// the providers' own programs read may name another address.
+pub fn read_providers(catalogue: std.json.Value, environment: Vec<(str, str)>) -> Vec<Provider> {
+    let all: Vec<Provider> = []
+    let listed = field_of(catalogue, "providers")
+    for i in 0..listed.len() {
+        let .Some(one) = listed.at_view(i) else { continue }
+        let id = text_at(one, "id")
+        if one_of(id, SIGN_IN_ONLY) { continue }
+        let usual = value_for(ALSO_USUAL, id)
+        let models: Vec<Model> = []
+        let list = field_of(one, "models")
+        for at in 0..list.len() {
+            let .Some(value) = list.at_view(at) else { continue }
+            if !usual.is_empty() && !is_for_lessons(text_at(value, "id")) { continue }
+            let .Some(model) = model_in(value, id, usual) else { continue }
+            let own = field_of(value, "headers")
+            if own is .Object { keys, .. } { model.headers = [(keys[i].clone(), text_at(own, keys[i])) for i in 0..keys.len()] }
+            models.push(model)
         }
+        if models.is_empty() { continue }
+        let other = named_address(id, environment)
+        let base = models[0].base.clone()
+        if !other.is_empty() && models.all({ model => model.base == base }) { for at in 0..models.len() { models[at].base = other.clone() } }
+        let better = value_for(BETTER_FIRST, id)
+        let first = if models.any({ model => model.id == better }) { better } else { text_at(one, "default") }
+        put_first(mut models, first)
+        all.push(Provider { name: text_at(one, "name"), key: id.clone(), page: text_at(one, "keyPage"), models, server: .None, id })
     }
     all
 }
 
-/// Whether a key may be sent there: over HTTPS, or to this computer itself.
+priv fn put_first(mut models: Vec<Model>, id: str) {
+    let .Some(at) = models.find_index { one => one.id == id } else { return }
+    let first = models.remove(at) ?? { return }
+    let _ = (try models.insert(0, first)).ok()
+}
+
+/// The address that a variable like `ANTHROPIC_BASE_URL` names, if a key may be sent there.
+priv fn named_address(id: str, environment: Vec<(str, str)>) -> str {
+    let variable = "${id.upper().replace("-", "_")}_BASE_URL"
+    for (name, value) in environment {
+        let address = value.trim().trim_matches("/")
+        if name == variable && may_hold_key(address) { return address }
+    }
+    ""
+}
+
+/// Whether a key is safe on its way there: over HTTPS, or to this computer itself.
 pub fn may_hold_key(address: str) -> bool {
     let .Some(url) = (try std.url.parse(address)).ok() else { return false }
     if !url.userinfo.is_empty() { return false }
     url.scheme == "https" || (url.scheme == "http" && one_of(url.host, ["127.0.0.1", "localhost", "[::1]", "::1"]))
 }
 
-/// Whose key this is, as far as its first letters tell.
-pub fn provider_of_key(key: str, known: Vec<Provider>) -> Option<str> {
-    for one in known { if key.starts_with(one.prefix) { return .Some(one.id.clone()) } }
-    .None
+/// Whose key this is, as far as it tells. A key that could be from several must not go to the wrong one.
+pub fn provider_of_key(key: str) -> Option<str> {
+    for (beginning, provider) in KEY_BEGINNINGS { if key.starts_with(beginning) { return .Some(provider.clone()) } }
+    if key.starts_with("sk-") && key.contains(OPENAI_MARK) { .Some("openai") } else { .None }
 }
 
-pub fn find_provider(known: Vec<Provider>, id: str) -> Option<Provider> {
-    for one in known { if one.id == id { return .Some(one.clone()) } }
-    .None
-}
+/// The place of a provider in the list.
+pub fn find_provider(known: Vec<Provider>, id: str) -> Option<u64> { known.find_index { one => one.id == id } }
 
 /// The headers that carry a key.
 pub fn key_headers(dialect: Dialect, key: str) -> Vec<str> {
     if key.is_empty() { return [] }
     match dialect {
         .Anthropic => ["x-api-key: $key", "anthropic-version: $ANTHROPIC_VERSION"],
-        .OpenAi => ["authorization: Bearer $key"],
+        .OpenAi | .Responses => ["authorization: Bearer $key"],
     }
 }
 
-/// Asks which models there are. That a list comes back also shows that the key is good.
-pub fn models_request(p: Provider, key: str) -> WebRequest {
-    WebRequest { address: if p.dialect == .Anthropic { "${p.base}/v1/models?limit=1000" } else { "${p.base}/models" }, headers: key_headers(p.dialect, key), body: .None }
+/// How a key is tried, and how newer models are found.
+pub struct Probe {
+    /// A model of the provider. Newer ones are asked as this one is.
+    like: Model,
+    /// Shows whether the key is good. `.None` when nothing cheap does.
+    key: Option<WebRequest>,
+    /// Which models there are. `.None` when `key` says that as well, or when nobody does.
+    list: Option<WebRequest>,
 }
 
-/// The models in a provider's answer that can write text, the ones for a new learner first.
-pub fn read_models(p: Provider, answer: str) -> Vec<Model> {
+pub fn Provider.probe(p: Provider, key: str) -> Probe {
+    // Of those that speak like Anthropic, only Anthropic is known to have a list.
+    let like = p.models.find({ one => one.dialect == .OpenAi }) ?? (p.models.find({ one => one.dialect == .Responses }) ?? p.models[0].clone())
+    let headers = key_headers(like.dialect, key)
+    let list: Option<WebRequest> = match like.dialect {
+        .OpenAi | .Responses => .Some(WebRequest { address: "${like.base}/models", headers: headers.clone(), body: .None }),
+        .Anthropic => if p.id == "anthropic" { .Some(WebRequest { address: "${like.base}/v1/models?limit=1000", headers: headers.clone(), body: .None }) } else { .None },
+    }
+    if p.id == "openrouter" { return Probe { like, key: .Some(WebRequest { address: ABOUT_KEY, headers, body: .None }), list } }
+    if one_of(p.id, PUBLIC_LISTS) { Probe { like, key: .None, list } } else { Probe { like, key: list, list: .None } }
+}
+
+/// What the catalogue says about a server rather than about one of its models.
+const OF_THE_SERVER: [str; 11] = [
+    "supportsStore", "supportsDeveloperRole", "supportsStrictMode", "supportsUsageInStreaming", "supportsFinishReason", "maxTokensField", "requiresToolResultName",
+    "sendSessionAffinityHeaders", "sessionAffinityFormat", "supportsEagerToolInputStreaming", "supportsCacheControlOnTools",
+]
+
+/// The models in a provider's list, the newest first. They are asked as `like` is.
+pub fn read_models(answer: str, like: Model) -> Vec<Model> {
     let list = field_of(std.json.Value.parse(answer) ?? .Null, "data")
+    let known = field_of(std.json.Value.parse(like.kept) ?? .Null, "compat")
+    let habits = fields_json([(name.clone(), field_of(known, name).encode()) for name in OF_THE_SERVER if !field_of(known, name).is_null()])
     let found: Vec<(f64, Model)> = []
     for i in 0..list.len() {
         let .Some(one) = list.at_view(i) else { continue }
         let id = text_at(one, "id").replace("models/", "")
-        if id.is_empty() || id.len() > 200 || id.contains("\n") || (p.id != "openrouter" && NOT_FOR_TEXT.any({ word => id.contains(word) })) { continue }
+        if id.is_empty() || id.len() > 200 || id.contains("\n") || !is_for_lessons(id) { continue }
         let name = if text_at(one, "display_name").is_empty() { text_at(one, "name") } else { text_at(one, "display_name") }
-        let longest = number_at(one, "max_tokens")
-        let context = std.num.max(number_at(one, "max_input_tokens").to_u64(), number_at(one, "context_length").to_u64())
-        found.push((number_at(one, "created"), Model {
-            provider: p.id.clone(), name: if name.is_empty() { id.clone() } else { cut_to(name, 200) }, id, dialect: p.dialect, base: p.base.clone(), context,
-            longest: if longest > 0.0 { std.num.min(longest.to_u64(), LONGEST_REPLY) } else { USUAL_REPLY },
-        }))
+        let context = std.num.max(number_at(one, "max_input_tokens"), number_at(one, "context_length"))
+        let kept = "{\"id\":${json_text(id)},\"name\":${json_text(if name.is_empty() { id.clone() } else { cut_to(name, 200) })},\"api\":\"${like.dialect.api()}\",\"provider\":${json_text(like.provider)},"
+            .concat("\"baseUrl\":${json_text(like.base)},\"reasoning\":false,\"input\":[\"text\"],\"cost\":{\"input\":0,\"output\":0,\"cacheRead\":0,\"cacheWrite\":0},")
+            .concat("\"contextWindow\":${number_text(context)},\"maxTokens\":${number_text(number_at(one, "max_tokens"))},\"compat\":$habits}")
+        let .Some(model) = model_in(std.json.Value.parse(kept) ?? .Null, like.provider, "") else { continue }
+        found.push((number_at(one, "created"), Model { headers: like.headers.clone(), ..model }))
     }
     // Anthropic's list has the newest first. The others say when a model was made, or its name does.
-    if p.dialect == .OpenAi { found.sort_by { one, other => if one.0 != other.0 { other.0.to_u64().cmp(one.0.to_u64()) } else { other.1.id.cmp(one.1.id) } } }
-    let all: Vec<Model> = []
-    for family in p.families {
-        for (_, one) in found {
-            if one.id.contains(family) && !all.any({ known => known.id == one.id }) {
-                all.push(one.clone())
-                break
-            }
-        }
-    }
-    for (_, one) in found { if !all.any({ known => known.id == one.id }) { all.push(one.clone()) } }
-    all
+    if like.dialect != .Anthropic { found.sort_by { one, other => if one.0 != other.0 { other.0.to_u64().cmp(one.0.to_u64()) } else { other.1.id.cmp(one.1.id) } } }
+    [one.1.clone() for one in found]
+}
+
+/// Adds the models that a provider has and the catalogue does not know yet.
+pub fn Provider.learn(mut p: Provider, models: Vec<Model>) {
+    for model in models { if !p.models.any({ one => one.id == model.id }) { p.models.push(model.clone()) } }
 }
 
 /// What the other Keating apps call it.
-pub fn Dialect.api(d: Dialect) -> str { if d == .Anthropic { "anthropic-messages" } else { "openai-completions" } }
+pub fn Dialect.api(d: Dialect) -> str { match d { .Anthropic => "anthropic-messages", .OpenAi => "openai-completions", .Responses => "openai-responses" } }
 
-/// A model as every Keating app keeps it with a lesson.
-pub fn Model.json(m: Model) -> str {
-    "{\"id\":${json_text(m.id)},\"name\":${json_text(m.name)},\"api\":\"${m.dialect.api()}\",\"provider\":${json_text(m.provider)},\"baseUrl\":${json_text(m.base)},"
-        .concat("\"reasoning\":false,\"input\":[\"text\"],\"cost\":{\"input\":0,\"output\":0,\"cacheRead\":0,\"cacheWrite\":0},\"contextWindow\":${m.context},\"maxTokens\":${m.longest}}")
-}
-
-/// Reads a model that a Keating app has kept. `.None` when this app cannot ask it.
+/// Reads the model of a lesson. `.None` when this app cannot ask it. What a lesson says about a model's address does not
+/// count: a key must not follow it.
 pub fn read_model(value: std.json.Value, known: Vec<Provider>) -> Option<Model> {
-    let provider = find_provider(known, text_at(value, "provider"))?
+    let place = find_provider(known, text_at(value, "provider"))?
     let id = text_at(value, "id")
     if id.is_empty() { return .None }
-    let longest = number_at(value, "maxTokens").to_u64()
-    .Some(Model {
-        provider: provider.id.clone(), name: if text_at(value, "name").is_empty() { id.clone() } else { text_at(value, "name") }, id, dialect: provider.dialect, base: provider.base.clone(),
-        context: number_at(value, "contextWindow").to_u64(), longest: if longest == 0 { USUAL_REPLY } else { std.num.min(longest, LONGEST_REPLY) },
-    })
+    for model in known[place].models { if model.id == id { return .Some(model.clone()) } }
+    // A newer one is asked as the others are.
+    let api = text_at(value, "api")
+    if known[place].models.is_empty() { return .None }
+    let like = known[place].models.find({ one => one.dialect.api() == api }) ?? known[place].models[0].clone()
+    let model = model_in(std.json.Value.parse(with_fields(value, [("api", "\"${like.dialect.api()}\""), ("baseUrl", json_text(like.base))])) ?? .Null, like.provider, "")?
+    .Some(Model { kept: value.encode(), headers: like.headers.clone(), ..model })
 }

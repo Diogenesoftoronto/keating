@@ -30,7 +30,9 @@ void kw_fill(void);
 void kw_font(const uint8_t *path, size_t len);
 // The colours, one "name #rrggbb" or "name #rrggbbaa" a line. `dark` tells which kind of theme they make.
 void kw_colours(const uint8_t *lines, size_t len, int32_t dark);
-// The keys that become KW_KEY instead of reaching a part, one a line, as in "Ctrl+Shift+R".
+// The keys that become KW_KEY instead of reaching a part, one a line, as in "Ctrl+Shift+R". One behind a "?" counts only
+// inside of a part that KW_LISTENS, and not where the person writes or moves a slider: "?A", "?Left". "?Return" also leaves
+// plain buttons alone, which Enter presses.
 void kw_keys(const uint8_t *names, size_t len);
 void kw_copy(const uint8_t *text, size_t len);
 // Lets a screen reader say something that nobody has the focus on.
@@ -46,7 +48,7 @@ enum {
 	KW_SENT = 4,     // Enter in a field, or in an editor that sends
 	KW_MOVED = 5,    // number: where the slider is now
 	KW_LINK = 6,     // text: the address of a link in a text
-	KW_KEY = 7,      // text: one of the keys named in kw_keys
+	KW_KEY = 7,      // text: one of the keys named in kw_keys, without its "?". Then the part is the one that KW_LISTENS.
 	KW_THEME = 8,    // number: 1 when the person's desktop is dark now, 0 when it is light
 	KW_CLOSE = 9,    // the person or the system wants the program to end. The window stays until kw_hide.
 	KW_PICKED = 10,  // text: the first and the last line that are marked in a program, "0 0" when none is
@@ -83,6 +85,7 @@ enum {
 	KW_BUSY = 19,    // something goes on
 	KW_PICTURE = 20, // like a canvas, without parts. A screen reader takes it for one thing, with KW_NAME.
 	KW_CODE = 21,    // a program to read, with numbered lines. KW_LEAST and KW_MOST are the first and the last line that is lit, 0 for none.
+	KW_METER = 22,   // a bar that shows how much of KW_MOST the KW_VALUE is
 };
 
 // The root is part 0. It is there from the start and holds one part.
@@ -120,11 +123,11 @@ enum {
 	KW_GROWS = 3,    // 1 takes the width that is left, 2 the height, 3 both
 	KW_ACROSS = 4,   // where it stands when its place is wider: one of the sides below
 	KW_DOWN = 5,     // the same for a higher place
-	KW_WIDEST = 6,   // for KW_MIDDLE in pixels, for words in letters: they would rather break into lines than be wider
+	KW_WIDEST = 6,   // for KW_MIDDLE in pixels, for words in letters: they would rather break into lines than be wider. A field is this many letters wide.
 	KW_WIDTH = 7,    // at least this
 	KW_HEIGHT = 8,   // at least this
 	KW_TALLEST = 9,  // an editor grows with its text up to this
-	KW_COLUMNS = 10,
+	KW_COLUMNS = 10, // of a KW_TABLE. In a KW_WRAP all parts become equally wide, and at most so many stand side by side.
 	KW_LEVEL = 11,   // of a heading, 1 to 6
 	KW_STAYS = 12,   // 1 for a scroll that stays at its end when more arrives
 	KW_SENDS = 13,   // 1 for an editor in which Enter sends and Shift+Enter starts a line
@@ -132,15 +135,19 @@ enum {
 	KW_MOST = 15,
 	KW_STEP = 16,
 	KW_VALUE = 17,
-	KW_X = 18,
-	KW_Y = 19,
+	KW_X = 18,       // where a part of a canvas stands. For KW_WRAP the space between the parts of a line,
+	KW_Y = 19,       // and between its lines
 	KW_SELECTS = 20, // 1 for words that a person can mark and copy
 	KW_LINES = 21,   // words are cut off after this many lines. A single line asks for its whole width, unless KW_GROWS says it takes what is left.
+	KW_LISTENS = 22, // 1 for a part in which the keys with a "?" count
+	KW_SILENT = 23,  // 1 for a part that a screen reader passes over, because its words stand elsewhere too
+	KW_WHOLE = 24,   // 1 for words on one line that are never cut off: what stands beside them makes room
 };
 enum { KW_ALL = 0, KW_START = 1, KW_CENTRE = 2, KW_END = 3 };
 void kw_set(uint32_t part, int32_t what, double number);
 
-void kw_focus(uint32_t part);
+// With `lost`, only when the part that had the keyboard was dropped since the last kw_next, or none has it.
+void kw_focus(uint32_t part, int32_t lost);
 // Lets the person choose a folder. KW_CHOSE tells which.
 void kw_choose(void);
 // Scrolls so that the part can be seen. A scroll itself goes to its end, and stays there when it is one that stays.

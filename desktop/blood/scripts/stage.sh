@@ -12,13 +12,17 @@ mkdir -p "$folder/resources/fonts"
 cp "$here/out/keating" "$folder/keating"
 # Keating's typefaces are those of the kit that its desktop apps share.
 kit="$here/../rust/crates/kit/assets/fonts"
-cp "$kit"/Keating*.ttf "$kit"/JetBrainsMono-* "$kit"/SpaceMono-Regular.ttf "$kit"/SpaceMono-OFL.txt "$folder/resources/fonts/"
+cp "$kit"/KeatingBroadside-Regular.ttf "$kit"/JetBrainsMono-* "$kit"/SpaceMono-Regular.ttf "$kit"/SpaceMono-OFL.txt "$folder/resources/fonts/"
 # Sums need a typeface that says how to build them. It is too large for the repository.
 math=${SUM_FONT:-$(fc-match -f '%{file}' 'Noto Sans Math')}
 case $math in *NotoSansMath-Regular.ttf) cp "$math" "$folder/resources/fonts/" ;; *) echo "stage.sh: install the font Noto Sans Math, or name its file in SUM_FONT" >&2; exit 1 ;; esac
 cp -r "$host" "$folder/resources/host"
 bun build "$here/reader/reader.ts" --target=node --format=esm --outfile="$folder/resources/reader/reader.js" >/dev/null
 cp -L "$node" "$folder/resources/node"
+cp "$here/../contract/models.json" "$folder/resources/models.json"
+# What goes around a page that a tutor wrote, for the learner's browser.
+cp "$here/../contract/page/made.html" "$folder/resources/page.html"
+cp "$here/../contract/page/policies.json" "$folder/resources/page-policies.json"
 # The tutor is the same person in every Keating app, so who it is comes from the web app's own source.
 "$node" -e '
 const { readFileSync, writeFileSync } = require("node:fs");

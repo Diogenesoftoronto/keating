@@ -1,0 +1,191 @@
+/// Coming up: what is due, what matters to the learner, and the review that goes through the cards.
+/// `review_screens.blood` draws it.
+namespace keating
+
+/// Where the app says what went wrong on this page. No lesson has this name.
+pub const REVIEW: str = " review"
+
+/// What a learner can want on this page.
+pub enum ReviewWish {
+    /// Show it. On the page itself this leads one step back.
+    Show,
+    /// Go through the cards that are due, of one deck or of all.
+    Start { deck: str },
+    /// Look at all cards of a deck.
+    Look { deck: str },
+    TurnOver,
+    Rate { rating: Rating },
+    /// Go to the next card or the one before without a rating.
+    Step { forward: bool },
+    TakeBack,
+    /// Stop the review, or looking at a deck.
+    Done,
+    /// Put something into another lane.
+    Move { kind: Target, target: str, title: str, to: Priority },
+    /// An open check is done.
+    Complete { check: str, title: str },
+    /// Ask the tutor for more of a topic.
+    Practise { topic: str },
+    /// Keys count here.
+    Keys,
+}
+
+/// What a lane is called, and what belongs there.
+pub fn Priority.words(p: Priority) -> (str, str) {
+    match p {
+        .Focus => ("Focus", "What matters most now"),
+        .Maintain => ("Maintain", "Keep knowledge available"),
+        .Low => ("Low priority", "Keep visible, spend less time"),
+    }
+}
+
+/// The name of an entry on the board. The part that is for `use` of it has a name of its own.
+pub fn entry_key(kind: Target, target: str) -> str { "entry:${kind.key()}:$target" }
+
+/// The name of the card on the table. It is another one when a card comes once more.
+pub fn Recall.key(r: Recall) -> str { "review:${r.at}" }
+
+/// The part of the page that the keyboard belongs to.
+priv fn App.review_place(a: App) -> str {
+    if a.recall is .Some(recall) { return if recall.card().is_none() { "review-done" } else if recall.shown { rating_key(recall.key(), .Good) } else { face_key(recall.key()) } }
+    if !a.looking.is_empty() { "review-back" } else if a.study.queue.due > 0 { "review-start" } else { "coming-up" }
+}
+
+/// Says something on the page, and to a screen reader.
+priv fn App.notify(mut a: App, words: str) -> Act {
+    a.notice = words.clone()
+    .Announce { text: words.clone() }
+}
+
+pub fn App.on_review_wish(mut a: App, move wish: ReviewWish, moment: Moment) -> Vec<Act> {
+    let now = moment.at.to_f64()
+    a.notice = ""
+    match move wish {
+        .Show => {
+            if a.page == .Review { return a.leave_review() }
+            a.page = .Review
+            a.study.count(now)
+            [.Focus { key: a.review_place() }]
+        },
+        .Start { deck } => {
+            a.study.count(now)
+            let cards = due_cards(a.study.decks, if deck.is_empty() { a.study.queue.decks.clone() } else { [deck] }, now)
+            if cards.is_empty() { return [] }
+            a.recall = .Some(Recall.new(cards))
+            [.Focus { key: a.review_place() }]
+        },
+        .Look { deck } => {
+            a.looking = deck
+            [.Focus { key: a.review_place() }]
+        },
+        .TurnOver => a.uncover(),
+        .Rate { rating } => a.rate_recall(rating, moment),
+        .Step { forward } => {
+            let recall = a.recall.clone() ?? { return [] }
+            if !recall.step(forward) { return [] }
+            a.recall = .Some(recall)
+            [.Focus { key: a.review_place() }]
+        },
+        .TakeBack => a.take_rating_back(now),
+        .Done => a.leave_review(),
+        .Move { kind, target, title, to } => {
+            let key = entry_key(kind, target)
+            a.work.unfolded.retain { name => name != key }
+            let acts = a.keep(a.study.prioritize(kind, target, to, now), REVIEW)
+            acts.push(a.notify("$title is now ${std.text.lower(to.words().0)}. Review dates were not changed."))
+            acts.push(.Focus { key: "$key:fold" })
+            acts
+        },
+        .Complete { check, title } => {
+            let after = a.beside(.Check, check)
+            let acts = a.keep(a.study.complete(check, now), REVIEW)
+            acts.push(a.notify("$title marked complete."))
+            acts.push(.Focus { key: after })
+            acts
+        },
+        .Practise { topic } => {
+            let words = "Can we practice $topic again? Ask me something about it before you explain."
+            a.page = .Lesson
+            a.open = ""
+            if a.current_model().is_some() { return a.say("", words, moment) }
+            if a.field("ask").trim().is_empty() { a.fields.insert("ask", words) }
+            a.want_key(" Your question stays where it is.")
+        },
+        .Keys => [],
+    }
+}
+
+/// The entry that takes the place of one that goes, by the name of its button.
+priv fn App.beside(a: App, kind: Target, target: str) -> str {
+    let gone = a.study.queue.items.find({ item => item.kind == kind && item.target == target }) ?? { return "coming-up" }
+    let lane = a.study.queue.items.filter({ item => item.priority == gone.priority })
+    let at = lane.find_index({ item => item.kind == kind && item.target == target }) ?? 0
+    if lane.len() == 1 { return "coming-up" }
+    let next = lane[if at + 1 < lane.len() { at + 1 } else { at - 1 }].clone()
+    "${entry_key(next.kind, next.target)}:use"
+}
+
+priv fn App.leave_review(mut a: App) -> Vec<Act> {
+    let acts: Vec<Act> = []
+    if a.recall is .Some(recall) {
+        if recall.card().is_none() { acts.push(a.notify("Review complete. Keating has set the next dates from your ratings.")) }
+        a.recall = .None
+    } else { a.looking = "" }
+    acts.push(.Focus { key: a.review_place() })
+    acts
+}
+
+/// The card on the table as it is kept.
+pub fn App.card_on_table(a: App, recall: Recall) -> Option<SavedCard> {
+    let one = recall.card()?
+    a.study.card(one.deck, one.card)
+}
+
+priv fn App.uncover(mut a: App) -> Vec<Act> {
+    let recall = a.recall.clone() ?? { return [] }
+    let card = a.card_on_table(recall) ?? { return [] }
+    if recall.shown { return [] }
+    recall.shown = true
+    a.recall = .Some(recall)
+    [.Announce { text: "Answer: ${card_side(card.back, card.is_plain(), "", a.sums).spoken()}" }, .Focus { key: a.review_place() }]
+}
+
+/// Rates the card on the table. Its next date is kept at once, so that a learner can stop after any card.
+priv fn App.rate_recall(mut a: App, rating: Rating, moment: Moment) -> Vec<Act> {
+    let recall = a.recall.clone() ?? { return [] }
+    let card = recall.card() ?? { return [] }
+    if !recall.shown { return [] }
+    let .Some((records, mark)) = a.study.review(card.deck, card.card, rating, moment.fresh, moment.at.to_f64()) else { return [] }
+    recall.rate(rating, mark)
+    let said: str = if recall.card().is_none() { "That was the last card." } else { rating_words(rating) }
+    a.recall = .Some(recall)
+    let acts = a.keep(records, REVIEW)
+    acts.push(.Announce { text: said })
+    acts.push(.Focus { key: a.review_place() })
+    acts
+}
+
+priv fn App.take_rating_back(mut a: App, now: f64) -> Vec<Act> {
+    let recall = a.recall.clone() ?? { return [] }
+    let mark = recall.last() ?? { return [] }
+    let .Some(records) = a.study.take_back(mark, now) else { return [a.notify("This card was reviewed again in the meantime, so the rating stays.")] }
+    recall.take_back()
+    a.recall = .Some(recall)
+    let acts = a.keep(records, REVIEW)
+    acts.push(.Announce { text: "Taken back. Rate the card again." })
+    acts.push(.Focus { key: a.review_place() })
+    acts
+}
+
+/// A key on the table: a number rates, Z takes back, and the arrows go from card to card.
+pub fn App.on_review_key(mut a: App, name: str, moment: Moment) -> Vec<Act> {
+    for rating in RATINGS { if name == "${rating.number() + 1}" { return a.on_review_wish(.Rate { rating }, moment) } }
+    let is_over = if a.recall is .Some(recall) { recall.card().is_none() } else { false }
+    match name {
+        "Return" => a.on_review_wish(if is_over { .Done } else { .TurnOver }, moment),
+        "Left" => a.on_review_wish(.Step { forward: false }, moment),
+        "Right" => a.on_review_wish(.Step { forward: true }, moment),
+        "Z" => a.on_review_wish(.TakeBack, moment),
+        _ => [],
+    }
+}

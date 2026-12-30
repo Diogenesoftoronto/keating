@@ -1,0 +1,227 @@
+/// Cards without a window: answers, checks and clocks, and what happens when time runs out.
+namespace keating
+
+const NOON: u64 = 1_787_616_000_000
+
+priv fn after(ms: u64) -> Moment { Moment { at: NOON + ms, now: ms, fresh: "fresh" } }
+
+/// An app with one lesson, in which the tutor has just written this.
+priv fn lesson_with(card: str) -> App {
+    let a = App.new([], [], "", Remembered { theme: .Light }, SumFont.none(), 0)
+    for store in STUDY_STORES { a.study.read(store, .Null, 0.0) }
+    a.ready = true
+    a.lessons.insert("lesson", Lesson.new("lesson", NOON))
+    a.pieces.insert("lesson", [])
+    a.open = "lesson"
+    let _ = a.add("lesson", read_message(std.json.Value.parse("{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":${json_text(card)}}],\"timestamp\":$NOON}") ?? .Null), [])
+    let _ = a.keep_time(after(0))
+    a
+}
+
+priv fn a_quiz(questions: str) -> str { "```openui id=q lifecycle=resumable\nq = Quiz(\"quiz\", \"Tides\", [$questions])\nroot = LearningSurface([q])\n```" }
+
+/// The card of the lesson, or an empty one.
+priv fn sheet_of(a: App) -> Sheet {
+    for segments in a.pieces.lookup_str("lesson") ?? [] {
+        for segment in segments { if segment is .Activity { document, .. } { for node in document.nodes { if node.sheet(document) is .Some(sheet) { return sheet } } } }
+    }
+    Sheet { document: document_in(""), node: "", title: "", intro: "", topic: "", questions: [], limit: .None, exam: .None, is_quiz: false }
+}
+
+/// The name of the question at a place, as wishes have it.
+priv fn key_at(a: App, at: u64) -> str {
+    let sheet = sheet_of(a)
+    sheet.question_key(sheet.questions[at])
+}
+
+/// Does something as the main loop does it, which looks at the clock first.
+priv fn wishing(mut a: App, move wish: CardWish, ms: u64) -> Vec<Act> {
+    let acts = a.keep_time(after(ms))
+    acts.append_move(a.on_card_wish(wish, after(ms)))
+    acts
+}
+
+priv fn turn_to(mut a: App, turn: Turn, ms: u64) {
+    let card = sheet_of(a).key()
+    let _ = wishing(mut a, .Go { card, turn }, ms)
+}
+
+priv fn choose(mut a: App, at: u64, choice: u64, ms: u64) {
+    let (key, choices) = (key_at(a, at), sheet_of(a).questions[at].choices.clone() ?? [])
+    let _ = wishing(mut a, .Choose { key, choice: choices[choice].id.clone() }, ms)
+}
+
+/// Uses the main button of the card.
+priv fn press_on(mut a: App, ms: u64) -> Vec<Act> {
+    let _ = a.keep_time(after(ms))
+    let sheet = sheet_of(a)
+    let step = a.next_step(sheet, a.round(sheet))
+    if step.off { [] } else { wishing(mut a, step.wish, ms) }
+}
+
+priv fn main_words(a: App) -> str {
+    let sheet = sheet_of(a)
+    a.next_step(sheet, a.round(sheet)).words
+}
+
+priv fn round_of(a: App) -> Round { a.round(sheet_of(a)) }
+
+const THREE: str = r#"{"id":"a","type":"choice","question":"Who pulls?","options":["Moon","Mars"],"correctAnswer":"Moon","timeLimit":4},{"id":"b","type":"short_answer","question":"Why?","rubric":"The difference."},{"id":"c","type":"ordering","question":"From near to far","items":["Sun","Moon","Stars"],"correctAnswers":["Moon","Sun","Stars"]}"#
+
+test "a quiz goes on when the time for a question is over, and charges no more than that" {
+    let a = lesson_with(a_quiz(THREE))
+    assert a.next_change() == .Some(1000)
+    assert a.keep_time(after(3_999)).is_empty() && round_of(a).at == 0
+    // A computer that was busy looks at the clock late.
+    assert a.keep_time(after(9_000)).len() == 2 && round_of(a).at == 1
+    let first = sheet_of(a).questions[0].id.clone()
+    assert round_of(a).late == [first.clone()] && round_of(a).times(9_000).spent.lookup_str(first) == .Some(4_000)
+    // Coming back has no limit any more, and counts on.
+    turn_to(mut a, .To { question: 0 }, 10_000)
+    assert a.next_change().is_none()
+    choose(mut a, 0, 0, 11_000)
+    assert round_of(a).times(12_500).spent.lookup_str(first) == .Some(6_500)
+    assert round_of(a).times(12_500).whole == 12_500
+}
+
+test "no clock runs while the learner is elsewhere, or the tutor writes" {
+    let a = lesson_with(a_quiz(THREE))
+    a.page = .Settings
+    let _ = a.keep_time(after(1_000))
+    let _ = a.keep_time(after(60_000))
+    assert a.next_change().is_none()
+    a.page = .Lesson
+    a.running.push(Running { lesson: "lesson", number: 1, text: "", stopping: false })
+    let _ = a.keep_time(after(61_000))
+    let _ = a.keep_time(after(90_000))
+    a.running = []
+    let _ = a.keep_time(after(91_000))
+    let _ = a.keep_time(after(92_000))
+    assert round_of(a).times(92_000).whole == 2_000 && round_of(a).at == 0
+}
+
+test "a quiz that is closed can be read and not used" {
+    let json = ""
+    for segments in lesson_with(a_quiz(THREE)).pieces.lookup_str("lesson") ?? [] {
+        for segment in segments { if segment is .Activity { document, .. } { json = document.json.clone() } }
+    }
+    for (state, open) in [("ready", true), ("completed", false), ("failed", false)] {
+        let a = lesson_with("```keating-ui id=q lifecycle=resumable\n${json.replace("\"lifecycle\":\"ready\"", "\"lifecycle\":\"$state\"")}\n```")
+        assert sheet_of(a).questions.len() == 3
+        assert a.next_change().is_some() == open
+        choose(mut a, 0, 0, 500)
+        assert a.answer(sheet_of(a), sheet_of(a).questions[0]).chosen.is_empty() != open
+    }
+}
+
+test "a choice is checked once, and again when it has changed" {
+    let a = lesson_with(a_quiz(THREE))
+    assert main_words(a) == "Next"
+    choose(mut a, 0, 1, 500)
+    assert main_words(a) == "Check"
+    assert press_on(mut a, 600).len() == 1 && round_of(a).at == 0
+    let (q, answer) = (sheet_of(a).questions[0].clone(), a.answer(sheet_of(a), sheet_of(a).questions[0]))
+    assert round_of(a).is_checked(q, answer) && round_of(a).verdict(q, answer) == .Some(false)
+    assert main_words(a) == "Next"
+    choose(mut a, 0, 0, 700)
+    assert main_words(a) == "Check"
+    let _ = press_on(mut a, 800)
+    let _ = press_on(mut a, 900)
+    assert round_of(a).at == 1
+}
+
+test "a quiz goes to the tutor when every question is answered or skipped" {
+    let a = lesson_with(a_quiz(THREE))
+    turn_to(mut a, .Skip, 100)
+    turn_to(mut a, .LookBack, 200)
+    assert main_words(a) == "Submit quiz" && press_on(mut a, 300).is_empty()
+    // Coming back to a question that was skipped and answering it takes the skipping back.
+    turn_to(mut a, .To { question: 0 }, 400)
+    choose(mut a, 0, 0, 500)
+    assert round_of(a).skipped.is_empty()
+    turn_to(mut a, .To { question: 1 }, 600)
+    turn_to(mut a, .Skip, 700)
+    // The order was seen now, and that makes it an answer.
+    turn_to(mut a, .Onward, 800)
+    assert round_of(a).stage == .LookingBack
+    a.keys = .Some([])
+    let _ = press_on(mut a, 900)
+    let .Some(lesson) = a.lessons.lookup_str("lesson") else { return }
+    let .Some(sent) = lesson.submission(sheet_of(a).document.about.id, "quiz") else {
+        std.test.fail_msg("Nothing was sent.")
+        return
+    }
+    assert sent.skipped.len() == 1 && sent.answers.keys().len() == 2 && sent.took == .Some(900)
+    // The next deed starts from the document as this one left it.
+    assert sheet_of(a).document.about.revision == 1 && sheet_of(a).document.about.retention == "resumable"
+    // It cannot be sent twice, and its answers stay as they are.
+    assert a.handed_in(sheet_of(a)).is_some() && press_on(mut a, 1_000).is_empty()
+}
+
+priv fn an_exam() -> str {
+    let all: Vec<str> = []
+    for i in 0..20 { all.push("{\"id\":\"e$i\",\"type\":\"choice\",\"question\":\"Number $i?\",\"options\":[\"Yes\",\"No\"],\"correctAnswer\":\"Yes\"}") }
+    "```openui id=e\ne = Exam(\"exam\", \"Tides\", [${std.text.join(all, ",")}], \"resumable\", 60)\nroot = LearningSurface([e])\n```"
+}
+
+test "an exam ends when its time is over, and its answers are locked" {
+    let a = lesson_with(an_exam())
+    let _ = a.keep_time(after(500_000))
+    assert round_of(a).stage == .Ready && main_words(a) == "Start exam"
+    let _ = press_on(mut a, 500_000)
+    choose(mut a, 0, 0, 501_000)
+    // Nothing is told before the end.
+    assert main_words(a) == "Next"
+    // It goes on while the learner is elsewhere.
+    a.page = .Settings
+    let _ = a.keep_time(after(559_999))
+    assert round_of(a).stage == .Answering
+    assert a.keep_time(after(560_001)).len() == 3 && round_of(a).stage == .LookingBack
+    a.page = .Lesson
+    choose(mut a, 0, 1, 561_000)
+    choose(mut a, 1, 0, 561_000)
+    assert a.answer(sheet_of(a), sheet_of(a).questions[0]).chosen == [(sheet_of(a).questions[0].choices.clone() ?? [])[0].id.clone()]
+    assert main_words(a) == "Submit exam"
+    a.keys = .Some([])
+    let _ = press_on(mut a, 600_000)
+    let .Some(sent) = a.handed_in(sheet_of(a)) else {
+        std.test.fail_msg("Nothing was sent.")
+        return
+    }
+    assert sent.exam_over && sent.took == .Some(60_000) && sent.answers.keys().len() == 1 && sent.late.len() == 19
+}
+
+test "rows, orders and keys" {
+    let a = lesson_with(a_quiz(r#"{"id":"m","type":"matching","question":"What belongs together?","items":["Full","Half"],"options":["Spring","Neap"],"correctMatches":["Spring","Neap"]},{"id":"o","type":"ordering","question":"From near to far","items":["Sun","Moon","Stars"]},{"id":"s","type":"choice","multiSelect":true,"question":"Who pulls?","options":["Moon","Sun","Mars"],"correctAnswers":["Moon","Sun"]}"#))
+    let card = sheet_of(a).key()
+    let choice = (sheet_of(a).questions[0].choices.clone() ?? [])[0].id.clone()
+    let _ = wishing(mut a, .Match { key: key_at(a, 0), row: 0, choice: choice.clone() }, 1)
+    // A choice belongs to one row at most, and goes when it is chosen again.
+    let _ = wishing(mut a, .Match { key: key_at(a, 0), row: 1, choice: choice.clone() }, 2)
+    assert a.answer(sheet_of(a), sheet_of(a).questions[0]).rows == ["", choice.clone()]
+    let _ = wishing(mut a, .Match { key: key_at(a, 0), row: 1, choice }, 3)
+    assert a.answer(sheet_of(a), sheet_of(a).questions[0]).rows == ["", ""]
+    // The keyboard goes along with what is moved, and turns around at the end.
+    let acts = wishing(mut a, .MoveRow { key: key_at(a, 1), row: 1, up: false }, 4)
+    assert a.answer(sheet_of(a), sheet_of(a).questions[1]).order == ["Sun", "Stars", "Moon"]
+    assert acts.len() == 1 && acts[0] is .Focus { key } && key == move_key(key_at(a, 1), "Moon", true)
+    assert wishing(mut a, .MoveRow { key: key_at(a, 1), row: 0, up: true }, 5).is_empty()
+    turn_to(mut a, .To { question: 2 }, 6)
+    for name in ["A", "3", "3", "B", "Z"] { let _ = a.on_card_key(card, name, after(7)) }
+    let third = sheet_of(a).questions[2].clone()
+    assert [third.label(id) for id in a.answer(sheet_of(a), third).chosen] == ["Moon", "Sun"]
+    let _ = a.on_card_key(card, "Return", after(8))
+    assert round_of(a).is_checked(third, a.answer(sheet_of(a), third))
+    let _ = a.on_card_key(card, "C", after(9))
+    assert a.answer(sheet_of(a), third).chosen.len() == 2
+    let _ = a.on_card_key(card, "Left", after(10))
+    assert round_of(a).at == 1
+}
+
+test "a sentence is cut into words, and what touches a gap stays with it" {
+    let told: Vec<str> = []
+    for word in sentence_words("The  ___ pulls {{blank}}, twice a___b.") {
+        told.push(std.text.join([match piece { .Said { text } => text.clone(), .Gap { at } => "[$at]" } for piece in word], "+"))
+    }
+    assert told == ["The", "[0]", "pulls", "[1]+,", "twice", "a+[2]+b."]
+}

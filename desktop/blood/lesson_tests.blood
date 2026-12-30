@@ -7,7 +7,7 @@ const AT: str = "2026-08-25T10:00:00.000Z"
 /// The document in a reply, which has to have one.
 priv fn document_in(reply: str) -> Document {
     for segment in split_reply(reply, SCOPE, AT, false) { if segment is .Activity { document, .. } { return document.clone() } }
-    Document { id: "none", revision: 0, title: "", description: "", nodes: [], json: "{}" }
+    Document { about: document_header(.None, SCOPE, 0), title: "", description: "", nodes: [], closed: "", json: "{}" }
 }
 
 /// Each segment in a word or two.
@@ -17,7 +17,9 @@ priv fn kinds(segments: Vec<Segment>) -> Vec<str> {
         all.push(match segment {
             .Prose { text } => "prose ${text.trim()}",
             .Activity { document, whole } => "${document.nodes.len()} ${if whole { "whole" } else { "coming" }}",
-            .Broken { message } => "broken: $message",
+            .Broken { message, .. } => "broken: $message",
+            .Named { kind, title, about } => "$kind: $title, $about",
+            .Page { page } => "page ${page.title}",
         })
     }
     all
@@ -33,8 +35,19 @@ test "a reply is split into words and cards" {
     assert kinds(split_reply("```openui\nroot = LearningSurface([x])\nx = Explanation(fetch)\n```", SCOPE, AT, false)) == ["broken: OpenUI identifier fetch is not allowed."]
 }
 
+test "what a tool of the web app has made is named" {
+    let page = "Rendered it.\n\n<keating-interactive json=\"{\\\"id\\\":\\\"page-1\\\",\\\"title\\\":\\\"Tides\\\",\\\"description\\\":\\\"Drag the Moon.\\\",\\\"html\\\":\\\"<b>x</b>\\\"}\" />"
+    // The words in the result of a tool are for the tutor.
+    assert kinds(tagged_segments(page, false)) == ["page Tides"]
+    assert kinds(tagged_segments("Look: $page and go on.", true)) == ["prose Look: Rendered it.", "page Tides", "prose and go on."]
+    // One that no browser could show is named.
+    assert kinds(tagged_segments(page.replace("html", "body"), false)) == ["Interactive page: Tides, Drag the Moon."]
+    assert kinds(tagged_segments("<keating-goal json={\"title\":\"Old\"}/><keating-quiz-grade json=\"x\" /><keating-image json=\"broken />", true)) == ["Goal: Old, ", "Picture: , "]
+    assert kinds(tagged_segments("<keating-scene markdown=\"# One\" />", false)) == ["prose # One"]
+}
+
 test "a card grows while it arrives" {
-    let whole = "```openui id=q\nnote = Explanation(\"Read this.\")\ncheck = Question([{\"question\":\"Why?\"}])\nroot = LearningSurface([note, check])\n```\n"
+    let whole = "```openui id=q\nnote = Explanation(\"Read this.\")\ncheck = Question([{\"question\":\"Why?\",\"allowText\":true}])\nroot = LearningSurface([note, check])\n```\n"
     let most: u64 = 0
     for end in 1..whole.len() {
         let part = whole[..end].clone()
@@ -46,7 +59,8 @@ test "a card grows while it arrives" {
                     most = document.nodes.len()
                 },
                 .Prose { text } => assert "```openui id=q".starts_with(text.trim()),
-                .Broken { message } => std.test.fail_msg(message),
+                .Broken { message, .. } => std.test.fail_msg(message),
+                .Named { kind: title, .. } | .Page { page: TutorPage { title, .. } } => std.test.fail_msg(title),
             }
         }
     }
@@ -73,12 +87,15 @@ priv fn asked(question: str) -> Question { only_question("```openui\nq = Quiz(\"
 
 test "answers are marked as in every Keating app" {
     let one = asked("{\"id\":\"moon\",\"type\":\"choice\",\"question\":\"What pulls?\",\"options\":[\"Moon\",\"Sun\"],\"correctAnswer\":\"moon\"}")
-    assert one.id == "quiz-moon" && one.correct == "quiz-moon-choice-1"
-    assert one.mark(one.response(Answer { chosen: ["quiz-moon-choice-1"] })) == .Right
-    assert one.mark(one.response(Answer { chosen: ["quiz-moon-choice-2"] })) == .Wrong
+    assert one.id == "q-moon" && one.correct == "q-moon-choice-1"
+    assert one.mark(one.response(Answer { chosen: ["q-moon-choice-1"] })) == .Right
+    assert one.mark(one.response(Answer { chosen: ["q-moon-choice-2"] })) == .Wrong
+    let own_words = asked("{\"id\":\"own\",\"type\":\"choice\",\"question\":\"What pulls?\",\"options\":[\"Moon\",\"Sun\"],\"correctAnswer\":\"moon\",\"allowText\":true}")
+    // Nobody but the tutor can judge what a learner writes instead of a choice.
+    assert own_words.mark(own_words.response(Answer { text: "The Moon, mostly." })) == .Waiting
     let several = asked("{\"id\":\"all\",\"type\":\"multi_select\",\"question\":\"Which?\",\"options\":[\"A\",\"B\",\"C\"],\"correctAnswers\":[\"A\",\"C\"]}")
-    assert several.mark(several.response(Answer { chosen: ["quiz-all-choice-3", "quiz-all-choice-1"] })) == .Right
-    assert several.mark(several.response(Answer { chosen: ["quiz-all-choice-1"] })) == .Wrong
+    assert several.mark(several.response(Answer { chosen: ["q-all-choice-3", "q-all-choice-1"] })) == .Right
+    assert several.mark(several.response(Answer { chosen: ["q-all-choice-1"] })) == .Wrong
     let open = asked("{\"id\":\"why\",\"type\":\"short_answer\",\"question\":\"Why?\",\"correctAnswer\":\"Gravity\"}")
     assert open.mark(open.response(Answer { text: " gravity " })) == .Right
     assert open.mark(open.response(Answer { text: "it pulls" })) == .Waiting
@@ -89,14 +106,36 @@ test "answers are marked as in every Keating app" {
     assert slider.mark(slider.response(Answer { text: "4.0" })) == .Right
     assert slider.mark(slider.response(Answer { text: "6" })) == .Wrong
     let pairs = asked("{\"id\":\"m\",\"type\":\"matching\",\"question\":\"Match\",\"items\":[\"high\",\"low\"],\"options\":[\"flood\",\"ebb\"],\"correctMatches\":[\"flood\",\"ebb\"]}")
-    assert pairs.matches == ["quiz-m-choice-1", "quiz-m-choice-2"]
+    assert pairs.matches == ["q-m-choice-1", "q-m-choice-2"]
     // The answers stood beside their rows, so they are dealt anew.
-    assert (pairs.choices ?? [])[0].id != "quiz-m-choice-1"
-    assert pairs.mark(pairs.response(Answer { rows: ["quiz-m-choice-1", "quiz-m-choice-2"] })) == .Right
+    assert (pairs.choices ?? [])[0].id != "q-m-choice-1"
+    assert pairs.mark(pairs.response(Answer { rows: ["q-m-choice-1", "q-m-choice-2"] })) == .Right
     let steps = asked("{\"id\":\"o\",\"type\":\"ordering\",\"question\":\"Order\",\"items\":[\"one, then\",\"two\",\"three\"],\"correctAnswers\":[\"one, then\",\"two\",\"three\"]}")
     assert steps.items != ["one, then", "two", "three"]
     assert steps.mark(steps.response(Answer { order: ["one, then", "two", "three"] })) == .Right
     assert steps.mark(steps.response(Answer { order: ["two", "one, then", "three"] })) == .Wrong
+}
+
+/// The action of a question that stands alone is all that a lesson keeps of its answer.
+test "the answer to a single question can be read back" {
+    let choices = asked("{\"id\":\"a\",\"type\":\"choice\",\"question\":\"?\",\"options\":[\"P\",\"Q\"]}")
+    assert choices.restore(std.json.Value.parse("{\"type\":\"choose-option\",\"nodeId\":\"a\",\"optionIds\":[\"q-a-choice-2\"]}")?).chosen == ["q-a-choice-2"]
+    // Beside the choices a learner can write, or instead of them.
+    let both = asked("{\"id\":\"a\",\"type\":\"choice\",\"question\":\"What?\",\"options\":[\"P\",\"Q\"],\"allowText\":true}")
+    let own = question_deed(both, Answer { text: "q-a-choice-1, or so" })
+    assert own.kind == "submit-answer" && own.fields == [("answer", "\"q-a-choice-1, or so\"")] && own.words == "Answered: What?"
+    assert both.restore(std.json.Value.parse("{\"type\":\"submit-answer\",\"nodeId\":\"a\",\"answer\":\"q-a-choice-1\"}")?).text == "q-a-choice-1"
+    let beside = question_deed(both, Answer { chosen: ["q-a-choice-2"], text: " Because of Q. " })
+    assert beside.kind == "choose-option" && beside.fields == [("optionIds", "[\"q-a-choice-2\"]")] && beside.words == "Answered: What?\nIn my own words: Because of Q."
+    let words = asked("{\"id\":\"b\",\"type\":\"short_answer\",\"question\":\"?\"}")
+    assert words.restore(std.json.Value.parse("{\"type\":\"submit-answer\",\"nodeId\":\"b\",\"answer\":\"the Moon\"}")?).text == "the Moon"
+    let gaps = asked("{\"id\":\"c\",\"type\":\"fill_in\",\"question\":\"___ ___\",\"blanks\":[{},{}]}")
+    assert gaps.restore(std.json.Value.parse("{\"type\":\"submit-answer\",\"nodeId\":\"c\",\"answer\":[\"ebb\",\"flow, too\"]}")?).blanks == ["ebb", "flow, too"]
+    let steps = asked("{\"id\":\"d\",\"type\":\"ordering\",\"question\":\"Order\",\"items\":[\"one, then\",\"two\"]}")
+    assert steps.restore(std.json.Value.parse("{\"type\":\"submit-answer\",\"nodeId\":\"d\",\"answer\":[\"two\",\"one, then\"]}")?).order == ["two", "one, then"]
+    let pairs = asked("{\"id\":\"e\",\"type\":\"matching\",\"question\":\"Match\",\"items\":[\"x\",\"y\"],\"options\":[\"P\",\"Q\"],\"requireReasons\":true}")
+    let kept = pairs.restore(std.json.Value.parse("{\"type\":\"submit-answer\",\"nodeId\":\"e\",\"answer\":[{\"item\":\"x\",\"optionId\":\"q-e-choice-2\",\"reason\":\"because\"},{\"item\":\"y\",\"optionId\":\"q-e-choice-1\",\"reason\":\"so\"}]}")?)
+    assert kept.rows == ["q-e-choice-2", "q-e-choice-1"] && kept.reasons == ["because", "so"]
 }
 
 test "answers can be read back from a lesson" {
@@ -108,7 +147,7 @@ test "answers can be read back from a lesson" {
     ]
     let answers = [
         Answer { order: ["one", "one, then", "two"] }, Answer { blanks: ["ebb", "flow, too"] },
-        Answer { rows: ["quiz-c-choice-2", "quiz-c-choice-1"], reasons: ["because", "so"] }, Answer { chosen: ["quiz-d-choice-2"] },
+        Answer { rows: ["q-c-choice-2", "q-c-choice-1"], reasons: ["because", "so"] }, Answer { chosen: ["q-d-choice-2"] },
     ]
     for i in 0..questions.len() {
         let response = questions[i].response(answers[i])
@@ -118,20 +157,20 @@ test "answers can be read back from a lesson" {
     }
 }
 
-priv fn some_model(dialect: Dialect) -> Model { Model { provider: "anthropic", id: "claude-x", name: "Claude X", dialect, base: "https://example.org", context: 1000, longest: 500 } }
+priv fn some_model(dialect: Dialect) -> Model { Model { provider: "anthropic", id: "claude-x", name: "Claude X", dialect, base: "https://example.org", context: 0, longest: 500, thinks: false, sees: false, headers: [], kept: "{}" } }
 
 /// Feeds an answer in pieces of `size` bytes.
 priv fn streamed(dialect: Dialect, text: str, size: u64) -> Draft {
-    let draft = Draft.new()
+    let draft = Draft.new(some_model(dialect))
     let rest = std.bytes.Bytes.new()
     let bytes = std.bytes.of_str(text)
     let at: u64 = 0
     while at < bytes.len() {
         let end = std.num.min(at + size, bytes.len())
-        draft.take(dialect, bytes[at..end], mut rest)
+        draft.take(bytes[at..end], mut rest)
         at = end
     }
-    draft.finish(dialect, mut rest)
+    draft.finish(mut rest)
     draft
 }
 
@@ -163,11 +202,11 @@ data: {"type":"message_stop"}
 "#
 
 test "a reply of Anthropic's arrives in any pieces" {
-    let wanted = r#"{"role":"assistant","content":[{"type":"thinking","thinking":"Hm.","thinkingSignature":"seal"},{"type":"text","text":"Good 🌙"},{"type":"toolCall","id":"t1","name":"grade_quiz","arguments":{"result_id":"r"}}],"api":"anthropic-messages","provider":"anthropic","model":"claude-x","usage":{"input":12,"output":40,"cacheRead":5,"cacheWrite":0,"totalTokens":57,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"toolUse","timestamp":7}"#
+    let wanted = r#"{"role":"assistant","content":[{"type":"thinking","thinking":"Hm.","thinkingSignature":"seal"},{"type":"text","text":"Good 🌙"},{"type":"toolCall","id":"t1","name":"grade_quiz","arguments":{"result_id":"r"}}],"api":"anthropic-messages","provider":"anthropic","model":"claude-x","usage":{"input":12,"output":40,"cacheRead":5,"cacheWrite":0,"cacheWrite1h":0,"totalTokens":57,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"toolUse","timestamp":7,"rawStopReason":"tool_use"}"#
     for size in [1u64, 3, 17, 4096] {
         let draft = streamed(.Anthropic, ANTHROPIC_REPLY, size)
         assert draft.ending() == .Calls
-        assert draft.message(some_model(.Anthropic), 7, draft.ending(), "") == wanted
+        assert draft.message(7, draft.ending(), "") == wanted
     }
 }
 
@@ -178,14 +217,14 @@ test "a reply of OpenAI's kind, and one that breaks off" {
     assert broken.text() == "Hello" && broken.ending() == .Failed && broken.problem() == "The reply broke off before it was finished."
     let whole = streamed(.OpenAi, text.concat("data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\ndata: {\"choices\":[],\"usage\":{\"prompt_tokens\":9,\"completion_tokens\":2,\"prompt_tokens_details\":{\"cached_tokens\":4}}}\n\ndata: [DONE]\n"), 11)
     assert whole.ending() == .Calls && whole.calls()[0].id == "c1" && whole.calls()[0].arguments == "{}"
-    assert whole.message(some_model(.OpenAi), 1, .Calls, "").contains("\"input\":5,\"output\":2,\"cacheRead\":4")
+    assert whole.message(1, .Calls, "").contains("\"input\":5,\"output\":2,\"cacheRead\":4")
 }
 
 test "a model is asked with the whole lesson, and no call is left without a result" {
     let draft = streamed(.Anthropic, ANTHROPIC_REPLY, 4096)
-    let call = std.json.Value.parse(draft.message(some_model(.Anthropic), 7, .Calls, ""))?
-    let half = std.json.Value.parse(draft.message(some_model(.Anthropic), 8, .Stopped, INTERRUPTED))?
-    let brief = Brief { system: "Teach.", tools: lesson_tools() }
+    let call = std.json.Value.parse(draft.message(7, .Calls, ""))?
+    let half = std.json.Value.parse(draft.message(8, .Stopped, INTERRUPTED))?
+    let brief = Brief { system: "Teach.", tools: lesson_tools(), thinking: "off", most: 500, session: "" }
     let first = std.json.Value.parse(learner_message("Hello", 1).raw)?
     let result = std.json.Value.parse(tool_message(draft.calls()[0], "Recorded.", false, 8))?
     let request = reply_request(some_model(.Anthropic), "sk-ant-x", brief, [first.clone(), call.clone(), result, half.clone()])
@@ -212,25 +251,30 @@ test "a quiz goes to the tutor, into the lesson and back" {
     answers.insert(questions[1].id.clone(), Answer { text: "It pulls the water." })
     let lesson = Lesson.new("lesson-1", 1_787_616_000_000)
     lesson.add(learner_message("Explain   the\ntides", 1_787_616_000_000))
-    lesson.add(learner_message(quiz_message(document, id, title, questions, answers, 61_400, 1_787_616_100_000), 1_787_616_100_000))
-    let .Some(done) = lesson.submission(document.id, "quiz") else { return std.test.fail_msg("not found again") }
-    assert done.title == "Quiz submitted" && done.items[0] == ("Total time", "1 min 1 s") && done.items[1] == ("Auto-scored", "1 of 2")
+    let round = Round.new(questions, .None, .None)
+    round.run(true, 10_000)
+    round.take(.Onward, 14_250)
+    round.take(.Onward, 60_000)
+    let deed = quiz_deed(document.about.id, id, title, questions, answers, round, 71_400)
+    lesson.add(learner_message(deed.message(document, "lesson-1", 1_787_616_100_000), 1_787_616_100_000))
+    let .Some(done) = lesson.submission(document.about.id, "quiz") else { return std.test.fail_msg("not found again") }
+    assert done.title == "Quiz submitted" && done.items[..2].to_vec() == [("Total time", "1:01.400"), ("Auto-scored", "1 of 2")]
+    assert done.took == .Some(61_400) && done.times.lookup_str("q-moon") == .Some(4_250) && done.times.lookup_str("q-why") == .Some(45_750)
     assert done.result.starts_with("quiz-") && done.result.ends_with("-result")
-    assert questions[1].restore(done.answers.lookup_str("quiz-why") ?? .Null).text == "It pulls the water."
+    assert questions[1].restore(done.answers.lookup_str("q-why") ?? .Null).text == "It pulls the water."
     // The tutor's verdicts are found again too, and only those for this quiz.
-    assert grade_quiz("{\"result_id\":${json_text(done.result)},\"grades\":[{\"question_id\":\"quiz-why\",\"verdict\":\"partial\"}]}", [done.result.clone()])? == "Recorded 1 open-ended grade(s)."
+    assert grade_quiz("{\"result_id\":${json_text(done.result)},\"grades\":[{\"question_id\":\"q-why\",\"verdict\":\"partial\"}]}", [done.result.clone()])? == "Recorded 1 open-ended grade(s)."
     assert (try grade_quiz("{\"result_id\":\"other\",\"grades\":[{\"question_id\":\"x\",\"verdict\":\"correct\"}]}", [done.result.clone()])) is .Err(_)
-    let raw = "{\"role\":\"assistant\",\"content\":[{\"type\":\"toolCall\",\"id\":\"c\",\"name\":\"grade_quiz\",\"arguments\":{\"result_id\":${json_text(done.result)},\"grades\":[{\"question_id\":\"quiz-why\",\"verdict\":\"partial\",\"note\":\"Nearly.\"}]}}],\"timestamp\":3}"
+    let raw = "{\"role\":\"assistant\",\"content\":[{\"type\":\"toolCall\",\"id\":\"c\",\"name\":\"grade_quiz\",\"arguments\":{\"result_id\":${json_text(done.result)},\"grades\":[{\"question_id\":\"q-why\",\"verdict\":\"partial\",\"note\":\"Nearly.\"}]}}],\"timestamp\":3}"
     lesson.add(read_message(std.json.Value.parse(raw)?))
     let verdicts = lesson.verdicts(done.result)
     assert verdicts.len() == 1 && verdicts[0].mark == .Partly && verdicts[0].note == "Nearly."
     // Kept and read again, it is the same lesson.
-    let call = lesson.save()
-    let changes = field_of(std.json.Value.parse(call.params)?, "mutations")
-    let whole = field_of(changes.at(0)?, "value")
+    let changes = lesson.changes()
+    let whole = field_of(std.json.Value.parse(changes[0])?, "value")
     let .Some(again) = read_lesson(whole, []) else { return std.test.fail_msg("not read") }
-    assert again.title == "Explain the tides" && again.messages.len() == 3 && again.save().params == call.params
-    let entry_ = field_of(changes.at(1)?, "value")
+    assert again.title == "Explain the tides" && again.messages.len() == 3 && again.changes() == changes
+    let entry_ = field_of(std.json.Value.parse(changes[1])?, "value")
     assert text_at(entry_, "id") == "lesson-1" && number_at(entry_, "messageCount") == 3.0 && text_at(entry_, "createdAt") == "2026-08-25T00:00:00.000Z"
     assert text_at(entry_, "preview").starts_with("Explain   the\ntides\nQuiz submitted\n")
 }
@@ -238,25 +282,22 @@ test "a quiz goes to the tutor, into the lesson and back" {
 test "what a lesson had and this app does not know stays in it" {
     let text = r#"{"id":"s","title":"Named by hand","createdAt":"a","lastModified":"b","model":{"provider":"notorganic","id":"m","cost":{"tiers":[1]}},"thinkingLevel":"high","nativeSession":{"x":[1,2]},"messages":[{"role":"user","content":"old","timestamp":1,"extra":true},{"role":"custom","kind":"note"}]}"#
     let value = std.json.Value.parse(text)?
-    let .Some(lesson) = read_lesson(value, providers([])) else { return std.test.fail_msg("not read") }
-    let kept = field_of(field_of(std.json.Value.parse(lesson.save().params)?, "mutations").at(0)?, "value")
+    let .Some(lesson) = read_lesson(value, []) else { return std.test.fail_msg("not read") }
+    let kept = field_of(std.json.Value.parse(lesson.changes()[0])?, "value")
     assert same(kept, value, true)
     assert lesson.messages[0].text == "old" && lesson.messages[1].from == .Other
 }
 
-test "whose key it is, and what the models are" {
-    let known = providers([("ANTHROPIC_BASE_URL", "http://127.0.0.1:9/"), ("OPENAI_BASE_URL", "http://example.org"), ("GROQ_BASE_URL", "https://groq.example/v1")])
-    assert [provider_of_key(key, known) ?? "?" for key in ["sk-ant-1", "sk-or-1", "sk-proj-1", "AIzaX", "gsk_1", "xai-1", "hello"]] == ["anthropic", "openrouter", "openai", "google", "groq", "xai", "?"]
-    // A key never goes out without encryption, except to this computer itself.
-    assert [one.base.clone() for one in known if one_of(one.id, ["anthropic", "openai", "groq"])] == ["http://127.0.0.1:9", "https://groq.example/v1", "https://api.openai.com/v1"]
-    let .Some(anthropic) = find_provider(known, "anthropic") else { return std.test.fail_msg("none") }
-    let models = read_models(anthropic, "{\"data\":[{\"id\":\"claude-opus-9\",\"display_name\":\"Claude Opus 9\",\"max_tokens\":64000},{\"id\":\"claude-sonnet-9\",\"display_name\":\"Claude Sonnet 9\"},{\"id\":\"claude-sonnet-8\"}]}")
-    assert [one.id.clone() for one in models] == ["claude-sonnet-9", "claude-opus-9", "claude-sonnet-8"]
-    assert models[1].longest == LONGEST_REPLY && models[0].longest == USUAL_REPLY
-    let .Some(openai) = find_provider(known, "openai") else { return std.test.fail_msg("none") }
-    let list = read_models(openai, "{\"data\":[{\"id\":\"gpt-5\",\"created\":5},{\"id\":\"gpt-9-sol\",\"created\":9},{\"id\":\"gpt-image-2\",\"created\":10},{\"id\":\"text-embedding-3\",\"created\":3}]}")
-    assert [one.id.clone() for one in list] == ["gpt-9-sol", "gpt-5"]
-    assert read_model(std.json.Value.parse(list[0].json())?, known) == .Some(list[0].clone())
+test "only pages and mail addresses open outside of the app" {
+    let problems: Vec<str> = []
+    for address in ["https://example.org/tides?a=1&b=%22", "http://example.org/", "mailto:ada@example.org"] { if browse(address).len() != 1 { problems.push(address.clone()) } }
+    for address in ["javascript:alert(1)", "file:///etc/passwd", "data:text/html,x", "https://ada:secret@example.org/", "mailto:", "tides.html", "https://example.org/\nx", ""] { if !browse(address).is_empty() { problems.push(address.clone()) } }
+    expect_none(problems)
+}
+
+test "other attempts at a reply are no lessons of their own" {
+    let list = std.json.Value.parse(r#"[{"id":"a","title":"Tides"},{"id":"b","title":"Tides","generatedAlternative":true},{"id":"c","title":"Tides","hiddenAlternative":true},{"title":"Nobody's"},{"id":"d","title":"Wells"}]"#)?
+    assert [row.id.clone() for row in read_rows(list)] == ["a", "d"]
 }
 
 /// What a list of changes does, without the numbers of the parts.
@@ -330,13 +371,14 @@ test "Markdown becomes parts" {
     assert words_in(prose_part("so $$x^2$$ and `$$y$$`")) == ["so x² and $$y$$ [3 3 i; 11 3 c]"]
     assert words_in(prose_part("It costs $$5 or $$6.")) == ["It costs $$5 or $$6."]
     assert sum_words(r"\frac{a+b}{2} \approx \sqrt{\pi} \cdot x_{10}^{-1}") == "(a + b)/2 ≈ √π · x₁₀⁻¹"
+    assert sum_words(r"P(A \mid B) = \frac{P(B \mid A)\,P(A)}{P(B)}") == "P(A | B) = (P(B | A) P(A))/(P(B))"
 }
 
 test "times and pauses" {
     assert iso_time(1_787_616_000_007) == "2026-08-25T00:00:00.007Z"
     let minute: u64 = 60_000
     let messages: Vec<Message> = [learner_message("one", 1_787_616_000_000), learner_message("two", 1_787_616_000_000 + minute), learner_message("three", 1_787_616_000_000 + 3 * 24 * 60 * minute)]
-    let told = with_times(messages, 0)
+    let told = for_tutor(messages, 0)
     assert told.len() == 5
     assert message_text(told[0]).starts_with("[Keating time note: sent Tuesday, August 25, 2026 at 00:00; first message in this conversation.]")
     assert message_text(told[3]).ends_with("3 days after the previous message.]")

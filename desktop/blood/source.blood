@@ -26,6 +26,11 @@ pub enum SourceFault {
     Unsupported,
 }
 
+/// As the shared contract calls it.
+pub fn SourceFault.word(f: SourceFault) -> str {
+    match f { .Partial => "partial", .Invalid => "invalid", .Unsafe => "unsafe", .Unsupported => "unsupported" }
+}
+
 @derive(Eq, Show)
 pub struct BadSource { kind: SourceFault, message: str }
 
@@ -63,7 +68,11 @@ priv fn positional_fields(component: str) -> Vec<str> {
         "ConceptMap" => ["code", "lifecycle", "title"],
         "LearningImage" => ["src", "alt", "lifecycle", "title", "caption"],
         "SharedNotes" => ["id", "title", "lifecycle", "initialValue", "placeholder"],
-        _ => [],
+        "StateMachine" | "Construction" | "FractionLine" | "EquationWorkbench" | "PermutationLab" | "LinkedModel" | "SortBoard" | "DataExplorer" | "PlanTimeline"
+            | "EvidenceBoard" | "Anatomy3D" | "PharmLab" | "MethodsLab" | "PhysicsLab" => ["title"],
+        "LearningAnimation" => ["title"],
+        // What this app does not draw has a title at least.
+        _ => if one_of(component, ELSEWHERE) { ["id", "title"] } else { [] },
     }
 }
 
@@ -117,7 +126,7 @@ priv fn SourceReader.statement(mut r: SourceReader) -> Statement fails { BadSour
     r.expect('=', "assignment")?
     let _ = r.skip_space()
     let component = allowed_name(r.identifier("component name")?)?
-    if positional_fields(component).is_empty() && !one_of(component, ELSEWHERE) {
+    if positional_fields(component).is_empty() {
         fail bad(.Unsupported, "OpenUI component $component is not supported by this contract version.")
     }
     let _ = r.skip_space()
@@ -156,7 +165,12 @@ priv fn SourceReader.value(mut r: SourceReader, depth: u64) -> Term fails { BadS
         }
     }
     if next == '@' { fail bad(.Unsafe, "OpenUI directives are not allowed.") }
-    fail bad(.Invalid, "Unexpected token in OpenUI source.")
+    let token = ""
+    for sign in r.source[r.at..].chars() {
+        token.push_char(sign)
+        break
+    }
+    fail bad(.Invalid, "Unexpected token ${json_text(token)} in OpenUI source.")
 }
 
 priv fn SourceReader.list(mut r: SourceReader, depth: u64) -> Term fails { BadSource } {
@@ -289,83 +303,140 @@ priv fn Term.has(t: Term, name: str) -> bool {
 
 // ---- From statements to elements ----
 
-/// Puts elements in the place of their names.
-struct Resolver { statements: Vec<Statement>, active: Vec<str>, lenient: bool }
+/// The statements of a source by their names. A part may be named many times, and each is looked at once, however
+/// often that is.
+struct Bindings { statements: Vec<Statement>, active: Vec<str>, sound: Vec<str>, lenient: bool }
 
-priv fn Resolver.element(mut r: Resolver, id: str) -> Term fails { BadSource } {
-    let .Some(at) = r.statements.find_index { one => one.id == id } else { fail bad(.Invalid, "OpenUI binding $id is unresolved.") }
-    if r.active.contains(id) { fail bad(.Invalid, "OpenUI binding $id is recursive.") }
-    r.active.push(id.clone())
-    let component = r.statements[at].component.clone()
-    let args = r.statements[at].args.clone()
-    let names: Vec<str> = []
-    let values: Vec<Term> = []
-    let only = if args.len() == 1 { args[0].clone() } else { Term.Nothing }
-    if only is .Fields { names: given, values: terms } {
-        names = given.clone()
-        for term in terms { values.push(r.resolve(term)?) }
-    } else {
-        let fields = positional_fields(component)
-        if args.len() > fields.len() && !one_of(component, ELSEWHERE) { fail bad(.Invalid, "$component has too many arguments.") }
-        for i in 0..std.num.min(args.len(), fields.len()) {
-            names.push(fields[i].clone())
-            values.push(r.resolve(args[i])?)
-        }
-    }
-    let _ = r.active.pop() ?? ""
-    .Element { component, id: id.clone(), names, values }
+/// The names and values that a statement gives its component.
+priv fn Statement.fields(s: Statement) -> (Vec<str>, Vec<Term>) fails { BadSource } {
+    if s.args.len() == 1 { if s.args[0] is .Fields { names, values } { return (names.clone(), values.clone()) } }
+    let known = positional_fields(s.component)
+    if s.args.len() > known.len() && !one_of(s.component, ELSEWHERE) { fail bad(.Invalid, "${s.component} has too many arguments.") }
+    let count = std.num.min(s.args.len(), known.len())
+    (known[..count].to_vec(), s.args[..count].to_vec())
 }
 
-priv fn Resolver.resolve(mut r: Resolver, term: Term) -> Term fails { BadSource } {
+/// The part with this name. Names inside it stay names: no part of a lesson looks into another one.
+priv fn Bindings.element(b: Bindings, id: str) -> Term fails { BadSource } {
+    let .Some(at) = b.statements.find_index { one => one.id == id } else { fail bad(.Invalid, "OpenUI binding $id is unresolved.") }
+    let (names, values) = b.statements[at].fields()?
+    .Element { component: b.statements[at].component.clone(), id: id.clone(), names, values }
+}
+
+/// Fails when something that belongs to the part with this name is not there or belongs to itself.
+priv fn Bindings.follow(mut b: Bindings, id: str) fails { BadSource } {
+    if b.sound.contains(id) { return }
+    let .Element { values, .. } = b.element(id)? else { return }
+    if b.active.contains(id) { fail bad(.Invalid, "OpenUI binding $id is recursive.") }
+    b.active.push(id.clone())
+    let looked = try b.follow_all(values)
+    b.active.truncate(b.active.len() - 1)
+    looked?
+    b.sound.push(id.clone())
+}
+
+priv fn Bindings.follow_all(mut b: Bindings, terms: Vec<Term>) fails { BadSource } { for term in terms { b.follow_term(term)? } }
+
+priv fn Bindings.follow_term(mut b: Bindings, term: Term) fails { BadSource } {
     match term {
-        .Name { name } => r.element(name)?,
-        .Many { items } => {
-            let all: Vec<Term> = []
-            for item in items {
-                match try r.resolve(item) {
-                    .Ok(found) => all.push(found),
-                    // While a reply is still coming, some names have no statement yet.
-                    .Err(problem) => if !(r.lenient && item is .Name { .. }) { fail problem },
-                }
-            }
-            .Many { items: all }
+        .Name { name } => b.follow(name)?,
+        .Many { items } => for item in items {
+            // While a reply is still coming, some names have no statement yet.
+            if b.lenient && item is .Name { .. } { let _ = (try b.follow_term(item)).ok() } else { b.follow_term(item)? }
         },
-        .Fields { names, values } => {
-            let all: Vec<Term> = []
-            for value in values { all.push(r.resolve(value)?) }
-            .Fields { names: names.clone(), values: all }
-        },
-        other => other.clone(),
+        .Fields { values, .. } => b.follow_all(values)?,
+        _ => {},
     }
+}
+
+/// The parts of a document in their order.
+priv fn Bindings.parts(mut b: Bindings, names: Vec<Term>) -> Vec<Term> fails { BadSource } {
+    let all: Vec<Term> = []
+    for one in names {
+        let .Name { name } = one else { fail bad(.Invalid, "OpenUI LearningSurface content is invalid.") }
+        if b.lenient && (try b.follow(name)) is .Err(_) { continue }
+        all.push(b.element(name)?)
+    }
+    all
 }
 
 // ---- From elements to the document ----
 
-/// The plain letters inside the letters of European languages.
-const LATIN_LETTERS: [(str, str); 40] = [
-    ("À", "A"), ("Á", "A"), ("Â", "A"), ("Ã", "A"), ("Ä", "A"), ("Å", "A"), ("Ç", "C"), ("È", "E"), ("É", "E"), ("Ê", "E"), ("Ë", "E"), ("Í", "I"), ("Ñ", "N"),
-    ("Ó", "O"), ("Ô", "O"), ("Ö", "O"), ("Ú", "U"), ("Ü", "U"), ("à", "a"), ("á", "a"), ("â", "a"), ("ã", "a"), ("ä", "a"), ("å", "a"), ("ç", "c"), ("è", "e"),
-    ("é", "e"), ("ê", "e"), ("ë", "e"), ("ì", "i"), ("í", "i"), ("î", "i"), ("ï", "i"), ("ñ", "n"), ("ó", "o"), ("ô", "o"), ("ö", "o"), ("ú", "u"), ("û", "u"), ("ü", "u"),
+/// The letters that Unicode takes apart into a plain one and its marks, by the plain one.
+const WITH_MARKS: [(str, str); 50] = [
+    ("A", "ÀÁÂÃÄÅĀĂĄǍǞǠǺȀȂȦḀẠẢẤẦẨẪẬẮẰẲẴẶÅ"),
+    ("B", "ḂḄḆ"),
+    ("C", "ÇĆĈĊČḈ"),
+    ("D", "ĎḊḌḎḐḒ"),
+    ("E", "ÈÉÊËĒĔĖĘĚȄȆȨḔḖḘḚḜẸẺẼẾỀỂỄỆ"),
+    ("F", "Ḟ"),
+    ("G", "ĜĞĠĢǦǴḠ"),
+    ("H", "ĤȞḢḤḦḨḪ"),
+    ("I", "ÌÍÎÏĨĪĬĮİǏȈȊḬḮỈỊ"),
+    ("J", "Ĵ"),
+    ("K", "ĶǨḰḲḴ"),
+    ("L", "ĹĻĽḶḸḺḼ"),
+    ("M", "ḾṀṂ"),
+    ("N", "ÑŃŅŇǸṄṆṈṊ"),
+    ("O", "ÒÓÔÕÖŌŎŐƠǑǪǬȌȎȪȬȮȰṌṎṐṒỌỎỐỒỔỖỘỚỜỞỠỢ"),
+    ("P", "ṔṖ"),
+    ("R", "ŔŖŘȐȒṘṚṜṞ"),
+    ("S", "ŚŜŞŠȘṠṢṤṦṨ"),
+    ("T", "ŢŤȚṪṬṮṰ"),
+    ("U", "ÙÚÛÜŨŪŬŮŰŲƯǓǕǗǙǛȔȖṲṴṶṸṺỤỦỨỪỬỮỰ"),
+    ("V", "ṼṾ"),
+    ("W", "ŴẀẂẄẆẈ"),
+    ("X", "ẊẌ"),
+    ("Y", "ÝŶŸȲẎỲỴỶỸ"),
+    ("Z", "ŹŻŽẐẒẔ"),
+    ("a", "àáâãäåāăąǎǟǡǻȁȃȧḁạảấầẩẫậắằẳẵặ"),
+    ("b", "ḃḅḇ"),
+    ("c", "çćĉċčḉ"),
+    ("d", "ďḋḍḏḑḓ"),
+    ("e", "èéêëēĕėęěȅȇȩḕḗḙḛḝẹẻẽếềểễệ"),
+    ("f", "ḟ"),
+    ("g", "ĝğġģǧǵḡ"),
+    ("h", "ĥȟḣḥḧḩḫẖ"),
+    ("i", "ìíîïĩīĭįǐȉȋḭḯỉị"),
+    ("j", "ĵǰ"),
+    ("k", "ķǩḱḳḵ"),
+    ("l", "ĺļľḷḹḻḽ"),
+    ("m", "ḿṁṃ"),
+    ("n", "ñńņňǹṅṇṉṋ"),
+    ("o", "òóôõöōŏőơǒǫǭȍȏȫȭȯȱṍṏṑṓọỏốồổỗộớờởỡợ"),
+    ("p", "ṕṗ"),
+    ("r", "ŕŗřȑȓṙṛṝṟ"),
+    ("s", "śŝşšșṡṣṥṧṩẛ"),
+    ("t", "ţťțṫṭṯṱẗ"),
+    ("u", "ùúûüũūŭůűųưǔǖǘǚǜȕȗṳṵṷṹṻụủứừửữự"),
+    ("v", "ṽṿ"),
+    ("w", "ŵẁẃẅẇẉẘ"),
+    ("x", "ẋẍ"),
+    ("y", "ýÿŷȳẏẙỳỵỷỹ"),
+    ("z", "źżžẑẓẕ"),
 ]
 
 priv fn is_name_char(char: std.text.Char) -> bool {
     char < 128 && (std.text.is_ascii_alnum(char.to_u8()) || char == '.' || char == '_' || char == ':' || char == '-')
 }
 
+/// The plain letter inside a letter with an accent, `.None` for any other sign.
+priv fn plain_letter(char: std.text.Char) -> Option<str> {
+    for (letter, marked) in WITH_MARKS { if place_in(marked, char).is_some() { return .Some(letter.clone()) } }
+    .None
+}
+
 /// A name that is safe in every app: only plain letters, digits and `._:-`, and at most 128 of them. An accent
 /// counts as something of its own, as in the other apps.
 pub fn contract_id(value: str, fallback: str) -> str {
-    let split = value.clone()
-    if std.bytes.of_str(value).any({ byte => byte >= 0x80 }) { for (letter, plain) in LATIN_LETTERS { split = split.replace(letter, "$plain ") } }
     let out = ""
     let gap = false
-    for char in split.chars() {
-        let plain = is_name_char(char)
-        if plain {
-            if gap { out.push("-") }
-            out.push_char(char)
-        }
-        gap = !plain
+    for char in value.chars() {
+        let plain: Option<str> = if char < 128 { .None } else { plain_letter(char) }
+        let named = is_name_char(char)
+        if gap && (named || plain.is_some()) { out.push("-") }
+        if named { out.push_char(char) } else if plain is .Some(letter) { out.push(letter) }
+        gap = !named
     }
     if gap { out.push("-") }
     let trimmed = out.trim_matches("-")
@@ -376,32 +447,52 @@ pub fn contract_id(value: str, fallback: str) -> str {
 /// The id of the part `index` of `parent`, counted from 0.
 priv fn child_id(parent: str, kind: str, index: u64) -> str { contract_id("$parent-$kind-${index + 1}", "$kind-${index + 1}") }
 
+/// Whether a line begins with one of OpenUI's directives. For JavaScript a line ends at four signs.
+priv fn has_directive(source: str) -> bool {
+    let bytes = std.bytes.of_str(source)
+    let fresh = true
+    let at: u64 = 0
+    while at < bytes.len() {
+        let space = space_len(bytes, at)
+        if space == 0 {
+            if fresh && bytes[at] == '@' { return true }
+            fresh = false
+        } else if one_of(source[at..at + space], ["\n", "\r", "\u{2028}", "\u{2029}"]) { fresh = true }
+        at += std.num.max(space, 1)
+    }
+    false
+}
+
 /// Turns a source into the JSON of a document. `lenient` is for a reply that is still coming: what is not there yet
 /// is left out. `at` is the time of the reply.
 pub fn compile_source(source: str, about: DocumentHeader, at: str, lenient: bool) -> str fails { BadSource } {
-    if source.trim().is_empty() { fail bad(.Partial, "OpenUI source is empty.") }
+    if js_trim(source).is_empty() { fail bad(.Partial, "OpenUI source is empty.") }
     if js_len(source) > MAX_SOURCE { fail bad(.Invalid, "OpenUI source exceeds the shared size limit.") }
     for char in source.chars() {
         if (char < 0x20 && char != 9 && char != 10 && char != 13) || char > 0xffff { fail bad(.Unsafe, "OpenUI source contains unsupported control characters.") }
     }
-    for line in source.lines() { if line.trim_start().starts_with("@") { fail bad(.Unsafe, "OpenUI directives are not allowed.") } }
+    if has_directive(source) { fail bad(.Unsafe, "OpenUI directives are not allowed.") }
     let reader = SourceReader { source: source.clone(), at: 0 }
     let statements: Vec<Statement> = []
     let _ = reader.skip_space()
     while !reader.done() {
         if statements.len() >= MAX_STATEMENTS { fail bad(.Invalid, "OpenUI source contains too many statements.") }
-        let statement = reader.statement()?
-        if statements.any({ one => one.id == statement.id }) { fail bad(.Invalid, "OpenUI binding ${statement.id} is duplicated.") }
-        statements.push(statement)
+        statements.push(reader.statement()?)
         if !reader.skip_space() && !reader.done() { fail bad(.Invalid, "OpenUI statements must be separated by whitespace.") }
     }
-    let resolver = Resolver { statements, active: [], lenient }
-    let root = if lenient && !resolver.statements.any({ one => one.id == "root" }) { resolver.waiting()? } else { resolver.element("root")? }
+    for i in 0..statements.len() {
+        let id = statements[i].id
+        if statements[..i].any({ one => one.id == id }) { fail bad(.Invalid, "OpenUI binding $id is duplicated.") }
+    }
+    let bindings = Bindings { statements, active: [], sound: [], lenient }
+    let root = if lenient && !bindings.statements.any({ one => one.id == "root" }) { bindings.waiting() } else {
+        bindings.follow("root")?
+        bindings.element("root")?
+    }
     let .Element { component, .. } = root else { fail bad(.Invalid, "OpenUI source has no LearningSurface root.") }
     if component != "LearningSurface" { fail bad(.Invalid, "OpenUI source has no LearningSurface root.") }
-    let content = root.field("content")
-    let elements = content.list()
-    if !content.is_list() || !elements.all({ one => one is .Element { .. } }) { fail bad(.Invalid, "OpenUI LearningSurface content is invalid.") }
+    let .Many { items } = root.field("content") else { fail bad(.Invalid, "OpenUI LearningSurface content is invalid.") }
+    let elements = bindings.parts(items)?
     let nodes: Vec<str> = []
     for i in 0..elements.len() { nodes.push(map_element(elements[i], i)?) }
     let out = JsonObject.new()
@@ -417,7 +508,9 @@ pub fn compile_source(source: str, about: DocumentHeader, at: str, lenient: bool
     out.put("nodes", json_list(nodes))
     out.put("createdAt", json_text(at))
     out.put("updatedAt", json_text(at))
-    out.finish()
+    let json = out.finish()
+    if !fits_contract(std.json.Value.parse(json) ?? .Null) { fail bad(.Invalid, "Compiled OpenUI document does not satisfy the shared learner contract.") }
+    json
 }
 
 const RETENTIONS: [str; 3] = ["ephemeral", "resumable", "workspace"]
@@ -426,11 +519,8 @@ const RETENTIONS: [str; 3] = ["ephemeral", "resumable", "workspace"]
 priv fn filled(text: Option<str>) -> Option<str> { if text is .Some(words) { if words.is_empty() { .None } else { .Some(words.clone()) } } else { .None } }
 
 /// The parts that are there already, before the statement that puts them together has come.
-priv fn Resolver.waiting(mut r: Resolver) -> Term fails { BadSource } {
-    let ids = [one.id.clone() for one in r.statements]
-    let items: Vec<Term> = []
-    for id in ids { items.push(r.element(id)?) }
-    .Element { component: "LearningSurface", id: "root", names: ["content"], values: [.Many { items }] }
+priv fn Bindings.waiting(b: Bindings) -> Term {
+    .Element { component: "LearningSurface", id: "root", names: ["content"], values: [.Many { items: [Term.Name { name: one.id.clone() } for one in b.statements] }] }
 }
 
 priv fn map_element(element: Term, index: u64) -> str fails { BadSource } {
@@ -439,6 +529,7 @@ priv fn map_element(element: Term, index: u64) -> str fails { BadSource } {
     let own = contract_id(element.field("id").text() ?? id, id)
     let out = JsonObject.new()
     match component {
+        "LearningSurface" => fail bad(.Unsupported, "OpenUI component LearningSurface has no shared semantic mapping."),
         "Explanation" => {
             let title = element.field("title").text() ?? ""
             let words = element.field("markdown").text() ?? ""
@@ -474,7 +565,7 @@ priv fn map_element(element: Term, index: u64) -> str fails { BadSource } {
             } else if (element.field("timeLimit").number() ?? -1.0) >= 0.0 {
                 out.put_number("timeLimit", element.field("timeLimit").number())
             }
-            out.put("questions", map_questions(own, questions, true)?)
+            out.put("questions", map_questions(id, questions, true)?)
         },
         "Flashcards" => {
             out.put("type", "\"deck\"")
@@ -484,7 +575,7 @@ priv fn map_element(element: Term, index: u64) -> str fails { BadSource } {
             out.put_text("description", element.field("description").text())
             let cards: Vec<str> = []
             for card in element.field("cards").list() {
-                let fallback = child_id(own, "card", cards.len())
+                let fallback = child_id(id, "card", cards.len())
                 let one = JsonObject.new()
                 one.put("id", json_text(contract_id(card.field("id").text() ?? fallback, fallback)))
                 one.put("front", json_text(card.field("front").text() ?? "Front"))
@@ -499,7 +590,7 @@ priv fn map_element(element: Term, index: u64) -> str fails { BadSource } {
             out.put("id", json_text(own))
             out.put("title", json_text(element.field("title").text() ?? "Study plan"))
             out.put_text("overview", filled(element.field("overview").text()))
-            out.put("items", map_steps(own, element.field("items").list()))
+            out.put("items", map_steps(id, element.field("items").list()))
             if element.field("relatedPlans").is_list() { out.put("relatedPlans", map_related(element.field("relatedPlans").list())) }
         },
         "ConceptMap" => {
@@ -669,9 +760,11 @@ priv fn map_question(parent: str, item: Term, index: u64, quiz: bool) -> str fai
     }
     let out = JsonObject.new()
     out.put("id", json_text(id))
-    let problem = item.field("mathProblem")
-    out.put("prompt", json_text(if problem is .Fields { .. } { math_prompt(problem) } else { item.field("question").text() ?? "Question" }))
-    if problem is .Fields { .. } { out.put("mathProblem", problem.json()) }
+    let sum: Option<Sum> = if item.has("mathProblem") { .Some(checked_sum(item)?) } else { .None }
+    if sum is .Some(asked) {
+        out.put("prompt", json_text(asked.prompt()))
+        out.put("mathProblem", asked.json())
+    } else { out.put("prompt", json_text(item.field("question").text() ?? "Question")) }
     out.put("kind", json_text(kind))
     out.put_text("header", item.field("header").text())
     if shown is .Some(all) { out.put("choices", json_list(["{\"id\":${json_text(choice.id)},\"label\":${json_text(choice.label)}}" for choice in all])) }
@@ -704,22 +797,27 @@ priv fn map_question(parent: str, item: Term, index: u64, quiz: bool) -> str fai
     out.put_texts("correctMatches", matches)
     out.put_text("level", item.field("level").text())
     if item.field("correctAnswer").text() is .Some(answer) {
-        let known = if choices is .Some(all) { if problem is .Fields { .. } { answer } else { choice_named(answer, all, "correctAnswer")? } } else { answer }
+        let known = if choices is .Some(all) { if sum.is_some() { answer } else { choice_named(answer, all, "correctAnswer")? } } else { answer }
         out.put("correctAnswer", json_text(known))
     }
     if !ordering { if key is .Some(given) { out.put("correctAnswers", json_texts(choices_named(given, choices, "correctAnswers")?)) } }
     out.put_text("explanation", item.field("explanation").text())
     out.put_text("rubric", item.field("rubric").text())
     for name in ["timeLimit", "min", "max", "step"] { out.put_number(name, item.field(name).number()) }
+    let cited = [one.json() for one in item.field("citations").list()]
+    cited.retain { one => read_citation(std.json.Value.parse(one) ?? .Null).is_some() }
+    cited.truncate(MAX_CITATIONS)
+    if !cited.is_empty() { out.put("citations", json_list(cited)) }
     out.finish()
 }
 
-/// What a checked sum asks for.
-priv fn math_prompt(problem: Term) -> str {
-    if problem.field("kind").text() == .Some("linear-equation") {
-        return "Solve for x: ${(problem.field("left").text() ?? "").trim()} = ${(problem.field("right").text() ?? "").trim()}"
-    }
-    "Calculate: ${(problem.field("expression").text() ?? "").trim()}"
+/// The sum of a question. A question whose own answer is wrong is not shown: a learner would be marked wrong for being
+/// right.
+priv fn checked_sum(item: Term) -> Sum fails { BadSource } {
+    let sum = read_sum(std.json.Value.parse(item.field("mathProblem").json()) ?? .Null) ?? { fail bad(.Invalid, "Invalid mathProblem. Supply supported arithmetic or a linear equation.") }
+    let check = sum.check(item.field("correctAnswer").text() ?? "")
+    if check.proof != .Right { fail bad(.Invalid, "Math question rejected: ${check.reason}") }
+    sum
 }
 
 /// The value as JSON.

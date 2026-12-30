@@ -1,0 +1,102 @@
+/// The names under which topics are filed. Quizzes, flashcards, remarks and priorities about one topic meet there, so every
+/// Keating app spells them the same way (`shared/pedagogy/topic-slug.ts`).
+namespace keating
+
+/// Some accented letter. No key keeps one, so it does not matter which.
+const ACCENTED_LETTER: std.text.Char = 0xe9
+
+/// Letters of the Latin script and signs of formulas, as ranges.
+const LATIN: [(u32, u32); 15] = [
+    (0xaa, 0xaa), (0xba, 0xba), (0xc0, 0x24f), (0x250, 0x36f), (0x1d00, 0x1dbf), (0x1e00, 0x1eff), (0x2071, 0x209c), (0x2100, 0x2188), (0x2c60, 0x2c7f),
+    (0xa722, 0xa7ff), (0xab30, 0xab6f), (0xfb00, 0xfb06), (0xff21, 0xff3a), (0xff41, 0xff5a), (0x1d400, 0x1d7ff),
+]
+
+priv fn is_accent(sign: std.text.Char) -> bool { sign >= 0x300 && sign <= 0x36f }
+
+/// Whether a sign changes the letter before it, as the vowels of many scripts do.
+priv fn is_mark(sign: std.text.Char) -> bool {
+    // These hold letters together or colour a picture.
+    if sign < 0x300 || sign == 0x200c || sign == 0x200d || (sign >= 0x1f3fb && sign <= 0x1f3ff) { return false }
+    let pair = "a"
+    pair.push_char(sign)
+    std.text.next_grapheme(pair, 0) == pair.len()
+}
+
+priv fn is_foreign(letter: std.text.Char) -> bool {
+    if letter < 0x80 || !std.text.is_alphabetic(letter) { return false }
+    for (first, last) in LATIN { if letter >= first && letter <= last { return false } }
+    true
+}
+
+priv fn is_plain(letter: std.text.Char) -> bool { (letter >= 'a' && letter <= 'z') || (letter >= '0' && letter <= '9') }
+
+/// A name in small letters. A plain letter with its accent behind it counts as the one accented letter most people write.
+priv fn small_signs(name: str) -> Vec<std.text.Char> {
+    let all: Vec<std.text.Char> = []
+    for sign in name.chars() {
+        let last: std.text.Char = if all.is_empty() { ' ' } else { all[all.len() - 1] }
+        // A capital I with its dot becomes two signs.
+        if sign == 0x130 { for small in "i\u{307}".chars() { all.push(small) } } else if is_accent(sign) && last < 0x80 && std.text.is_alphabetic(last) { all[all.len() - 1] = ACCENTED_LETTER } else { all.push(std.text.lower_char(sign)) }
+    }
+    all
+}
+
+/// `c++` and `c#` are not `c`.
+priv fn spelled_out(signs: Vec<std.text.Char>) -> Vec<std.text.Char> {
+    let all: Vec<std.text.Char> = []
+    let at: u64 = 0
+    while at < signs.len() {
+        let sign = signs[at]
+        let alone = sign >= 'a' && sign <= 'z' && (at == 0 || !std.text.is_alphanumeric(signs[at - 1]))
+        let sharp = alone && at + 1 < signs.len() && signs[at + 1] == '#'
+        let plus = alone && at + 2 < signs.len() && signs[at + 1] == '+' && signs[at + 2] == '+'
+        all.push(sign)
+        if sharp || plus { for letter in (if sharp { " sharp " } else { " plus plus " }).chars() { all.push(letter) } }
+        at += if plus { 3 } else if sharp { 2 } else { 1 }
+    }
+    all
+}
+
+/// The words that are made of such signs, with hyphens between them.
+priv fn hyphened(signs: Vec<std.text.Char>, belongs: std.text.Char -> bool) -> str {
+    let out = ""
+    let gap = false
+    for sign in signs {
+        if !belongs(sign) {
+            gap = true
+            continue
+        }
+        if gap && !out.is_empty() { out.push("-") }
+        gap = false
+        out.push_char(sign)
+    }
+    out
+}
+
+/// Words joined by hyphens. A name in the Latin script keeps its plain letters, and one with letters of another script
+/// keeps all of them.
+pub fn topic_slug(name: str) -> str {
+    let signs = spelled_out(small_signs(name))
+    if signs.any({ sign => is_foreign(sign) }) { hyphened(signs, { sign => std.text.is_alphanumeric(sign) || is_mark(sign) }) } else { hyphened(signs, is_plain) }
+}
+
+/// Two names mean one topic when their keys are the same.
+pub fn topic_key(name: str) -> str {
+    let slug = topic_slug(name)
+    if slug.is_empty() { js_trim(name).lower() } else { slug }
+}
+
+/// One name for each topic with its key, in the order in which the topics come. A name that somebody wrote takes the
+/// place of a bare key.
+pub fn topic_labels(names: Vec<str>) -> Vec<(str, str)> {
+    let labels: Vec<(str, str)> = []
+    let places: std.Map<str, u64> = std.Map.new()
+    for name in names {
+        let key = topic_key(name)
+        if places.lookup_str(key) is .Some(at) { if labels[at].1 == key { labels[at] = (key, name.clone()) } } else {
+            places.insert(key.clone(), labels.len())
+            labels.push((key, name.clone()))
+        }
+    }
+    labels
+}

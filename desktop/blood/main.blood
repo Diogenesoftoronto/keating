@@ -5,9 +5,9 @@ namespace keating
 const APP_ID: str = "help.keating.desktop"
 const SUM_FONT: str = "NotoSansMath-Regular.ttf"
 /// Keating's typefaces, which come with the app. Everything else is written in the system's own.
-const FONTS: [str; 8] = [
+const FONTS: [str; 7] = [
     SUM_FONT,
-    "KeatingBroadside-Regular.ttf", "KeatingMargin-Regular.ttf", "JetBrainsMono-Regular.ttf", "JetBrainsMono-Medium.ttf", "JetBrainsMono-SemiBold.ttf",
+    "KeatingBroadside-Regular.ttf", "JetBrainsMono-Regular.ttf", "JetBrainsMono-Medium.ttf", "JetBrainsMono-SemiBold.ttf",
     "JetBrainsMono-Bold.ttf", "SpaceMono-Regular.ttf",
 ]
 /// Requests for the workspace's files that are looked at side by side.
@@ -51,7 +51,7 @@ priv fn random_uuid() -> str needs { std.sys.Random } {
     "${hex[..8]}-${hex[8..12]}-${hex[12..16]}-${hex[16..20]}-${hex[20..]}"
 }
 
-priv fn moment() -> Moment needs { std.sys.Clock, std.sys.Random } { Moment { at: now_ms(), fresh: random_uuid() } }
+priv fn moment() -> Moment needs { std.sys.Clock, std.sys.Random } { Moment { at: now_ms(), now: std.sys.Clock.now() / 1_000_000, fresh: random_uuid() } }
 
 /// Brings the window up to date with what the app knows.
 priv fn draw(app: App, mut painter: Painter, mut title: str) needs { Window } {
@@ -73,14 +73,13 @@ priv fn run() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Net, std
     let secret = user_secret(places.data)?
     let remembered = read_remembered(places.data)
     let parent = std.sys.Env.vars()
-    let known = providers(parent)
+    let known = read_providers(std.json.Value.parse(resource(places.resources, "models.json")?) ?? .Null, parent)
     let system = resource(places.resources, "tutor.md")?
-    let model = read_model(std.json.Value.parse(remembered.model) ?? .Null, known)
     let zone = std.sys.Clock.zone_offset(std.sys.Clock.wall()) ?? 0
     let folder = std.path.join(places.resources, "fonts")
     // Without this one the app still starts, and writes sums in plain words.
     let sums = if move (try std.sys.Fs.read(std.path.join(folder, SUM_FONT))).ok() is .Some(bytes) { SumFont.read(bytes) } else { SumFont.none() }
-    let app = App.new(known, opening_calls(places, secret), system, model, remembered.theme, remembered.folders, move sums, zone)
+    let app = App.new(known, opening_calls(places, secret), system, remembered, move sums, zone)
     let fonts = [std.path.join(folder, name) for name in FONTS]
     Window.open(WindowOptions { id: APP_ID, title: "Keating", size: remembered.size, fonts, shortcuts: shortcuts() })?
     defer Window.close()
@@ -106,6 +105,9 @@ priv fn run() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Net, std
     let lookups: std.sync.Channel<ReadOrder> = std.sync.Channel.unbounded()
     let child = std.sync.Mutex.new(ReaderChild.none())
     let reader: Vec<str> = [std.path.join(places.resources, "node"), std.path.join(places.resources, "reader/reader.js")]
+    let doors: std.sync.Channel<std.os.Fd> = std.sync.Channel.unbounded()
+    let pages: Vec<ShownPage> = []
+    let shown = std.sync.Mutex.new(move pages)
     scope {
         let doorman = fork { answer_bell(bell, stopped, news) }
         let listener = fork { Host.listen(line, news) }
@@ -115,19 +117,21 @@ priv fn run() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Net, std
         let runners = [fork { run_programs(orders, programs, news) } for _ in 0..MAX_RUNNING]
         let messengers = [fork { run_web(questions, news) } for _ in 0..WEB_TASKS]
         let librarian = fork { run_reader(reader, host_environment(parent), lookups, child, news) }
+        let porter = fork { serve_pages(doors, stopped, shown) }
+        // Where the browser finds the pages. There is no door before the first one.
+        let door: u16 = 0
         let running = true
         let closed_at: Option<u64> = .None
         while running {
-            let left: i32 = if closed_at is .Some(at) { (CLOSE_MS - std.num.min(CLOSE_MS, (std.sys.Clock.now() - at) / 1_000_000)).to_i32() } else { -1 }
+            let left: i32 = if closed_at is .Some(at) { (CLOSE_MS - std.num.min(CLOSE_MS, (std.sys.Clock.now() - at) / 1_000_000)).to_i32() } else if app.next_change() is .Some(ms) { std.num.clamp(ms, 1, 60_000).to_i32() } else { -1 }
             if left == 0 { break }
             let event = Window.next(left)
-            let changed = !(event is .Quiet)
-            let acts = app.on_event(mut painter, event, moment())
-            while move news.try_recv().ok() is .Some(item) {
-                acts.append_move(app.on_news(move item, moment()))
-                changed = true
-            }
-            if changed && closed_at.is_none() { draw(app, mut painter, mut title) }
+            // An answer that comes after the end of its time is late.
+            let acts = app.keep_time(moment())
+            acts.append_move(app.on_event(mut painter, event, moment()))
+            while move news.try_recv().ok() is .Some(item) { acts.append_move(app.on_news(move item, moment())) }
+            acts.append_move(app.keep_time(moment()))
+            if closed_at.is_none() { draw(app, mut painter, mut title) }
             for act in move acts {
                 match move act {
                     .ToHost { line: text } => { let _ = lines.send(text) },
@@ -142,11 +146,16 @@ priv fn run() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Net, std
                     .StopReading { codebase } => child.with { one => one.want(codebase) },
                     .ChooseFolder => Window.choose(),
                     .Browse { address } => open_in_browser(address),
+                    .ShowPage { page, dark } => show_in_browser(places.resources, page, dark, mut door, doors, shown),
                     .Copy { text } => Window.copy(text),
                     .Announce { text } => Window.announce(text),
                     .Focus { key } => {
                         let part = painter.find(key)
-                        if part != 0 { Window.focus(part) }
+                        if part != 0 { Window.focus(part, false) }
+                    },
+                    .Regain { key } => {
+                        let part = painter.find(key)
+                        if part != 0 { Window.focus(part, true) }
                     },
                     .Reveal { key } => {
                         let part = painter.find(key)
@@ -181,6 +190,8 @@ priv fn run() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Net, std
         for task in move messengers { std.tasks.Task.join_ok(move task) }
         std.sys.Net.shutdown_write(stop) ?? ()
         std.tasks.Task.join_ok(move doorman)
+        std.sync.Channel.close(doors)
+        std.tasks.Task.join_ok(move porter)
         Keyring.stop()
         std.sync.Channel.close(credentials)
         std.sync.Channel.close(answers)
@@ -200,6 +211,8 @@ priv fn run() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Net, std
     std.sync.Channel.release(move answers)
     std.sync.Channel.release(move questions)
     std.sync.Channel.release(move lookups)
+    std.sync.Channel.close_drain(move doors, { move one => std.sys.Net.close_quiet(move one) })
+    let _ = std.sync.Mutex.into_inner(move shown)
     let _ = std.sync.Mutex.into_inner(move child)
     let _ = std.sync.Mutex.into_inner(move programs)
     remember(places.data, app, remembered.size, size)
@@ -209,9 +222,28 @@ priv fn run() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Net, std
 /// it, so `before` counts then. Nothing in this file is worth stopping for.
 priv fn remember(data: str, app: App, before: Size, size: Size) needs { std.sys.Fs, std.sys.Stdio } {
     let kept = if size.filled { Size { width: before.width, height: before.height, filled: true } } else { size }
-    try { write_remembered(data, Remembered { size: kept, model: if app.model is .Some(model) { model.json() } else { "" }, theme: app.theme, folders: app.desk.recent.clone() })? } catch {
+    try { write_remembered(data, Remembered { size: kept, model: app.kept_model(), thinking: app.thinking.clone(), theme: app.theme, folders: app.desk.recent.clone() })? } catch {
         std.sys.IoError { kind, .. } => std.sys.Stdio.eprintln("keating: the choices could not be kept: $kind."),
     }
+}
+
+/// Opens a page that a tutor wrote in the system's browser. This app gives it to the browser itself, because some browsers
+/// may not read the files of other programs.
+priv fn show_in_browser(resources: str, page: TutorPage, dark: bool, mut door: u16, doors: std.sync.Channel<std.os.Fd>, shown: std.sync.Mutex<Vec<ShownPage>>) needs { std.sys.Fs, std.sys.Net, std.sys.Random, std.sys.Process, std.sys.Stdio } {
+    let problem = try {
+        let .Some((document, policy)) = page.document(resource(resources, "page.html")?, resource(resources, "page-policies.json")?, dark) else { fail CannotStart { message: "Keating's own page is damaged. Install the app again." } }
+        if door == 0 { door = open_page_door(doors)? }
+        let address = std.enc.hex_str(std.sys.Random.bytes(16)?)
+        let place = "http://127.0.0.1:$door/$address"
+        shown.with { all => show_page(mut all, ShownPage { address: address.clone(), document: document.clone(), policy: policy.clone() }) }
+        open_in_browser(place)
+        return
+    } catch {
+        CannotStart { message } => message,
+        std.sys.IoError { kind, .. } => "the page could not be given to the browser: $kind.",
+        std.os.Errno { code } => "the page could not be given to the browser: error $code.",
+    }
+    std.sys.Stdio.eprintln("keating: $problem")
 }
 
 /// Hands an address to the system's browser. The shell in between ends at once, so nothing stays with the app,

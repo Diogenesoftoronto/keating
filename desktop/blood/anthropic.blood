@@ -1,0 +1,199 @@
+/// Anthropic's way of asking, which a few others have taken over: what is asked, and how the reply comes.
+namespace keating
+
+const KEPT: str = "{\"type\":\"ephemeral\"}"
+
+/// What Anthropic is asked.
+pub fn anthropic_body(model: Model, facts: std.json.Value, brief: Brief, messages: Vec<std.json.Value>) -> str {
+    let own = field_of(facts, "compat")
+    let thinks = brief.thinking != "off"
+    let adaptive = is_on(own, "forceAdaptiveThinking")
+    let longest = count_at(facts, "maxTokens")
+    if longest == 0 { longest = USUAL_REPLY }
+    let limit = room_for(model, brief, messages, if brief.most == 0 { longest } else { brief.most })
+    let budget: u64 = 0
+    if thinks && !adaptive {
+        // Thinking counts as a part of the answer, so the limit grows by it.
+        let wanted = thinking_budget(brief.thinking, 1_000_000)
+        let whole = std.num.min(longest, limit + wanted)
+        budget = if whole <= wanted { thinking_budget(brief.thinking, whole) } else { wanted }
+        limit = room_for(model, brief, messages, whole)
+        budget = std.num.min(budget, if limit > ROOM_FOR_ANSWER { limit - ROOM_FOR_ANSWER } else { 0 })
+    }
+    let fields: Vec<(str, str)> = [("model", json_text(model.id)), ("messages", json_list(anthropic_turns(model, own, messages))), ("max_tokens", "$limit"), ("stream", "true")]
+    if !brief.system.is_empty() { fields.push(("system", "[${with_mark(text_part(brief.system))}]")) }
+    if !brief.tools.is_empty() { fields.push(("tools", json_list(anthropic_tools(own, brief.tools)))) }
+    if model.thinks {
+        if thinks && adaptive {
+            fields.push(("thinking", "{\"type\":\"adaptive\",\"display\":\"summarized\"}"))
+            fields.push(("output_config", "{\"effort\":${json_text(effort_of(facts, brief.thinking))}}"))
+        } else if thinks {
+            fields.push(("thinking", "{\"type\":\"enabled\",\"budget_tokens\":${if budget == 0 { ROOM_FOR_ANSWER } else { budget }},\"display\":\"summarized\"}"))
+        } else if level_name(facts, "off") != .Some("") { fields.push(("thinking", "{\"type\":\"disabled\"}")) }
+    }
+    // They answer when this one refuses.
+    let others = ["{\"model\":${json_text(text_at(one, "model"))}}" for one in values_at(own, "allowedFallbackModels")]
+    if !others.is_empty() { fields.push(("fallbacks", json_list(others))) }
+    fields_json(fields)
+}
+
+priv fn effort_of(facts: std.json.Value, level: str) -> str {
+    let named: str = level_name(facts, level) ?? ""
+    if !named.is_empty() { return named }
+    match level { "minimal" | "low" => "low", "medium" => "medium", _ => "high" }
+}
+
+priv fn anthropic_tools(own: std.json.Value, tools: Vec<Tool>) -> Vec<str> {
+    let all: Vec<str> = []
+    for tool in tools {
+        let schema = std.json.Value.parse(tool.schema) ?? .Null
+        let (properties, required) = (field_of(schema, "properties"), field_of(schema, "required"))
+        let fields: Vec<(str, str)> = [("name", json_text(tool.name)), ("description", json_text(tool.about))]
+        if said_or(own, "supportsEagerToolInputStreaming", true) { fields.push(("eager_input_streaming", "true")) }
+        fields.push(("input_schema", "{\"type\":\"object\",\"properties\":${if properties.is_null() { "{}" } else { properties.encode() }},\"required\":${if required.is_null() { "[]" } else { required.encode() }}}"))
+        all.push(fields_json(fields))
+    }
+    // Marks go to the last tool and to the last words, so that the provider keeps all before them for a while.
+    if said_or(own, "supportsCacheControlOnTools", true) {
+        let last = all.pop() ?? { return [] }
+        all.push(with_mark(last))
+    }
+    all
+}
+
+/// Lets the provider keep everything up to this part, so that a long lesson costs less.
+priv fn with_mark(part: str) -> str { "${part[..part.len() - 1]},\"cache_control\":$KEPT}" }
+
+priv fn anthropic_turns(model: Model, own: std.json.Value, messages: Vec<std.json.Value>) -> Vec<str> {
+    let unsigned = is_on(own, "allowEmptySignature")
+    // Who speaks, and the parts.
+    let turns: Vec<(bool, Vec<str>)> = []
+    let after_result = false
+    for one in heard(messages, model) {
+        let parts: Vec<str> = []
+        match one.voice {
+            .Learner => {
+                for bit in one.bits {
+                    match bit {
+                        .Words { text } => if !js_trim(text).is_empty() { parts.push(text_part(text)) },
+                        .Picture { kind, data } => parts.push(anthropic_picture(kind, data)),
+                        _ => {},
+                    }
+                }
+            },
+            .Tutor => { for bit in one.bits { if anthropic_part(bit, unsigned) is .Some(part) { parts.push(part.clone()) } } },
+            .Tool => {
+                let result = anthropic_result(one)
+                // All results of one reply belong into one message.
+                if after_result {
+                    let last = turns.len() - 1
+                    turns[last].1.push(result)
+                    continue
+                }
+                parts.push(result)
+            },
+        }
+        after_result = one.voice == .Tool
+        if !parts.is_empty() { turns.push((one.voice != .Tutor, parts)) }
+    }
+    if !turns.is_empty() && turns[turns.len() - 1].0 {
+        let last = turns.len() - 1
+        let part = turns[last].1.pop() ?? "{}"
+        turns[last].1.push(with_mark(part))
+    }
+    ["{\"role\":\"${if learner { "user" } else { "assistant" }}\",\"content\":${json_list(parts)}}" for (learner, parts) in turns]
+}
+
+priv fn anthropic_picture(kind: str, data: str) -> str { "{\"type\":\"image\",\"source\":{\"type\":\"base64\",\"media_type\":${json_text(kind)},\"data\":${json_text(data)}}}" }
+
+priv fn anthropic_part(bit: Bit, unsigned: bool) -> Option<str> {
+    match bit {
+        .Words { text } => if js_trim(text).is_empty() { .None } else { .Some(text_part(text)) },
+        .Thought { text, seal, hidden } => {
+            if hidden { return .Some("{\"type\":\"redacted_thinking\",\"data\":${json_text(seal)}}") }
+            if js_trim(seal).is_empty() {
+                if js_trim(text).is_empty() { return .None }
+                if !unsigned { return .Some(text_part(text)) }
+            }
+            .Some("{\"type\":\"thinking\",\"thinking\":${json_text(text)},\"signature\":${json_text(js_trim(seal))}}")
+        },
+        .Call { id, name, arguments, .. } => .Some("{\"type\":\"tool_use\",\"id\":${json_text(id)},\"name\":${json_text(name)},\"input\":$arguments}"),
+        .Picture { .. } => .None,
+    }
+}
+
+priv fn anthropic_result(one: Utterance) -> str {
+    let texts = texts_of(one.bits)
+    let content: str = if one.bits.any({ bit => bit is .Picture { .. } }) {
+        let parts: Vec<str> = if texts.is_empty() { [text_part("(see attached image)")] } else { [] }
+        for bit in one.bits {
+            match bit { .Words { text } => parts.push(text_part(text)), .Picture { kind, data } => parts.push(anthropic_picture(kind, data)), _ => {} }
+        }
+        json_list(parts)
+    } else { json_text(std.text.join(texts, "\n")) }
+    "{\"type\":\"tool_result\",\"tool_use_id\":${json_text(one.call)},\"content\":$content,\"is_error\":${one.failed}}"
+}
+
+// ---- The reply ----
+
+pub fn Draft.take_anthropic(mut d: Draft, event: std.json.Value) {
+    let number = count_at(event, "index") + 1
+    match text_at(event, "type") {
+        "message_start" => {
+            let message = field_of(event, "message")
+            d.begun = true
+            d.id = text_at(message, "id")
+            d.writer = text_at(message, "model")
+            // A model that answers in place of the one that refused has its own price.
+            for other in values_at(field_of(std.json.Value.parse(d.model.kept) ?? .Null, "compat"), "allowedFallbackModels") {
+                if text_at(other, "model") == d.writer && text_at(other, "provider") == d.model.provider { d.prices = field_of(other, "cost") }
+            }
+            d.count(field_of(message, "usage"))
+            d.usage.an_hour = .Some(count_at(field_of(field_of(message, "usage"), "cache_creation"), "ephemeral_1h_input_tokens"))
+        },
+        "content_block_start" => {
+            let block = field_of(event, "content_block")
+            // Most send `{}` here and the arguments piece by piece. Some send them whole.
+            let given = field_of(block, "input")
+            d.pieces.push(match text_at(block, "type") {
+                "tool_use" => Piece { kind: .Call, id: text_at(block, "id"), name: text_at(block, "name"), arguments: if given.len() == 0 { "" } else { given.encode() }, number },
+                "thinking" => Piece { kind: .Thought, text: text_at(block, "thinking"), seal: text_at(block, "signature"), number },
+                "redacted_thinking" => Piece { kind: .Thought, text: "[Reasoning redacted]", seal: text_at(block, "data"), hidden: true, number },
+                "text" => Piece { text: text_at(block, "text"), number },
+                _ => { return },
+            })
+        },
+        "content_block_delta" => {
+            let at = d.pieces.find_index { piece => piece.number == number } ?? { return }
+            let delta = field_of(event, "delta")
+            match (text_at(delta, "type"), d.pieces[at].kind) {
+                ("text_delta", .Text) => d.pieces[at].text.push(text_at(delta, "text")),
+                ("thinking_delta", .Thought) => d.pieces[at].text.push(text_at(delta, "thinking")),
+                ("signature_delta", .Thought) => d.pieces[at].seal.push(text_at(delta, "signature")),
+                ("input_json_delta", .Call) => d.pieces[at].arguments.push(text_at(delta, "partial_json")),
+                _ => {},
+            }
+        },
+        "content_block_stop" => for at in 0..d.pieces.len() { if d.pieces[at].number == number { d.pieces[at].number = 0 } },
+        "message_delta" => {
+            let delta = field_of(event, "delta")
+            if !text_at(delta, "stop_reason").is_empty() { d.end = text_at(delta, "stop_reason") }
+            let why = text_at(field_of(delta, "stop_details"), "explanation")
+            if d.end == "refusal" && !why.is_empty() { d.problem = why }
+            d.count(field_of(event, "usage"))
+        },
+        "message_stop" => { d.over = true },
+        "error" => d.fail_with(field_of(event, "error")),
+        _ => {},
+    }
+}
+
+/// Anthropic counts the tokens at the start and again at the end.
+priv fn Draft.count(mut d: Draft, usage: std.json.Value) {
+    if field_of(usage, "input_tokens").is_number() { d.usage.input = count_at(usage, "input_tokens") }
+    if field_of(usage, "output_tokens").is_number() { d.usage.output = count_at(usage, "output_tokens") }
+    if field_of(usage, "cache_read_input_tokens").is_number() { d.usage.read = count_at(usage, "cache_read_input_tokens") }
+    if field_of(usage, "cache_creation_input_tokens").is_number() { d.usage.written = count_at(usage, "cache_creation_input_tokens") }
+    let details = field_of(usage, "output_tokens_details")
+    if field_of(details, "thinking_tokens").is_number() { d.usage.thought = .Some(count_at(details, "thinking_tokens")) }
+}
