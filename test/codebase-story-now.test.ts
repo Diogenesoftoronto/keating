@@ -59,6 +59,14 @@ describe("where the parts are going", () => {
     expect(of("src/tides")!.text).toMatch(/^(?:At least \w+|\w+) of its \S+ changes since January 2025 mended something\.$/);
   });
 
+  test("names the day of the last change in a project young enough to be counted in weeks", () => {
+    // A Thursday. Its week began on 31 March, when the clock still changed.
+    const young = [...work("2025-03-03", many(4, "Draw the board"), QUAY, 7), ...work("2025-04-03", ["Know summer time"], TIME)].reverse();
+    const { pulse, direction: { parts } } = tell({ commits: young, readAt: "2026-03-01T00:00:00Z" });
+    expect(pulse.step).toBe("week");
+    expect(parts.find(({ module }) => module === "src/time")!.text).toBe("Three parts lean on it, and it has not changed since 3 April 2025.");
+  });
+
   test("calls nothing busy that nobody has touched for months", () => {
     const asleep = tell({ readAt: "2026-12-01T00:00:00Z" }).direction.parts;
     expect(asleep.map(({ trend }) => trend)).not.toContain("busy");

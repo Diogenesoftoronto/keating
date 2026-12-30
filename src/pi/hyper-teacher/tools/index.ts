@@ -3,6 +3,7 @@ import { selfEvaluationTools } from "./self-evaluation.js";
 import { selfEvolutionTools } from "./self-evolution.js";
 import { feedbackTools } from "./feedback.js";
 import { goalTools } from "./goals.js";
+import { codebaseTools } from "./codebase.js";
 import { learnerMemoryTools } from "./learner-memory.js";
 import { createCliTutorConsultationTools } from "./tutor.js";
 
@@ -19,6 +20,7 @@ export function registerKeatingTools(pi: any): void {
     ...feedbackTools,
     ...goalTools,
     ...learnerMemoryTools,
+    ...codebaseTools,
     ...createCliTutorConsultationTools(),
   ];
 

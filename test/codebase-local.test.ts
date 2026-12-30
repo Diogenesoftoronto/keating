@@ -100,6 +100,19 @@ describe("a folder that git looks after", () => {
 });
 
 describe("a folder somebody works in", () => {
+  test("is not made another by the settings Keating puts there, until they are committed", async () => {
+    const work = join(home, "settled");
+    git(home, ["clone", "--quiet", shelf, work]);
+    write(work, { "keating.config.json": "{}" });
+    expect(await createLocalSource(work).describe()).toMatchObject({ sha: ids[2]! });
+    expect(await listed(createLocalSource(work))).not.toContain("keating.config.json");
+    git(work, ["add", "keating.config.json"]);
+    git(work, ["-c", "user.name=Mira Olsen", "-c", "user.email=mira@example.org", "commit", "-q", "-m", "Settle"]);
+    expect(await listed(createLocalSource(work))).toContain("keating.config.json");
+    rmSync(join(work, ".git"), { recursive: true });
+    expect(await listed(createLocalSource(work))).not.toContain("keating.config.json");
+  });
+
   test("has new files, not ignored ones, and an id of its own until all is committed", async () => {
     const work = join(home, "work");
     git(home, ["clone", "--quiet", shelf, work]);

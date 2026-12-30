@@ -81,7 +81,7 @@ function printUsage(): void {
   console.log(`  ${color.sepia}--profile=name${color.reset}  Select .keating/profiles/name.json with separate learner history`);
   console.log(`  ${color.sepia}--list-models, --continue, --model …${color.reset}  Whatever begins with a dash and stands in place of a command goes to Pi, which runs the shell`);
   console.log("");
-  console.log("--help works after sync, login, logout, web, profile, explain, codebase, openui-diagnostics, teaching-bench, auto-improve and learning-check.");
+  console.log("--help works after tui, sync, login, logout, web, profile, explain, codebase, openui-diagnostics, teaching-bench, auto-improve and learning-check.");
   console.log("Most other commands take it as their input.");
   console.log("");
 }
@@ -917,6 +917,11 @@ async function runSelectedCommand(rawArgs: string[]): Promise<void> {
       return;
     }
     case "tui": {
+      if (args.includes("--help") || args.includes("-h")) {
+        const { TUI_HELP } = await import("../tui/help.js");
+        console.log(TUI_HELP);
+        return;
+      }
       const result = await launchAccountSyncedShell(cwd, [], async (selectedCwd, sessionArgs) => {
         const directoryIndex = sessionArgs.lastIndexOf("--session-dir");
         const accountDirectory = directoryIndex >= 0 ? sessionArgs[directoryIndex + 1] : undefined;

@@ -191,6 +191,14 @@ export function analyseC(original: SourceText): FileFacts {
   // A definition stands for the forward declaration above it.
   const defined = new Map(symbols.filter((symbol) => symbol.endLine > symbol.line || !isHeader).map((symbol) => [`${symbol.parent ?? ""}.${symbol.name}.${symbol.kind}`, symbol]));
   const kept = symbols.filter((symbol) => { const other = defined.get(`${symbol.parent ?? ""}.${symbol.name}.${symbol.kind}`); return !other || other === symbol || other.line <= symbol.line || symbol.kind === "method"; });
-  const summary = fileSummary(source, (at) => !code.startsWith("namespace", at) && !/^extern\s*"/.test(code.slice(at, at + 12)));
+  /** Whether a comment is about the condition or setting for the compiler right below it. The guard around a header is neither. */
+  const isAboutSetting = (start: number, end: number): boolean => {
+    const next = /^[ \t]*\n[ \t]*#[ \t]*(\w+)[ \t]*([^\n]*)(?:\n[ \t]*#[ \t]*define[ \t]+(\w+))?/.exec(source.text.slice(end, end + 400));
+    if (!next || /^(?:include\w*|import|error|warning)$/.test(next[1]!) || (next[1] === "pragma" && next[2]!.startsWith("once"))) return false;
+    if (next[3] && /^if(?:ndef)?$/.test(next[1]!) && next[2]!.replace(/^!\s*defined\b/, "").replace(/[\s()]/g, "") === next[3]) return false;
+    // The long comment at the top speaks of the file, whatever follows it.
+    return start > 0 || !source.text.slice(start, end).includes("\n");
+  };
+  const summary = fileSummary(source, (at) => !code.startsWith("namespace", at) && !/^extern\s*"/.test(code.slice(at, at + 12)), isAboutSetting);
   return { symbols: kept, imports, ...(summary ? { summary } : {}), ...(mainLine ? { mainLine } : {}) };
 }

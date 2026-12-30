@@ -13,7 +13,7 @@ keating codebase tour sindresorhus/ky
 keating codebase quiz . --kind=trace
 ```
 
-[In the terminal](codebase-learning.md#in-the-terminal) has the rest. The same in code:
+[On the command line](codebase-learning.md#on-the-command-line) has the rest. The same in code:
 
 ```ts
 import { buildCodebaseIndex, buildQuestions, buildTour, createRepoSource, parseRepoRef } from "../shared/codebase/index.js";

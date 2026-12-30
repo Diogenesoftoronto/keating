@@ -1,15 +1,5 @@
-export type SrsRating = 0 | 1 | 2 | 3;
-
-/** Canonical persisted and runtime SM-2 state for a Keating flashcard. */
-export interface CardSrsState {
-	ease: number;
-	intervalDays: number;
-	reps: number;
-	lapses: number;
-	dueAt: number;
-	lastReviewedAt: number;
-	lastRating: SrsRating | null;
-}
+import type { CardSrsState } from "../../../shared/srs.js";
+export type { CardSrsState, SrsRating } from "../../../shared/srs.js";
 
 /** Storage-facing compatibility name for the canonical card state. */
 export type FlashcardSrsState = CardSrsState;

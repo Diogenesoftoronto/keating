@@ -28,12 +28,6 @@ export interface TuiCourse {
   updatedAt?: string;
 }
 
-export interface TuiCourseSearchResult {
-  course: TuiCourse;
-  lesson?: TuiCourseLesson;
-  score: number;
-}
-
 function record(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 }
@@ -170,23 +164,6 @@ export async function listTuiCourses(cwd: string, options: TuiCourseFetchOptions
 
 export function courseLessons(course: TuiCourse): Array<{ module: TuiCourseModule; lesson: TuiCourseLesson }> {
   return course.modules.flatMap((module) => module.lessons.map((lesson) => ({ module, lesson })));
-}
-
-export function searchTuiCourses(courses: readonly TuiCourse[], query: string, limit = 25): TuiCourseSearchResult[] {
-  const tokens = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
-  if (tokens.length === 0) return courses.slice(0, limit).map((course) => ({ course, score: 0 }));
-  const results: TuiCourseSearchResult[] = [];
-  for (const course of courses) {
-    const courseText = `${course.title} ${course.description ?? ""}`.toLowerCase();
-    const courseMatches = tokens.every((token) => courseText.includes(token));
-    if (courseMatches) results.push({ course, score: 100 + (course.title.toLowerCase().startsWith(tokens[0]!) ? 20 : 0) });
-    for (const { lesson, module } of courseLessons(course)) {
-      const lessonText = `${lesson.title} ${lesson.summary ?? ""} ${lesson.reading ?? ""} ${module.title}`.toLowerCase();
-      if (!tokens.every((token) => lessonText.includes(token))) continue;
-      results.push({ course, lesson, score: 70 + (lesson.title.toLowerCase().startsWith(tokens[0]!) ? 20 : 0) });
-    }
-  }
-  return results.sort((left, right) => right.score - left.score || left.course.title.localeCompare(right.course.title)).slice(0, limit);
 }
 
 export function courseOption(course: TuiCourse, index: number): string {
