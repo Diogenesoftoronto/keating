@@ -56,7 +56,7 @@ export function sentencesOf(text: string): string[] {
   const out: string[] = [];
   let from = 0;
   // The number of a note may stand right after the full stop.
-  for (const match of text.matchAll(/[.?!]["”’)\]]*(?:(?<=\p{L}[.?!]["”’)\]]*)\d{1,3}(?:[,–-]\d{1,3})*)?\s+(?=["“‘([]*[\p{Lu}\d])/gu)) {
+  for (const match of text.matchAll(/[.?!]["”’)\]]*(?:(?<=\p{L}[.?!]["”’)\]]*)\d{1,3}(?:[,–-]\d{1,3})*)?\s+(?=["“‘([]*[\p{Lu}\d])|(?:[。！？]|．(?!\d))[」』）”’)]*\s*/gu)) {
     const before = text.slice(from, match.index + 1);
     if (/(?:\b(?:al|Fig|Figs|Eq|Eqs|Ref|Refs|Sec|Tab|vs|cf|e\.g|i\.e|etc|resp|approx|ca|Dr|Prof|St|No|Vol|pp|ed|eds)|(?:^|[\s(])\p{Lu})\.$/u.test(before)) continue;
     out.push(text.slice(from, match.index + match[0].length).trim());

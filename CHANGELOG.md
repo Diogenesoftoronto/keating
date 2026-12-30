@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Open a paper by its link, DOI or arXiv number, or choose a PDF, at `/papers`. Its text is set in one column, with the sections, figures and sources at hand.
 - Guess what the authors found before you read it, say a passage in your own words, and answer questions that the paper's own words settle. The tutor cites the page behind what it says.
+- Papers in Chinese and Japanese are read the same way, with their sections, tables and figures.
 - An open index of 29 papers that anyone may share, grouped by the question they help to answer. An AI model wrote its descriptions and questions, no person has gone through them yet, and the page says so.
 
 ### Courses, games and review

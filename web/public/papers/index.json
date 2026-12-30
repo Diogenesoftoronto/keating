@@ -1492,7 +1492,7 @@
 				"sha256": "f4e5a6bbbe0d87459997fffe892f8be485e33903cc71f923c2884639fbf96401"
 			},
 			"pages": 11,
-			"words": 4690,
+			"words": 4692,
 			"level": 2,
 			"before": [
 				"That a neural network handles words as numbers and is given a fixed list of them",

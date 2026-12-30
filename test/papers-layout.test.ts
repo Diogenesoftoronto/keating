@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 import { seededRandom } from "../shared/codebase/hash.js";
-import { countWords, findQuote, locatePassage, readFigures, readHeading, readLayout, readSections, sectionAt, sectionBlocks, sentencesOf, structureQuestions, type Bookmark, type PageText, type PaperPage, type TextRun } from "../shared/papers/index.js";
+import { countWords, findQuote, locatePassage, mentionReader, readFigures, readHeading, readLayout, readSections, sectionAt, sectionBlocks, sentencesOf, structureQuestions, type Bookmark, type PageText, type PaperPage, type TextRun } from "../shared/papers/index.js";
 
 const WIDTH = 612;
 const HEIGHT = 792;
@@ -593,6 +593,38 @@ describe("readLayout", () => {
       expect(readSections(read).length).toBeGreaterThan(0);
       expect(() => structureQuestions("key", read, readSections(read))).not.toThrow();
     }));
+  });
+});
+
+describe("Chinese and Japanese, which put no space between two words", () => {
+  const said = ["人は問いを立てることで深く学ぶ。", "答えを先に見ると、記憶に残りにくい。", "間をあけて思い出すと、長く覚えていられることが、多くの実験で示されている。", "本研究では、学習者が自分の言葉で説明する時間を設けた。", "その結果、二週間後の成績は対照群より高かった。", "図 1 に手順を示す。"];
+  const wide = (text: string, x: number, y: number, size = 10, font = "mincho"): TextRun => ({ text, x, y, width: text.length * size, size, font });
+  const text = (seed: number, count: number) => Array.from({ length: count }, (_, at) => said[(at * 5 + seed) % said.length]!).join("");
+  /** One part of the paper in a column: its name, and its text in lines of 23 letters. */
+  const part = (name: string, body: string, x: number, y: number) => [wide(name, x, y, 12, "gothic"), ...Array.from({ length: Math.ceil(body.length / 23) }, (_, at) => wide(body.slice(at * 23, (at + 1) * 23), x, y + 18 + at * 14))];
+  const read = readLayout([
+    page(1, [wide("思い出すことが学びを深める理由", 150, 90, 18, "gothic"), wide("山田 花子", 200, 120, 11), wide("佐藤 太郎", 330, 120, 11),
+      ...part("要旨", text(1, 8), 60, 160), ...part("1 はじめに", text(2, 10), 60, 330), ...part("2 方法", text(3, 16), 320, 160)]),
+    page(2, [...part("3 結果", text(4, 14), 60, 70), wide("手順", 380, 90, 8), wide("復習", 440, 110, 8), wide("図 1 思い出す練習の手順", 360, 160, 9), ...part("4 結論", text(5, 9), 320, 300), ...part("参考文献", "[1] 山田花子、佐藤太郎、学びと記憶、教育研究、2019。", 320, 480)]),
+  ]);
+  const blocks = read.flatMap((entry) => entry.blocks);
+
+  test("the lines of a paragraph are put together as they are, one column after the other", () => {
+    expect(blocks.filter(({ kind }) => kind === "paragraph").map((block) => block.text)).toEqual([text(1, 8), text(2, 10), text(3, 16), text(4, 14), text(5, 9)]);
+    expect(blocks.find(({ kind }) => kind === "title")?.text).toBe("思い出すことが学びを深める理由");
+  });
+
+  test("its parts have the names that are printed over them, and as many words as it takes that long to read", () => {
+    const sections = readSections(read);
+    expect(sections.map(({ number = "", title, back = false }) => [number, title, back])).toEqual([["", "要旨", false], ["1", "はじめに", false], ["2", "方法", false], ["3", "結果", false], ["4", "結論", false], ["", "参考文献", true]]);
+    expect(countWords(read, sections)).toBeGreaterThan(400);
+    expect(sentencesOf(text(1, 8))).toHaveLength(8);
+  });
+
+  test("a figure is a picture with the words under it, and the text leads there", () => {
+    expect(readFigures(read)).toMatchObject([{ label: "Figure 1", page: 2, caption: "思い出す練習の手順" }]);
+    expect(blocks.filter(({ kind }) => kind === "figure").map(({ label }) => label)).toEqual(["Figure 1"]);
+    expect(mentionReader(read)("結果は図 1 に示す。").map(({ start, end, page: at }) => [start, end, at])).toEqual([[3, 6, 2]]);
   });
 });
 

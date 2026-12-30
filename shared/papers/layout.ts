@@ -11,6 +11,7 @@
  * same blocks, in the browser and in the script that builds the open index.
  */
 import type { Block, BlockKind, Bookmark, Box, PageText, PaperPage, TextRun } from "./types.js";
+import { UNSPACED, wordsOf } from "./unspaced.js";
 
 interface Line {
   text: string;
@@ -53,6 +54,7 @@ interface Setting {
   justified: boolean;
 }
 
+const UNSPACED_WORDS = new RegExp(`${UNSPACED.source}{6}`, "u");
 /** A gap wider than this many letter heights is a new column or cell, not a space. */
 const CELL_GAP = 1.2;
 const SPACE_GAP = 0.13;
@@ -60,15 +62,16 @@ const SPACE_GAP = 0.13;
 const ACROSS = -1;
 const MARGIN = -2;
 
-const MAIN = /^(?:abstract|summary|significance(?: statement)?|author summary|elife digest|introduction|background|related work|methods?|materials? and methods|patients and methods|methods and materials|experimental (?:procedures|setup)|experiments?|results?|results and discussion|findings|discussion|general discussion|limitations|conclusions?|concluding remarks|references(?: and notes)?|bibliography|literature cited|works cited|acknowledge?ments?|appendix|appendices|supporting information|supplementary (?:information|materials?)|data (?:and code )?availability(?: statement)?|code availability|author contributions|competing interests|ethics statement|funding)$/i;
-const REFERENCES = /^(?:references(?: and notes)?|bibliography|literature cited|works cited)$/i;
-const NUMBERED = /^(?:(\d{1,2}|[A-Z])((?:\.\d{1,2}){0,3})\.?|([IVX]{1,5})\.)\s+(?=[A-Z“"(])/;
+const MAIN = /^(?:abstract|summary|significance(?: statement)?|author summary|elife digest|introduction|background|related work|methods?|materials? and methods|patients and methods|methods and materials|experimental (?:procedures|setup)|experiments?|results?|results and discussion|findings|discussion|general discussion|limitations|conclusions?|concluding remarks|references(?: and notes)?|bibliography|literature cited|works cited|acknowledge?ments?|appendix|appendices|supporting information|supplementary (?:information|materials?)|data (?:and code )?availability(?: statement)?|code availability|author contributions|competing interests|ethics statement|funding|要\s*旨|要\s*約|概\s*要|抄\s*録|摘\s*要|はじめに|緒\s*言|序\s*論|引\s*言|前\s*言|绪论|緒論|方法|実験|实验|實驗|結果|结果|考察|讨论|討論|結論|结论|まとめ|おわりに|总结|總結|謝辞|致谢|致謝|参考文献|引用文献|參考文獻)$/i;
+const REFERENCES = /^(?:references(?: and notes)?|bibliography|literature cited|works cited|参考文献|引用文献|參考文獻)$/i;
+const NUMBERED = /^(?:(\d{1,2}|[A-Z])((?:\.\d{1,2}){0,3})\.?|([IVX]{1,5})\.)\s+(?=[A-Z“"(\p{sc=Han}\p{sc=Hira}\p{sc=Kana}])/u;
 const ROMAN = /^[IVX]{2,5}\.\s/;
 /** A number no label in a drawing has. */
-const FIRMLY_NUMBERED = /^(?:\d{1,2}(?:\.\d{1,2}){0,3}\.?|[IVX]{1,5}\.|[A-Z]\.|[A-Z](?:\.\d{1,2})+\.?)\s+[A-Z][\p{L}-]{2}/u;
+const FIRMLY_NUMBERED = /^(?:\d{1,2}(?:\.\d{1,2}){0,3}\.?|[IVX]{1,5}\.|[A-Z]\.|[A-Z](?:\.\d{1,2})+\.?)\s+(?:[A-Z][\p{L}-]{2}|[\p{sc=Han}\p{sc=Hira}\p{sc=Kana}]{2})/u;
 /** The number of a section, by itself. */
 const SECTION_NUMBER = /^(?:\d{1,2}(?:\.\d{1,2}){0,3}|[A-Z](?:\.\d{1,2}){0,3}|[IVX]{1,5})\.?$/;
-const CAPTION = /^((?:Supplementary |Extended Data )?(?:Figure|FIGURE|Fig\.?|FIG\.?|Table|TABLE|Box|BOX|Algorithm|Scheme|Chart|Listing|Exhibit|Plate))\s*([A-Z]?\d{1,3}[A-Z]?|[IVX]{1,4})(?:\s*[.:|]|\s*$|(?=\s+(?:[A-Z“"(]|[a-h][,.)]?\s+[A-Z(])))/;
+/** "Fig. 2", "Table 1:", "図 3 …". What goes on with a small word is a sentence about it: "Figure 2 shows", "図 3 に示す". */
+const CAPTION = /^((?:Supplementary |Extended Data )?(?:Figure|FIGURE|Fig\.?|FIG\.?|Table|TABLE|Box|BOX|Algorithm|Scheme|Chart|Listing|Exhibit|Plate)|[図图圖表])\s*([A-Z]?\d{1,3}[A-Z]?|[IVX]{1,4})(?:\s*[.:|．：]|\s*$|(?=\s+(?:[A-Z“"(]|[a-h][,.)]?\s+[A-Z(]|(?<=^[図图圖表][\s\d]*)(?![にはでをのがともやかよへ中内所给給展显顯列示是为為和与與及])\S)))/u;
 const BULLET = /^[•▪■◦‣∙●]\s*/;
 const NUMBERED_ITEM = /^\(?(?:\d{1,2}|[a-z]|[ivx]{1,4})[.)]\s/;
 const ENDS_SENTENCE = /[.?!:;]["”’')\]\d,–-]*$/;
@@ -345,21 +348,21 @@ function withoutFurniture(pages: Array<{ page: PageText; lines: Line[] }>, body:
   const place = (line: Line) => `${Math.round(line.y)} ${letters(line.text).slice(0, 60)}`;
   const placed = new Map<string, number>();
   for (const { page, lines } of pages) for (const one of new Set(lines.filter((line) => (line.y < page.height * 0.14 || line.y > page.height * 0.86) && letters(line.text).length > 4).map(place))) placed.set(one, (placed.get(one) ?? 0) + 1);
-  const text = pages.map(({ lines }) => lines.filter((line) => line.text.length > 24 && near(line.size, body.size, body.size * 0.07) && /\p{Ll}{3}/u.test(line.text)))
+  const text = pages.map(({ lines }) => lines.filter((line) => isLong(line) && near(line.size, body.size, body.size * 0.07) && /\p{Ll}{3}/u.test(line.text)))
     .filter((lines) => lines.length > 12);
   // The first page has a title above its text, so it says nothing about where text starts.
   const first = quantile(text.slice(1).map((lines) => Math.min(...lines.map((line) => line.y))), 0.2);
   const last = quantile(text.map((lines) => Math.max(...lines.map((line) => line.y))), 0.8);
   for (const entry of pages) {
     // A line of the text has another one at its usual distance. A running head stands apart, or in letters of its own.
-    const goesOn = (line: Line) => line.text.length > 24 && near(line.size, body.size, body.size * 0.07) && line.font === body.font && entry.lines.some((other) => {
+    const goesOn = (line: Line) => isLong(line) && near(line.size, body.size, body.size * 0.07) && line.font === body.font && entry.lines.some((other) => {
       const step = line.y < entry.page.height / 2 ? other.y - line.y : line.y - other.y;
-      return step > 0.8 * line.size && step < 1.6 * line.size && other.font === line.font && near(other.size, line.size, 0.3) && near(other.x, line.x, 2 * line.size) && other.text.length > 24;
+      return step > 0.8 * line.size && step < 1.6 * line.size && other.font === line.font && near(other.size, line.size, 0.3) && near(other.x, line.x, 2 * line.size) && isLong(other);
     });
     // The last line of a reference may be all numbers, "47: 909–919.", but it stands right under the rest of it.
     const endsEntry = (line: Line) => /^\d[\d\s:.,–-]*\.$/.test(line.text) && entry.lines.some((other) => {
       const step = line.y - other.y;
-      return step > 0.8 * line.size && step < 1.6 * line.size && other.font === line.font && near(other.size, line.size, 0.3) && other.text.length > 24 && line.x > other.x - 2 * line.size && line.x < other.right;
+      return step > 0.8 * line.size && step < 1.6 * line.size && other.font === line.font && near(other.size, line.size, 0.3) && isLong(other) && line.x > other.x - 2 * line.size && line.x < other.right;
     });
     entry.lines = entry.lines.filter((line) => {
       if (CAPTION.test(line.text)) return true;
@@ -370,15 +373,18 @@ function withoutFurniture(pages: Array<{ page: PageText; lines: Line[] }>, body:
       if (last !== undefined && line.y > last + 1.6 * body.size && !heading && (repeated || !goesOn(line))) return false;
       if (first !== undefined && entry.page.number > 1 && line.y < first - 1.6 * body.size && !heading && (repeated || !goesOn(line))) return false;
       const words = letters(line.text);
-      if (!words || /^(?:page|of|pageof|[ivxl]+)$/.test(words)) return line.text.length > 24 || endsEntry(line);
+      if (!words || /^(?:page|of|pageof|[ivxl]+)$/.test(words)) return isLong(line) || endsEntry(line);
       return !repeated;
     });
   }
 }
 
+/** Whether a line is as long as those that a paragraph fills. A Chinese or Japanese letter is as wide as two of the others. */
+const isLong = ({ text }: Line) => text.length > 24 || (text.length > 12 && UNSPACED_WORDS.test(text));
+
 /** Where the columns of text stand on one page, or on `several`, whose lines say nothing about each other's height. */
 function columnsOf(lines: readonly Line[], body: Body, several = false): Column[] {
-  const text = lines.filter((line) => near(line.size, body.size, body.size * 0.08) && line.text.length > 24);
+  const text = lines.filter((line) => near(line.size, body.size, body.size * 0.08) && isLong(line));
   if (text.length < 6) return [];
   const groups: Line[][] = [];
   for (const line of [...text].sort((a, b) => a.x - b.x)) {
@@ -535,7 +541,7 @@ function headsEveryColumn(heading: Draft, drafts: readonly Draft[]): boolean {
 /** Whether a box in type of its own fills the top or the foot of every column, with the text of the paper below or above it. */
 function readPanel(drafts: readonly Draft[], body: Body): ReadonlySet<Draft> | undefined {
   // A heading of the text has type of its own as well.
-  const own = (draft: Draft) => words(draft).length > 60 && draft.lines.some((line) => line.text.length > 24) && !near(sizeOf(draft), body.size, 0.3);
+  const own = (draft: Draft) => words(draft).length > 60 && draft.lines.some((line) => isLong(line)) && !near(sizeOf(draft), body.size, 0.3);
   const placed = drafts.filter((draft) => draft.column >= 0);
   const last = Math.max(-Infinity, ...placed.filter(own).map(foot));
   const first = Math.min(Infinity, ...placed.filter(own).map(top));
@@ -607,9 +613,9 @@ function isGrid(draft: Draft): boolean {
 
 /** How much of a text is ordinary words. */
 function wording(text: string): { count: number; share: number } {
-  const tokens = text.split(/\s+/).filter(Boolean);
-  const count = tokens.filter((token) => /^[(“"‘[]*\p{L}[\p{Ll}’'-]{2,}[.,;:?!)”"’\]]*$/u.test(token)).length;
-  return { count, share: tokens.length ? count / tokens.length : 0 };
+  const { spaced, unspaced } = wordsOf(text);
+  const count = unspaced + spaced.filter((token) => /^[(“"‘[]*\p{L}[\p{Ll}’'-]{2,}[.,;:?!)”"’\]]*$/u.test(token)).length;
+  return { count, share: count ? count / (unspaced + spaced.length) : 0 };
 }
 
 /** Running text, as opposed to labels and cells. */
@@ -641,11 +647,11 @@ function isLikeTheOthers(draft: Draft, text: string, { heads }: Body): boolean {
 
 function looksLikeHeading(draft: Draft, body: Body): boolean {
   const text = words(draft);
-  if (draft.lines.length > 4 || text.length > 170 || text.length < 3 || !/\p{L}{2}/u.test(text) || isGrid(draft)) return false;
+  if (draft.lines.length > 4 || text.length > 170 || (text.length < 3 && !MAIN.test(text)) || !/\p{L}{2}/u.test(text) || isGrid(draft)) return false;
   if (MAIN.test(named(text)) || isLikeTheOthers(draft, text, body)) return true;
   // A section can be called "SQuAD v1.1". Behind its number that is no formula.
   if (isEquation(draft) || (text.length > 40 && !/\s/.test(text)) || /@|https?:/.test(text) || (text !== text.toUpperCase() && wording(text).share < 0.25 && !FIRMLY_NUMBERED.test(text))) return false;
-  if (/[,;]$/.test(text) || (/\.$/.test(text) && !NUMBERED.test(text)) || /^(?:[a-z]|[^\p{L}\p{N}“"‘'«¿¡[§])/u.test(text)) return false;
+  if (/[,;，、；：。]$/.test(text) || (/\.$/.test(text) && !NUMBERED.test(text)) || /^(?:[a-z]|[^\p{L}\p{N}“"‘'«¿¡[§])/u.test(text)) return false;
   // One point of a list, or a sentence with the number of its source behind it.
   if (BULLET.test(text) || /\p{L}{2}\.\d[\d,–-]*$/u.test(text)) return false;
   // Several sentences in a type of their own are something quoted.
@@ -681,7 +687,7 @@ function headingLevel(draft: Draft, main: HeadingStyle): 1 | 2 | 3 {
 function captionLabel(text: string): string | undefined {
   const match = CAPTION.exec(text);
   if (!match) return undefined;
-  const name = match[1]!.replace(/\.$/, "").toLowerCase().replace(/^fig$/, "figure").replace(/ fig$/, " figure");
+  const name = match[1]!.replace(/\.$/, "").toLowerCase().replace(/^fig$|^[図图圖]$/, "figure").replace(/ fig$/, " figure").replace(/^表$/, "table");
   return `${name.charAt(0).toUpperCase()}${name.slice(1)} ${match[2]}`;
 }
 
@@ -1011,6 +1017,7 @@ function vocabularyOf(lines: readonly Line[]): Vocabulary {
 /** What stands between two lines of one paragraph: a space, nothing, or the hyphen that was there. */
 function joint(before: string, after: string, { whole, hyphenated }: Vocabulary): { drop: number; add: string } {
   if (/\u00ad$/.test(before)) return { drop: 1, add: "" };
+  if (UNSPACED.test(before.at(-1) ?? "") && UNSPACED.test(after.at(0) ?? "")) return { drop: 0, add: "" };
   const chain = /((?:\p{L}+[-‐])*)(\p{L}+)[-‐]$/u.exec(before);
   const right = /^\p{Ll}+/u.exec(after)?.[0];
   if (!chain || !right) return { drop: 0, add: /\S[-‐–/]$/.test(before) && /^[\p{L}\p{N}]/u.test(after) ? "" : " " };
@@ -1262,7 +1269,7 @@ export function readLayout(pages: readonly PageText[], contents: readonly Bookma
   const every = read.flatMap(({ lines }) => lines);
   if (every.length === 0) return pages.map(({ number, width, height }) => ({ number, width, height, blocks: [] }));
 
-  const long = every.filter((line) => line.text.length > 24);
+  const long = every.filter((line) => isLong(line));
   const size = commonest((long.length ? long : every).map((line) => [round(line.size, 0.25), line.text.length] as const))!;
   const body: Body = { size, font: commonest(every.filter((line) => near(line.size, size, size * 0.07)).map((line) => [line.font, line.text.length] as const)) ?? every[0]!.font };
   withoutFurniture(read, body);
@@ -1276,7 +1283,7 @@ export function readLayout(pages: readonly PageText[], contents: readonly Bookma
     const own = columnsOf(lines, body);
     const usual = sides[page.number % 2]!.length ? sides[page.number % 2]! : sides[1 - page.number % 2]!;
     // A page can fill a column with small print alone. It is a column all the same.
-    const missed = lines.filter((line) => line.text.length > 24 && columnOf(line, own) === MARGIN && columnOf(line, usual) >= 0).length;
+    const missed = lines.filter((line) => isLong(line) && columnOf(line, own) === MARGIN && columnOf(line, usual) >= 0).length;
     // The first page of some journals is set wide, across where the columns are, with editors and dates in small type beside it.
     const wide = page.number === 1 && own.length === 1 && columnOf({ x: own[0]!.left, right: own[0]!.right } as Line, usual) === ACROSS && own[0]!.left > usual[0]!.left + 4 * body.size;
     return { page, lines, columns: own.length && (own.length >= usual.length || missed < 6 || wide) ? own : usual };

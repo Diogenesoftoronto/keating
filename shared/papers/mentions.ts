@@ -89,8 +89,9 @@ export function mentionReader(pages: readonly PaperPage[]): MentionReader {
     const add = (start: number, end: number, kind: Mention["kind"], to: { page: number; block: number; text: string } | undefined) => {
       if (to && !found.some((other) => start < other.end && end > other.start)) found.push({ start, end, kind, page: to.page, block: to.block, text: to.text });
     };
-    for (const match of text.matchAll(/\b([Ff]ig(?:ure|s)?\.?|[Tt]able|Box|Algorithm|Scheme)\s+([A-Z]?\d{1,3}|[IVX]{1,4})/g)) {
-      const figure = figures.get(`${/^fig/i.test(match[1]!) ? "Figure" : match[1]!.replace(/^t/, "T")} ${match[2]}`);
+    for (const match of text.matchAll(/(?:\b([Ff]ig(?:ure|s)?\.?|[Tt]able|Box|Algorithm|Scheme)\s+|([図图圖表])\s*)([A-Z]?\d{1,3}|[IVX]{1,4})/g)) {
+      const name = match[1] ?? match[2]!;
+      const figure = figures.get(`${/^(?:fig|[図图圖])/i.test(name) ? "Figure" : /^[t表]/i.test(name) ? "Table" : name} ${match[3]}`);
       add(match.index, match.index + match[0].length, "figure", figure && { ...figure, text: figure.caption });
     }
     const numbers = (from: number, list: string) => {
