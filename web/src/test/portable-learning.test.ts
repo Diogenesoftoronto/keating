@@ -85,3 +85,11 @@ test("two records of one repository keep the later answer to each question", () 
 	expect(merged.stops).toEqual({ entry: 40, other: 50 });
 	expect(merged).toEqual(mergeProgress(late, early));
 });
+
+test("a checkpoint that was finished on one device is not opened again by a file from before that", () => {
+	const begun = { set: "one", purpose: "show" as const, at: 10, credits: { a: 1 } };
+	const record = (studiedAt: number, sitting: typeof begun & { endedAt?: number }) => ({ ...emptyCodebase("acme/serve", "0".repeat(40), 1), studiedAt, course: { startedAt: 1, activities: {}, sittings: { unit: [sitting] } } });
+	const ended = { ...begun, credits: { a: 1, b: 1 }, endedAt: 20 };
+	expect(mergeProgress(record(10, begun), record(20, ended)).course!.sittings.unit).toEqual([ended]);
+	expect(mergeProgress(record(30, begun), record(20, ended)).course!.sittings.unit).toEqual([ended]);
+});

@@ -113,7 +113,9 @@ export function mergeProgress(one: CodebaseProgress, other: CodebaseProgress): C
     ...late.course, startedAt: Math.min(late.course.startedAt, early.course.startedAt),
     activities: { ...late.course.activities, ...Object.fromEntries(Object.entries(early.course.activities).filter(([id, { at }]) => at > (late.course!.activities[id]?.at ?? 0))) },
     sittings: Object.fromEntries([...new Set([...Object.keys(early.course.sittings), ...Object.keys(late.course.sittings)])].map((unit) => {
-      const all = [...early.course!.sittings[unit] ?? [], ...late.course!.sittings[unit] ?? []].sort((a, b) => a.at - b.at);
+      // Of one sitting that is in both, the copy that got further stays: a checkpoint passed on one device is not taken back by the other.
+      const all = [...late.course!.sittings[unit] ?? [], ...early.course!.sittings[unit] ?? []]
+        .sort((a, b) => a.at - b.at || Number(b.endedAt !== undefined) - Number(a.endedAt !== undefined) || Object.keys(b.credits).length - Object.keys(a.credits).length);
       return [unit, all.filter((sitting, index) => sitting.at !== all[index - 1]?.at || sitting.set !== all[index - 1]?.set)];
     })),
     ...(late.course.finishedAt ?? early.course.finishedAt ? { finishedAt: Math.min(late.course.finishedAt ?? Infinity, early.course.finishedAt ?? Infinity) } : {}),
