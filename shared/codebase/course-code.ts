@@ -277,7 +277,7 @@ export class CourseCode {
   }
 
   /** What a file writes for something it takes: its own name, unless the import gives it another. */
-  #nameIn(file: number, site: Site): string {
+  nameIn(file: number, site: Site): string {
     const names = [...this.taken(file)].flatMap(([name, one]) => same(one, site) ? [name] : []);
     return names.length && !names.includes(site.symbol.name) ? names[0]! : site.symbol.name;
   }
@@ -303,7 +303,7 @@ export class CourseCode {
       const declared = to === site.file ? site : found && this.#site(found);
       if (declared && same(declared, site)) users.set(file, line);
     }
-    return [...users].map(([file, line]) => ({ file, line: this.useLine(file, this.#nameIn(file, site)) ?? line }))
+    return [...users].map(([file, line]) => ({ file, line: this.useLine(file, this.nameIn(file, site)) ?? line }))
       .sort((a, b) => this.files[b.file]!.rank - this.files[a.file]!.rank || a.file - b.file);
   }
 

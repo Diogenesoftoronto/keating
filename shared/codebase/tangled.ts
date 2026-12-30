@@ -174,10 +174,11 @@ export function createTangledSource(target: TangledTarget, options: TangledSourc
     const to = isObject(latest.head) ? commitId(latest.head.oid) : null;
     const state = typeof ticket.state === "string" && Object.hasOwn(STATES, ticket.state) ? STATES[ticket.state]! : null;
     if (!base || !to || !state) throw notUnderstood("a pull request", TANGLED);
+    // What the pull request adds since it left its target, not what the target gained since.
+    const left = json(TANGLED, "org.tangled.temp.git.getMergeBase", { repos: id, base, head: to }, "ref", said, signal).then(({ commit }) => commitId(commit) ?? base, (error: unknown) => { if (!isMissing(error, "ref")) throw error; return base; });
     const [from, files, mergedAt, commits] = await Promise.all([
-      // What the pull request adds since it left its target, not what the target gained since.
-      json(TANGLED, "org.tangled.temp.git.getMergeBase", { repos: id, base, head: to }, "ref", said, signal).then(({ commit }) => commitId(commit) ?? base, (error: unknown) => { if (!isMissing(error, "ref")) throw error; return base; }),
-      patchOf(id, base, to, signal),
+      left,
+      left.then((commit) => patchOf(id, commit, to, signal)),
       state === "merged" ? mergeTime(uri, signal) : null,
       spare(commitsAt(api, `${base}..${to}`, MAX_CHANGE_COMMITS, "", signal), signal),
     ]);

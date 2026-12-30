@@ -30,7 +30,7 @@ beforeAll(async () => {
 		texts: Object.fromEntries(files),
 		codebase: {
 			key, repo: index.repo, ref: null, defaultBranch: "main", description: "Short notes", origin: "indexed", languages: ["TypeScript"], files: index.stats.analysedFiles, lines: index.stats.lines,
-			stops: tour.stops.length, questions: questions.questions.length, savedAt: T0, openedAt: T0, checkedAt: T0, documents: { index, tour, questions, course: repositoryCourse, updates: [], blobs: {} },
+			questions: questions.questions.length, savedAt: T0, openedAt: T0, checkedAt: T0, documents: { index, tour, questions, course: repositoryCourse, updates: [], blobs: {} },
 		},
 	};
 	site = await openCodebaseSite();

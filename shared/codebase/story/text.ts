@@ -6,6 +6,7 @@
 import { clip } from "../analyse/source-text.js";
 import { normaliseNewlines } from "../hash.js";
 import { ADDRESS_REMOVED, cleanWords, KEY_REMOVED, plainText, redact } from "../plain.js";
+import type { CutEnds } from "../types.js";
 import { DOING } from "./cues.js";
 
 /** Most of one message, description or document that is looked at. */
@@ -374,4 +375,36 @@ export function fitQuote(text: string, cue?: RegExp): string | null {
     if (isWhole(cut)) return cut;
   }
   return null;
+}
+
+/** References at the end of a changelog item: ":pr:`2352`", "(#1799, #1810)", "by @name in https://…". */
+const LAST_REFERENCES = /(?:[\s,;(]+(?::(?:pr|issue|gh\w*|ticket|pull|user)s?:`[^`]*`|(?:gh-|#)\d+|\[(?:gh-|#)?\d+\](?:\([^)\s]*\))?|by @[\w-]+|(?=[0-9a-f]*\d)(?=\d*[a-f])[0-9a-f]{7,40}|(?:in )?https?:\/\/\S+))+[\s).,;]*$/i;
+/** A changelog item without the references in front of it and behind it: `[BUG #820](https://…): `. The rest stays as it was written. */
+export const withoutReference = (text: string) => text.replace(LAST_REFERENCES, "").replace(/^(?:\[[^\]]{1,60}\]\([^)]{1,300}\)|\*\*\[?[^*]{1,60}\]?(?:\([^)]{1,300}\))?\*\*|\[?(?:gh-|#)\d+\]?|[A-Z]{3,12} #?\d+|(?=[0-9a-f]*\d)(?=\d*[a-f])[0-9a-f]{7,40}(?=:))\s*[:.–-]?\s+/, "");
+
+/** Finds out whether words were cut out of the middle of a sentence, from the text they were taken from. */
+export function cutsOf(words: string, source: string): CutEnds {
+  // A quote leaves out the brackets of a link, so the words can stand in the text only as it was read.
+  const whole = source.includes(words) ? source : readable(source, Infinity);
+  const at = whole.indexOf(words);
+  if (at < 0) return {};
+  const end = at + words.length;
+  // Between quotation marks, as the description in a package file is, they are all there is.
+  if (/["'`“]/.test(whole[at - 1] ?? "") && /["'`”]/.test(whole[end] ?? "")) return {};
+  // Nothing far behind them can be a part of the same sentence.
+  const sentences = sentencesOf(whole.slice(0, end + MOST_BETWEEN));
+  const first = sentences.find((one) => one.start <= at && one.end > at);
+  const last = sentences.find((one) => one.start < end && one.end >= end);
+  // The number of a pull request in front of a sentence or behind it is no part of it, and what a sentence announces is.
+  const isCutBefore = first !== undefined && /[\p{L}\p{N}]/u.test(withoutReference(`${whole.slice(first.start, at)}.`));
+  const isCutAfter = last !== undefined && !ENDED.test(words) && (last.isCut || /[\p{L}\p{N}:]/u.test(withoutReference(`.${whole.slice(end, last.end)}`)));
+  return { ...(isCutBefore ? { isCutBefore } : {}), ...(isCutAfter ? { isCutAfter } : {}) };
+}
+
+/** Whoever wrote it ended the sentence here. */
+const ENDED = /[.!?…:;。！？]["'”’)\]*_`]*$/;
+
+/** A quote as it is shown, with a mark where the sentence goes on without it. */
+export function asShown({ text, isCutBefore, isCutAfter }: CutEnds & { text: string }): string {
+  return `${isCutBefore ? "… " : ""}${text}${isCutAfter ? " …" : ""}`;
 }

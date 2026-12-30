@@ -83,6 +83,8 @@ export interface AtlasLibrary {
 export interface AtlasDoor {
   entry: EntryPoint;
   path: string;
+  /** Its file, by as much of the path as tells it from the others of its name: a crate can have a program and a library that are called the same. Absent when no other has the name. */
+  file?: string;
   /** Id of the box the program is entered through. */
   box: string;
 }
@@ -444,9 +446,15 @@ export function atlasPlate(atlas: Atlas, id: string): AtlasPlate {
     return [...grouped].map(([other, own]) => ({ node: nodes.get(other)!, links: own, count: own.reduce((sum, link) => sum + link.count, 0) }))
       .sort((a, b) => Number(a.node.role !== "code") - Number(b.node.role !== "code") || b.count - a.count || compareText(a.node.id, b.node.id));
   };
-  const entries = index.entryPoints.filter((entry) => inside.has(entry.file));
+  const within = index.entryPoints.filter((entry) => inside.has(entry.file));
   // A script kept beside the program leads into its own folder, and not into the whole.
-  const foremost = entries.filter((entry) => !isHelperPath(index.files[entry.file]!.path));
+  const foremost = within.filter((entry) => !isHelperPath(index.files[entry.file]!.path));
+  const entries = (foremost.length ? foremost : within).slice(0, MOST_DOORS).map((entry) => ({ entry, path: index.files[entry.file]!.path }));
+  const doors = entries.map(({ entry, path }): AtlasDoor => {
+    const namesakes = entries.filter((other) => other.entry.name === entry.name && other.path !== path);
+    const file = namesakes.some((other) => baseName(other.path) === baseName(path)) ? path : baseName(path);
+    return { entry, path, ...(namesakes.length ? { file } : {}), box: boxOf(entry.file) };
+  });
   return {
     node, trail, rest, around, links, upward, implied,
     rows: rows.map((row) => row.map((child) => nodes.get(child)!)),
@@ -456,7 +464,7 @@ export function atlasPlate(atlas: Atlas, id: string): AtlasPlate {
     libraries: [...libraries].map(([name, by]) => ({
       name, files: [...by.values()].reduce((sum, count) => sum + count, 0), boxes: [...by].sort((a, b) => b[1] - a[1] || compareText(a[0], b[0])).map(([box]) => box),
     })).sort((a, b) => b.files - a.files || compareText(a.name, b.name)).slice(0, MOST_LIBRARIES),
-    doors: (foremost.length ? foremost : entries).slice(0, MOST_DOORS).map((entry) => ({ entry, path: index.files[entry.file]!.path, box: boxOf(entry.file) })),
+    doors,
   };
 }
 
@@ -539,11 +547,12 @@ export function plateCaption(plate: AtlasPlate): string {
   const biggest = boxes.reduce((best, box) => box.lines > best.lines ? box : best);
   const total = boxes.reduce((sum, box) => sum + box.lines, 0);
   const most = boxes.length > 2 && biggest.kind !== "group" && biggest.lines > total * 0.6;
-  // A library does not start anywhere: other programs reach for it.
-  const starts = doors.filter((door) => door.entry.kind !== "exports");
+  // A library does not start anywhere: other programs reach for it. What is most surely where one comes in stands first.
+  const [offered, others] = [doors.filter((door) => door.entry.kind === "exports"), doors.filter((door) => door.entry.kind !== "exports")];
+  const starts = doors[0]?.entry.kind === "exports" ? [] : others;
   // The users of a C library name its header, and not the file that does the work.
-  const headers = doors.filter((door) => door.entry.kind === "exports" && door.path.endsWith(door.entry.name));
-  const ways = [...new Set((starts.length ? starts : headers.length ? headers : doors).filter((door) => boxes.some((box) => box.id === door.box)).map((door) => door.box))].filter(isNamed).slice(0, 2);
+  const headers = offered.filter((door) => door.path.endsWith(door.entry.name));
+  const ways = [...new Set((starts.length ? starts : headers.length ? headers : offered).filter((door) => boxes.some((box) => box.id === door.box)).map((door) => door.box))].filter(isNamed).slice(0, 2);
   const both = most && ways.length === 1 && ways[0] === biggest.id;
   if (most && !both) says.push(`Most of the code is in ${span(biggest.name)}.`);
   if (ways.length) says.push(`${node.kind !== "repository" ? "It is entered through" : starts.length ? "The program starts in" : "Other programs use it through"} ${ways.map(nameOf).join(" and ")}${both ? ", which also holds most of the code" : ""}.`);

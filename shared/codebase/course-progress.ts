@@ -85,6 +85,10 @@ export function resultOf(sitting: Sitting): { credit: number; asked: number; nee
   return { credit, asked: credits.length, needed, passed: sitting.endedAt !== undefined && !sitting.helped && credits.length > 0 && credit + 1e-9 >= needed };
 }
 
+/** How many units of a course somebody has shown, from the record alone: the course need not be at hand. Without the ids of its units, all that were ever shown count. */
+export const unitsShown = (record: CourseRecord | undefined, units: readonly string[] = Object.keys(record?.sittings ?? {})): number =>
+  units.filter((id) => record?.sittings[id]?.some((sitting) => resultOf(sitting).passed)).length;
+
 const changeSitting = (record: CourseRecord, unit: CourseUnit, change: (sitting: Sitting) => Sitting): CourseRecord => {
   const all = sittingsOf(record, unit);
   const next = all.map((sitting) => sitting.endedAt === undefined ? change(sitting) : sitting);

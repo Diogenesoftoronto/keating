@@ -5,7 +5,7 @@ import { tellsBefore, wasWeighed } from "../shared/codebase/story/cues.js";
 import { readChangelogs } from "../shared/codebase/story/documents.js";
 import { readMessage, shortTitle } from "../shared/codebase/story/messages.js";
 import { itemQuote } from "../shared/codebase/story/notes.js";
-import { isWhole, quoteAround, readable, readability, sentencesOf } from "../shared/codebase/story/text.js";
+import { asShown, cutsOf, isWhole, quoteAround, readable, readability, sentencesOf } from "../shared/codebase/story/text.js";
 
 const commit = (message: string, more: Partial<HistoryCommit> = {}): HistoryCommit => ({ sha: "a".repeat(40), author: "Ada Writer", handle: "ada", coAuthors: [], date: "2024-05-01T10:00:00Z", message, parents: 1, files: [{ path: "src/reader.ts", additions: 40, deletions: 20 }], ...more });
 const issue = (more: Partial<HistoryDiscussion>): HistoryDiscussion => ({ kind: "issue", number: 7, title: "", body: "", author: "bo", url: "https://github.com/a/b/issues/7", openedAt: "2024-04-01T10:00:00Z", closedAt: null, state: "closed", labels: [], comments: 0, support: 0, ...more });
@@ -92,6 +92,13 @@ test("nobody is said to have been silent when not everything was read", () => {
   expect(reason).toMatchObject({ kind: "undo", basis: "inferred", text: "It takes an earlier change back. Keating found no reason for that in what was written." });
 });
 
+test("a guess counts a line that was edited once on each side, and not as two that changed", () => {
+  const guess = (...files: Array<[path: string, additions: number, deletions: number]>) => reasonsBehind({ commit: commit("Fix the bell", { files: files.map(([path, additions, deletions]) => ({ path, status: "modified", additions, deletions })) }) }).reasons[0]!.text;
+  expect(guess(["src/bell.ts", 1, 1])).toBe("This looks like a fix: it adds one line and removes one in one file.");
+  expect(guess(["src/bell.ts", 0, 3])).toBe("This looks like a fix: it removes three lines in one file.");
+  expect(guess(["src/bell.ts", 3, 1], ["test/bell.test.ts", 6, 0])).toBe("This looks like a fix: it adds nine lines and removes one in two files, a test among them.");
+});
+
 describe("the kind of a change", () => {
   const later = "\n\nA failure is shown at once, and the outline no longer breaks on an error or a crash.";
   test.each([
@@ -129,6 +136,21 @@ describe("a quote", () => {
     const { reasons } = why("Check error handlers in order\n\nThis allows adding error handlers like this:\n\n    app.handle(404)\n");
     expect(reasons.flatMap(({ quotes }) => quotes)).toEqual([]);
   });
+
+  test("shows a cut only where the sentence goes on", () => {
+    const shown = (text: string, whole: string) => asShown({ text, ...cutsOf(text, whole) });
+    const words = "Postbox keeps a job until its worker is done";
+    expect(shown(words, `We decided that ${words}, whatever happens.`)).toBe(`… ${words} …`);
+    expect(shown(words, `Three things hold here: ${words}:\n\n- it is kept\n- it is counted`)).toBe(`… ${words} …`);
+    // The end of a sentence, of a paragraph, of an item or of a message is no cut, and neither is a line break of the author's.
+    for (const whole of [`It is slow. ${words}. It is safe.`, `# Jobs\n\n${words}\n\nMore about it.`, `- ${words}\n- another thing`, `${words}\nCloses #12`, `* ${words}`]) expect(shown(words, whole)).toBe(words);
+    expect(shown("a job stays until\nits worker is done", "a job stays until\nits worker is done")).toBe("a job stays until\nits worker is done");
+    // A number in front of an item or behind it is none of its words, and what a package file says of itself stands between quotation marks.
+    for (const whole of [`- 907a2a4: ${words} (#21)`, `- ${words} by @bo in https://github.com/acme/postbox/pull/21`, `{\n  "description": "${words}",\n}`]) expect(shown(words, whole)).toBe(words);
+    // The brackets of a link are left out of a quote, and it is still found.
+    expect(shown("Reads WSGI files", "Reads [WSGI] files and nothing else.\n\n[wsgi]: https://example.com")).toBe("Reads WSGI files …");
+    expect(cutsOf("words from nowhere", "Another text.")).toEqual({});
+  });
 });
 
 describe("a title", () => {
@@ -142,6 +164,12 @@ describe("a title", () => {
     expect(readMessage("Release 4.0.15: time-aware tutoring").isRoutine).toBe(false);
     expect(readMessage("Switch to neostandard").isRoutine).toBe(true);
   });
+});
+
+test("a changelog is known by any of its usual names", () => {
+  const notes = "# [2.5.3](https://example.com/v2.5.3)\n\n* Only load weights from safe files, which keeps harmful code out\n";
+  for (const name of ["CHANGELOG.md", "update_log.md", "docs/release-notes.md", "WhatsNew.txt", "change_log.rst", "version-history.md"]) expect(readChangelogs(new Map([[name, name.endsWith(".rst") ? "2.5.3\n=====\n\n* Only load weights\n" : notes]])).map(({ version }) => version)).toEqual(["2.5.3"]);
+  for (const name of ["update_log.py", "login_log.md", "tests/changelog.md", "news-reader.md"]) expect(readChangelogs(new Map([[name, notes]]))).toEqual([]);
 });
 
 test("a changelog item under a verb keeps the verb", () => {

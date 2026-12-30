@@ -8,14 +8,15 @@ import { AppBar, Button, Chip, ConfirmDialog, IconButton, Loading, Meter } from 
 import { useSeo } from "../hooks/useSeo";
 import { codeSplat, repositoryKey, repositoryName, repositorySplat, savedSplat, splatOfKey } from "../keating/codebase/address";
 import { loadCatalogue } from "../keating/codebase/library";
+import { isBegun, unitsShown } from "../keating/codebase/course-progress";
 import type { CodebaseProgress } from "../keating/codebase/progress";
 import { deleteCodebase, listCodebases, listProgress, type ShelfEntry } from "../keating/codebase/store";
 import "../components/codebase/codebase.css";
 
 /** What a learner has done with a repository, from progress alone: its documents may no longer be on this device. */
-function done(progress: CodebaseProgress | undefined, stops: number) {
+function done(progress: CodebaseProgress | undefined, units?: readonly string[]) {
 	const answers = Object.values(progress?.questions ?? {});
-	return { read: Math.min(stops, Object.keys(progress?.stops ?? {}).length), answered: answers.length, right: answers.filter((answer) => answer.right).length, due: answers.filter((answer) => answer.srs.dueAt <= Date.now()).length };
+	return { shown: unitsShown(progress?.course, units), begun: progress?.course !== undefined && isBegun(progress.course), answered: answers.length, right: answers.filter((answer) => answer.right).length, due: answers.filter((answer) => answer.srs.dueAt <= Date.now()).length };
 }
 
 /** What is about to be removed, and whether its code is on this device. */
@@ -43,9 +44,9 @@ function OpenForm() {
 
 /** What a learner did with a repository whose code is not here: it was removed, or the record came from another device. */
 function Record({ record, forget }: { record: CodebaseProgress; forget(): void }) {
-	const { read, answered } = done(record, Infinity);
+	const { shown, answered } = done(record);
 	const address = splatOfKey(record.key);
-	const words = <><b>{record.key}</b><span>{[read > 0 && `${plural(read, "stop")} read`, answered > 0 && plural(answered, "answer")].filter(Boolean).join(" · ") || "Begun"}</span><small>The code is not on this device.</small></>;
+	const words = <><b>{record.key}</b><span>{[shown > 0 && `${plural(shown, "unit")} shown`, answered > 0 && plural(answered, "answer")].filter(Boolean).join(" · ") || "Begun"}</span><small>The code is not on this device.</small></>;
 	return <li>
 		{address ? <Link to="/code/$" params={{ _splat: address }}>{words}</Link> : <div>{words}</div>}
 		<IconButton size="sm" glyph="trash" label={`Forget what you did with ${record.key}`} onClick={forget} />
@@ -55,13 +56,15 @@ function Record({ record, forget }: { record: CodebaseProgress; forget(): void }
 function Shelf({ entries, records, progress, forget }: { entries: ShelfEntry[]; records: CodebaseProgress[]; progress: ReadonlyMap<string, CodebaseProgress>; forget(entry: Forgetting): void }) {
 	return <section className="cb-shelf" aria-labelledby="cb-shelf"><h2 id="cb-shelf">Carry on</h2>
 		<ul>{entries.map((entry) => {
-			const { read, due } = done(progress.get(entry.key), entry.stops);
+			const { units } = entry;
+			const { shown, due } = done(progress.get(entry.key), units);
+			const facts = [units?.length ? `${shown} of ${plural(units.length, "unit")} shown` : plural(entry.files, "file"), ...(due > 0 ? [plural(due, "question due", "questions due")] : [])];
 			const name = repositoryName(entry.repo);
 			return <li key={entry.key}>
 				<Link to="/code/$" params={{ _splat: savedSplat(entry) }}>
 					<b>{name}</b>{entry.repo.subpath && <small>{entry.repo.subpath}</small>}
-					<Meter label={`Tour of ${name}`} value={read} max={Math.max(1, entry.stops)} />
-					<span>{read} of {plural(entry.stops, "stop")}{due > 0 && ` · ${due} due`}</span><small><ForgeMark kind={entry.repo.kind} /> · Opened {ago(entry.openedAt)}</small>
+					<Meter label={`Course about ${name}`} value={shown} max={Math.max(1, units?.length ?? 1)} />
+					<span>{facts.join(" · ")}</span><small><ForgeMark kind={entry.repo.kind} /> · Opened {ago(entry.openedAt)}</small>
 				</Link>
 				<IconButton size="sm" glyph="trash" label={`Remove ${name} from this device`} onClick={() => forget({ key: entry.key, name: entry.repo.name, isHere: true })} />
 			</li>;
@@ -70,9 +73,9 @@ function Shelf({ entries, records, progress, forget }: { entries: ShelfEntry[]; 
 
 /** One line of the reading list: what it is, why it is worth reading, and how big a sitting it is. */
 function Entry({ entry, progress }: { entry: GalleryEntry; progress?: CodebaseProgress }) {
-	const { read, answered, right } = done(progress, entry.stops);
+	const { shown, begun, answered, right } = done(progress);
 	const total = entry.languages.reduce((sum, share) => sum + share.lines, 0) || 1;
-	const started = read > 0 || answered > 0;
+	const started = begun || answered > 0;
 	const repo = galleryRepo(entry);
 	return <li className="cb-entry" data-started={started || undefined}>
 		<div className="cb-entry-name"><h3><Link to="/code/$" params={{ _splat: repositorySplat(repo) }}>{entry.owner && <span>{entry.owner}/</span>}{entry.name}</Link></h3><small><ForgeMark kind={repo.kind} /> · {entry.license.replaceAll(" OR ", " or ")}</small></div>
@@ -80,14 +83,14 @@ function Entry({ entry, progress }: { entry: GalleryEntry; progress?: CodebasePr
 		<div className="cb-entry-size">
 			{entry.languages.length > 1 && <div className="cb-shares" role="img" aria-label={entry.languages.map((share) => `${languageName(share.language)} ${Math.round(share.lines / total * 100)}%`).join(", ")}>{entry.languages.map((share, index) => <i key={share.language} data-n={index} style={{ flexGrow: share.lines / total }} />)}</div>}
 			<span>{entry.languages.slice(0, 2).map((share) => languageName(share.language)).join(", ")} · {entry.lines.toLocaleString()} lines</span>
-			<span>{started ? `${read} of ${entry.stops} stops read${answered ? ` · ${right} of ${answered} answers right` : ""}` : `${plural(entry.stops, "stop")} · ${plural(entry.questions, "question")}`}</span>
+			<span>{started ? `${Math.min(shown, entry.units)} of ${plural(entry.units, "unit")} shown${answered ? ` · ${right} of ${answered} answers right` : ""}` : `A course in ${plural(entry.units, "unit")} · ${plural(entry.questions, "question")}`}</span>
 		</div>
 	</li>;
 }
 
 /** Where learning a codebase starts: any public repository by its link, or one from the reading list. */
 export function Codebases() {
-	useSeo({ title: "Learn any codebase — guided tours, questions and change reviews | Keating", description: "Paste a link to a public repository on GitHub, Tangled or Radicle, and Keating turns it into a guided tour, a map, questions settled by the code, and a tutor that cites the lines it means." });
+	useSeo({ title: "Learn any codebase: a course, questions and change reviews | Keating", description: "Paste a link to a public repository on GitHub, Tangled or Radicle, and Keating turns it into a course, a map, questions settled by the code, and a tutor that cites the lines it means." });
 	const [catalogue, setCatalogue] = useState<GalleryCatalogue>();
 	const [missing, setMissing] = useState(false);
 	const [shelf, setShelf] = useState<ShelfEntry[]>([]);

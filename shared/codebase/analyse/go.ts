@@ -51,6 +51,14 @@ export function analyseGo(source: SourceText): FileFacts {
     const kind = code.startsWith("struct", after) ? "struct" : code.startsWith("interface", after) ? "interface" : "type";
     const end = statementEnd(after, limit);
     outline.add({ name, kind, at: start, end, head: kind === "type" ? end : code.indexOf("{", after), docAt: start, exported: isExported(name) });
+    // The methods that an interface asks for, each on a line of its own.
+    if (kind === "interface") for (let at = code.indexOf("{", after) + 1, depth = 0; at < end;) {
+      const stop = Math.min(end, lineEnd(at));
+      const method = depth ? null : matchAt(/[ \t]*(\w+)(?=\()/y, code, at);
+      if (method) { const from = at + method[0].length - method[1]!.length; const to = Math.max(statementEnd(from, end - 1), from + 1); outline.add({ name: method[1]!, kind: "method", at: from, end: to, head: to, docAt: from, parent: name, exported: isExported(name) && isExported(method[1]!) }); at = Math.max(lineEnd(to - 1), stop) + 1; continue; }
+      for (; at < stop; at += 1) { if ("([{".includes(code[at]!)) depth += 1; else if (")]}".includes(code[at]!)) depth -= 1; }
+      at = stop + 1;
+    }
     return end;
   };
 

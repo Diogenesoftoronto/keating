@@ -17,8 +17,12 @@ import { overlap } from "./topics.js";
 import { counted, DAY, span } from "./words.js";
 
 const MOST_MOMENTS = 40;
+/** The most of them that a project has for its reasons alone, however few changes it is made of. */
+const MOST_OF_FEW = 16;
 /** What a change has to be worth to be a turning point at all: a big one, a much discussed one, or a small one whose reason somebody wrote down well. */
 const LEAST = 2;
+/** From so many changes on, a small one has to give way to the larger ones; of three commits, one that says why is worth telling whatever its size. */
+const CROWD = 60;
 /** What a change is thought to have done to the code where no source says which files any of them touched. */
 const UNSEEN = 0.5;
 /** Reading every message closely takes time that a very long history does not need. */
@@ -105,7 +109,9 @@ export function buildMoments(material: Material, sources: Sources, bounds: Reado
   }
 
   const known = activity.reduce((sum, { weeks }) => sum + weeks.reduce((all, [, count]) => all + count, 0), 0);
-  const wanted = Math.min(MOST_MOMENTS, Math.max(8, Math.round(Math.sqrt(Math.max(real.length, known)) * 0.9)));
+  // A small project that says why it did things has more to tell than its size lets one expect.
+  const told = candidates.filter(({ kind, reasons }) => kind !== "release" && reasons.some(({ basis }) => basis === "stated")).length;
+  const wanted = Math.min(MOST_MOMENTS, Math.max(8, Math.min(MOST_OF_FEW, told), Math.round(Math.sqrt(Math.max(real.length, known)) * 0.9)));
   const chosen = choose(candidates, wanted - 1, bounds);
   const first = history.complete || (activity.length && material.root) ? fromBeginning(changes, sources, index.repo.subpath ? "The folder appears" : "The first commit") : null;
   if (first) {
@@ -172,7 +178,7 @@ export function buildMoments(material: Material, sources: Sources, bounds: Reado
     if (change.kind === "docs") score -= 2; else if (change.kind === "upkeep") score -= 1;
     // "Address #175 and #176", "X10 offline, A7b invite": a title made of numbers that only its makers know.
     if ((change.title.match(/#\d+|\b[A-Z]{1,3}\d+[a-z]?\b/g)?.length ?? 0) > 1) score -= 1.5;
-    if (change.messages.some(({ commit }) => commit.files)) { if (size < 12) score -= 1.4; else if (size < 40) score -= 0.5; }
+    if (change.messages.some(({ commit }) => commit.files)) { const crowd = Math.min(1, real.length / CROWD); if (size < 12) score -= 1.4 * crowd; else if (size < 40) score -= 0.5 * crowd; }
     if (change.undoneBy && !change.undoneBy.undoneBy) score -= 1;
     // Nobody wrote down why, and it left little behind: there is nothing to tell.
     if (strength === 0 && !isWeighty) return null;

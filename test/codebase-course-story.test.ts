@@ -58,6 +58,12 @@ describe("units made elsewhere", () => {
   test("stand on their own when there is nothing else to ask about", () => {
     const empty = { ...course, units: [] };
     expect(withUnits(empty, placed).units.map((unit) => unit.id)).toEqual(["story-why", "story-way"]);
+    // It says what can be learned from it before it says that the code gives nothing to ask.
+    const thin = { ...empty, promise: "There is too little code in jotter to ask fair questions about." };
+    const told = withUnits(thin, placed);
+    expect(told.promise).toBe(`When you finish, you can ${placed[0]!.unit.outcome}. You can also ${placed[1]!.unit.outcome}. ${thin.promise}`);
+    expect(withUnits(told, placed)).toEqual(told);
+    expect(withUnits(course, placed).promise).toBe(course.promise);
     expect(withUnits({ ...course, units: course.units.slice(-1) }, placed).units.map((unit) => unit.id)).toEqual(["story-why", "story-way", "change"]);
     expect(withUnits({ ...course, units: course.units.slice(0, 1) }, placed).units.map((unit) => unit.id)).toEqual(["orientation", "story-why", "story-way"]);
   });

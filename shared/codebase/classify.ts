@@ -111,7 +111,7 @@ const TEST_SEGMENTS = new Set([
   "fuzz_targets", "fuzz-targets",
 ]);
 
-const TEST_FILE = /[._-](?:test|tests|spec|e2e|stories|bench)\.[a-z0-9]+$|^tests?\.(?:c|cc|cpp|cxx|py|rb|js|mjs|cjs|ts|php|pl|lua|sh)$|(?:^|\/)(?:test_[^/]+\.py|conftest\.py|[^/]+_test\.(?:go|py|rb|rs|c|cc|cpp|dart|exs)|[^/]+_spec\.rb|[^/]+(?:Test|Tests|TestCase|IT|Spec)\.(?:java|kt|kts|cs|php|swift|scala|groovy))$/;
+const TEST_FILE = /[._-](?:test|tests|spec|e2e|stories|bench)\.[a-z0-9]+$|^(?:packages\/[^/]+\/)?tests?(?:-[^/]+)?\.[cm]?[jt]sx?$|^tests?\.(?:c|cc|cpp|cxx|py|rb|php|pl|lua|sh)$|(?:^|\/)(?:test_[^/]+\.py|conftest\.py|[^/]+_test\.[cm]?[jt]sx?|[^/]+_test\.(?:go|py|rb|rs|c|cc|cpp|dart|exs)|[^/]+_spec\.rb|[^/]+(?:Test|Tests|TestCase|IT|Spec)\.(?:java|kt|kts|cs|php|swift|scala|groovy))$/;
 
 const EXAMPLE_SEGMENTS = new Set([
   "example", "examples", "sample", "samples", "demo", "demos", "playground", "playgrounds", "sandbox", "tutorial", "tutorials",

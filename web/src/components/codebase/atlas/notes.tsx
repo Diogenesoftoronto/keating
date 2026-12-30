@@ -42,16 +42,16 @@ export function PartNote({ map, node, record, chooseLinks, takeBlank }: { map: C
 	const questions = useMemo(() => questionsIn(map.atlas, node, desk.questions), [map, node, desk.questions]);
 	const inside = useMemo(() => node.files.map((position) => index.files[position]!), [node, index]);
 	const paths = useMemo(() => new Set(inside.map((file) => file.path)), [inside]);
-	const stops = desk.tour.stops.filter((stop) => paths.has(stop.path));
+	const stops = desk.taught.stops.filter((stop) => paths.has(stop.path));
 	const key = useMemo(() => [...inside].filter((file) => file.category === "source").sort((a, b) => b.rank - a.rank).slice(0, KEY_FILES), [inside]);
 	const named = desk.progress.questions[blankMapId(node.id)];
 	const name = fullName(node);
 	const whole = node.kind === "repository";
 	return <article className="cb-note" aria-label={`About ${name}`}>
-		<Eyebrow>{KINDS[node.kind]} · {sizeOf(node)} · {whole ? `${index.stats.lines.toLocaleString()} lines of code` : `${node.lines.toLocaleString()} lines`}</Eyebrow>
+		<Eyebrow>{[KINDS[node.kind], sizeOf(node), whole ? index.stats.lines > 0 && `${plural(index.stats.lines, "line")} of code` : plural(node.lines, "line")].filter(Boolean).join(" · ")}</Eyebrow>
 		<h3>{name}</h3>
 		{node.purpose && <p className="cb-why"><CodeProse text={node.purpose} from={key[0] && { path: key[0].path, line: 1 }} /></p>}
-		{plate.doors.slice(0, 3).map((door) => <p key={`${door.entry.kind}:${door.entry.name}`} className="cb-fact"><KeatingGlyph name="play" size={13} /> <span><CodeSpans text={door.entry.reason} /> <button type="button" className="cb-link" onClick={() => desk.open({ path: door.path, ...(door.entry.line ? { startLine: door.entry.line, endLine: door.entry.line } : {}) })}>{door.path}</button></span></p>)}
+		{plate.doors.slice(0, 3).map((door) => <p key={door.path} className="cb-fact"><KeatingGlyph name="play" size={13} /> <span><CodeSpans text={door.entry.reason} /> <button type="button" className="cb-link" onClick={() => desk.open({ path: door.path, ...(door.entry.line ? { startLine: door.entry.line, endLine: door.entry.line } : {}) })}>{door.path}</button></span></p>)}
 		<Evidence record={record} />
 		<div className="cb-actions">
 			{questions.length > 0 && <Button size="sm" glyph="quiz" onClick={() => desk.practise(whole ? {} : { only: questions.map((question) => question.id) })}>Quiz me on it ({questions.length})</Button>}
@@ -60,7 +60,7 @@ export function PartNote({ map, node, record, chooseLinks, takeBlank }: { map: C
 		</div>
 		{named && <p className="cb-faint"><KeatingGlyph name={named.right ? "check" : "quiz"} size={13} /> {named.right ? "You named every part here" : "You have not named every part here yet"}, {ago(named.answeredAt, desk.now)}{isDue(named, desk.now) ? ". It is due again" : ""}.</p>}
 		{desk.story && (whole ? <StandingOut /> : <PartStory id={node.id} />)}
-		{stops.length > 0 && <section><h4>In the course <span>{stops.length}</span></h4><ul className="cb-links">{stops.slice(0, SHOWN).map((stop) => <li key={stop.id}><button type="button" onClick={() => desk.openStop(stop.id)}><span>{desk.progress.stops[stop.id] && <KeatingGlyph name="check" size={12} label="Read" />} {desk.tour.stops.indexOf(stop) + 1}. <CodeSpans text={stop.title} /></span></button></li>)}</ul></section>}
+		{stops.length > 0 && <section><h4>In the course <span>{stops.length}</span></h4><ul className="cb-links">{stops.slice(0, SHOWN).map((stop) => <li key={stop.id}><button type="button" onClick={() => desk.openStop(stop.id)}><span>{desk.progress.stops[stop.id] && <KeatingGlyph name="check" size={12} label="Read" />} {desk.taught.stops.indexOf(stop) + 1}. <CodeSpans text={stop.title} /></span></button></li>)}</ul></section>}
 		{key.length > 0 && <section><h4>Start with</h4><ul className="cb-links">{key.map((file) => <li key={file.path}><button type="button" onClick={() => desk.open({ path: file.path })}><span>{file.path}</span>{file.summary && <small><CodeSpans text={file.summary} /></small>}</button></li>)}</ul></section>}
 		<Neighbours title="Used by" found={plate.usedBy} choose={chooseLinks} />
 		<Neighbours title="Uses" found={plate.uses} choose={chooseLinks} />

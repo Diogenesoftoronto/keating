@@ -336,9 +336,9 @@ class Teller {
     return [...new Set(ids)].flatMap((id) => this.people.get(id) ?? []);
   }
 
-  #quote({ text, source }: StoryQuote): QuestionQuote {
+  #quote({ source, ...words }: StoryQuote): QuestionQuote {
     const { title, url, date } = this.sources.get(source)!;
-    return { text, title, url, date };
+    return { ...words, title, url, date };
   }
 }
 

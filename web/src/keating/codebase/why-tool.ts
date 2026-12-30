@@ -1,7 +1,7 @@
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import {
 	asShown, authorsWords, changeName, clip, FORGES, isForge, isTold, readMessage, saysMore, shortNumber, silenceOf, whatWasSaid, whyReview,
-	type CutQuote, type Discussion, type RepoChange, type StorySource, type WhyChange,
+	type StoryQuote, type Discussion, type RepoChange, type StorySource, type WhyChange,
 } from "../../../../shared/codebase/index.js";
 import { createTool } from "../browser-tools/shared";
 import { unlinkedWords, type CodeHistory, type FileHistory, type LineChange, type Lines } from "./history";
@@ -44,7 +44,7 @@ const spans = (lines: readonly Lines[]) => lines.map(({ startLine, endLine }) =>
 const headOf = ({ commit, title, by }: WhyChange, lines?: readonly Lines[]) =>
 	`<change${attributes({ commit: seven(commit.sha), by, on: day(commit.date), link: commit.url, wrote: lines?.length ? `lines ${spans(lines)}` : undefined })}>\n<title>${quoted(title)}</title>`;
 /** The title of an issue says where its words are from, unless it is what is quoted. */
-const quoteFrom = (says: string, words: CutQuote, { kind, title, ...source }: StorySource) =>
+const quoteFrom = (says: string, words: StoryQuote, { kind, title, ...source }: StorySource) =>
 	quote(says, asShown(words), { ...source, place: kind === "session" || (kind === "issue" && !title.includes(words.text)) ? title : null });
 
 interface Telling {

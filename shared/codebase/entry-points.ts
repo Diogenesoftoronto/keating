@@ -79,6 +79,7 @@ export function findEntryPoints({ files, graph, reaches, resolver, manifests, re
     if (kind === "exports" && path && /\.d\.[cm]?ts$/.test(path) && path !== resolver.packageFile(manifest)) return;
     if (kind === "bin") add(path, kind, name, `${code(from)} declares the ${code(name)} command.`);
     else if (kind === "exports") add(path, kind, name, `Programs that depend on ${code(name)} import this file.`);
+    else if (kind === "main-function") add(path, kind, name, `Electron starts the ${code(name)} app with this file.`);
     else add(path, kind, name, `${code(from)} runs this file with its ${code(name)} script.`);
   }
 
@@ -253,5 +254,5 @@ function likelyFile(files: readonly LinkFile[], graph: Graph, repoName: string, 
   const named = candidates.filter(isNamed);
   const [first] = (named.length ? named : candidates).sort((a, b) => reach.get(b.at)! - reach.get(a.at)! || graph[b.at]!.length - graph[a.at]!.length || a.path.length - b.path.length || a.at - b.at);
   if (!first) return null;
-  return { file: first.at, name: stem(first.path), reason: named.length ? "The file named after the project is where its users start." : "No file declares a start; this one draws on more of the rest than any other." };
+  return { file: first.at, name: stem(first.path), reason: named.length ? "The file named after the project is where its users start." : candidates.length === 1 ? "It is the only file here with code that Keating can take apart." : "No file declares a start; this one draws on more of the rest than any other." };
 }

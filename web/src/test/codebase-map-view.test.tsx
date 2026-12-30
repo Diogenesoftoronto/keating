@@ -16,7 +16,7 @@ const progress = withStopRead(emptyProgress("acme/serve", SHA, NOW), TOUR.stops[
 const nothing = () => {};
 const level = (props: Partial<MapLevelProps> = {}) => renderToStaticMarkup(<MapLevel map={map} id="" space={PLATE_SPACE} small={PLATE_SPACE} unit={1} states={mapProgress(map.atlas, TOUR, BANK, progress, NOW)}
 	open={nothing} chooseLine={nothing} mode="links" stations={[]} read={new Set(Object.keys(progress.stops))} openStop={nothing} {...props} />);
-const desk = { repo: INDEX.repo, navigator: createNavigator(INDEX), tour: TOUR, questions: BANK, progress, now: NOW } as unknown as CodebaseDesk;
+const desk = { repo: INDEX.repo, navigator: createNavigator(INDEX), tour: TOUR, taught: TOUR, questions: BANK, progress, now: NOW } as unknown as CodebaseDesk;
 const text = (markup: string) => markup.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
 
 describe("a level on the page", () => {
@@ -78,6 +78,19 @@ describe("the map beside its note", () => {
 		expect(markup).toContain("Whole repository");
 		expect(markup).toContain("Places read");
 		expect(markup).toContain("Name the parts");
+	});
+
+	test("a program and a library of one name are told apart by their files", () => {
+		const twins = { ...INDEX, entryPoints: [0, 2].map((file) => ({ file, kind: file ? "exports" as const : "main-function" as const, name: "serve", reason: "It is here." })) };
+		const markup = renderToStaticMarkup(<DeskProvider value={{ ...desk, navigator: createNavigator(twins) }}><MapPanes hideMargin={false} /></DeskProvider>);
+		expect(markup).toContain(`serve<small>${INDEX.files[0]!.path.split("/").pop()}</small>`);
+		expect(markup).toContain(`serve<small>${INDEX.files[2]!.path.split("/").pop()}</small>`);
+	});
+
+	test("a part with two ways in says why of both", () => {
+		const twice = { ...INDEX, entryPoints: ["The server starts here.", "The checker starts here."].map((reason, at) => ({ file: 0, kind: "bin" as const, name: `way-${at}`, reason })) };
+		const markup = renderToStaticMarkup(<DeskProvider value={{ ...desk, navigator: createNavigator(twice) }}><MapPanes hideMargin={false} /></DeskProvider>);
+		expect(markup).toMatch(/aria-label="[^"]*\. The server starts here\. The checker starts here\./);
 	});
 
 	test("a file is the deepest level: its code takes the place of the drawing", () => {

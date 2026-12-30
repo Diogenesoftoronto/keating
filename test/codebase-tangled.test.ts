@@ -270,7 +270,10 @@ describe("changes on Tangled", () => {
   test("compares a pull request with the commit it left its target at", async () => {
     const [base, head] = ["b7fbcb9daa5687821ecafb14e40e7dc1dbcd0630", "83431cc0b8f2dab0879dc9632f7c563dc6412cda"];
     const mergeBase = `${API}/org.tangled.temp.git.getMergeBase?repos=${q(CORE)}&base=${base}&head=${head}`;
-    expect((await open({ [mergeBase]: { json: { commit: "e".repeat(40) } } }, core).source.readChange!({ pull: "5071" })).from).toBe("e".repeat(40));
+    // What the target gained since then is no part of it, so the patch begins there too.
+    const left = "e".repeat(40);
+    const patches = (from: string) => `${API}/org.tangled.temp.git.formatPatch?repo=${q(CORE)}&from=${from}&to=${head}&combined=true`;
+    expect(await open({ [mergeBase]: { json: { commit: left } }, [patches(left)]: replies()[patches(base)]! }, core).source.readChange!({ pull: "5071" })).toMatchObject({ from: left, files: expect.arrayContaining([expect.objectContaining({ patch: expect.any(String) })]) });
     expect((await open({ [mergeBase]: refused("NoMergeBase") }, core).source.readChange!({ pull: "5071" })).from).toBe(base);
     // Losing the log only loses the date of the merge.
     const noLog = await open({ [`${API}/org.tangled.temp.track.listTicketEvents?ticket=${TICKET}&limit=1000`]: { status: 502 } }, core).source.readChange!({ pull: "5071" });

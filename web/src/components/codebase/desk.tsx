@@ -25,6 +25,8 @@ export interface CodebaseDesk {
 	navigator: CodebaseNavigator;
 	texts: CodeTexts;
 	tour: CodebaseTour;
+	/** The stops of the tour that a lesson reads, in the order of the course. None until there is a course. */
+	taught: Pick<CodebaseTour, "stops">;
 	questions: QuestionBank;
 	progress: CodebaseProgress;
 	/** Who made this code, why, and where it is going. Absent until its history has been read. */

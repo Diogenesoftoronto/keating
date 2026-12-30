@@ -59,7 +59,7 @@ afterEach(() => { globalThis.fetch = realFetch; });
 
 const nothing = () => {};
 const desk = (more: Partial<CodebaseDesk> = {}): CodebaseDesk => ({
-	repo, navigator: createNavigator(INDEX), texts: { peek: (path: string) => TEXTS[path], read: async (path: string) => TEXTS[path]! } as CodebaseDesk["texts"], tour: TOUR, questions: BANK,
+	repo, navigator: createNavigator(INDEX), texts: { peek: (path: string) => TEXTS[path], read: async (path: string) => TEXTS[path]! } as CodebaseDesk["texts"], tour: TOUR, taught: TOUR, questions: BANK,
 	progress: emptyProgress("acme/serve", SHA, 1), now: Date.parse("2026-12-29T12:00:00Z"), open: nothing, openStop: nothing, openModule: nothing, show: nothing, practise: nothing, ask: nothing, markRead: nothing, answered: nothing, ...more,
 });
 const show = (part: React.ReactNode, more?: Partial<CodebaseDesk>) => renderToStaticMarkup(<DeskProvider value={desk(more)}>{part}</DeskProvider>);

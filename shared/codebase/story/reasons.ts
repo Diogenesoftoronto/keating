@@ -233,9 +233,12 @@ export function inferReason(kind: StoryReasonKind | null, changed: readonly Hist
   if (guess === null) return null;
   const nobody = `${LOOKS.undo}. Keating found no reason for that in what was written.`;
   if (!files) return guess === "undo" ? { kind: guess, basis: "inferred", text: nobody, quotes: [] } : null;
-  const size = `it changes ${counted(added + removed, "line")} in ${counted(files, "file")}`;
+  // A line that was edited is one added and one removed, and is not called two.
+  const parts = [added > 0 && `adds ${counted(added, "line")}`, removed > 0 && (added > 0 ? `removes ${inWords(removed)}` : `removes ${counted(removed, "line")}`)].filter((part) => part !== false);
+  const size = `it ${parts.join(" and ") || "changes no line"} in ${counted(files, "file")}`;
+  const among = `, ${tests === 1 ? "a test" : "tests"} among them`;
   const facts = guess === "docs" && kinds.size === 1 ? "it changes only documents" : guess === "simplify" && removed > added ? `it removes ${counted(removed, "line")} and adds ${inWords(added)}`
-    : guess === "need" && added > removed * 3 ? `it adds ${counted(added, "line")} in ${counted(files, "file")}${tests ? `, ${tests === 1 ? "a test" : "tests"} among them` : ""}` : `${size}${tests && guess !== "upkeep" ? ` and adds to ${tests === 1 ? "a test" : "the tests"}` : ""}`;
+    : guess === "need" && added > removed * 3 ? `it adds ${counted(added, "line")} in ${counted(files, "file")}${tests ? among : ""}` : `${size}${tests && guess !== "upkeep" ? among : ""}`;
   return { kind: guess, basis: "inferred", text: guess === "undo" ? nobody : `${LOOKS[guess]}: ${facts}.`, quotes: [] };
 }
 

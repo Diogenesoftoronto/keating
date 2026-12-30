@@ -41,6 +41,12 @@ export function createOracle(index: CodebaseIndex, files: FileTexts): (question:
   }
   /** Every declaration a choice could stand for: by its full name, and only then by its last part. */
   const named = (label: string): Named[] => byFullName.get(label.replace(/`/g, "")) ?? byName.get(label.replace(/`/g, "")) ?? [];
+  /** The declaration that "`store` in `test/store.ts`" means, which need not be one of the project's own code. */
+  const namedIn = (label: string, path: string | undefined): Named[] => {
+    const of = index.files.find((one) => one.path === path);
+    const [name, short] = [label.replace(/`/g, ""), bare(label)];
+    return of ? read(of.path).facts.symbols.filter((symbol) => fullName(symbol, of.language) === name || (symbol.name === short && short === name) || `${symbol.parent}.${symbol.name}` === name).map((symbol) => ({ path: of.path, symbol })) : named(label);
+  };
   const file = (label: string) => index.files.find(({ path }) => path === label.replace(/`/g, ""))!;
   const uses = (from: string, to: string) => file(from).imports.some((edge) => index.files[edge.to] === file(to));
   /** A type's code is its body and the methods written outside it. */
@@ -130,7 +136,7 @@ export function createOracle(index: CodebaseIndex, files: FileTexts): (question:
         }
         break;
       }
-      case "receives": case "arguments": case "returns": { const target = form === "receives" ? prompt.split(" called inside ")[1]!.replace(/[`?]/g, "") : first!; must([...named(target), ...named(`${target}.constructor`), ...named(`${target}.__init__`), ...named(`${target}#initialize`), ...named(`${target}::__construct`)].some(({ path, symbol }) => spans(right[0]!).every((part) => lines(path).slice(symbol.line - 1, symbol.line + 24).join(" ").replace(/\s+/g, " ").includes(part.replace(/\s+/g, " ")))), "the declaration does not say so"); break; }
+      case "receives": case "arguments": case "returns": { const target = form === "receives" ? prompt.split(" called inside ")[1]!.replace(/[`?]/g, "") : first!; const place = form !== "receives" ? /` in `([^`]+)`/.exec(prompt)?.[1] : undefined; must([target, `${target}.constructor`, `${target}.__init__`, `${target}#initialize`, `${target}::__construct`].flatMap((label) => namedIn(label, place)).some(({ path, symbol }) => spans(right[0]!).every((part) => lines(path).slice(symbol.line - 1, symbol.line + 24).join(" ").replace(/\s+/g, " ").includes(part.replace(/\s+/g, " ")))), "the declaration does not say so"); break; }
       case "does": case "which-does": case "directory": break;
       default: must(false, `no check for the form ${form}`);
     }

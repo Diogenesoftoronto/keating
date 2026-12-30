@@ -57,7 +57,7 @@ const headingsOf = (path: string, text: string): Heading[] => /\.rst$/i.test(pat
 /** Numbers as documents write them: `#12`, `:pr:`12``, `GH-12`, or a link. */
 const namedIn = (text: string, home: string | null): string[] => { const { closes, mentions } = numbersIn(text.replace(/:(?:pr|issue|gh|ghpr|pull|ticket|user)s?:`#?(\d+)`/gi, " #$1 "), home); return [...closes, ...mentions]; };
 
-const CHANGELOG = /^(?:changelog|changes|history|news|release[-_ ]?notes?|releases)(?:\.(?:md|markdown|rst|txt))?$/i;
+const CHANGELOG = /^(?:change[-_ ]?logs?|changes|history|version[-_ ]?history|update[-_ ]?logs?|news|what'?s[-_ ]?new|release[-_ ]?notes?|releases)(?:\.(?:md|markdown|rst|txt))?$/i;
 
 /** The versions of every changelog in the repository, the main one first, each newest first as written. `home` as in `readMessage`. */
 export function readChangelogs(files: FileTexts, home: string | null = null): ChangelogEntry[] {
