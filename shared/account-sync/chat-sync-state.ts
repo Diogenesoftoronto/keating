@@ -43,7 +43,7 @@ function validDate(value: unknown): boolean {
 }
 
 /** Model connection credentials are device settings, never conversation data. */
-export function modelWithoutCredentials(value: KeatingPortableSession["data"]["model"]): KeatingPortableSession["data"]["model"] {
+export function modelWithoutCredentials<Model>(value: Model): Model {
 	const source = value as unknown as Record<string, unknown>;
 	const model: Record<string, unknown> = {};
 	for (const key of ["id", "name", "api", "provider", "reasoning", "input", "cost", "contextWindow", "maxTokens", "compat"]) {
@@ -59,7 +59,7 @@ export function modelWithoutCredentials(value: KeatingPortableSession["data"]["m
 			model.baseUrl = url.toString();
 		} catch { /* An invalid connection address is not needed to preserve the transcript. */ }
 	}
-	return model as unknown as KeatingPortableSession["data"]["model"];
+	return model as Model;
 }
 
 function sanitizeSession(value: KeatingPortableSession): KeatingPortableSession {
