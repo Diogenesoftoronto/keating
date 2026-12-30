@@ -133,7 +133,7 @@ keating doctor                # the settings and the runtime in use
 keating login [--model=<id>] [--manual] [--tutor] [--judgement]
 keating auth status
 keating logout
-keating profile [--name=…] [--image=…|--initials=…|--learner]
+keating profile [--name=…]
 keating package list|add <source>|remove <source>|recommended
 keating sync [login|logout|status|list|open <id>|add <file>] # encrypted conversations across devices
 keating web [port]            # the web app, port 3000 unless told otherwise

@@ -167,7 +167,6 @@ Keating asks the terminal's environment and takes the best it can be sure of. Th
 | Card, Window, Dialog, Popover behavior | `src/tui/overlay.ts` (what is said and how large), `src/tui/host/dialogs.ts`, `src/tui/host/dialog-frame.ts` |
 | SidebarLayout, draggable handle | `src/tui/sacred-sidebar.ts` |
 | TreeView | `src/tui/session-browser.ts` |
-| Badge, ActionButton, ActionBar, Avatar | `src/tui/sacred.ts`; kept as tested helpers, no surface draws them now |
 | Block loader | `src/tui/motion/signal.ts` on `src/tui/activity-signal.ts` |
 
 An answer passes through four modules on its way to the page, each of them pure and testable without a terminal: `src/tui/terminal-markdown.ts` for its blocks, `src/tui/terminal-words.ts` for the words of a line, `src/tui/math.ts` for formulas, and `src/tui/highlighter.ts` for color.
@@ -185,16 +184,6 @@ Opaque values such as session paths remain separate from bounded display labels.
 
 A flow that only asks needs none of this: hand `presentSelect` its rows, or `chooseSeveral` in `src/tui/host/flows/common.ts` its options. A new tool gets its phase and its words in `src/tui/activity.ts`, and something new worth celebrating goes in `src/tui/celebration.ts`.
 
-## Portrait assets
-
-The following original generated artwork is stored with the landing-page assets:
-
-- `web/public/avatars/keatingbot-newsprint.avif` — a style-preserving interpretation of the canonical `web/public/brand/mascot-head-v2.png`; the cream CRT housing, green screen, black bezel, side pods, and single antenna remain the identity anchors.
-- `web/public/avatars/learner-newsprint.avif` — an original fictional learner portrait.
-- `web/public/avatars/tutor-newsprint.avif` — an original fictional tutor portrait.
-
-All three were generated for Keating on 2026-08-25. They use original or project-owned reference material and contain no stock photography or real-person likeness. Setup can still reduce a learner-selected local image into a four-column by two-row Braille or ASCII avatar stored in the TUI profile (it never fetches avatar URLs), but the transcript and side panel no longer draw portraits: in a text column the glyph gutter identifies each turn more cheaply.
-
 ## Recorded proof
 
 The landing-page tape deck uses two reproducible VHS recordings of the `keating tui` source host:
@@ -202,9 +191,9 @@ The landing-page tape deck uses two reproducible VHS recordings of the `keating 
 | Flow | Recording source | Documentation master | Landing asset |
 | --- | --- | --- | --- |
 | Messages, model picker, and complete-branch fork | `docs/tui-collaborative.tape` | `docs/assets/tui-collaborative.mp4` | `web/public/tapes/tui-collaborative.mp4` |
-| First-run tour, name, portrait from a local image, and the home screen | `docs/tui-onboarding.tape` | `docs/assets/tui-onboarding.mp4` | `web/public/tapes/tui-onboarding.mp4` |
+| First-run tour, name, and the home screen | `docs/tui-onboarding.tape` | `docs/assets/tui-onboarding.mp4` | `web/public/tapes/tui-onboarding.mp4` |
 
-The onboarding tape deliberately starts without credentials, walks through the tour, then records the real name and local-image path controls. The collaborative tape uses the loopback-only fixture in `scripts/tui-demo-provider.mjs` and `docs/fixtures/tui-demo-*.json`; it exercises the production transcript, model picker, session persistence, and fork tree without network access or operator secrets. Validate the sources with `vhs validate docs/*.tape` before recording them again.
+The onboarding tape deliberately starts without credentials, walks through the tour, then records how a name is set. The collaborative tape uses the loopback-only fixture in `scripts/tui-demo-provider.mjs` and `docs/fixtures/tui-demo-*.json`; it exercises the production transcript, model picker, session persistence, and fork tree without network access or operator secrets. Validate the sources with `vhs validate docs/*.tape` before recording them again.
 
 Without VHS, `scripts/tui-capture.py` plays a scenario against the real interface under a pseudo-terminal, with the same loopback provider and a throwaway project, and `scripts/tui-render.mjs` turns the recording into PNGs with xterm.js:
 

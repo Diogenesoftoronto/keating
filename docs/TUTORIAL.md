@@ -209,6 +209,6 @@ Your notes and answers stay in your browser, and the page asks again when a ques
 ## Where to go next
 
 - [The terminal app](sacred-tui.md): its page, its lists and all its keys.
-- [Configuration](configuration.md): settings, credentials, your name and portrait.
+- [Configuration](configuration.md): settings, credentials and your name.
 - [Commands](agent-reference.md#commands): lesson plans, maps, animations, films about code, and the rest.
 - [Memory and evolution](memory-and-evolution.md): what Keating remembers about you, and how it tries to teach better.

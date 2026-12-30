@@ -88,7 +88,7 @@ export interface HarnessOptions {
   motion?: MotionScheduler;
 }
 
-const DEFAULT_PROFILE: TuiProfile = { schemaVersion: 1, displayName: "Learner", avatar: { kind: "learner" } };
+const DEFAULT_PROFILE: TuiProfile = { schemaVersion: 1, displayName: "Learner" };
 
 export async function createFlowHarness(options: HarnessOptions = {}): Promise<FlowHarness> {
   const ownsCwd = options.cwd === undefined;

@@ -60,7 +60,7 @@ export const TUI_COMMANDS: readonly TuiCommand[] = [
   { group: "Tutor", id: "abort", label: "Stop response", shortcut: "Ctrl+X", description: "End the answer in progress" },
   { group: "Tutor", id: "retry", label: "Retry last prompt", shortcut: "Ctrl+R", description: "Send the last failed draft again" },
   { group: "Tutor", id: "share", label: "Share session", description: "Publish a read-only copy" },
-  { group: "Keating", id: "setup", label: "Profile & setup", description: "Name, image, provider and runtime" },
+  { group: "Keating", id: "setup", label: "Profile & setup", description: "Name, provider and runtime" },
   { group: "Keating", id: "settings", label: "Settings", description: "Model, runtime and privacy" },
   { group: "Keating", id: "onboarding", label: "Replay onboarding", description: "Take the keyboard tour again" },
   { group: "Keating", id: "debug", label: "Debug service", description: "Context, events, tools, processes" },
@@ -173,10 +173,6 @@ export function transcriptEntriesFromMessages(messages: readonly unknown[]): Tra
   });
 }
 
-function entryMark(kind: TranscriptEntryKind, profile: TuiPresentationProfile): string {
-  return profile.marks[kind];
-}
-
 /** Caret appended to the in-progress assistant entry so streaming reads as live. */
 export const STREAM_CARET = "▌";
 
@@ -184,41 +180,8 @@ export function streamCaret(profile: TuiPresentationProfile): string {
   return profile.design.glyphMode === "ascii" ? "_" : STREAM_CARET;
 }
 
-/** Entries whose whole payload fits one line collapse to a single labelled row. */
-const INLINE_BODY_LIMIT = 72;
-
-function isInlineBody(body: string): boolean {
-  const trimmed = body.trim();
-  return trimmed.length > 0 && !trimmed.includes("\n") && trimmed.length <= INLINE_BODY_LIMIT;
-}
-
-export function transcriptEntryText(
-  entry: TranscriptEntry,
-  profile = createTuiPresentationProfile(),
-): string {
-  const mark = entryMark(entry.kind, profile);
-  const detail = entry.detail ? `\n  ${entry.detail}` : "";
-  if (entry.kind === "user") {
-    return `${entry.body.split("\n").map((line) => `${mark} ${line}`.trimEnd()).join("\n")}${detail}`;
-  }
-  if (entry.kind !== "assistant" && isInlineBody(entry.body)) {
-    return `${mark} ${entry.title}  ·  ${entry.body.trim()}${detail}`;
-  }
-  return `${mark} ${entry.title}\n${entry.body}${detail}`;
-}
-
 export const TRANSCRIPT_EMPTY_TEXT =
   "Ask a question, continue a learning goal, or press Ctrl+P to explore commands.";
-
-export function transcriptText(
-  entries: readonly TranscriptEntry[],
-  streaming?: TranscriptEntry | null,
-  profile = createTuiPresentationProfile(),
-): string {
-  const all = streaming ? [...entries, streaming] : entries;
-  if (all.length === 0) return TRANSCRIPT_EMPTY_TEXT;
-  return all.map((entry) => transcriptEntryText(entry, profile)).join("\n\n");
-}
 
 export function commandOption(command: TuiCommand): string {
   return `${command.label}${command.shortcut ? `  ·  ${command.shortcut}` : ""}  —  ${command.description}`;
