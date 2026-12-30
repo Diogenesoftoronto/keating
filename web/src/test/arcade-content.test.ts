@@ -246,6 +246,9 @@ describe("game content from a repository", () => {
     // Radicle has no owners, and a repository there is not a folder of the learner's own.
     expect(gameContentFromRepository({ ...named, kind: "radicle", owner: null }, questions)).toMatchObject({ title: "serve", topic: "radicle/serve" });
     expect(gameContentFromRepository(named, questions.filter(question => question.id === "shown"))).toBeNull();
+    // One that names its line in words can be asked without showing it.
+    const named6 = ask("told", "read", "src/cli.ts", [6, 6], { prompt: "`main` checks `argv.length` on line 6 of `src/cli.ts`. What happens when that is true?", choices: [{ id: "a", label: "It returns `null`." }, { id: "b", label: "It throws an error." }], correctAnswer: "a" }, { code: { path: "src/cli.ts", startLine: 5, language: "typescript", text: `${main[0]}\n  if (argv.length) ______` } });
+    expect(gameContentFromRepository(named, [named6])!.items).toMatchObject([{ id: "repo_told", type: "choice", answer: "It returns `null`.", distractors: ["It throws an error."] }]);
   });
 });
 
