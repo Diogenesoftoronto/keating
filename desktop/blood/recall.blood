@@ -74,7 +74,7 @@ pub fn Recall.rate(mut r: Recall, rating: Rating, move mark: ReviewMark) {
     r.tally.run = if rating == .Good || rating == .Easy { before.run + 1 } else { 0 }
     r.tally.best = std.num.max(before.best, r.tally.run)
     let returned: Option<u64> = .None
-    if rating == .Again && !card.again && !r.cards.contains(Dealt { again: true, ..card.clone() }) {
+    if rating == .Again && !r.cards.contains(Dealt { again: true, ..card.clone() }) {
         let place = r.at + 1
         while place < r.cards.len() && r.cards[place].deck == card.deck { place += 1 }
         let _ = (try r.cards.insert(place, Dealt { again: true, ..card.clone() })).ok()

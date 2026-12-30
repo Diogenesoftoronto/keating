@@ -372,3 +372,15 @@ test "a review goes through what is due with keys, and every rating can be taken
     let _ = a.on_review_wish(.Done, after(1_100))
     assert a.recall.is_none() && a.study.queue.due == 2 && a.page == .Review
 }
+
+test "a rating stays when the card was reviewed again since" {
+    let shelf = Shelf { records: std.Map.new() }
+    let a = app_with([deck_json("one", "Tides", [("a", 1.0), ("b", 2.0)])], mut shelf)
+    let _ = a.on_review_wish(.Start { deck: "one" }, after(0))
+    keys_on_table(mut a, mut shelf, "Return 3", 100)
+    let _ = a.study.review("one", "a", .Easy, "in a lesson", NOON.to_f64() + 150.0)
+    let kept = shelf.list(DECKS)
+    keys_on_table(mut a, mut shelf, "Z", 200)
+    assert on_table(a) == "one b" && a.notice.contains("so the rating stays") && shelf.list(DECKS) == kept
+    assert (a.study.card("one", "a") ?? { return }).schedule.reps == 2.0
+}
