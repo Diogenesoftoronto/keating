@@ -12,6 +12,7 @@ publish = false
 [workspace.dependencies]
 keating-activities = { path = "crates/activities" }
 keating-cases = { path = "crates/cases" }
+keating-chat = { path = "crates/chat" }
 keating-contracts = { path = "crates/contracts" }
 keating-core = { path = "crates/core" }
 keating-frame = { path = "crates/frame" }

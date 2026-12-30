@@ -1,7 +1,9 @@
 //! A quiz: one question at a time, a look back over all of them, and the result.
+//! How it goes is decided by [`QuizRun`]; this draws it.
 
 use std::{
     collections::HashMap,
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -10,178 +12,109 @@ use gpui::{
     Role, SharedString, Task, Window, base, div, prelude::*, relative,
 };
 use keating_contracts::{
-    document,
-    question::{Answer, Grade, Outcome, Question, Summary, Verdict, result_id},
+    activity::{Deed, QuizResult, QuizRun},
+    document::Quiz,
+    question::{Grade, Outcome, Question, Summary, Verdict},
 };
 use keating_kit::{
     ActiveLook as _, Dress as _, Glyph, button, dress, hint, icon, icon_button, meter, named, rem, words,
 };
 
 use crate::{
-    Done, Known, frame,
+    Act, Known, Working, frame,
     question::{QuestionEvent, QuestionView},
     spans::with_code,
 };
 
-/// A check of what is remembered needs a little haste. A quiz or a question can say otherwise.
-const USUAL_SECONDS: f64 = 120.0;
-
-/// A quiz as it was handed in.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Result {
-    pub node: String,
-    /// The name under which the tutor grades it.
-    pub result_id: String,
-    /// The answers in the order of the questions, each with the name of its question.
-    pub answers: Vec<(String, Answer)>,
-    pub skipped: Vec<String>,
-    pub flagged: Vec<String>,
-    pub timed_out: Vec<String>,
-    pub time: Duration,
-    /// How long each question was looked at.
-    pub times: Vec<(String, Duration)>,
-}
-
-enum Phase {
-    Answering,
-    LookingBack,
-    HandedIn,
-}
-
 pub struct QuizView {
-    quiz: document::Quiz,
-    result_id: String,
+    /// The document that the quiz is a part of.
+    document: String,
+    run: QuizRun,
+    /// The clock of the run counts from here.
+    began: Instant,
     questions: Vec<Entity<QuestionView>>,
-    phase: Phase,
-    at: usize,
-    skipped: Vec<String>,
-    flagged: Vec<String>,
-    timed_out: Vec<String>,
+    /// The quiz as it is saved, once it is.
+    result: Option<QuizResult>,
+    /// Handed in and not kept yet. A second try hands in the same, not a later one.
+    handed_in: Option<Deed>,
     grades: Vec<Grade>,
-    clock: Clock,
     shows_all: bool,
     _tick: Option<Task<()>>,
 }
 
-impl EventEmitter<Done> for QuizView {}
+impl EventEmitter<Act> for QuizView {}
 
-/// How long the learner looked at each question. The look back counts for the whole only.
-struct Clock {
-    began: Instant,
-    spent: Vec<Duration>,
-    /// The question that is looked at now, and since when.
-    now: Option<(usize, Instant)>,
-    whole: Option<Duration>,
+impl Working for QuizView {
+    fn show(&mut self, known: &Known, cx: &mut Context<Self>) {
+        self.result = saved_result(self.run.quiz(), known);
+        self.grades = grades(self.result.as_ref(), known);
+        if self.result.is_some() {
+            (self.handed_in, self._tick) = (None, None);
+        }
+        cx.notify();
+    }
 }
 
-impl Clock {
-    fn visit(&mut self, question: Option<usize>) {
-        if let Some((before, since)) = self.now.take() {
-            self.spent[before] += since.elapsed();
-        }
-        self.now = question.map(|question| (question, Instant::now()));
+fn saved_result(quiz: &Quiz, known: &Known) -> Option<QuizResult> {
+    let handed_in = known.work.done(&quiz.id, |deed| matches!(deed, Deed::CompleteQuiz(_)))?;
+    match &handed_in.action.deed {
+        Deed::CompleteQuiz(result) => Some(result.clone()),
+        _ => None,
     }
+}
 
-    fn spent_on(&self, question: usize) -> Duration {
-        let running = self.now.filter(|(now, _)| *now == question).map_or(Duration::ZERO, |(_, since)| since.elapsed());
-        self.spent[question] + running
+/// The tutor's grades for this quiz. Its last word on a question counts.
+fn grades(result: Option<&QuizResult>, known: &Known) -> Vec<Grade> {
+    let mut grades: Vec<Grade> = Vec::new();
+    let of_quiz = |name: &String| result.is_some_and(|result| result.result_id == *name);
+    for (_, grade) in known.grades.iter().filter(|(name, _)| of_quiz(name)) {
+        grades.retain(|known| known.question_id != grade.question_id);
+        grades.push(grade.clone());
     }
+    grades
 }
 
 impl QuizView {
-    pub(crate) fn new(
-        quiz: document::Quiz,
-        document: &str,
-        known: &Known,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Self {
-        let result_id = result_id(document, &quiz.id);
-        let before = known.done.iter().rev().find_map(|done| match done {
-            Done::Quiz(result) if result.node == quiz.id => Some(result),
-            _ => None,
-        });
-        let given: HashMap<&str, &Answer> =
-            before.into_iter().flat_map(|result| &result.answers).map(|(id, answer)| (id.as_str(), answer)).collect();
-        let questions: Vec<_> = quiz
-            .questions
-            .iter()
-            .map(|question| {
-                let answer = given.get(question.id.as_str()).map(|answer| (*answer).clone());
-                let view = cx.new(|cx| QuestionView::new(question.clone(), answer, window, cx));
-                cx.subscribe(&view, |quiz, _, event: &QuestionEvent, cx| quiz.hear(event, cx)).detach();
+    pub(crate) fn new(quiz: Quiz, known: &Known, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let result = saved_result(&quiz, known);
+        let quiz = Arc::new(quiz);
+        let is_done = result.is_some();
+        let questions = quiz.questions.iter().map(|question| {
+            let saved = result.iter().flat_map(|result| &result.answers).find(|saved| saved.question_id == question.id);
+            let answer = saved.map(|saved| question.read_answer(&saved.answer));
+            let view = cx.new(|cx| {
+                let mut view = QuestionView::new(question.clone(), answer, window, cx);
+                view.set_locked(is_done, cx);
                 view
-            })
-            .collect();
-        let grades =
-            known.grades.iter().filter(|(id, _)| *id == result_id).flat_map(|(_, grades)| grades.clone()).collect();
-        let is_done = before.is_some();
-        for question in questions.iter().filter(|_| is_done) {
-            question.update(cx, |question, cx| question.set_locked(true, cx));
-        }
-        let clock = Clock {
-            began: Instant::now(),
-            spent: before.map_or_else(
-                || vec![Duration::ZERO; questions.len()],
-                |result| {
-                    quiz.questions
-                        .iter()
-                        .map(|question| {
-                            result
-                                .times
-                                .iter()
-                                .find(|(id, _)| *id == question.id)
-                                .map_or(Duration::ZERO, |(_, time)| *time)
-                        })
-                        .collect()
-                },
-            ),
-            now: None,
-            whole: before.map(|result| result.time),
-        };
+            });
+            cx.subscribe(&view, |quiz, view, event: &QuestionEvent, cx| quiz.hear(&view, event, cx)).detach();
+            view
+        });
         let mut view = Self {
-            result_id,
-            questions,
-            phase: if is_done { Phase::HandedIn } else { Phase::Answering },
-            at: 0,
-            skipped: before.map(|result| result.skipped.clone()).unwrap_or_default(),
-            flagged: before.map(|result| result.flagged.clone()).unwrap_or_default(),
-            timed_out: before.map(|result| result.timed_out.clone()).unwrap_or_default(),
-            grades,
-            clock,
+            document: known.work.document.id.clone(),
+            questions: questions.collect(),
+            run: QuizRun::new(quiz, 0),
+            began: Instant::now(),
+            grades: grades(result.as_ref(), known),
+            result,
+            handed_in: None,
             shows_all: false,
-            quiz,
             _tick: None,
         };
         if !is_done {
-            view.clock.visit(Some(0));
             view.watch_time(cx);
         }
         view
     }
 
-    pub(crate) fn take_grades(&mut self, quiz: &str, grades: &[Grade], cx: &mut Context<Self>) {
-        if quiz == self.result_id {
-            for grade in grades {
-                self.grades.retain(|known| known.question_id != grade.question_id);
-                self.grades.push(grade.clone());
-            }
-            cx.notify();
-        }
+    /// Milliseconds since the learner began.
+    fn now(&self) -> u64 {
+        self.began.elapsed().as_millis() as u64
     }
 
-    /// Seconds for a question. Nothing when it may take as long as it takes.
-    fn limit(&self, index: usize) -> Option<Duration> {
-        let own = self.quiz.questions[index].time_limit.map(|seconds| seconds as f64);
-        let seconds = own.or(self.quiz.time_limit).unwrap_or(USUAL_SECONDS);
-        (seconds > 0.0).then(|| Duration::from_secs_f64(seconds))
-    }
-
-    /// The time that is left for the question on the page. Nothing without a limit, or once it has run out before.
-    fn left(&self) -> Option<Duration> {
-        let question = &self.quiz.questions[self.at];
-        let limit = self.limit(self.at).filter(|_| !self.timed_out.contains(&question.id))?;
-        Some(limit.saturating_sub(self.clock.spent_on(self.at)))
+    /// Whether the learner is at one of the questions, and not at the look back or the result.
+    fn is_answering(&self) -> bool {
+        self.result.is_none() && !self.run.is_reviewing()
     }
 
     /// Goes on when the time for a question is over. The answer is kept, and can still be changed later.
@@ -190,27 +123,24 @@ impl QuizView {
             loop {
                 cx.background_executor().timer(Duration::from_millis(200)).await;
                 let goes_on = this.update(cx, |quiz, cx| {
-                    if matches!(quiz.phase, Phase::Answering) && quiz.left() == Some(Duration::ZERO) {
-                        quiz.timed_out.push(quiz.quiz.questions[quiz.at].id.clone());
-                        quiz.advance(cx);
+                    let now = quiz.now();
+                    if quiz.is_answering() && quiz.run.seconds_left(now) == Some(0) {
+                        quiz.run.next(now);
                     }
                     cx.notify();
-                    !matches!(quiz.phase, Phase::HandedIn)
                 });
-                if !goes_on.unwrap_or(false) {
+                if goes_on.is_err() {
                     return;
                 }
             }
         }));
     }
 
-    fn hear(&mut self, event: &QuestionEvent, cx: &mut Context<Self>) {
+    fn hear(&mut self, view: &Entity<QuestionView>, event: &QuestionEvent, cx: &mut Context<Self>) {
         match event {
             QuestionEvent::Changed => {
-                let question = &self.quiz.questions[self.at];
-                if self.questions[self.at].read(cx).is_ready() {
-                    self.skipped.retain(|id| *id != question.id);
-                }
+                let changed = view.read(cx).draft().clone();
+                self.run.edit(|_, draft| *draft = changed);
                 cx.notify();
             }
             QuestionEvent::Confirmed => self.check_or_advance(cx),
@@ -220,79 +150,34 @@ impl QuizView {
 
     /// Whether the key can settle this question now, for one with choices.
     fn credit(&self, cx: &App) -> Option<f64> {
-        let view = self.questions[self.at].read(cx);
+        let view = self.questions[self.run.place()].read(cx);
         (view.question().choices.is_some() && view.is_ready()).then(|| view.question().credit(&view.answer())).flatten()
     }
 
     fn check_or_advance(&mut self, cx: &mut Context<Self>) {
-        let is_checked = self.questions[self.at].read(cx).is_checked();
-        if self.credit(cx).is_some() && !is_checked {
-            self.questions[self.at].update(cx, |question, cx| question.set_checked(true, cx));
+        let view = self.questions[self.run.place()].clone();
+        if self.credit(cx).is_some() && !view.read(cx).is_checked() {
+            view.update(cx, |question, cx| question.set_checked(true, cx));
             cx.notify();
         } else {
-            self.advance(cx);
+            self.go(cx, |run, now| run.next(now));
         }
     }
 
-    fn advance(&mut self, cx: &mut Context<Self>) {
-        if self.at + 1 < self.questions.len() {
-            self.go_to(self.at + 1, cx);
-        } else {
-            self.clock.visit(None);
-            self.phase = Phase::LookingBack;
-            cx.notify();
-        }
-    }
-
-    fn go_to(&mut self, index: usize, cx: &mut Context<Self>) {
-        self.at = index;
-        self.phase = Phase::Answering;
-        self.clock.visit(Some(index));
+    fn go(&mut self, cx: &mut Context<Self>, step: impl FnOnce(&mut QuizRun, u64)) {
+        let now = self.now();
+        step(&mut self.run, now);
         cx.notify();
-    }
-
-    fn skip(&mut self, cx: &mut Context<Self>) {
-        let id = self.quiz.questions[self.at].id.clone();
-        if !self.skipped.contains(&id) {
-            self.skipped.push(id);
-        }
-        self.advance(cx);
-    }
-
-    fn flag(&mut self, cx: &mut Context<Self>) {
-        let id = self.quiz.questions[self.at].id.clone();
-        match self.flagged.iter().position(|flagged| *flagged == id) {
-            Some(place) => drop(self.flagged.remove(place)),
-            None => self.flagged.push(id),
-        }
-        cx.notify();
-    }
-
-    fn is_settled(&self, index: usize, cx: &App) -> bool {
-        self.skipped.contains(&self.quiz.questions[index].id) || self.questions[index].read(cx).is_ready()
     }
 
     fn hand_in(&mut self, cx: &mut Context<Self>) {
-        self.clock.visit(None);
-        let whole = self.clock.began.elapsed();
-        self.clock.whole = Some(whole);
-        self.phase = Phase::HandedIn;
-        self._tick = None;
+        let deed = self.handed_in.clone().unwrap_or_else(|| self.run.result(&self.document, self.now()));
+        self.handed_in = Some(deed.clone());
         for question in &self.questions {
             question.update(cx, |question, cx| question.set_locked(true, cx));
         }
-        let ids = || self.quiz.questions.iter().map(|question| question.id.clone());
-        let result = Result {
-            node: self.quiz.id.clone(),
-            result_id: self.result_id.clone(),
-            answers: ids().zip(self.questions.iter().map(|question| question.read(cx).answer())).collect(),
-            skipped: self.skipped.clone(),
-            flagged: self.flagged.clone(),
-            timed_out: self.timed_out.clone(),
-            time: whole,
-            times: ids().zip(self.clock.spent.iter().copied()).collect(),
-        };
-        cx.emit(Done::Quiz(result));
+        let quiz = self.run.quiz();
+        cx.emit(Act { node: quiz.id.clone(), deed, sentence: format!("Completed {}", quiz.title) });
         cx.notify();
     }
 
@@ -300,10 +185,12 @@ impl QuizView {
         if event.keystroke.modifiers.modified() {
             return;
         }
-        match (event.keystroke.key.as_str(), &self.phase) {
-            ("right", Phase::Answering) => self.advance(cx),
-            ("left", Phase::LookingBack) => self.go_to(self.questions.len() - 1, cx),
-            ("left", Phase::Answering) if self.at > 0 => self.go_to(self.at - 1, cx),
+        let (place, last) = (self.run.place(), self.questions.len().saturating_sub(1));
+        match event.keystroke.key.as_str() {
+            _ if self.result.is_some() || self.handed_in.is_some() => return,
+            "right" if !self.run.is_reviewing() => self.go(cx, |run, now| run.next(now)),
+            "left" if self.run.is_reviewing() => self.go(cx, |run, now| run.go_to(last, now)),
+            "left" if place > 0 => self.go(cx, |run, now| run.go_to(place - 1, now)),
             _ => return,
         }
         cx.stop_propagation();
@@ -311,8 +198,8 @@ impl QuizView {
 
     fn progress(&self, cx: &App) -> impl IntoElement + use<> {
         let of = cx.colours();
-        let settled = (0..self.questions.len()).filter(|index| self.is_settled(*index, cx)).count();
-        let place = if matches!(self.phase, Phase::LookingBack) { self.questions.len() } else { self.at + 1 };
+        let settled = self.run.settled();
+        let place = if self.run.is_reviewing() { self.questions.len() } else { self.run.place() + 1 };
         div()
             .flex()
             .items_center()
@@ -323,12 +210,13 @@ impl QuizView {
 
     fn answering(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let of = cx.colours();
-        let view = &self.questions[self.at];
-        let question = &self.quiz.questions[self.at];
-        let is_flagged = self.flagged.contains(&question.id);
+        let place = self.run.place();
+        let view = &self.questions[place];
+        let question = &self.run.quiz().questions[place];
+        let is_flagged = self.run.is_flagged(place);
         let is_checked = view.read(cx).is_checked();
         let credit = self.credit(cx);
-        let is_last = self.at + 1 == self.questions.len();
+        let is_last = place + 1 == self.questions.len();
         let verdict = credit.filter(|_| is_checked).map(|credit| {
             let (glyph, word, colour) = if credit == 1.0 {
                 (Glyph::Check, "Correct.", of.green_deep)
@@ -358,7 +246,7 @@ impl QuizView {
             .flex()
             .flex_col()
             .gap(rem(0.48))
-            .when(self.timed_out.contains(&question.id), |this| {
+            .when(self.run.has_run_out(place), |this| {
                 this.child(remark("Time ran out here. You can still answer it.", of.red))
             })
             .when(is_flagged, |this| this.child(remark("Flagged for review.", of.amber)))
@@ -372,17 +260,21 @@ impl QuizView {
                     .pt(rem(0.34))
                     .border_t_1()
                     .border_color(of.line_soft)
-                    .child(
-                        icon_button("before", Glyph::Left, "Previous question")
-                            .disabled(self.at == 0)
-                            .on_click(cx.listener(|quiz, _, _, cx| quiz.go_to(quiz.at.saturating_sub(1), cx))),
-                    )
+                    .child(icon_button("before", Glyph::Left, "Previous question").disabled(place == 0).on_click(
+                        cx.listener(move |quiz, _, _, cx| {
+                            quiz.go(cx, |run, now| run.go_to(place.saturating_sub(1), now));
+                        }),
+                    ))
                     .child(
                         icon_button("flag", Glyph::Flag, if is_flagged { "Unflag" } else { "Flag for review" })
                             .pressed(is_flagged)
-                            .on_click(cx.listener(|quiz, _, _, cx| quiz.flag(cx))),
+                            .on_click(cx.listener(|quiz, _, _, cx| quiz.go(cx, |run, _| run.flag()))),
                     )
-                    .child(button("skip", "Skip").ghost().on_click(cx.listener(|quiz, _, _, cx| quiz.skip(cx))))
+                    .child(
+                        button("skip", "Skip")
+                            .ghost()
+                            .on_click(cx.listener(|quiz, _, _, cx| quiz.go(cx, |run, now| run.skip(now)))),
+                    )
                     .child(div().flex_1())
                     .child(
                         button("next", next)
@@ -396,21 +288,22 @@ impl QuizView {
 
     fn looking_back(&self, cx: &mut Context<Self>) -> AnyElement {
         let of = cx.colours();
-        let is_ready = (0..self.questions.len()).all(|index| self.is_settled(index, cx));
-        let rows = self.quiz.questions.iter().enumerate().map(|(index, question)| {
+        let (is_ready, is_sent) = (self.run.can_be_handed_in(), self.handed_in.is_some());
+        let rows = self.run.quiz().questions.iter().enumerate().map(|(index, question)| {
             let (state, colour) = match () {
-                () if self.skipped.contains(&question.id) => ("skipped", of.ink_soft),
-                () if self.questions[index].read(cx).is_ready() => ("answered", of.green_deep),
+                () if self.run.is_skipped(index) => ("skipped", of.ink_soft),
+                () if self.run.is_ready(index) => ("answered", of.green_deep),
                 () => ("unanswered", of.red),
             };
             let marks = [
-                self.timed_out.contains(&question.id).then_some(("timed out", of.red)),
-                self.flagged.contains(&question.id).then_some(("flagged", of.amber)),
+                self.run.has_run_out(index).then_some(("timed out", of.red)),
+                self.run.is_flagged(index).then_some(("flagged", of.amber)),
                 Some((state, colour)),
             ];
             let title = title(question);
             base::Button::new(("question", index))
                 .accessibility_label(format!("Question {}, {state}: {title}", index + 1))
+                .disabled(is_sent)
                 .justify_start()
                 .gap(rem(0.34))
                 .py(rem(0.3))
@@ -422,7 +315,7 @@ impl QuizView {
                 .cursor_pointer()
                 .hover(|style| style.bg(of.wash))
                 .focus_visible(|style| style.inner_focus_line(of.green_deep))
-                .on_click(cx.listener(move |quiz, _, _, cx| quiz.go_to(index, cx)))
+                .on_click(cx.listener(move |quiz, _, _, cx| quiz.go(cx, |run, now| run.go_to(index, now))))
                 .child(div().flex_none().mono(0.5, cx).text_color(of.ink_soft).child(format!("{}.", index + 1)))
                 .child(div().flex_1().min_w_0().truncate().child(title))
                 .children(
@@ -443,9 +336,12 @@ impl QuizView {
                     .flex()
                     .items_center()
                     .gap(rem(0.34))
-                    .child(button("back", "Back to questions").ghost().on_click(cx.listener(|quiz, _, _, cx| {
-                        quiz.go_to(quiz.questions.len() - 1, cx);
-                    })))
+                    .child(button("back", "Back to questions").ghost().disabled(is_sent).on_click(cx.listener(
+                        |quiz, _, _, cx| {
+                            let last = quiz.questions.len().saturating_sub(1);
+                            quiz.go(cx, |run, now| run.go_to(last, now));
+                        },
+                    )))
                     .child(div().flex_1())
                     .child(
                         button("hand-in", "Submit quiz")
@@ -458,29 +354,22 @@ impl QuizView {
             .into_any_element()
     }
 
-    fn result(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn result(&self, result: &QuizResult, cx: &mut Context<Self>) -> AnyElement {
         let of = cx.colours();
-        let saved: HashMap<String, String> = self
-            .questions
-            .iter()
-            .map(|view| view.read(cx))
-            .map(|view| (view.question().id.clone(), view.answer().saved()))
-            .collect();
-        let summary = Summary::of(&self.quiz.questions, &saved, &self.skipped, &self.grades);
+        let questions = &self.run.quiz().questions;
+        let answers = result.answers.iter().map(|saved| (saved.question_id.clone(), saved.answer.clone()));
+        let answers: HashMap<_, _> = answers.collect();
+        let summary = Summary::of(questions, &answers, &result.skipped_question_ids, &self.grades);
         let score = if summary.decided > 0 {
             format!("{} of {} scored · {}%", points(summary.earned), summary.decided, summary.percentage)
         } else {
             "Awaiting your teacher's review".to_owned()
         };
-        let rows = self.quiz.questions.iter().enumerate().filter_map(|(index, question)| {
-            let answer = saved.get(&question.id).map(String::as_str);
-            let outcome = Outcome::of(question, answer, self.skipped.contains(&question.id), &self.grades);
-            let is_right = matches!(
-                outcome,
-                Outcome::Checked { is_correct: true } | Outcome::Graded { verdict: Verdict::Correct, .. }
-            );
-            let is_marked = self.flagged.contains(&question.id) || self.timed_out.contains(&question.id);
-            (self.shows_all || is_marked || !is_right).then(|| result_row(index, question, &outcome, cx))
+        let rows = questions.iter().enumerate().filter_map(|(index, question)| {
+            let outcome = result.outcome(question, &self.grades);
+            let is_waiting = outcome == Outcome::Pending;
+            let is_shown = self.shows_all || is_waiting || result.is_worth_a_look(question, &self.grades);
+            is_shown.then(|| result_row(index, question, &outcome, cx))
         });
         div()
             .flex()
@@ -498,7 +387,7 @@ impl QuizView {
                             .text_size(rem(0.8))
                             .font_weight(dress::BOLD),
                     )
-                    .children(self.clock.whole.map(|time| hint(duration(time), cx))),
+                    .child(hint(duration(result.timing.total_ms), cx)),
             )
             .when(summary.pending > 0, |this| this.child(hint(format!("{} awaiting grading", summary.pending), cx)))
             .child(div().flex().flex_col().children(rows.collect::<Vec<_>>()))
@@ -560,33 +449,33 @@ fn points(points: f64) -> String {
     if points.fract() == 0.0 { format!("{points}") } else { format!("{points:.1}") }
 }
 
-fn duration(time: Duration) -> String {
-    let seconds = time.as_secs();
+fn duration(millis: u64) -> String {
+    let seconds = millis / 1000;
     if seconds < 60 { format!("{seconds}s") } else { format!("{}m {:02}s", seconds / 60, seconds % 60) }
 }
 
 impl Render for QuizView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let is_done = matches!(self.phase, Phase::HandedIn);
-        let clock = self.left().filter(|_| matches!(self.phase, Phase::Answering)).map(|left| {
+        let is_done = self.result.is_some();
+        let clock = self.run.seconds_left(self.now()).filter(|_| self.is_answering()).map(|left| {
             let of = cx.colours();
-            let is_short = left < Duration::from_secs(15);
-            let whole = left.as_secs() + u64::from(left.subsec_nanos() > 0);
             div()
                 .flex()
                 .items_center()
                 .gap(rem(0.2))
                 .mono(0.5, cx)
-                .text_color(if is_short { of.red } else { of.ink_soft })
+                .text_color(if left < 15 { of.red } else { of.ink_soft })
                 .child(icon(Glyph::Clock).size(13.0))
-                .child(format!("{}:{:02}", whole / 60, whole % 60))
+                .child(format!("{}:{:02}", left / 60, left % 60))
         });
-        let content = match self.phase {
-            Phase::Answering => self.answering(window, cx),
-            Phase::LookingBack => self.looking_back(cx),
-            Phase::HandedIn => self.result(cx),
+        let content = match &self.result {
+            Some(result) => self.result(result, cx),
+            None if self.run.is_reviewing() => self.looking_back(cx),
+            None if self.questions.is_empty() => words("This quiz has no questions.").into_any_element(),
+            None => self.answering(window, cx),
         };
-        let mut card = frame(Glyph::Quiz, if is_done { "Quiz result" } else { "Quiz" }).title(self.quiz.title.clone());
+        let quiz = self.run.quiz();
+        let mut card = frame(Glyph::Quiz, if is_done { "Quiz result" } else { "Quiz" }).title(quiz.title.clone());
         if let Some(clock) = clock {
             card = card.tool(clock);
         }
@@ -605,7 +494,7 @@ impl Render for QuizView {
             card = card.child(self.progress(cx));
         }
         div()
-            .id(ElementId::Name(format!("quiz {}", self.quiz.id).into()))
+            .id(ElementId::Name(format!("quiz {}", quiz.id).into()))
             .on_key_down(cx.listener(Self::press))
             .child(card.child(content))
     }

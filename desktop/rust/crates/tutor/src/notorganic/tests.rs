@@ -143,8 +143,7 @@ async fn run(call: &str, args: &Args, now: i64) -> Answer {
             let mut found = json!({ "sent": visit.sent(), "saved": visit.saved().await });
             let error = match outcome {
                 Ok(_) | Err(Obstacle::SignedOut) => return gives(found),
-                Err(Obstacle::Refused(refusal)) => refusal.told(NOT_RENEWED).to_string(),
-                Err(obstacle) => obstacle.error(),
+                Err(obstacle) => obstacle.told().to_string(),
             };
             // The web app has two sentences for this. The session is over, so only the other one helps.
             found["error"] = error.replace("Sign in again to continue.", "Try again in a moment.").into();
@@ -158,13 +157,25 @@ async fn run(call: &str, args: &Args, now: i64) -> Answer {
             let sent = Client::new().post(request.url).headers(request.headers).body("{}").send();
             let mut response = sent.await.unwrap();
             let (status, support) = (response.status().as_u16(), support_id(response.headers()));
-            let mut page = network::page(&mut response).await;
+            let mut page = network::page(&mut response, MOST_BYTES).await;
             if status != 200 {
                 page = visit.account.refused(&used, status, support.as_deref(), page).await;
             }
             let body = serde_json::from_str(&page).unwrap_or(Value::from(page));
             let is_signed_in = visit.account.is_signed_in().await;
             gives(json!({ "sent": visit.sent(), "status": status, "body": body, "isSignedIn": is_signed_in }))
+        }
+        "searched" => {
+            let visit = visit(args.get(0), args.get(2), now).await;
+            let found = visit.account.search(&args.get::<String>(1)).await;
+            let mut answer = json!({ "sent": visit.sent(), "isSignedIn": visit.account.is_signed_in().await });
+            match found {
+                Ok(Some(text)) => answer["text"] = text.into(),
+                // The web app asks the learner to sign in then.
+                Ok(None) => answer["error"] = "Reconnect Not Organic to allow web search access.".into(),
+                Err(failure) => answer["error"] = failure.to_string().into(),
+            }
+            gives(answer)
         }
         "offered" => {
             let visit = visit(args.get(0), args.get(1), now).await;

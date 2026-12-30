@@ -7,6 +7,7 @@ import { IDBFactory } from "../../../web/node_modules/fake-indexeddb/build/esm/i
 import { DEFAULT_JUDGEMENT_MODEL_SETTINGS } from "../../../web/src/keating/judgement-model";
 import { createWebJudgementRuntime } from "../../../web/src/keating/judgement/runtime";
 import { dispatchSharedUiAction, type SharedUiActionIntent } from "../../../web/src/keating/openui/shared-actions";
+import { buildKeatingPortableDataBundleFromSources, parseKeatingPortableDataBundle } from "../../../web/src/keating/portable-data";
 import { KeatingStorage } from "../../../web/src/keating/storage";
 
 /** When, in which conversation, what: a method of `KeatingStorage` and its arguments. */
@@ -28,7 +29,7 @@ const call = (storage: KeatingStorage, [, , method, ...args]: Step): Promise<unk
   (storage as any)[method](...args.map((argument) => argument ?? undefined));
 
 /** Does the steps in a new storage, each at its time, and gives everything that is saved in these stores afterwards. */
-async function during<S extends Step | Did>(steps: S[], stores: string[], work: (storage: KeatingStorage, step: S) => Promise<void>) {
+async function during<S extends Step | Did | null>(steps: S[], stores: string[], work: (storage: KeatingStorage, step: S) => Promise<void>) {
   const original = { database: Object.getOwnPropertyDescriptor(globalThis, "indexedDB"), Date };
   const factory = new IDBFactory();
   let now = 0;
@@ -40,8 +41,8 @@ async function during<S extends Step | Did>(steps: S[], stores: string[], work: 
   try {
     const storage = new KeatingStorage();
     for (const step of steps) {
-      now = step[0];
-      storage.setCurrentSessionId(step[1]);
+      now = step?.[0] ?? 0;
+      storage.setCurrentSessionId(step?.[1] ?? null);
       await work(storage, step);
     }
     const saved = await Promise.all(stores.map(async (name) => [name, sorted(named(await (storage as any).getAll(name)) as any[])]));
@@ -91,4 +92,11 @@ export async function lesson(document: UiDocument, steps: Array<Step | Did>): Pr
   // What a second reader thinks of an open answer is no part of this.
   for (const check of saved["question-checks"]!) delete check.judgement;
   return { done, saved };
+}
+
+/** What an app that was empty has after it brought in a file: the list of conversations, and all records. */
+export async function carried(file: unknown): Promise<unknown> {
+  const { sessions, storage: records } = parseKeatingPortableDataBundle(file);
+  const saved = await during([null], [...STORES, "lesson-plans"], async (storage) => void await storage.importPortableData(records));
+  return { sessions: buildKeatingPortableDataBundleFromSources({ sessions, storage: records }).sessions.map((session) => session.metadata), saved };
 }

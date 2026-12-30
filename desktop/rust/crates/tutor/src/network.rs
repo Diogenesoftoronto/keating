@@ -18,6 +18,7 @@ use reqwest::{
     header::{AUTHORIZATION, HeaderMap},
     redirect::{self, Policy},
 };
+use serde_json::{Value, json};
 use tokio::time::{Instant, sleep, sleep_until};
 
 use crate::{
@@ -103,10 +104,10 @@ impl Patience {
 /// Asks the model's own provider. One is enough for a whole app.
 pub struct Direct {
     client: Client,
-    keys: Arc<dyn Keys>,
+    pub(crate) keys: Arc<dyn Keys>,
     patience: Patience,
     next: Mutex<Instant>,
-    account: Option<Account>,
+    pub(crate) account: Option<Account>,
 }
 
 /// An attempt that did not bring a whole answer.
@@ -185,7 +186,7 @@ impl Direct {
         if !response.status().is_success() {
             let (status, pause) = (response.status().as_u16(), pause(response.headers()));
             let support = notorganic::support_id(response.headers());
-            let mut page = page(&mut response).await;
+            let mut page = page(&mut response, MOST_ERROR_BYTES).await;
             if let (Some(account), Some(used)) = (&self.account, used)
                 && step.model.provider() == notorganic::ID
             {
@@ -221,6 +222,54 @@ impl Direct {
             Err(error) => Err(Broken::off(incoming, error, None)),
         }
     }
+
+    /// Asks until there is an answer, or until asking again cannot help. `hosted` is a tool that the provider runs
+    /// itself, in the words of its protocol.
+    pub(crate) async fn ask(&self, step: Step, hosted: Option<&Value>, live: &mut dyn Live) -> Message {
+        let step = fitted(step);
+        let id = format!("keating_{}", notorganic::new_id());
+        let mut attempt = 0;
+        let mut answer = loop {
+            let mut held = Held { live: &mut *live, tools: &step, changes: Some(Vec::new()) };
+            self.turn().await;
+            let outcome = match self.request(&step, &id).await {
+                Ok(mut request) => {
+                    if let Some(tool) = hosted {
+                        request.body["tools"] = json!([tool]);
+                    }
+                    self.attempt(&step, request, &mut held).await
+                }
+                Err(broken) => Err(broken),
+            };
+            let broken = match outcome {
+                Ok(message) => {
+                    held.release();
+                    break message;
+                }
+                Err(broken) => broken,
+            };
+            attempt += 1;
+            let own = notorganic::trouble(step.model.provider(), &broken.error);
+            let trouble = own.unwrap_or_else(|| Trouble::of(&broken.error)).after(broken.pause);
+            let is_last = attempt >= self.patience.attempts;
+            if held.is_empty_handed() && trouble.may_pass && !is_last {
+                let pause = self.patience.pause(attempt - 1, trouble.pause);
+                live.waits(&trouble, pause);
+                sleep(pause).await;
+                continue;
+            }
+            held.release();
+            let mut message = match broken.incoming {
+                Some(incoming) => incoming.fail(StopReason::Error, &broken.error),
+                None => failure(&step.model, &broken.error),
+            };
+            message.set("__keatingRetryAttempts", attempt);
+            message.set("__keatingRetryExhausted", trouble.may_pass && is_last);
+            break message;
+        };
+        names::settle(&mut answer, &step.tools);
+        answer
+    }
 }
 
 impl Answers for Direct {
@@ -233,46 +282,7 @@ impl Answers for Direct {
     }
 
     fn answer<'a>(&'a self, step: Step, live: &'a mut dyn Live) -> Boxed<'a, Message> {
-        Box::pin(async move {
-            let step = fitted(step);
-            let id = format!("keating_{}", notorganic::new_id());
-            let mut attempt = 0;
-            let mut answer = loop {
-                let mut held = Held { live: &mut *live, tools: &step, changes: Some(Vec::new()) };
-                self.turn().await;
-                let outcome = match self.request(&step, &id).await {
-                    Ok(request) => self.attempt(&step, request, &mut held).await,
-                    Err(broken) => Err(broken),
-                };
-                let broken = match outcome {
-                    Ok(message) => {
-                        held.release();
-                        break message;
-                    }
-                    Err(broken) => broken,
-                };
-                attempt += 1;
-                let own = notorganic::trouble(step.model.provider(), &broken.error);
-                let trouble = own.unwrap_or_else(|| Trouble::of(&broken.error)).after(broken.pause);
-                let is_last = attempt >= self.patience.attempts;
-                if held.is_empty_handed() && trouble.may_pass && !is_last {
-                    let pause = self.patience.pause(attempt - 1, trouble.pause);
-                    live.waits(&trouble, pause);
-                    sleep(pause).await;
-                    continue;
-                }
-                held.release();
-                let mut message = match broken.incoming {
-                    Some(incoming) => incoming.fail(StopReason::Error, &broken.error),
-                    None => failure(&step.model, &broken.error),
-                };
-                message.set("__keatingRetryAttempts", attempt);
-                message.set("__keatingRetryExhausted", trouble.may_pass && is_last);
-                break message;
-            };
-            names::settle(&mut answer, &step.tools);
-            answer
-        })
+        Box::pin(self.ask(step, None, live))
     }
 }
 
@@ -341,12 +351,12 @@ fn pause(headers: &HeaderMap) -> Option<Duration> {
     Duration::try_from_secs_f64(seconds.max(0.0)).ok()
 }
 
-/// A short page, or as much of a long one as is worth reading.
-pub(crate) async fn page(response: &mut Response) -> String {
+/// A page, or about as much of a longer one as is worth reading.
+pub(crate) async fn page(response: &mut Response, most: usize) -> String {
     let mut page = Vec::new();
     while let Ok(Some(bytes)) = response.chunk().await {
         page.extend_from_slice(&bytes);
-        if page.len() >= MOST_ERROR_BYTES {
+        if page.len() >= most {
             break;
         }
     }
@@ -367,7 +377,6 @@ fn in_words(error: &reqwest::Error) -> String {
 #[cfg(test)]
 mod tests {
     use keating_cases::{gives, hold};
-    use serde_json::json;
 
     use super::*;
 
