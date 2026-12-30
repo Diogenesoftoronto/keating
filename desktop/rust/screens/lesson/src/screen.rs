@@ -9,7 +9,12 @@ use gpui::{
     prelude::*,
 };
 use keating_activities::{Activity, Done, Known};
-use keating_contracts::{document::Document, message::Message, model::Model, session_list};
+use keating_contracts::{
+    document::Document,
+    message::Message,
+    model::{Model, ThinkingLevel},
+    session_list,
+};
 use keating_frame::{ActiveKeating as _, Lesson, Lessons, Row, everywhere, models, now, sentence};
 use keating_kit::{
     ActiveLook as _, Entry, Glyph, app_bar, button, headline, icon_button, item, loading_block, menu, rem, warning,
@@ -28,6 +33,8 @@ pub struct LessonScreen {
     is_list_open: bool,
     /// The lesson on the page. Nothing before the first message of a new one.
     lesson: Option<Entity<Lesson>>,
+    /// Who was chosen here for a lesson that has not begun.
+    next: Option<(Model, ThinkingLevel)>,
     composer: Entity<Composer>,
     /// Asks for a key, when there is nobody to answer or the learner wants another one.
     connect: Option<Entity<Connect>>,
@@ -54,6 +61,7 @@ impl LessonScreen {
             list,
             is_list_open: true,
             lesson: None,
+            next: None,
             composer,
             connect: None,
             scroller: cx.new(|cx| MessageScrollerState::new(0, cx)),
@@ -119,7 +127,7 @@ impl LessonScreen {
         self._following = lesson.as_ref().map(|lesson| cx.observe(lesson, |screen, _, cx| screen.follow(cx)));
         let id = lesson.as_ref().map(|lesson| lesson.read(cx).id().to_owned());
         self.list.update(cx, |list, cx| list.set_current(id, cx));
-        self.lesson = lesson;
+        (self.lesson, self.next) = (lesson, None);
         cx.notify();
     }
 
@@ -149,7 +157,7 @@ impl LessonScreen {
         match event {
             ComposerEvent::Send(words) => {
                 let lesson = self.lesson.clone().or_else(|| {
-                    let (model, thinking) = models::chosen(cx)?;
+                    let (model, thinking) = self.model(cx)?;
                     Some(Lessons::begin(model, thinking, cx))
                 });
                 let Some(lesson) = lesson else {
@@ -199,15 +207,18 @@ impl LessonScreen {
     }
 
     /// Who answers here: the model of the lesson, or the one a new lesson would begin with.
-    fn model(&self, cx: &gpui::App) -> Option<(Model, keating_contracts::model::ThinkingLevel)> {
-        self.lesson.as_ref().map(|lesson| lesson.read(cx).model()).or_else(|| models::chosen(cx))
+    fn model(&self, cx: &gpui::App) -> Option<(Model, ThinkingLevel)> {
+        let of_lesson = self.lesson.as_ref().map(|lesson| lesson.read(cx).model());
+        of_lesson.or_else(|| self.next.clone()).or_else(|| models::chosen(cx))
     }
 
-    fn choose(&mut self, model: Model, thinking: keating_contracts::model::ThinkingLevel, cx: &mut Context<Self>) {
+    fn choose(&mut self, model: Model, thinking: ThinkingLevel, cx: &mut Context<Self>) {
         let thinking = model.nearest_thinking_level(thinking);
         models::remember(&model, thinking, cx);
         if let Some(lesson) = &self.lesson {
             lesson.update(cx, |lesson, cx| lesson.choose(model, thinking, cx));
+        } else {
+            self.next = Some((model, thinking));
         }
         cx.notify();
     }
