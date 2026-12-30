@@ -17,7 +17,7 @@ test("A2/A3/A7/L1 fresh invitee confirms email in a new tab, returns with the in
 	await expect(page.locator("main")).toContainText(/invite gives you access/i);
 	await expect(page.locator("main")).toContainText(/confirm/i);
 	await page.getByRole("button", { name: "Continue with Not Organic" }).click();
-	await expect(page.getByRole("heading", { name: "Confirm your email" })).toBeVisible();
+	await expect(page.getByRole("dialog", { name: "Confirm your email" })).toBeVisible();
 
 	const signup = authority.authorizations[0];
 	expect(signup.get("invite")).toBe(INVITE);
@@ -63,7 +63,7 @@ async function acceptInvite(page: import("@playwright/test").Page, context: impo
 	authority.reset({ emailConfirmed: false, invite: INVITE });
 	await page.goto(`/notorganic/callback?${new URLSearchParams({ invite: INVITE, returnTo: RETURN_TO })}`);
 	await page.getByRole("button", { name: "Continue with Not Organic" }).click();
-	await expect(page.getByRole("heading", { name: "Confirm your email" })).toBeVisible();
+	await expect(page.getByRole("dialog", { name: "Confirm your email" })).toBeVisible();
 	const confirmed = await context.newPage();
 	// The confirmation link lands on the sign-in return with the invite and `confirmed=1`. Since 61dec288 the app takes
 	// those values off the address as it loads, so the link is the address the browser arrived at, not the one shown.
