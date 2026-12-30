@@ -81,5 +81,5 @@ test("feedback can initialize learner state in a fresh scaffolded project", asyn
 
   const timeline = await timelineArtifact(workdir);
   expect(timeline.markdown).toContain("Derivative");
-  expect(timeline.markdown).toContain("Topics tracked:** 1");
+  expect(timeline.markdown).toContain("Topics with a record:** 1");
 });

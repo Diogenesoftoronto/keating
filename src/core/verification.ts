@@ -130,6 +130,20 @@ export function buildPendingVerificationResult(topic: TopicDefinition): Verifica
   };
 }
 
+/** A model can leave out what it was asked for. A claim without a clear verdict stays unconfirmed, and one without a confidence adds none. */
+export function checkedClaim(claim: string, reply: Record<string, unknown>): { claim: VerifiedClaim; confidence: number } {
+  const { status, reasoning, correction, confidence } = reply ?? {};
+  return {
+    claim: {
+      claim,
+      status: status === "confirmed" || status === "corrected" ? status : "unconfirmed",
+      source: typeof reasoning === "string" ? reasoning : undefined,
+      correction: typeof correction === "string" && correction ? correction : undefined,
+    },
+    confidence: typeof confidence === "number" && confidence >= 0 && confidence <= 1 ? confidence : 0,
+  };
+}
+
 /**
  * Automated Chain-of-Verification (CoVe) with Consistency Checking.
  * Inspired by EdinburghNLP Hallucination Detection research.
@@ -173,20 +187,10 @@ Provide a JSON response:
   "confidence": number (0 to 1)
 }`;
 
-    const data = await piCompleteJson<{
-      status: "confirmed" | "unconfirmed" | "corrected";
-      reasoning: string;
-      correction: string | null;
-      confidence: number;
-    }>(cwd, finalPrompt, { thinking: "high" });
-
-    verifiedClaims.push({
-      claim,
-      status: data.status,
-      source: data.reasoning,
-      correction: data.correction || undefined
-    });
-    totalConfidence += data.confidence;
+    const data = await piCompleteJson<Record<string, unknown>>(cwd, finalPrompt, { thinking: "high" });
+    const checked = checkedClaim(claim, data);
+    verifiedClaims.push(checked.claim);
+    totalConfidence += checked.confidence;
   }
 
   return {

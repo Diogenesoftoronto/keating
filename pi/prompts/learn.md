@@ -1,5 +1,5 @@
 ---
-description: Teach a concept adaptively with a mastery-first lesson loop.
+description: Teach a concept adaptively in a loop that asks before it explains.
 args: <topic>
 section: Teaching Workflows
 topLevelCli: true

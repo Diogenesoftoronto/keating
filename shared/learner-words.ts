@@ -7,19 +7,25 @@
 import { textOutsideAttachments } from "./attachment-markup.js";
 import { quotedTurnWords } from "./passage-quote.js";
 
+/** The kind of session entry in which the terminal sends a finished activity to the tutor, as `{ activity, response }`. */
+export const LEARNER_ACTIVITY_MESSAGE = "keating-ui-submission";
+
 export interface TextRange { start: number; end: number }
 
 /**
  * A turn the web or mobile app wrote for the learner: card answers, a finished
- * quiz, or a result shared from an interactive page. It repeats questions,
- * reference answers and grading instructions.
+ * quiz, a result shared from an interactive page, or a request behind a button.
+ * It repeats questions, reference answers and grading instructions.
  */
 const ACTIVITY_REPORT = [
 	/^\s*<keating-learner-response\b/,
 	/^I finished the quiz\b[\s\S]*<keating-quiz-result json=/,
 	/^I finished the quiz on [^\n]*\. Score: \d[^\n]* guide what to study next\.\s*$/,
 	/^(?:I'm submitting my work on the interactive assignment|I finished the interactive exercise|Here is what I found in the interactive page) “[^\n]*”\.\n\nResult: /,
-	/^I finished the [^\n]* quiz: \d+\/\d+ correct \(\d+% with partial credit\)\./,
+	/^I finished the [^\n]* quiz: \d+\/\d+ correct(?: \(\d+% with partial credit\)\.|(?:, \d+ for you to judge)?\.\n)/,
+	/^I need help with "[^\n]*" level questions on "[^\n]*"\. Please generate targeted review material for this area\.\s*$/,
+	/^Please reframe question "[^\n]*" in "[^\n]*" mode for "[^\n]*"\.\s*$/,
+	/^I'm ready for the next question\.\s*$/,
 	/^Here are my answers(?: about [^\n]*)?:\n\n- [\s\S]*\n\nUse these to pitch the next step at the right level\.\s*$/,
 ];
 
@@ -52,6 +58,15 @@ export function learnerMessage(message: { content?: unknown }): { text: string; 
 		return learnerWordRanges(part).map(({ start, end }) => ({ start: at + start, end: at + end }));
 	});
 	return { text: parts.join("\n"), words };
+}
+
+/**
+ * Whether one learner message holds this exact quote in words the learner wrote.
+ * A quote may not run on into an attached file or a quoted passage. Every client
+ * asks this before it keeps something about the learner.
+ */
+export function quotesLearner(message: { text: string; words: readonly TextRange[] }, quote: string): boolean {
+	return quote.trim() !== "" && message.words.some(({ start, end }) => message.text.slice(start, end).includes(quote));
 }
 
 /** The learner's own words in one saved learner message; empty when it holds none. */

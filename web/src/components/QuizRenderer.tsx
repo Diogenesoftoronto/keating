@@ -209,7 +209,6 @@ export function QuizRenderer(props: QuizRendererProps) {
 					totalScored={totalScored}
 					rawScore={rawScore}
 					percent={run.percent}
-					partialCreditPoints={run.partialCreditPoints}
 					pendingReviewCount={run.pendingReviewCount}
 					finalTotalMs={run.finalTiming?.totalMs}
 					finalPerQuestionMs={run.finalTiming?.perQuestionMs}

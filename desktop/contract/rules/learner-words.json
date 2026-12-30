@@ -24,6 +24,13 @@
     {"call":"learnerWords","args":[{"role":"user","content":[{"type":"text","text":" one "},{"type":"image"},{"type":"text","text":"two"}]}],"result":"one\ntwo"},
     {"call":"learnerWords","args":[{"role":"user","content":"imported","keatingPrivateFork":{"version":1,"kind":"imported-context"}}],"result":""},
     {"call":"learnerWords","args":[{"role":"user","content":"mine","keatingPrivateFork":{"version":2,"kind":"imported-context"}}],"result":"mine"},
-    {"call":"learnerWords","args":[{"role":"user"}],"result":""}
+    {"call":"learnerWords","args":[{"role":"user"}],"result":""},
+    {"call":"learnerWords","args":[{"role":"user","content":[{"type":"text","text":"I need help with \"recall\" level questions on \"Tides\". Please generate targeted review material for this area."}]}],"result":""},
+    {"call":"learnerWords","args":[{"role":"user","content":[{"type":"text","text":"I need help with \"recall\" level questions"}]}],"result":"I need help with \"recall\" level questions"},
+    {"call":"learnerWords","args":[{"role":"user","content":[{"type":"text","text":"Please reframe question \"Why?\" in \"simpler\" mode for \"Tides\"."}]}],"result":""},
+    {"call":"learnerWords","args":[{"role":"user","content":[{"type":"text","text":"I'm ready for the next question."}]}],"result":""},
+    {"call":"learnerWords","args":[{"role":"user","content":[{"type":"text","text":"I'm ready for the next question. What is it?"}]}],"result":"I'm ready for the next question. What is it?"},
+    {"call":"learnerWords","args":[{"role":"user","content":[{"type":"text","text":"I finished the Tides quiz: 3/5 correct, 1 for you to judge.\nWhy?"}]}],"result":""},
+    {"call":"learnerWords","args":[{"role":"user","content":[{"type":"text","text":"I finished the Tides quiz: 3/5 correct. Nice"}]}],"result":"I finished the Tides quiz: 3/5 correct. Nice"}
   ]
 }

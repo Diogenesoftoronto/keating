@@ -627,7 +627,8 @@ export interface LiveSessionContext {
 		displayName?: string;
 		role?: string;
 		providedProfile?: string;
-		strengths: string[];
+		/** Topics with good answers so far, each with what that rests on. */
+		answeredWell: string[];
 		needsReview: string[];
 		recentTopics: string[];
 		studyPriorities: string[];

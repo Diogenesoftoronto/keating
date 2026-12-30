@@ -12,6 +12,8 @@ describe("live learner context", () => {
 	test("collects the active learner, uploaded documents, and current-session artifacts", async () => {
 		const storage = {
 			getLearnerState: async () => ({
+				topicProfiles: [{ topic: "calculus", status: "strong", record: { right: 0.8, graded: 5, assisted: 2, reviews: 0, lastAt: Date.UTC(2026, 10, 2, 12) } },
+					{ topic: "matrix geometry", status: "needs-review" }],
 				strengths: ["calculus"],
 				weaknesses: ["matrix geometry"],
 				topicsExplored: ["derivatives", "matrices"],
@@ -39,7 +41,7 @@ describe("live learner context", () => {
 				}],
 			}],
 		});
-		expect(context.learner.strengths).toEqual(["calculus"]);
+		expect(context.learner.answeredWell).toEqual(["calculus: 80% right on average over 5 graded quizzes and answers, 2 of them with help; last on 2026-11-02"]);
 		expect(context.learner.providedProfile).toContain("[REDACTED]");
 		expect(context.documents).toEqual([{
 			title: "matrix-notes.pdf",

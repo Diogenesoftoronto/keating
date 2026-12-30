@@ -133,7 +133,7 @@ cd learning
 keating tui
 ```
 
-The home screen now offers the conversation you left, and whatever is due. Type `/review` to go through it. With every card you say how well you knew it, and see when it will come back. If no card is due but a topic is fading, it makes cards for that topic.
+The home screen now offers the conversation you left, and whatever is due. Type `/review` to go through it. With every card you say how well you knew it, and see when it will come back. If no card is due but it has been a while since you answered anything on a topic, it offers to make cards for it.
 
 You can also look without opening the app:
 

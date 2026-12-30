@@ -35,22 +35,11 @@ describe("isOpenEnded", () => {
 	});
 });
 
-describe("questionCredit (open-ended heuristic)", () => {
-	test("exact match scores full credit", () => {
-		const question = q({});
-		expect(questionCredit(question, question.correctAnswer)).toBe(1);
-	});
-
-	test("blank answer scores zero", () => {
-		expect(questionCredit(q({}), "   ")).toBe(0);
-	});
-
-	test("phrase overlap (bigrams) earns more than unrelated text", () => {
+describe("questionCredit", () => {
+	test("leaves a written answer to the teacher, however many words it shares with the reference", () => {
 		const question = q({ correctAnswer: "friction from the wall slows the fluid" });
-		const close = questionCredit(question, "the wall slows the fluid through friction");
-		const unrelated = questionCredit(question, "bananas are yellow");
-		expect(close).toBeGreaterThan(unrelated);
-		expect(close).toBeGreaterThan(0.4);
+		for (const answer of [question.correctAnswer, "friction from the wall never slows the fluid", "bananas are yellow"])
+			expect(questionCredit(question, answer)).toBeUndefined();
 	});
 });
 

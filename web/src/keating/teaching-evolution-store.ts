@@ -1,14 +1,18 @@
-import type { EvolutionState, EvolutionStore } from "../../../shared/evolution/loop";
+import type { EvolutionState, EvolutionStore, TeachingExperiment } from "../../../shared/evolution/loop";
 
 /** Browser-local experiment records. Account synchronization belongs to the account runner API. */
 export class BrowserEvolutionStore implements EvolutionStore {
   private database?: Promise<IDBDatabase>;
   private db(): Promise<IDBDatabase> {
-    return this.database ??= new Promise((resolve, reject) => {
+    return this.database ??= new Promise<IDBDatabase>((resolve, reject) => {
       const request = indexedDB.open("keating-teaching-evolution", 1);
       request.onupgradeneeded = () => request.result.createObjectStore("records");
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
+    }).catch((error) => {
+      // Opening can fail for a moment. Keeping the failure would leave the runs unreadable until a reload.
+      this.database = undefined;
+      throw error;
     });
   }
   private validateKey(key: string): void {
@@ -20,6 +24,15 @@ export class BrowserEvolutionStore implements EvolutionStore {
     return new Promise((resolve, reject) => {
       const request = database.transaction("records", "readonly").objectStore("records").get(key);
       request.onsuccess = () => resolve((request.result as T | undefined) ?? null);
+      request.onerror = () => reject(request.error);
+    });
+  }
+  /** The record of every finished experiment, in no particular order. */
+  async experiments(): Promise<TeachingExperiment[]> {
+    const database = await this.db();
+    return new Promise((resolve, reject) => {
+      const request = database.transaction("records", "readonly").objectStore("records").getAll(IDBKeyRange.bound("experiments/", "experiments/\uffff"));
+      request.onsuccess = () => resolve(request.result as TeachingExperiment[]);
       request.onerror = () => reject(request.error);
     });
   }

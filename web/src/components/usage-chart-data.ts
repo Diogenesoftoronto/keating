@@ -58,9 +58,9 @@ export function hasMeaningfulPolicyScores(scores: Array<{ score: number }>): boo
 
 export function aggregateFeedback(entries: FeedbackEntry[]): FeedbackSignalGroup[] {
 	const definitions: Array<{ signal: FeedbackEntry["signal"]; label: string; color: string }> = [
-		{ signal: "thumbs-up", label: "Confident", color: "var(--series-1)" },
-		{ signal: "thumbs-down", label: "Off-track", color: "var(--series-2)" },
-		{ signal: "confused", label: "Confused", color: "var(--series-3)" },
+		{ signal: "thumbs-up", label: "Helped", color: "var(--series-1)" },
+		{ signal: "thumbs-down", label: "Did not help", color: "var(--series-2)" },
+		{ signal: "confused", label: "Confusing", color: "var(--series-3)" },
 	];
 	return definitions.flatMap((definition) => {
 		const matching = entries

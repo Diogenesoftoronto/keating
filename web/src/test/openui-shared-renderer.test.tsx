@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { UiDocument } from "@keating/learner-contracts";
-import { retryableAggregateAttempt, SharedUiDocumentRenderer } from "../keating/openui/shared-renderer";
+import { answeredMessage, retryableAggregateAttempt, SharedUiDocumentRenderer } from "../keating/openui/shared-renderer";
 import { dispatchSharedUiAction } from "../keating/openui/shared-actions";
 
 const AT = "2026-08-10T00:00:00.000Z";
@@ -110,6 +110,12 @@ describe("shared web OpenUI renderer", () => {
 			{ questionId: "choose-1", type: "choice", optionIds: ["wrong-option"] },
 			{ questionId: "match-1", type: "rows", rows: [{ item: "prior", optionId: "before", reason: "It comes first." }] },
 		] })).toThrow();
+	});
+
+	test("tells the tutor what was written beside a choice", () => {
+		const question = { id: "why", kind: "choice" as const, prompt: "Which one changes it?", allowText: true, choices: [{ id: "evidence", label: "Evidence" }] };
+		expect(answeredMessage(question, " It moved the odds. ")).toBe("Answered: Which one changes it?\nIn my own words: It moved the odds.");
+		expect(answeredMessage(question, " ")).toBe("Answered: Which one changes it?");
 	});
 
 	test("restores one terminal quiz completion instead of per-question actions", () => {

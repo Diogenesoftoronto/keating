@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { HostController, type HostSurface, type UiDocumentControl } from "../src/tui/host-controller.js";
 import { recallCard } from "../src/tui/host/flows/common.js";
 import { validateUiActionAgainstDocument, type UiDocument, type UiDocumentNode, type UiAction } from "../src/tui/learner-contracts.js";
-import { gradeTerminalAnswer } from "../src/tui/ui/grading.js";
+import { answerMarkdown } from "../src/tui/ui/answers.js";
 import { uiDocumentPresentation } from "../src/tui/ui/render.js";
 
 export function lesson(nodes: UiDocumentNode[]): UiDocument {
@@ -40,21 +40,13 @@ function host(document: UiDocument) {
     activate() { listener({ type: "message_end", message: messages[0] }); } };
 }
 
-test("local grading compares multi-select sets and positional blanks, and defers explanations", () => {
-  const question = { id: "q", prompt: "Primes", kind: "multi_select" as const, multiSelect: true,
-    choices: [{ id: "two", label: "2" }, { id: "three", label: "3" }, { id: "four", label: "4" }], correctAnswers: ["two", "three"] };
-  expect(gradeTerminalAnswer(question, ["three", "two"])).toBe(true);
-  expect(gradeTerminalAnswer(question, "two, three")).toBe(true);
-  expect(gradeTerminalAnswer(question, ["two"])).toBe(false);
-  expect(gradeTerminalAnswer(question, ["two", "three", "four"])).toBe(false);
-  expect(gradeTerminalAnswer({ id: "b", prompt: "Complete", kind: "blanks", correctAnswers: ["prior", "posterior"] }, ["prior", "posterior"])).toBe(true);
-  expect(gradeTerminalAnswer({ id: "b", prompt: "Complete", kind: "blanks", correctAnswers: ["prior", "posterior"] }, ["posterior", "prior"])).toBe(false);
-  expect(gradeTerminalAnswer({ id: "why", prompt: "Explain", kind: "short_answer", correctAnswer: "The reference wording" }, "The reference wording")).toBeNull();
-  expect(gradeTerminalAnswer(order, ["early", "middle", "late"])).toBe(true);
-  expect(gradeTerminalAnswer(order, ["middle", "early", "late"])).toBe(false);
-  // A gap to be filled in one's own words has no wrong answer that a machine could tell.
-  expect(gradeTerminalAnswer({ id: "gap", prompt: "The ___ comes first", kind: "fill_in", correctAnswer: "prior" }, ["belief"])).toBeNull();
-  expect(gradeTerminalAnswer({ ...question, kind: "choice", multiSelect: false, correctAnswers: ["two"] }, ["two"])).toBe(true);
+test("an answer a quiz recorded as one string is read back part by part, commas and all", () => {
+  const order = { id: "order", prompt: "Put them in order", kind: "ordering" as const, items: ["Drain, then rinse", "Boil"] };
+  expect(answerMarkdown(order, "Boil,Drain, then rinse")).toBe("1. Boil\n2. Drain, then rinse");
+  const gaps = { id: "gaps", prompt: "___ and ___", kind: "blanks" as const, blanks: [{}, {}], correctAnswers: ["red, green", "blue"] };
+  expect(answerMarkdown(gaps, "red, green,blue")).toBe("1. red, green\n2. blue");
+  const sort = { id: "sort", prompt: "Sort", kind: "classification" as const, requireReasons: true, items: ["salmon", "sparrow"], choices: [{ id: "fish", label: "Fish" }, { id: "bird", label: "Bird" }] };
+  expect(answerMarkdown(sort, "salmon:fish (it swims; sparrow: does not); sparrow:bird (wings)")).toBe("- salmon: Fish — it swims; sparrow: does not\n- sparrow: Bird — wings");
 });
 
 test("matching and classification collect every row and preserve reasons", async () => {
@@ -120,6 +112,13 @@ test("blanks take a line each, items are put in order one by one, and each quest
   expect(single.action).toMatchObject({ type: "submit-answer", answer: ["prior"] });
   const measured = await sit({ id: "how", type: "question", kind: "slider", prompt: "How sure are you?", min: 0, max: 10 }, ["7"]);
   expect(measured.asked).toEqual(["Your answer\nHow sure are you?\n(A number from 0 to 10.)"]);
+});
+
+test.each(["choice", "multiple_choice", "multi_select", "dropdown", "true_false"] as const)("a %s question that offers no choices can be answered in words inside a group", async (kind) => {
+  const h = learner({ type: "question-group", id: "group", questions: [{ id: "own", kind, prompt: "Which would you pick, and why?", allowText: true, correctAnswer: "The first" }, why] }, ["Neither of them.", "Because."]);
+  await h.controls[0]!.run();
+  expect(h.actions).toHaveLength(1);
+  expect(h.actions[0]).toMatchObject({ type: "submit-question-group", responses: [{ questionId: "own", type: "text", answer: "Neither of them." }, { questionId: "why" }] });
 });
 
 test.each(["quiz", "question-group"] as const)("a %s left halfway keeps its answers, and can be gone on with or begun again", async (type) => {

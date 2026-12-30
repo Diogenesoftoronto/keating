@@ -12,7 +12,7 @@ import {
 import { initialSrsState, validateDeckDraft } from "../srs";
 import { buildGoal, computeGoalProgress, type GoalStepInput, type GoalStepStatus } from "../goals";
 import { slugIdStem, topicKey, topicSlug } from "../../../../shared/pedagogy/topic-slug";
-import { createTool } from "./shared";
+import { createTool, type KeatingToolsOptions } from "./shared";
 import { planRevisionChangeFrom, revisePlan } from "../plan-revisions";
 import { loadKeatingUiSettings } from "../ui-settings";
 
@@ -22,11 +22,14 @@ function assessedTopics(state: LearnerState): CoveredTopic[] {
 		if (profile.mastery === null) return [];
 		const { slug, domain } = resolveTopic(profile.topic);
 		const visits = state.sessions.filter((visit) => visit.topicsCovered.some((topic) => topicKey(topic) === topicKey(profile.topic)));
-		return [{ slug, domain, lastSeenAt: profile.lastEvidenceAt, masteryEstimate: profile.mastery, sessionCount: Math.max(1, visits.length) }];
+		const { record } = profile;
+		// The average shown is that of the answers alone; a deck without any has only the learner's own ratings.
+		return [{ slug, domain, lastSeenAt: record?.lastAt ?? profile.lastEvidenceAt, masteryEstimate: record?.right ?? profile.mastery, sessionCount: Math.max(1, visits.length),
+			...(record?.lastAt ? { basis: [record.graded ? `${record.graded} graded` : "", record.assisted ? `${record.assisted} with help` : "", record.reviews ? `${record.reviews} card reviews` : ""].filter(Boolean).join(", ") } : {}) }];
 	});
 }
 
-export function createTeachingTools(storage: KeatingStorage): AgentTool[] {
+export function createTeachingTools(storage: KeatingStorage, options: Pick<KeatingToolsOptions, "getConversation"> = {}): AgentTool[] {
 	return [
 		createTool(
 			"deck",
@@ -133,7 +136,7 @@ export function createTeachingTools(storage: KeatingStorage): AgentTool[] {
 
 				const topicList = state.topicsExplored.slice(-10).map((t) => `- ${t}`).join("\n") || "None yet";
 				const profileBeliefs = (state.profileBeliefs ?? []).slice(-10).map((belief) =>
-					`- ${belief.category}: ${belief.value} (${belief.source}, ${Math.round(belief.confidence * 100)}%)`
+					`- ${belief.category}: ${belief.value} (${belief.quotedFrom ? `${belief.source}: "${belief.evidence}"` : "noted before its evidence was checked; treat as a guess"})`
 				).join("\n") || "- None recorded yet";
 
 				return `Learner Profile:
@@ -186,7 +189,7 @@ ${profileBeliefs}
 		// Learner-profile evidence is recorded after OpenUI Question interactions.
 		createTool(
 			"remember_learner_profile",
-			"Preserve a useful, non-sensitive fact about how this learner wants to learn or communicate. Use this proactively when the learner states a preference, motivation, or interest, or when repeated behavior provides concrete evidence. Explicit statements are certain; observations must remain tentative. Never infer protected, medical, psychological, or identity traits.",
+			"Preserve a useful, non-sensitive fact about how this learner wants to learn or communicate. Use this proactively when the learner states a preference, motivation, or interest, or when their own words support a cautious observation. Keating keeps a note only when `evidence` is an exact quote from a message the learner wrote in this chat. Explicit means the learner said it, not that it is verified; observations must remain tentative. Never infer protected, medical, psychological, or identity traits.",
 			{
 				category: {
 					type: "string",
@@ -195,7 +198,7 @@ ${profileBeliefs}
 				},
 				value: { type: "string", description: "A short, actionable description, such as 'prefers concise answers followed by examples'." },
 				source: { type: "string", enum: ["explicit", "observed"], description: "Use explicit only when the learner actually said it; otherwise observed." },
-				evidence: { type: "string", description: "The learner statement or repeated interaction pattern supporting this belief." },
+				evidence: { type: "string", description: "Exact quote, at most 500 characters, from a message the learner typed in this chat. Not your words, a summary, an attached file, a quoted passage or a quiz report." },
 				confidence: { type: "number", minimum: 0, maximum: 1, description: "Optional confidence for observed evidence. Observations are capped at 0.65." },
 			},
 			async (params) => {
@@ -209,8 +212,8 @@ ${profileBeliefs}
 					source,
 					evidence: String(params.evidence ?? ""),
 					confidence: typeof params.confidence === "number" ? params.confidence : undefined,
-				});
-				return `Remembered ${belief.category}: ${belief.value} (${belief.source}, ${Math.round(belief.confidence * 100)}% confidence).`;
+				}, options.getConversation?.() ?? []);
+				return `Remembered ${belief.category}: ${belief.value} (${belief.source}, from their words "${belief.evidence}").`;
 			},
 			["category", "value", "source", "evidence"],
 		),
