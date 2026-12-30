@@ -26,6 +26,7 @@ pub mod provider;
 pub mod records;
 mod size;
 mod sse;
+pub mod titles;
 pub mod tool;
 pub mod tools;
 pub mod trouble;
