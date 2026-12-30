@@ -429,7 +429,7 @@ export function createHostView(deps: HostViewDeps): HostView {
   renderer.on(CliRenderEvents.RESIZE, updateHints);
   renderer.on(CliRenderEvents.FOCUS, () => { windowFocused = true; showSurface(); });
   renderer.on(CliRenderEvents.BLUR, () => { windowFocused = false; showSurface(); });
-  renderer.on(CliRenderEvents.DESTROY, () => { if (repaint !== null) clearTimeout(repaint); });
+  renderer.on(CliRenderEvents.DESTROY, () => { state.study?.end(); if (repaint !== null) clearTimeout(repaint); });
 
   return {
     composer: input,

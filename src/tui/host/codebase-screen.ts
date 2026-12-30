@@ -114,7 +114,7 @@ export class CodebaseScreen {
 
   /** The facts behind the page have changed. */
   refresh(): void {
-    if (!this.maker || !this.shown) return;
+    if (!this.maker || !this.shown || this.text.isDestroyed) return;
     this.shown = this.lay(this.maker(this.markedId()), this.shown);
     this.onChange?.();
   }
@@ -123,6 +123,8 @@ export class CodebaseScreen {
   clear(): void {
     this.maker = this.shown = this.answer = null;
     this.places.clear();
+    // The learner may have left Keating altogether.
+    if (this.text.isDestroyed) return;
     this.text.content = "";
     this.menu.options = [];
   }

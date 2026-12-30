@@ -25,7 +25,7 @@ import type { StudyAnswer, StudyPageMaker } from "../codebase-screen.js";
 import type { HostContext } from "../context.js";
 import { StudiedCodebase } from "./codebase-study.js";
 
-export type CodebaseDeps = Pick<HostContext, "codebases" | "cwd" | "dialogs" | "state" | "surface" | "theme" | "view">;
+export type CodebaseDeps = Pick<HostContext, "codebases" | "cwd" | "dialogs" | "renderer" | "state" | "surface" | "theme" | "view">;
 
 /** What the rest of the host may ask of the codebase being studied. */
 export interface Study {
@@ -441,10 +441,10 @@ export async function showCodebase(deps: CodebaseDeps, name?: string, now?: () =
     if (state.study !== study) return;
     view.codebase.clear();
     state.study = null;
-    if (!state.settled) view.setStudying(false);
+    if (!state.settled && !deps.renderer.isDestroyed) view.setStudying(false);
   });
   over.catch((error: unknown) => {
-    if (state.settled) return;
+    if (state.settled || deps.renderer.isDestroyed) return;
     view.appendEntry({ id: `codebase-error-${Date.now()}`, kind: "error", title: "The codebase had to be closed", body: messageOf(error) });
   });
 }

@@ -74,7 +74,7 @@ describe("TUI view model", () => {
       "Study new-session",
       "Study sessions",
       "Study review",
-      "Study courses",
+      "Study courses", "Study codebase",
       "Study library",
       "Tutor model",
       "Tutor thinking",
