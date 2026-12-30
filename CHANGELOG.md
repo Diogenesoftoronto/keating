@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 4.3.3
+
+### Study code, read papers and practise
+
+- Start at [Codebases](https://keating.help/code) or [Papers](https://keating.help/papers). See the [4.3.0 notes](#430) for the courses, games, companion and terminal changes.
+- In the code reader, pressing Enter on a line and then opening a definition keeps keyboard focus in the dialog. Escape takes you back to the control you used.
+- The desktop reader loads the code film tools on demand. Its Linux packages include the upstream notices for those tools and their dependencies.
+
 ## 4.3.2
 
 ### Learn a repository or paper
