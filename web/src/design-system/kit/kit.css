@@ -123,6 +123,7 @@ textarea.k-input { resize: vertical; }
 .k-sheet > header { display: flex; justify-content: space-between; align-items: center; gap: 0.3846rem; }
 .k-sheet h2 { font: 700 0.7692rem/1.3 var(--mono-display); }
 .k-sheet > footer { border-top: 1px solid var(--line); padding-top: 0.4327rem; }
+.k-sheet[role=alertdialog] > footer { display: flex; flex-wrap: wrap; gap: 0.3846rem; }
 .k-sheet.k-right { inset: 0 0 0 auto; height: 100dvh; max-height: none; margin: 0; }
 .k-sheet.k-bottom { inset: auto 0 0; width: 100%; max-width: none; border-radius: 0.6731rem 0.6731rem 0 0; }
 :is(.k-button,.k-icon,.k-chip,.k-input,.k-panel,.k-find input,.k-menu :is(a,button),.k-prose a,.k-seg button,.k-tabs button):focus-visible { outline: 2px solid var(--green-deep); outline-offset: 2px; }
