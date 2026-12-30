@@ -25,7 +25,8 @@ pub trait Tool: Send + Sync {
 }
 
 /// What a tool could do at worst.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Risk {
     /// It only tells or shows something.
     Informational,
@@ -33,6 +34,7 @@ pub enum Risk {
     SensitiveRead,
     StateChange,
     /// Something outside of this computer happens.
+    #[serde(rename = "external-side-effect")]
     SideEffect,
     CodeExecution,
     Destructive,
