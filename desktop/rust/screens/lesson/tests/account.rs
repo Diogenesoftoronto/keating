@@ -7,7 +7,10 @@ use keating_contracts::{
     model::{Model, ThinkingLevel},
     session::Session,
 };
-use keating_frame::{ActiveKeating as _, Place, Screen, Services, stage::Theatre};
+use keating_frame::{
+    ActiveKeating as _, Place, Screen, Services,
+    stage::{Script, Theatre},
+};
 use keating_screen_lesson::SCREEN;
 use keating_store::providers::Provider;
 use keating_tutor::fake::{FakeNotOrganic, Reply};
@@ -73,10 +76,26 @@ fn a_learner_signs_in_and_goes_on_after_their_session_ended() {
     said(&mut theatre, "And the far side less.");
 }
 
+/// The older app signs in with a subscription. This one cannot, and says so where it asks for a key.
+#[test]
+fn a_learner_hears_what_becomes_of_their_old_sign_in() {
+    let mut theatre = Theatre::new(Script(Vec::new()), &SCREENS);
+    let store = theatre.studio.cx.update(|cx| cx.keating().store.clone());
+    theatre.runtime.block_on(store.keys().set("oauth:openai-codex", "not-a-real-sign-in")).unwrap();
+    let mut theatre = theatre.restart(Script(Vec::new()), &SCREENS);
+    let stage = theatre.open(Place::at("lesson"), size(px(1200.0), px(860.0)));
+    let sentence = "Your sign-in with ChatGPT stays in the older app. Here you need a key.";
+    theatre.until(&stage, "the sentence", |window, _| has(window, sentence));
+    theatre.studio.photograph_both(&stage, "account-5-old-sign-in");
+    let store = theatre.studio.cx.update(|cx| cx.keating().store.clone());
+    let kept = theatre.runtime.block_on(store.keys().get("oauth:openai-codex")).unwrap();
+    assert_eq!(kept.as_deref(), Some("not-a-real-sign-in"), "the older app still needs it");
+}
+
 /// A file from somebody else can say anything about the model of a lesson.
 #[test]
 fn a_saved_lesson_does_not_choose_where_the_key_goes() {
-    let mut theatre = Theatre::new(keating_frame::stage::Script(Vec::new()), &SCREENS);
+    let mut theatre = Theatre::new(Script(Vec::new()), &SCREENS);
     theatre.connect();
     let model = |provider: &str, id: &str| {
         let fields = json!({
