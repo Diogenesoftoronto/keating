@@ -26,7 +26,7 @@ export default function OgImage() {
     >
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
         <span style={{ color: "#14743c", fontSize: 36 }}>Keating</span>
-        <span style={{ color: "#4a5247", fontSize: 22 }}>v4.3.3</span>
+        <span style={{ color: "#4a5247", fontSize: 22 }}>v4.3.4</span>
       </div>
 
       <div style={{ display: "flex", flexDirection: "column" }}>

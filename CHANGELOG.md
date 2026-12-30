@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 4.3.4
+
+### Learn from code and papers
+
+- Open one of nine projects at [Codebases](https://keating.help/code), bring your own public repository, or choose a paper at [Papers](https://keating.help/papers). See the [4.3.0 notes](#430) for the courses, games, companion and terminal changes.
+- Codebase pages in the terminal now wrap correctly when a symbol expands to several ASCII characters.
+- Linux desktop packaging waits for every linked file before archiving. The release now checks RPM signing on Ubuntu 24.04 before downloading the installers.
+
 ## 4.3.3
 
 ### Study code, read papers and practise
