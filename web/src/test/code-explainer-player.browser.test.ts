@@ -51,7 +51,6 @@ beforeAll(async () => {
 			if (pathname === "/spec.json") return Response.json(spec);
 			if (pathname === "/timing.json") return Response.json(spoken);
 			if (pathname === "/narration.wav") return new Response(silence(spoken.total));
-			// The buttons are drawn on the site's own marble.
 			if (pathname.startsWith("/textures/")) return new Response(Bun.file(resolve(import.meta.dir, `../../public${pathname}`)));
 			if (!["/", "/narrated", "/read", "/stored"].includes(pathname)) return new Response(null, { status: 404 });
 			const styles = [...outputs.keys()].filter((path) => path.endsWith(".css")).map((path) => `<link rel="stylesheet" href="${path}">`).join("");
