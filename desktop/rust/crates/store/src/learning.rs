@@ -556,8 +556,8 @@ impl Learning {
                     && review["cardId"] == card
                     && review["createdAt"] == after.last_reviewed_at
             };
-            let reviews = desk.all(CARD_REVIEWS).into_iter().filter(is_it);
-            let review = reviews.last().and_then(|review| name_of(CARD_REVIEWS, review));
+            let mut reviews = desk.all(CARD_REVIEWS).into_iter().filter(is_it);
+            let review = reviews.next_back().and_then(|review| name_of(CARD_REVIEWS, review));
             desk.put(DECKS, json!(deck));
             if let Some(review) = review {
                 desk.remove(CARD_REVIEWS, &review);
