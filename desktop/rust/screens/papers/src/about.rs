@@ -2,8 +2,7 @@
 
 use gpui::{
     Context, Div, Entity, IntoElement, Render, Role, SharedString, Window,
-    component::Sizable as _,
-    component::input::{InputEvent, Textarea, TextareaState},
+    component::input::{InputEvent, TextareaState},
     div,
     prelude::*,
     px, relative,
@@ -20,7 +19,7 @@ use keating_kit::{
 
 use crate::{
     desk::{Desk, Target, View, Wish},
-    parts::{Reading as _, cited, link, passages, plural, web_link},
+    parts::{Reading as _, cited, link, passages, plural, web_link, writing},
 };
 
 /// The screen that opens a paper's code.
@@ -88,8 +87,7 @@ impl About {
         });
     }
 
-    fn guessing(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let of = cx.colours();
+    fn guessing(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         if self.desk.read(cx).progress().expected().is_some() {
             return expectation(&self.desk, true, cx).into_any_element();
         }
@@ -97,15 +95,12 @@ impl About {
             Some(guess) => div().child(guess.clone()),
             None => {
                 let label = "What do you think they found, and why?";
-                div().flex().flex_col().gap(rem(0.6)).child(question(label, cx).text_size(rem(0.8173))).child(
-                    div()
-                        .px(rem(0.5))
-                        .py(rem(0.4))
-                        .framed(of.line)
-                        .bg(of.card)
-                        .reading(0.721, 1.5, cx)
-                        .child(Textarea::new(&self.words).appearance(false).xsmall().aria_label("Your guess")),
-                )
+                div().flex().flex_col().gap(rem(0.6)).child(question(label, cx).text_size(rem(0.8173))).child(writing(
+                    "Your guess",
+                    &self.words,
+                    window,
+                    cx,
+                ))
             }
         };
         frame("Before you read", cx)
@@ -123,7 +118,7 @@ impl About {
             .into_any_element()
     }
 
-    fn main(&self, cx: &mut Context<Self>) -> Div {
+    fn main(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let of = cx.colours();
         let desk = self.desk.read(cx);
         let (paper, progress) = (desk.paper.clone(), desk.progress());
@@ -234,7 +229,7 @@ impl About {
                         cx,
                     )),
             )
-            .child(self.guessing(cx))
+            .child(self.guessing(window, cx))
             .children(makers)
             .children(contents)
             .children(figures)
@@ -474,7 +469,7 @@ impl Render for About {
             )
             .child(words(facts).text_color(of.ink_soft));
         let is_narrow = window.viewport_size().width < px(820.0) * cx.look().scale();
-        let (main, facts) = (self.main(cx), self.facts(cx));
+        let (main, facts) = (self.main(window, cx), self.facts(cx));
         let body = if is_narrow {
             div().flex().flex_col().gap(rem(1.6)).child(main).child(facts)
         } else {

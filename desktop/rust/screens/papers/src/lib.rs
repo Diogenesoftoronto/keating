@@ -8,13 +8,21 @@
 //! paper says was written by strangers: it is shown and quoted, never followed.
 
 mod about;
+mod aside;
+mod check;
 mod desk;
 mod gallery;
 mod open;
 mod opening;
 mod paper;
 mod parts;
+mod pictures;
+mod printer;
+mod read;
+mod round;
+mod rows;
 mod screen;
+mod set;
 mod workspace;
 
 use gpui::{AnyView, App, BorrowAppContext as _, Global, Window, prelude::*};

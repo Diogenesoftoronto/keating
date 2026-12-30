@@ -17,7 +17,7 @@ use keating_store::learning::PAPERS;
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 
-use crate::{paper::Paper, reader};
+use crate::{paper::Paper, read::Picked, reader};
 
 /// Scrolling changes the place many times a second. It is written down this long after it settles.
 const SETTLES: Duration = Duration::from_millis(500);
@@ -69,6 +69,11 @@ pub(crate) enum Wish {
     Section(usize),
     Show(View),
     Ask(Request),
+    /// Put a passage in the learner's own words.
+    Explain(Picked),
+    /// A passage was marked.
+    Saved,
+    CloseAside,
     Practise(Round),
     /// The questions are over, or were left.
     EndRound,
@@ -110,7 +115,7 @@ impl Desk {
             questions: Arc::default(),
             now: now(),
             help: HelpLog::default(),
-            since: Instant::now(),
+            since: cx.background_executor().now(),
             is_changed: false,
             is_saving: false,
             _settling: None,

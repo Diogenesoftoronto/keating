@@ -3,12 +3,22 @@
 use std::rc::Rc;
 
 use gpui::{
-    App, Div, ElementId, Entity, IntoElement, RenderOnce, SharedString, Window, base, div, prelude::*, px, relative,
+    App, Div, ElementId, Entity, Focusable as _, IntoElement, RenderOnce, SharedString, Window, base,
+    component::{
+        Sizable as _,
+        input::{Textarea, TextareaState},
+    },
+    div,
+    prelude::*,
+    px, relative,
 };
 use keating_contracts::paper::{Passage, Summary};
 use keating_kit::{ActiveLook as _, Dress as _, Glyph, Named, dress::SEMIBOLD, icon, rem, words};
 
-use crate::desk::{Desk, Target, Wish};
+use crate::{
+    desk::{Desk, Target, Wish},
+    set::readable,
+};
 
 pub(crate) fn plural(count: usize, one: &str) -> String {
     format!("{count} {one}{}", if count == 1 { "" } else { "s" })
@@ -114,7 +124,30 @@ impl<T: Styled> Reading for T {}
 
 /// Words of the paper, or of the learner, set apart from Keating's.
 pub(crate) fn cited(text: impl Into<SharedString>, cx: &App) -> Named {
-    words(text).pl(rem(0.55)).border_l_2().border_color(cx.colours().line_strong).reading(0.7, 1.55, cx)
+    words(readable(&text.into()))
+        .pl(rem(0.55))
+        .border_l_2()
+        .border_color(cx.colours().line_strong)
+        .reading(0.7, 1.55, cx)
+}
+
+/// A field for several lines, in the typeface for reading.
+pub(crate) fn writing(
+    label: &'static str,
+    text: &Entity<TextareaState>,
+    window: &Window,
+    cx: &App,
+) -> impl IntoElement + use<> {
+    let of = cx.colours();
+    let has_keyboard = text.focus_handle(cx).is_focused(window);
+    div()
+        .px(rem(0.5))
+        .py(rem(0.4))
+        .framed(of.line)
+        .bg(of.card)
+        .when(has_keyboard, |this| this.focus_line(cx))
+        .reading(0.721, 1.5, cx)
+        .child(Textarea::new(text).appearance(false).xsmall().aria_label(label))
 }
 
 /// The words of the paper that settle a question, each with the way to its page. `on_leave` is called before the page

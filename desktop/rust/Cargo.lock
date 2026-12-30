@@ -4642,6 +4642,7 @@ version = "0.0.0"
 dependencies = [
  "gpui-kit",
  "hayro",
+ "image",
  "keating-activities",
  "keating-contracts",
  "keating-core",

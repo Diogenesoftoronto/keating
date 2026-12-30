@@ -270,6 +270,13 @@ pub enum BlockKind {
     Equation,
 }
 
+impl BlockKind {
+    /// It stands on the page as a picture, whatever words were found in it.
+    pub fn is_drawn(self) -> bool {
+        matches!(self, Self::Figure | Self::Table | Self::Equation)
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct Block {
     pub kind: BlockKind,

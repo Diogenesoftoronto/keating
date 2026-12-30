@@ -1,23 +1,38 @@
-//! An open paper: its name, the ways to work with it, and Keating beside it.
+//! An open paper: its name, the ways to work with it, and what the learner writes beside it.
 
 use std::sync::Arc;
 
-use gpui::{App, Context, Entity, IntoElement, Render, Window, div, prelude::*};
-use keating_contracts::paper::OWN;
+use gpui::{App, Context, Entity, FocusHandle, IntoElement, Render, Window, div, prelude::*, px};
+use keating_contracts::paper::{OWN, PaperQuestion};
 use keating_frame::everywhere;
-use keating_kit::{Glyph, app_bar, choice, tabs};
+use keating_kit::{ActiveLook as _, Glyph, app_bar, button, choice, rem, sheet, tabs};
 
 use crate::{
     about::About,
+    aside::{Aside, Tab},
+    check::Check,
     desk::{Desk, View, Wish},
     paper::Paper,
+    read::Read,
+    round::Questions,
     screen::back,
 };
+
+/// From this width on there is room for the paper and Keating side by side.
+const BESIDE: f32 = 1_100.0;
 
 pub(crate) struct Workspace {
     desk: Entity<Desk>,
     view: View,
     about: Entity<About>,
+    read: Entity<Read>,
+    check: Entity<Check>,
+    aside: Entity<Aside>,
+    round: Option<Entity<Questions>>,
+    /// Whether the learner opened or closed what is beside the paper. Until then the width of the window decides.
+    panel: Option<bool>,
+    /// The button that opens it, which gets the keyboard back.
+    toggle: FocusHandle,
 }
 
 impl Workspace {
@@ -30,7 +45,17 @@ impl Workspace {
         let begun =
             state.opened.has_begun() || state.opened.place().is_some_and(|place| place.page > 1 || place.block > 3);
         let view = if begun || state.paper.key == OWN { View::Read } else { View::About };
-        Self { about: cx.new(|cx| About::new(desk.clone(), window, cx)), desk, view }
+        Self {
+            about: cx.new(|cx| About::new(desk.clone(), window, cx)),
+            read: cx.new(|cx| Read::new(desk.clone(), window, cx)),
+            check: cx.new(|cx| Check::new(desk.clone(), window, cx)),
+            aside: cx.new(|cx| Aside::new(desk.clone(), window, cx)),
+            round: None,
+            panel: None,
+            toggle: cx.focus_handle(),
+            desk,
+            view,
+        }
     }
 
     pub(crate) fn paper(&self, cx: &App) -> Arc<Paper> {
@@ -42,17 +67,91 @@ impl Workspace {
         _ = (lesson, window, cx);
     }
 
-    fn hear(&mut self, _: &Entity<Desk>, wish: &Wish, _: &mut Window, cx: &mut Context<Self>) {
-        match wish {
-            Wish::Show(view) => self.view = *view,
-            _ => self.view = View::Read,
+    /// The question that waits for an answer now.
+    #[expect(dead_code, reason = "the tutor will ask for it")]
+    fn waiting(&self, cx: &App) -> Option<PaperQuestion> {
+        self.round.as_ref().and_then(|round| round.read(cx).waiting().cloned())
+    }
+
+    fn has_room(window: &Window, cx: &App) -> bool {
+        window.viewport_size().width >= px(BESIDE) * cx.look().scale()
+    }
+
+    /// Questions start without help, which can still be asked for.
+    fn is_aside_open(&self, window: &Window, cx: &App) -> bool {
+        self.panel.unwrap_or_else(|| self.view == View::Read && self.round.is_none() && Self::has_room(window, cx))
+    }
+
+    fn show(&mut self, view: View, window: &Window, cx: &mut Context<Self>) {
+        (self.view, self.round) = (view, None);
+        self.tell_help(window, cx);
+        cx.notify();
+    }
+
+    /// Notes whether something that explains the matter is on the screen, for the questions that wait.
+    fn tell_help(&self, window: &Window, cx: &mut Context<Self>) {
+        let is_seen = self.is_aside_open(window, cx) || (self.view == View::Read && self.round.is_none());
+        self.desk.update(cx, |desk, _| desk.help.see(is_seen));
+    }
+
+    fn hear(&mut self, _: &Entity<Desk>, wish: &Wish, window: &mut Window, cx: &mut Context<Self>) {
+        match wish.clone() {
+            Wish::Show(view) => self.show(view, window, cx),
+            Wish::GoTo { target, returns } => {
+                let returns = returns && self.view == View::Read;
+                self.read.update(cx, |read, cx| read.go_to(&target, returns, window, cx));
+                self.uncover(window, cx);
+            }
+            Wish::Section(section) => {
+                self.read.update(cx, |read, cx| read.go_to_section(section, window, cx));
+                self.uncover(window, cx);
+            }
+            Wish::Practise(round) => {
+                self.panel = None;
+                self.round = None;
+                // What is beside the paper closes before the first question comes, so it is no help with it.
+                self.desk.update(cx, |desk, _| desk.help.see(false));
+                self.round = Some(cx.new(|cx| Questions::new(self.desk.clone(), round, window, cx)));
+                cx.notify();
+            }
+            Wish::EndRound => self.show(self.view, window, cx),
+            Wish::Explain(picked) => {
+                self.aside.update(cx, |aside, cx| aside.explain(picked, window, cx));
+                self.open_aside(true, window, cx);
+            }
+            Wish::Saved => {
+                if self.is_aside_open(window, cx) {
+                    self.aside.update(cx, |aside, cx| {
+                        aside.tab = Tab::Notes;
+                        cx.notify();
+                    });
+                }
+            }
+            Wish::Ask(_) => self.open_aside(true, window, cx),
+            Wish::CloseAside => {
+                self.open_aside(false, window, cx);
+                window.focus(&self.toggle, cx);
+            }
         }
+    }
+
+    /// Brings the text into view, from under whatever lies over it.
+    fn uncover(&mut self, window: &Window, cx: &mut Context<Self>) {
+        if !Self::has_room(window, cx) {
+            self.panel = Some(false);
+        }
+        self.show(View::Read, window, cx);
+    }
+
+    fn open_aside(&mut self, is_open: bool, window: &Window, cx: &mut Context<Self>) {
+        self.panel = Some(is_open);
+        self.tell_help(window, cx);
         cx.notify();
     }
 }
 
 impl Render for Workspace {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let desk = self.desk.read(cx);
         let paper = desk.paper.clone();
         let summary = desk.progress().summary(desk.now, Some(desk.questions()));
@@ -68,23 +167,44 @@ impl Render for Workspace {
             if summary.due > 0 { check.count(format!("{} due", summary.due)) } else { check },
         ];
         let view = cx.weak_entity();
-        let choose = move |chosen, _: &mut Window, cx: &mut App| {
-            view.update(cx, |workspace, cx| {
-                workspace.view = chosen;
-                cx.notify();
-            })
-            .ok();
+        let choose = move |chosen, window: &mut Window, cx: &mut App| {
+            view.update(cx, |workspace, cx| workspace.show(chosen, window, cx)).ok();
         };
-        let page = match self.view {
-            View::About => self.about.clone().into_any_element(),
-            _ => div().into_any_element(),
+        let (is_open, has_room) = (self.is_aside_open(window, cx), Self::has_room(window, cx));
+        let is_beside = is_open && has_room;
+        self.read.update(cx, |read, _| read.is_beside = is_beside);
+        let page = match &self.round {
+            Some(round) => round.clone().into_any_element(),
+            None => match self.view {
+                View::About => self.about.clone().into_any_element(),
+                View::Read => self.read.clone().into_any_element(),
+                View::Check => self.check.clone().into_any_element(),
+            },
         };
+        let toggle = cx.listener(move |workspace, _, window, cx| workspace.open_aside(!is_open, window, cx));
+        let toggle = button("aside", "Notes").small().glyph(Glyph::Note).track_focus(&self.toggle).on_click(toggle);
+        let toggle = if is_open { toggle.primary() } else { toggle };
+        let beside = is_beside.then(|| div().flex_none().h_full().w(rem(19.0)).child(self.aside.clone()));
+        let over = (is_open && !has_room).then(|| {
+            let view = cx.weak_entity();
+            let close = move |window: &mut Window, cx: &mut App| {
+                view.update(cx, |workspace, cx| workspace.open_aside(false, window, cx)).ok();
+            };
+            let height = window.viewport_size().height;
+            sheet("aside-sheet", "Beside the paper", close)
+                .right()
+                .child(div().h(height * 0.85).child(self.aside.clone()))
+        });
+        let bar = app_bar(paper.title.clone()).subtitle(facts).start(back()).child(toggle).child(everywhere(cx));
         div()
             .size_full()
             .flex()
             .flex_col()
-            .child(app_bar(paper.title.clone()).subtitle(facts).start(back()).child(everywhere(cx)))
+            .child(bar)
             .child(tabs("paper-views", "Ways to work with this paper", choices, self.view, choose))
-            .child(div().flex_1().min_h_0().child(page))
+            .child(
+                div().flex_1().min_h_0().flex().child(div().flex_1().min_w_0().h_full().child(page)).children(beside),
+            )
+            .children(over)
     }
 }

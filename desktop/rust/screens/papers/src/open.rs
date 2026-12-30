@@ -221,3 +221,9 @@ impl Render for OpenField {
             )
     }
 }
+
+/// The learner's own folder, where a file dialog begins.
+pub(crate) fn home() -> PathBuf {
+    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"));
+    home.map(Into::into).unwrap_or_default()
+}

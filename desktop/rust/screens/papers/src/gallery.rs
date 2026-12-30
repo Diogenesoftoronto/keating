@@ -16,7 +16,7 @@ use serde_json::json;
 
 use crate::{
     PATH,
-    open::{DROP, NO_READER, OpenField, dropped},
+    open::{DROP, NO_READER, OpenField, dropped, home},
     paper::{Entry, Group, Index, Shelved},
     parts::{Reading as _, link, plural, said, told, web_link},
     reader,
@@ -464,11 +464,6 @@ impl Gallery {
 }
 
 /// Where a new file is offered first.
-fn home() -> std::path::PathBuf {
-    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"));
-    home.map(Into::into).unwrap_or_default()
-}
-
 /// The middle of the page, as wide as is good to read.
 fn column() -> Div {
     div().w_full().max_w(rem(52.0)).mx_auto().px(rem(1.0))
