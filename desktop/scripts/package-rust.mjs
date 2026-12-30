@@ -220,9 +220,8 @@ async function pack({ root, work, output, machine, epoch, facts, isTrial }) {
     await rename(join(work, "packed.rpm"), target(machine.rpm, "rpm"));
     return target(machine.rpm, "rpm");
   };
-  const deb = async () => {
-    const [folder, documents] = [join(work, "deb"), join(work, "deb/usr/share/doc/keating-desktop-rust")];
-    await linked(root, folder);
+  const deb = async (folder) => {
+    const documents = join(folder, "usr/share/doc/keating-desktop-rust");
     await mkdir(join(folder, "DEBIAN"));
     await mkdir(documents, { recursive: true });
     await copyFile(join(packaging, "copyright"), join(documents, "copyright"));
@@ -230,20 +229,22 @@ async function pack({ root, work, output, machine, epoch, facts, isTrial }) {
     await run("dpkg-deb", ["--root-owner-group", "-Zxz", `-z${isTrial ? 0 : 6}`, "--build", folder, target(machine.deb, "deb")], environment);
     return target(machine.deb, "deb");
   };
-  const image = async () => {
-    const [folder, filled] = [join(work, "image"), join(work, "image.squashfs")];
+  const image = async (folder) => {
+    const filled = join(work, "image.squashfs");
     const runtime = await fetched(`https://github.com/AppImage/type2-runtime/releases/download/${RUNTIME.version}/runtime-${machine.rpm}`, RUNTIME[machine.rpm]);
-    await linked(join(root, PLACE), folder);
-    await linked(join(root, "usr/share"), join(folder, "share"));
-    await mkdir(join(folder, "usr"));
-    await rename(join(folder, "share"), join(folder, "usr/share"));
     const icon = `usr/share/icons/hicolor/256x256/apps/${ID}.png`;
     for (const [name, to] of [["AppRun", "keating"], [`${ID}.desktop`, `usr/share/applications/${ID}.desktop`], [`${ID}.png`, icon], [".DirIcon", icon]]) await symlink(to, join(folder, name));
     await run("mksquashfs", [folder, filled, "-root-owned", "-noappend", "-no-progress", "-quiet", "-no-xattrs", "-b", "1M", "-comp", "zstd", "-Xcompression-level", String(level)], environment);
     await writeFile(target(machine.image, "AppImage"), Buffer.concat([await readFile(runtime), await readFile(filled)]), { mode: 0o755 });
     return target(machine.image, "AppImage");
   };
-  return Promise.all([image(), deb(), rpm()]);
+  // Adding a hard link changes ctime. Finish all links before dpkg-deb starts reading, since tar 1.34 checks it.
+  const [debRoot, imageRoot] = [join(work, "deb"), join(work, "image")];
+  await linked(root, debRoot);
+  await linked(join(root, PLACE), imageRoot);
+  await mkdir(join(imageRoot, "usr"));
+  await linked(join(root, "usr/share"), join(imageRoot, "usr/share"));
+  return Promise.all([image(imageRoot), deb(debRoot), rpm()]);
 }
 
 async function main() {
