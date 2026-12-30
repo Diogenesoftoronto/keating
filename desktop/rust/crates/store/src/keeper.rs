@@ -28,6 +28,8 @@ use tokio::{
     time::{Instant, sleep, timeout},
 };
 
+use crate::codebases::Reader;
+
 /// What the host answers when it cannot have the port it was told to use.
 const PORT_IN_USE: &str = "The server's port is already in use.";
 const PORT_TRIES: usize = 5;
@@ -47,6 +49,8 @@ pub struct Plan {
     /// The program of the local web server.
     pub server: PathBuf,
     pub bundled_julia: PathBuf,
+    /// The program that reads codebases. It is a process of its own, apart from the host.
+    pub reader: Reader,
     /// False keeps the store on this computer: no other device is looked for.
     pub is_shared: bool,
     pub patience: Patience,
@@ -86,6 +90,7 @@ impl Plan {
                 script: resources.host(),
                 environment: environment::host(&environment),
             },
+            reader: Reader::new(resources, &data, &environment),
             data,
             environment,
             server: resources.server(),

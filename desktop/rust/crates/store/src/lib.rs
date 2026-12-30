@@ -8,6 +8,7 @@
 pub mod activities;
 mod checkpoint;
 pub mod chromium;
+pub mod codebases;
 #[cfg(feature = "fake")]
 pub mod fake;
 pub mod import;
@@ -38,6 +39,7 @@ pub use keys::{KeyringChoice, Keys};
 
 use crate::{
     activities::Activities,
+    codebases::Codebases,
     import::{Imported, Importer},
     keeper::{Keeper, Plan, Service, Stats},
     learning::Learning,
@@ -75,6 +77,7 @@ struct Inner {
     settings: Settings,
     learning: Learning,
     activities: Activities,
+    codebases: Codebases,
     providers: Providers,
     keys: Keys,
     imported: watch::Sender<Option<Imported>>,
@@ -94,6 +97,7 @@ impl Store {
         let clock = Arc::new(now_millis);
         #[cfg(feature = "fake")]
         let clock = fake::clock(plan.fake.clone());
+        let reader = plan.reader.clone();
         let keeper = Keeper::new(plan);
         let writer = Writer::new(keeper.clone(), data.store());
         let store = Self(Arc::new(Inner {
@@ -101,6 +105,7 @@ impl Store {
             settings: Settings::new(writer.clone(), start.settings),
             learning: Learning::new(writer.clone(), clock),
             activities: Activities::new(writer.clone()),
+            codebases: Codebases::new(writer.clone(), reader),
             imported: watch::Sender::default(),
             providers: Providers::new(writer.clone()),
             keys: Keys::new(data.credentials(), keyring, keeper.clone()),
@@ -156,6 +161,11 @@ impl Store {
     /// How far the learner is in the activities of their lessons.
     pub fn activities(&self) -> &Activities {
         &self.0.activities
+    }
+
+    /// What the learner has done with codebases, and the program that reads them.
+    pub fn codebases(&self) -> &Codebases {
+        &self.0.codebases
     }
 
     /// What was taken over from the Electron app at this start, once that is done.
