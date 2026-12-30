@@ -7,6 +7,8 @@ import {
   formatDueIn,
   UI_CONTRACT_VERSION,
   validateUiAction,
+  gradeQuestionResponse,
+  responseForQuestionAction,
   validateUiActionCorrelation,
   validateUiActionAgainstDocument,
   validateUiActionResult,
@@ -23,7 +25,6 @@ import {
 import { rateLessonCards } from "../review-schedule.js";
 import { answerMarkdown } from "./answers.js";
 import { TUI_SUBMISSION_MESSAGE } from "./assistant-documents.js";
-import { gradeTerminalAnswer } from "./grading.js";
 import { FileUiActionJournalStorage } from "./filesystem-journal.js";
 import { UiActionJournalStore } from "./journal.js";
 
@@ -230,12 +231,12 @@ async function materializeUiAction(action: UiAction, sourceDocument: UiDocument,
     changed = updatePlanItems(node.items, action.itemId, action.completed);
   } else if ((action.type === "submit-answer" || action.type === "choose-option") && node?.type === "question") {
     const answer = action.type === "choose-option" ? action.optionIds : action.answer;
-    const correct = gradeTerminalAnswer(node, answer);
+    const credit = gradeQuestionResponse(node, responseForQuestionAction(action, node));
     const expected: UiAnswer = node.correctMatches?.map((optionId, index) => ({ item: node.items?.[index] ?? "", optionId }))
       ?? node.correctAnswers ?? (node.correctAnswer !== undefined ? [node.correctAnswer] : []);
-    appendResultCallout(resultingDocument, node.id, correct === null ? "Answer recorded" : `Answer recorded: ${correct ? "correct" : "not quite"}`, [
+    appendResultCallout(resultingDocument, node.id, credit === undefined ? "Answer recorded" : `Answer recorded: ${credit === 1 ? "correct" : "not quite"}`, [
       labelled("Your answer", answerMarkdown(node, answer)),
-      correct === null ? "This response requires tutor review." : correct ? "" : labelled("Expected", answerMarkdown(node, expected)),
+      credit === undefined ? "This response requires tutor review." : credit === 1 ? "" : labelled("Expected", answerMarkdown(node, expected)),
       node.explanation ?? "",
     ]);
     changed = true;

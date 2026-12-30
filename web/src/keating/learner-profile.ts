@@ -17,6 +17,21 @@ export interface LearningEvidence {
 	note?: string;
 	/** Feedback the learner gave outright: whether it says they are confused. Unset for a reaction inferred from a chat turn. */
 	confused?: boolean;
+	/** A graded answer given with a hint, the material or the tutor at hand. */
+	assisted?: boolean;
+}
+
+/** What the records of one topic say as they stand. Reactions to replies are not part of it. */
+export interface TopicRecord {
+	/** Average share right over the graded quizzes and answers; null before the first. */
+	right: number | null;
+	graded: number;
+	/** How many of those were given with help. */
+	assisted: number;
+	/** Card reviews, which the learner rates themselves. */
+	reviews: number;
+	/** When the last of them was made; null before the first. */
+	lastAt: number | null;
 }
 
 export interface LearnerTopicProfile {
@@ -30,6 +45,20 @@ export interface LearnerTopicProfile {
 	/** Learner-reported friction or a tutor-supported misconception, never inferred from a score alone. */
 	reportedChallenges: string[];
 	status: "insufficient" | "strong" | "developing" | "needs-review";
+	/** The figures to show or tell anyone. The estimates above only choose what comes next. */
+	record?: TopicRecord;
+}
+
+const times = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
+
+/** A topic's record in words for the tutor: how much is right, over how much, how much of it with help, and how old it is. */
+export function topicRecordText(record: TopicRecord | undefined): string {
+	if (!record?.lastAt) return "nothing answered yet";
+	const parts = [
+		...(record.right === null ? [] : [`${Math.round(record.right * 100)}% right on average over ${times(record.graded, "graded quiz or answer", "graded quizzes and answers")}${record.assisted ? `, ${record.assisted} of them with help` : ""}`]),
+		...(record.reviews ? [`${times(record.reviews, "card review", "card reviews")} you rated yourself`] : []),
+	];
+	return `${parts.join("; ")}; last on ${new Date(record.lastAt).toISOString().slice(0, 10)}`;
 }
 
 export interface LearnerProfileSummary {
@@ -100,6 +129,13 @@ export function deriveLearnerProfile(evidence: LearningEvidence[]): LearnerProfi
 			lastEvidenceAt,
 			reportedChallenges,
 			status,
+			record: {
+				right: checkEvidence.length > 0 ? checkEvidence.reduce((sum, item) => sum + item.score, 0) / checkEvidence.length : null,
+				graded: checkEvidence.length,
+				assisted: checkEvidence.filter((item) => item.assisted).length,
+				reviews: reviewEvidence.length,
+				lastAt: demonstrated.length > 0 ? Math.max(...[...checkEvidence, ...reviewEvidence].map((item) => item.createdAt)) : null,
+			},
 		} satisfies LearnerTopicProfile;
 	}).sort((left, right) => right.lastEvidenceAt - left.lastEvidenceAt);
 

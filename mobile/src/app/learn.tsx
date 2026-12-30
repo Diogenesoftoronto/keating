@@ -199,10 +199,10 @@ export default function LearnScreen() {
         }) : <Empty text="No portable decks yet. Create one here for offline review; Anki package transfer is not in this mobile build yet." styles={styles} />}
       </Section>
 
-      <Section title="Learner-recorded context" styles={styles}>
-        <Text style={styles.provenance}>These are your own saved strengths and weaknesses, not Keating’s assessed performance labels.</Text>
-        <Text style={styles.meta}>Strengths: {displayList(progress.learnerRecordedContext.strengths)}</Text>
-        <Text style={styles.meta}>Weaknesses: {displayList(progress.learnerRecordedContext.weaknesses)}</Text>
+      <Section title="Topics from an imported profile" styles={styles}>
+        <Text style={styles.provenance}>This phone did not work these out. They come with a profile brought over from elsewhere, where quiz averages and your remarks sorted them, and it does not say when.</Text>
+        <Text style={styles.meta}>Went well: {displayList(progress.learnerRecordedContext.strengths)}</Text>
+        <Text style={styles.meta}>Worth another look: {displayList(progress.learnerRecordedContext.weaknesses)}</Text>
         <Button compact variant="secondary" onPress={() => router.push("/settings" as never)}>Edit About you</Button>
       </Section>
     </Screen>

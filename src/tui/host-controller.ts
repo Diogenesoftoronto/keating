@@ -14,7 +14,8 @@ import {
   UI_CONTRACT_VERSION,
   applyReview,
   initialSrsState,
-  objectiveCredit,
+  answerForQuizResponse,
+  gradeQuestionResponse,
   validateUiActionCorrelation,
   type SrsRating,
   type UiAction,
@@ -30,7 +31,6 @@ import {
 } from "./learner-contracts.js";
 import { adaptToolResultToUiDocument, adaptUiDocument } from "./ui/adapter.js";
 import { askQuestion } from "./question-walk.js";
-import { answerForQuizResponse } from "./ui/answers.js";
 import { PI_UI_ACTION_RESULT_PREFIX } from "./ui/rpc-action-transport.js";
 import { uiDocumentPresentation } from "./ui/render.js";
 import { carriesUiDocument, documentsFromMessage, splitAssistantOpenUiDocuments, TUI_SUBMISSION_MESSAGE } from "./ui/assistant-documents.js";
@@ -188,6 +188,9 @@ function briefArgs(args: unknown): string {
     });
   return entries.join(", ");
 }
+
+/** A command answers with a whole report, such as what is on record about the learner. A failure needs far less. */
+const REPORT_CHARS = 20_000;
 
 /** The quiz tool asks through Pi's own dialogs, with the level of each question before it. */
 const QUIZ_QUESTION = /^\[(recall|comprehension|application|analysis|transfer)\] ([^]+)$/;
@@ -986,7 +989,7 @@ export class HostController {
     const partialCredits: Record<string, number> = {};
     const pendingGradeQuestionIds: string[] = [];
     for (const [index, question] of node.questions.entries()) {
-      const credit = question.mathProblem ? undefined : objectiveCredit(question, answers[index]!.answer);
+      const credit = gradeQuestionResponse(question, sitting.responses[index]!);
       if (credit === undefined) pendingGradeQuestionIds.push(question.id);
       partialCredits[question.id] = credit ?? 0;
     }
@@ -1025,7 +1028,7 @@ export class HostController {
     switch (request.method) {
       case "notify":
         if (request.message?.startsWith(PI_UI_ACTION_RESULT_PREFIX)) return;
-        if (request.message) this.append(request.notifyType === "error" ? "error" : "notice", "Keating", sanitizeDiagnostic(request.message));
+        if (request.message) this.append(request.notifyType === "error" ? "error" : "notice", "Keating", sanitizeDiagnostic(request.message, request.notifyType === "error" ? undefined : REPORT_CHARS));
         return;
       case "setStatus":
         this.surface.setStatus(request.statusText || "Ready");

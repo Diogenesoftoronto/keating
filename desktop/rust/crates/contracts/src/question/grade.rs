@@ -48,7 +48,10 @@ impl Question {
         match self.kind {
             Some(Kind::ShortAnswer | Kind::Transfer | Kind::Text) => true,
             Some(Kind::FillIn) => self.blanks.as_ref().is_none_or(Vec::is_empty),
-            None => self.choices.is_none(),
+            // A choice that offers nothing to choose takes the learner's own words.
+            None | Some(Kind::Choice | Kind::MultipleChoice | Kind::MultiSelect | Kind::Dropdown) => {
+                self.choices.as_ref().is_none_or(Vec::is_empty)
+            }
             _ => false,
         }
     }

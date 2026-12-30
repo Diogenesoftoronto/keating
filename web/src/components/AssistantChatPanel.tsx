@@ -3695,7 +3695,6 @@ function AssistantThread({
         failed: last?.role === "assistant" && (last.stopReason === "error" || !!last.errorMessage),
         busy: !agent || isRunning,
         send: sendText,
-        retry: callbacks.onRetry,
       })}
       {responseComparison}
       <ActiveInteractionPanels

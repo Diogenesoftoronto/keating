@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { KeatingGlyph } from "../../design-system/glyphs";
 import type { Quiz } from "../../keating/core";
 import type { TopicStats } from "../QuizRenderer";
-import { isCorrect } from "./quiz-scoring";
+import { questionCredit } from "./quiz-scoring";
 
 export function RemediationDashboard({
 	quiz,
@@ -21,11 +21,9 @@ export function RemediationDashboard({
 		for (const level of levels) {
 			const questions = quiz.questions.filter((q) => q.level === level && !q.fallbackFor);
 			if (questions.length === 0) continue;
-			let missed = 0;
-			for (const q of questions) {
-				if (!isCorrect(q, answers[q.id] || "")) missed++;
-			}
-			map[level] = { total: questions.length, missed };
+			// An answer the teacher has still to read is neither right nor missed.
+			const credits = questions.flatMap((q) => questionCredit(q, answers[q.id] || "") ?? []);
+			map[level] = { total: credits.length, missed: credits.filter((credit) => credit < 1).length };
 		}
 		return map;
 	}, [quiz, answers]);
@@ -70,12 +68,10 @@ export function RemediationDashboard({
 
 export function BenchmarkComparison({
 	score,
-	partialCreditPoints,
 	total,
 	stats,
 }: {
 	score: number;
-	partialCreditPoints: number;
 	total: number;
 	stats: TopicStats | null | undefined;
 }) {
@@ -104,11 +100,6 @@ export function BenchmarkComparison({
 					</li>
 				))}
 			</ul>
-			{typeof partialCreditPoints === "number" && stats.avgPartialCreditPoints > 0 && (
-				<p className="lesson-hint">
-					Average partial credit {stats.avgPartialCreditPoints.toFixed(2)}/{total}
-				</p>
-			)}
 		</section>
 	);
 }

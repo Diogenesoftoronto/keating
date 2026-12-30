@@ -40,7 +40,7 @@ export interface OpenPaper {
 	entry?: IndexedPaper;
 	outline?: PaperOutline;
 	questions: PaperQuestion[];
-	/** Whether somebody read the paper to write its questions. Otherwise they come from how it is built. */
+	/** Whether its questions were written for it, by whoever `entry` names. Otherwise they come from how it is built. */
 	prepared: boolean;
 	file: Blob;
 	pdf: TextPdfPages;

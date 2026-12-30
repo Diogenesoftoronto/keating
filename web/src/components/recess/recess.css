@@ -359,6 +359,10 @@
   margin-inline: auto;
   width: 100%;
   max-width: var(--ch-column, 46rem);
+  /* It is held at the bottom of the window, so what does not fit has to scroll inside it: nothing else could bring its top into view. */
+  max-height: calc(100dvh - 6rem);
+  overflow: hidden auto;
+  overscroll-behavior: contain;
   padding: 12px 14px 14px;
   border: 1px solid transparent;
   border-radius: 12px;
@@ -454,6 +458,10 @@
    past a scroll edge, and it reads as part of the chat. Flat rows, label leading, control trailing;
    groups are carried by space and a small mono heading, never nested cards. */
 .recess-strip[data-settings="open"] > :not(.recess-strip-head, .recess-panel) { display: none; }
+/* Out of the way of the words in the chat that a missed question came from. */
+.recess-strip[data-aside="true"] > :not(.recess-aside) { display: none; }
+.recess-aside { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.recess-aside p { margin: 0; font: 500 0.88rem/1.4 var(--recess-ui); }
 .recess-panel {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
@@ -785,10 +793,15 @@ body .recess-row > button.keating-select.keating-select {
   .recess-strip-head .recess-charge > b { display: none; }
   .recess-strip-head .recess-charge-bar { width: 32px; }
   .recess-plan-actions { width: 100%; }
-  .recess-plan-actions > .recess-key { flex: 1 1 100%; }
+  .recess-plan-actions > .recess-key { flex: 1 1 40%; }
+  .recess-plan-actions > .recess-key[data-primary="true"] { flex-basis: 100%; }
   .recess-moves > .recess-key { flex: 1 1 100%; }
   .recess-source-note { justify-content: space-between; width: 100%; }
   .recess-dot { display: none; }
+}
+/* Large text on a phone: the figure says it, and the bar beside it would lie over the name. */
+@container recess-strip (max-width: 13.5rem) {
+  .recess-strip-head .recess-charge-bar { display: none; }
 }
 
 .recess-fine {
@@ -1255,6 +1268,19 @@ body .recess-row > button.keating-select.keating-select {
   cursor: pointer;
   touch-action: manipulation;
 }
+/* The lanes are too narrow to read in: the answers stand here in full, and each lane shows its number. */
+.recess-gate-keys[data-listed="true"] { display: grid; }
+.recess-gate-keys[data-listed="true"] button {
+  display: flex;
+  align-items: center;
+  min-height: 38px;
+  padding-block: 4px;
+  font: 600 0.8rem/1.25 var(--recess-ui);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.recess-gate-lanes[data-listed="true"] > span { min-width: 0; font-size: 1.1rem; }
+.recess-gate-lanes[data-listed="true"] .recess-choice-n { margin: 0; }
 @media (hover: hover) {
   .recess-gate-keys button:hover {
     border-color: var(--recess-green);
@@ -1325,8 +1351,6 @@ body .recess-row > button.keating-select.keating-select {
   box-shadow: var(--recess-shadow-btn);
   font: 600 0.82rem/1.3 var(--recess-ui);
   text-align: center;
-  overflow-wrap: anywhere;
-  hyphens: auto;
   transition-property: opacity, border-color, background-color;
   transition-duration: 150ms;
   transition-timing-function: ease-out;
@@ -1631,6 +1655,19 @@ body .recess-row > button.keating-select.keating-select {
   .recess-hold > span { display: none; }
   .recess-root select {
     font-size: 16px; /* iOS zooms below 16px; 1rem is 20.8px under the app's 130% root */
+  }
+}
+
+/* Little room: the whole strip scrolls as one, and what to do next stays in reach under it. */
+@media (max-width: 640px), (max-height: 700px) {
+  .recess-log { max-height: none; overflow: visible; }
+  .recess-strip[data-stage="log"]:not([data-aside]) .recess-plan-row { display: contents; }
+  .recess-strip[data-stage="log"] .recess-plan-actions {
+    position: sticky;
+    z-index: 1;
+    bottom: -14px;
+    padding-block: 8px;
+    background: var(--recess-card);
   }
 }
 

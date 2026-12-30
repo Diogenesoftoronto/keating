@@ -14,7 +14,7 @@ use super::{list, number, text};
 use crate::{
     question::Verdict,
     text::{is_blank, trim},
-    topic,
+    time, topic,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -43,6 +43,25 @@ pub struct Evidence {
     /// For a rating that the learner gave: whether it says that they are confused.
     #[serde(default)]
     pub confused: Option<bool>,
+    /// The learner had a hint, the material or the tutor in view.
+    #[serde(default)]
+    pub assisted: bool,
+}
+
+/// What the records of one topic say as they stand. Remarks are not part of it.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Record {
+    /// The average of the graded quizzes and answers, from 0 to 1. Nothing before the first.
+    #[serde(serialize_with = "write_any")]
+    pub right: Option<f64>,
+    pub graded: usize,
+    /// How many of those were given with help.
+    pub assisted: usize,
+    /// Flashcards, which the learner rates themselves.
+    pub reviews: usize,
+    #[serde(serialize_with = "write_any")]
+    pub last_at: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -62,6 +81,8 @@ pub struct TopicProfile {
     /// Trouble that the learner told of or the tutor found, never guessed from a score.
     pub reported_challenges: Vec<String>,
     pub status: Status,
+    /// The figures to tell anyone. The estimates above only choose what comes next.
+    pub record: Record,
 }
 
 fn write_any<S: Serializer>(number: &Option<f64>, writer: S) -> Result<S::Ok, S::Error> {
@@ -119,6 +140,18 @@ fn profile_of(name: &str, evidence: &[&Evidence]) -> TopicProfile {
     let of = |kinds: &'static [Kind]| evidence.iter().copied().filter(|item| kinds.contains(&item.kind));
     let (reactions, checks) = (of(&[Kind::Feedback]), of(&[Kind::Quiz, Kind::Diagnostic]));
     let reviews = of(&[Kind::Review]);
+    let record = {
+        let graded = checks.clone().count();
+        let right = checks.clone().map(|item| item.score).sum::<f64>() / graded as f64;
+        let answered = checks.clone().chain(reviews.clone()).map(|item| item.created_at);
+        Record {
+            right: (graded > 0).then_some(right),
+            graded,
+            assisted: checks.clone().filter(|item| item.assisted).count(),
+            reviews: reviews.clone().count(),
+            last_at: answered.max_by(f64::total_cmp),
+        }
+    };
     // A review says something about knowledge while there is no direct check, but it must not drown one out.
     let has_checks = checks.clone().next().is_some();
     let shown = checks.filter(|_| has_checks).chain(reviews.clone().filter(|_| !has_checks));
@@ -153,6 +186,7 @@ fn profile_of(name: &str, evidence: &[&Evidence]) -> TopicProfile {
         last_evidence_at: evidence.iter().map(|item| item.created_at).fold(f64::NEG_INFINITY, f64::max),
         reported_challenges: challenges.split_off(challenges.len().saturating_sub(3)),
         status,
+        record,
     }
 }
 
@@ -170,6 +204,25 @@ pub fn quiz_score(quiz: &Value) -> Option<f64> {
     (graded > 0.0).then(|| ((points + grades.iter().map(credit).sum::<f64>()) / graded).min(1.0))
 }
 
+impl Record {
+    /// For the tutor: how much is right, over how much, how much of it with
+    /// help, and how old it is. Nothing while nothing was answered.
+    pub fn in_words(self) -> Option<String> {
+        let last = time::format(self.last_at? as i64)?;
+        let times = |count: usize, one: &str, many: &str| format!("{count} {}", if count == 1 { one } else { many });
+        let answers = self.right.map(|right| {
+            let percent = crate::number::round(right * 100.0);
+            let graded = times(self.graded, "graded quiz or answer", "graded quizzes and answers");
+            let help = if self.assisted > 0 { format!(", {} of them with help", self.assisted) } else { String::new() };
+            format!("{percent}% right on average over {graded}{help}")
+        });
+        let reviews = (self.reviews > 0)
+            .then(|| format!("{} you rated yourself", times(self.reviews, "card review", "card reviews")));
+        let parts = answers.into_iter().chain(reviews).collect::<Vec<_>>().join("; ");
+        Some(format!("{parts}; last on {}", &last[..10]))
+    }
+}
+
 /// Everything that the learner did, as evidence.
 pub fn evidence(feedback: &[Value], quizzes: &[Value], checks: &[Value], reviews: &[Value]) -> Vec<Evidence> {
     let make = |record: &Value, kind: Kind, score: f64, weight: f64| Evidence {
@@ -180,6 +233,7 @@ pub fn evidence(feedback: &[Value], quizzes: &[Value], checks: &[Value], reviews
         weight,
         note: None,
         confused: None,
+        assisted: false,
     };
     let feedback = feedback.iter().map(|entry| {
         let signal = text(entry, "signal");
@@ -199,9 +253,10 @@ pub fn evidence(feedback: &[Value], quizzes: &[Value], checks: &[Value], reviews
     });
     let quizzes = quizzes.iter().filter_map(|quiz| Some(make(quiz, Kind::Quiz, quiz_score(quiz)?, 1.2)));
     let checks = checks.iter().filter_map(|check| {
-        let weight = if check["assisted"] == true { 0.3 } else { 0.8 };
+        let assisted = check["assisted"] == true;
+        let weight = if assisted { 0.3 } else { 0.8 };
         let note = check["misconception"].as_str().map(str::to_owned);
-        Some(Evidence { note, ..make(check, Kind::Diagnostic, check["score"].as_f64()?, weight) })
+        Some(Evidence { note, assisted, ..make(check, Kind::Diagnostic, check["score"].as_f64()?, weight) })
     });
     let reviews = reviews.iter().map(|review| {
         let score = match review["rating"].as_f64() {

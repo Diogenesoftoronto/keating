@@ -1,5 +1,7 @@
 {
   "key": "doi:10.1371/journal.pbio.0060202",
+  "writer": { "name": "Claude", "is": "model", "on": "2026-12-29" },
+  "readers": [],
   "field": "Animal cognition",
   "level": 1,
   "summary": "A few apes come to treat the face in a mirror as their own, and a mark that only the mirror shows is the usual test. Magpies belong to the crows, a family known for clever feats, but their brains are built very differently from ours. The authors put five magpies in front of mirrors to see how they behave.",
@@ -20,6 +22,7 @@
   },
   "sections": {
     "Introduction": "Describes the mirror and mark test and which animals had been tried, then says why magpies and how the tests were built.",
+    "Author Summary": "Puts the question and the study in a few plain sentences.",
     "Results and Discussion": "Follows the birds from their first look at a mirror to the tests with marks, and argues what this means.",
     "Materials and Methods": "Gives the rooms, cages, marks and the way behaviour was scored."
   },

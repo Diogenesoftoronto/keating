@@ -1,7 +1,7 @@
 import { wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import { randomUUID } from "node:crypto";
 import { relative } from "node:path";
-import { mathQuestionCredit, objectiveCredit, verdictCredit, type UiAction, type UiDocument } from "../../../../packages/learner-contracts/src/index.js";
+import { objectiveCredit, quizCardCredit, verdictCredit, type UiAction, type UiDocument } from "../../../../packages/learner-contracts/src/index.js";
 import {
   animateTopicArtifact,
   mapTopicArtifact,
@@ -12,7 +12,7 @@ import { cliGradingEnabled, reviewCliOpenResponses, type CliGradingReceipt } fro
 import { cliQuizRecordPath, saveCliQuizSubmission, saveCliQuizProposal, loadCliQuizRecord, finalizeCliQuizReview, type CliQuizFinalReview } from "../../../core/quiz-grading.js";
 import { generateQuiz, quizToMarkdown, quizAnswerKeyToMarkdown, type Quiz, type AuthoredQuestion } from "../../../core/quiz.js";
 import { learnerStatePath } from "../../../core/paths.js";
-import { recordQuizResult, updateLearnerState } from "../../../core/learner-state.js";
+import { recordMisconception, recordQuizResult, updateLearnerState } from "../../../core/learner-state.js";
 import { resolveTopic } from "../../../core/topics.js";
 import { renderQuizCard, AnswerFormComponent, type AnswerFormQuestion } from "../tui-components.js";
 import { keatingToolMaker, artifactPreviewRenderer, getCwd, pendingQuizResults } from "./shared.js";
@@ -22,11 +22,32 @@ async function persistQuizResult(topicSlug: string, correct: number, total: numb
   await updateLearnerState(learnerStatePath(getCwd()), (state) => recordQuizResult(state, topicSlug, correct, total, resultId));
 }
 
+/** What a wrong or partly right answer showed the learner to believe, with that answer as its evidence. */
+function answeredMisconceptions(grades: unknown[], answers: Record<string, string>): Array<{ misconception: string; evidence: string }> {
+  return grades.flatMap((grade) => {
+    const { question_id: id, verdict, misconception } = (grade ?? {}) as Record<string, unknown>;
+    const evidence = typeof id === "string" ? answers[id]?.trim() : undefined;
+    return evidence && (verdict === "incorrect" || verdict === "partial") && typeof misconception === "string" && misconception.trim()
+      ? [{ misconception: misconception.trim().slice(0, 320), evidence: evidence.slice(0, 500) }] : [];
+  });
+}
+
+/** The grades stand without it: a note that cannot be saved must not cost the learner their score. */
+async function noteMisconceptions(topicSlug: string, noted: ReturnType<typeof answeredMisconceptions>): Promise<string> {
+  if (!noted.length) return "";
+  try {
+    await updateLearnerState(learnerStatePath(getCwd()), (state) => {
+      for (const { misconception, evidence } of noted) recordMisconception(state, topicSlug, misconception, evidence);
+    });
+    return ` Noted ${noted.length} misconception${noted.length === 1 ? "" : "s"} with the answer that shows ${noted.length === 1 ? "it" : "them"}.`;
+  } catch { return " The misconceptions could not be saved."; }
+}
+
 /**
  * A quiz the tutor drew in the terminal interface is finished there, without the
- * `quiz` tool. Answers only the tutor can judge stay out of the score.
+ * `quiz` tool. Answers only the tutor can judge stay out of the score. Returns the topic when a score was added.
  */
-export async function recordTerminalQuiz(cwd: string, action: UiAction, document: UiDocument): Promise<void> {
+export async function recordTerminalQuiz(cwd: string, action: UiAction, document: UiDocument): Promise<string | undefined> {
   if (action.type !== "complete-quiz") return;
   const quiz = document.nodes.find((node) => node.id === action.nodeId);
   if (quiz?.type !== "quiz") return;
@@ -36,8 +57,9 @@ export async function recordTerminalQuiz(cwd: string, action: UiAction, document
   });
   if (!credits.length) return;
   const points = credits.reduce((sum, credit) => sum + credit, 0);
-  await updateLearnerState(learnerStatePath(cwd), (state) =>
-    recordQuizResult(state, resolveTopic(quiz.title).slug, points, credits.length, action.resultId));
+  const { slug } = resolveTopic(quiz.title);
+  await updateLearnerState(learnerStatePath(cwd), (state) => recordQuizResult(state, slug, points, credits.length, action.resultId));
+  return slug;
 }
 
 function withGradingNotice(card: ReturnType<typeof renderQuizCard>, details: { grading?: CliGradingReceipt; review?: unknown; pendingIds?: readonly string[] }) {
@@ -147,6 +169,12 @@ export const teachingTools = [
           return new AnswerFormComponent(theme, formQuestions, done);
         });
         const rawAnswers: Record<string, string> = customAnswers ?? {};
+        // Turning away is not an answer, so it must not be scored as a wrong one.
+        const closedQuiz = () => {
+          const given = Object.keys(rawAnswers).length;
+          return { content: [{ type: "text" as const, text: `The learner closed the quiz after ${given} of ${quiz.questions.length} answers. Nothing was scored or recorded.` }], details: { topic, closedAfter: given } };
+        };
+        if (customAnswers && Object.keys(customAnswers).length === 0) return closedQuiz();
 
         // Pi RPC exposes custom() for API compatibility but resolves it to undefined.
         // Fall back to the standard dialog methods that RPC hosts can transport.
@@ -156,7 +184,8 @@ export const teachingTools = [
             const answer = q.options && q.options.length > 0
               ? await ctx.ui.select(prompt, q.options)
               : await ctx.ui.input(prompt, "Type your answer");
-            rawAnswers[q.id] = answer ?? "";
+            if (answer === undefined) return closedQuiz();
+            rawAnswers[q.id] = answer;
           }
         }
 
@@ -164,20 +193,10 @@ export const teachingTools = [
         const openEndedIds: string[] = [];
         const pendingMathIds: string[] = [];
         for (const q of quiz.questions) {
-          if (q.mathProblem) {
-            const credit = mathQuestionCredit(q, rawAnswers[q.id] ?? "");
-            if (credit === undefined) { pendingMathIds.push(q.id); openEndedIds.push(q.id); }
-            else objectiveResults[q.id] = credit === 1;
-            continue;
-          }
-          const isObjective = q.type === "multiple_choice" || q.type === "true_false" || q.type === "fill_in";
-          if (isObjective) {
-            const expected = (quiz.answerKey.get(q.id) ?? "").trim().toLowerCase();
-            const given = (rawAnswers[q.id] ?? "").trim().toLowerCase();
-            objectiveResults[q.id] = given.length > 0 && given === expected;
-          } else {
-            openEndedIds.push(q.id);
-          }
+          const credit = quizCardCredit(q, rawAnswers[q.id] ?? "");
+          if (credit !== undefined) { objectiveResults[q.id] = credit === 1; continue; }
+          if (q.mathProblem) pendingMathIds.push(q.id);
+          openEndedIds.push(q.id);
         }
         if (cliGradingEnabled()) {
           const resultId = `quiz-${randomUUID()}`;
@@ -249,13 +268,14 @@ export const teachingTools = [
       result_id: { type: "string", description: "The result_id returned by the quiz tool." },
       grades: {
         type: "array",
-        description: "One entry per open-ended question: question_id, verdict ('correct'|'incorrect'|'partial'), and an optional short note.",
+        description: "One entry per open-ended question: question_id, verdict ('correct'|'incorrect'|'partial'), an optional short note, and an optional misconception.",
         items: {
           type: "object",
           properties: {
             question_id: { type: "string" },
             verdict: { type: "string", enum: ["correct", "incorrect", "partial"] },
-            note: { type: "string" }
+            note: { type: "string" },
+            misconception: { type: "string", description: "Only for an incorrect or partial answer that shows one: what the learner seems to believe, in one sentence. Saved with their answer for later sessions. Leave it out for a slip, a blank or a guess." }
           },
           required: ["question_id", "verdict"]
         }
@@ -295,7 +315,8 @@ export const teachingTools = [
         }
         try {
           const review = await finalizeCliQuizReview(getCwd(), resultId, grades);
-          return reviewed(review, `Model proposals remain separate from this explicit review.${await record(review)}`);
+          const added = await record(review);
+          return reviewed(review, `Model proposals remain separate from this explicit review.${added}${await noteMisconceptions(quiz.slug, answeredMisconceptions(gradesInput, saved.submission.answers))}`);
         } catch {
           return { isError: true, content: [{ type: "text", text: "Review was not applied. Include every pending question exactly once; exact results cannot be overridden. A saved review is never overwritten." }] };
         }
@@ -329,9 +350,10 @@ export const teachingTools = [
         + Object.values(openEndedGrades).reduce((sum, grade) => sum + verdictCredit(grade.verdict), 0);
       await persistQuizResult(pending.quiz.slug, correct, total, resultId);
       pendingQuizResults.delete(resultId);
+      const noted = await noteMisconceptions(pending.quiz.slug, answeredMisconceptions(gradesInput, pending.answers));
 
       return {
-        content: [{ type: "text", text: `Final quiz score: ${correct}/${total}.` }],
+        content: [{ type: "text", text: `Final quiz score: ${correct}/${total}.${noted}` }],
         details: { quiz: pending.quiz, answers: pending.answers, objectiveResults: pending.objectiveResults, openEndedGrades }
       };
     },

@@ -6,9 +6,10 @@ use std::collections::{HashMap, HashSet};
 
 use serde_json::{Map, Value, json};
 
-use super::{list, number, once, profile, sort_by_time, text};
+use super::{list, number, once, profile, sort_by_time, text, words};
 use crate::{
-    text::{cut, is_blank, trim},
+    message::Message,
+    text::{cut, is_blank, length, trim},
     topic,
 };
 
@@ -178,10 +179,18 @@ fn belief_key(belief: &Value) -> String {
     format!("{}:{}", text(belief, "category"), text(belief, "value").to_lowercase())
 }
 
-/// What the learner said outranks what was only observed; between equals, the later one.
+/// Whether it quotes the learner. Older versions kept what the tutor claimed without a check.
+fn is_quoted(belief: &Value) -> bool {
+    belief["quotedFrom"].is_object()
+}
+
+/// What quotes the learner outranks what does not, then what they said outranks
+/// what was only observed; between equals, the later one.
 pub fn merge_beliefs(lists: impl IntoIterator<Item = Vec<Value>>) -> Vec<Value> {
     let replaces = |belief: &Value, known: &Value| {
-        if known["source"] == belief["source"] {
+        if is_quoted(belief) != is_quoted(known) {
+            is_quoted(belief)
+        } else if known["source"] == belief["source"] {
             number(belief, "updatedAt") > number(known, "updatedAt")
         } else {
             belief["source"] == "explicit"
@@ -197,18 +206,38 @@ pub struct Belief<'a> {
     pub value: &'a str,
     /// The learner said it. Otherwise it was only observed.
     pub is_explicit: bool,
+    /// Their exact words, from the conversation.
     pub evidence: &'a str,
     pub confidence: Option<f64>,
+    pub conversation: &'a [Message],
 }
 
 /// Remembers something about the learner and gives it back as it is kept now.
-/// `id` is for a new entry.
-pub fn remember(state: &mut Value, belief: Belief, id: &str, now: i64) -> Result<Value, &'static str> {
+/// Only what quotes a message of theirs is kept. `id` is for a new entry.
+pub fn remember(
+    state: &mut Value,
+    belief: Belief,
+    session: Option<&str>,
+    id: &str,
+    now: i64,
+) -> Result<Value, &'static str> {
     let value = cut(trim(belief.value), 240);
-    let evidence = cut(trim(belief.evidence), 500);
+    let evidence = trim(belief.evidence);
     if value.is_empty() || evidence.is_empty() {
         return Err("A profile belief needs both a value and supporting evidence.");
     }
+    if length(evidence) > 500 {
+        return Err("Quote at most 500 characters of what the learner wrote.");
+    }
+    let Some(quoted) = belief.conversation.iter().rfind(|message| words::is_quoted(message, evidence)) else {
+        return Err(
+            "Nothing was saved. The evidence must be an exact quote from a message the learner wrote in this chat, \
+                    not a summary, a file, a quiz report or your own words.",
+        );
+    };
+    let mut quoted_from = Map::new();
+    quoted_from.extend(session.map(|session| ("sessionId".to_owned(), session.into())));
+    quoted_from.extend(quoted.timestamp().map(|written| ("messageAt".to_owned(), written.into())));
     if !state["profileBeliefs"].is_array() {
         state["profileBeliefs"] = json!([]);
     }
@@ -220,10 +249,13 @@ pub fn remember(state: &mut Value, belief: Belief, id: &str, now: i64) -> Result
     let key = belief_key(&json!({ "category": belief.category, "value": value }));
     if let Some(known) = beliefs.iter_mut().find(|known| belief_key(known) == key) {
         // The learner's own words stay the evidence for what they said.
-        if known["source"] != "explicit" || belief.is_explicit {
+        if known["source"] != "explicit" || !is_quoted(known) || belief.is_explicit {
             known["source"] = source.into();
-            known["confidence"] = crate::json::number(number(known, "confidence").max(confidence));
+            // What was never checked lends the new note no confidence.
+            let before = if is_quoted(known) { number(known, "confidence") } else { 0.0 };
+            known["confidence"] = crate::json::number(before.max(confidence));
             known["evidence"] = evidence.into();
+            known["quotedFrom"] = quoted_from.into();
             known["updatedAt"] = now.into();
         }
         return Ok(known.clone());
@@ -237,6 +269,7 @@ pub fn remember(state: &mut Value, belief: Belief, id: &str, now: i64) -> Result
         "evidence": evidence,
         "createdAt": now,
         "updatedAt": now,
+        "quotedFrom": quoted_from,
     }));
     Ok(beliefs.last().cloned().unwrap_or_default())
 }

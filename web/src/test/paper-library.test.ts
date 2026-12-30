@@ -36,7 +36,7 @@ const INDEX: OpenPaperIndex = {
 	papers: [{
 		slug: "example-2026", key: "arxiv:2601.00001", also: ["doi:10.1000/example"], title: "Agency-Preserving AI Instruction", authors: ["A. Example"], year: 2026, venue: "arXiv", field: "Education", summary: "What it asks.",
 		licence: { id: "cc-by-4.0", name: "CC BY 4.0", url: "https://creativecommons.org/licenses/by/4.0/", readAt: "https://arxiv.org/abs/2601.00001", checked: "2026-12-29" }, source: "https://arxiv.org/abs/2601.00001",
-		pdf: { url: "https://arxiv.org/pdf/2601.00001v1", bytes: PDF.length, sha256: SHA }, pages: 15, words: 6000, level: 2, before: [], after: ["Say what it is about"], code: [], questions: 1,
+		pdf: { url: "https://arxiv.org/pdf/2601.00001v1", bytes: PDF.length, sha256: SHA }, pages: 15, words: 6000, level: 2, before: [], after: ["Say what it is about"], code: [], questions: 1, writer: { name: "Claude", is: "model", on: "2026-12-29" }, readers: [],
 	}],
 };
 const OUTLINE: PaperOutline = { version: 1, slug: "example-2026", about: { who: "One person, on their own.", why: "To say what the tool is for." }, sections: [{ title: "Abstract", page: 1, says: "Says what the paper adds." }], terms: [], figures: [] };

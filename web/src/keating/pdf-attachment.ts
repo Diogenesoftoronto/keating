@@ -1,4 +1,5 @@
 import { attachmentText, escapeAttachmentMarkup } from "./attachment-text";
+import { PdfDecoders } from "./documents/pdf-decoders";
 
 /**
  * Reads an attached PDF on this device: its text for the model, and a small
@@ -60,7 +61,7 @@ async function loadPdf(file: Blob, signal?: AbortSignal) {
 	pdfjs.GlobalWorkerOptions.workerSrc ||= new URL("pdfjs-dist/legacy/build/pdf.worker.mjs", import.meta.url).toString();
 	const data = new Uint8Array(await file.arrayBuffer());
 	signal?.throwIfAborted();
-	return pdfjs.getDocument({ data });
+	return pdfjs.getDocument({ data, BinaryDataFactory: PdfDecoders });
 }
 
 /** The composer can request a preview while the learner is preparing the message. */

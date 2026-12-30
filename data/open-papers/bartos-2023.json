@@ -1,5 +1,7 @@
 {
   "key": "arxiv:2310.04153",
+  "writer": { "name": "Claude", "is": "model", "on": "2026-12-29" },
+  "readers": [],
   "field": "Statistics",
   "level": 2,
   "summary": "A coin toss is the usual example of pure chance. Yet a physical model of how people flip coins says that the side facing up before the toss should have a slight edge. An edge that small is hard to tell from luck, so 48 people flipped coins 350,757 times and wrote down how each one started and landed.",
@@ -122,7 +124,7 @@
       "kind": "passage",
       "ask": "People began much more alike than the overall figures suggest. What does this say about the differences between people?",
       "options": [
-        "Some of the spread came from how much each had practised",
+        "Some of the spread came from how many flips each had made",
         "Most of the spread came from the kinds of coin they flipped",
         "Most of the spread came from mistakes in noting the outcomes",
         "The spread is larger at the first flip than later on"
@@ -174,7 +176,7 @@
         ["The starting side has an edge", "178,079 of 350,757 flips landed the way they began"],
         ["Heads and tails come out even", "175,421 of the 350,757 flips landed heads"],
         ["The edge depends on who is flipping", "Some people sit near chance and others above the model’s figure"],
-        ["The edge fades with practice", "Pooled over people, it falls as the number of flips rises"],
+        ["The edge shrinks as the flips go on", "Pooled over people, it falls as the number of flips rises"],
         ["The outcomes were not miscoded to suit the theory", "Flips coded again from video showed a very similar edge"]
       ],
       "why": "Two counts of the same flips answer two different questions. The other claims rest on comparing people, comparing early with late flips, and checking the records against the videos.",

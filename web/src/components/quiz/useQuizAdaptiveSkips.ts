@@ -34,11 +34,14 @@ export function useAdaptiveSkipEffect({
 		if (!quiz.adaptiveRules || !currentQuestion || revealed) return;
 		const answer = answers[currentQuestion.id];
 		if (!answer?.trim()) return;
+		const credit = questionCredit(currentQuestion, answer);
+		// Until the teacher has read it, an answer is no reason to skip anything.
+		if (credit === undefined) return;
 		const toSkip = adaptiveSkipIds({
 			questions,
 			current: currentQuestion,
 			answer,
-			credit: questionCredit(currentQuestion, answer),
+			credit,
 			adaptiveRules: quiz.adaptiveRules,
 		});
 		if (toSkip.size > 0) {

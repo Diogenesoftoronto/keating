@@ -69,7 +69,24 @@ test("the score the learner is told is the score that is recorded", async () => 
   expect(JSON.stringify(unfinished.content)).toContain(second);
   expect((await loadLearnerState(learnerStatePath(cwd))).quizResults).toEqual([]);
 
-  const finished = await grade([{ question_id: first, verdict: "correct" }, { question_id: second, verdict: "partial" }]);
+  const finished = await grade([{ question_id: first, verdict: "correct", misconception: "Not one: the answer was right." },
+    { question_id: second, verdict: "partial", misconception: "Any pause helps, whether or not something is recalled after it." }]);
   expect(JSON.stringify(finished.content)).toContain("1.5/2");
   expect((await loadLearnerState(learnerStatePath(cwd))).quizResults).toMatchObject([{ correct: 1.5, total: 2 }]);
+  expect((await loadLearnerState(learnerStatePath(cwd))).identifiedMisconceptions).toMatchObject([
+    { topic: "memory", misconception: "Any pause helps, whether or not something is recalled after it.", evidence: "Something about time.", addressed: false },
+  ]);
+});
+
+test("a quiz the learner closes is not scored as wrong answers", async () => {
+  const authored = [questions[1]!, { ...questions[1]!, question: "Explain why spacing helps you remember a concept." }];
+  const typed = ["Practice retrieves knowledge.", undefined];
+  const turnedAway = [{ custom: async () => ({}) }, { custom: async () => undefined, input: async () => typed.shift() }];
+  for (const [given, ui] of turnedAway.entries()) {
+    const closed = await quizTool.execute("quiz", { topic: "Memory", questions: authored }, undefined, undefined, { hasUI: true, ui });
+    expect(closed.isError).toBeUndefined();
+    expect(JSON.stringify(closed.content)).toContain(`closed the quiz after ${given} of 2 answers`);
+  }
+  expect(pendingQuizResults.size).toBe(0);
+  expect((await loadLearnerState(learnerStatePath(cwd))).quizResults).toEqual([]);
 });

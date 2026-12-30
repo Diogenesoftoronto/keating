@@ -31,9 +31,11 @@ describe("QuestionCard", () => {
 		expect(html).not.toContain("Partial credit");
 	});
 
-	test("revealed multi-select with a partial score shows the partial credit badge", () => {
+	test("revealed multi-select with only some of the right choices is not called right, or partly right", () => {
 		const q = base({ type: "multi_select", correctAnswers: ["A", "B"], options: ["A", "B", "C", "D"], correctAnswer: "A,B" });
-		expect(card(q, "A", true)).toContain("Partly · 50%");
+		expect(card(q, "A", true)).toContain("Not quite");
+		expect(card(q, "A", true)).not.toContain("Partly");
+		expect(card(q, "B,A", true)).toContain("Correct");
 	});
 
 	test("revealed short answer shows the key, the pending-review note and the rubric", () => {
@@ -93,7 +95,6 @@ describe("QuizResultsView", () => {
 				totalScored={1}
 				rawScore={1}
 				percent={100}
-				partialCreditPoints={1}
 				pendingReviewCount={0}
 				finalTotalMs={65_000}
 				finalPerQuestionMs={{ q1: 5000 }}
@@ -127,7 +128,6 @@ describe("missed questions", () => {
 				totalScored={questions.length}
 				rawScore={0}
 				percent={0}
-				partialCreditPoints={0}
 				pendingReviewCount={0}
 				finalTotalMs={undefined}
 				finalPerQuestionMs={undefined}
@@ -156,7 +156,7 @@ describe("missed questions", () => {
 		const text = open(results(questions, { right: "B", wrong: "a || b", some: "A,C" }, ["late"]));
 		expect(text).toContain("Go over these 3");
 		expect(text).toContain("2. Which gate? You: a || b Answer: B Because B.");
-		expect(text).toContain("3. Which two? You: A, C (partly right) Answer: A, B Both hold.");
+		expect(text).toContain("3. Which two? You: A, C Answer: A, B Both hold.");
 		expect(text).toContain("4. Too slow? You: ran out of time Answer: B");
 		expect(text).not.toContain("Kept back?");
 	});

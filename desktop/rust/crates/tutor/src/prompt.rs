@@ -193,7 +193,8 @@ mod tests {
             fn learner(&self, wants_records: bool) -> Boxed<'_, Result<Learner>> {
                 let mut asked = self.0.lock().unwrap();
                 asked.push(wants_records);
-                let records = Records { learner_state: asked.len().into(), ..Records::default() };
+                let records =
+                    Records { learner_state: serde_json::json!({ "told": asked.len() }), ..Records::default() };
                 let about = format!("message {}", asked.len());
                 let learner = Learner { about, records: wants_records.then_some(records), ..Learner::default() };
                 Box::pin(async { Ok(learner) })
@@ -203,7 +204,10 @@ mod tests {
         let desk = desk(books.clone(), Surroundings::default(), Vec::new());
         for message in 1..=3 {
             let system = desk.brief().await.unwrap().system;
-            assert!(system.contains("\"learnerState\":1,"), "what was saved is told as it was at the beginning");
+            assert!(
+                system.contains("\"learnerState\":{\"told\":1,"),
+                "what was saved is told as it was at the beginning"
+            );
             assert!(system.contains(&format!("message {message}")), "what the learner changes counts at once");
         }
         assert_eq!(*books.0.lock().unwrap(), [true, false, false]);

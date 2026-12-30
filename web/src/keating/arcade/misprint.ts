@@ -1,5 +1,5 @@
 import type { RecessQuestionKind } from "../../components/recess/types";
-import { gameItemsOf, quoted, textKey, type GameChoice, type GameContent, type GameFault, type GameSkill, type GameSource } from "./content";
+import { gameItemsOf, quoted, statementKey, type GameChoice, type GameContent, type GameFault, type GameSkill, type GameSource } from "./content";
 import { randomInt, roundRng, shuffled, type Rng } from "./rng";
 import {
   READING_PACE, adaptDifficulty, answerPoints, plainLength, readingMs, startDifficulty,
@@ -135,6 +135,8 @@ export interface MisprintState {
 /** Kinds whose question and answer read as a statement. Orderings belong to Trace, and "which was not listed" has no true line to print. */
 const PRINTABLE: readonly (RecessQuestionKind | undefined)[] = [undefined, "cloze", "name", "formula", "meaning", "compare", "apply", "example", "correction", "why"];
 const BLANK = /_{3,}/;
+/** The "n" of "an" in front of these words. A word that the letter does not settle, such as "hour" or a formula, keeps what was there. */
+const articleN = (words: string, was: string) => /^[*_“"]*[aeio]/i.test(words) ? "n" : /^[*_“"]*[bcdfgj-np-tv-z][a-z]/i.test(words) ? "" : was;
 const capital = (text: string) => text.replace(/^([*_“"]*)(\p{Ll})/u, (_, marks: string, letter: string) => marks + letter.toUpperCase());
 
 /** A question as something that can be printed: its sentence filled in, or its answer under it. */
@@ -145,8 +147,13 @@ export function printFromChoice(choice: GameChoice): PrintText | null {
   const frame = choice.prompt.replace(/^\s*Fill in:\s*/i, "").replace(/^“([\s\S]*)”$/, "$1");
   if (frame.split(BLANK).length !== 2) return null;
   const opens = /^[*_“"]*_{3,}/.test(frame);
-  const fill = (answer: string) => { const line = frame.replace(BLANK, () => answer); return opens ? capital(line) : line; };
-  return { ...base, right: fill(choice.answer), wrongs: choice.distractors.map(fill) };
+  const fill = (answer: string) => {
+    const line = frame.replace(/(?<=\b[Aa])(n?)(\s+[*“"]*)_{3,}|_{3,}/, (_, an?: string, gap?: string) => gap ? `${articleN(answer, an!)}${gap}${answer}` : answer);
+    return opens ? capital(line) : line;
+  };
+  // "The Fritz Fischer turned a quarrel into a war" is caught by its grammar, so a name stands in for a word only when nothing else can.
+  const named = (text: string) => /^[*_`$]*\p{Lu}/u.test(text), alike = choice.distractors.filter(text => named(text) === named(choice.answer));
+  return { ...base, right: fill(choice.answer), wrongs: (alike.length ? alike : choice.distractors).map(fill) };
 }
 
 /** Everything in the content the press can print: its claims, then questions that do not repeat one. */
@@ -157,7 +164,7 @@ export function printTexts(content: GameContent): PrintText[] {
   const questions = gameItemsOf(content, "choice").map(printFromChoice).filter((print): print is PrintText => print !== null);
   const out: PrintText[] = [], seen: string[] = [];
   for (const print of [...claims, ...questions]) {
-    const whole = `${print.lead ?? ""} ${print.right}`, key = textKey(whole);
+    const whole = `${print.lead ?? ""} ${print.right}`, key = statementKey(whole);
     if (plainLength(whole) > LINE_LIMIT || seen.some(other => other.includes(key) || key.includes(other))) continue;
     seen.push(key);
     out.push(print);
@@ -366,10 +373,10 @@ function proofCheck(proof: PageProof, picked: number | null): GameCheck {
 const prove = (state: MisprintState): MisprintState =>
   state.phase === "done" ? state : { ...state, phase: "proved", outcomes: [...state.outcomes, state.sheetClean] };
 
-/** The learner struck a line of the page proof. A second right line struck shows the misprint. */
+/** The learner struck a line of the page proof. A second right line struck shows the misprint, and an empty line says nothing to strike. */
 export function misprintMark(state: MisprintState, line: number): MisprintState {
   const { proof, tried } = state;
-  if (state.phase !== "proof" || !proof || !proof.lines[line] || tried.includes(line)) return state;
+  if (state.phase !== "proof" || !proof || !proof.lines[line]?.text.trim() || tried.includes(line)) return state;
   const checks = tried.length ? state.checks : withCheck(state.checks, proofCheck(proof, line));
   if (line === proof.wrong) {
     if (!tried.length) return prove(caught({ ...state, checks }, 1 - state.proofMs / proof.budgetMs, (combo, points) => ({ type: "found", combo, points })));

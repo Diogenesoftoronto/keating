@@ -58,6 +58,12 @@
 			"says": "Sets out the statistical model, the intervals around the estimates and checks on both."
 		},
 		{
+			"title": "Other Analysis",
+			"number": "E",
+			"page": 31,
+			"says": "Checks that chance divided the tasks evenly, and gives results for each developer, each activity and the forecasts."
+		},
+		{
 			"title": "Open-Source Development and AI Tooling Primers",
 			"number": "F",
 			"page": 35,

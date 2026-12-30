@@ -58,7 +58,11 @@ CLI files are in `.keating/state/` unless the table gives another folder. With `
 
 ### Who writes the CLI learner file
 
-A Pi session adds a session row when it starts. The `quiz` and `grade_quiz` tools and quizzes finished in the terminal interface add quiz results. `/feedback`, `keating feedback` and the tutor's `feedback` tool add ratings. A quiz also updates its topic: the first result sets the mastery estimate, each later one moves it (60% old value, 40% new score).
+A Pi session adds a session row when it starts. The `quiz` and `grade_quiz` tools and quizzes finished in the terminal interface add quiz results. A quiz the learner closes adds none. `/feedback`, `keating feedback` and the tutor's `feedback` tool add ratings. A quiz also updates its topic: the first result sets the mastery estimate, each later one moves it (60% old value, 40% new score).
+
+When a session closes, its row gets the time and the topics its plans, maps, quizzes and ratings were about. A session that stops without closing keeps no end. The tutor's `grade_quiz` can save the misconception a wrong or partly right answer showed, together with that answer; `note_misconception` saves one from ordinary conversation, and only with an exact quote of what the learner wrote, in a message or in an activity of the terminal. The full text of a wrong option they took there counts too. It is marked as put right with a later quote of their own words, and is open again when the learner shows it again.
+
+Pi holds back every tool that its `--tools` list does not name, those of extensions too. `src/runtime/tool-policy.ts` therefore names the tools that teach and keep these records beside Pi's own.
 
 ### Saving without losing anything
 
@@ -73,7 +77,7 @@ A Pi session adds a session row when it starts. The `quiz` and `grade_quiz` tool
 
 | | CLI (Pi session) | Web | Mobile |
 | --- | --- | --- | --- |
-| Learner record | before every reply, at most 14,000 characters of JSON: background, saved facts, goals, misconceptions, the last 12 ratings, 20 topics, 8 quiz results and 4 sessions | the declared profile with every reply; before the first reply of a chat also the complete record: goals, answers, reviews, decks, and a list of what is missing | the learner's own description, at most 4,000 characters |
+| Learner record | before every reply, at most 14,000 characters of JSON: background, saved facts, goals, misconceptions with the learner's words, the last 12 ratings, 20 topics, 8 quiz results and 4 sessions | the declared profile with every reply; before the first reply of a chat also the complete record: goals, answers, reviews, decks, and a list of what is missing | the learner's own description, at most 4,000 characters |
 | Saved memories | at most 32 facts in 4,000 characters, stated facts first; at most 16 when local recall ranks them | at most 4,000 characters, reviewer-confirmed ones first; off by default | as on the web |
 | Local recall | at most 4 excerpts in 4,000 characters, when a local model is configured | at most 4 excerpts in 4,000 characters; off by default | as on the web |
 | Where recall looks | the last 64 messages of this session (24 passages) and 128 saved facts | the 16 newest chats on the device, 64 messages each, 128 passages | the 32 newest chats, 64 messages each, 128 passages |
@@ -89,9 +93,9 @@ The CLI, web and mobile apps read the same records, so a rule that exists twice 
 
 | Concept | Where it is decided |
 | --- | --- |
-| Credit for a structured answer, and the value of a teacher's verdict | `packages/learner-contracts/src/objective-quiz.ts` |
+| Credit for a structured answer, and the value of a teacher's verdict | `packages/learner-contracts/src/objective-quiz.ts`; `quiz-card.ts` reads a quiz card's answers for it |
 | Which name and key a topic has | `shared/pedagogy/topic-slug.ts` |
-| Which part of a message the learner wrote | `shared/learner-words.ts` |
+| Which part of a message the learner wrote, and whether a note quotes it | `shared/learner-words.ts` |
 | Which remark counts as a reaction | `shared/pedagogy/learner-turn-signal.ts` |
 | Which sentences may be remembered | `packages/learner-contracts/src/judgement/memory-admission.ts`, `needle-index.ts` |
 | Which memories a full bank keeps, and what leaves it with a deleted chat | `packages/learner-contracts/src/judgement/memory-bank.ts` |
@@ -102,12 +106,15 @@ The CLI, web and mobile apps read the same records, so a rule that exists twice 
 | Prompt revisions, their scores and the winner | `shared/pedagogy/prompt-proposals.ts` |
 | Experiments, gates and activation | `shared/evolution/` |
 | Web quiz results as evidence | `web/src/keating/quiz-evidence.ts` |
+| What a topic's record is said to show | `topicRecordText` in `web/src/keating/learner-profile.ts`; `src/core/learner-report.ts`; `shared/pedagogy/engagement.ts` |
 
 `src/` must not import from `web/`. A rule both need belongs in `shared/` or `packages/learner-contracts/`.
 
 ## From records to estimates
 
 **Topic profile (web).** It is rebuilt from the records on every read. Mastery is a weighted mean of quiz results (weight 1.2) and graded questions (0.8). Card reviews carry it only when a topic has neither, and they alone give retention. Ratings (0.25) and remarks (0.1) shade a score that exists and never create one. A topic nobody answered or reviewed has no mastery.
+
+These estimates only choose what comes next. What a person or a tutor is told is the topic's `record`: the share right over graded answers alone, how many there were, how many with help, the learner's own card ratings, and the date of the last one. The same holds for `timeline`, `due` and `learner-state`, which name the quizzes behind an average, call the fading estimate a guess, and say what is not on record.
 
 **Topic progress (mobile).** Quiz results and graded questions give mastery, card reviews give retention, and nothing else counts.
 
@@ -202,9 +209,9 @@ Nothing here needs a manual migration.
 
 ## Known differences and gaps
 
-- **Records without a writer.** The CLI never records the end of a session, its topics, misconceptions or profile traits. The web stores `evolutions`, `policies` and `improvements` only show older rows: experiments are kept in `keating-teaching-evolution`, and their report appears only in the chat that started them.
+- **Records without a writer.** The CLI never records profile traits. The web stores `evolutions`, `policies` and `improvements` only show older rows: experiments are kept in `keating-teaching-evolution`. Usage lists every experiment and prompt proposal with what came of it and how much it rests on, and opens its report (`web/src/keating/teaching-runs.ts`).
 - **Only chats sync between devices.** `web/src/keating/sync/browser-sync.ts` can store and restore an encrypted copy of the learner's records, but nothing in the app starts it. Until then a record moves to another device by export and import.
-- **Tutor notes about the learner.** With `remember_learner_profile` the CLI saves only what it can find as an exact quote in the learner's own words. The web saves the evidence the tutor writes, without that check.
+- **Tutor notes about the learner.** `remember_learner_profile` saves a note only when its evidence is an exact quote of what the learner typed in the running chat, on the CLI and on the web. Web notes made before this was checked have no `quotedFrom`; the tutor is told to treat them as guesses. What a learner says aloud is not typed, so it cannot be quoted while a voice session is running.
 - **Reaction window.** The CLI and mobile read the next remark as a reaction only within ten minutes. The web has no limit.
 - **Accounts.** A connected account's revision replaces the one accepted in the browser. Experiments start from the browser's own persona, not from the account's revision. Local recall on the web uses all chats on the device, whichever account is signed in.
 - **Experiments stop on a damaged revision.** Teaching falls back to the standard; an experiment refuses to run until the saved revision can be verified.

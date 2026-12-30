@@ -20,7 +20,7 @@ export { readLayout } from "./layout.js";
 export { cutText, mentionReader, readReferences, type Mention, type MentionReader, type Reference } from "./mentions.js";
 export { arxivCopy, authorLine, fromBiorxiv, fromCrossref, fromDataCite, fromEuropePmc, plainText, type EuropePmcRecord, type PreprintRecord } from "./metadata.js";
 export {
-  answerResolves, INDEX_VERSION, validateOpenIndex, validateOutline, validateQuestions,
+  answerResolves, INDEX_VERSION, sayWho, validateOpenIndex, validateOutline, validateQuestions,
   type IndexedPaper, type OpenPaperIndex, type PaperGroup, type PaperLevel, type PaperOutline, type PaperQuestions,
 } from "./open-index.js";
 export { readText, type PdfTextSource } from "./pdf-text.js";

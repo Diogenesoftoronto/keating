@@ -97,12 +97,12 @@
   gap: 1.2cqi;
   inset: 19% 23% 26% 10%;
   transform: rotate(16deg);
-  font: 700 clamp(.5rem, 4.4cqi, .72rem)/1.15 var(--arc-serif);
+  font: 700 1rem/1.05 var(--arc-serif);
   color: #26190c;
   text-align: center;
 }
 .moth-wing--right .moth-words { inset-inline: 23% 10%; transform: rotate(-16deg); }
-.moth-words span { justify-self: center; max-width: 100%; min-width: 0; background: #ffe6b7; border-radius: 1px; padding-inline: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.moth-words span { justify-self: center; background: #ffe6b7; border-radius: 1px; padding-inline: 2px; font-size: min(5.2cqi, .72rem, 47cqi / var(--long)); }
 .moth-stars { display: none; position: absolute; inset: -18% -22% auto; color: #ffe594; font: bold 7cqi/1 var(--arc-serif); text-align: center; text-shadow: 0 1px 4px #642706; }
 .moth[data-mood="1"] { --flap: .46s; }
 .moth[data-mood="2"] { --flap: .27s; }
@@ -224,6 +224,7 @@
   user-select: none;
 }
 .bm-slip:not([aria-disabled]):hover { transform: translateY(-3px); box-shadow: 0 0 0 1.5px var(--bm-ink), 0 6px 0 -2px var(--bm-rule); }
+.arcade .bm-slip code { display: inline-block; max-width: 100%; }
 .bm-slip:active { cursor: grabbing; }
 .bm-slip[data-held] { z-index: 5; transition: none; box-shadow: 0 0 0 1.5px var(--bm-ink), 0 14px 18px -6px rgb(0 0 0 / .4); pointer-events: none; }
 .bm-slip[aria-disabled] { color: var(--bm-soft); text-decoration: line-through; cursor: default; }
@@ -304,7 +305,10 @@
   .bm-slip { min-height: 44px; padding: 7px 9px; }
   .bm-tools { grid-template-columns: minmax(0, 1.25fr) auto repeat(3, minmax(0, 1fr)); gap: 5px; }
   .bm-sure, .bm-tool { grid-column: auto; grid-template-columns: auto; justify-items: center; padding: 5px 4px; min-height: 44px; text-align: center; }
-  .bm-sure small, .bm-tool small, .bm-sparks small { display: none; }
+  /* A tap on a tool that is not ready says what it does. */
+  .bm-sure small, .bm-tool small { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .bm-sure, .bm-tool { position: relative; }
+  .bm-sparks small { display: none; }
   .bm-sparks > span { flex-wrap: wrap; justify-content: center; width: 34px; }
   .bm-sparks i { width: 8px; height: 8px; }
 }
@@ -315,6 +319,12 @@
   .bm-sparks > span { width: auto; }
   .bm-dust { grid-template-columns: 1fr auto; }
   .bm-dust-bar { grid-row: 2; grid-column: span 2; }
+}
+/* The size of a bite goes under its line, which needs the whole width. */
+@container arcade (max-width: 15.5rem) {
+  .bm-bite { grid-template: "lands line" 1fr "lands cost" auto / max(44px, 2.1rem) minmax(0, 1fr); row-gap: 2px; }
+  .bm-lands { grid-area: lands; }
+  .bm-cost { grid-area: cost; display: flex; flex-wrap: wrap; gap: 2px 10px; }
 }
 /* Without a keyboard there is no key beside the words, so a note goes under them. */
 @media (hover: none) {

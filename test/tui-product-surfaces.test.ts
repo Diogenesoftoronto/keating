@@ -172,6 +172,7 @@ describe("OpenTUI Settings", () => {
     expect(tuiRuntimeSettings({ model: { provider: "openai", id: "gpt-x" } }, 0, []).model).toBe("model unavailable");
     const markdown = tuiSettingsMarkdown(settings);
     expect(markdown).toContain("Agent tools: **read, grep, find, ls**");
+    expect(markdown).toContain("note_misconception");
     expect(markdown).toContain("command execution: **unavailable**");
     expect(markdown).toContain("source mutation: **unavailable**");
     expect(markdown).toContain("runs no commands and changes no code here");

@@ -2,13 +2,15 @@
 import { createAssessmentTools } from '../../web/src/keating/browser-tools/assessment';
 import { createTeachingTools } from '../../web/src/keating/browser-tools/teaching';
 import { createTool } from '../../web/src/keating/browser-tools/shared';
-import { KeatingStorage, type LearnerState } from '../../web/src/keating/storage';
+import { KeatingStorage, type ConversationMessage, type LearnerState } from '../../web/src/keating/storage';
 import { buildGoal, type LearnerGoal } from '../../web/src/keating/goals';
 import type { BenchmarkCheckInput } from './benchmark_check';
 
 export type AssistantResponse = Exclude<BenchmarkCheckInput['response'], string>;
 type GoalFixture = { id: string; title: string; steps: Array<{ id: string; title: string; kind?: LearnerGoal['steps'][number]['kind']; status?: LearnerGoal['steps'][number]['status'] }> };
 export interface ToolStepCase extends BenchmarkCheckInput['case'] {
+  /** What was said before the first assistant turn. A learner memory has to quote it. */
+  messages?: ConversationMessage[];
   episode?: { max_assistant_turns?: number; tool_fixtures?: { goals?: GoalFixture[] } };
   expect_v2?: { memory?: { forbidden?: boolean }; [key: string]: unknown };
 }
@@ -112,7 +114,7 @@ export async function stepBenchmarkTools(input: ToolStepInput) {
   assert(Number.isInteger(limit) && limit >= 1 && limit <= 3, 'The isolated loop permits one to three assistant turns.');
   assert(Array.isArray(input.turns) && input.turns.length >= 1 && input.turns.length <= limit, `Expected one to ${limit} assistant turns.`);
   const isolated = isolatedStorage(input.case);
-  const registry = [...createAssessmentTools(isolated.storage, async () => []), ...createTeachingTools(isolated.storage)];
+  const registry = [...createAssessmentTools(isolated.storage, async () => []), ...createTeachingTools(isolated.storage, { getConversation: () => input.case.messages ?? [] })];
   const allowed = new Set(input.case.expect.allowed_tools ?? input.case.expect.required_tools?.map(tool => tool.name) ?? []);
   const seen = new Set<string>();
   const execution: Array<{ turn: number; index: number; call_id: string; name: string; status: 'ok' | 'error'; content: string; effects: Array<{ store: string; id: string }> }> = [];
