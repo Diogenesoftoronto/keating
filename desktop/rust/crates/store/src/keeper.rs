@@ -326,13 +326,13 @@ impl Inner {
                     state.open.push(service);
                     return Err(failure);
                 }
-                Err(failure) => eprintln!("keating: {} could not be opened again: {failure}", service.name()),
+                Err(failure) => keating_core::note!("{} could not be opened again: {failure}", service.name()),
             }
         }
         if let Some(server) = state.server.take()
             && let Err(failure) = self.start_server(&host, state, Some(server.port)).await
         {
-            eprintln!("keating: the server could not be started again: {failure}");
+            keating_core::note!("the server could not be started again: {failure}");
         }
         tokio::spawn(stay(Arc::downgrade(self), host.ended(), has_exited));
         Ok(host)
@@ -347,7 +347,7 @@ impl Inner {
         if let Ok(answer) = timeout(self.plan.patience.store_answer, call).await {
             return answer;
         }
-        eprintln!("keating: {method} got no answer");
+        keating_core::note!("{method} got no answer");
         host.kill();
         host.ended().await;
         Err(Refusal::Ended)
@@ -373,7 +373,7 @@ impl Inner {
         }
         let answer = answer.map_err(|refusal| match explain(&refusal) {
             Failure::Hidden(cause) => {
-                eprintln!("keating: the store did not open: {cause}");
+                keating_core::note!("the store did not open: {cause}");
                 told(UNREADABLE)
             }
             known => known,
@@ -440,7 +440,7 @@ impl Inner {
 async fn stay(keeper: Weak<Inner>, ended: impl Future<Output = ()>, mut has_exited: mpsc::UnboundedReceiver<()>) {
     tokio::pin!(ended);
     let report = |what: &str, result: Result<()>| match result {
-        Err(failure) if failure != CLOSED => eprintln!("keating: the {what} could not be started again: {failure}"),
+        Err(failure) if failure != CLOSED => keating_core::note!("the {what} could not be started again: {failure}"),
         _ => {}
     };
     loop {

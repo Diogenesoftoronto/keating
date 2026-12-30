@@ -132,7 +132,7 @@ impl Importer {
         // A file that cannot be opened now may open the next time. One that is damaged stays so.
         let mut is_done = !matches!(databases, Err(Unreadable::File(_)));
         let databases = databases.unwrap_or_else(|cause| {
-            eprintln!("keating: the databases of {} were not read: {cause}", page.address);
+            keating_core::note!("the databases of {} were not read: {cause}", page.address);
             imported.unreadable += 1;
             Default::default()
         });
@@ -176,7 +176,7 @@ impl Importer {
             match recovered {
                 Ok(is_new) => imported.conversations += usize::from(is_new),
                 Err(cause) => {
-                    eprintln!("keating: a conversation of the Electron app was not completed: {cause}");
+                    keating_core::note!("a conversation of the Electron app was not completed: {cause}");
                     imported.unreadable += 1;
                 }
             }
@@ -215,7 +215,7 @@ impl Importer {
                     match self.files.take(&attachment, file.path(), changed_at).await {
                         Ok(is_new) => imported.records += usize::from(is_new),
                         Err(cause) => {
-                            eprintln!("keating: a file of the learner was not copied, and is tried again: {cause}");
+                            keating_core::note!("a file of the learner was not copied, and is tried again: {cause}");
                             is_done = false;
                             continue;
                         }
@@ -295,7 +295,7 @@ impl Importer {
             if let (Some(value), Ok(None)) = (cookies.get(name), keys.get(&id).await)
                 && let Err(cause) = keys.set(&id, value).await
             {
-                eprintln!("keating: a cookie was not taken over: {cause}");
+                keating_core::note!("a cookie was not taken over: {cause}");
             }
         }
     }
@@ -345,7 +345,7 @@ fn is_ours(name: &str) -> bool {
 fn pages(profile: &Path) -> Vec<Page> {
     let is_app = |origin: &str| origin.starts_with("http://127.0.0.1:") || origin.starts_with("http://localhost:");
     let mut texts: BTreeMap<String, local_storage::Page> = local_storage::read(profile, is_app)
-        .inspect_err(|cause| eprintln!("keating: the settings of the Electron app were not read: {cause}"))
+        .inspect_err(|cause| keating_core::note!("the settings of the Electron app were not read: {cause}"))
         .unwrap_or_default()
         .into_iter()
         .map(|(origin, page)| (origin["http://".len()..].replace(':', "_"), page))

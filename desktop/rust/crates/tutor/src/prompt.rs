@@ -192,7 +192,7 @@ impl Desk for LessonDesk {
                 // A lesson begins without them too. They are asked for again at the next message.
                 match Records::at_the_start(self.store.learning(), &self.session).await {
                     Ok(found) => *records = Some(found),
-                    Err(cause) => eprintln!("keating: a lesson began without the learner's records: {cause}"),
+                    Err(cause) => keating_core::note!("a lesson began without the learner's records: {cause}"),
                 }
             }
             let learner = Learner { records: records.clone(), ..Learner::told(self.store.settings()) };

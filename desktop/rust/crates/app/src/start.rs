@@ -120,7 +120,7 @@ fn open() -> Result<()> {
             come.send(()).ok();
         };
         if let Err(error) = first.listen(call) {
-            eprintln!("keating: a second start cannot call this one: {error}");
+            keating_core::note!("a second start cannot call this one: {error}");
         }
         cx.spawn(async move |cx: &mut AsyncApp| {
             while calls.recv().await.is_some() {
@@ -247,7 +247,7 @@ fn remember_bounds(data: DataFolder, window: &mut gpui::Window, cx: &mut App) {
             ..data.recall()
         };
         if let Err(failure) = data.remember(&memory) {
-            eprintln!("keating: the place of the window was not kept: {failure}");
+            keating_core::note!("the place of the window was not kept: {failure}");
         }
         true
     });

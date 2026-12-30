@@ -72,7 +72,7 @@ impl LiteRt {
                 let runner_works = match probe.run(&never).await {
                     Ok(printed) => printed.trim() == CATALOGUE.runner.identity,
                     Err(problem) => {
-                        eprintln!("keating: the offline runtime cannot start: {problem:?}");
+                        crate::note!("the offline runtime cannot start: {problem:?}");
                         false
                     }
                 };
@@ -189,7 +189,7 @@ impl LiteRt {
         }
         let printed = self.program(args, lines, ANSWER_LIMIT, MAX_ANSWER_BYTES).run(&busy.cancel).await;
         answer_text(&printed.map_err(|problem| {
-            eprintln!("keating: the offline tutor stopped: {problem}");
+            crate::note!("the offline tutor stopped: {problem}");
             told(match problem {
                 Stopped::Cancelled => ANSWER_CANCELLED,
                 Stopped::Limit => "Offline tutor exceeded its time or response limit.",

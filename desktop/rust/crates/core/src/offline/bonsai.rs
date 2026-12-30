@@ -253,7 +253,7 @@ impl Bonsai {
             max_output: MAX_EVENT_BYTES,
         };
         version.run(cancel).await.map_err(|problem| {
-            eprintln!("keating: the server of Bonsai does not run: {problem:?}");
+            crate::note!("the server of Bonsai does not run: {problem:?}");
             told("The Bonsai runtime does not run on this computer. Choose a smaller offline model.")
         })?;
         remove_file(&self.path("installation.json")).await?;
@@ -277,7 +277,7 @@ impl Bonsai {
             max_output: MAX_EVENT_BYTES,
         };
         program.run(cancel).await.map(drop).map_err(|problem| {
-            eprintln!("keating: the server of Bonsai cannot be unpacked: {problem:?}");
+            crate::note!("the server of Bonsai cannot be unpacked: {problem:?}");
             told("The Bonsai runtime could not be unpacked. Check that there is enough space and try again.")
         })
     }
@@ -347,7 +347,7 @@ impl Bonsai {
             return Ok(());
         }
         let failed = |cause: String| {
-            eprintln!("keating: Bonsai cannot start: {cause}");
+            crate::note!("Bonsai cannot start: {cause}");
             told("Bonsai could not start. Check the available memory, or choose a smaller offline model.")
         };
         // Dropping an unfinished start ends the server: it is only kept once it answers.
@@ -412,7 +412,7 @@ impl Bonsai {
 
     async fn ask(&self, request: &TutorRequest) -> Result<String> {
         let failed = |cause: String| {
-            eprintln!("keating: Bonsai gave no answer: {cause}");
+            crate::note!("Bonsai gave no answer: {cause}");
             told("Bonsai stopped before it had an answer. Try a shorter conversation.")
         };
         let endpoint = format!("{}/chat/completions", self.settings.files.endpoint);

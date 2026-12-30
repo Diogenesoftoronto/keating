@@ -213,7 +213,7 @@ impl<J: Julia> OfflineModels<J> {
     /// A tutor can answer without the host process, so a failure there does not stop it.
     async fn unload_julia(&self) {
         if let Err(problem) = self.julia.call("unload", json!({})).await {
-            eprintln!("keating: Julia could not be unloaded: {problem}");
+            crate::note!("Julia could not be unloaded: {problem}");
         }
     }
 

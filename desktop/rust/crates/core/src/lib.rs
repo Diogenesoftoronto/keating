@@ -5,6 +5,7 @@
 //! `desktop/contract` says how these parts behave; the tests here run the same
 //! cases as those of the Electron app.
 
+pub mod about;
 pub mod credentials;
 pub mod environment;
 pub mod failure;
@@ -13,6 +14,7 @@ pub mod host;
 pub mod json;
 pub mod keyring;
 pub mod links;
+pub mod log;
 pub mod oauth;
 pub mod offline;
 mod random;
