@@ -1,4 +1,4 @@
-import { app, BrowserWindow, safeStorage, shell } from "electron";
+import { app, BrowserWindow, dialog, safeStorage, shell } from "electron";
 import { randomBytes } from "node:crypto";
 import { chmodSync, existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -28,6 +28,7 @@ import { joinInBackground } from "./join-in-background.js";
 import { DesktopLifecycle } from "./lifecycle.js";
 import { installDesktopPermissionPolicy } from "./permissions.js";
 import { resolveDesktopRuntimePaths } from "./runtime-paths.js";
+import { startFailure } from "./start-failure.js";
 import { desktopNavigationDestination, desktopNewWindowDestination } from "./navigation.js";
 import {
 	isSafeDevelopmentOrigin,
@@ -288,6 +289,8 @@ app.whenReady()
 	})
 	.catch((error) => {
 		console.error("Keating desktop failed to start:", error);
+		const { title, text } = startFailure(error);
+		dialog.showErrorBox(title, text);
 		void shutdownDesktop().finally(() => app.quit());
 	});
 

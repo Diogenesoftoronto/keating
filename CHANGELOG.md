@@ -79,6 +79,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A chat that you bring in from a file, or from a training file, goes on with the model you have under that name. A file made by somebody else could name an address of its own before, and your key for the provider would have gone there.
 - Usage analytics no longer say which repository, paper, course or public profile somebody opened.
 - The desktop app keeps long lessons. It used to refuse a lesson above 64 kB without a word.
+- The desktop app opens on Linux computers without the system library `libatomic`, such as Fedora's Atomic Desktops. It used to end before it had a window, without a word. The AppImage brings the library now, and the deb and the rpm ask for it. If the app still cannot start, it says why.
 - The settings of the desktop app say whether your sign-ins and keys are encrypted, or are gone when you quit because the computer has no keyring. They could not find out before.
 
 ### Around the app
