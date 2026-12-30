@@ -53,6 +53,11 @@ pub(crate) fn scrolls(id: impl Into<gpui::ElementId>) -> gpui::Stateful<gpui::Di
 }
 
 /// Tells how large the element is in which it stands, whenever that has changed.
-pub(crate) fn measure(on: impl Fn(gpui::Size<gpui::Pixels>, &mut gpui::Window, &mut App) + 'static) -> impl IntoElement {
-    gpui::canvas(move |bounds, window, cx| on(bounds.size, window, cx), |_, (), _, _| ()).absolute().inset_0().size_full()
+pub(crate) fn measure(
+    on: impl Fn(gpui::Size<gpui::Pixels>, &mut gpui::Window, &mut App) + 'static,
+) -> impl IntoElement {
+    gpui::canvas(move |bounds, window, cx| on(bounds.size, window, cx), |_, (), _, _| ())
+        .absolute()
+        .inset_0()
+        .size_full()
 }

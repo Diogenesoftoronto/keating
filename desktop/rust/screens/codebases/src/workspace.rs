@@ -80,7 +80,8 @@ impl Workspace {
             Some(folder) => Some(folder.clone()),
             None => (!about.place.is_empty()).then(|| format!("only {}", about.place)),
         };
-        let facts = [Some(about.forge.name.clone()), about.languages.first().cloned(), Some(count), Some(commit), place];
+        let facts =
+            [Some(about.forge.name.clone()), about.languages.first().cloned(), Some(count), Some(commit), place];
         let facts: Vec<_> = facts.into_iter().flatten().filter(|fact| !fact.is_empty()).collect();
         let back = button("back", "Codebases")
             .ghost()
@@ -154,11 +155,10 @@ impl Workspace {
             );
         }
         let remark = study.remark()?.clone();
-        let away = icon_button("put-away", Glyph::X, "Put this away").small().on_click(cx.listener(
-            |workspace, _, _, cx| {
+        let away =
+            icon_button("put-away", Glyph::X, "Put this away").small().on_click(cx.listener(|workspace, _, _, cx| {
                 workspace.study.update(cx, |study, cx| study.put_away_remark(cx));
-            },
-        ));
+            }));
         Some(
             row(if remark.is_trouble { Role::Alert } else { Role::Status }, remark.words.clone())
                 .when(remark.is_trouble, |this| this.text_color(of.red).font_weight(dress::SEMIBOLD))

@@ -70,9 +70,8 @@ impl RenderOnce for Panes {
         let mut over = None;
         if is_wide {
             let side = named("side", Role::Complementary, self.label.clone()).size_full().child(self.side);
-            page = page.child(
-                div().flex_none().w(side_width(window)).h_full().border_r_1().border_color(of.line).child(side),
-            );
+            page = page
+                .child(div().flex_none().w(side_width(window)).h_full().border_r_1().border_color(of.line).child(side));
         } else if self.is_open {
             let close = on_side.clone();
             over = Some(

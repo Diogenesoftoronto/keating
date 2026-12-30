@@ -43,11 +43,7 @@ impl Reader {
     }
 
     pub fn settings(&self) -> host::Settings {
-        host::Settings {
-            node: self.node.clone(),
-            script: self.script.clone(),
-            environment: self.environment.clone(),
-        }
+        host::Settings { node: self.node.clone(), script: self.script.clone(), environment: self.environment.clone() }
     }
 }
 

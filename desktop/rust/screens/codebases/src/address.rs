@@ -110,7 +110,8 @@ mod tests {
 
     #[test]
     fn reads_what_the_reader_writes() {
-        let spot = |path: &str, start_line, end_line| Spot { path: path.into(), start_line, end_line, is_missing: false };
+        let spot =
+            |path: &str, start_line, end_line| Spot { path: path.into(), start_line, end_line, is_missing: false };
         for (address, meant) in [
             ("code:src/a%20b.ts", Address::Code(spot("src/a b.ts", None, None))),
             ("code:src/m.py#12", Address::Code(spot("src/m.py", Some(12), Some(12)))),

@@ -1,7 +1,10 @@
 //! What the tests of this screen share.
 #![allow(dead_code)]
 
-use gpui::{App, Pixels, Size, Window, px, size, test::TestQueryExt as _};
+use gpui::{
+    App, MouseButton, Pixels, Role, Size, Window, px, size,
+    test::{TestEventExt as _, TestQueryExt as _},
+};
 use keating_frame::{
     Place, Screen, Shell,
     stage::{Script, Theatre},
@@ -99,17 +102,26 @@ pub fn garden(theatre: &Theatre) -> std::path::PathBuf {
         assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stderr));
     };
     write("README.md", "# Garden\n\nGarden tells you which bed needs water today.\n");
-    write("package.json", "{ \"name\": \"garden\", \"main\": \"src/main.ts\", \"description\": \"Which bed needs water today\" }\n");
+    write(
+        "package.json",
+        "{ \"name\": \"garden\", \"main\": \"src/main.ts\", \"description\": \"Which bed needs water today\" }\n",
+    );
     write("src/beds.ts", BEDS);
     write("src/main.ts", MAIN);
     git(&["init", "-q", "-b", "main"], 0);
     git(&["add", "."], 0);
-    git(&["commit", "-q", "-m", "Say which bed needs water\n\nThe herbs died twice because nobody remembered them."], 0);
+    git(
+        &["commit", "-q", "-m", "Say which bed needs water\n\nThe herbs died twice because nobody remembered them."],
+        0,
+    );
     write("src/water.ts", WATER);
-    write("src/main.ts", &MAIN.replace("bed.dry > 2", "isThirsty(bed)").replace(
-        "import { beds } from \"./beds\";",
-        "import { beds } from \"./beds\";\nimport { isThirsty } from \"./water\";",
-    ));
+    write(
+        "src/main.ts",
+        &MAIN.replace("bed.dry > 2", "isThirsty(bed)").replace(
+            "import { beds } from \"./beds\";",
+            "import { beds } from \"./beds\";\nimport { isThirsty } from \"./water\";",
+        ),
+    );
     git(&["add", "."], 9);
     git(&["commit", "-q", "-m", "Decide by the plant, not by the day\n\nA cactus drowned under one rule for all."], 9);
     folder
@@ -148,3 +160,15 @@ export function isThirsty(bed: Bed): boolean {
 \treturn bed.dry > DAYS[bed.plant];
 }
 ";
+
+/// Presses what has this name and this role. A title may be named like the button that leads to it.
+#[track_caller]
+pub fn press(theatre: &mut Theatre, stage: &Stage<Shell>, role: Role, name: &str) {
+    theatre.studio.act(stage, |window, cx| {
+        let found = window.find_all_by_role(role).into_iter().find(|element| element.label() == Some(name));
+        let place = found.unwrap_or_else(|| panic!("no {role:?} “{name}”")).bounds().center();
+        window.pointer_move(place, None, cx);
+        window.pointer_down(place, MouseButton::Left, cx);
+        window.pointer_up(place, MouseButton::Left, cx);
+    });
+}

@@ -3,8 +3,8 @@
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, Context, Entity, Focusable as _, FontWeight, HighlightStyle, IntoElement, PathPromptOptions, Render, Role, SharedString, StyledText, Task,
-    Window,
+    AnyElement, App, Context, Entity, Focusable as _, FontWeight, HighlightStyle, IntoElement, PathPromptOptions,
+    Render, Role, SharedString, StyledText, Task, Window,
     base::{self, input::InputEvent},
     component::{
         Sizable as _,
@@ -30,7 +30,8 @@ use crate::{
 
 /// Under this width the columns of an entry stand below each other.
 const NARROW: f32 = 760.0;
-const NO_DIALOG: &str = "Keating could not open a dialog for folders here. Write the path of the folder into the field.";
+const NO_DIALOG: &str =
+    "Keating could not open a dialog for folders here. Write the path of the folder into the field.";
 
 pub(crate) struct ShelfPage {
     reader: Reader,
@@ -116,7 +117,9 @@ impl ShelfPage {
                 match checked {
                     Ok(Checked { problem: Some(problem), .. }) => page.problem = Some(problem),
                     Ok(Checked { link, .. }) => go(Place::new(crate::SCREEN.path, link), window, cx),
-                    Err(failure) => page.problem = Some(sentence(failure, "This link could not be checked. Try again.")),
+                    Err(failure) => {
+                        page.problem = Some(sentence(failure, "This link could not be checked. Try again."))
+                    }
                 }
                 cx.notify();
             })
@@ -126,7 +129,8 @@ impl ShelfPage {
 
     fn choose_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let prompt = Some("Open".into());
-        let chosen = cx.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: false, prompt });
+        let chosen =
+            cx.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: false, prompt });
         self._checking = Some(cx.spawn_in(window, async move |this, cx| {
             let chosen = chosen.await;
             this.update_in(cx, |page, window, cx| {
@@ -185,16 +189,9 @@ impl ShelfPage {
                     .bg(of.card)
                     .map(|this| if has_keyboard { this.focus_line(cx) } else { this.raised(cx) })
                     .child(div().text_color(of.green_deep).child(icon(Glyph::Link).size(18.0)))
-                    .child(
-                        div().flex_1().min_w_0().code(0.721, cx).child(
-                            Input::new(&self.link)
-                                .aria_label(label)
-                                .appearance(false)
-                                .xsmall()
-                                .px_0()
-                                .code(0.721, cx),
-                        ),
-                    )
+                    .child(div().flex_1().min_w_0().code(0.721, cx).child(
+                        Input::new(&self.link).aria_label(label).appearance(false).xsmall().px_0().code(0.721, cx),
+                    ))
                     .child(
                         button("open", "Open")
                             .primary()
@@ -251,22 +248,21 @@ impl ShelfPage {
                                 .text_left()
                                 .child(one.name.clone()),
                         )
-                        .children(
-                            (!one.within.is_empty())
-                                .then(|| div().w_full().truncate().ui(0.5529, cx).text_color(of.ink_soft).child(one.within.clone())),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .w_full()
-                                .py(rem(0.1))
-                                .child(meter(format!("Tour of {}", one.name), one.read, one.stops, of.green_deep, cx)),
-                        )
+                        .children((!one.within.is_empty()).then(|| {
+                            div().w_full().truncate().ui(0.5529, cx).text_color(of.ink_soft).child(one.within.clone())
+                        }))
+                        .child(div().flex().w_full().py(rem(0.1)).child(meter(
+                            format!("Tour of {}", one.name),
+                            one.read,
+                            one.stops,
+                            of.green_deep,
+                            cx,
+                        )))
                         .child(div().ui(0.5529, cx).text_color(of.ink_soft).child(one.says.clone()))
                         .child(forge(&one.forge, &format!(" · {}", one.opened), cx)),
                 )
                 .child(
-                    div().absolute().top(rem(0.3)).right(rem(0.3)).child(
+                    div().absolute().top(rem(0.3)).right(rem(0.3)).occlude().child(
                         icon_button(("remove", index), Glyph::Trash, format!("Remove {} from this device", one.name))
                             .small()
                             .on_click(cx.listener(move |page, _, _, cx| {
@@ -277,12 +273,9 @@ impl ShelfPage {
                 )
         };
         let columns = columns(window, 14.5);
-        div()
-            .pb(rem(2.0))
-            .child(section("Carry on", cx))
-            .child(
-                div().grid().grid_cols(columns).gap(rem(0.6)).mt(rem(0.6)).children(begun.iter().enumerate().map(row)),
-            )
+        div().pb(rem(2.0)).child(section("Carry on", cx)).child(
+            div().grid().grid_cols(columns).gap(rem(0.6)).mt(rem(0.6)).children(begun.iter().enumerate().map(row)),
+        )
     }
 
     fn list(&self, ready: &[Ready], window: &Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -355,7 +348,8 @@ fn entry(ready: &Ready, index: usize, is_narrow: bool, cx: &App) -> AnyElement {
     let of = cx.colours();
     let place = Place::new(crate::SCREEN.path, ready.link.clone());
     let name = if ready.owner.is_empty() { ready.name.clone() } else { format!("{}/{}", ready.owner, ready.name) };
-    let quiet = HighlightStyle { color: Some(of.ink_faint), font_weight: Some(FontWeight::NORMAL), ..Default::default() };
+    let quiet =
+        HighlightStyle { color: Some(of.ink_faint), font_weight: Some(FontWeight::NORMAL), ..Default::default() };
     let owner = (0..name.len() - ready.name.len(), quiet);
     let title = base::Button::new(("ready", index))
         .accessibility_label(name.clone())
@@ -371,16 +365,13 @@ fn entry(ready: &Ready, index: usize, is_narrow: bool, cx: &App) -> AnyElement {
         .focus_visible(|style| style.focus_line(cx))
         .on_click(move |_, window, cx| go(place.clone(), window, cx))
         .child(div().min_w_0().font_weight(dress::SEMIBOLD).child(StyledText::new(name).with_highlights([owner])));
-    let what = div()
-        .flex()
-        .flex_col()
-        .items_start()
-        .gap(rem(0.2))
-        .child(title)
-        .child(forge(&ready.forge, &format!(" · {}", ready.licence), cx));
-    let why = div()
-        .child(words(ready.reason.clone()).max_w(rem(26.0)).reading(0.721, cx).line_height(relative(1.6)))
-        .child(
+    let what = div().flex().flex_col().items_start().gap(rem(0.2)).child(title).child(forge(
+        &ready.forge,
+        &format!(" · {}", ready.licence),
+        cx,
+    ));
+    let why =
+        div().child(words(ready.reason.clone()).max_w(rem(26.0)).reading(0.721, cx).line_height(relative(1.6))).child(
             words(ready.teaches.join(", "))
                 .mt(rem(0.3))
                 .ui(0.5529, cx)
@@ -447,9 +438,7 @@ impl Render for ShelfPage {
             .pt(rem(if is_narrow { 1.5 } else { 2.5 }))
             .pb(rem(2.2))
             .child(headline("Learn any codebase", cx).text_size(rem(3.2)))
-            .child(
-                words(about).max_w(rem(27.0)).reading(0.7692, cx).line_height(relative(1.6)).text_color(of.ink_soft),
-            )
+            .child(words(about).max_w(rem(27.0)).reading(0.7692, cx).line_height(relative(1.6)).text_color(of.ink_soft))
             .child(self.field(window, cx));
         let shelf = self.shelf.clone();
         let begun = shelf.as_ref().filter(|shelf| !shelf.begun.is_empty());

@@ -19,7 +19,7 @@ use crate::{
     blocks::{self, Page},
     data::{Block, Era, Moment, Overview, Section},
     dress::{Reading as _, measure, title, way},
-    inline::plain,
+    inline::{plain, spans},
     panes::{is_wide, panes},
     study::Go,
     timeline::{Timeline, TimelineEvent, following},
@@ -143,7 +143,8 @@ impl OverviewPage {
         if !overview.coverage.is_empty() {
             parts.push(Part::Coverage);
         }
-        let more = overview.sections.iter().enumerate().filter(|(_, section)| !["what", "time"].contains(&&*section.id));
+        let more =
+            overview.sections.iter().enumerate().filter(|(_, section)| !["what", "time"].contains(&&*section.id));
         parts.extend(more.map(|(index, _)| Part::Section(index)));
         let was = self.list.logical_scroll_top();
         self.list.reset(parts.len());
@@ -271,7 +272,8 @@ impl OverviewPage {
         let line = window.top() + window.size.height * 0.3;
         let first = self.list.logical_scroll_top().item_ix;
         let items = first..self.parts.len();
-        let reading = items.take_while(|item| self.list.bounds_for_item(*item).is_some_and(|at| at.top() <= line)).last();
+        let reading =
+            items.take_while(|item| self.list.bounds_for_item(*item).is_some_and(|at| at.top() <= line)).last();
         let id = self.id_of(reading.unwrap_or(first));
         if id != self.current {
             self.current = id;
@@ -361,7 +363,8 @@ impl OverviewPage {
                 .justify_center()
                 .text_color(if is_current { of.ink } else { of.ink_soft })
                 .child(icon(glyph).size(14.0));
-            entries.push(entry(&section.id, index, &section.name, mark.into_any_element(), false, cx).into_any_element());
+            entries
+                .push(entry(&section.id, index, &section.name, mark.into_any_element(), false, cx).into_any_element());
             index += 1;
             if section.id != "time" {
                 continue;
@@ -385,9 +388,8 @@ impl OverviewPage {
         let Some(part) = self.parts.get(item).copied() else { return div().into_any_element() };
         let of = cx.colours();
         let room = self.room;
-        let section_top = |this: gpui::Div| {
-            this.child(div().h(px(1.5)).w_full().mb(rem(1.35)).bg(of.line_strong)).pt(rem(2.6))
-        };
+        let section_top =
+            |this: gpui::Div| this.child(div().h(px(1.5)).w_full().mb(rem(1.35)).bg(of.line_strong)).pt(rem(2.6));
         let content = match part {
             Part::Beginning => div().pt(rem(1.6)).child(self.beginning(&overview, window, cx)),
             Part::Time => section_top(div())
@@ -395,9 +397,9 @@ impl OverviewPage {
                 .children(self.timeline.clone())
                 .children(self.following(&overview, window, cx)),
             Part::Unread => div().child(self.unread(&overview, window, cx)),
-            Part::Era(era) => div()
-                .pt(rem(if era == 0 { 0.9 } else { 0.4 }))
-                .child(self.era(&overview, era, item, window, cx)),
+            Part::Era(era) => {
+                div().pt(rem(if era == 0 { 0.9 } else { 0.4 })).child(self.era(&overview, era, item, window, cx))
+            }
             Part::Coverage => {
                 let page = Page::new("coverage", self.go.clone(), room).note();
                 div()
@@ -469,23 +471,26 @@ impl OverviewPage {
                     .border_l(px(3.0))
                     .border_color(of.green)
                     .child(words)
-                    .child(
-                        div()
-                            .mt(rem(0.2))
-                            .text_color(of.green_deep)
-                            .child(blocks::blocks(&[source], &page.clone().note(), window, cx)),
-                    )
+                    .child(div().mt(rem(0.2)).text_color(of.green_deep).child(blocks::blocks(
+                        &[source],
+                        &page.clone().note(),
+                        window,
+                        cx,
+                    )))
                     .into_any_element()
             }
             _ => blocks::blocks(first, &Page::new("purpose first", self.go.clone(), self.room), window, cx)
                 .into_any_element(),
         };
         let columns = ((self.room + 1.6) / 16.6).floor().clamp(1.0, 3.0) as u16;
-        let page = |index: usize| Page::new(format!("purpose {index}"), self.go.clone(), self.room / f32::from(columns));
+        let page =
+            |index: usize| Page::new(format!("purpose {index}"), self.go.clone(), self.room / f32::from(columns));
         let others: Vec<_> = others
             .iter()
             .enumerate()
-            .map(|(index, one)| div().min_w_0().child(blocks::blocks(std::slice::from_ref(one), &page(index), window, cx)))
+            .map(|(index, one)| {
+                div().min_w_0().child(blocks::blocks(std::slice::from_ref(one), &page(index), window, cx))
+            })
             .collect();
         div()
             .flex()
@@ -619,7 +624,9 @@ impl OverviewPage {
             .when(!says.is_empty(), |this| {
                 this.child(blocks::text(says, &page, cx).reading(0.7212, cx).line_height(relative(1.6)))
             })
-            .child(named(("moments", index), Role::List, "Turning points").flex().flex_col().children(shown))
+            .when(!shown.is_empty(), |this| {
+                this.child(named(("moments", index), Role::List, "Turning points").flex().flex_col().children(shown))
+            })
             .children(hidden);
         let aside = Page::new(format!("beside {id}"), self.go.clone(), if is_narrow { 20.0 } else { 13.5 }).note();
         let aside = blocks::blocks(beside, &aside, window, cx).gap(rem(0.8));
@@ -716,6 +723,7 @@ impl OverviewPage {
                 .line_height(relative(1.55))
                 .text_color(of.ink_soft)
                 .line_clamp(2)
+                .text_ellipsis()
                 .child(plain(&moment.short))
                 .into_any_element()
         };
@@ -725,12 +733,14 @@ impl OverviewPage {
             .gap(rem(0.58))
             .pb(rem(0.9))
             .when(is_wanted, |this| {
-                this.child(gpui::canvas(move |bounds, _, _| top.set(Some(bounds.top())), |_, (), _, _| ()).absolute().size_full())
+                this.child(
+                    gpui::canvas(move |bounds, _, _| top.set(Some(bounds.top())), |_, (), _, _| ())
+                        .absolute()
+                        .size_full(),
+                )
             })
             .when(!is_last, |this| {
-                this.child(
-                    div().absolute().left(rem(0.6)).top(rem(1.35)).bottom(rem(0.1)).w(px(1.0)).bg(of.line),
-                )
+                this.child(div().absolute().left(rem(0.6)).top(rem(1.35)).bottom(rem(0.1)).w(px(1.0)).bg(of.line))
             })
             .child(mark)
             .child(
@@ -758,29 +768,15 @@ impl OverviewPage {
             .gap(rem(0.9))
             .child(title(2, section.name.clone(), 1.202, cx))
             .children(section.note.clone().map(|note| {
-                words(note).max_w(rem(40.0)).mt(rem(-0.6)).ui(0.673, cx).line_height(relative(1.5)).text_color(of.ink_soft)
+                words(note)
+                    .max_w(rem(40.0))
+                    .mt(rem(-0.6))
+                    .ui(0.673, cx)
+                    .line_height(relative(1.5))
+                    .text_color(of.ink_soft)
             }))
             .child(blocks::blocks(&section.blocks, &page, window, cx))
     }
-}
-
-/// A title in which code stands between backticks, as Markdown of one line.
-fn spans(title: &str) -> String {
-    let text = |part: &str| {
-        part.chars().fold(String::new(), |mut line, letter| {
-            if letter.is_ascii_punctuation() {
-                line.push('\\');
-            }
-            line.push(letter);
-            line
-        })
-    };
-    let parts: Vec<_> = title.split('`').collect();
-    if parts.len().is_multiple_of(2) {
-        return text(title);
-    }
-    let part = |(index, part): (usize, &&str)| if index % 2 == 1 { format!("`{part}`") } else { text(part) };
-    parts.iter().enumerate().map(part).collect()
 }
 
 /// A number in a circle: a chapter, or a place in the course.

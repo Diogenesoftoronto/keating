@@ -29,6 +29,8 @@ fn a_ready_repository_opens_and_is_there_to_carry_on() {
     picture(&mut theatre, &stage, "code-list-begun-narrow");
 
     theatre.studio.click(&stage, "Remove karpathy/micrograd from this device");
+    wait_for(&mut theatre, &stage, "What you read and answered stays");
+    picture(&mut theatre, &stage, "code-list-remove");
     theatre.studio.click(&stage, "Remove it");
     wait(&mut theatre, &stage, "the copy is gone", |window, _| !there(window, "Carry on"));
 }

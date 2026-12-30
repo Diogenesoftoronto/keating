@@ -115,8 +115,8 @@ fn until<'a>(text: &'a str, mark: &str) -> Option<(&'a str, &'a str)> {
     let mut at = 0;
     while at < text.len() {
         let rest = &text[at..];
-        if rest.starts_with(mark) {
-            return Some((&text[..at], &rest[mark.len()..]));
+        if let Some(after) = rest.strip_prefix(mark) {
+            return Some((&text[..at], after));
         }
         let letter = rest.chars().next()?;
         at += match letter {
@@ -162,6 +162,25 @@ pub(crate) fn line(markdown: &str, window: &Window, cx: &App) -> impl IntoElemen
     StyledText::new(shown).with_runs(runs)
 }
 
+/// A title in which code stands between backticks, as Markdown of one line.
+pub(crate) fn spans(title: &str) -> String {
+    let text = |part: &str| {
+        part.chars().fold(String::new(), |mut line, letter| {
+            if letter.is_ascii_punctuation() {
+                line.push('\\');
+            }
+            line.push(letter);
+            line
+        })
+    };
+    let parts: Vec<_> = title.split('`').collect();
+    if parts.len().is_multiple_of(2) {
+        return text(title);
+    }
+    let part = |(index, part): (usize, &&str)| if index % 2 == 1 { format!("`{part}`") } else { text(part) };
+    parts.iter().enumerate().map(part).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -183,18 +202,14 @@ mod tests {
         let word = |text: &str, kind| (text.to_owned(), kind);
         assert_eq!(words(r"a \*b\* \`c\`"), [word("a *b* `c`", "")]);
         assert_eq!(words("say `` a`b `` now"), [word("say ", ""), word("a`b", "code"), word(" now", "")]);
-        assert_eq!(words("**bold `x`**, *soft*"), [
-            word("bold ", "strong"),
-            word("x", "code"),
-            word(", ", ""),
-            word("soft", "slanted")
-        ]);
-        assert_eq!(words(r"in [`a*b`](code:a) and [x\]y](part:b)"), [
-            word("in ", ""),
-            word("a*b", "linked code"),
-            word(" and ", ""),
-            word("x]y", "link")
-        ]);
+        assert_eq!(
+            words("**bold `x`**, *soft*"),
+            [word("bold ", "strong"), word("x", "code"), word(", ", ""), word("soft", "slanted")]
+        );
+        assert_eq!(
+            words(r"in [`a*b`](code:a) and [x\]y](part:b)"),
+            [word("in ", ""), word("a*b", "linked code"), word(" and ", ""), word("x]y", "link")]
+        );
         assert_eq!(plain("5` long, * and [ stay"), "5` long, * and [ stay");
         assert_eq!(first_link("[a](code:b)").as_deref(), Some("code:b"));
     }
