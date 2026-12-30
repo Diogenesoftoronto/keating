@@ -9,11 +9,11 @@ use keating_contracts::{
     document::interactive::{Interactive, Share},
     interactive::{Note, Tone, shared},
 };
-use keating_kit::{ActiveLook as _, AloudExt as _, Dress as _, Glyph, button, hint, named, rem, still_prose, words};
+use keating_kit::{ActiveLook as _, Dress as _, Glyph, button, hint, named, rem, still_prose, words};
 
 use crate::{
     Act, Known, Working,
-    aloud::aloud,
+    aloud::{aloud, aloud_if},
     frame,
     parts::{fact, state},
     pen::{Ground, Tints},
@@ -227,8 +227,7 @@ impl<K: Kind> Render for Desk<K> {
                 Tone::Good => of.green_deep,
                 Tone::Warning => tints.warn_words,
             };
-            let standing = state(words, colour, cx);
-            if is_news { standing.aloud().into_any_element() } else { standing.into_any_element() }
+            aloud_if(is_news, state(words, colour, cx))
         });
         let brief = self.activity.brief.clone().map(|brief| {
             let id = SharedString::from(format!("brief {}", self.activity.id));

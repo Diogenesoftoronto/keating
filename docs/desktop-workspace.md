@@ -32,6 +32,11 @@ Windows uses `taskkill /T`; descendants that detach and outlive their launcher
 may require separate cleanup. Commands use pipes, not a PTY: full-screen terminal
 programs are not supported by the command panel.
 
+The desktop app in `desktop/rust` works in the same `workspace` directory and
+under the same limits. It has no workspace server and no page: the app itself
+reads and writes the files and starts the programs. It has no Runtime panel yet;
+only the tutor's tools use the workspace there.
+
 Development starts this server automatically through `devenv up`'s desktop
 process, or `bun run --cwd desktop dev` when the full web development server is
 already running. Restart the desktop process after changes to Electron's main

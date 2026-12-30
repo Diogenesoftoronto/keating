@@ -1,14 +1,19 @@
 //! Everything that a learner has, as one file: to keep it somewhere safe, to
 //! take it to another computer, or to go on with it in the web app or in the
 //! Electron app. It is the file of `web/src/keating/portable-data.ts`, and it
-//! also has what those apps pass over: how far the learner is in each activity.
+//! also has what those apps pass over: homework, and how far the learner is in
+//! activities other than those of `work::key`, for example in an exam.
 //!
-//! They put what is in a file in the place of what they have, so an old file
-//! takes newer work away. Here both are joined, as with the page of the Electron
-//! app: what was done last counts, and when nothing decides, both stay.
+//! They put conversations and records of a file in the place of what they have,
+//! so an old file takes newer work away. Here both are joined, as with the page
+//! of the Electron app: what was done last counts, and when nothing decides, both
+//! stay.
 //!
-//! It has no place for the files that a learner added to their homework: only
-//! their names are in it, and `Exported::files_left` says how many they are.
+//! This app cannot show yet all that is in a file of the web app. The rest is
+//! kept and given out again: see `carried`. Two things stay in the file, and the
+//! learner is told so: the files of the web app's code sandbox, and what is
+//! damaged. The file has no place for what a learner added to their homework:
+//! only the names of these files are in it, and `Exported::files_left` counts them.
 //!
 //! A file can come from a stranger. Of the model of a conversation only the name
 //! counts, because the learner's key goes to the address of the model.
@@ -21,6 +26,7 @@ use std::{
 };
 
 use keating_contracts::{
+    activity::work,
     json,
     learning::forget,
     model::Model,
@@ -36,8 +42,7 @@ use tempfile::NamedTempFile;
 use tokio::{runtime::Handle, task::spawn_blocking};
 
 use crate::{
-    Store,
-    activities::is_of_activity,
+    Store, carried,
     files::FILES,
     join_all,
     learning::{
@@ -95,7 +100,7 @@ pub struct Exported {
 }
 
 /// What came from a file. The rest of it was here already.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Added {
     /// New here, or longer than before.
     pub conversations: usize,
@@ -104,6 +109,8 @@ pub struct Added {
     pub unreadable: usize,
     /// The file also has the files of a code sandbox. Only the web app has one, so they stay in the file.
     pub has_sandbox: bool,
+    /// What else is in the file, in sentences for the learner: this app cannot show it yet, but nothing of it is lost.
+    pub not_shown: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -121,6 +128,8 @@ struct Content<'a> {
     sessions: Option<Vec<&'a RawValue>>,
     #[serde(borrow)]
     storage: Option<HashMap<String, &'a RawValue>>,
+    #[serde(borrow)]
+    learning: Option<&'a RawValue>,
     #[serde(borrow)]
     activities: Option<&'a RawValue>,
     #[serde(borrow)]
@@ -167,8 +176,17 @@ impl Store {
         out.text(&format!("\n\"{LEARNER}\":"))?;
         out.json(&runtime.block_on(self.learning().learner_state())?)?;
         runtime.block_on(self.learning().rest());
-        out.text("},\"activities\":")?;
-        out.json(&runtime.block_on(self.activities().all())?)?;
+        // The web app has the answers of lessons among what the learner did outside their conversations.
+        let texts = runtime.block_on(self.activities().all())?;
+        let (lessons, others): (BTreeMap<_, _>, BTreeMap<_, _>) =
+            texts.into_iter().partition(|(name, _)| name.starts_with(&work::key("")));
+        let (mut learning, count) = runtime.block_on(carried::section(&self.0.writer))?;
+        learning["lessons"] = json!(lessons);
+        exported.records += count;
+        out.text("},\n\"learning\":")?;
+        out.json(&learning)?;
+        out.text(",\n\"activities\":")?;
+        out.json(&others)?;
         out.text(",\n\"tasks\":")?;
         let mut tasks = runtime.block_on(self.tasks().all())?;
         tasks.retain(|name, _| is_work(name));
@@ -226,16 +244,20 @@ impl Store {
         added.records = joining.await?;
         self.learning().rest().await;
 
-        let texts: BTreeMap<String, String> =
-            content.activities.and_then(|texts| serde_json::from_value(parsed(texts)).ok()).unwrap_or_default();
-        let here = self.activities().texts(texts.keys().cloned()).await?;
-        // An activity grows with the work in it.
-        let is_more = |name: &String, text: &String| here.get(name).is_none_or(|here| here.len() < text.len());
-        let is_usable = |name: &String, text: &String| is_of_activity(name) && takes(name, &json!(text));
-        let texts: Vec<_> =
-            texts.into_iter().filter(|(name, text)| is_usable(name, text) && is_more(name, text)).collect();
-        added.records += texts.len();
-        self.activities().set_all(texts).await?;
+        let mut learning = content.learning.map(parsed).unwrap_or_default();
+        let lessons = learning.as_object_mut().and_then(|parts| parts.shift_remove("lessons"));
+        for texts in content.activities.map(parsed).into_iter().chain(lessons) {
+            let Value::Object(texts) = texts else {
+                added.unreadable += usize::from(!texts.is_null());
+                continue;
+            };
+            let (taken, unusable) = self.activities().join(texts).await?;
+            added.records += taken;
+            added.unreadable += unusable;
+        }
+        let kept = carried::keep(&self.0.writer, learning).await?;
+        added.unreadable += kept.unreadable;
+        added.not_shown = kept.told;
 
         let tasks: BTreeMap<String, Value> =
             content.tasks.and_then(|tasks| serde_json::from_value(parsed(tasks)).ok()).unwrap_or_default();

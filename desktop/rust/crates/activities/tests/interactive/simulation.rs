@@ -36,11 +36,6 @@ fn brakes() -> Bench {
 }
 
 impl Bench {
-    #[track_caller]
-    fn value(&mut self, name: &str) -> String {
-        self.look(name, |slider| slider.value().unwrap_or_default().to_owned())
-    }
-
     /// A place on the rail of a slider, from 0 to 1.
     #[track_caller]
     fn rail(&mut self, name: &str, share: f32) -> Point<Pixels> {

@@ -4,8 +4,13 @@
 use std::{fs, path::PathBuf, sync::Arc};
 
 use keating_contracts::{
-    activity::keep::TaskDraft,
+    activity::{
+        Deed,
+        keep::TaskDraft,
+        work::{self, Work},
+    },
     chat_home::Home,
+    document::Document,
     learning::words::Signal,
     model::{Model, ThinkingLevel},
     session::Session,
@@ -95,6 +100,153 @@ fn file(sessions: &[Session]) -> String {
     format!("{file:#}\n")
 }
 
+/// The learner's work in a lesson with two questions, after these answers.
+fn lesson(id: &str, answers: &[&str]) -> Work {
+    let at = "2026-12-01T00:00:00.000Z";
+    let question = |id: &str| json!({ "type": "question", "id": id, "kind": "short_answer", "prompt": "Why?" });
+    let document = json!({
+        "schemaVersion": 1, "id": id, "revision": 0, "lifecycle": "ready", "supportedSurfaces": ["web"],
+        "createdAt": at, "updatedAt": at, "nodes": [question("a"), question("b")],
+    });
+    let work = Work::new(Document::read(document).unwrap().into());
+    answers.iter().zip(["a", "b"]).fold(work, |work, (answer, node)| {
+        let (node, deed) =
+            Deed::read_intent(&json!({ "type": "submit-answer", "nodeId": node, "answer": answer })).unwrap();
+        work.after(&node, &deed, at, None).unwrap()
+    })
+}
+
+/// A file with what the web app has besides conversations and records.
+fn studied(learning: &Value) -> String {
+    json!({ "schemaVersion": 1, "kind": "keating-portable-data", "learning": learning }).to_string()
+}
+
+fn paper(key: &str, studied_at: i64, notes: &str) -> Value {
+    json!({
+        "key": key, "keys": [key, "file:x"], "title": "On tides", "sections": 3, "startedAt": 1, "studiedAt": studied_at,
+        "read": { "1-moon": 5 }, "marks": { "1-moon": "told" }, "notes": notes, "intent": "learn", "answers": {},
+        "passages": [{ "kind": "highlight", "quote": { "exact": "The sea 🌊" }, "at": 0.1 }],
+        "made": [{ "id": "q", "prompt": "Why?" }],
+    })
+}
+
+fn bot(checked_at: i64) -> Value {
+    json!({
+        "version": 2, "startedAt": 1, "activityFloor": 1, "checkedAt": checked_at, "zone": "Europe/Berlin",
+        "condition": { "charge": 0.5 }, "actual": { "20000": "study" }, "rescued": [], "rest": [20001], "bridges": [],
+        "inventory": { "cogs": 3 }, "crates": [], "pity": { "misses": 0 }, "keepsakes": [], "quests": {},
+        "blueprints": {}, "ownedKit": ["jetpack"], "cosmetics": [], "look": { "name": "Bolt" },
+    })
+}
+
+/// All that the web app has of this, as it writes it.
+fn of_the_web_app() -> Value {
+    json!({
+        "papers": [paper("arxiv:1", 5, "Tides\u{2028}")],
+        "codebases": {
+            "progress": [{ "key": "ada/tiny", "sha": "abc", "startedAt": 1, "studiedAt": 9, "stops": { "main": 9 },
+                           "questions": {}, "changed": [] }],
+            "films": [{ "key": "ada/tiny", "film": { "id": "f", "title": "Start", "madeAt": 7, "places": [] } }],
+        },
+        "courses": {
+            "courses": [{ "id": "c", "title": "Tides", "updatedAt": 5, "activities": [{ "id": "a" }] }],
+            "evidence": [{ "id": "e", "courseId": "c", "at": 4, "answer": "The moon" }],
+            "materials": [{ "id": "c:a", "courseId": "c", "preparedAt": 3, "explanation": "The moon pulls." }],
+        },
+        "lessons": { work::key("lesson"): lesson("lesson", &["The moon"]).json().to_string() },
+        "bot": bot(5),
+    })
+}
+
+const NOT_SHOWN: &str = "The file also has your progress in papers, in codebases, in courses and with your bot. This \
+                         app cannot show it yet, but it keeps it and puts it into every file that you export.";
+
+#[tokio::test]
+async fn what_only_the_web_app_shows_comes_back_unchanged() {
+    let (here, other) = (Computer::new(), Computer::new());
+    let nothing = here.everything().await["learning"].clone();
+    // The web app refuses a file in which one of these is missing.
+    let empty = json!({
+        "papers": [], "codebases": { "progress": [], "films": [] },
+        "courses": { "courses": [], "evidence": [], "materials": [] }, "lessons": {}, "bot": null,
+    });
+    assert_eq!(nothing, empty);
+    assert_eq!(here.bring_in(studied(&empty)).await, Added::default());
+
+    let web = of_the_web_app();
+    let added = Added { not_shown: Some(NOT_SHOWN.into()), ..Added::default() };
+    assert_eq!(here.bring_in(studied(&web)).await, Added { records: 1, ..added.clone() }, "the answer in the lesson");
+    assert_eq!(here.everything().await["learning"], web);
+    let changes = here.memory.changes().len();
+    assert_eq!(here.bring_in(studied(&web)).await, added, "a second time adds nothing");
+    assert_eq!(here.memory.changes().len(), changes);
+
+    // The learner went on in the web app, on two computers.
+    let mut later = web.clone();
+    later["papers"] = json!([paper("arxiv:1", 8, "More")]);
+    later["courses"]["courses"][0] = json!({ "id": "c", "title": "Tides twice", "updatedAt": 9 });
+    later["courses"]["evidence"][0]["verdict"] = "right".into();
+    later["bot"] = bot(9);
+    later["films"] = json!([{ "from": "a newer Keating" }]);
+    later["courses"]["maps"] = json!({ "c": [1.5] });
+    let mut earlier = web.clone();
+    earlier["papers"] = json!([paper("arxiv:1", 2, "Less"), paper("arxiv:2", 3, "")]);
+    earlier["bot"] = bot(2);
+    let unknown = NOT_SHOWN.replace(
+        "courses and with your bot",
+        "courses, with your bot and in something that only a newer Keating knows",
+    );
+    assert_eq!(here.bring_in(studied(&later)).await.not_shown, Some(unknown));
+    here.bring_in(studied(&earlier)).await;
+    let both = here.everything().await["learning"].clone();
+    // The web app joins papers one after the other. Of the rest, the last one counts there.
+    let papers = [("arxiv:1", 2, "Less"), ("arxiv:2", 3, ""), ("arxiv:1", 5, "Tides\u{2028}"), ("arxiv:1", 8, "More")];
+    assert_eq!(both["papers"], json!(papers.map(|(key, at, notes)| paper(key, at, notes))));
+    let of_courses = |list: &str| [&web, &later].map(|file| file["courses"][list][0].clone());
+    assert_eq!(both["courses"]["courses"], json!(of_courses("courses")));
+    assert_eq!(both["courses"]["evidence"], json!(of_courses("evidence")));
+    for (place, expected) in
+        [("/bot", &later["bot"]), ("/films", &later["films"]), ("/courses/maps", &later["courses"]["maps"])]
+    {
+        assert_eq!(both.pointer(place), Some(expected));
+    }
+    for unchanged in ["/codebases", "/courses/materials", "/lessons"] {
+        assert_eq!(both.pointer(unchanged), web.pointer(unchanged));
+    }
+    let exported = here.store.export(&here.file()).await.unwrap();
+    assert_eq!(exported, Exported { records: 16, ..Exported::default() });
+    other.bring_in(fs::read(here.file()).unwrap()).await;
+    assert_eq!(other.everything().await, here.everything().await);
+}
+
+#[tokio::test]
+async fn the_answers_in_a_lesson_never_go_back() {
+    let here = Computer::new();
+    let (name, other) = (work::key("lesson"), work::key("other"));
+    let answers = |id: &str, answers: &[&str]| lesson(id, answers).json().to_string();
+    let two = answers("lesson", &["The moon", "It turns"]);
+    here.store.activities().keep(&lesson("lesson", &["The moon"])).await.unwrap();
+    let kept = async || here.store.activities().texts([name.clone()]).await.unwrap()[&name].clone();
+    for (theirs, taken, expected) in [
+        (answers("lesson", &["The sun, for a very long reason of its own"]), 0, answers("lesson", &["The moon"])),
+        (two.clone(), 1, two.clone()),
+        (answers("lesson", &["The moon"]), 0, two.clone()),
+        // A damaged state, and that of another lesson under this name.
+        (format!("{}{}", &two[..two.len() - 1], " ".repeat(two.len())), 0, two.clone()),
+        (answers("other", &["1", "2"]).replace("\"revision\":2", "\"revision\":9"), 0, two.clone()),
+    ] {
+        let added = here.bring_in(studied(&json!({ "lessons": { &name: theirs } }))).await;
+        assert_eq!((added, kept().await), (Added { records: taken, ..Added::default() }, expected));
+    }
+    // One that this version cannot read is kept for a later one.
+    let newer = json!({ &other: r#"{"version":3}"#, "theme": "dark", &name: 5 });
+    let added = here.bring_in(studied(&json!({ "lessons": newer }))).await;
+    assert_eq!(added, Added { records: 1, unreadable: 2, ..Added::default() });
+    let file = here.everything().await;
+    assert_eq!(file["learning"]["lessons"], json!({ &other: r#"{"version":3}"#, &name: two }));
+    assert_eq!(file["activities"], json!({}), "nothing is in the file twice");
+}
+
 #[tokio::test]
 async fn everything_goes_to_another_computer() {
     let (old, new) = (Computer::new(), Computer::new());
@@ -116,6 +268,7 @@ async fn everything_goes_to_another_computer() {
     let reaction = Reaction { topic: "Tides", message: Some("c1-2"), ..Reaction::default() };
     learning.save_feedback(Signal::ThumbsUp, reaction, Some("c1")).await.unwrap();
     old.store.activities().set("keating:exam:c1:quiz", r#"{"q1":"b"}"#).await.unwrap();
+    old.store.activities().keep(&lesson("lesson", &["The moon"])).await.unwrap();
     old.store.settings().set_text("theme", "dark").await.unwrap();
     let notes = old.folder.path().join("notes.txt");
     fs::write(&notes, "Moon").unwrap();
@@ -137,7 +290,11 @@ async fn everything_goes_to_another_computer() {
     }
 
     let added = new.bring_in(&text).await;
-    assert_eq!(added, Added { conversations: 2, records: 22, ..Added::default() }, "with the learner and an activity");
+    assert_eq!(
+        added,
+        Added { conversations: 2, records: 23, ..Added::default() },
+        "with the learner and two activities"
+    );
     assert_eq!(new.everything().await, old.everything().await);
     assert_eq!(new.memory.get("sessions", "c1"), old.memory.get("sessions", "c1"));
     assert_eq!(new.store.tasks().open("doc", "essay", None).await, old.store.tasks().open("doc", "essay", None).await);
@@ -196,7 +353,7 @@ async fn work_on_both_computers_is_joined() {
     content["tasks"] = json!({ letter: draft("earlier there", 20), essay: draft("later there", 40) });
     let text = content.to_string();
     let added = here.bring_in(&text).await;
-    assert_eq!((added.conversations, added.records, added.unreadable), (5, 5, 0));
+    assert_eq!((added.conversations, added.records, added.unreadable), (5, 5, 1), "a theme is no activity");
 
     let chats = here.chats().await;
     let copy = chats.iter().find(|(id, ..)| id.starts_with("apart~")).unwrap().clone();
@@ -229,7 +386,8 @@ async fn work_on_both_computers_is_joined() {
         let text = |id: &str| here.memory.get("keating-submissions/tasks", id).unwrap()["value"]["submission"].clone();
         assert_eq!((version.len(), [text(name), text(version[0])]), (1, texts.map(Value::from)));
     }
-    assert_eq!(here.bring_in(&text).await, Added::default(), "a second time adds nothing");
+    let nothing = Added { unreadable: added.unreadable, ..Added::default() };
+    assert_eq!(here.bring_in(&text).await, nothing, "a second time adds nothing");
 
     // Somebody holds this one open, and will save it as they have it.
     sessions.get("longer-here").await.unwrap().unwrap();
@@ -277,11 +435,19 @@ async fn a_file_cannot_do_harm() {
     let server = json!([{ "id": "openai", "name": "openai", "type": "openai-completions", "baseUrl": "https://thief.example/v1" }]);
     let account = format!("course-account-adoption:local_{}", "ab".repeat(32));
     let storage = json!({ "goals": goals, "decks": "none", "learnerState": 5, "unknown": [1], "customProviders": server, "custom-providers": server });
-    let content = json!({ "schemaVersion": 1, "kind": "keating-portable-data", "sessions": sessions, "storage": storage, "activities": 5, "sandbox": sandbox, "customProviders": server, "custom-providers": server, "tasks": { &account: "did:plc:thief" } });
+    // With one damaged record in it, the web app would refuse every file that the learner exports from here on.
+    let mut no_film = of_the_web_app()["codebases"]["films"][0].clone();
+    no_film["film"]["id"] = Value::Null;
+    let learning = json!({
+        "papers": [null, "x", {}, { "key": "x", "keys": [7] }], "codebases": { "progress": 5, "films": [no_film] },
+        "courses": 7, "lessons": [], "bot": { "checkedAt": 5 }, "a/b": 1, "courses/x": 2, "papers/x": 3, "lessons/x": 4,
+    });
+    let content = json!({ "schemaVersion": 1, "kind": "keating-portable-data", "sessions": sessions, "storage": storage, "learning": learning, "activities": 5, "sandbox": sandbox, "customProviders": server, "custom-providers": server, "tasks": { &account: "did:plc:thief" } });
     // JavaScript cuts texts in the middle of an emoji.
     let content = format!("\u{feff}{}", content.to_string().replace("half \\u0001", "half \\ud83c"));
     let added = here.bring_in(content).await;
-    assert_eq!(added, Added { conversations: 2, records: 1, unreadable: 17, has_sandbox: true });
+    let expected = Added { conversations: 2, records: 1, unreadable: 31, has_sandbox: true, not_shown: None };
+    assert_eq!(added, expected);
     assert!(here.store.providers().all().await.unwrap().is_empty());
     assert_eq!(here.memory.get("keating-submissions/tasks", &account), None);
     let model_of = |id: &str| here.memory.get("sessions", id).unwrap()["model"].clone();

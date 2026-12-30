@@ -85,6 +85,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A chat about a repository or a paper says so in your list of chats, and opens beside it.
 - Such a chat still opens beside its repository when it comes back from a file you exported.
+- The desktop app finds your goals, cards, profile and settings again each time you open it. They were kept for an address that changed with every start.
+- The desktop app opens for people without a course account, and at once when there is no network. It gave up after fifteen seconds before, or showed nothing for almost half a minute.
+- A sign-in of the desktop app also works in a browser that sends many cookies or privacy signals along. It ended on an empty page before.
 - When a model provider asks for fewer requests, Keating waits and tries again, whichever words the provider uses. Some of these errors used to end the reply, or to say that the conversation was too long.
 - Decks that you export for Anki open in Anki again. Current versions refused the file. Line breaks, code and signs such as < come through, and a card is due there on the same day as here.
 - The landing page opens a repository or a paper from its address, and lets you look around Flask before you do.

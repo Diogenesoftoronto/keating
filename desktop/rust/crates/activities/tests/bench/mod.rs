@@ -13,7 +13,7 @@ use gpui::{
 use keating_activities::{Act, Activity, Ask, Known};
 use keating_contracts::{activity::Work, document::Document, time};
 use keating_frame::stage::{Script, Theatre};
-use keating_kit::{ActiveLook as _, rem, studio::Stage};
+use keating_kit::{page, rem, studio::Stage};
 use serde_json::{Value, json};
 
 /// Nobody hears of anything here.
@@ -78,7 +78,7 @@ impl Table {
 
 impl Render for Table {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div().size_full().p(rem(0.6)).bg(cx.colours().paper).text_color(cx.colours().ink).child(self.activity.clone())
+        page(cx).child(div().p(rem(0.6)).child(self.activity.clone()))
     }
 }
 
