@@ -4427,6 +4427,7 @@ name = "keating-screen-settings"
 version = "0.0.0"
 dependencies = [
  "gpui-kit",
+ "keating-chat",
  "keating-contracts",
  "keating-core",
  "keating-frame",

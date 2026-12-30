@@ -15,6 +15,7 @@ driver = ["keating-frame/driver"]
 
 [dependencies]
 gpui.workspace = true
+keating-chat.workspace = true
 keating-contracts.workspace = true
 keating-core.workspace = true
 keating-frame.workspace = true
