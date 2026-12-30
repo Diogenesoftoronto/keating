@@ -106,6 +106,13 @@ test "answers are marked as in every Keating app" {
 test "the answer to a single question can be read back" {
     let choices = asked("{\"id\":\"a\",\"type\":\"choice\",\"question\":\"?\",\"options\":[\"P\",\"Q\"]}")
     assert choices.restore(std.json.Value.parse("{\"type\":\"choose-option\",\"nodeId\":\"a\",\"optionIds\":[\"q-a-choice-2\"]}")?).chosen == ["q-a-choice-2"]
+    // Beside the choices a learner can write, or instead of them.
+    let both = asked("{\"id\":\"a\",\"type\":\"choice\",\"question\":\"What?\",\"options\":[\"P\",\"Q\"],\"allowText\":true}")
+    let own = question_deed(both, Answer { text: "q-a-choice-1, or so" })
+    assert own.kind == "submit-answer" && own.fields == [("answer", "\"q-a-choice-1, or so\"")] && own.words == "Answered: What?"
+    assert both.restore(std.json.Value.parse("{\"type\":\"submit-answer\",\"nodeId\":\"a\",\"answer\":\"q-a-choice-1\"}")?).text == "q-a-choice-1"
+    let beside = question_deed(both, Answer { chosen: ["q-a-choice-2"], text: " Because of Q. " })
+    assert beside.kind == "choose-option" && beside.fields == [("optionIds", "[\"q-a-choice-2\"]")] && beside.words == "Answered: What?\nIn my own words: Because of Q."
     let words = asked("{\"id\":\"b\",\"type\":\"short_answer\",\"question\":\"?\"}")
     assert words.restore(std.json.Value.parse("{\"type\":\"submit-answer\",\"nodeId\":\"b\",\"answer\":\"the Moon\"}")?).text == "the Moon"
     let gaps = asked("{\"id\":\"c\",\"type\":\"fill_in\",\"question\":\"___ ___\",\"blanks\":[{},{}]}")

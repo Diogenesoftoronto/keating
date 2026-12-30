@@ -77,8 +77,9 @@ pub fn records_of(document: Document, action: std.json.Value, after: std.json.Va
             let (part, q) = t.asked(node) ?? { return [] }
             let answer = q.restore(action)
             let response = q.response(answer)
-            // A list of texts is written down as it was given.
-            let words = if field_of(action, "answer").is_array() && q.shape() != .Rows { std.text.join(texts_at(action, "answer"), "\n") } else { response.written(q) }
+            // Texts are written down as they were given.
+            let given = field_of(action, "answer")
+            let words = if given.as_str() is .Some(text) { text.clone() } else if given.is_array() && q.shape() != .Rows { std.text.join(texts_at(action, "answer"), "\n") } else { response.written(q) }
             all.push(as_check(t.check(key, part, q, [title, q.header.clone()], words, q.mark(response))))
         },
         "submit-question-group" => {

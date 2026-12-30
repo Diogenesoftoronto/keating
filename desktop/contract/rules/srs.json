@@ -93,6 +93,20 @@
     {"call":"formatDueInMillis","args":[-86400000,0],"result":"1d overdue"},
     {"call":"formatDueInMillis","args":[-120959999,0],"result":"1d overdue"},
     {"call":"formatDueInMillis","args":[-129600000,0],"result":"2d overdue"},
-    {"call":"formatDueInMillis","args":[-2592000000,0],"result":"30d overdue"}
+    {"call":"formatDueInMillis","args":[-2592000000,0],"result":"30d overdue"},
+    {"call":"cardReviewEvidence","args":[{"rating":0,"previousIntervalDays":0}],"result":{"score":0.05,"weight":0.3}},
+    {"call":"cardReviewEvidence","args":[{"rating":0,"previousIntervalDays":6}],"result":{"score":0.05,"weight":0.5857142857142856}},
+    {"call":"cardReviewEvidence","args":[{"rating":1,"previousIntervalDays":0}],"result":{"score":0.45,"weight":0.3}},
+    {"call":"cardReviewEvidence","args":[{"rating":1,"previousIntervalDays":6}],"result":{"score":0.45,"weight":0.5857142857142856}},
+    {"call":"cardReviewEvidence","args":[{"rating":2,"previousIntervalDays":0}],"result":{"score":0.75,"weight":0.3}},
+    {"call":"cardReviewEvidence","args":[{"rating":2,"previousIntervalDays":6}],"result":{"score":0.75,"weight":0.5857142857142856}},
+    {"call":"cardReviewEvidence","args":[{"rating":3,"previousIntervalDays":0}],"result":{"score":0.9,"weight":0.3}},
+    {"call":"cardReviewEvidence","args":[{"rating":3,"previousIntervalDays":6}],"result":{"score":0.9,"weight":0.5857142857142856}},
+    {"call":"cardReviewEvidence","args":[{"rating":2}],"result":{"score":0.75,"weight":0.3}},
+    {"call":"cardReviewEvidence","args":[{"rating":2,"previousIntervalDays":14.7}],"result":{"score":0.75,"weight":1}},
+    {"call":"cardReviewEvidence","args":[{"rating":2,"previousIntervalDays":21}],"result":{"score":0.75,"weight":1}},
+    {"call":"cardReviewEvidence","args":[{"rating":3,"previousIntervalDays":2000}],"result":{"score":0.9,"weight":1}},
+    {"call":"cardReviewEvidence","args":[{"rating":1,"previousIntervalDays":-3}],"result":{"score":0.45,"weight":0.3}},
+    {"call":"cardReviewEvidence","args":[{"rating":0,"previousIntervalDays":0.1}],"result":{"score":0.05,"weight":0.30476190476190473}}
   ]
 }

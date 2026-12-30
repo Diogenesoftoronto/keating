@@ -165,7 +165,7 @@ priv fn App.question_part(a: App, sheet: Sheet, q: Question, answer: Answer, off
     let sentence = shape == .Gaps && q.has_gaps_inside()
     let parts: Vec<Part> = [if sentence { label(if q.header.is_empty() { "Fill in the blanks" } else { q.header }, "ask") } else { inline_text(q.prompt, "ask") }]
     match shape {
-        .Choices => parts.push(choices_part(q, key, answer, off, checked, q.allow_text && !sheet.is_alone())),
+        .Choices => parts.push(choices_part(q, key, answer, off, checked)),
         .Gaps => parts.push(if sentence { gaps_part(q, key, answer, off) } else {
             column("gap6", [row("gap8", [index_part("${i + 1}"), Part { grows: .Wide, ..gap_field(q, key, answer, i, off) }]) for i in 0..std.num.max(q.gaps(), 1)])
         }),
@@ -188,7 +188,7 @@ priv fn Question.verdict_on(q: Question, choice: str, chosen: bool) -> str {
     if chosen { "Correct" } else if q.several { "You missed this" } else { "Right answer" }
 }
 
-priv fn choices_part(q: Question, key: str, answer: Answer, off: bool, checked: bool, own_words: bool) -> Part {
+priv fn choices_part(q: Question, key: str, answer: Answer, off: bool, checked: bool) -> Part {
     let rows: Vec<Part> = if q.several { [label("Choose all that fit", "meta")] } else { [] }
     let choices = q.choices.clone() ?? []
     for i in 0..choices.len() {
@@ -204,7 +204,7 @@ priv fn choices_part(q: Question, key: str, answer: Answer, off: bool, checked: 
             parts: [row("gap8", inside)],
         })
     }
-    if own_words { rows.push(Part { key: "$key:own", off, tallest: 160, ..field(.Editor, "Your own answer", "Or explain your own answer", answer.text, .Card { wish: .Fill { key: key.clone(), slot: .Whole } }) }) }
+    if q.allow_text { rows.push(Part { key: "$key:own", off, tallest: 160, ..field(.Editor, "Your own answer", "Or explain your own answer", answer.text, .Card { wish: .Fill { key: key.clone(), slot: .Whole } }) }) }
     column("gap4", rows)
 }
 

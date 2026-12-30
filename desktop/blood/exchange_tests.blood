@@ -60,7 +60,7 @@ priv fn settled(messages: std.json.Value) -> str {
     std.text.join([if one.0 == "words" { "user ${json_text(one.1)}" } else { one.2.clone() } for one in all], "\n        ")
 }
 
-priv fn asked_problems(name: str) -> Vec<str> needs { std.sys.Fs } {
+priv fn asked_problems(name: str) -> Vec<str> needs { std.sys.Fs, std.test.Asserts } {
     let file = recorded("exchanges", name)
     let problems: Vec<str> = []
     let all = values_at(file, "questions")
@@ -104,7 +104,7 @@ priv fn kept_reply(message: std.json.Value) -> std.json.Value {
     std.json.Value.parse(with_fields(without(message, ["errorMessage"]), [("content", json_list(content)), ("failed", "$failed")])) ?? .Null
 }
 
-priv fn answer_problems(name: str) -> Vec<str> needs { std.sys.Fs } {
+priv fn answer_problems(name: str) -> Vec<str> needs { std.sys.Fs, std.test.Asserts } {
     let file = recorded("exchanges", name)
     let problems: Vec<str> = []
     let all = values_at(file, "answers")

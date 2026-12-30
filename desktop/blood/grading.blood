@@ -60,9 +60,10 @@ pub fn Question.shape(q: Question) -> AnswerShape {
 
 priv fn is_nothing<T>(list: Option<Vec<T>>) -> bool { if list is .Some(all) { all.is_empty() } else { true } }
 
-/// Free text: the key guides whoever reads it, and is not something to compare with.
+/// Free text: the key guides whoever reads it, and is not something to compare with. A question that offers nothing to
+/// choose from can only be answered in words, whatever its kind says.
 pub fn Question.is_open(q: Question) -> bool {
-    one_of(q.kind, ["short_answer", "transfer", "text"]) || (q.kind.is_empty() && is_nothing(q.choices)) || (q.kind == "fill_in" && is_nothing(q.blanks))
+    one_of(q.kind, ["short_answer", "transfer", "text"]) || (is_nothing(q.choices) && one_of(q.kind, ["", "choice", "multiple_choice", "multi_select", "dropdown"])) || (q.kind == "fill_in" && is_nothing(q.blanks))
 }
 
 /// What the author wrote down as the answer. Several stand one below the other.
@@ -336,7 +337,12 @@ priv fn read_row(value: std.json.Value) -> RowAnswer { RowAnswer { item: text_at
 pub fn Question.restore(q: Question, value: std.json.Value) -> Answer {
     if read_response(value) is .Some(response) { return response.answer() }
     if field_of(value, "optionIds").is_array() { return Answer { chosen: texts_at(value, "optionIds") } }
-    if !field_of(value, "answer").is_array() { return q.saved_response(text_at(value, "answer")).answer() }
+    if !field_of(value, "answer").is_array() {
+        let text = text_at(value, "answer")
+        // Alone, only words that came instead of a choice are sent like this. A quiz keeps the choices themselves as a text.
+        if q.choices.is_some() && text_at(value, "type") == "submit-answer" { return Answer { text } }
+        return q.saved_response(text).answer()
+    }
     match q.shape() {
         .Rows => Response.Rows { rows: each_at(value, "answer", read_row) }.answer(),
         .Order => Answer { order: texts_at(value, "answer") },

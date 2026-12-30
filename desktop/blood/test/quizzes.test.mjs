@@ -27,15 +27,18 @@ const exam = card("exam", "Exam", ["exam", "All about tides", Array.from({ lengt
 const group = card("group", "Question", [[
 	{ question: "Which tide is the highest?", choices: ["Spring tide", "Neap tide"], allowText: true }, { type: "text", question: "Where have you seen one?" },
 ], "ephemeral", "tides", "There is no wrong answer to the second one."]);
-const alone = `\`\`\`keating-ui id=alone lifecycle=ephemeral\n${JSON.stringify({
-	schemaVersion: 1, id: "alone", revision: 0, lifecycle: "ready", supportedSurfaces: ["web"], createdAt: "2026-12-01T10:00:00.000Z", updatedAt: "2026-12-01T10:00:00.000Z",
-	nodes: [{ type: "question", id: "moon", prompt: "What turns around the Earth?", kind: "fill_in", blanks: [{ hint: "Which body" }] }],
+/** One question that is a document of its own. */
+const alone = (id, question) => `\`\`\`keating-ui id=${id} lifecycle=ephemeral\n${JSON.stringify({
+	schemaVersion: 1, id, revision: 0, lifecycle: "ready", supportedSurfaces: ["web"], createdAt: "2026-12-01T10:00:00.000Z", updatedAt: "2026-12-01T10:00:00.000Z",
+	nodes: [{ type: "question", id: "moon", ...question }],
 }, null, 1)}\n\`\`\``;
+const gap = alone("alone", { prompt: "What turns around the Earth?", kind: "fill_in", blanks: [{ hint: "Which body" }] });
+const opinion = alone("opinion", { prompt: "What helped you most?", kind: "choice", choices: [{ id: "pictures", label: "The pictures" }, { id: "sums", label: "The sums" }], allowText: true });
 const broken = "```openui id=broken\nq = Quiz(\"quiz\", \"Tides\", [{\"id\":\"x\",\"type\":\"choice\",\"question\":\"Who pulls?\",\"options\":[\"Moon\"],\"correctAnswer\":\"Mars\"}])\nroot = LearningSurface([q])\n```";
 let lesson, app, ask;
 
 before(async () => {
-	lesson = await startLesson(process.env.APP_FOLDER, [kinds, "All right.", timed, "You ran out of time once.", exam, "That was hard.", group, "I see.", alone, "Yes, the Moon.", broken, "Here it is again."]);
+	lesson = await startLesson(process.env.APP_FOLDER, [kinds, "All right.", timed, "You ran out of time once.", exam, "That was hard.", group, "I see.", gap, "Yes, the Moon.", opinion, "The harbour it is.", broken, "Here it is again."]);
 	({ app, ask } = lesson);
 });
 after(() => lesson?.stop());
@@ -198,6 +201,13 @@ step("questions in passing", async () => {
 	await app.reads(/Yes, the Moon\./);
 	assert.equal((await app.find("text", "Which body blank")).text, "The Moon");
 	await photograph("alone-light");
+	await ask("What else?");
+	await app.focus("text", "Your own answer", "shift+Tab");
+	await app.type("My walks to the harbour.");
+	await app.use("button", "Send answer");
+	await app.reads(/The harbour it is\./);
+	assert.equal((await app.find("text", "Your own answer")).text, "My walks to the harbour.");
+	await photograph("opinion-light");
 });
 
 step("a part that cannot be read is asked for again, and every message is one that all Keating apps understand", async () => {
@@ -206,16 +216,16 @@ step("a part that cannot be read is asked for again, and every message is one th
 	await app.reads(/^You asked for this part again\.$/m);
 	await app.reads(/Here it is again\./);
 	const sent = sentCards(lesson.asked);
-	assert.deepEqual(sent.map((message) => message.payload.type), ["complete-quiz", "complete-quiz", "complete-quiz", "submit-question-group", "submit-answer", "regenerate-interaction"]);
-	assert.deepEqual(againstContract(sent.slice(0, 5)), []);
-	const [first, second, third, , fifth, sixth] = sent.map((message) => message.payload);
+	assert.deepEqual(sent.map((message) => message.payload.type), ["complete-quiz", "complete-quiz", "complete-quiz", "submit-question-group", "submit-answer", "submit-answer", "regenerate-interaction"]);
+	assert.deepEqual(againstContract(sent.slice(0, 6)), []);
+	const [first, second, third, , fifth, sixth, seventh] = sent.map((message) => message.payload);
 	assert.equal(first.action.score, 6);
 	assert.deepEqual(second.action.timedOutQuestionIds, ["part-fast"]);
 	// The learner came back to it after the four seconds.
 	assert.ok(second.action.timing.perQuestionMs["part-fast"] > 4000);
 	assert.deepEqual([second.action.skippedQuestionIds, second.action.flaggedQuestionIds], [["part-open"], ["part-slow"]]);
 	assert.deepEqual([third.action.examTimedOut, third.action.answers.length, third.action.timing.totalMs], [true, 2, 14_000]);
-	assert.deepEqual(fifth.action.answer, ["The Moon"]);
-	assert.match(sixth.params.reason, /does not match a choice/);
+	assert.deepEqual([fifth.action.answer, sixth.action.answer], [["The Moon"], "My walks to the harbour."]);
+	assert.match(seventh.params.reason, /does not match a choice/);
 	assert.equal(await app.close(), 0, app.errors());
 });

@@ -19,6 +19,21 @@ pub struct Evidence {
     note: str = "",
     /// For something the learner told of a reply: whether it says that they are lost.
     lost: Option<bool> = .None,
+    /// Answered with a hint, the material or the tutor at hand.
+    assisted: bool = false,
+}
+
+/// What the records of one topic say as they stand. Remarks are no part of it.
+@derive(Copy)
+struct TopicRecord {
+    /// The share that was right over the graded answers. `.None` before the first.
+    right: Option<f64>,
+    graded: u64,
+    /// How many of those were given with help.
+    assisted: u64,
+    /// Reviews of cards, which the learner rates.
+    reviews: u64,
+    last: Option<f64>,
 }
 
 pub struct TopicProfile {
@@ -32,6 +47,8 @@ pub struct TopicProfile {
     /// Trouble that the learner told of or the tutor found, never guessed from a score.
     troubles: Vec<str>,
     status: str,
+    /// The figures to show or tell anyone. Those above only choose what comes next.
+    record: TopicRecord,
 }
 
 /// The places of some things in the order of their times. What has the same time stays as it came.
@@ -54,10 +71,20 @@ priv fn mean_score(all: Vec<Evidence>) -> Option<f64> {
     if weight > 0.0 { .Some(to_one(score / weight)) } else { .None }
 }
 
+priv fn record_of(checks: Vec<Evidence>, reviews: Vec<Evidence>) -> TopicRecord {
+    let right: f64 = 0.0
+    let last: Option<f64> = .None
+    for one in checks { right += one.score }
+    for one in checks { last = .Some(std.num.max(last ?? one.at, one.at)) }
+    for one in reviews { last = .Some(std.num.max(last ?? one.at, one.at)) }
+    TopicRecord { right: if checks.is_empty() { .None } else { .Some(right / checks.len().to_f64()) }, graded: checks.len(), assisted: checks.count({ one => one.assisted }), reviews: reviews.len(), last }
+}
+
 priv fn profile_of(name: str, all: Vec<Evidence>) -> TopicProfile {
     let remarks = all.filter({ one => one.kind == .Remark })
     let checks = all.filter({ one => one.kind == .Quiz || one.kind == .Check })
     let reviews = all.filter({ one => one.kind == .Review })
+    let record = record_of(checks, reviews)
     let retention = mean_score(reviews)
     // A review says something about knowledge while nothing else does, but it must not drown out a direct check.
     let shown = if checks.is_empty() { reviews } else { checks }
@@ -82,7 +109,7 @@ priv fn profile_of(name: str, all: Vec<Evidence>) -> TopicProfile {
     let status = if mastery is .Some(known) {
         if known < 0.45 || (retention ?? 1.0) < 0.45 { "needs-review" } else if confidence >= 0.35 && known >= 0.75 && (retention ?? 1.0) >= 0.65 { "strong" } else { "developing" }
     } else if lost { "needs-review" } else { "insufficient" }
-    TopicProfile { topic: name.clone(), mastery, retention, confidence, count: all.len(), last, troubles: troubles[troubles.len() - std.num.min(troubles.len(), 3)..].to_vec(), status }
+    TopicProfile { topic: name.clone(), mastery, retention, confidence, count: all.len(), last, troubles: troubles[troubles.len() - std.num.min(troubles.len(), 3)..].to_vec(), status, record }
 }
 
 /// What is known about each topic, the one that was worked on last first.
@@ -109,9 +136,12 @@ pub fn derive_profiles(all: Vec<Evidence>) -> Vec<TopicProfile> {
 priv fn share_json(share: Option<f64>) -> str { if share is .Some(number) { number_text(number) } else { "null" } }
 
 pub fn TopicProfile.json(p: TopicProfile) -> str {
+    let record = fields_json([
+        ("right", share_json(p.record.right)), ("graded", "${p.record.graded}"), ("assisted", "${p.record.assisted}"), ("reviews", "${p.record.reviews}"), ("lastAt", share_json(p.record.last)),
+    ])
     fields_json([
         ("topic", json_text(p.topic)), ("mastery", share_json(p.mastery)), ("retention", share_json(p.retention)), ("confidence", number_text(p.confidence)), ("evidenceCount", "${p.count}"),
-        ("lastEvidenceAt", number_text(p.last)), ("reportedChallenges", json_texts(p.troubles)), ("status", json_text(p.status)),
+        ("lastEvidenceAt", number_text(p.last)), ("reportedChallenges", json_texts(p.troubles)), ("status", json_text(p.status)), ("record", record),
     ])
 }
 
@@ -148,7 +178,8 @@ priv fn LearnerWork.evidence(w: LearnerWork, feedback: Vec<std.json.Value>) -> V
     for quiz in w.quizzes { if quiz_credit(quiz) is .Some(score) { all.push(Evidence { topic: text_at(quiz, "topic"), kind: .Quiz, score, at: number_at(quiz, "createdAt"), weight: 1.2 }) } }
     for check in w.checks {
         let .Some(score) = field_of(check, "score").as_f64() else { continue }
-        all.push(Evidence { topic: text_at(check, "topic"), kind: .Check, score, at: number_at(check, "createdAt"), weight: if is_on(check, "assisted") { 0.3 } else { 0.8 }, note: text_at(check, "misconception") })
+        let assisted = is_on(check, "assisted")
+        all.push(Evidence { topic: text_at(check, "topic"), kind: .Check, score, at: number_at(check, "createdAt"), weight: if assisted { 0.3 } else { 0.8 }, note: text_at(check, "misconception"), assisted })
     }
     for review in w.reviews {
         let .Some(rating) = read_rating(field_of(review, "rating")) else { continue }

@@ -1,12 +1,15 @@
 /// Holds the lessons to what the other Keating apps do: rules recorded from the web app (`desktop/contract/rules`).
 namespace keating
 
-priv fn recorded(folder: str, name: str) -> std.json.Value needs { std.sys.Fs } {
-    std.json.Value.parse(std.sys.Fs.read_text("../contract/$folder/$name.json") ?? "") ?? .Null
+priv fn recorded(folder: str, name: str) -> std.json.Value needs { std.sys.Fs, std.test.Asserts } {
+    let whole = std.json.Value.parse(std.sys.Fs.read_text("../contract/$folder/$name.json") ?? "") ?? std.json.Value.Null
+    // Without its cases a test would pass and have tried nothing.
+    if whole.is_null() { std.test.fail_msg("There is no recording $folder/$name.json.") }
+    whole
 }
 
 /// Every recorded case of one function: its first argument, its second one, and what came of it.
-priv fn cases_of(name: str, call: str) -> Vec<(std.json.Value, std.json.Value, std.json.Value)> needs { std.sys.Fs } {
+priv fn cases_of(name: str, call: str) -> Vec<(std.json.Value, std.json.Value, std.json.Value)> needs { std.sys.Fs, std.test.Asserts } {
     let list = field_of(recorded("rules", name), "cases")
     let all: Vec<(std.json.Value, std.json.Value, std.json.Value)> = []
     for i in 0..list.len() {
@@ -83,7 +86,7 @@ test "lessons are named, listed and counted as in the web app" {
 }
 
 /// Where `mine` makes something else of a text than a recorded function does.
-priv fn other_words(name: str, call: str, mine: (str) -> str) -> Vec<str> needs { std.sys.Fs } {
+priv fn other_words(name: str, call: str, mine: (str) -> str) -> Vec<str> needs { std.sys.Fs, std.test.Asserts } {
     let all = cases_of(name, call)
     let problems: Vec<str> = if all.len() > 5 { [] } else { ["$call: there are only ${all.len()} cases."] }
     for (text, _, wanted) in all {

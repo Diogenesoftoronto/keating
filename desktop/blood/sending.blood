@@ -328,15 +328,22 @@ pub fn questions_deed(node: str, topic: str, questions: Vec<Question>, answers: 
 
 /// The answer to a question that stands alone.
 pub fn question_deed(q: Question, answer: Answer) -> Deed {
+    let words = "Answered: ${q.prompt}"
     let (kind, name, value) = match q.response(answer) {
-        // The contract has no place for words beside the choices, so words alone are left for the learner to say in the chat.
-        .Choice { chosen, .. } => ("choose-option", "optionIds", json_texts(chosen)),
+        .Choice { chosen, text } => {
+            let own = js_trim(text ?? "")
+            if chosen.is_empty() && !own.is_empty() { ("submit-answer", "answer", json_text(text ?? "")) } else {
+                // The recorded answer is the choice. What was written beside it would otherwise reach nobody.
+                if !own.is_empty() { words = "$words\nIn my own words: $own" }
+                ("choose-option", "optionIds", json_texts(chosen))
+            }
+        },
         .Text { answer: text } => ("submit-answer", "answer", json_text(text)),
         .Blanks { answers } => ("submit-answer", "answer", json_texts(answers)),
         .Order { items } => ("submit-answer", "answer", json_texts(items)),
         .Rows { rows } => ("submit-answer", "answer", rows_json(rows)),
     }
-    Deed { node: q.id.clone(), kind, fields: [(name, value)], words: "Answered: ${q.prompt}" }
+    Deed { node: q.id.clone(), kind, fields: [(name, value)], words }
 }
 
 /// What a tutor's verdicts on a quiz are filed under. Nearly every lesson calls its quiz `quiz`, so the document is part
