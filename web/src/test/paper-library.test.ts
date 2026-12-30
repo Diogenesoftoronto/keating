@@ -189,6 +189,9 @@ describe("the record of a paper", () => {
 		const merged = mergeProgress({ ...withMark(progress, "1-abstract", "checked"), notes: "Later." }, file);
 		expect(merged).toMatchObject({ key: "arxiv:1", startedAt: 10, notes: "From the file.\n\nLater.", marks: { "1-abstract": "checked", "2-methods": "lost" } });
 		expect(merged.keys).toEqual(["arxiv:1", "doi:10.1000/a", "file:abc"]);
+		// The paper read last can still hold the older answer to a question.
+		const right = withAnswer(progress, QUESTION, 1, false, 40);
+		expect(mergeProgress({ ...withAnswer(progress, QUESTION, 0, false, 10), studiedAt: 50 }, right).answers).toEqual(right.answers);
 	});
 
 	test("a section keeps its name", () => {
