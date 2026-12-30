@@ -197,7 +197,11 @@ impl RenderOnce for Picture {
         };
         let ask = |label: &'static str, glyph: Glyph| {
             let address = self.address.clone();
-            button(id("show"), label).small().glyph(glyph).on_click(move |_, _, cx| load(&address, cx))
+            button(id("show"), label).small().glyph(glyph).on_click(move |_, _, cx| {
+                // The text can stand on something that can be pressed itself, such as a flashcard.
+                cx.stop_propagation();
+                load(&address, cx);
+            })
         };
         let Some((site, pictures)) = known else {
             return ground.child(card("This picture is not available here.".into(), cx));
@@ -229,6 +233,7 @@ impl RenderOnce for Picture {
                 let always = {
                     let (site, address) = (site.clone(), self.address.clone());
                     button(id("always"), "Always from this site").small().ghost().on_click(move |_, _, cx| {
+                        cx.stop_propagation();
                         pictures.welcome(&site, cx);
                         load(&address, cx);
                     })

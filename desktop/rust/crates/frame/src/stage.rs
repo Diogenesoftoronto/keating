@@ -17,7 +17,7 @@ use keating_tutor::{
 use serde_json::Value;
 use tokio::runtime::Runtime;
 
-use crate::{ActiveKeating as _, Place, Screen, Services, Shell, keys, shell};
+use crate::{ActiveKeating as _, LastThings, Place, Screen, Services, Shell, keys, shell};
 
 /// The app of a test, with its own empty data folder.
 pub struct Theatre {
@@ -27,6 +27,7 @@ pub struct Theatre {
     pub visited: Rc<RefCell<Vec<String>>>,
     folder: tempfile::TempDir,
     pub runtime: Runtime,
+    last: LastThings,
 }
 
 impl Theatre {
@@ -43,6 +44,7 @@ impl Theatre {
             visited: Rc::default(),
             folder: tempfile::tempdir().expect("a folder for the test"),
             runtime: Runtime::new().expect("a runtime for the test"),
+            last: LastThings::default(),
         };
         let mut theatre = theatre.start(services, screens);
         let over = End::Completed.to_value(0);
@@ -67,7 +69,7 @@ impl Theatre {
         let visited = self.visited.clone();
         let browser = Rc::new(move |page: &str, _: &mut App| visited.borrow_mut().push(page.to_owned()));
         let (services, handle) = (Services { browser, ..services(&store) }, runtime.clone());
-        self.studio.cx.update(move |cx| crate::init(store, services, screens, handle, cx));
+        self.last = self.studio.cx.update(move |cx| crate::init(store, services, screens, handle, cx));
         self
     }
 
@@ -77,9 +79,17 @@ impl Theatre {
     }
 
     pub fn restart_with(self, services: impl FnOnce(&Store) -> Services, screens: &'static [Screen]) -> Self {
-        let Self { studio, memory, visited, folder, runtime } = self;
+        let Self { mut studio, memory, visited, folder, runtime, last } = self;
+        // As the program ends: first the window goes, then what the learner did last is saved.
+        let store = studio.cx.update(|cx| cx.keating().store.clone());
         drop(studio);
-        Self { studio: Studio::new(), memory, visited, folder, runtime }.start(services, screens)
+        runtime.block_on(async {
+            last.done().await;
+            // Some tests have a disk that takes nothing.
+            store.close().await.ok();
+        });
+        Self { studio: Studio::new(), memory, visited, folder, runtime, last: LastThings::default() }
+            .start(services, screens)
     }
 
     /// Runs something that waits for the disk or the network, such as a server that the test brings.
@@ -116,6 +126,14 @@ impl Theatre {
         let picture = self.studio.photograph(stage, "what-is-there-instead");
         let there = self.studio.names(stage).join("\n  ");
         panic!("this did not happen in ten seconds: {what}\nOn the page ({}):\n  {there}", picture.display());
+    }
+
+    /// Waits for the page that the app opens in the learner's browser, and takes it.
+    #[track_caller]
+    pub fn page(&mut self, stage: &Stage<Shell>) -> String {
+        let visited = self.visited.clone();
+        self.until(stage, "a page in the browser", move |_, _| !visited.borrow().is_empty());
+        self.visited.borrow_mut().pop().unwrap_or_default()
     }
 }
 

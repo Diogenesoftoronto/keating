@@ -1,5 +1,6 @@
 //! Keating's look and its controls, drawn natively.
 
+pub mod aloud;
 pub mod assets;
 pub mod button;
 pub mod chart;
@@ -24,6 +25,7 @@ pub mod viewport;
 pub mod waiting;
 pub mod words;
 
+pub use aloud::AloudExt;
 pub use assets::Assets;
 pub use button::{button, icon_button};
 pub use chart::ChartView;
@@ -37,7 +39,7 @@ pub use menu::{Entry, item, menu};
 pub use picture::picture;
 pub use prose::{one_line, prose, prose_state, set_prose, still_prose};
 pub use sheet::{confirm, sheet};
-pub use surface::{Status, app_bar, avatar, card, facts, key, meter, note, status_dot, sub_bar, warning};
+pub use surface::{Status, alarm, app_bar, avatar, card, facts, key, meter, note, status_dot, sub_bar, warning};
 pub use toolkit::set_look;
 pub use viewport::Viewport;
 pub use waiting::{empty, loading, loading_block};

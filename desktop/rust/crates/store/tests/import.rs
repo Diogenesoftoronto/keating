@@ -4,7 +4,13 @@
 
 mod profile;
 
-use std::{collections::BTreeMap, fs, path::PathBuf, sync::Arc};
+use std::{
+    collections::BTreeMap,
+    fs::{self, File},
+    path::PathBuf,
+    sync::Arc,
+    time::{Duration, SystemTime},
+};
 
 use keating_contracts::{
     activity::{Work, work},
@@ -55,6 +61,11 @@ impl Learner {
         profile::unpack(pack, state, self.folder.path());
     }
 
+    /// Where the page at this port has its databases.
+    fn databases(&self, port: u32) -> PathBuf {
+        self.folder.path().join(format!("IndexedDB/http_127.0.0.1_{port}.indexeddb.leveldb"))
+    }
+
     /// Starts the Rust app and waits until everything was taken over.
     async fn start(&self) -> (Store, Imported) {
         let store = self.memory.store(self.folder.path());
@@ -101,7 +112,20 @@ fn values(record: &Value, list: &str, field: &str) -> Vec<String> {
 
 #[tokio::test]
 async fn everything_comes_along_once() {
-    let learner = Learner::new();
+    // Copied to another computer, files have new times. Those say nothing about when a page was used.
+    for copied in [[43117, 43118], [43118, 43117]] {
+        let learner = Learner::new();
+        for (port, at) in copied.into_iter().zip([0, 60]) {
+            for file in fs::read_dir(learner.databases(port)).unwrap() {
+                let file = File::options().append(true).open(file.unwrap().path()).unwrap();
+                file.set_modified(SystemTime::now() + Duration::from_secs(at)).unwrap();
+            }
+        }
+        everything_comes_along(learner).await;
+    }
+}
+
+async fn everything_comes_along(learner: Learner) {
     let files = learner.files();
     let (store, imported) = learner.start().await;
     assert_eq!((imported.conversations, imported.unreadable), (3, 1));
@@ -270,10 +294,7 @@ async fn an_import_that_is_cut_off_begins_again() {
 #[tokio::test]
 async fn damage_in_one_page_does_not_stop_the_others() {
     let learner = Learner::new();
-    let page = |port: u32, file: &str| {
-        learner.folder.path().join(format!("IndexedDB/http_127.0.0.1_{port}.indexeddb.leveldb/{file}"))
-    };
-    fs::write(page(43117, "CURRENT"), "nonsense").unwrap();
+    fs::write(learner.databases(43117).join("CURRENT"), "nonsense").unwrap();
     fs::remove_dir_all(learner.folder.path().join("Local Storage")).unwrap();
     let (store, imported) = learner.start().await;
     assert_eq!((imported.unreadable, ids(&store, "goals").await), (1, vec!["goal-3".to_owned()]));

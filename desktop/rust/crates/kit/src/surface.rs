@@ -1,13 +1,13 @@
 //! Things that hold or show something: cards, bars, notes, meters, people.
 
 use gpui::{
-    AnyElement, App, Div, ElementId, Hsla, IntoElement, ParentElement, RenderOnce, SharedString, StyleRefinement,
+    AnyElement, App, Div, ElementId, Hsla, IntoElement, ParentElement, RenderOnce, Role, SharedString, StyleRefinement,
     Styled, Window, base, div, img, prelude::*, px, relative,
 };
 use smallvec::SmallVec;
 
 use crate::{
-    ActiveLook as _,
+    ActiveLook as _, AloudExt as _,
     dress::{BOLD, Dress as _, SEMIBOLD},
     glyph::{Glyph, icon},
     look::rem,
@@ -107,15 +107,21 @@ pub fn key(name: impl Into<SharedString>, cx: &App) -> Div {
 
 /// A remark under something, with an icon in front.
 pub fn note(remark: impl Into<SharedString>, cx: &App) -> Div {
-    remark_with(Glyph::Bulb, cx.colours().ink_soft, remark, cx)
+    remark_with(Glyph::Bulb, cx.colours().ink_soft, crate::words(remark).flex_1().min_w_0(), cx)
 }
 
 /// A remark that the learner should not overlook.
 pub fn warning(remark: impl Into<SharedString>, cx: &App) -> Div {
-    remark_with(Glyph::Alert, cx.colours().amber, remark, cx)
+    remark_with(Glyph::Alert, cx.colours().amber, crate::words(remark).flex_1().min_w_0(), cx)
 }
 
-fn remark_with(glyph: Glyph, colour: Hsla, remark: impl Into<SharedString>, cx: &App) -> Div {
+/// What went wrong with something that the learner did. A screen reader says it at once.
+pub fn alarm(trouble: impl Into<SharedString>, cx: &App) -> Div {
+    let trouble = crate::words(trouble).role(Role::Alert).flex_1().min_w_0().aloud_at_once();
+    remark_with(Glyph::Alert, cx.colours().amber, trouble, cx)
+}
+
+fn remark_with(glyph: Glyph, colour: Hsla, words: impl IntoElement, cx: &App) -> Div {
     let of = cx.colours();
     div()
         .flex()
@@ -128,7 +134,7 @@ fn remark_with(glyph: Glyph, colour: Hsla, remark: impl Into<SharedString>, cx: 
         .line_height(relative(1.45))
         .text_color(of.ink_soft)
         .child(div().flex_none().mt(px(2.0)).text_color(colour).child(icon(glyph)))
-        .child(crate::words(remark).flex_1().min_w_0())
+        .child(words)
 }
 
 /// How things stand, as a small shape that can be told apart without its colour.

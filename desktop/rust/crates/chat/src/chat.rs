@@ -23,8 +23,8 @@ use keating_frame::{
     browse, models, offline, plans::Proposal, sentence,
 };
 use keating_kit::{
-    ActiveLook as _, Entry, Glyph, button, choice, hint, icon_button, item, loading, loading_block, menu, named, rem,
-    segmented, warning,
+    ActiveLook as _, Entry, Glyph, alarm, button, choice, hint, icon_button, item, loading, loading_block, menu, named,
+    rem, segmented,
 };
 use keating_tutor::{offline::ID as OFFLINE, trouble::Kind};
 
@@ -531,7 +531,7 @@ impl Chat {
                 .flex_col()
                 .items_start()
                 .gap(rem(0.4))
-                .child(warning(trouble, cx))
+                .child(alarm(trouble, cx))
                 .child(again)
                 .into_any_element();
         }
@@ -862,7 +862,7 @@ impl Render for Chat {
             .flex()
             .flex_col()
             .bg(of.paper)
-            .children(self.problem.clone().or(not_saved).map(|problem| div().px(rem(0.8)).child(warning(problem, cx))))
+            .children(self.problem.clone().or(not_saved).map(|problem| div().px(rem(0.8)).child(alarm(problem, cx))))
             .child(div().flex_1().min_h_0().child(page))
             .child(
                 div().flex_none().flex().justify_center().px(rem(0.8)).pb(rem(0.5)).child(

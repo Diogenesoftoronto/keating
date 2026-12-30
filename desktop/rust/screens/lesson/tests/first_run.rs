@@ -155,7 +155,7 @@ fn a_new_learner_signs_in() {
     theatre.studio.photograph_both(&stage, "first-run-2-model");
     theatre.studio.click(&stage, "Sign in or create an account");
     theatre.until(&stage, "the browser", has("Cancel"));
-    let page = theatre.visited.borrow_mut().pop().expect("the app opened a page");
+    let page = theatre.page(&stage);
     theatre.runtime.block_on(server.visit(&page)).expect("the page answers");
     theatre.until(&stage, "how to teach", has("How should Keating teach you?"));
     // Back, and the learner sees who answers.

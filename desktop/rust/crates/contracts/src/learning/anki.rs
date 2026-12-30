@@ -5,6 +5,7 @@
 
 mod card;
 mod collection;
+mod interests;
 mod lines;
 
 use std::{
@@ -19,6 +20,7 @@ use unicode_normalization::UnicodeNormalization as _;
 
 pub use card::{NoteType, gap_numbers, html_to_text, plain_sides};
 pub use collection::{Collection, Note, collection};
+pub use interests::{Interest, Joined, interests};
 pub use lines::{parse_text, to_text};
 
 use super::cards::{Card, Deck, NEVER_DUE, Schedule, Sides};

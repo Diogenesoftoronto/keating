@@ -89,9 +89,11 @@ impl QuestionView {
         };
         let words = is_written.then(|| {
             let written = draft.text.clone();
-            cx.new(|cx| {
-                TextareaState::new(window, cx).auto_grow(3, 10).placeholder("Type your answer").default_value(written)
-            })
+            let placeholder = match &answer {
+                Answer::Choice { .. } => "Your own answer, or why you chose that",
+                _ => "Type your answer",
+            };
+            cx.new(|cx| TextareaState::new(window, cx).auto_grow(3, 10).placeholder(placeholder).default_value(written))
         });
         if let Some(words) = &words {
             fields.push(cx.subscribe(words, |this, words, event: &InputEvent, cx| {
@@ -225,19 +227,18 @@ impl QuestionView {
     fn send(&mut self, cx: &mut Context<Self>) {
         if self.is_alone && !self.is_locked && self.is_ready() {
             self.is_locked = true;
-            cx.emit(Act {
-                node: self.question.id.clone(),
-                deed: Deed::from(self.answer()),
-                sentence: format!("Answered: {}", self.question.prompt),
-            });
+            let answer = self.answer();
+            let sentence = self.question.answered(&answer);
+            cx.emit(Act { node: self.question.id.clone(), deed: Deed::from(answer), sentence });
             cx.notify();
         }
     }
 
-    /// A letter or a number chooses, Enter goes on.
+    /// A letter or a number chooses, Enter goes on. Whoever writes beside the choices means the letter.
     fn press(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let keystroke = &event.keystroke;
-        if self.is_locked || event.is_held || keystroke.modifiers.modified() {
+        let is_writing = self.words.as_ref().is_some_and(|words| words.focus_handle(cx).is_focused(window));
+        if self.is_locked || is_writing || event.is_held || keystroke.modifiers.modified() {
             return;
         }
         if keystroke.key == "enter" {
