@@ -34,7 +34,6 @@ pub(crate) struct Checkpoint {
     pub messages: Vec<Message>,
 }
 
-/// What a checkpoint has that the saved conversation does not.
 #[derive(Debug, PartialEq)]
 pub(crate) enum More {
     Nothing,
@@ -87,28 +86,30 @@ impl Checkpoint {
         let fields = [("id", json!(model)), ("name", json!(model)), ("provider", json!(provider)), ("api", json!(api))];
         Model::new(fields.map(|(name, value)| (name.to_owned(), value)).into_iter().collect::<Map<_, _>>())
     }
+}
 
-    /// Compares by what was said: the copies have other times, and only one has the notes of the app.
-    pub fn more_than(&self, saved: &[Message]) -> More {
-        // Up to here both are the same.
-        let (mut ours, mut theirs) = (0, 0);
-        for (index, message) in saved.iter().enumerate().filter(|(_, message)| counts(message)) {
-            if let Some(at) = self.messages[theirs..].iter().position(|other| is_same(message, other)) {
-                (ours, theirs) = (index + 1, theirs + at + 1);
-            }
+/// What another copy of a conversation has that the saved one does not. This
+/// compares by what was said: the copies can have other times, and only one of
+/// them the notes of the app.
+pub(crate) fn more(copy: &[Message], saved: &[Message]) -> More {
+    // Up to here both are the same.
+    let (mut ours, mut theirs) = (0, 0);
+    for (index, message) in saved.iter().enumerate().filter(|(_, message)| counts(message)) {
+        if let Some(at) = copy[theirs..].iter().position(|other| is_same(message, other)) {
+            (ours, theirs) = (index + 1, theirs + at + 1);
         }
-        let rest = &self.messages[theirs..];
-        let Some(next) = rest.iter().find(|message| counts(message)) else { return More::Nothing };
-        // The last answer can have been saved while it still arrived.
-        let is_beginning = |message: &Message| {
-            [message, next].map(Message::role) == [Role::Assistant; 2] && text(next).starts_with(&text(message))
-        };
-        if saved[ours..].iter().any(|message| counts(message) && !is_beginning(message)) {
-            return More::Apart;
-        }
-        let notes = saved[ours..].iter().filter(|message| message.role() == Role::Other);
-        More::After(saved[..ours].iter().chain(notes).chain(rest).cloned().collect())
     }
+    let rest = &copy[theirs..];
+    let Some(next) = rest.iter().find(|message| counts(message)) else { return More::Nothing };
+    // The last answer can have been saved while it still arrived.
+    let is_beginning = |message: &Message| {
+        [message, next].map(Message::role) == [Role::Assistant; 2] && text(next).starts_with(&text(message))
+    };
+    if saved[ours..].iter().any(|message| counts(message) && !is_beginning(message)) {
+        return More::Apart;
+    }
+    let notes = saved[ours..].iter().filter(|message| message.role() == Role::Other);
+    More::After(saved[..ours].iter().chain(notes).chain(rest).cloned().collect())
 }
 
 /// Whether the released Electron app was unable to save this conversation: it

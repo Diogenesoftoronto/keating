@@ -17,11 +17,7 @@ use std::{
     time::UNIX_EPOCH,
 };
 
-use keating_contracts::{
-    json,
-    learning::merge::{self, Merged},
-    text,
-};
+use keating_contracts::text;
 use keating_core::failure::{Failure, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -36,10 +32,10 @@ use crate::{
         v8::Js,
     },
     keys::Keys,
-    learning::{Desk, KINDS, LEARNER_STATE, Learning, is_removed, name_of},
+    learning::{Desk, KINDS, LEARNER_STATE, Learning, is_removed, name_of, sum},
     sessions::Sessions,
     settings::{Entry, Settings},
-    writer::{Change, MAX_VALUE, Writer},
+    writer::{Change, Writer, takes},
 };
 
 const IMPORTS: &str = "imports";
@@ -93,10 +89,6 @@ pub(crate) struct Importer {
     pub settings: Settings,
 }
 
-fn sum(value: &Value) -> String {
-    text::hash(&json::canonical(value))
-}
-
 impl Importer {
     pub async fn run(&self, keys: &Keys) -> Result<Imported> {
         if !self.profile.join("IndexedDB").exists() && !self.profile.join("Local Storage").exists() {
@@ -145,9 +137,9 @@ impl Importer {
                 self.take_chats(contents, seen, imported).await;
             } else if KINDS.contains(&kind.as_str()) {
                 let records = contents.entries.into_iter().filter_map(|entry| entry.value.into_json());
-                let (records, too_large): (Vec<_>, Vec<_>) =
-                    records.partition(|record| record.to_string().len() <= MAX_VALUE);
-                imported.unreadable += too_large.len();
+                let is_usable = |record: &Value| name_of(&kind, record).is_some_and(|name| takes(&name, record));
+                let (records, others): (Vec<_>, Vec<_>) = records.partition(is_usable);
+                imported.unreadable += others.len();
                 work.push((kind, records));
             }
         }
@@ -263,29 +255,13 @@ fn take_record(desk: &mut Desk, kind: &str, theirs: Value, seen: &mut Seen) -> b
         return false;
     }
     let time = |record: &Value| record["updatedAt"].as_f64().or(record["createdAt"].as_f64()).unwrap_or_default();
-    let taken = match desk.saved(kind, &id) {
-        None => theirs,
-        Some(mark) if is_removed(mark) => {
-            // Removed here. It comes back only when Electron changed it after that.
-            if time(&theirs) <= mark["removedAt"].as_f64().unwrap_or(f64::INFINITY) {
-                return false;
-            }
-            theirs
-        }
+    match desk.saved(kind, &id) {
+        // Removed here. It comes back only when Electron changed it after that.
+        Some(mark) if is_removed(mark) && time(&theirs) <= mark["removedAt"].as_f64().unwrap_or(f64::INFINITY) => false,
         // Nobody changed it here since the last import.
-        Some(ours) if kind != LEARNER_STATE && Some(sum(ours)) == last => theirs,
-        Some(ours) => match merge::records(kind, ours, &theirs) {
-            Merged::Ours => return false,
-            Merged::One(record) => record,
-            Merged::Both => {
-                let mut other = theirs;
-                other["id"] = format!("{id}~{sum_now}").into();
-                other
-            }
-        },
-    };
-    desk.put(kind, taken);
-    true
+        Some(ours) if kind != LEARNER_STATE && Some(sum(ours)) == last => desk.put(kind, theirs),
+        _ => desk.join(kind, theirs),
+    }
 }
 
 /// Whether a text of the local storage is the learner's, and not a sign-in that

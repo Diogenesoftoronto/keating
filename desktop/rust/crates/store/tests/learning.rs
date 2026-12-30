@@ -4,11 +4,12 @@
 
 use std::sync::Arc;
 
-use keating_cases::{Args, contract, gives, hold, list};
+use keating_cases::{Args, contract, gives, hold, list, tries};
 use keating_contracts::{
     activity::{Deed, Work},
     document::Document,
     learning::{cards::Deck, state::Belief, words::Signal},
+    model::Model,
     question::Grade,
     srs::Rating,
     time,
@@ -207,6 +208,34 @@ async fn lesson(document: Document, steps: Vec<Value>) -> Value {
     let result = json!({ "done": done, "saved": saved(&store, &KINDS).await });
     store.close().await.unwrap();
     result
+}
+
+/// What is there after an empty app took in a file.
+async fn carried(file: &Value) -> Result<Value> {
+    let folder = tempfile::tempdir().unwrap();
+    let memory = Arc::new(Memory::default());
+    memory.set_time(0);
+    let store = memory.store(folder.path());
+    let path = folder.path().join("file.json");
+    std::fs::write(&path, file.to_string()).unwrap();
+    let models =
+        read::<Vec<Model>>(&json!([file["sessions"][0]["data"]["model"].as_object().cloned().unwrap_or_default()]));
+    store.bring_in(&path, &models).await?;
+    let ids = list(&file["sessions"]).iter().map(|session| session["data"]["id"].as_str().unwrap());
+    let sessions: Vec<_> = ids.map(|id| memory.get("sessions-metadata", id).unwrap()).collect();
+    let saved = saved(&store, &KINDS).await;
+    store.close().await.unwrap();
+    Ok(json!({ "sessions": sessions, "saved": saved }))
+}
+
+#[test]
+fn both_apps_find_the_same_in_a_file() {
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    hold("portable-data", |_, args: &Args, _| {
+        // This app says it in a sentence for the learner.
+        let refused = |_| "Unsupported Keating portable data bundle.".to_owned();
+        tries(runtime.block_on(carried(&args.get(0))).map_err(refused))
+    });
 }
 
 #[test]
