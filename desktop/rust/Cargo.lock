@@ -4278,6 +4278,7 @@ dependencies = [
  "gpui-kit",
  "keating-activities",
  "keating-contracts",
+ "keating-frame",
  "keating-kit",
  "serde_json",
 ]
@@ -4313,6 +4314,7 @@ dependencies = [
  "gpui-kit",
  "keating-activities",
  "keating-contracts",
+ "keating-core",
  "keating-frame",
  "keating-kit",
  "keating-tutor",
@@ -4391,6 +4393,7 @@ version = "0.0.0"
 dependencies = [
  "gpui-kit",
  "keating-cases",
+ "keating-contracts",
  "ratex-katex-fonts",
  "ratex-layout",
  "ratex-parser",
@@ -4427,6 +4430,7 @@ dependencies = [
  "keating-frame",
  "keating-kit",
  "keating-screen-lesson",
+ "keating-store",
  "keating-tutor",
  "serde_json",
  "tokio",
@@ -4442,6 +4446,7 @@ dependencies = [
  "keating-contracts",
  "keating-core",
  "keating-store",
+ "mime_guess",
  "serde",
  "serde_json",
  "snap",
@@ -4454,6 +4459,7 @@ name = "keating-tutor"
 version = "0.0.0"
 dependencies = [
  "base64 0.23.1",
+ "flate2",
  "getrandom 0.4.4",
  "jiff 1.1.1",
  "keating-cases",

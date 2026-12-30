@@ -177,6 +177,15 @@ impl QuestionView {
         self.draft.is_ready(&self.question)
     }
 
+    /// Takes the keyboard, so that a letter chooses and Enter goes on.
+    pub(crate) fn focus(&self, window: &mut Window, cx: &mut Context<Self>) {
+        window.focus(&self.focus, cx);
+    }
+
+    pub(crate) fn has_focus(&self, window: &Window, cx: &App) -> bool {
+        self.focus.contains_focused(window, cx)
+    }
+
     pub(crate) fn set_locked(&mut self, is_locked: bool, cx: &mut Context<Self>) {
         self.is_locked = is_locked;
         cx.notify();
@@ -220,7 +229,7 @@ impl QuestionView {
     }
 
     /// A letter or a number chooses, Enter goes on.
-    fn press(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+    fn press(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let keystroke = &event.keystroke;
         if self.is_locked || event.is_held || keystroke.modifiers.modified() {
             return;
@@ -243,6 +252,8 @@ impl QuestionView {
             cx.stop_propagation();
             let id = choice.id.clone();
             self.choose(&id, cx);
+            // Otherwise Enter would choose again what had the keyboard before.
+            window.focus(&self.focus, cx);
         }
     }
 

@@ -1,5 +1,7 @@
 import type { SessionData, SessionMetadata } from "../types/session";
 import { sessionModelMetadata, sessionPreview, sessionSearchText, sessionUsage } from "../hooks/session-metadata";
+import { modelsForImportedChats } from "../lib/model-catalog";
+import { chatSubject } from "./chat-home";
 import type { KeatingStorageImportResult, KeatingStoragePortableData } from "./storage";
 import type { KeatingSandboxPortableBundle } from "./sandbox-export";
 import { getInitPromise, keatingStorage, sessions } from "../hooks/keating-storage";
@@ -36,7 +38,7 @@ export interface KeatingPortableImportResult extends KeatingStorageImportResult 
 function metadataForSession(data: SessionData, existing?: Partial<SessionMetadata>): SessionMetadata {
 	return {
 		id: data.id,
-		...(data.documentId ? { documentId: data.documentId } : {}),
+		...chatSubject(data),
 		title: data.title,
 		parentSessionId: data.parentSessionId,
 		forkedAt: data.forkedAt,
@@ -99,9 +101,11 @@ export async function buildKeatingPortableDataBundle(options: { includeSandbox?:
 export async function importKeatingPortableDataBundle(bundle: KeatingPortableDataBundle): Promise<KeatingPortableImportResult> {
 	const parsed = parseKeatingPortableDataBundle(bundle);
 	await getInitPromise();
+	const modelFor = await modelsForImportedChats();
 	let sessionCount = 0;
 	for (const session of parsed.sessions ?? []) {
-		await sessions.save(session.data, metadataForSession(session.data, session.metadata));
+		// The list goes on naming the model that wrote the chat.
+		await sessions.save({ ...session.data, model: modelFor(session.data.model) }, metadataForSession(session.data, session.metadata));
 		sessionCount += 1;
 	}
 	const storageResult = await keatingStorage.importPortableData(parsed.storage);

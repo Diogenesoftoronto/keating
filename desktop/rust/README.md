@@ -64,7 +64,8 @@ that reads its answers from a list.
 
 A screen draws with `keating_kit` and begins with an `app_bar(…)` that ends in `everywhere(cx)`. It reads and writes through
 `cx.keating().store`. Work that waits for the disk or the network goes through `work(future, cx)`, and its failure is shown
-with `sentence(failure, "…")`. Colours come from `cx.colours()`, sizes from `rem(…)`: one `rem` of the web app's style sheets,
+with `sentence(failure, "…")`. Links go through `browse(address, cx)`: a page of the web opens in the learner's browser, and
+nothing else opens. Colours come from `cx.colours()`, sizes from `rem(…)`: one `rem` of the web app's style sheets,
 so measures can be copied from there. Give everything a name for a screen reader; the tests find it by the same name.
 
 ## A conversation beside it
@@ -121,7 +122,9 @@ fn a_learner_finds_a_lesson_again() {
 ```
 
 `theatre.connect()` gives the learner a key, so that a chat can begin. In the place of `Script`, `Play` has a tutor that also uses
-tools, and `stage::last_answer(cx)` is what it said last.
+tools, and `stage::last_answer(cx)` is what it said last. `Theatre::with(|store| Services { .. }, &SCREENS)` has more than a tutor:
+an account (`Services::at` with `keating_tutor::fake::FakeNotOrganic`), a search of the web, a workspace. `theatre.visited` has the
+pages that the app opened in the browser, and `theatre.finish(task)` waits for a task of the app.
 
 `photograph_both` writes `library-light.png` and `library-dark.png` to `$KEATING_PICTURES`. `studio.choose` tries more
 contrast, larger text, the reading typeface and the other two colour schemes. The features of a screen's tests come from
@@ -163,7 +166,6 @@ The app starts one Node process (`desktop/contract/host`) for what is not writte
 
 - The screens for review, courses, codebases, papers, memory, progress, settings and games.
 - Most activities. A lesson shows questions, quizzes and remarks, and says so where it cannot show something.
-- Signing in with an account instead of a key.
 - A way of teaching that the learner adopted from Keating's own trials. The tutor teaches in the usual one.
 - Pages that the tutor writes in HTML. They cannot be drawn without a browser; they are meant to open in the learner's own.
 - Speech, and the sounds of the web app.

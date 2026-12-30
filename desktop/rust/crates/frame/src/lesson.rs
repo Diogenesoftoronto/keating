@@ -8,7 +8,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-use gpui::{App, AppContext as _, AsyncApp, Context, Entity, EventEmitter, SharedString, Task, WeakEntity};
+use gpui::{
+    App, AppContext as _, AsyncApp, Context, Entity, EventEmitter, SharedString, Task, TaskExt as _, WeakEntity,
+};
 use keating_contracts::{
     activity::{
         keep::{REPAIRS_KEY, Repairs},
@@ -27,7 +29,7 @@ use keating_tutor::{
     answers::Boxed,
     conversation::{Brief, Conversation, Desk, Event, Setup},
     titles,
-    trouble::Trouble,
+    trouble::{Kind, Trouble},
 };
 use serde::Deserialize as _;
 
@@ -187,6 +189,11 @@ impl Lesson {
         self.conversation.model()
     }
 
+    /// Whether there is anybody to ask in this lesson.
+    pub fn has_model(&self) -> bool {
+        !self.model().0.id().is_empty()
+    }
+
     /// The next step is made with this model.
     pub fn choose(&mut self, model: Model, thinking: ThinkingLevel, cx: &mut Context<Self>) {
         self.conversation.choose(model, thinking);
@@ -272,6 +279,10 @@ impl Lesson {
             Event::ToolStarted { .. } => return,
             Event::Rewound(count) => self.rewind(count),
             Event::Resting(trouble) => {
+                if trouble.as_ref().is_some_and(|trouble| trouble.kind == Kind::SignIn) {
+                    // The learner is not signed in any more.
+                    crate::keys::refresh(cx).detach_and_log_err(cx);
+                }
                 (self.mood, self.trouble) = (Mood::Resting, trouble);
                 self.save(cx);
                 self.save_remarks(cx);
@@ -538,19 +549,31 @@ impl Lessons {
             return Task::ready(Ok(Some(lesson)));
         }
         let (store, id, beside) = (cx.keating().store.clone(), id.to_owned(), beside.cloned());
-        let reading = work(async move { store.sessions().get(&id).await }, cx);
+        let reading = work(async move { tokio::try_join!(store.sessions().get(&id), store.providers().all()) }, cx);
         cx.spawn(async move |cx: &mut AsyncApp| {
-            let Some(mut session) = reading.await? else { return Ok(None) };
+            let (Some(mut session), servers) = reading.await? else { return Ok(None) };
             if let Some(subject) = &beside {
                 session = about(session, subject);
             }
             Ok(Some(cx.update(|cx| {
-                let model = session.model().or_else(|| crate::models::chosen(cx).map(|(model, _)| model));
+                let model = session.model().and_then(|saved| crate::models::of_lesson(&saved, &servers));
+                let model = model.or_else(|| crate::models::chosen(cx).map(|(model, _)| model));
                 let thinking = session.thinking_level();
+                // Without anybody to ask it can still be read. `find_models` gives it a model later.
                 let model = model.unwrap_or_else(|| Model::new(Default::default()));
                 Self::keep(session, model, thinking, beside.as_ref(), cx)
             })))
         })
+    }
+
+    /// Gives a model to the lessons that were opened while there was nobody to ask.
+    pub(crate) fn find_models(cx: &mut App) {
+        let Some((model, thinking)) = crate::models::chosen(cx) else { return };
+        for lesson in cx.keating().lessons.read(cx).open.clone() {
+            if !lesson.read(cx).has_model() {
+                lesson.update(cx, |lesson, cx| lesson.choose(model.clone(), thinking, cx));
+            }
+        }
     }
 
     /// Begins a new lesson. It is saved with the first message.
@@ -581,17 +604,14 @@ impl Lessons {
     }
 
     /// Notes for every open lesson that the learner left it, because the app ends.
-    pub(crate) fn leave_all(cx: &mut App) -> Task<()> {
+    pub(crate) fn leave_all(cx: &App) -> impl Future<Output = ()> + Send + use<> {
         let open = cx.keating().lessons.read(cx).open.iter();
         let leaving: Vec<_> = open.map(|lesson| lesson.read(cx).leave(cx)).collect();
-        work(
-            async move {
-                for leaving in leaving {
-                    leaving.await;
-                }
-            },
-            cx,
-        )
+        async move {
+            for leaving in leaving {
+                leaving.await;
+            }
+        }
     }
 }
 

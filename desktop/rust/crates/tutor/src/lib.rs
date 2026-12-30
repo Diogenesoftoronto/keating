@@ -13,6 +13,7 @@ pub mod clock;
 pub mod conversation;
 #[cfg(feature = "fake")]
 pub mod fake;
+mod frames;
 mod hash;
 pub mod history;
 mod json;

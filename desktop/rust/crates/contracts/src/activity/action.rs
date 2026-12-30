@@ -169,7 +169,7 @@ pub struct TaskWork {
 }
 
 /// A file that belongs to a piece of work. The file itself stays on this device.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Attachment {
     pub id: String,
@@ -548,21 +548,27 @@ impl Deed {
 }
 
 impl Attachment {
+    /// The most that one file can have, in bytes.
+    pub const MAX_SIZE: u64 = 25 * 1024 * 1024;
+    /// The longest name of a file, in the units of JavaScript.
+    pub const MAX_NAME: usize = 255;
+
     pub fn read(value: &Value) -> Option<Self> {
-        const MAX_SIZE: u64 = 25 * 1024 * 1024;
         let attachment = record(value, |fields| {
             Some(Self {
                 id: fields.get("id", id)?,
-                name: fields.get("name", text(255))?,
+                name: fields.get("name", text(Self::MAX_NAME))?,
                 mime_type: fields.get("mimeType", text(160))?,
-                size_bytes: fields.get("sizeBytes", within(1, MAX_SIZE))?,
+                size_bytes: fields.get("sizeBytes", within(1, Self::MAX_SIZE))?,
             })
         })?;
-        let is_named = attachment
-            .id
-            .strip_prefix("attachment_")
-            .is_some_and(|name| name.len() == 32 && name.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f')));
-        is_named.then_some(attachment)
+        Self::is_id(&attachment.id).then_some(attachment)
+    }
+
+    /// Whether Keating gives such names. They are safe as the name of a file.
+    pub fn is_id(text: &str) -> bool {
+        text.strip_prefix("attachment_")
+            .is_some_and(|name| name.len() == 32 && name.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f')))
     }
 }
 

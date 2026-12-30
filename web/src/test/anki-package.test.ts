@@ -1,4 +1,6 @@
 import { describe, expect, it } from "bun:test";
+import { unzipSync } from "fflate";
+import initSqlJs from "sql.js";
 
 import { ankiHtmlToText, buildAnkiPackage, buildAnkiTsv, mergeAnkiDeck, parseAnkiPackage, parseAnkiText } from "../keating/anki-package";
 import { applyReview, MS_PER_DAY as DAY } from "../keating/srs";
@@ -39,6 +41,49 @@ describe("Anki package portability", () => {
 		const secondImport = await parseAnkiPackage(secondBytes, NOW + 5_000);
 		expect(secondImport.decks[0].anki).toEqual(imported.decks[0].anki);
 		expect(secondImport.decks[0].cards.map((card) => card.anki)).toEqual(imported.decks[0].cards.map((card) => card.anki));
+	});
+
+	it("writes a collection that Anki's own import accepts", async () => {
+		const SQL = await initSqlJs();
+		const db = new SQL.Database(unzipSync(await buildAnkiPackage([sampleDeck()], NOW))["collection.anki21"]);
+		const [version, conf, models, decks, options] = db.exec("SELECT ver, conf, models, decks, dconf FROM col")[0].values[0];
+		db.close();
+		// Anki's import upgrades a collection of version 11, and refuses it when one of these is missing.
+		expect(version).toBe(11);
+		expect(JSON.parse(conf as string)).toMatchObject({ schedVer: 2, sched2021: true });
+		const [deck] = Object.values(JSON.parse(decks as string)) as object[];
+		for (const name of ["id", "mod", "name", "usn", "collapsed", "desc", "dyn", "conf", "lrnToday", "revToday", "newToday", "timeToday"]) expect(deck).toHaveProperty(name);
+		const [choices] = Object.values(JSON.parse(options as string)) as object[];
+		for (const name of ["id", "mod", "name", "usn", "maxTaken", "autoplay", "timer", "replayq", "new", "rev", "lapse"]) expect(choices).toHaveProperty(name);
+		const [model] = Object.values(JSON.parse(models as string)) as object[];
+		for (const name of ["id", "name", "type", "mod", "usn", "sortf", "tmpls", "flds"]) expect(model).toHaveProperty(name);
+	});
+
+	it("keeps signs of HTML, line breaks and indentation in the text of a card", async () => {
+		const deck = sampleDeck();
+		deck.cards[0] = { ...deck.cards[0], front: "Is a < b && b > a?\n\tif (a &lt; b)", back: "for i in x:\n    print(i)\n\n<br> is a tag" };
+		const { decks } = await parseAnkiPackage(await buildAnkiPackage([deck], NOW), NOW);
+		expect(decks[0].cards[0]).toMatchObject({ front: deck.cards[0].front, back: deck.cards[0].back });
+	});
+
+	it("counts days as Anki does, from four in the morning by the learner's clock", async () => {
+		const at = (day: number, hour: number) => Date.UTC(2026, 7, day, hour);
+		const dueDays = async (now: number, minutesWest: number, moments: number[]) => {
+			const deck = sampleDeck();
+			deck.cards = moments.map((dueAt, index) => ({ ...deck.cards[0], id: `c${index}`, srs: { ...deck.cards[0].srs, dueAt } }));
+			const { decks } = await parseAnkiPackage(await buildAnkiPackage([deck], now, minutesWest), now);
+			return decks[0].cards.map((card) => card.srs.dueAt);
+		};
+		expect(await dueDays(at(3, 12), 0, [at(4, 3), at(4, 5), at(5, 23)])).toEqual([at(3, 4), at(4, 4), at(5, 4)]);
+		// In New York it is still the evening of the second.
+		expect(await dueDays(at(3, 3), 240, [at(3, 7), at(3, 9)])).toEqual([at(2, 8), at(3, 8)]);
+	});
+
+	it("keeps both cards of one imported note", async () => {
+		const deck = sampleDeck();
+		deck.cards = deck.cards.map((card, index) => ({ ...card, anki: { noteGuid: "guid", noteId: 7, cardId: 70 + index, deckId: 5 } }));
+		const { decks } = await parseAnkiPackage(await buildAnkiPackage([deck], NOW), NOW);
+		expect(decks[0].cards.map((card) => card.anki?.noteGuid)).toEqual(["guid", "keating-c2"]);
 	});
 
 	it("turns Anki HTML and cloze notes into inert review text", () => {

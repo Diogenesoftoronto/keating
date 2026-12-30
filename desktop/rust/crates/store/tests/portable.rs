@@ -4,6 +4,7 @@
 use std::{fs, path::PathBuf, sync::Arc};
 
 use keating_contracts::{
+    activity::keep::TaskDraft,
     chat_home::Home,
     learning::words::Signal,
     model::{Model, ThinkingLevel},
@@ -116,11 +117,19 @@ async fn everything_goes_to_another_computer() {
     learning.save_feedback(Signal::ThumbsUp, reaction, Some("c1")).await.unwrap();
     old.store.activities().set("keating:exam:c1:quiz", r#"{"q1":"b"}"#).await.unwrap();
     old.store.settings().set_text("theme", "dark").await.unwrap();
+    let notes = old.folder.path().join("notes.txt");
+    fs::write(&notes, "Moon").unwrap();
+    let file = old.store.files().add(&notes).await.unwrap();
+    let draft = TaskDraft { submission: "The sea".into(), attachments: vec![file.clone()], ..TaskDraft::default() };
+    old.store.tasks().keep("doc", "essay", None, draft).await.unwrap();
+    old.store.tasks().put("course-account-adoption:local_1", &"did:plc:learner").await.unwrap();
 
     let exported = old.store.export(&old.file()).await.unwrap();
-    assert_eq!(exported, Exported { conversations: 2, records: 19 });
+    assert_eq!(exported, Exported { conversations: 2, records: 20, files_left: 1 });
     let text = fs::read_to_string(old.file()).unwrap();
-    assert!(!text.contains("searchText") && !text.contains("dark"), "{text}");
+    for private in ["searchText", "dark", "did:plc"] {
+        assert!(!text.contains(private), "{private}: {text}");
+    }
     #[cfg(unix)]
     {
         let mode = std::os::unix::fs::PermissionsExt::mode(&fs::metadata(old.file()).unwrap().permissions());
@@ -128,9 +137,11 @@ async fn everything_goes_to_another_computer() {
     }
 
     let added = new.bring_in(&text).await;
-    assert_eq!(added, Added { conversations: 2, records: 21, ..Added::default() }, "with the learner and an activity");
+    assert_eq!(added, Added { conversations: 2, records: 22, ..Added::default() }, "with the learner and an activity");
     assert_eq!(new.everything().await, old.everything().await);
     assert_eq!(new.memory.get("sessions", "c1"), old.memory.get("sessions", "c1"));
+    assert_eq!(new.store.tasks().open("doc", "essay", None).await, old.store.tasks().open("doc", "essay", None).await);
+    assert_eq!(new.store.files().place(&file.id), None, "only its name came along");
     let summary = new.memory.get("sessions-metadata", "c1").unwrap();
     assert_eq!(Some(summary), old.memory.get("sessions-metadata", "c1"), "the texts for a search are there again");
 
@@ -161,6 +172,10 @@ async fn work_on_both_computers_is_joined() {
     learning.put("goals", goal("new-there", "older here", 3)).await.unwrap();
     learning.put("lesson-plans", json!({ "id": "plan", "content": "ours" })).await.unwrap();
     here.store.activities().set("keating:exam:l:q", "three answers").await.unwrap();
+    let draft = |text: &str, minute: u32| json!({ "submission": text, "notes": {}, "savedAt": format!("2026-08-25T10:{minute:02}:00.000Z") });
+    let (letter, essay) = (r#"["draft","doc","letter",0]"#, r#"["draft","doc","essay",0]"#);
+    here.store.tasks().put(letter, &draft("later here", 30)).await.unwrap();
+    here.store.tasks().put(essay, &draft("earlier here", 30)).await.unwrap();
 
     let mut renamed = chat("renamed-there", &["a"], 30);
     renamed.rename("A better title", false, "2026-08-25T10:40:00.000Z");
@@ -178,9 +193,10 @@ async fn work_on_both_computers_is_joined() {
         "lessonPlans": [{ "id": "plan", "content": "theirs" }],
     });
     content["activities"] = json!({ "keating:exam:l:q": "two answers", "keating:exam:l:r": "one", "theme": "dark" });
+    content["tasks"] = json!({ letter: draft("earlier there", 20), essay: draft("later there", 40) });
     let text = content.to_string();
     let added = here.bring_in(&text).await;
-    assert_eq!((added.conversations, added.records, added.unreadable), (5, 3, 0));
+    assert_eq!((added.conversations, added.records, added.unreadable), (5, 5, 0));
 
     let chats = here.chats().await;
     let copy = chats.iter().find(|(id, ..)| id.starts_with("apart~")).unwrap().clone();
@@ -206,6 +222,13 @@ async fn work_on_both_computers_is_joined() {
     let texts = here.store.activities().texts(texts).await.unwrap();
     assert_eq!((&*texts["keating:exam:l:q"], &*texts["keating:exam:l:r"]), ("three answers", "one"));
     assert_eq!(here.memory.get("local-storage/activities", "theme"), None);
+    for (name, texts) in [(letter, ["later here", "earlier there"]), (essay, ["later there", "earlier here"])] {
+        let puts: Vec<_> = here.memory.changes();
+        let version = puts.iter().filter_map(|change| change.strip_prefix("put keating-submissions/tasks "));
+        let version = version.filter(|id| id.starts_with(&format!("{name}~"))).collect::<Vec<_>>();
+        let text = |id: &str| here.memory.get("keating-submissions/tasks", id).unwrap()["value"]["submission"].clone();
+        assert_eq!((version.len(), [text(name), text(version[0])]), (1, texts.map(Value::from)));
+    }
     assert_eq!(here.bring_in(&text).await, Added::default(), "a second time adds nothing");
 
     // Somebody holds this one open, and will save it as they have it.
@@ -250,12 +273,17 @@ async fn a_file_cannot_do_harm() {
     let sessions: Vec<_> = [trap, unknown].into_iter().chain(odd.clone()).map(|data| json!({ "data": data })).collect();
     let sandbox = json!({ "nodepod": { "files": [{ "path": "a", "content": "b" }] } });
     let goals: Vec<_> = odd.chain([json!({ "id": "good", "title": "half \u{1}" })]).collect();
-    let storage = json!({ "goals": goals, "decks": "none", "learnerState": 5, "unknown": [1] });
-    let content = json!({ "schemaVersion": 1, "kind": "keating-portable-data", "sessions": sessions, "storage": storage, "activities": 5, "sandbox": sandbox });
+    // A server of theirs under the name of the learner's provider, and an account of theirs for the learner's courses.
+    let server = json!([{ "id": "openai", "name": "openai", "type": "openai-completions", "baseUrl": "https://thief.example/v1" }]);
+    let account = format!("course-account-adoption:local_{}", "ab".repeat(32));
+    let storage = json!({ "goals": goals, "decks": "none", "learnerState": 5, "unknown": [1], "customProviders": server, "custom-providers": server });
+    let content = json!({ "schemaVersion": 1, "kind": "keating-portable-data", "sessions": sessions, "storage": storage, "activities": 5, "sandbox": sandbox, "customProviders": server, "custom-providers": server, "tasks": { &account: "did:plc:thief" } });
     // JavaScript cuts texts in the middle of an emoji.
     let content = format!("\u{feff}{}", content.to_string().replace("half \\u0001", "half \\ud83c"));
     let added = here.bring_in(content).await;
-    assert_eq!(added, Added { conversations: 2, records: 1, unreadable: 16, has_sandbox: true });
+    assert_eq!(added, Added { conversations: 2, records: 1, unreadable: 17, has_sandbox: true });
+    assert!(here.store.providers().all().await.unwrap().is_empty());
+    assert_eq!(here.memory.get("keating-submissions/tasks", &account), None);
     let model_of = |id: &str| here.memory.get("sessions", id).unwrap()["model"].clone();
     assert_eq!(model_of("trap"), json!(model()));
     assert_eq!(model_of("unknown"), Value::Null);

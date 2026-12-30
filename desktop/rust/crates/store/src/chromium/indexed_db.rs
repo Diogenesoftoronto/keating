@@ -41,6 +41,10 @@ pub struct File {
 }
 
 impl File {
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
     pub fn read(&self) -> std::io::Result<Vec<u8>> {
         fs::read(&self.path)
     }

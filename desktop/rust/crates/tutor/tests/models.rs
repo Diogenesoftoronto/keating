@@ -56,10 +56,13 @@ async fn server(answer: impl Fn(&str) -> (u16, String) + Send + 'static) -> (Str
 #[test]
 fn the_list_of_the_web_app_with_the_first_choice_in_front() {
     let recorded = contract("models.json");
-    let ids: Vec<_> = models::providers().iter().map(|provider| provider.id.as_str()).collect();
-    assert!(ids.starts_with(&["anthropic", "openai", "google"]), "{ids:?}");
-    assert!(!ids.contains(&"openai-codex") && !ids.contains(&"github-copilot"), "a pasted key does not help there");
-    for provider in models::providers() {
+    let providers = models::providers();
+    let first: Vec<_> = providers.iter().take(3).map(|provider| provider.id.as_str()).collect();
+    assert_eq!(first, ["anthropic", "openai", "google"]);
+    for id in ["openai-codex", "github-copilot"] {
+        assert!(models::provider(id).is_none(), "a pasted key does not help there");
+    }
+    for provider in providers {
         let entry = list(&recorded["providers"]).iter().find(|entry| entry["id"] == *provider.id).unwrap();
         let known: Vec<_> = list(&entry["models"]).iter().map(|model| text(&model["id"])).collect();
         let models = provider.models();
@@ -73,7 +76,7 @@ fn the_list_of_the_web_app_with_the_first_choice_in_front() {
         for model in models {
             assert!(!model.base_url().contains('{'), "{}", model.id());
             provider::request(&Ask::new(model, &[]), Some("key")).unwrap();
-            assert_eq!(models::find(&format!("{}/{}", provider.id, model.id())), Some(model));
+            assert_eq!(models::find(&format!("{}/{}", provider.id, model.id())).as_ref(), Some(model));
         }
     }
     assert_eq!(models::find("openrouter/no/such"), None);
@@ -83,12 +86,29 @@ fn the_list_of_the_web_app_with_the_first_choice_in_front() {
 
 #[test]
 fn a_new_learner_gets_a_model_of_a_connected_provider() {
-    let choice =
-        |connected: &'static [&str]| models::first_choice(|id| connected.contains(&id)).map(|model| model.provider());
-    assert_eq!(choice(&["groq", "inception", "anthropic"]), Some("anthropic"));
-    assert_eq!(choice(&["zai", "groq"]), Some("groq"), "then the order of the picker counts");
-    assert_eq!(choice(&[]), None);
-    assert_eq!(choice(&["somebody"]), None);
+    let choice = |connected: &[&str]| {
+        let model = models::first_choice(|id| connected.contains(&id));
+        model.map_or("nobody".to_owned(), |model| model.provider().to_owned())
+    };
+    assert_eq!(choice(&["groq", "inception", "anthropic"]), "anthropic");
+    assert_eq!(choice(&["zai", "groq"]), "groq", "then the order of the picker counts");
+    assert_eq!(choice(&[]), "nobody");
+    assert_eq!(choice(&["somebody"]), "nobody");
+}
+
+#[tokio::test]
+async fn a_sign_in_of_the_older_app_is_named_and_kept() {
+    let folder = tempfile::tempdir().unwrap();
+    let store = keating_store::fake::open(folder.path());
+    let names =
+        ["anthropic", "oauth:anthropic", "oauth:github-copilot", "oauth:openai-codex", "openai", "oauth:nobody"];
+    for name in names {
+        store.keys().set(name, "secret").await.unwrap();
+    }
+    let keys = store.keys().ids().await.unwrap();
+    assert_eq!(models::unusable_sign_ins(&keys), ["Claude", "GitHub Copilot", "ChatGPT"]);
+    assert!(models::unusable_sign_ins(["anthropic", "openai"]).is_empty());
+    assert_eq!(store.keys().ids().await.unwrap().len(), names.len());
 }
 
 #[tokio::test]
