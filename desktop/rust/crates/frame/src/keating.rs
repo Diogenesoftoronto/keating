@@ -6,9 +6,13 @@ use std::{
 };
 
 use gpui::{App, AppContext as _, Entity, Global, Task, TaskExt as _, WeakEntity};
-use keating_core::workspace::Workspace;
+use keating_contracts::model::Model;
+use keating_core::{
+    offline::{Offline, OfflineStatus},
+    workspace::Workspace,
+};
 use keating_store::Store;
-use keating_tutor::{answers::Answers, models::News, notorganic::Account, search::Search};
+use keating_tutor::{answers::Answers, models::News, notorganic::Account, offline::WithOffline, search::Search};
 use tokio::{runtime::Handle, task::JoinHandle};
 
 use crate::{Browser, Connected, Lessons, Screen, Shell, keys};
@@ -22,6 +26,11 @@ pub struct Keating {
     pub account: Option<Account>,
     pub workspace: Option<Arc<Workspace>>,
     pub(crate) news: Option<Arc<News>>,
+    pub(crate) offline: Option<Offline>,
+    /// The tutors on this computer, as they were seen the last time.
+    pub(crate) tutors: Option<Vec<(Model, OfflineStatus)>>,
+    /// Looks at them while one is downloaded.
+    pub(crate) looking: Option<Task<()>>,
     pub(crate) browser: Browser,
     /// The lessons that are open, also while another screen is shown.
     pub lessons: Entity<Lessons>,
@@ -48,6 +57,8 @@ pub struct Services {
     pub workspace: Option<Arc<Workspace>>,
     /// Knows which models are new.
     pub news: Option<Arc<News>>,
+    /// The tutors that run on this computer.
+    pub offline: Option<Offline>,
     /// Shows a page of the web to the learner.
     pub browser: Browser,
 }
@@ -56,7 +67,7 @@ impl Services {
     /// A tutor who answers, and nothing else.
     pub fn only(answers: Arc<dyn Answers>) -> Self {
         let browser = Rc::new(|page: &str, cx: &mut App| cx.open_url(page));
-        Self { answers, search: None, account: None, workspace: None, news: None, browser }
+        Self { answers, search: None, account: None, workspace: None, news: None, offline: None, browser }
     }
 }
 
@@ -88,7 +99,11 @@ impl LastThings {
 
 /// Puts the parts together. Call it once, after `keating_kit::init` and before the first window.
 pub fn init(store: Store, services: Services, screens: &'static [Screen], runtime: Handle, cx: &mut App) -> LastThings {
-    let Services { answers, search, account, workspace, news, browser } = services;
+    let Services { answers, search, account, workspace, news, offline, browser } = services;
+    let answers = match &offline {
+        Some(offline) => Arc::new(WithOffline::new(offline.clone(), answers)) as Arc<dyn Answers>,
+        None => answers,
+    };
     let lessons = cx.new(|_| Lessons::default());
     let shell = WeakEntity::new_invalid();
     cx.set_global(Keating {
@@ -98,6 +113,9 @@ pub fn init(store: Store, services: Services, screens: &'static [Screen], runtim
         account,
         workspace,
         news,
+        offline,
+        tutors: None,
+        looking: None,
         browser,
         lessons,
         connected: None,
@@ -119,6 +137,7 @@ pub fn init(store: Store, services: Services, screens: &'static [Screen], runtim
     crate::look::follow_settings(cx);
     crate::pictures::init(cx);
     crate::shell::bind_keys(cx);
+    crate::offline::look(cx);
     keys::refresh(cx).detach_and_log_err(cx);
     last
 }

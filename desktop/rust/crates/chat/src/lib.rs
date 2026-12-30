@@ -33,9 +33,11 @@
 mod chat;
 mod composer;
 mod connect;
+mod offline;
 mod transcript;
 mod welcome;
 
 pub use chat::{Chat, ChatEvent, Way, Ways};
 pub use connect::{Connect, ConnectedNow};
+pub use offline::OfflineTutors;
 pub use welcome::{Starter, Welcome};

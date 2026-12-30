@@ -6,8 +6,8 @@ use gpui::{
     AnyElement, AppContext as _, Context, Entity, EventEmitter, IntoElement, Render, SharedString, Subscription, Task,
     WeakEntity, Window, base::input::InputEvent, component::input::InputState, div, prelude::*, relative,
 };
-use keating_core::failure::Result;
-use keating_frame::{ActiveKeating as _, browse, keys, sentence};
+use keating_core::{failure::Result, offline::size_in_words};
+use keating_frame::{ActiveKeating as _, browse, keys, offline, sentence};
 use keating_kit::{
     Dress as _, Entry, Glyph, button, card, door, doors, eyebrow, hint, item, loading, menu, rem, text_field, warning,
     words,
@@ -17,11 +17,15 @@ use keating_tutor::{
     notorganic,
 };
 
+use crate::OfflineTutors;
+
 /// With whom the learner wants to talk.
 #[derive(Clone, Copy, PartialEq)]
 enum With {
     Keating,
     OwnKey,
+    /// A tutor that runs on this computer.
+    Offline,
 }
 
 /// Lets the learner say who should answer, and connects them. It tells with [`ConnectedNow`] that somebody can.
@@ -36,6 +40,7 @@ pub struct Connect {
     problem: Option<SharedString>,
     /// Saves the key, or waits for the browser.
     waiting: Option<Task<()>>,
+    offline: Entity<OfflineTutors>,
     _typing: Subscription,
 }
 
@@ -81,6 +86,7 @@ impl Connect {
             invite: None,
             problem: None,
             waiting: None,
+            offline: cx.new(|_| OfflineTutors::default()),
             _typing: typing,
         };
         connect.turn_to(with, cx);
@@ -277,12 +283,20 @@ impl Render for Connect {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let has_account = cx.keating().account.is_some();
         let usual = models::of(notorganic::ID).first().map(|model| model.name().to_owned()).unwrap_or_default();
-        let ways = if has_account {
-            let (account, own_key) = (self.account(cx), self.own_key(cx));
-            let view = cx.weak_entity();
-            let keating = door(With::Keating, "Use Keating", format!("{usual} · Hosted · Needs an account"));
+        let smallest = offline::tutors(cx).and_then(|tutors| Some(size_in_words(tutors.first()?.1.total_bytes)));
+        let ways = if has_account || smallest.is_some() {
+            let keating = has_account.then(|| {
+                door(With::Keating, "Use Keating", format!("{usual} · Hosted · Needs an account"))
+                    .room(self.account(cx))
+            });
             let own = door(With::OwnKey, "Bring your own key", "Your provider, your choice of model");
-            doors("with", "Who should answer?", [keating.room(account), own.room(own_key)], self.with, {
+            let own = own.room(self.own_key(cx));
+            let here = smallest.map(|size| {
+                let about = format!("A download of {size} or more · No account needed");
+                door(With::Offline, "Use an offline tutor", about).room(self.offline.clone())
+            });
+            let view = cx.weak_entity();
+            doors("with", "Who should answer?", keating.into_iter().chain([own]).chain(here), self.with, {
                 move |with, _, cx| {
                     view.update(cx, |connect, cx| connect.turn_to(with, cx)).ok();
                 }

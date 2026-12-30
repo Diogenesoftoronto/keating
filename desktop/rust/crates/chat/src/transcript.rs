@@ -8,7 +8,7 @@ use gpui::{
     px, relative,
 };
 use keating_contracts::{openui, passage_quote::Quote, review_notice::Notice, text::cut};
-use keating_frame::{Deed, Exercise, Lesson, Mood, Reply, Said, Shown, ToolUse, browse, ui_settings};
+use keating_frame::{Deed, Exercise, Lesson, Mood, Reply, Said, Shown, ToolUse, browse, go, ui_settings};
 use keating_kit::{
     ActiveLook as _, Dress as _, Glyph, button, card, dress, eyebrow, hint, icon, icon_button, loading, named, prose,
     rem, warning, words,
@@ -413,6 +413,11 @@ pub(crate) fn trouble(trouble: &Trouble, cx: &mut Context<Chat>) -> AnyElement {
             button("open-account", "Open your account")
                 .after(Glyph::Ext)
                 .on_click(|_, _, cx| browse(notorganic::account_page(), cx)),
+        ),
+        Kind::Download => Some(
+            button("offline-tutors", "Download the tutor")
+                .glyph(Glyph::Down)
+                .on_click(|_, window, cx| go(keating_frame::Place::new("settings", "models.offline"), window, cx)),
         ),
         _ => None,
     };

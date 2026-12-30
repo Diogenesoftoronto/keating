@@ -13,6 +13,7 @@ use keating_core::{
     failure::{Failure, Result, told},
     folders::{self, DataFolder, Resources},
     keyring::SystemKeyring,
+    offline::{self, Offline},
     workspace::Workspace,
 };
 use keating_frame::{ActiveKeating as _, CloseWindow, Place, Quit, Services, Theme, shell, work};
@@ -87,12 +88,23 @@ fn open() -> Result<()> {
     let is_first = !data.path().join(START).exists();
     let runtime = Runtime::new().map_err(Failure::hidden)?;
     let guard = runtime.enter();
-    let plan = Plan::new(&Resources::new(resources()), data.clone(), environment::own());
+    let resources = Resources::new(resources());
+    let plan = Plan::new(&resources, data.clone(), environment::own());
     let keyring = KeyringChoice::System(SystemKeyring::new(APP, data.path().to_owned()));
     let store = Store::open(plan, keyring);
     let workspace = Arc::new(Workspace::open(&data.path().join("workspace"), environment::own())?);
+    let offline = Offline::new(offline::Settings {
+        folder: data.offline(),
+        runner: resources.offline_runner(),
+        bundled: resources.bundled_tutor(),
+        environment: environment::own(),
+    })?;
     drop(guard);
-    let services = Services { workspace: Some(workspace.clone()), ..Services::new(&store, &data)? };
+    let services = Services {
+        workspace: Some(workspace.clone()),
+        offline: Some(offline.clone()),
+        ..Services::new(&store, &data)?
+    };
     let handle = runtime.handle().clone();
     let closing = store.clone();
     let last = Arc::new(OnceLock::new());
@@ -142,6 +154,7 @@ fn open() -> Result<()> {
     // The window is closed. What the learner did last must be saved before the program ends.
     let ending = async {
         workspace.stop().await;
+        offline.stop().await;
         if let Some(last) = last.get() {
             last.done().await;
         }

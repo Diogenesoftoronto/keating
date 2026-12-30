@@ -14,7 +14,7 @@ use keating_tutor::{
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-use crate::{ActiveKeating as _, Connected, Subject, clock, work};
+use crate::{ActiveKeating as _, Connected, Subject, clock, offline, work};
 
 const PREFERENCES: &str = keating_tutor::network::MODEL_PREFERENCES;
 /// The web app remembers so many.
@@ -129,6 +129,9 @@ fn find_in(key: &str, preferences: &Preferences, cx: &App) -> Option<Model> {
         // Until Not Organic has said which models there are, the usual ones can be asked.
         return here(connected.account.as_ref()?).or_else(|| here(&models::of(provider)));
     }
+    if provider == offline::ID {
+        return here(&offline::ready(cx));
+    }
     let server = connected.servers.iter().find(|(name, _)| name == provider);
     let known = match server {
         Some((_, models)) => here(models),
@@ -148,7 +151,7 @@ pub(crate) fn of_lesson(saved: &Model, servers: &[Provider], cx: &App) -> Option
         let own = own(cx).into_iter().find(|own| own.provider == saved.provider() && own.id == saved.id())?;
         own.model(cx.keating().connected.as_ref()?)
     };
-    if saved.provider() == notorganic::ID || models::provider(saved.provider()).is_some() {
+    if [notorganic::ID, offline::ID].contains(&saved.provider()) || models::provider(saved.provider()).is_some() {
         let known = models::of(saved.provider()).iter().find(|model| model.id() == saved.id()).cloned();
         return known.or_else(of_learner);
     }
@@ -177,7 +180,8 @@ pub fn chosen(cx: &App) -> Option<(Model, ThinkingLevel)> {
         let account = connected.account.as_ref().and_then(|models| models.first().cloned());
         let with_key = || models::first_choice(|provider| connected.keys.contains(provider));
         let on_server = || connected.servers.iter().find_map(|(_, models)| models.first().cloned());
-        Some((account.or_else(with_key).or_else(on_server)?, usual))
+        let on_this_computer = || offline::ready(cx).into_iter().next();
+        Some((account.or_else(with_key).or_else(on_server).or_else(on_this_computer)?, usual))
     })
 }
 
@@ -190,7 +194,9 @@ pub fn offered(cx: &App) -> Vec<(String, Vec<Model>)> {
     let with_key = providers.iter().filter(|provider| connected.keys.contains(&provider.id));
     let with_key = with_key.map(|provider| (provider.id.as_str(), provider.name.as_str(), provider.models()));
     let servers = connected.servers.iter().map(|(name, models)| (name.as_str(), name.as_str(), &models[..]));
-    let all = account.chain(with_key).chain(servers);
+    let on_this_computer = offline::ready(cx);
+    let on_this_computer = [(offline::ID, offline::NAME, &on_this_computer[..])];
+    let all = account.chain(with_key).chain(servers).chain(on_this_computer);
     let shown = all.filter(|(id, ..)| !preferences.hidden_providers.iter().any(|hidden| hidden == id));
     shown
         .map(|(id, name, models)| {
