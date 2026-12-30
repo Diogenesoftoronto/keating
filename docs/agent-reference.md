@@ -381,7 +381,7 @@ The release workflow packs `node_modules` and a Bun into the archive, so that th
 
 Tests check laws of the system rather than exact output. They use `bun:test`.
 
-Tests under `test/` cannot spend a provider key or a sign-in: `bunfig.toml` loads `test/no-provider.ts` first, which takes both away, for processes a test starts as well, and refuses requests to other machines. Where the code under test starts Pi, answer for it with `standInPi` from `test/stand-in-pi.ts`.
+Tests at the root, in `web/` and in `mobile/` cannot spend a provider key or a sign-in: each `bunfig.toml` there loads `test/no-provider.ts` first, which takes both away, for processes a test starts as well, and refuses requests to other machines. Where the code under test starts Pi, answer for it with `standInPi` from `test/stand-in-pi.ts`.
 
 - **Property tests** (`fast-check`): whatever the policy and the topic, a lesson plan is complete, scores stay within bounds, and policies stay valid.
 - **Fuzz tests**: random topics, random policies and repeated maps do not crash.
