@@ -1,8 +1,9 @@
 /**
  * Runs a component of the web app without a browser, so that the rules inside
  * it can be recorded: its hooks keep their state, its effects run, and a test
- * reads what it shows and presses its buttons. Nothing has a size or a place,
- * and no reference to an element is ever filled.
+ * reads what it shows and presses its buttons. Nothing has a place, and no
+ * reference to an element is ever filled, unless the test gives a width: then
+ * every element is as wide as that.
  */
 import * as React from "../../../web/node_modules/react/index.js";
 
@@ -40,10 +41,18 @@ export class Screen {
   private now = 0;
   private isStale = true;
   private page: (Shown | string)[] = [];
+  private onResize = new Set<() => void>();
+  private element = Object.defineProperty({}, "clientWidth", { get: () => this.width });
 
   /** The components in `closed` are not run. They stand on the page under their names, and their properties can be read. */
-  constructor(private component: any, private props: object, private closed: Record<string, unknown> = {}) {
+  constructor(private component: any, private props: object, private closed: Record<string, unknown> = {}, private width?: number) {
     this.inside(() => {});
+  }
+
+  /** Makes every element as wide as this. */
+  resize(width: number) {
+    this.width = width;
+    this.inside(() => this.onResize.forEach((resized) => resized()));
   }
 
   all(test: (shown: Shown) => boolean): Shown[] {
@@ -98,10 +107,16 @@ export class Screen {
 
   /** Runs something as an event of the page, and then brings the page up to date. */
   inside<T>(event: () => T): T {
-    const { window, document, setTimeout, clearTimeout } = globalThis as any;
+    const { window, document, setTimeout, clearTimeout, ResizeObserver } = globalThis as any;
     const { DEV } = process.env;
+    const { onResize } = this;
     Object.assign(globalThis, {
       window: this.window,
+      ResizeObserver: class {
+        constructor(private resized: () => void) {}
+        observe() { onResize.add(this.resized); }
+        disconnect() { onResize.delete(this.resized); }
+      },
       document: { addEventListener() {}, removeEventListener() {}, body: { style: {} } },
       setTimeout: (run: () => void, wait = 0) => {
         this.timers.push({ id: ++this.lastTimer, at: this.now + wait, run });
@@ -118,7 +133,7 @@ export class Screen {
       }
       return result;
     } finally {
-      Object.assign(globalThis, { window, document, setTimeout, clearTimeout });
+      Object.assign(globalThis, { window, document, setTimeout, clearTimeout, ResizeObserver });
       if (DEV === undefined) delete process.env.DEV;
       else process.env.DEV = DEV;
     }
@@ -141,7 +156,10 @@ export class Screen {
     if (typeof node !== "object") return [String(node)];
     if (Array.isArray(node)) return node.flatMap((child, place) => this.expand(child, `${path}/${child?.key ?? place}`));
     const { type, props } = node;
-    if (typeof type === "string") return [{ type, props, children: this.expand(props.children, `${path}/${type}`) }];
+    if (typeof type === "string") {
+      if (this.width !== undefined && props.ref && typeof props.ref === "object") props.ref.current = this.element;
+      return [{ type, props, children: this.expand(props.children, `${path}/${type}`) }];
+    }
     const closed = Object.keys(this.closed).find((name) => this.closed[name] === type);
     if (closed) return [{ type: closed, props, children: [] }];
     if (typeof type === "symbol") return this.expand(props.children, path);

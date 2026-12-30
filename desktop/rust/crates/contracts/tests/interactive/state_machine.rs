@@ -1,13 +1,16 @@
 use std::{collections::BTreeMap, iter, sync::Arc};
 
 use keating_cases::{gives, hold};
-use keating_contracts::interactive::{
-    Tone,
-    state_machine::{Arrow, End, Held, MachineRun, StateMachine, Target},
+use keating_contracts::{
+    document::chart::{Area, Point, Size},
+    interactive::{
+        Tone,
+        state_machine::{Arrow, Canvas, End, Held, MachineRun, StateMachine, Target, Words},
+    },
 };
 use serde_json::{Map, Value, json};
 
-use crate::{accepted, changes_in, ids};
+use crate::{accepted, changes_in, hold_pictures, ids};
 
 struct Game {
     run: MachineRun,
@@ -193,4 +196,86 @@ fn a_machine_is_built_traced_and_mended_like_on_the_web() {
         }
         _ => panic!("{call} is not written in Rust"),
     });
+}
+
+/// How the web app guesses the width of words.
+fn guess(words: &str, kind: Words, size: f32) -> f32 {
+    let letter = match (kind, size) {
+        (Words::State, size) => size * 0.56,
+        (Words::Event, 11.0) => 6.1,
+        (Words::Event, 11.5) => 6.3,
+        (Words::Event, 12.0) => 6.6,
+        (Words::Event, _) => 6.8,
+    };
+    words.chars().count() as f32 * letter
+}
+
+fn picture(run: &MachineRun, canvas: &Canvas) -> Value {
+    let spot = |spot: &Point| json!([spot.x, spot.y]);
+    let event = |area: &Area| json!([area.x + area.width / 2.0, area.y + area.height / 2.0, area.width]);
+    let arrows = run.arrows();
+    let routes = canvas.routes(&arrows);
+    let mut chips = vec![Value::Null; run.transitions().len()];
+    for (arrow, areas) in arrows.iter().zip(canvas.labels(run, &arrows, &routes)) {
+        arrow.transitions.iter().zip(&areas).for_each(|(place, area)| chips[*place] = event(area));
+    }
+    let names = run.machine().states.iter().map(|state| {
+        let (lines, size) = canvas.name(&state.label, state.icon.is_some(), &guess);
+        lines.into_iter().map(|line| json!([line, size])).collect::<Vec<_>>()
+    });
+    let Size { width, height } = canvas.state;
+    json!({
+        "size": [canvas.size.width, canvas.size.height],
+        "state": [width, height],
+        "top": canvas.top,
+        "shelf": canvas.shelf.iter().map(event).collect::<Vec<_>>(),
+        "states": canvas.states.iter().map(spot).collect::<Vec<_>>(),
+        "names": names.collect::<Vec<_>>(),
+        "arrows": routes.iter().map(|route| route.curve.map(|point| [point.x, point.y]).concat()).collect::<Vec<_>>(),
+        "chips": chips,
+    })
+}
+
+#[test]
+fn everything_stands_where_the_web_app_draws_it() {
+    hold_pictures("state-machine-canvas", |args| {
+        let (config, steps) = (args[0].as_object().unwrap(), args[2].as_array().unwrap());
+        let mut game = Game::new(config);
+        let mut canvas = Canvas::new(&game.run, args[1].as_f64().unwrap() as f32, &guess);
+        let mut pictures = vec![picture(&game.run, &canvas)];
+        for step in steps {
+            let number = |value: &Value| value.as_f64().unwrap() as f32;
+            if let Some(drop) = step.get("drop") {
+                game.step(drop);
+            } else if let Some(step) = step.get("move") {
+                let state = game.state(step[0].as_str().unwrap());
+                canvas.put(state, Point { x: number(&step[1]), y: number(&step[2]) });
+            } else {
+                canvas = match step.get("width") {
+                    Some(width) => canvas.resized(&game.run, number(width), &guess),
+                    None => Canvas::new(&game.run, canvas.size.width, &guess),
+                };
+            }
+            pictures.push(picture(&game.run, &canvas));
+        }
+        pictures
+    });
+}
+
+#[test]
+fn an_arrow_is_near_what_lies_on_it() {
+    let rules = keating_cases::contract("rules/state-machine-canvas.json");
+    let game = Game::new(rules["cases"][4]["args"][0].as_object().unwrap());
+    let canvas = Canvas::new(&game.run, 734.0, &guess);
+    let arrows = game.run.arrows();
+    let routes = canvas.routes(&arrows);
+    assert!(!routes.is_empty());
+    for route in &routes {
+        assert!(route.distance(route.at(0.37)) < 0.5);
+        assert!(route.distance(Point { x: -50.0, y: 0.0 }) > 50.0);
+    }
+    // The spot for a new loop is where a loop goes through.
+    let bare = arrows.iter().position(|arrow| arrow.from == arrow.to).expect("this machine has a loop");
+    let spot = canvas.loop_spot(arrows[bare].from, &arrows);
+    assert!(routes[bare].distance(spot) < 12.0);
 }
