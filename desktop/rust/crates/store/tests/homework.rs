@@ -92,3 +92,37 @@ async fn a_task_is_found_again_from_the_day_it_was_given_to_the_answer_of_the_tu
     store.sessions().remove("s1").await.unwrap();
     assert!(store.homework(|wall| wall).await.unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn a_plan_is_found_as_the_learner_and_the_tutor_left_it() {
+    let folder = tempfile::tempdir().unwrap();
+    let store = keating_store::fake::open(folder.path());
+    store.ready().await.unwrap();
+    let text = "Here is a way.\n\n```openui lifecycle=resumable id=way\nroot = LearningSurface([plan], \"Limits\")\n\
+                plan = StudyPlan(\"limits\", \"Limits\", [{id: \"a\", title: \"Intuition\"}, \
+                {id: \"b\", title: \"Definition\"}], \"resumable\")\n```\n";
+    let messages = vec![said(text, NOW - 2), said(text, NOW - 1)];
+    store.sessions().save(lesson(messages)).await.unwrap();
+    for (index, at) in [(0, NOW - 2), (1, NOW - 1)] {
+        let mut reply = Reply::new(Scope::reply("s1", index, Some(at)), time::format(at).unwrap(), |wall| wall);
+        reply.push(text);
+        reply.finish();
+        let document = reply.documents().next().unwrap().clone();
+        store.learning().present(&document, "s1").await.unwrap();
+    }
+    // It was written twice, and the last one counts.
+    let plans = store.plans(|wall| wall).await.unwrap();
+    assert_eq!((plans.len(), plans[0].progress()), (1, (0, 2)));
+    let before = plans[0].work.clone();
+    let deed = Deed::CompletePlanItem { item_id: "a".into(), completed: true };
+    let after = before.after("limits", &deed, &time::format(NOW + HOUR).unwrap(), None).unwrap();
+    store.learning().take(&before.document, &after.receipts()[0], Some(&after), Some("s1")).await.unwrap();
+    let history = json!([{ "revision": 3, "previousRevision": 2, "op": "complete-item", "via": "accepted", "at": NOW,
+        "summary": "Marked \"Intuition\" as done", "before": before.document.json(), "after": after.document.json() },
+        { "revision": "?" }]);
+    let name = format!("keating:plan-revision-history:v1:{}", before.document.id);
+    store.activities().set(&name, &history.to_string()).await.unwrap();
+    let plan = store.plans(|wall| wall).await.unwrap().remove(0);
+    assert_eq!((plan.progress(), &*plan.next().unwrap().title), ((1, 2), "Definition"));
+    assert_eq!((plan.changes.len(), plan.changes[0].was_agreed), (1, true));
+}
