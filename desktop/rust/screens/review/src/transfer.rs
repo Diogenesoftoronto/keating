@@ -70,7 +70,8 @@ pub fn import(desk: &Entity<Desk>, path: PathBuf, cx: &mut App) {
     .detach();
 }
 
-fn read(path: &Path, now: i64) -> Result<Import> {
+/// Reads the decks of a file from Anki, or of one with a card in each line.
+pub fn read(path: &Path, now: i64) -> Result<Import> {
     let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
     let is_package = name.to_lowercase().ends_with(".apkg");
     let file = File::open(path).map_err(|error| Failure::file(&error))?;
@@ -91,7 +92,8 @@ fn read(path: &Path, now: i64) -> Result<Import> {
     anki::parse_text(&text, &name, now).map_err(told)
 }
 
-async fn take(learning: &keating_store::learning::Learning, import: Import) -> Result<String> {
+/// Puts decks among those of the learner, and says what became of them.
+pub async fn take(learning: &keating_store::learning::Learning, import: Import) -> Result<String> {
     let Import { decks, card_count, warnings, .. } = import;
     let deck_count = decks.len();
     let [added, updated, kept] = learning

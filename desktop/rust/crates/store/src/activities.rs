@@ -24,7 +24,7 @@ use crate::{
 pub(crate) const ACTIVITIES: &str = "local-storage/activities";
 
 /// How the names of these texts begin. All others are settings.
-const NAMES: [&str; 18] = [
+const NAMES: [&str; 19] = [
     "keating:openui-",
     "keating:plan-revision-history:",
     "keating:claim-checks:",
@@ -44,6 +44,8 @@ const NAMES: [&str; 18] = [
     "[\"",
     "keating:quote-draft:",
     "keating:public-profile-draft:",
+    // What a learner began to write in a course and did not save. Only this app has it.
+    "keating:course-draft:",
 ];
 
 /// Whether a text of the page's local storage lies here, and not among the settings.

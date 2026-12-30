@@ -70,12 +70,17 @@ impl Exercise {
         exercise
     }
 
+    /// The same outside a lesson, such as in a course. The work is kept, and no tutor hears of it.
+    pub fn alone(activity: Activity, cx: &mut Context<Self>) -> Self {
+        Self::new(activity, "", WeakEntity::new_invalid(), cx)
+    }
+
     /// What the tutor wrote.
     pub fn activity(&self) -> &Activity {
         &self.activity
     }
 
-    /// The lesson that it stands in.
+    /// The lesson that it stands in. Empty outside a lesson.
     pub fn session(&self) -> &str {
         &self.session
     }
@@ -197,14 +202,15 @@ impl Exercise {
                         Ok(Ok(after))
                     }
                     Step::Deed { node, deed, sentence } => {
-                        let tutor = Some((session.as_str(), sentence.as_str()));
+                        let lesson = (!session.is_empty()).then_some(session.as_str());
+                        let tutor = lesson.map(|session| (session, sentence.as_str()));
                         let after = match before.after(&node, &deed, &keating_store::now(), tutor) {
                             Ok(after) => after,
                             Err(refusal) => return Ok(Err(refusal.to_string())),
                         };
                         let receipt = after.receipts().last().expect("a deed leaves a receipt");
                         let kept = is_kept.then_some(&after);
-                        store.learning().take(&before.document, receipt, kept, Some(&session)).await?;
+                        store.learning().take(&before.document, receipt, kept, lesson).await?;
                         Ok(Ok(after))
                     }
                 }

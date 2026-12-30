@@ -8,6 +8,7 @@ pub mod activity;
 pub mod attachment_text;
 pub mod chat_home;
 pub mod code_help;
+pub mod course;
 pub mod document;
 mod fields;
 pub mod first_run;

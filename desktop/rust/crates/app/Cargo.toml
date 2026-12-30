@@ -22,6 +22,7 @@ driver = [
     "keating-screen-codebase-course/driver",
     "keating-screen-codebase-map/driver",
     "keating-screen-codebases/driver",
+    "keating-screen-courses/driver",
     "keating-screen-lesson/driver",
     "keating-screen-papers/driver",
     "keating-screen-progress/driver",
@@ -39,6 +40,7 @@ keating-screen-arcade.workspace = true
 keating-screen-codebase-course.workspace = true
 keating-screen-codebase-map.workspace = true
 keating-screen-codebases.workspace = true
+keating-screen-courses.workspace = true
 keating-screen-lesson.workspace = true
 keating-screen-papers.workspace = true
 keating-screen-progress.workspace = true
