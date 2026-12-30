@@ -70,7 +70,10 @@ pub fn elsewhere_card(kind: str, title: str, about: str) -> Part {
 /// A page that a tutor wrote in HTML.
 pub fn page_card(page: TutorPage) -> Part {
     let body: Vec<Part> = if page.about.is_empty() { [] } else { [text(page.about, "")] }
-    frame(.Shapes, page.title, if page.is_animation() { "Animation" } else { "Interactive page" }, [], body, [Part { name: "Open in your browser: ${page.title}", ..labelled_button(.Ext, "Open in your browser", "plain", .OpenPage { name: page.name.clone() }) }])
+    let words = "Open in your browser"
+    // A lesson can have several, and only their titles tell them apart.
+    let name: str = if page.title.is_empty() { words.clone() } else { "$words: ${page.title}" }
+    frame(.Shapes, page.title, if page.is_animation() { "Animation" } else { "Interactive page" }, [], body, [Part { name, ..labelled_button(.Ext, words, "plain", .OpenPage { name: page.name.clone() }) }])
 }
 
 priv fn App.plan_card(a: App, title: str, overview: str, steps: Vec<PlanStep>) -> Part {
