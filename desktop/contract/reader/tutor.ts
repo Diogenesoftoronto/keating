@@ -12,6 +12,7 @@ import { splitSource } from "../../../web/src/keating/codebase/text.js";
 import { TUTOR_KEEPS, tutorPrompt, tutorTools, type TutorHost, type TutorSight, type TutorStance } from "../../../web/src/keating/codebase/tutor.js";
 import { codeAt } from "./blocks.js";
 import type { Study } from "./desk.js";
+import { askedNow } from "./taught.js";
 import { runInFolder } from "./threads.js";
 
 /** What a tool did besides answering, for the app to carry out. */
@@ -25,10 +26,12 @@ const LABEL_LENGTH = 80;
 const NEEDS: Record<string, string> = { start_practice: "practice", make_film: "films" };
 
 function hostOf(study: Study, { views, sight, progress, hasMovedOn }: Asked, acts: Acts): TutorHost {
-	const { navigator, texts, history, story, progressKey, codebase: { repo, documents: { tour, questions } } } = study;
+	const { navigator, texts, history, story, progressKey, codebase: { repo, documents: { tour } } } = study;
 	const known = progress ?? emptyProgress(progressKey, repo.sha, Date.now());
+	// Not what a checkpoint keeps for itself.
+	const { questions, taught } = askedNow(study, known);
 	return {
-		...(hasMovedOn ? { hasMovedOn } : {}), navigator, tour, questions, texts, ...(history ? { history } : {}), story: () => story.ask(),
+		...(hasMovedOn ? { hasMovedOn } : {}), navigator, tour, ...(taught ? { taught } : {}), questions, texts, ...(history ? { history } : {}), story: () => story.ask(),
 		progress: () => known, sight: () => sight ?? { view: "overview" }, show: (location) => { acts.show = codeAt(location); },
 		practise(about) {
 			if (!views.has("practice")) return [];
