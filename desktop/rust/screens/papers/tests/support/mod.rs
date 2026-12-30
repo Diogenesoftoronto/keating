@@ -2,11 +2,13 @@
 
 use std::{path::PathBuf, process::Command, sync::Once};
 
+use gpui::{ExternalPaths, FileDropEvent, PlatformInput};
 use keating_core::folders::{DataFolder, Resources};
 use keating_frame::{
-    Screen,
+    Screen, Shell,
     stage::{Script, Theatre},
 };
+use keating_kit::studio::Stage;
 use keating_screen_papers::SCREEN;
 
 static SCREENS: [Screen; 1] = [SCREEN];
@@ -52,4 +54,27 @@ pub fn again(theatre: Theatre) -> Theatre {
 #[allow(dead_code, reason = "not every file of tests needs it")]
 pub fn own_file() -> PathBuf {
     desktop().join("../web/public/keating-metaharness.pdf")
+}
+
+/// The PDF of a paper of the index. They are not in the repository, so this is nothing unless `KEATING_PAPER_FILES`
+/// names a folder that has them.
+#[allow(dead_code, reason = "not every file of tests needs it")]
+pub fn prepared(slug: &str) -> Option<PathBuf> {
+    let file = PathBuf::from(std::env::var_os("KEATING_PAPER_FILES")?).join(format!("{slug}.pdf"));
+    file.exists().then_some(file)
+}
+
+/// Drops a file into the middle of the window.
+#[allow(dead_code, reason = "not every file of tests needs it")]
+pub fn drop_file(theatre: &mut Theatre, stage: &Stage<Shell>, file: PathBuf) {
+    theatre.studio.act(stage, |window, cx| {
+        let position = window.viewport_size().center();
+        let paths = ExternalPaths([file].into_iter().collect());
+        window.dispatch_event(PlatformInput::FileDrop(FileDropEvent::Entered { position, paths }), cx);
+        window.dispatch_event(PlatformInput::FileDrop(FileDropEvent::Pending { position }), cx);
+    });
+    theatre.studio.act(stage, |window, cx| {
+        let position = window.viewport_size().center();
+        window.dispatch_event(PlatformInput::FileDrop(FileDropEvent::Submit { position }), cx);
+    });
 }

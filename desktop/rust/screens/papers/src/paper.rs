@@ -1,13 +1,21 @@
 //! A paper as the reader hands it out: `desktop/contract/reader/paper.ts`.
 
+use std::{ops::Range, path::PathBuf};
+
 use gpui::SharedString;
-use keating_contracts::paper::Summary;
+use keating_contracts::paper::{PaperQuestion, Summary};
 use serde::Deserialize;
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct Licence {
     pub name: SharedString,
     pub url: SharedString,
+    /// What the learner may do with it, in a sentence.
+    #[serde(default)]
+    pub means: SharedString,
+    /// The day on which somebody read it at the source.
+    #[serde(default)]
+    pub checked: Option<SharedString>,
 }
 
 /// One paper of the open index.
@@ -29,6 +37,8 @@ pub struct Entry {
     #[serde(default)]
     pub minutes: usize,
     pub level: u8,
+    /// What helps to know first.
+    pub before: Vec<SharedString>,
     pub after: Vec<SharedString>,
     pub questions: usize,
     /// The address under which it opens here.
@@ -99,4 +109,253 @@ pub struct Recognised {
     pub plan: SharedString,
     /// Why it is not a paper.
     pub message: SharedString,
+}
+
+// ── One paper ───────────────────────────────────────────────────────────────
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Paper {
+    pub key: String,
+    /// All names under which it can have been opened before.
+    pub keys: Vec<String>,
+    /// The address under which it opens here.
+    pub path: SharedString,
+    /// The PDF on this computer.
+    pub file: PathBuf,
+    pub title: SharedString,
+    #[serde(default)]
+    pub byline: SharedString,
+    #[serde(default)]
+    pub short_byline: SharedString,
+    pub year: Option<i32>,
+    pub venue: Option<SharedString>,
+    pub licence: Option<Licence>,
+    /// Its page at the source.
+    pub page: Option<SharedString>,
+    /// The same, when the paper was opened by its address there.
+    pub printed_at: Option<SharedString>,
+    pub entry: Option<Entry>,
+    pub outline: Option<Outline>,
+    #[serde(default)]
+    pub code: Vec<NamedCode>,
+    /// The abstract until it says what was found, and the rest.
+    pub opening: SharedString,
+    pub rest: SharedString,
+    pub minutes: usize,
+    pub sections: Vec<Section>,
+    #[serde(default)]
+    pub figures: Vec<Figure>,
+    #[serde(default)]
+    pub questions: Vec<PaperQuestion>,
+    /// Somebody read it and wrote its questions.
+    #[serde(default)]
+    pub prepared: bool,
+    /// Its pages are pictures without text.
+    #[serde(default)]
+    pub scanned: bool,
+    /// The title is not on the first pages of the file.
+    #[serde(default)]
+    pub doubtful: bool,
+    /// The section that answers the guess.
+    pub guess_section: Option<usize>,
+    pub pages: Vec<Page>,
+}
+
+impl Paper {
+    /// The section in which a block stands.
+    pub fn section_at(&self, page: usize, block: usize) -> usize {
+        let is_before = |section: &Section| (section.page, section.block) <= (page, block);
+        self.sections.iter().rposition(is_before).unwrap_or(0)
+    }
+
+    pub fn section_named(&self, id: &str) -> Option<usize> {
+        self.sections.iter().position(|section| section.id == id)
+    }
+
+    pub fn block(&self, page: usize, block: usize) -> Option<&Block> {
+        self.pages.get(page.checked_sub(1)?)?.blocks.get(block)
+    }
+
+    /// So many sections there are to read. The sources at the end are not among them.
+    pub fn to_read(&self) -> usize {
+        self.sections.iter().filter(|section| !section.back).count()
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct NamedCode {
+    pub url: SharedString,
+    pub name: SharedString,
+}
+
+/// What a person wrote about a paper of the index.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Outline {
+    pub about: Option<Makers>,
+    #[serde(default)]
+    pub terms: Vec<Term>,
+    #[serde(default)]
+    pub figures: Vec<Drawn>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Makers {
+    pub who: SharedString,
+    pub why: SharedString,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Term {
+    pub term: SharedString,
+    pub meaning: SharedString,
+    pub page: usize,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Drawn {
+    pub label: SharedString,
+    pub page: usize,
+    pub says: Option<SharedString>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Section {
+    pub id: String,
+    /// Its number and its title.
+    pub name: SharedString,
+    pub title: SharedString,
+    pub page: usize,
+    pub block: usize,
+    /// It belongs to the end of a paper: sources, thanks.
+    #[serde(default)]
+    pub back: bool,
+    pub words: usize,
+    /// What it says, in a sentence.
+    pub says: Option<SharedString>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Figure {
+    pub label: SharedString,
+    pub page: usize,
+    pub block: usize,
+    pub caption: SharedString,
+}
+
+/// A printed page, measured in points.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Page {
+    pub number: usize,
+    pub width: f32,
+    pub height: f32,
+    /// It is printed on its side: so many degrees clockwise it was turned to be read.
+    pub turned: Option<u16>,
+    pub blocks: Vec<Block>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BlockKind {
+    Title,
+    Byline,
+    Heading,
+    Paragraph,
+    Item,
+    Caption,
+    Reference,
+    Note,
+    Figure,
+    Table,
+    Equation,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Block {
+    pub kind: BlockKind,
+    #[serde(default)]
+    pub text: SharedString,
+    /// Left, top, width and height on the page.
+    #[serde(rename = "box")]
+    pub place: [f32; 4],
+    pub level: Option<u8>,
+    pub label: Option<SharedString>,
+    /// It goes on with the paragraph before it.
+    #[serde(default)]
+    pub continues: bool,
+    /// Bytes of the text that are set higher or lower.
+    #[serde(default)]
+    pub raised: Vec<[usize; 2]>,
+    #[serde(default)]
+    pub lowered: Vec<[usize; 2]>,
+    #[serde(default)]
+    pub mentions: Vec<Mention>,
+}
+
+/// Words that point to a source or a figure, such as "[12]" or "Table 2".
+#[derive(Debug, Clone, Deserialize)]
+pub struct Mention {
+    pub start: usize,
+    pub end: usize,
+    pub kind: MentionKind,
+    pub page: usize,
+    pub block: usize,
+}
+
+impl Mention {
+    pub fn range(&self) -> Range<usize> {
+        self.start..self.end
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MentionKind {
+    Reference,
+    Figure,
+}
+
+// ── Opening one ─────────────────────────────────────────────────────────────
+
+/// What comes of opening a paper.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Opened {
+    pub paper: Option<Paper>,
+    pub failure: Option<Failure>,
+    #[serde(default)]
+    pub name: SharedString,
+}
+
+/// Why it did not open, in the reader's words.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct Failure {
+    pub problem: SharedString,
+    pub title: SharedString,
+    pub message: SharedString,
+    pub retry: bool,
+    /// Its page at the source, or the file that may be fetched once the learner agrees.
+    pub source: Option<SharedString>,
+    pub host: Option<SharedString>,
+}
+
+/// How far opening it is.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum Stage {
+    #[default]
+    Looking,
+    Fetching {
+        received: Option<Received>,
+    },
+    Reading {
+        page: usize,
+        pages: usize,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+pub struct Received {
+    pub bytes: f64,
+    pub of: Option<f64>,
 }

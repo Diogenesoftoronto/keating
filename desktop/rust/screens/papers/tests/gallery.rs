@@ -68,7 +68,7 @@ fn a_paper_that_was_begun_waits_at_the_top() {
     let stage = theatre.open(Place::at("papers"), size(px(1280.0), px(860.0)));
     let card = format!("{FIRST}. 1 of 9 sections");
     theatre.until(&stage, "the card", |window, _| !window.find_all_by_label(&card).is_empty());
-    assert!(theatre.studio.has(&stage, "1 of 9 sections"), "the index says it too");
+    theatre.until(&stage, "the index says it too", |window, _| !window.find_all_by_label("1 of 9 sections").is_empty());
     theatre.studio.photograph(&stage, "papers-list-begun");
     assert_eq!(PAPERS, "papers");
 }

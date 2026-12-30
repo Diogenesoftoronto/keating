@@ -7,10 +7,15 @@
 //! in their store, with the rules of `keating_contracts::paper`. Whatever a
 //! paper says was written by strangers: it is shown and quoted, never followed.
 
+mod about;
+mod desk;
 mod gallery;
 mod open;
+mod opening;
 mod paper;
 mod parts;
+mod screen;
+mod workspace;
 
 use gpui::{AnyView, App, BorrowAppContext as _, Global, Window, prelude::*};
 use keating_core::{
@@ -18,7 +23,7 @@ use keating_core::{
     folders::{DataFolder, Resources},
     reader::Reader,
 };
-use keating_frame::Screen;
+use keating_frame::{Screen, place};
 use keating_kit::Glyph;
 
 const PATH: &str = "papers";
@@ -28,8 +33,10 @@ pub const SCREEN: Screen =
     Screen { path: PATH, name: "Papers", glyph: Glyph::Doc, keys: Some("secondary-shift-r"), open };
 
 fn open(detail: &str, window: &mut Window, cx: &mut App) -> AnyView {
-    _ = detail;
-    cx.new(|cx| gallery::Gallery::new(window, cx)).into()
+    match place::split(detail) {
+        ("", _) => cx.new(|cx| gallery::Gallery::new(window, cx)).into(),
+        (address, lesson) => screen::open(address, lesson, window, cx).into(),
+    }
 }
 
 /// What the screen has besides what all screens share.

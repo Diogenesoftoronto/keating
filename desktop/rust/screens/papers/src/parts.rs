@@ -2,9 +2,13 @@
 
 use std::rc::Rc;
 
-use gpui::{App, ElementId, IntoElement, RenderOnce, SharedString, Window, base, div, prelude::*, px, relative};
-use keating_contracts::paper::Summary;
-use keating_kit::{ActiveLook as _, Dress as _, Glyph, dress::SEMIBOLD, icon, rem};
+use gpui::{
+    App, Div, ElementId, Entity, IntoElement, RenderOnce, SharedString, Window, base, div, prelude::*, px, relative,
+};
+use keating_contracts::paper::{Passage, Summary};
+use keating_kit::{ActiveLook as _, Dress as _, Glyph, Named, dress::SEMIBOLD, icon, rem, words};
+
+use crate::desk::{Desk, Target, Wish};
 
 pub(crate) fn plural(count: usize, one: &str) -> String {
     format!("{count} {one}{}", if count == 1 { "" } else { "s" })
@@ -20,7 +24,7 @@ pub(crate) fn said(summary: &Summary) -> String {
     parts.into_iter().flatten().collect::<Vec<_>>().join(" · ")
 }
 
-type OnClick = Rc<dyn Fn(&mut Window, &mut App)>;
+pub(crate) type OnClick = Rc<dyn Fn(&mut Window, &mut App)>;
 
 /// Words that lead somewhere: green and underlined, in the text of their place.
 #[derive(IntoElement)]
@@ -107,3 +111,33 @@ pub(crate) trait Reading: Styled + Sized {
 }
 
 impl<T: Styled> Reading for T {}
+
+/// Words of the paper, or of the learner, set apart from Keating's.
+pub(crate) fn cited(text: impl Into<SharedString>, cx: &App) -> Named {
+    words(text).pl(rem(0.55)).border_l_2().border_color(cx.colours().line_strong).reading(0.7, 1.55, cx)
+}
+
+/// The words of the paper that settle a question, each with the way to its page. `on_leave` is called before the page
+/// is shown.
+pub(crate) fn passages(desk: &Entity<Desk>, passages: &[Passage], on_leave: Option<OnClick>, cx: &App) -> Div {
+    let rows = passages.iter().enumerate().map(|(at, passage)| {
+        let (desk, on_leave) = (desk.clone(), on_leave.clone());
+        let target = Target { page: passage.page, block: None, quote: Some(passage.quote.clone()) };
+        let begins = passage.quote.chars().take(40).collect::<String>();
+        let show = link(("passage", at), format!("Show it on p. {}", passage.page), move |window, cx| {
+            if let Some(leave) = &on_leave {
+                leave(window, cx);
+            }
+            desk.update(cx, |_, cx| cx.emit(Wish::GoTo { target: target.clone(), returns: true }));
+        });
+        let show = show.name(format!("Show “{begins}…” on p. {}", passage.page));
+        div()
+            .flex()
+            .flex_col()
+            .items_start()
+            .gap(rem(0.15))
+            .child(cited(passage.quote.clone(), cx))
+            .child(div().pl(rem(0.65)).ui(0.5769, cx).child(show))
+    });
+    div().flex().flex_col().gap(rem(0.5)).children(rows)
+}

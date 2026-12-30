@@ -111,6 +111,7 @@ impl Gallery {
 
     fn forget(&mut self, cx: &mut Context<Self>) {
         let Some(paper) = self.forgetting.take() else { return };
+        crate::screen::close(&paper.key, cx);
         let reader = reader(cx);
         let forgetting =
             work(async move { reader.ask::<serde_json::Value>("paper.forget", json!({ "key": paper.key })).await }, cx);

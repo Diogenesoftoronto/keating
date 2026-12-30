@@ -15,6 +15,7 @@ driver = ["keating-activities/driver", "keating-frame/driver"]
 
 [dependencies]
 gpui.workspace = true
+hayro = "0.10.0"
 keating-activities.workspace = true
 keating-contracts.workspace = true
 keating-core.workspace = true

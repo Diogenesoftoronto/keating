@@ -291,7 +291,7 @@ export function paperMethods({ folder, bundled, tell, fetch: network = globalThi
 				const isStep = stage.kind === "looking" || (stage.kind === "fetching" && !stage.received);
 				if (!isStep && Date.now() - last < PROGRESS_MS) return;
 				last = Date.now();
-				tell("paper.stage", { paper, ...stage });
+				tell("paper.stage", { paper, name: describePaperRef(ref), ...stage });
 			};
 			let printed: readonly PageText[] = [];
 			try {
@@ -316,7 +316,7 @@ export function paperMethods({ folder, bundled, tell, fetch: network = globalThi
 			} catch (error) {
 				if (mine.signal.aborted) return { failure: { problem: "stopped", title: "", message: "", retry: true } };
 				const failure = explainFailure(error, ref);
-				return { failure: { ...failure, ...(failure.source ? { host: new URL(failure.source).host } : {}) }, name: describePaperRef(ref) };
+				return { failure: { ...failure, message: failure.message.replaceAll("this device", "this computer"), ...(failure.source ? { host: new URL(failure.source).host } : {}) }, name: describePaperRef(ref) };
 			}
 		},
 		async stop() { opening?.abort(); return {}; },
