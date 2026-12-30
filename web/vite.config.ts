@@ -471,9 +471,9 @@ export default defineConfig({
       registerType: "autoUpdate",
       includeAssets: ["favicon-bot.png", "apple-touch-icon-lockup.png"],
       manifest: {
-        name: "Keating - Hyperteacher",
+        name: "Keating",
         short_name: "Keating",
-        description: "A Pi-powered hyperteacher for cognitive empowerment",
+        description: "An AI tutor that asks before it explains. For topics, codebases and papers.",
         theme_color: "#f4f1ea",
         background_color: "#f4f1ea",
         display: "standalone",
