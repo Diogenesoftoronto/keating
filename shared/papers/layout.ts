@@ -257,14 +257,19 @@ function withoutFurniture(pages: Array<{ page: PageText; lines: Line[] }>, body:
   const first = quantile(text.slice(1).map((lines) => Math.min(...lines.map((line) => line.y))), 0.2);
   const last = quantile(text.map((lines) => Math.max(...lines.map((line) => line.y))), 0.8);
   for (const entry of pages) {
+    // A line of the text has another one at its usual distance. A running head stands apart, or in letters of its own.
+    const goesOn = (line: Line) => line.text.length > 24 && near(line.size, body.size, body.size * 0.07) && line.font === body.font && entry.lines.some((other) => {
+      const step = line.y < entry.page.height / 2 ? other.y - line.y : line.y - other.y;
+      return step > 0.8 * line.size && step < 1.6 * line.size && other.font === line.font && near(other.size, line.size, 0.3) && near(other.x, line.x, 2 * line.size) && other.text.length > 24;
+    });
     entry.lines = entry.lines.filter((line) => {
       if (CAPTION.test(line.text)) return true;
       if ((placed.get(place(line)) ?? 0) > 2) return false;
       if (!zone(entry.page, line)) return true;
       const repeated = (seen.get(key(entry.page, line))?.size ?? 0) >= enough;
       const heading = !repeated && (line.size > body.size * 1.1 || MAIN.test(named(line.text)));
-      if (last !== undefined && line.y > last + 1.6 * body.size && !heading) return false;
-      if (first !== undefined && entry.page.number > 1 && line.y < first - 1.6 * body.size && !heading) return false;
+      if (last !== undefined && line.y > last + 1.6 * body.size && !heading && (repeated || !goesOn(line))) return false;
+      if (first !== undefined && entry.page.number > 1 && line.y < first - 1.6 * body.size && !heading && (repeated || !goesOn(line))) return false;
       const words = letters(line.text);
       if (!words || /^(?:page|of|pageof|[ivxl]+)$/.test(words)) return line.text.length > 24;
       return !repeated;
@@ -467,10 +472,17 @@ function downColumns(drafts: Draft[], list: Draft | undefined): Draft[] {
 const sizeOf = (draft: Draft) => draft.lines.length === 1 ? draft.lines[0]!.size : commonest(draft.lines.map((line) => [line.size, line.text.length] as const))!;
 const isBody = (draft: Draft, body: Style) => near(sizeOf(draft), body.size, body.size * 0.07);
 
-/** Lines side by side, as in the rows of a table or the labels of a drawing. Lines of a paragraph never are. */
+/** Lines side by side, as in the rows of a table or the labels of a drawing. A formula can break one line of a paragraph into pieces, not many. */
 function isGrid(draft: Draft): boolean {
-  const beside = draft.lines.filter((line, at) => at > 0 && Math.abs(line.y - draft.lines[at - 1]!.y) < 0.75 * line.size).length;
-  return beside > 0 && beside >= draft.lines.length * 0.25;
+  let [beside, rows, parted] = [0, 1, 0];
+  for (const [at, line] of draft.lines.entries()) {
+    if (at === 0) continue;
+    const joined = Math.abs(line.y - draft.lines[at - 1]!.y) < 0.75 * line.size;
+    if (!joined) { rows += 1; continue; }
+    beside += 1;
+    if (at === 1 || Math.abs(draft.lines[at - 1]!.y - draft.lines[at - 2]!.y) >= 0.75 * line.size) parted += 1;
+  }
+  return beside > 0 && beside >= draft.lines.length * 0.25 && parted >= rows * 0.25;
 }
 
 /** How much of a text is ordinary words. */
@@ -819,8 +831,10 @@ function append(first: Written, next: Written, vocabulary: Vocabulary): void {
   }
 }
 
-function written(lines: readonly Line[], vocabulary: Vocabulary): Written {
-  const [first, ...rest] = lines;
+function written(drawn: readonly Line[], vocabulary: Vocabulary): Written {
+  // A hat over a letter is a line of its own, in the middle of the one it belongs to. The reader sees it in the formula as printed.
+  const lines = drawn.length > 1 ? drawn.filter((line) => !/^[\^ˆ~˜¯]$/.test(line.text)) : drawn;
+  const [first, ...rest] = lines.length ? lines : drawn;
   const out: Written = { text: first!.text, ...(first!.raised.length ? { raised: [...first!.raised] } : {}), ...(first!.lowered.length ? { lowered: [...first!.lowered] } : {}) };
   for (const line of rest) append(out, line, vocabulary);
   return out;
@@ -904,7 +918,7 @@ function moveTo(end: "first" | "last", block: Block, blocks: Block[]): void {
 }
 
 /** Joins what a column or a figure split. Of what a page split, the two parts come to stand next to each other. */
-function joinParagraphs(pages: PaperPage[], vocabulary: Vocabulary): void {
+function joinParagraphs(pages: PaperPage[], vocabulary: Vocabulary, body: Style): void {
   let open: { block: Block; page: PaperPage } | undefined;
   const across: Array<{ from: PaperPage; last: Block; to: PaperPage; block: Block }> = [];
   for (const page of pages) {
@@ -918,7 +932,9 @@ function joinParagraphs(pages: PaperPage[], vocabulary: Vocabulary): void {
       const alike = last?.kind === block.kind || (last?.kind === "item" && block.kind === "paragraph" && /^\p{Ll}/u.test(block.text));
       // A numbered entry is a new one, whatever the entry before it ended with.
       const running = last && alike && !/[.?!:]["”’')\]\d]*$/.test(last.text) && !(block.kind === "reference" && /^\[?\d{1,3}[\].]/.test(block.text))
-        && (/^[\p{Ll}\d(,–]/u.test(block.text) || /[-‐,]$/.test(last.text) || /\b(?:the|of|and|a|in|to|for|with|by|that|is|are|as|from|et)$/i.test(last.text));
+        && (/^[\p{Ll}\d(,–]/u.test(block.text) || /[-‐,]$/.test(last.text) || /\b(?:the|of|and|a|in|to|for|with|by|that|is|are|as|from|et)$/i.test(last.text)
+          // A name can come first in a new column: "larger than those at", "Laetoli".
+          || (last.text.length > 120 && block.kind === "paragraph" && /[\p{L}\p{N}]$/u.test(last.text) && (open!.page !== page || block.box.y < last.box.y + last.box.height - body.size)));
       if (running && open!.page === page) {
         append(last, block, vocabulary);
         if (block.formulas) last.formulas = [...(last.formulas ?? []), ...block.formulas];
@@ -1062,7 +1078,7 @@ export function readLayout(pages: readonly PageText[], contents: readonly Bookma
     }
     return { number: page.number, width: page.width, height: page.height, ...(page.turned ? { turned: page.turned } : {}), blocks };
   });
-  joinParagraphs(out, vocabulary);
+  joinParagraphs(out, vocabulary, body);
   // A page that could not be read is still there to be seen. When that is all of them, the file is a scan.
   const unread = out.filter((page) => page.blocks.every((block) => block.kind === "note") && page.blocks.reduce((sum, block) => sum + block.text.length, 0) < 200);
   if (unread.length < out.length) for (const { blocks, width, height } of unread) blocks.unshift({ kind: "figure", text: "", box: { x: 0, y: 0, width, height } });

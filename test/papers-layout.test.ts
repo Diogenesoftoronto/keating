@@ -219,6 +219,30 @@ describe("readLayout", () => {
     expect(readLayout([page(1, [...lead.runs.slice(0, -1), { ...run(first, 60, lead.next - 12), width: 460 }, run(second, 60, lead.next)])])[0]!.blocks.map(({ text }) => text).join(" ")).toContain(expected);
   });
 
+  test("keeps the first lines of a page that starts higher than the others", () => {
+    const pages = Array.from({ length: 6 }, (_, at) => page(at + 1, [run("ADA EXAMPLE", 60, 40, 8), ...set(prose(100 + at, 8), 60, at === 3 ? 68 : 110, 460).runs]));
+    const read = readLayout(pages);
+    expect(read.map((entry) => entry.blocks.map((block) => block.text).join(" "))).toEqual(pages.map((_, at) => prose(100 + at, 8)));
+  });
+
+  test("goes on with a paragraph in the next column when a name comes first there", () => {
+    const [left, right] = [set(`${prose(110, 9)} The prints are larger than those at`, 60, 100, 230), set(`Laetoli in many ways. ${prose(111, 9)}`, 320, 100, 230)];
+    const read = readLayout([page(1, [...left.runs, ...right.runs])]);
+    expect(read[0]!.blocks.map(({ text }) => text)).toEqual([`${prose(110, 9)} The prints are larger than those at Laetoli in many ways. ${prose(111, 9)}`]);
+  });
+
+  test("does not take a paragraph for cells of a table because a formula breaks its first line", () => {
+    const text = set(prose(112, 8), 60, 330, 460).runs;
+    const first = text[0]!;
+    const hat = [run("The factor of scale is", 60, 318), run("^", 175, 316, 10, "maths"), run("R", 174.4, 318, 10, "maths"), { ...run("and it compares the spread of distri-", 182, 318), width: 338 }];
+    const cells = [["model", "size", "fit"], ["final", "23", "0.67"], ["basic", "8", "0.61"]].flatMap((row, at) => row.map((cell, column) => run(cell, 80 + column * 120, 262 + at * 12, 8)));
+    const read = readLayout([page(1, [...set(prose(113, 8), 60, 100, 460).runs, run("Table 1. How the models compare.", 60, 245, 8, "bold"), ...cells, ...hat, { ...first, text: `butions. ${first.text}` }, ...text.slice(1)])]);
+    const all = read[0]!.blocks;
+    expect(kinds(read)).toContain("table");
+    expect(all.map(({ text: said }) => said).join(" ")).toContain("The factor of scale is R and it compares the spread of distributions. ");
+    expect(all.find(({ kind }) => kind === "table")!.box.height).toBeLessThan(60);
+  });
+
   test("gives every footnote a block of its own", () => {
     const read = readLayout([page(1, [...set(prose(97, 12), 60, 100, 460).runs, run("1", 60, 685, 5), run("Mostly papers and pages.", 63, 688, 8), run("2", 60, 695, 5), run("Not every one of them.", 63, 698, 8)])]);
     expect(read[0]!.blocks.filter(({ kind }) => kind === "note").map(({ text }) => text)).toEqual(["1Mostly papers and pages.", "2Not every one of them."]);
