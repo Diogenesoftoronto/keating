@@ -120,7 +120,7 @@ describe("Shared account knowledge", () => {
     const storage = { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => { values.set(key, value); }, removeItem: (key: string) => { values.delete(key); } };
     Object.defineProperty(globalThis, "localStorage", { configurable: true, writable: true, value: storage });
     Object.defineProperty(globalThis, "sessionStorage", { configurable: true, writable: true, value: storage });
-    Object.defineProperty(globalThis, "indexedDB", { configurable: true, value: new IDBFactory() });
+    Object.defineProperty(globalThis, "indexedDB", { configurable: true, writable: true, value: new IDBFactory() });
     storage.setItem("keating.notorganic.session", JSON.stringify({ id: "dpop-learner", accessToken: "fixture", expiresAt: Date.now() + 100_000, scope: "knowledge:read knowledge:tools" }));
     let posts = 0;
     const fetcher = Object.assign(async (_url: unknown, init?: RequestInit) => {
