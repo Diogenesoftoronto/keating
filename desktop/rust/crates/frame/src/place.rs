@@ -83,3 +83,11 @@ pub fn stay(detail: impl Into<SharedString>, cx: &mut App) {
         cx.defer(move |cx| shell.update(cx, |shell, _| shell.stay(detail)));
     }
 }
+
+/// Leaves a page that the learner is done with: back to where they came from, or to this place when they came from
+/// nowhere.
+pub fn leave(otherwise: Place, window: &mut Window, cx: &mut App) {
+    if let Some(shell) = cx.keating().shell.upgrade() {
+        window.defer(cx, move |window, cx| shell.update(cx, |shell, cx| shell.leave(otherwise, window, cx)));
+    }
+}
