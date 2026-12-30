@@ -191,6 +191,8 @@ It speaks like the host: `host.ready` first, JSON lines, `close`, and it ends wh
 | `code.fill` | `key` | reads more of the text, so that it can be searched |
 | `code.plate` | `key`, `id`, `width`, `height` | one level of the map, laid out |
 | `code.document` | `key`, `name`: `tour` `course` `questions` `story` `updates` | the document as the web app has it |
+| `code.games` | `key`, `progress` | what the arcade can ask about it, as `GameContent` in the web app's `keating/arcade/content.ts`, or null |
+| `games.lesson` | `messages` of a lesson | the same for a lesson |
 | `code.did` | `key`, `progress`, and `stop`, `film`, or `question` with `credit` and `helped` | the learner's record after it |
 | `code.tutor.prompt` `code.tutor.tools` | `key`, `stance`: `guide` or `answer`, `hasMovedOn` | `text`; `tools`, and `keeps`, the general ones that stay |
 | `code.tutor.use` | `key`, `name`, `arguments`, `sight`, `progress` | `text`, and `acts` for the shell to carry out |

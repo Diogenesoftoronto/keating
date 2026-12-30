@@ -23,6 +23,7 @@ import { about, destination, failureOf, forget, known, open, openFolder, Trouble
 import * as files from "./files.js";
 import type { ReadFolder } from "./folder.js";
 import { serveGallery, shelf } from "./gallery.js";
+import { codebaseGames, lessonGames } from "./games.js";
 import { lookUp, note } from "./note.js";
 import { overview } from "./overview.js";
 import { plate } from "./plate.js";
@@ -173,6 +174,8 @@ const lasting: Record<string, Method> = {
 		if (name === "tour" || name === "questions" || name === "updates") return documents[name];
 		throw new Error("There is no such document.");
 	},
+	/** What the arcade can ask about it, or null. */
+	games: async ({ key, progress }) => codebaseGames(await known(key), record(progress)),
 	/** What the learner did, in the web app's own record. The app keeps what comes back. */
 	async did({ key, progress, stop, question, credit, helped, film }) {
 		const { codebase: { documents }, story } = await known(key);
@@ -208,7 +211,7 @@ const ofPaper = async (name: string): Promise<Method | undefined> => {
 	return Object.hasOwn(known, name) ? known[name] : undefined;
 };
 
-const methods = new Map<string, Method>([...Object.entries(simple), ...Object.entries(lasting).map(([name, method]) => [`code.${name}`, method] as const)]);
+const methods = new Map<string, Method>([...Object.entries(simple), ["games.lesson", ({ messages }) => lessonGames(messages)], ...Object.entries(lasting).map(([name, method]) => [`code.${name}`, method] as const)]);
 
 /** Jobs that can be stopped, by the name that the app gave them. */
 const running = new Map<string, AbortController>();

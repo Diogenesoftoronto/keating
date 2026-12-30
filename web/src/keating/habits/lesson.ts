@@ -1,5 +1,5 @@
 import { parseInteractiveSegments } from "../../components/interactive-segments";
-import { isPrivateForkContextMessage } from "../private-fork-provenance";
+import { isPrivateForkContextMessage } from "../../../../shared/learner-words";
 
 /**
  * A picture the learner saw in this chat: one they attached, one the tutor
