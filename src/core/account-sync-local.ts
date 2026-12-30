@@ -3,7 +3,7 @@ import { lstatSync, readFileSync, realpathSync } from "node:fs";
 import { mkdir, readFile, readdir, rm, stat, writeFile, rename } from "node:fs/promises";
 import { basename, dirname, join, resolve, relative, isAbsolute, sep } from "node:path";
 import { FileAuthStorageBackend, SessionManager } from "@earendil-works/pi-coding-agent";
-import { DEFAULT_MODELS } from "@keating/runtime-config";
+import { DEFAULT_MODELS } from "../../packages/runtime-config/src/index.js";
 import { sessionsDir, configDir } from "./paths.js";
 import { accountSyncAuthPath, readAccountSyncJson, writeAccountSyncJson } from "./account-sync-auth.js";
 import { attachmentText } from "../../shared/attachment-markup.js";

@@ -54,6 +54,7 @@ const required = [
   "dist/src/cli/main.js",
   "dist/src/pi/hyper-teacher/index.js",
   "dist/src/runtime/teaching-episode-child.js",
+  "dist/packages/runtime-config/src/index.js",
   "dist/src/core/learning-checks.js",
   "dist/src/core/teaching-evolution.js",
   "dist/src/core/teaching-episode-runner.js",
