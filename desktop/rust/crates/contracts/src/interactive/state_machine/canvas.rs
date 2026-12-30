@@ -1,5 +1,7 @@
 //! Where the states of a machine stand, and the events on the shelf above them. The unit is a pixel of the web app.
 
+use std::collections::BTreeSet;
+
 use super::{Input, MachineRun, StateKind, StateMachine, Task, Transition};
 use crate::document::chart::{Area, Point, Size};
 
@@ -30,6 +32,12 @@ pub struct Canvas {
     events: Vec<f32>,
     /// Whether the learner moved a state since they were laid out.
     pub has_moved: bool,
+    /// The arrows from which they were laid out.
+    arrows: BTreeSet<(usize, usize)>,
+}
+
+fn arrows(run: &MachineRun) -> BTreeSet<(usize, usize)> {
+    run.transitions().iter().map(|one| (one.from, one.to)).collect()
 }
 
 /// Between two events beside each other, and between two rows of them.
@@ -49,6 +57,7 @@ impl Canvas {
             top: 0.0,
             events: vec![],
             has_moved: false,
+            arrows: arrows(run),
         };
         let size = canvas.event_size();
         let events: Vec<_> = machine.events.iter().map(|event| measure(event, Words::Event, size) + 18.0).collect();
@@ -81,6 +90,11 @@ impl Canvas {
             }
         }
         canvas
+    }
+
+    /// Whether the states stand as the arrows of now ask for.
+    pub fn is_tidy(&self, run: &MachineRun) -> bool {
+        !self.has_moved && self.arrows == arrows(run)
     }
 
     /// Moves a state, as far as the edges allow.

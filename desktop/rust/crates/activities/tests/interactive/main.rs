@@ -4,6 +4,9 @@
 #[path = "../bench/mod.rs"]
 mod bench;
 mod sort_board;
+mod state_machine;
+
+use std::time::Duration;
 
 use bench::Bench;
 use gpui::{
@@ -71,6 +74,10 @@ impl Bench {
             window.pointer_down(spot, MouseButton::Left, cx);
             window.pointer_up(spot, MouseButton::Left, cx);
         });
+    }
+
+    fn pass(&mut self, time: Duration) {
+        self.theatre.studio.wait(&self.stage, time);
     }
 
     /// Brings the window to the front. Only then it hears that the keyboard goes from one control to another.
