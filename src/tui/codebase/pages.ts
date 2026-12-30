@@ -305,7 +305,10 @@ export function filePage(index: CodebaseIndex, lines: ShownLines, focus?: { star
   const users = index.files.filter((other) => other.imports.some(({ to }) => to === at)).map(({ path }) => path);
   const uses = (file?.imports ?? []).map(({ to }) => index.files[to]!.path);
   const marks = focus && new Map(Array.from({ length: focus.endLine - focus.startLine + 1 }, (_, step) => [focus.startLine + step, "here"] as const));
-  const near = (id: string, group: string, paths: readonly string[]): StudyRow[] => [...new Set(paths)].slice(0, 5).map((path) => ({ id: `${id}:${path}`, group, label: path }));
+  const near = (id: string, group: string, paths: readonly string[]): StudyRow[] => {
+    const all = [...new Set(paths)];
+    return all.slice(0, 5).map((path) => ({ id: `${id}:${path}`, group: all.length > 5 ? `${group}, 5 of ${all.length}` : group, label: path }));
+  };
   return {
     id: `file:${lines.path}`, title: lines.path, explains: true, lines: [focus ? { path: lines.path, ...focus, text: lines.text.split("\n").slice(focus.startLine - lines.startLine, focus.endLine - lines.startLine + 1).join("\n") } : lines],
     blocks: [...(file?.summary ? [words(file.summary), GAP] : []), codeBlock(index, lines, marks)],
@@ -361,7 +364,7 @@ export function momentPage(story: CodebaseStory, moment: StoryMoment): StudyPage
       moment.problem ? [heading("What led to it"), quoteFrom(story, moment.problem)] : [],
       moment.reasons.length ? [heading("Why it was done"), ...moment.reasons.flatMap((reason) => [words(reasonWords(reason.basis, reason.text)), ...reason.quotes.map((quote) => quoteFrom(story, quote))])] : [],
       moment.turnedDown.length ? [heading("What was turned down"), ...moment.turnedDown.map((quote) => quoteFrom(story, quote))] : [],
-      moment.paths.length ? [heading("What it changed"), ...moment.paths.slice(0, 6).map((path) => words(`\`${path}\``, { mark: "·", markInk: "border" }))] : [],
+      moment.paths.length ? [heading("What it changed"), ...moment.paths.slice(0, 6).map((path) => words(`\`${path}\``, { mark: "·", markInk: "border" })), ...(moment.paths.length > 6 ? [quiet(`And ${plural(moment.paths.length - 6, "other file")}.`)] : [])] : [],
     ),
     rows: [...(moment.change ? [{ id: "change", label: "Walk through this change", detail: "step by step, with the code before and after" }] : [])],
   };

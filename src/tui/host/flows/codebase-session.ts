@@ -371,7 +371,7 @@ export class StudySession implements Study {
         rows: [
           ...(place.folder ? [{ id: "work", group: "Here", label: "What is not committed yet" }] : []),
           { id: "named", group: place.folder ? "Here" : "Any", label: "One you name…", detail: place.folder ? "a commit, or two names with a space between" : "a commit, a pull request, a link, or two names" },
-          ...commits.map(({ sha, subject, date }) => ({ id: `commit:${sha}`, group: "Latest", label: subject, hint: date ? new Date(date).toLocaleDateString("en-GB", { day: "numeric", month: "short" }) : sha.slice(0, 7) })),
+          ...commits.map(({ sha, subject, date }) => ({ id: `commit:${sha}`, group: "Latest", label: subject, hint: date ? new Date(date).toLocaleDateString("en-GB", { day: "numeric", month: "short", ...(date.startsWith(String(new Date(this.now()).getFullYear())) ? {} : { year: "numeric" }) }) : sha.slice(0, 7) })),
         ],
       }));
       if (answer.kind !== "row") return;

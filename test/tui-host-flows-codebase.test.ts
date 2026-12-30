@@ -288,6 +288,19 @@ describe("the overview", () => {
     expect(one.x.state.study!.quote()!.lines[0]).toMatchObject({ path: "src/notebook.ts", startLine: 1 });
   });
 
+  test("says how many files use one when it does not list them all", async () => {
+    const one = await open({ more: Object.fromEntries(["a", "b", "c", "d", "e", "f"].map((name) => [`src/more/${name}.ts`, `import { Notebook } from "../notebook.js";\nexport const ${name} = () => new Notebook([]);\n`])) });
+    await one.start();
+    await one.choose("parts");
+    await one.at("parts:");
+    await one.choose(one.screen.current!.rows.find(({ label }) => label === "notebook.ts")!.id);
+    await one.at("file:src/notebook.ts");
+    const rows = one.screen.current!.rows.filter(({ group }) => group?.startsWith("Used by"));
+    expect(rows).toHaveLength(5);
+    expect(rows[0]!.group).toMatch(/^Used by, 5 of \d+$/);
+    expect(await one.frame()).toContain(rows[0]!.group!);
+  });
+
   test("words lead to places in the code", async () => {
     const one = await open();
     await one.start();
