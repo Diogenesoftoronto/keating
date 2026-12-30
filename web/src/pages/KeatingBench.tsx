@@ -232,9 +232,10 @@ function checkDates(checks: ModelAggregate["checks"]): string {
 function OutcomePlot({ row, leader }: { row: BenchRow; leader?: ScoreInterval }) {
 	if (row.right === null) return <span className="bench-unknown">Unknown</span>;
 	const value = Math.round(row.right);
+	const rounded = (interval: ScoreInterval): [number, number] => [Math.round(interval.low), Math.round(interval.high)];
     return <div className="bench-interval" style={{"--score":value+"%"} as React.CSSProperties}>
-      <IntervalPlot label={row.rank === null ? `${row.name}: ${value}% right. Too few graded checks for a range` : `${row.name}: ${value}% right, likely ${Math.round(row.interval.low)} to ${Math.round(row.interval.high)}`} band={leader && [leader.low,leader.high]}
-        data={[{label:row.name,value,range:row.rank === null ? undefined : [row.interval.low,row.interval.high]}]}/>
+      <IntervalPlot label={row.rank === null ? `${row.name}: ${value}% right. Too few graded checks for a range` : `${row.name}: ${value}% right, likely ${rounded(row.interval).join(" to ")}`} band={leader && rounded(leader)}
+        data={[{label:row.name,value,range:row.rank === null ? undefined : rounded(row.interval)}]}/>
       <small className="bench-mobile">{row.checks.length} graded · {checkDates(row.checks)}</small>
     </div>;
 }
