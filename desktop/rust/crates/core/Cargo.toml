@@ -10,6 +10,15 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+# Small offline tutors for tests and photographs. Never part of a released app.
+fake = []
+
+[[bin]]
+name = "fake-llama-server"
+path = "src/offline/fake/llama-server.rs"
+required-features = ["fake"]
+
 [dependencies]
 aes = "0.9"
 aes-gcm = { version = "0.11", default-features = false, features = ["aes", "alloc"] }
@@ -49,8 +58,9 @@ reqwest = { version = "0.13", default-features = false, features = ["native-tls"
 security-framework = "3"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_System_JobObjects", "Win32_System_SystemInformation", "Win32_System_Threading"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_Storage_FileSystem", "Win32_System_JobObjects", "Win32_System_SystemInformation", "Win32_System_Threading"] }
 
 [dev-dependencies]
 keating-cases.workspace = true
+keating-core = { workspace = true, features = ["fake"] }
 tokio = { version = "1", features = ["test-util"] }
