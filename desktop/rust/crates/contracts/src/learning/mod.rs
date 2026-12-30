@@ -11,6 +11,7 @@ pub mod deeds;
 pub mod goals;
 pub mod homework;
 pub mod merge;
+pub mod plans;
 pub mod profile;
 pub mod queue;
 pub mod round;

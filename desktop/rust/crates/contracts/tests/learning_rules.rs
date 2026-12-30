@@ -3,12 +3,13 @@
 use keating_cases::{gives, hold};
 use keating_contracts::{
     activity::{Work, keep},
+    document::Document,
     learning::{
         anki,
         cards::{self, Card, Deck, Outcome, Schedule},
         goals, homework,
         merge::{self, Merged},
-        profile,
+        plans, profile,
         queue::{Priority, Queue},
         round::{self, Round},
         state::{self, Belief},
@@ -314,5 +315,17 @@ fn work_that_lessons_gave() {
             gives(homework::assignments(&shown, &said.collect(), args.get(2)))
         }
         _ => panic!("{call} is not written in Rust"),
+    });
+}
+
+#[test]
+fn what_changed_in_a_study_plan() {
+    hold("plan-history", |call, args, _| {
+        let plan = |index| Document::read(args.get(index)).unwrap();
+        match call {
+            "comparePlanRevisions" => gives(plans::compare(&plan(0), &plan(1))),
+            "planStatusLabel" => gives(plans::status_label(Some(args.get(0)))),
+            _ => panic!("{call} is not written in Rust"),
+        }
     });
 }
