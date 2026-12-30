@@ -8,9 +8,10 @@ use keating_contracts::{
     session::Session,
 };
 use keating_frame::{
-    ActiveKeating as _, Place, Screen, Services,
+    ActiveKeating as _, Place, Screen, Services, Shell,
     stage::{Script, Theatre},
 };
+use keating_kit::studio::Stage;
 use keating_screen_lesson::SCREEN;
 use keating_store::providers::Provider;
 use keating_tutor::fake::{FakeNotOrganic, Reply};
@@ -23,8 +24,8 @@ fn has(window: &Window, label: &str) -> bool {
 }
 
 /// Goes to the page that the app opened last, and agrees there.
-fn agree(theatre: &Theatre, server: &FakeNotOrganic) {
-    let page = theatre.visited.borrow_mut().pop().expect("the app opened a page");
+fn agree(theatre: &mut Theatre, stage: &Stage<Shell>, server: &FakeNotOrganic) {
+    let page = theatre.page(stage);
     let shown = theatre.runtime.block_on(server.visit(&page)).expect("the page answers");
     assert!(shown.contains("Return to Keating"), "{shown}");
 }
@@ -45,7 +46,7 @@ fn a_learner_signs_in_and_goes_on_after_their_session_ended() {
     theatre.studio.click(&stage, "Sign in or create an account");
     theatre.until(&stage, "the browser", |window, _| has(window, "Cancel"));
     theatre.studio.photograph_both(&stage, "account-2-browser");
-    agree(&theatre, &server);
+    agree(&mut theatre, &stage, &server);
     theatre.until(&stage, "the card to go", |window, _| !has(window, "Use Keating"));
 
     // What the learner had written is still there.
@@ -72,7 +73,7 @@ fn a_learner_signs_in_and_goes_on_after_their_session_ended() {
     theatre.studio.photograph_both(&stage, "account-4-ended");
     theatre.studio.click(&stage, "Sign in / Sign up");
     theatre.until(&stage, "the browser again", |window, _| has(window, "Cancel"));
-    agree(&theatre, &server);
+    agree(&mut theatre, &stage, &server);
     said(&mut theatre, "And the far side less.");
 }
 
