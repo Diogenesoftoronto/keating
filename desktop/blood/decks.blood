@@ -42,6 +42,8 @@ pub fn SavedDeck.json(d: SavedDeck) -> str { with_fields(d.record, [("cards", js
 
 pub fn SavedDeck.due(d: SavedDeck, now: f64) -> Vec<SavedCard> { d.cards.filter({ card => card.schedule.is_due(now) }) }
 
+pub fn SavedDeck.paused(d: SavedDeck) -> u64 { d.cards.count({ card => card.schedule.is_paused() }) }
+
 /// The name of the deck that a lesson has made.
 pub fn deck_name(document: str, node: str) -> str { "openui:deck:$document:$node" }
 
