@@ -389,7 +389,9 @@ jobs:
     # An intentionally omitted desktop platform must not suppress the release;
     # configured builds and signing failures must still block publication.
     if: ${{ always() && !inputs.npm_release_tag && needs.validate.result == 'success' && (needs.validate.outputs.artifact_run_id != '' || (needs.build.result == 'success' && needs.build-desktop-linux.result == 'success' && needs.build-native.result == 'success' && (needs.build-desktop-macos.result == 'success' || needs.build-desktop-macos.result == 'skipped'))) }}
-    runs-on: ubuntu-latest
+    # Our protected-key signing path uses RPM 4.18. Keep the smoke test
+    # ahead of the installer downloads when upgrading the signing image.
+    runs-on: ubuntu-24.04
     env:
       GNUPGHOME: ${{ github.workspace }}/.keating-release-signing
     steps:
@@ -399,13 +401,6 @@ jobs:
           node-version: '24'
           package-manager-cache: false
 
-      - name: Download artifacts
-        uses: actions/download-artifact@v4
-        with:
-          path: artifacts
-          run-id: ${{ needs.validate.outputs.artifact_run_id || github.run_id }}
-          github-token: ${{ github.token }}
-
       - name: Install Linux signing tools
         run: |
           sudo apt-get update
@@ -413,6 +408,13 @@ jobs:
 
       - name: Verify the RPM signer with an ephemeral protected key
         run: node desktop/test/rpm-signing-smoke.mjs
+
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          run-id: ${{ needs.validate.outputs.artifact_run_id || github.run_id }}
+          github-token: ${{ github.token }}
 
       - name: Prepare pinned release signing key
         env:
