@@ -27,6 +27,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::{
+    activities::{ACTIVITIES, is_of_activity},
     checkpoint::Checkpoint,
     chromium::{
         Unreadable, cookies,
@@ -37,7 +38,7 @@ use crate::{
     keys::Keys,
     learning::{Desk, KINDS, LEARNER_STATE, Learning, is_removed, name_of},
     sessions::Sessions,
-    settings::{ACTIVITIES, Entry, Settings, place},
+    settings::{Entry, Settings},
     writer::{Change, MAX_VALUE, Writer},
 };
 
@@ -208,19 +209,24 @@ impl Importer {
         let mut settings = Vec::new();
         let mut activities = Vec::new();
         for (name, text) in page.texts.iter().filter(|(name, _)| is_ours(name)) {
-            let (key, sum) = (format!("local-storage/{name}"), text::hash(text));
-            if seen.entries.get(&key) == Some(&sum) {
+            let sum = text::hash(text);
+            let last = seen.entries.insert(format!("local-storage/{name}"), sum.clone());
+            if last.as_ref() == Some(&sum) {
                 continue;
             }
-            seen.entries.insert(key, sum);
             let entry = Entry { id: name.clone(), text: Some(text.clone()), changed_at: page.changed_at };
-            if place(name) != ACTIVITIES {
+            if !is_of_activity(name) {
                 settings.push(entry);
                 continue;
             }
             let known: Option<Entry> = self.writer.read(ACTIVITIES, name).await?;
-            let length = |entry: &Entry| entry.text.as_ref().map_or(0, String::len);
-            if known.is_none_or(|known| length(&known) < length(&entry)) {
+            let is_better = known.is_none_or(|known| match known.text {
+                // It was removed here, and comes back only when the page was used after that.
+                None => known.changed_at < entry.changed_at,
+                // It is as this page left it the last time, or there is less in it.
+                Some(known) => last == Some(text::hash(&known)) || known.len() < text.len(),
+            });
+            if is_better {
                 activities.push(Change::put(ACTIVITIES, name.as_str(), &entry)?);
             }
         }
@@ -321,7 +327,9 @@ fn pages(profile: &Path) -> Vec<Page> {
             let folder = origin.as_ref().map(|origin| profile.join(format!("IndexedDB/{origin}.indexeddb.leveldb")));
             let (files, saved_at) = folder.map(|folder| files(&folder)).unwrap_or_default();
             let state = text::hash(&format!("{VERSION} {files} {} {:?}", page.changed_at, page.texts));
-            Page { address, origin, state, changed_at: page.changed_at.max(saved_at), texts: page.texts }
+            // The page wrote down its own time. That of a file is another one once somebody copied it.
+            let changed_at = if page.changed_at > 0 { page.changed_at } else { saved_at };
+            Page { address, origin, state, changed_at, texts: page.texts }
         })
         .collect();
     pages.sort_by_key(|page| page.changed_at);
@@ -341,4 +349,36 @@ fn files(folder: &Path) -> (String, i64) {
     files.sort();
     let last = files.iter().map(|(_, changed)| *changed).max().unwrap_or(0);
     (files.into_iter().map(|(file, _)| file).collect::<Vec<_>>().join("\n"), last)
+}
+
+#[cfg(all(test, feature = "fake"))]
+mod tests {
+    use super::*;
+
+    const EXAM: &str = "keating:exam:lesson:quiz";
+
+    #[tokio::test]
+    async fn the_state_of_an_activity_is_never_set_back() {
+        let folder = tempfile::tempdir().unwrap();
+        let store = crate::fake::open(folder.path());
+        store.ready().await.unwrap();
+        let (importer, now) = (store.0.importer(), crate::now_millis());
+        let mut seen = [Seen::default(), Seen::default()];
+        // What is here after a page had this text at this time.
+        let mut after = async |page: usize, text: &str, changed_at| {
+            let texts = [(EXAM.to_owned(), text.to_owned())].into();
+            let read = Page { address: String::new(), origin: None, state: String::new(), changed_at, texts };
+            importer.take_texts(&read, &mut seen[page]).await.unwrap();
+            store.activities().texts([EXAM.to_owned()]).await.unwrap().remove(EXAM)
+        };
+        assert_eq!(after(0, "two answers", 1).await.as_deref(), Some("two answers"));
+        assert_eq!(after(1, "none", 2).await.as_deref(), Some("two answers"), "another page began anew");
+        assert_eq!(after(0, "an answer", 3).await.as_deref(), Some("an answer"), "the learner took one back there");
+        store.activities().set(EXAM, "one here").await.unwrap();
+        assert_eq!(after(0, "less", 4).await.as_deref(), Some("one here"));
+        store.activities().remove(EXAM).await.unwrap();
+        assert_eq!(after(0, "an older one", 5).await, None);
+        assert_eq!(after(0, "a new one", now + 60_000).await.as_deref(), Some("a new one"));
+        store.close().await.unwrap();
+    }
 }
