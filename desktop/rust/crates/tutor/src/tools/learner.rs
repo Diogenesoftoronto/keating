@@ -12,7 +12,10 @@ use keating_store::Store;
 use serde_json::{Value, json};
 
 use super::marked;
-use crate::tool::Call;
+use crate::{
+    plans::{self, Change},
+    tool::{Call, Outcome},
+};
 
 pub async fn remember(store: Store, call: Call) -> Result<String> {
     let text = |name: &str| call.arguments[name].as_str().unwrap_or_default();
@@ -91,6 +94,41 @@ pub async fn update_goal_step(store: Store, call: Call) -> Result<String> {
         progress.percent,
         marked("keating-goal", &goal)
     ))
+}
+
+/// The details name the changed plan, so that an open one can be read again.
+pub async fn revise_study_plan(store: Store, call: Call) -> Result<Outcome> {
+    let id = call.text("plan_document_id");
+    let change = Change::read(&call.arguments).filter(|_| !id.is_empty()).ok_or_else(|| {
+        told("Error: plan_document_id, a valid change, item_id, and the items that change needs are required.")
+    })?;
+    let name = change.name();
+    let outcome = match plans::revise(&store, &call.session, id, change).await? {
+        plans::Outcome::Applied { document_id, revision, is_saved } => {
+            let text = if is_saved {
+                format!("Plan revised ({name}); now at revision {revision}. Tell the learner what changed.")
+            } else {
+                format!(
+                    "Plan revised ({name}) on screen, but this device could not save it yet. Keating tries again by \
+                     itself. Tell the learner what changed; do not say it is saved."
+                )
+            };
+            Outcome::text(&text).with_details(json!({ "plan": { "documentId": document_id, "revision": revision } }))
+        }
+        plans::Outcome::Proposed(proposal) => Outcome::text(&format!(
+            "Plan change proposed ({name}); the learner sees Accept/Decline. Do not treat it as applied until they \
+             accept.\n\n{}",
+            marked("keating-plan-revision", &json!(proposal))
+        )),
+        plans::Outcome::NoPlan => return Err(told(format!("Error: no presented study plan with id {id}."))),
+        plans::Outcome::DoesNotFit => {
+            return Err(told(
+                "Error: the change does not fit the plan (unknown item id, duplicate new id, or too many items). \
+                 Nothing changed.",
+            ));
+        }
+    };
+    Ok(outcome)
 }
 
 /// Topics for which the web app knows more than their name: what to know

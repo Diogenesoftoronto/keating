@@ -13,7 +13,7 @@ const named = (text: string): string => text
   .replace(/\b\d{13}-[a-z0-9]{1,9}\b/g, "new");
 
 /** What a tool says, and beside it the data for a card. */
-function read(text: string): unknown {
+export function read(text: string): unknown {
   const [, words, name, data] = text.match(/^([\s\S]*)\n\n<([a-z-]+) json=(".*") \/>$/) ?? [];
   return name ? { text: words, [name]: JSON.parse(JSON.parse(data!)) } : text;
 }

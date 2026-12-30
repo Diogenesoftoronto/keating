@@ -313,9 +313,12 @@ impl Lesson {
         };
         let mut state = self.lock();
         let draft = state.draft.take();
-        let answer = answer
+        let began = draft.as_ref().and_then(Message::timestamp);
+        let mut answer = answer
             .or_else(|| draft.map(stopped))
             .unwrap_or_else(|| stopped(Message::answer(&state.model, clock::now())));
+        // The activities in it are named after this time. The learner's work in them would not be found again.
+        answer.set("timestamp", began);
         state.add_answer(answer.clone());
         answer
     }
