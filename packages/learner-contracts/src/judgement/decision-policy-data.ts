@@ -91,7 +91,8 @@ export function decisionPolicySnapshot(data: PortableLearnerData, topic: string,
       oldestDueDays: due.length ? Math.max(...due.map(card => (asOf - card.nextDueAt) / DECISION_POLICY_DAY_MS)) : 0,
       nextDueAt: future.length ? Math.min(...future.map(card => card.nextDueAt)) : null });
   }
-  // Exact existing mobile progress weights/status rule, reconstructed from prior records only.
+  // The mobile progress rule of the first comparison (v1), reconstructed from prior records only. Saved fits are verified by
+  // rebuilding these rows, so this stays as it was when the clients change how a review counts (`cardReviewEvidence`).
   const masteryRows = checks.filter(row => row.score !== undefined).map(row => ({ value: clamp(row.score!), weight: 0.8 }));
   for (const quiz of data.quizResults.filter(row => sameTopic(row.topic) && time(row.createdAt) < asOf)) {
     const pending = new Set(quiz.pendingGradeQuestionIds ?? []);

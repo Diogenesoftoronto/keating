@@ -1,0 +1,420 @@
+{
+	"version": 1,
+	"slug": "becker-2025",
+	"questions": [
+		{
+			"id": "guess",
+			"kind": "predict",
+			"question": {
+				"id": "guess",
+				"prompt": "Experienced developers worked on tasks in projects they knew, with AI tools allowed on some and not on others. What do you expect was found?",
+				"explanation": "Allowing AI increased completion time by 19 per cent. Before starting, the developers had forecast a 24 per cent saving, and afterwards they still believed they had saved 20 per cent.",
+				"level": "analysis",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "With AI, tasks were a little faster, though developers felt no gain"
+					},
+					{
+						"id": "b",
+						"label": "With AI, tasks took a quarter less time, as developers forecast"
+					},
+					{
+						"id": "c",
+						"label": "With AI, tasks took longer, though the developers felt faster"
+					},
+					{
+						"id": "d",
+						"label": "With AI, tasks took as long, though much more code was written"
+					}
+				],
+				"correctAnswer": "c"
+			},
+			"passages": [
+				{
+					"page": 1,
+					"quote": "Surprisingly, we find that allowing AI actually increases completion time by 19%—AI tooling slowed developers down."
+				}
+			]
+		},
+		{
+			"id": "lines",
+			"kind": "passage",
+			"section": 1,
+			"question": {
+				"id": "lines",
+				"prompt": "With a new tool, a developer's share of merged changes doubles. Why might the authors still doubt that the developer became more productive?",
+				"explanation": "A count of outputs can rise while the work done stays the same. That is why this study fixes each task first and then measures the time it takes.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "Developers merge more whenever they know they are being watched"
+					},
+					{
+						"id": "b",
+						"label": "A change in one person's share says nothing without a benchmark"
+					},
+					{
+						"id": "c",
+						"label": "Merged changes are never checked, so they may not work at all"
+					},
+					{
+						"id": "d",
+						"label": "The same work may have been cut into more and smaller pieces"
+					}
+				],
+				"correctAnswer": "d"
+			},
+			"passages": [
+				{
+					"page": 1,
+					"quote": "code can be more verbose but functionally equivalent, and tasks can be broken up into multiple smaller tasks without the total amount of work changing"
+				}
+			]
+		},
+		{
+			"id": "forecast-first",
+			"kind": "passage",
+			"section": 2,
+			"question": {
+				"id": "forecast-first",
+				"prompt": "Developers forecast the time for each task before chance decided whether AI would be allowed. What made that order useful?",
+				"explanation": "A forecast made after the assignment could be coloured by it. Made before, it says how hard a task looked, which helps to compare like with like.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "The forecasts gauge difficulty without being swayed by the assignment"
+					},
+					{
+						"id": "b",
+						"label": "The forecasts set a time limit that both conditions then had to keep"
+					},
+					{
+						"id": "c",
+						"label": "The forecasts replaced timing on tasks that nobody managed to finish"
+					},
+					{
+						"id": "d",
+						"label": "The forecasts let developers pick which tasks would be done with AI"
+					}
+				],
+				"correctAnswer": "a"
+			},
+			"passages": [
+				{
+					"page": 7,
+					"quote": "This provides a measure of issue difficulty independent of random treatment assignment"
+				}
+			]
+		},
+		{
+			"id": "calibrated",
+			"kind": "passage",
+			"section": 3,
+			"question": {
+				"id": "calibrated",
+				"prompt": "Developers' forecasts went along fairly well with the actual times, both with and without AI. What were they nonetheless wrong about?",
+				"explanation": "Ranking tasks by length and judging a tool are different skills. A developer can know that one task is bigger than another and still be wrong that AI will shorten both.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "Which tasks would take longer than the others"
+					},
+					{
+						"id": "b",
+						"label": "How often their changes would be sent back"
+					},
+					{
+						"id": "c",
+						"label": "How hard it would be to learn the new editor"
+					},
+					{
+						"id": "d",
+						"label": "Which way AI would push the time a task took"
+					}
+				],
+				"correctAnswer": "d"
+			},
+			"passages": [
+				{
+					"page": 9,
+					"quote": "This suggests that developers are broadly well-calibrated on the relative amount of time that issues will take, but their expectations regarding the usefulness of AI assistance are reversed."
+				}
+			]
+		},
+		{
+			"id": "carry-over",
+			"kind": "passage",
+			"section": 4,
+			"question": {
+				"id": "carry-over",
+				"prompt": "Which case do the authors say their results leave room for a large speedup in?",
+				"explanation": "Deep familiarity and large, mature code seem to add to the slowdown, and a small new project has neither. The authors say their results are consistent with a speedup there, not that they showed one.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "A long-time contributor doing a kind of task they have often done"
+					},
+					{
+						"id": "b",
+						"label": "A developer building a small new program in unfamiliar territory"
+					},
+					{
+						"id": "c",
+						"label": "A maintainer mending a part of an old project they wrote themselves"
+					},
+					{
+						"id": "d",
+						"label": "A team with strict review rules working on a very large codebase"
+					}
+				],
+				"correctAnswer": "b"
+			},
+			"passages": [
+				{
+					"page": 12,
+					"quote": "our results are consistent with small greenfield projects or development in unfamiliar codebases seeing substantial speedup from AI assistance."
+				}
+			]
+		},
+		{
+			"id": "kept-using",
+			"kind": "passage",
+			"section": 7,
+			"question": {
+				"id": "kept-using",
+				"prompt": "Developers were free to ignore AI when it was allowed. What does the factor analysis suggest about why they might use it even where it cost them time?",
+				"explanation": "A person who thinks a tool is helping will not set it aside. Their forecasts and their estimates afterwards both show that belief. The authors put it as something that may happen.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "They had been told to use it on every task where allowed"
+					},
+					{
+						"id": "b",
+						"label": "They were paid more for each task on which they used it"
+					},
+					{
+						"id": "c",
+						"label": "They believed it saved time, so they saw no reason to stop"
+					},
+					{
+						"id": "d",
+						"label": "They could not turn it off inside the editor they were given"
+					}
+				],
+				"correctAnswer": "c"
+			},
+			"passages": [
+				{
+					"page": 18,
+					"quote": "This overoptimistic view may lead developers to overuse AI assistance, despite its negative effect on their productivity."
+				}
+			]
+		},
+		{
+			"id": "own-reports",
+			"kind": "passage",
+			"section": 7,
+			"question": {
+				"id": "own-reports",
+				"prompt": "The developers reported their own times. How did the authors check that this had not created the slowdown?",
+				"explanation": "A recording does not depend on what the developer remembers or believes. On the same tasks, timing by recording gave much the same slowdown as the reports.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "They asked developers to report each time a second time"
+					},
+					{
+						"id": "b",
+						"label": "They timed the work from screen recordings and compared"
+					},
+					{
+						"id": "c",
+						"label": "They had reviewers guess how long each change had taken"
+					},
+					{
+						"id": "d",
+						"label": "They left out every task whose time looked surprisingly long"
+					}
+				],
+				"correctAnswer": "b"
+			},
+			"passages": [
+				{
+					"page": 27,
+					"quote": "We observe a 25% slowdown when using total screen recording time instead of the self-reported time spent"
+				}
+			]
+		},
+		{
+			"id": "argument",
+			"kind": "argument",
+			"question": {
+				"id": "argument",
+				"prompt": "Put the argument of the paper in order.",
+				"explanation": "Each step answers the one before: the gap in the evidence calls for real work, real work calls for a fixed measure, and the surprise calls for explanation and caution.",
+				"level": "analysis",
+				"kind": "ordering",
+				"items": [
+					"So possible causes are sought, with warnings about other settings",
+					"Tasks are listed first, and then chance decides where AI is allowed",
+					"In real work, output counts can rise with no gain, so time on set tasks is measured",
+					"With AI allowed the tasks take longer, against what everyone forecast",
+					"Tests and laboratory tasks leave out much of real software work"
+				],
+				"correctAnswers": [
+					"Tests and laboratory tasks leave out much of real software work",
+					"In real work, output counts can rise with no gain, so time on set tasks is measured",
+					"Tasks are listed first, and then chance decides where AI is allowed",
+					"With AI allowed the tasks take longer, against what everyone forecast",
+					"So possible causes are sought, with warnings about other settings"
+				]
+			},
+			"passages": [
+				{
+					"page": 1,
+					"quote": "tasks used in these lab experiments sacrifice realism for scale and efficiency"
+				},
+				{
+					"page": 2,
+					"quote": "Crucially, the tasks are defined before they are randomized"
+				},
+				{
+					"page": 10,
+					"quote": "Given the surprising nature of this result, we investigate 21 potential contributing factors"
+				}
+			]
+		},
+		{
+			"id": "evidence",
+			"kind": "claims",
+			"question": {
+				"id": "evidence",
+				"prompt": "Match each claim with the evidence the paper gives for it.",
+				"explanation": "Three of these rule an explanation out, and one supports a cause. The authors warn that such pieces are suggestive, since the study was not sized to test each.",
+				"level": "comprehension",
+				"kind": "matching",
+				"itemLabel": "Claim",
+				"choiceLabel": "Evidence",
+				"uniqueMatches": true,
+				"items": [
+					"The result is not from developers ignoring the tools",
+					"Much of what the tool offered was not taken",
+					"Tasks that were never reviewed do not drive the result",
+					"An unfamiliar editor does not explain the result"
+				],
+				"choices": [
+					{
+						"id": "a",
+						"label": "Those with comparable editors in both conditions were still slowed"
+					},
+					{
+						"id": "b",
+						"label": "Even extreme guesses for their review time left a slowdown"
+					},
+					{
+						"id": "c",
+						"label": "Recordings show AI in use on most tasks where it was allowed"
+					},
+					{
+						"id": "d",
+						"label": "Under 44 per cent of generations in Cursor were accepted"
+					}
+				],
+				"correctMatches": [
+					"c",
+					"d",
+					"b",
+					"a"
+				],
+				"correctAnswer": "The result is not from developers ignoring the tools:c; Much of what the tool offered was not taken:d; Tasks that were never reviewed do not drive the result:b; An unfamiliar editor does not explain the result:a"
+			},
+			"passages": [
+				{
+					"page": 26,
+					"quote": "When we restrict to developers who are using comparible IDEs between treatment conditions, we observe a slowdown of 24"
+				},
+				{
+					"page": 26,
+					"quote": "developers do not use AI in only 16.4% of them"
+				},
+				{
+					"page": 20,
+					"quote": "When using Cursor, developers accept <44% of the generations."
+				},
+				{
+					"page": 27,
+					"quote": "we still do not observe substantial impacts on our speedup estimates in either case"
+				}
+			]
+		},
+		{
+			"id": "limits",
+			"kind": "limits",
+			"question": {
+				"id": "limits",
+				"prompt": "Which of these does the study show, and which would it take another study to know?",
+				"explanation": "Sixteen developers, mature projects they knew well and the tools of early 2025 make a particular setting. The authors list these wider claims among those their evidence does not support.",
+				"level": "analysis",
+				"kind": "classification",
+				"itemLabel": "Statement",
+				"choiceLabel": "What it is",
+				"items": [
+					"Later models would also slow these developers down",
+					"In this setting, allowing AI made tasks take longer on average",
+					"Experts in two fields forecast a saving that did not appear",
+					"On average these developers believed AI had saved them time",
+					"Most software developers are slowed down by AI tools",
+					"Far longer practice with the tools would not change the result"
+				],
+				"choices": [
+					{
+						"id": "a",
+						"label": "This study shows it"
+					},
+					{
+						"id": "b",
+						"label": "It would take another study"
+					}
+				],
+				"correctMatches": [
+					"b",
+					"a",
+					"a",
+					"a",
+					"b",
+					"b"
+				],
+				"correctAnswer": "Later models would also slow these developers down:b; In this setting, allowing AI made tasks take longer on average:a; Experts in two fields forecast a saving that did not appear:a; On average these developers believed AI had saved them time:a; Most software developers are slowed down by AI tools:b; Far longer practice with the tools would not change the result:b"
+			},
+			"passages": [
+				{
+					"page": 3,
+					"quote": "these results do not imply that current AI systems are not useful in many realistic, economically relevant settings."
+				},
+				{
+					"page": 3,
+					"quote": "these results do not imply that future models will not speed up developers in this exact setting"
+				},
+				{
+					"page": 17,
+					"quote": "it’s plausible that much more experience could yield speedup."
+				}
+			]
+		}
+	]
+}

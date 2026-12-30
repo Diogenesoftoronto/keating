@@ -24,6 +24,11 @@ export class HelpLog {
 		this.#waiting.set(id, { ...this.since(id), hintShown: true });
 	}
 
+	/** The answer itself was shown, so giving it back says nothing yet. */
+	reveal(id: string): void {
+		this.#waiting.set(id, { ...this.since(id), materialVisible: true });
+	}
+
 	/** What helped since the question was first shown. */
 	since(id: string): Help {
 		return this.#waiting.get(id) ?? { hintShown: false, materialVisible: this.#inView };

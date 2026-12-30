@@ -1,12 +1,12 @@
 import { currentBotLook, isStockLook } from "../../keating/habits/bot-look";
 import { HABIT_KIT } from "../../keating/habits/quest-catalog";
-import { botPicture, flightPicture } from "../companion/sprites";
+import { botPicture, dressedInTime, flightPicture } from "../companion/sprites";
 import { kitPicture } from "../habits/kit-picture";
 import manifest from "./art-manifest.json";
 import type { RecessBotArt } from "./types";
 
 const files = import.meta.glob<string>("./art/*.webp", { query: "?url&no-inline", import: "default", eager: true });
-const url = (name: string) => files[`./art/${name}`];
+const url = (name: string) => files[`./art/${name}`] ?? `/games/recess/cast-1/${name}`;
 /** Where he waits for take-off. `loadRecessArt` puts him in the learner's colours. */
 export let sittingBot = url(manifest.sit);
 
@@ -44,39 +44,52 @@ async function loadToy(key: string): Promise<RecessBotArt["toy"]> {
   const { src, ...art } = manifest.toys[cast];
   const img = await loadImage(url(src)).catch(() => null);
   if (!img) return null;
-  const poses = await Promise.all(Object.entries(manifest.poses[cast]).map(async ([role, path]) => {
-    const pose = await loadImage(url(path)).catch(() => null);
-    return pose ? [[role, pose] as const] : [];
-  }));
-  return { ...art, img, cast, poses: Object.fromEntries(poses.flat()) };
+  const poses: Record<string, HTMLImageElement> = {};
+  for (const [role, path] of Object.entries(manifest.poses[cast])) {
+    void loadImage(url(path)).then(image => { poses[role] = image; }, () => {});
+  }
+  return { ...art, img, cast, poses };
 }
 
-const DRESSING_TIME = 3000;
+type Pilot = Pick<RecessBotArt, "sheet" | "margin">;
 /**
- * Keating Bot as the learner has dressed him, made ready while they are still choosing how to fly. Null for a bot in
- * standard issue. A slow device that needs longer flies him this once as he was drawn, and has him dressed by the next flight.
+ * Keating Bot as the learner has dressed him, made ready while they are still choosing how to fly. On a slow device he may
+ * still be as he was drawn when this settles. He changes here once his clothes are ready, even if he is in the air by then.
  */
-async function dressed<Picture>(dress: () => Promise<Picture>): Promise<Picture | null> {
-  if (isStockLook(currentBotLook())) return null;
-  let timer = 0;
-  const late = new Promise<null>(resolve => { timer = window.setTimeout(resolve, DRESSING_TIME, null); });
-  const picture = await Promise.race([dress().catch(() => null), late]);
-  window.clearTimeout(timer);
-  return picture;
+async function loadPilot(): Promise<Pilot> {
+  const src = url(manifest.sheet), pilot: Partial<Pilot> = {};
+  await dressedInTime(() => flightPicture(src), ({ image, margin }) => { pilot.sheet = image; pilot.margin = margin; });
+  if (pilot.sheet) return pilot as Pilot;
+  const plain = await loadImage(src);
+  pilot.sheet ??= plain; // His clothes may have come while this loaded.
+  return pilot as Pilot;
 }
 
-async function loadPilot(): Promise<Pick<RecessBotArt, "sheet" | "margin">> {
-  const src = url(manifest.sheet), pilot = await dressed(() => flightPicture(src));
-  return pilot ? { sheet: pilot.image, margin: pilot.margin } : { sheet: await loadImage(src) };
+/** Puts the bot who waits for take-off in the learner's colours. */
+function seat(): Promise<void> {
+  const look = currentBotLook(), src = url(manifest.sit);
+  if (isStockLook(look)) sittingBot = src;
+  return dressedInTime(() => botPicture(src), image => { if (look === currentBotLook()) sittingBot = image.src; });
 }
 
-async function loadRivalSheets(): Promise<RecessBotArt["rivalSheets"]> {
-  const entries = await Promise.all(Object.entries(manifest.rivals).map(async ([id, path]) => {
-    const src = url(path);
-    const image = src && await loadImage(src).catch(() => null);
-    return image ? [[id, image] as const] : [];
-  }));
-  return Object.fromEntries(entries.flat());
+// Only the machines encountered this flight. Their ink drawings stand in while the paint arrives.
+function loadRivalSheets(): RecessBotArt["rivalSheets"] {
+  const sheets = {};
+  for (const [id, path] of Object.entries(manifest.rivals)) {
+    let started = false;
+    let image: HTMLImageElement | undefined;
+    Object.defineProperty(sheets, id, {
+      enumerable: true,
+      get() {
+        if (!started) {
+          started = true;
+          void loadImage(url(path)).then(loaded => { image = loaded; }, () => {});
+        }
+        return image;
+      },
+    });
+  }
+  return sheets;
 }
 
 async function loadEquipment(ids: readonly string[]): Promise<RecessBotArt["equipment"]> {
@@ -92,15 +105,23 @@ async function loadEquipment(ids: readonly string[]): Promise<RecessBotArt["equi
 }
 
 export async function loadRecessArt(cast: string, toy: boolean, kit: readonly string[]): Promise<RecessBotArt> {
-  const [pilot, flip, selectedToy, equipment, rivalSheets] = await Promise.all([
-    loadPilot(),
-    loadImage(url(manifest.fx.src)).then(img => ({ img, rows: manifest.fx.rows, cell: manifest.fx.cell })).catch(() => null),
-    toy ? loadToy(cast) : Promise.resolve(null),
-    loadEquipment(kit),
-    toy ? loadRivalSheets() : undefined,
-    dressed(() => botPicture(url(manifest.sit))).then(image => { sittingBot = image?.src ?? url(manifest.sit); }),
-  ]);
-  // A sheet with a margin has his hat on already.
-  if (pilot.margin) delete equipment.topper;
-  return { ...pilot, flip, toy: selectedToy, equipment, rivalSheets, keycapBoots: kit.includes("keyboots"), rows: manifest.rows, hasJetpack: manifest.hasJetpack };
+  // The pilot is required. Take the skin available at launch so a late download cannot
+  // switch the geometry of the Wall of Text in the middle of a flight.
+  const parts = toy ? new Image() : undefined;
+  if (parts) parts.src = "/games/recess/parts-1.webp";
+  let selectedToy: RecessBotArt["toy"] = null;
+  let flip: RecessBotArt["flip"] = null;
+  if (toy) void loadToy(cast).then(value => { selectedToy = value; });
+  void loadImage(url(manifest.fx.src)).then(img => { flip = { img, rows: manifest.fx.rows, cell: manifest.fx.cell }; }, () => {});
+  const [pilot, equipment] = await Promise.all([loadPilot(), loadEquipment(kit), seat()]);
+  const hatless = { ...equipment, topper: undefined }; // A sheet with a margin has his hat on already.
+  return {
+    get sheet() { return pilot.sheet; },
+    get margin() { return pilot.margin; },
+    get equipment() { return pilot.margin ? hatless : equipment; },
+    parts, rivalSheets: toy ? loadRivalSheets() : undefined,
+    get flip() { return flip; },
+    get toy() { return selectedToy; },
+    keycapBoots: kit.includes("keyboots"), rows: manifest.rows, hasJetpack: manifest.hasJetpack,
+  };
 }

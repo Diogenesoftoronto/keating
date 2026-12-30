@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { codebaseSearch, codePath, linesParam, parseCodePath, parseLines, repositoryKey, sourceUrl } from "../keating/codebase/address";
-import { createNavigator, identifierAt, outline } from "../keating/codebase/navigate";
+import { createNavigator, identifierAt, outline, type CodeLocation } from "../keating/codebase/navigate";
 import { composeRound, targetLevel } from "../keating/codebase/practice";
 import { afterUpdate, dueQuestions, emptyProgress, moduleProgress, withAnswer, withStopRead, type CodebaseProgress } from "../keating/codebase/progress";
-import { linkCodeReferences, locationFromHref, resolveReference } from "../keating/codebase/references";
+import { linkCodeReferences, locationFromHref, pastFromHref, resolveReference, type PastLocation } from "../keating/codebase/references";
 import { MS_PER_DAY } from "../keating/srs";
 import { BANK, INDEX, SHA, TOUR } from "./fixtures/codebase";
 
@@ -93,6 +93,43 @@ describe("cited lines", () => {
 
 	test("several references in one bracket each get their own link", () => {
 		expect(linkCodeReferences("[src/cli.ts:5; src/server.ts:10-12]", navigator).match(/\]\(#code-/g)).toHaveLength(2);
+	});
+
+	const leadsTo = (text: string, at = navigator, writtenAt?: string): Array<CodeLocation | PastLocation | "missing" | undefined> => [...linkCodeReferences(text, at, undefined, writtenAt).matchAll(/\]\((#[^)]+)\)/g)].map(([, href]) => locationFromHref(href!) ?? pastFromHref(href!));
+
+	test("a reference is one before a colon too, and a wrong one is marked there", () => {
+		expect(leadsTo("[src/cli.ts:1-3]: this is where it begins")).toEqual([{ path: "src/cli.ts", startLine: 1, endLine: 3 }]);
+		expect(leadsTo("- **[src/cli.ts:9000-9010]:** nothing")).toEqual(["missing"]);
+		expect(linkCodeReferences("[src/cli.ts:1-3]: https://example.org", navigator)).toBe("[src/cli.ts:1-3]: https://example.org");
+	});
+
+	test("a range alone belongs to the file before it", () => {
+		expect(leadsTo("[src/cli.ts:1-3, 5-6; src/server.ts:4, L10-L12]")).toEqual([
+			{ path: "src/cli.ts", startLine: 1, endLine: 3 }, { path: "src/cli.ts", startLine: 5, endLine: 6 }, { path: "src/server.ts", startLine: 4, endLine: 4 }, { path: "src/server.ts", startLine: 10, endLine: 12 },
+		]);
+		expect(leadsTo("[src/cli.ts:1-3, 700]")).toEqual([{ path: "src/cli.ts", startLine: 1, endLine: 3 }, "missing"]);
+		expect(linkCodeReferences("[3, 4-5]", navigator)).toBe("[3, 4-5]");
+	});
+
+	test("folders can have brackets in their names", () => {
+		const named = ["app/[slug]/page.tsx", "app/[[...path]]/page.tsx"];
+		const at = createNavigator({ ...INDEX, files: INDEX.files.map((file, position) => named[position] ? { ...file, path: named[position]! } : file) });
+		for (const path of named) expect(leadsTo(`See [${path}:1-3].`, at)).toEqual([{ path, startLine: 1, endLine: 3 }]);
+		expect(leadsTo("[as said in [src/server.ts:4] before]")).toEqual([{ path: "src/server.ts", startLine: 4, endLine: 4 }]);
+		expect(linkCodeReferences("[see [the docs](https://example.org)]", navigator)).toBe("[see [the docs](https://example.org)]");
+	});
+
+	test("a long line of brackets does not hold up the page", () => {
+		const before = performance.now();
+		for (const text of ["[".repeat(6_000), "[a".repeat(6_000), "[[a] ".repeat(3_000)]) linkCodeReferences(text, navigator);
+		expect(performance.now() - before).toBeLessThan(2_000);
+	});
+
+	test("lines cited at an earlier commit lead to that commit", () => {
+		const then = "ab".repeat(20);
+		expect(leadsTo("It is in [cli.ts:5-800], see [src/cli.ts].", navigator, then)).toEqual([{ sha: then, path: "src/cli.ts", startLine: 5, endLine: 800 }, { path: "src/cli.ts", startLine: 1, endLine: navigator.file("src/cli.ts")!.lines }]);
+		expect(leadsTo("[src/cli.ts:5]", navigator, then)).toEqual([{ sha: then, path: "src/cli.ts", startLine: 5, endLine: 5 }]);
+		expect(locationFromHref(`#past-${then}-src%2Fcli.ts:5-5`)).toBeUndefined();
 	});
 });
 

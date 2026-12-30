@@ -6,6 +6,10 @@ import { join } from "node:path";
 export interface MadeCommit {
   /** The branch or other ref it goes on: `refs/heads/main` when absent. The first on a ref has no parent. */
   ref?: string;
+  /** Position of the commit that a new branch leaves from. */
+  from?: number;
+  /** Position of the last commit of a branch that is merged. What the merge holds of it is in `files`. */
+  merges?: number;
   by?: string;
   on: string;
   message: string;
@@ -30,10 +34,11 @@ const data = (text: string) => `data ${Buffer.byteLength(text)}\n${text}\n`;
 export function makeRepository(folder: string, commits: readonly MadeCommit[]): string[] {
   mkdirSync(folder, { recursive: true });
   git(folder, ["init", "-q", "-b", "main"]);
-  const stream = commits.map(({ ref = "refs/heads/main", by = "Mira Olsen", on, message, files = {}, moves = [] }, at) => {
+  const stream = commits.map(({ ref = "refs/heads/main", from, merges, by = "Mira Olsen", on, message, files = {}, moves = [] }, at) => {
     const who = `${by} <${by.split(" ")[0]!.toLowerCase()}@example.org> ${Date.parse(on) / 1000} +0000`;
     return [
       `commit ${ref}\nmark :${at + 1}\nauthor ${who}\ncommitter ${who}\n${data(message)}`,
+      ...(from === undefined ? [] : [`from :${from + 1}\n`]), ...(merges === undefined ? [] : [`merge :${merges + 1}\n`]),
       ...moves.map(([from, to]) => `R ${from} ${to}\n`),
       ...Object.entries(files).map(([path, text]) => `M 100644 inline ${path}\n${data(text)}`),
     ].join("");

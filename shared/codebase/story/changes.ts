@@ -3,10 +3,10 @@ import { classifyPath } from "../classify.js";
 import { stepAt, storyClock } from "../story-time.js";
 import type { HistoryActivity, HistoryCommit, HistoryDiscussion, RepositoryHistory, StoryPulse, StoryReasonKind } from "../story-types.js";
 import type { CodebaseIndex, FileTexts } from "../types.js";
-import { kindFromLabels, kindOfTitle, numbersIn, readMessage, type ReadMessage } from "./messages.js";
+import { homeOf, kindFromLabels, kindOfTitle, numbersIn, readMessage, type ReadMessage } from "./messages.js";
 import { readPeople, type People, type Someone } from "./people.js";
 import { createPlaces, followFiles, type FollowedFiles } from "./places.js";
-import { DAY } from "./words.js";
+import { DAY, isPlausible } from "./words.js";
 
 /** One piece of work: a commit, or a pull request with every commit it brought in. */
 export interface Change {
@@ -48,6 +48,9 @@ export interface Change {
   /** The change that took it back. */
   undoneBy: Change | null;
 }
+
+/** How much a change did to the code of today, from 0 to about 4. */
+export const effect = ({ share }: Change) => Math.min(4, 1.3 * Math.log2(1 + share * 100));
 
 /** Everything the parts of the story are built from. */
 export interface Material {
@@ -107,28 +110,30 @@ function unbrokenSince(times: readonly number[]): number {
 export function gather(index: CodebaseIndex, files: FileTexts, history: RepositoryHistory): Material {
   const { complete } = history;
   const readAt = Date.parse(history.readAt);
-  const timesOf = (list: readonly HistoryCommit[]) => list.map(({ date }) => Date.parse(date)).filter((time) => !Number.isNaN(time) && !(time > readAt + DAY));
+  const timesOf = (list: readonly HistoryCommit[]) => list.map(({ date }) => Date.parse(date)).filter((time) => isPlausible(time) && !(time > readAt + DAY));
   const earliest = (times: readonly number[]) => times.reduce((a, b) => Math.min(a, b));
   const latest = (times: readonly number[]) => times.reduce((a, b) => Math.max(a, b));
   // Only a count of every week joins the first commits to the latest ones. Without it the story begins where the unbroken part of the record does.
   const activity = complete ? [] : history.activity ?? [];
-  const weeks = activity.flatMap((one) => one.weeks.map(([start]) => Date.parse(start))).filter((time) => !Number.isNaN(time));
+  const weeks = activity.flatMap((one) => one.weeks.map(([start]) => Date.parse(start))).filter(isPlausible);
   const listed = new Set(history.commits.map(({ sha }) => sha));
   const beginnings = complete ? [] : (history.beginnings ?? []).filter(({ sha }) => !listed.has(sha));
   const commits = weeks.length ? [...history.commits, ...beginnings] : history.commits;
   const times = timesOf(history.commits);
   const known = Date.parse(index.repo.committedAt ?? history.readAt);
-  const to = times.length ? latest(times) : known;
+  // A folder can have been left alone while the rest went on.
+  const until = Date.parse(history.until ?? "");
+  const to = times.length ? Math.max(latest(times), Number.isNaN(until) ? -Infinity : until) : known;
   const first = (complete ? commits : beginnings).filter(({ parents }) => parents === 0);
   const roots = timesOf(first);
-  // A wrong clock can date a commit before the first one; the first one knows better.
-  const seam = !times.length ? to : complete ? Math.min(to, earliest(roots.length ? roots : times)) : unbrokenSince(times);
+  // A wrong clock can date a commit before the first one; the first one knows better. Only a folder can have files that are older than itself.
+  const seam = !times.length ? to : complete ? Math.min(to, earliest(roots.length && !index.repo.subpath ? roots : times)) : unbrokenSince(times);
   const from = weeks.length ? Math.min(seam, earliest(roots.length ? roots : weeks)) : seam;
   /** The first commits reach from the beginning up to here. */
   const early = roots.length && weeks.length ? latest(timesOf(beginnings)) : -Infinity;
   const clock = storyClock(new Date(from).toISOString(), new Date(to).toISOString());
   const timeOf = (commit: HistoryCommit) => { const time = Date.parse(commit.date); return Number.isNaN(time) ? from : Math.min(to, Math.max(from, time)); };
-  const read = commits.map(({ message }) => readMessage(message));
+  const read = commits.map(({ message }) => readMessage(message, homeOf(index.repo)));
   const material: Material = {
     index, files, history, commits, read, clock, from, to, seam, timeOf,
     activity: weeks.length ? activity : [],
@@ -148,22 +153,25 @@ export function gather(index: CodebaseIndex, files: FileTexts, history: Reposito
   return material;
 }
 
-/** Pull requests that were merged while nobody was reading, as changes of which only the page is known. */
-function readPages({ history, changes, people, from, seam }: Material): Change[] {
+/** A pull request as a change of which only the page is known. */
+export function changeOfPage(discussion: HistoryDiscussion, { people, index }: Pick<Material, "people" | "index">): Change {
+  const { number, closedAt, openedAt, labels, body, author } = discussion;
+  const said = readMessage(discussion.title);
+  const { closes, mentions } = numbersIn(body, homeOf(index.repo));
+  const maker = people.find(null, author);
+  return {
+    commit: null, pull: String(number), discussion, title: said.title, time: Date.parse(closedAt ?? openedAt), kind: kindFromLabels(labels) ?? said.kind, isBreaking: said.isBreaking, isRoutine: said.isRoutine,
+    messages: [], makers: maker ? [maker] : [], reviewers: [], modules: new Map(), files: new Map(), added: 0, removed: 0, touched: 0, tests: 0, share: 0, replaced: 0,
+    closes: closes.filter((one) => one !== String(number)), mentions, echoes: 0, undoneBy: null,
+  };
+}
+
+/** Pull requests that were merged while nobody was reading. */
+function readPages(material: Material): Change[] {
+  const { history, changes, from, seam } = material;
   const known = new Set(changes.map(({ pull }) => pull));
-  return history.discussions.flatMap((discussion): Change[] => {
-    const { kind, state, number, closedAt, openedAt, labels, body, author } = discussion;
-    const time = Date.parse(closedAt ?? openedAt);
-    if (kind !== "pull" || state !== "merged" || known.has(String(number)) || !(time >= from && time < seam)) return [];
-    const said = readMessage(discussion.title);
-    const { closes, mentions } = numbersIn(body);
-    const maker = people.find(null, author);
-    return [{
-      commit: null, pull: String(number), discussion, title: said.title, time, kind: kindFromLabels(labels) ?? said.kind, isBreaking: said.isBreaking, isRoutine: said.isRoutine,
-      messages: [], makers: maker ? [maker] : [], reviewers: [], modules: new Map(), files: new Map(), added: 0, removed: 0, touched: 0, tests: 0, share: 0, replaced: 0,
-      closes: closes.filter((one) => one !== String(number)), mentions, echoes: 0, undoneBy: null,
-    }];
-  }).sort((a, b) => a.time - b.time || Number(a.pull) - Number(b.pull));
+  return history.discussions.filter(({ kind, state, number }) => kind === "pull" && state === "merged" && !known.has(String(number))).map((discussion) => changeOfPage(discussion, material))
+    .filter(({ time }) => time >= from && time < seam).sort((a, b) => a.time - b.time || Number(a.pull) - Number(b.pull));
 }
 
 /** Count for every change how many later ones refer back to it. */
@@ -235,7 +243,7 @@ function readChanges(material: Material): Change[] {
       if (read[member]!.isBreaking) change.isBreaking = true;
     }
     // A forge that puts a request's commits on the main line as they are leaves its description out of their messages.
-    const said = [message, ...members.slice(1).map((member) => read[member]!), ...(request && became.has(commit.sha) ? [numbersIn(`${request.title}\n${request.body}`)] : [])];
+    const said = [message, ...members.slice(1).map((member) => read[member]!), ...(request && became.has(commit.sha) ? [numbersIn(`${request.title}\n${request.body}`, homeOf(index.repo))] : [])];
     /** Nothing refers to what was only written later, so such a number is one of another forge. */
     const isKnown = (number: string) => number !== pull && !(Date.parse(issues.get(number)?.openedAt ?? "") > change.time + DAY);
     change.closes = [...new Set(said.flatMap(({ closes }) => closes))].filter(isKnown);

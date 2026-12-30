@@ -1,4 +1,4 @@
-/* What a board throws when something lands: sparks, score pops and a short shake. One canvas lies over the
+/* What a board throws when something lands: sparks and score pops. One canvas lies over the
  * board and draws only while something is in the air. In calm play none of it happens; every effect here
  * repeats something the board also shows and says. */
 
@@ -21,15 +21,13 @@ const MAX_SPARKS = 220;
 export class Effects {
   calm = false;
   private canvas: HTMLCanvasElement | null = null;
-  private board: HTMLElement | null = null;
   private sparks: Spark[] = [];
   private pops: Pop[] = [];
   private frame = 0;
   private last = 0;
 
-  attach(canvas: HTMLCanvasElement | null, board: HTMLElement | null) {
+  attach(canvas: HTMLCanvasElement | null) {
     this.canvas = canvas;
-    this.board = board;
     if (!canvas) this.clear();
   }
 
@@ -56,12 +54,6 @@ export class Effects {
     const box = at.getBoundingClientRect();
     this.pops.push({ x: from.x + Math.max(0, box.width / 2 - 34), y: from.y - box.height / 2 + below, age: 0, text, color: this.color("--arc-pop") });
     this.start();
-  }
-
-  shake(strength = 4) {
-    if (this.calm) return;
-    const by = Math.min(6, strength);
-    this.board?.animate?.([0, -1, 0.8, -0.5, 0.25, 0].map(step => ({ transform: `translate(${step * by}px, ${-step * by * 0.4}px)` })), { duration: 190, easing: "linear" });
   }
 
   clear() {

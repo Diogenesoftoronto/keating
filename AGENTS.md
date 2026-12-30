@@ -29,6 +29,8 @@ Keep local pedagogy logic separate from model execution and account authority.
 | Terminal UI | `src/tui/` |
 | Web UI and agent | `web/src/components/`, `web/src/hooks/useKeatingAgent.tsx`, `web/src/keating/` |
 | Mobile and shared contracts | `mobile/`, `packages/learner-contracts/` (including `src/diagram-edit.ts`), `shared/` |
+| Learning a codebase | `shared/codebase/`, `src/core/codebase*.ts`, `web/src/keating/codebase/`, `scripts/build-codebase-gallery.ts`; [what it does and how it works](docs/codebase-learning.md), [the index](docs/codebase-index.md) |
+| Reading a paper | `shared/papers/`, `web/src/keating/papers/`, `scripts/build-paper-index.ts`; [open papers](docs/open-papers.md) |
 | Teaching evaluation | `shared/evolution/`, [teaching evolution](docs/teaching-evolution.md) |
 | Product design | [PRODUCT.md](PRODUCT.md); inspect neighboring components and existing interaction patterns |
 | Operations | `scripts/ops.ts`; [operations](docs/operations.md) |

@@ -14,7 +14,7 @@ export function useLandingAnalytics() {
         const section = (entry.target as HTMLElement).dataset.landingSection;
         if (!entry.isIntersecting || entry.intersectionRatio < 0.5 || !section || viewed.current.has(section)) continue;
         viewed.current.add(section);
-        posthog.capture("landing_section_viewed", { section, landing_version: "learner_direction_v1" });
+        posthog.capture("landing_section_viewed", { section, landing_version: "code_and_papers_v1" });
         observer.unobserve(entry.target);
       }
     }, { threshold: 0.5 });

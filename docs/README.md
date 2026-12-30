@@ -1,176 +1,144 @@
-# Documentation index
+# Documentation
 
-Short entry points into the repository documentation.
+Guides for learners are at [docs.keating.help](https://docs.keating.help). The developer handbook is at [dev.keating.help](https://dev.keating.help). The documents here go further into single things.
 
-## Contributors and agents
+| You want to | Begin with |
+| --- | --- |
+| learn with Keating in a terminal | [Tutorial](TUTORIAL.md) |
+| study a repository or a paper | [Learn a codebase](codebase-learning.md), [Open papers](open-papers.md) |
+| know how Keating works | [Architecture](ARCHITECTURE.md) |
+| change something in it | [Development](DEVELOPMENT.md), [Testing](TESTING.md) |
+| run it on a server of your own | [Operations](operations.md#serving-the-web-agent) |
+| look up a command, a setting or a file | [Agent reference](agent-reference.md), [Configuration](configuration.md) |
+| see what was tested, and what that showed | [Research and records](#research-and-records) |
 
-- [Architecture](ARCHITECTURE.md)
-- [Standard Site Blog](STANDARD_SITE_BLOG.md)
-- [Tutorial](TUTORIAL.md)
-- [Visual Architecture](VISUAL-ARCHITECTURE.md)
-- [Agent Reference](agent-reference.md)
-- [Memory and Evolution](memory-and-evolution.md)
-- [Diagram](diagram.md)
-- [Openui Opentui Architecture](openui-opentui-architecture.md)
-- [Self Modifying Agent Architecture](self-modifying-agent-architecture.md)
-- [System Design](system-design.md)
+## Guides
 
-## Operations
+- [Tutorial](TUTORIAL.md): your first hour with Keating in a terminal.
+- [Learn a codebase](codebase-learning.md): what you can do with a repository, on the web and in the terminal, and how it works.
+- [Open papers](open-papers.md): the list of papers that Keating has prepared, and how to add one.
+- [Code explainers](code-explainers.md): make a narrated film about code.
+- [Study rooms](study-rooms.md): learn with others, with a teacher if you like.
+- [Learner profiles](learner-profiles.md): several learners on one computer, in the terminal.
+- [Judgement models](judgement-models.md): the model that checks the tutor's replies.
+- [Publish a blog post to Keating](publishing-blog-to-keating.md): from your own AT Protocol repository.
 
-- [Development](DEVELOPMENT.md)
-- [Testing](TESTING.md)
-- [Configuration](configuration.md)
-- [Operations](operations.md)
+## Run it, and work on it
 
-## Product and teaching
+- [Development](DEVELOPMENT.md): the environment, the tasks, and what each of them does.
+- [Testing](TESTING.md): the rules that must always hold, and which tests to run.
+- [Operations](operations.md): serve the web app yourself; and worktrees, checks, releases, staging and production.
+- [Configuration](configuration.md): the settings, keys and environment variables, and the model defaults.
+- [Agent reference](agent-reference.md): every command, file and rule, for coding agents and for people.
+- [Public endpoints](public-endpoint-security.md): what the server limits, and how.
+- [Web asset delivery](web-asset-delivery.md): pictures and other files of the web app.
+- [Similarity report](SIMILARITY_REPORT.md): duplicate code that was looked at, and what was decided.
+- [RunPod](runpod-benchmarks.md): run Keating's analysis on a rented computer.
 
-- [Arize Build Execution](analytics/arize-build-execution.md)
-- [Arize Integration Plan](analytics/arize-integration-plan.md)
-- [Posthog Operating Plan](analytics/posthog-operating-plan.md)
-- [Flue Browser Chat](architecture/flue-browser-chat.md)
-- [Flue Integration 3.13](architecture/flue-integration-3.13.md)
-- [Flue Mobile Account](architecture/flue-mobile-account.md)
-- [Clm Threshold Analysis](benchmarks/clm-threshold-analysis.md)
-- [Julia 1 Keating Comparison](benchmarks/julia-1-keating-comparison.md)
-- [Keating Judgement Episodes](benchmarks/keating-judgement-episodes.md)
-- [Keating Judgement Model Comparison](benchmarks/keating-judgement-model-comparison.md)
-- [Keating Judgement Scores](benchmarks/keating-judgement-scores.md)
-- [Keating Multilingual Judgements](benchmarks/keating-multilingual-judgements.md)
-- [Context Window Judgement](blog/context-window-judgement.md)
-- [Keating 4 0 0](blog/keating-4-0-0.md)
-- [Needle Subject Routing](blog/needle-subject-routing.md)
-- [Bonsai Offline](bonsai-offline.md)
-- [Boosting Model](boosting-model.md)
-- [Browser Models](browser-models.md)
-- [Readme](case-study/README.md)
-- [Literature Review](case-study/literature-review.md)
-- [Subject Coding](case-study/subject-coding.md)
-- [Verification](case-study/verification.md)
-- [Chat Ux Improvement Plan](chat-ux-improvement-plan.md)
-- [Code Explainers](code-explainers.md)
-- [Codebases On GitHub, Tangled And Radicle](codebase-forges.md)
-- [Why The Code Is This Way](codebase-history.md)
-- [Credit Waitlist](credit-waitlist.md)
-- [Desktop Sign In](desktop-sign-in.md)
-- [Desktop Workspace](desktop-workspace.md)
-- [General Translation](general-translation.md)
-- [Gpt Live](gpt-live.md)
-- [Julia Offline](julia-offline.md)
-- [Learner Profiles](learner-profiles.md)
-- [Image Prompt](marketing/keating-ads/01-information-overload/image-prompt.md)
-- [Prompt](marketing/keating-ads/01-information-overload/prompt.md)
-- [Image Prompt](marketing/keating-ads/02-direct-your-learning/image-prompt.md)
-- [Prompt](marketing/keating-ads/02-direct-your-learning/prompt.md)
-- [Image Edit Prompt](marketing/keating-ads/03-keep-the-thread/image-edit-prompt.md)
-- [Image Prompt](marketing/keating-ads/03-keep-the-thread/image-prompt.md)
-- [Prompt](marketing/keating-ads/03-keep-the-thread/prompt.md)
-- [Image Prompt](marketing/keating-ads/04-share-what-you-learned/image-prompt.md)
-- [Prompt](marketing/keating-ads/04-share-what-you-learned/prompt.md)
-- [Image Edit Prompt](marketing/keating-ads/05-learn-together/image-edit-prompt.md)
-- [Image Prompt](marketing/keating-ads/05-learn-together/image-prompt.md)
-- [Prompt](marketing/keating-ads/05-learn-together/prompt.md)
-- [Readme](marketing/keating-ads/README.md)
-- [Landing Sections Verification](marketing/landing-sections-verification.md)
-- [Needle Local Retrieval](needle-local-retrieval.md)
-- [Notorganic Judgement Allowance Handoff](notorganic-judgement-allowance-handoff.md)
-- [Offline Tutor](offline-tutor.md)
-- [P2P Electron Plan](p2p-electron-plan.md)
-- [Cross Platform Parity Baseline](plans/cross-platform-parity-baseline.md)
-- [Cross Platform Parity Build](plans/cross-platform-parity-build.md)
-- [Cross Platform Parity Execution](plans/cross-platform-parity-execution.md)
-- [Interaction Policy And Active Work](plans/interaction-policy-and-active-work.md)
-- [Jev Model Cascade Progress](plans/jev-model-cascade-progress.md)
-- [Jev Model Cascade](plans/jev-model-cascade.md)
-- [Keating Tinker Pilot](plans/keating-tinker-pilot.md)
-- [Keatingbench Paper Plan](plans/keatingbench-paper-plan.md)
-- [Openui Opentui Portability Gaps](plans/openui-opentui-portability-gaps.md)
-- [Quiz Enhancements](plans/quiz-enhancements.md)
-- [Road To 4.0](plans/road-to-4.0.md)
-- [Staging Chat Subdomain Promotion](plans/staging-chat-subdomain-promotion.md)
-- [Storage Atproto Educator Tools](plans/storage-atproto-educator-tools.md)
-- [Teaching Benchmark V3 Harness](plans/teaching-benchmark-v3-harness.md)
-- [Premature Answer Reward](premature-answer-reward.md)
-- [Pricing Retail V2](pricing-retail-v2.md)
-- [Profile Information](profile-information.md)
-- [Public Endpoint Security](public-endpoint-security.md)
-- [Publishing Blog To Keating](publishing-blog-to-keating.md)
-- [Quiz Performance Fitting](quiz-performance-fitting.md)
-- [Recorded Learning Activities](recorded-learning-activities.md)
-- [4.0.0 Readiness](releases/4.0.0-readiness.md)
-- [4.0.0 Research Checks](releases/4.0.0-research-checks.md)
-- [Publication](research-story/PUBLICATION.md)
-- [Readme](research-story/README.md)
-- [Contextual Teaching](research-story/contextual-teaching.md)
-- [Evidence Audit](research-story/evidence-audit.md)
-- [Evidence Notes](research-story/evidence-notes.md)
-- [Funding Brief](research-story/funding-brief.md)
-- [Manuscript](research-story/manuscript.md)
-- [Sacred Tui](sacred-tui.md)
-- [Study Rooms and Private Continuations](study-rooms.md)
-- [Teaching Evolution](teaching-evolution.md)
-- [Training Dataset Sharing](training-dataset-sharing.md)
-- [Tutormoments Supervision](tutormoments-supervision.md)
-- [Web Asset Delivery](web-asset-delivery.md)
-- [Web Storage Architecture](web-storage-architecture.md)
+## How it works
 
-## Research
+### The whole
 
-- [Execution Graph](EXECUTION_GRAPH.md)
-- [Similarity Report](SIMILARITY_REPORT.md)
-- [Benchmark Datasets](benchmark-datasets.md)
-- [Benchmark Diagnostics](benchmark-diagnostics.md)
-- [Judgement Questions 50](benchmarks/judgement-questions-50.md)
-- [Checkpoint Behavior Results](checkpoint-behavior-results.md)
-- [Controlled Generation Results](controlled-generation-results.md)
-- [Decision Policy Fitting](decision-policy-fitting.md)
-- [Study Analysis](generated/study-analysis.md)
-- [Judgement Calibration](judgement-calibration.md)
-- [Judgement Models](judgement-models.md)
-- [Mathdial Supervision](mathdial-supervision.md)
-- [Multidomain Corpus](multidomain-corpus.md)
-- [Native Action Search](native-action-search.md)
-- [Native Capture Binding](native-capture-binding.md)
-- [Native Combined Loss](native-combined-loss.md)
-- [Native Combined Results](native-combined-results.md)
-- [Native Contextual Rewards](native-contextual-rewards.md)
-- [Native Continual Learning](native-continual-learning.md)
-- [Native Curriculum](native-curriculum.md)
-- [Native Custom Update](native-custom-update.md)
-- [Native Data Expansion](native-data-expansion.md)
-- [Native Episode Review](native-episode-review.md)
-- [Native Feature Rewards V2](native-feature-rewards-v2.md)
-- [Native Feature Rewards](native-feature-rewards.md)
-- [Native Hindsight](native-hindsight.md)
-- [Native Instruction Actor](native-instruction-actor.md)
-- [Native Instruction Backend](native-instruction-backend.md)
-- [Native Interactive Canaries](native-interactive-canaries.md)
-- [Native Pilot Executor](native-pilot-executor.md)
-- [Native Pilot](native-pilot.md)
-- [Native Research Run](native-research-run.md)
-- [Native Scenario Adapters](native-scenario-adapters.md)
-- [Native Source Activities](native-source-activities.md)
-- [Native Tinker Learner](native-tinker-learner.md)
-- [Native Tinker Sampler](native-tinker-sampler.md)
-- [Native Tinker Update](native-tinker-update.md)
-- [Native Training Exports](native-training-exports.md)
-- [Native Update Report](native-update-report.md)
-- [Observer Experiment Job](observer-experiment-job.md)
-- [Observer Experiment](observer-experiment.md)
-- [Observer Generation Job](observer-generation-job.md)
-- [Observer Generation](observer-generation.md)
-- [Observer Models](observer-models.md)
-- [Observer Pipeline](observer-pipeline.md)
-- [Observer Runpod](observer-runpod.md)
-- [Online Tabular Learning](online-tabular-learning.md)
-- [Peer Review Notes](peer-review-notes.md)
-- [Native Learning Stage Zero](plans/native-learning-stage-zero.md)
-- [Native Research Completion Audit](plans/native-research-completion-audit.md)
-- [Probe Spans](probe-spans.md)
-- [Benchmark Frontier](research-story/benchmark-frontier.md)
-- [Runpod Benchmarks](runpod-benchmarks.md)
-- [Tabular Policy Benchmark](tabular-policy-benchmark.md)
-- [Teaching Policy Adherence](teaching-policy-adherence.md)
-- [Teaching V4 Dialogue Audit](teaching-v4-dialogue-audit.md)
-- [Teaching V4 Response Grading](teaching-v4-response-grading.md)
-- [Teaching V4 Results](teaching-v4-results.md)
-- [User Model Evaluation](user-model-evaluation.md)
+- [Architecture](ARCHITECTURE.md): the parts, which of them ask a model, and what may cross from one to another.
+- [Visual architecture](VISUAL-ARCHITECTURE.md): what Keating draws, where each picture comes from, and what checks it.
+- [Memory and evolution](memory-and-evolution.md): what is remembered about a learner, how it reaches the tutor, and how the tutor's own instructions change.
+- [Browser agent](self-modifying-agent-architecture.md): where the web app runs code, and the thinking behind it.
+
+### Repositories, papers and films
+
+- [Learn a codebase](codebase-learning.md): from an index to a course, a map, films and a story.
+- [The index of a codebase](codebase-index.md): every field of it, what is made from it, and how to add a language.
+- [Codebases on GitHub, Tangled and Radicle](codebase-forges.md): what each forge can do, and how to add another.
+- [Why the code is this way](codebase-history.md): where the reasons behind a file, some lines or a change come from.
+- [The story of a codebase](codebase-story.md): who made it, what went wrong, what they decided, and how sure each of that is.
+- [Open papers](open-papers.md): how a paper is opened, and how the index of papers is made.
+- [Code explainers](code-explainers.md): how a film about code is written, timed and drawn.
+
+### Teaching, and what a learner showed
+
+- [Teaching evolution](teaching-evolution.md): experiments with the tutor's instructions, and the two gates a change has to pass.
+- [Learning extraction and forecasts](learning-extraction.md): exact passages picked out after a turn, and what they are used for.
+- [Local recall](needle-local-retrieval.md): how earlier words of a learner are found again.
+- [Recorded learning activities](recorded-learning-activities.md): speaking or filming something, then looking back at it.
+- [Mastery, retention and urgency](decision-policy-fitting.md): how these three estimates are fitted.
+- [Quiz estimates](quiz-performance-fitting.md): a learner's guess about a quiz, compared with the answers.
+- [Online tabular learning](online-tabular-learning.md): an optional hosted model for what is due.
+- [Measured boosting model](boosting-model.md): fitted offline from labelled rows, in place of constants typed by hand.
+- [Judgement calibration](judgement-calibration.md): make a judge's numbers mean what they say.
+- [Interactive diagrams](diagram.md) and [system design exercises](system-design.md).
+
+### Models, voice and offline use
+
+- [Browser models](browser-models.md): what runs in the browser, and what was ruled out.
+- [Offline tutor](offline-tutor.md): how the apps bring a tutor that works without a connection.
+- [Bonsai 2 27B offline](bonsai-offline.md) and [Julia local decisions](julia-offline.md): two more models for a device.
+- [GPT Live](gpt-live.md): speaking with the tutor.
+
+### Accounts, data and devices
+
+- [Web storage](web-storage-architecture.md): what the browser keeps, and where.
+- [Account chat sync](chat-sync.md): how chats follow an account, encrypted.
+- [Desktop sign-in](desktop-sign-in.md) and [desktop workspace](desktop-workspace.md): what the desktop app does on your computer.
+- [Training dataset sharing](training-dataset-sharing.md): what is accepted, and with whose consent.
+- [Pricing](pricing-retail-v2.md), [credit waitlist](credit-waitlist.md) and [free judgement allowance](notorganic-judgement-allowance-handoff.md).
+- [The blog on AT Protocol](STANDARD_SITE_BLOG.md): how blog.keating.help reads its posts.
+
+### Interface
+
+- [Streamable learning interfaces](openui-opentui-architecture.md): one lesson, shown on the web and in a terminal.
+- [Interactive replies](design/interactive-replies.md): what a reply can hold besides text.
+- [OpenUI diagnostics](openui-diagnostics.md): how the use of such replies is measured, without their content.
+- [Sacred terminal surface](sacred-tui.md): the look of the terminal app.
+- [Sound identity](design/sound-identity.md): what Keating sounds like, and how a sound is made.
+- [Languages](general-translation.md): how the app is translated.
+- [Browser chat with Flue](architecture/flue-browser-chat.md), [Flue on mobile](architecture/flue-mobile-account.md) and [its integration into 3.13](architecture/flue-integration-3.13.md).
+
+## Research and records
+
+These say what was planned, tried or measured at a certain time, mostly on saved or synthetic lessons. They are kept as they were written, so some describe code that has changed since. None of them shows that people learn more with Keating. Where a command in them begins with `rtk` or `rtk proxy`, leave that out: it is a wrapper from the computer they were written on.
+
+### Reports
+
+- The study: [`study.typ`](study.typ), with [its analysis](generated/study-analysis.md) and [peer review notes](peer-review-notes.md).
+- [Learning while building Keating](case-study/README.md): a case study, with its [literature review](case-study/literature-review.md), [subject coding](case-study/subject-coding.md) and [verification record](case-study/verification.md).
+- [Learning from the next turn](research-story/README.md): the [manuscript](research-story/manuscript.md), [contextual teaching](research-story/contextual-teaching.md), [benchmark frontier](research-story/benchmark-frontier.md), [evidence notes](research-story/evidence-notes.md), [evidence audit](research-story/evidence-audit.md), [funding brief](research-story/funding-brief.md) and [publication receipt](research-story/PUBLICATION.md).
+
+### Benchmarks
+
+- Judgement models: [comparison](benchmarks/keating-judgement-model-comparison.md), [episodes](benchmarks/keating-judgement-episodes.md), [scores](benchmarks/keating-judgement-scores.md), [six languages](benchmarks/keating-multilingual-judgements.md), [Julia-1](benchmarks/julia-1-keating-comparison.md), [thresholds](benchmarks/clm-threshold-analysis.md), [fifty questions](benchmarks/judgement-questions-50.md).
+- Jev, November 2026: [context boundary](benchmarks/jev-context-boundary-2026-11-20), [feedback scope](benchmarks/jev-feedback-scope-2026-11-18), [paired feedback](benchmarks/jev-paired-feedback-2026-11-18), [paired prediction](benchmarks/jev-paired-prediction-2026-11-18), [parallel pairs](benchmarks/jev-parallel-pairs-2026-11-18), [MiniMax M3.1 predictions](benchmarks/minimax-m31-predictions-2026-11-18).
+- Interactive replies: [the OpenUI audit of November 2026](benchmarks/openui-audit-2026-11-18).
+- Teaching: [adherence to the teaching policy](teaching-policy-adherence.md), [v4 results](teaching-v4-results.md), [dialogue audit](teaching-v4-dialogue-audit.md), [response grading](teaching-v4-response-grading.md), [diagnostics](benchmark-diagnostics.md), [checkpoint behavior](checkpoint-behavior-results.md).
+- Data: [datasets](benchmark-datasets.md), [a corpus across domains](multidomain-corpus.md), [MathDial](mathdial-supervision.md), [TutorMoments](tutormoments-supervision.md).
+- Policies and learner models: [TabPFN against the earlier policy](tabular-policy-benchmark.md), [user models](user-model-evaluation.md), [profile information](profile-information.md).
+
+### Training a teaching model
+
+- First runs: [the first cycle](native-research-run.md), [pilot planning](native-pilot.md), [pilot executor](native-pilot-executor.md), [interactive canaries](native-interactive-canaries.md), [combined results](native-combined-results.md), [update report](native-update-report.md).
+- Situations and episodes: [scenario adapters](native-scenario-adapters.md), [source activities](native-source-activities.md), [data expansion](native-data-expansion.md), [episode review](native-episode-review.md), [action search](native-action-search.md), [capture binding](native-capture-binding.md), [training exports](native-training-exports.md).
+- Rewards and losses: [feature rewards](native-feature-rewards.md) and [version 2](native-feature-rewards-v2.md), [contextual rewards](native-contextual-rewards.md), [hindsight](native-hindsight.md), [combined loss](native-combined-loss.md), [custom update](native-custom-update.md).
+- Models and schedules: [instruction actor](native-instruction-actor.md), [its backend](native-instruction-backend.md), [learner](native-tinker-learner.md), [sampler](native-tinker-sampler.md), [update](native-tinker-update.md), [curriculum](native-curriculum.md), [continual learning](native-continual-learning.md).
+- Observers and probes: [pipeline](observer-pipeline.md), [models](observer-models.md), [experiment](observer-experiment.md) and [its job](observer-experiment-job.md), [generation](observer-generation.md) and [its job](observer-generation-job.md), [RunPod job](observer-runpod.md), [probe spans](probe-spans.md), [premature answers](premature-answer-reward.md), [controlled generation](controlled-generation-results.md).
+
+### Plans
+
+What was intended at the time. The code decides what is true today.
+
+- Product: [road to 4.0](plans/road-to-4.0.md), [chat improvements](chat-ux-improvement-plan.md), [quiz enhancements](plans/quiz-enhancements.md), [storage, AT Protocol and educator tools](plans/storage-atproto-educator-tools.md), [peer-to-peer desktop](p2p-electron-plan.md), [multimodal execution graph](EXECUTION_GRAPH.md).
+- The same lessons everywhere: [specification](plans/cross-platform-parity-build.md), [baseline](plans/cross-platform-parity-baseline.md), [execution](plans/cross-platform-parity-execution.md), [gaps in the terminal](plans/openui-opentui-portability-gaps.md).
+- Judgement: [the Jev cascade](plans/jev-model-cascade.md), [its progress](plans/jev-model-cascade-progress.md), [interaction policy](plans/interaction-policy-and-active-work.md).
+- Research: [KeatingBench paper](plans/keatingbench-paper-plan.md), [teaching benchmark v3](plans/teaching-benchmark-v3-harness.md), [Tinker pilot](plans/keating-tinker-pilot.md), [stage zero](plans/native-learning-stage-zero.md), [completion audit](plans/native-research-completion-audit.md).
+- Measuring the product: [PostHog](analytics/posthog-operating-plan.md), [Arize integration](analytics/arize-integration-plan.md), [Arize build](analytics/arize-build-execution.md).
+- Staging: [chat subdomain promotion](plans/staging-chat-subdomain-promotion.md).
+
+### Releases and design records
+
+- Keating 4.0.0: [readiness](releases/4.0.0-readiness.md) and [research checks](releases/4.0.0-research-checks.md).
+- Design: [Recess in chat](design/2026-11-20-recess-in-chat/bosses.md), [Recess review](design/2026-11-20-recess-astra-review/review.md), [review mockups](design/2026-11-19-review-chat-mockups), [paper reader](design/2026-12-20-paper-reader), [link previews](design/social-embeds/README.md).
+- Recorded walkthroughs: [plan](walkthroughs/PLAN.md) and [findings](walkthroughs/findings/README.md).
+
+## Marketing
+
+- Blog posts: [Keating 4.0](blog/keating-4-0-0.md), [when a perfect score stops being useful](blog/context-window-judgement.md), [can a local model choose the subject?](blog/needle-subject-routing.md)
+- [Five advertisements](marketing/keating-ads/README.md), each with its storyboard and prompts: [information overload](marketing/keating-ads/01-information-overload/prompt.md), [direct your learning](marketing/keating-ads/02-direct-your-learning/prompt.md), [keep the thread](marketing/keating-ads/03-keep-the-thread/prompt.md), [share what you learned](marketing/keating-ads/04-share-what-you-learned/prompt.md), [learn together](marketing/keating-ads/05-learn-together/prompt.md).
+- [Problem-first landing sections](marketing/landing-sections-verification.md): what was built, and how it was checked.

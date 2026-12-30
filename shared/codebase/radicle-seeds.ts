@@ -5,15 +5,15 @@
  */
 import type { SentCommit } from "./forge-diff.js";
 import { ask, isObject, isoTime, readBytes, textOf, type FetchLike, type FetchResponse, type Json } from "./http.js";
-import { commitId, inTurn, isMissing, type Server } from "./servers.js";
+import { cleanWords } from "./plain.js";
+import { commitId, inTurn, isMissing, notUnderstood, type Server } from "./servers.js";
 import { RepoSourceError, type RepoCommit } from "./source.js";
-import { plainLine } from "./story/text.js";
+import { plainLine, plainName } from "./story/text.js";
 
 /** Public seeds that hold most public repositories. Two operators, so that one of them being down is not the end. */
 export const RADICLE_SEEDS = ["oak.radicle.garden", "seed.radicle.xyz"] as const;
 
 const seedNamed = (host: string): Server => ({ who: `The Radicle seed ${host}`, host });
-export const notUnderstood = (what: string, { who, host }: Server) => new RepoSourceError({ code: "invalid_response", host }, `${who} sent ${what} in a form this version does not understand.`);
 
 export type SeedCommit = RepoCommit & { body: string | null; sent: SentCommit };
 
@@ -25,7 +25,7 @@ export function parseCommit(value: unknown, seed: Server): SeedCommit {
   const subject = textOf(value.summary) ?? "";
   const { message, body } = joined(subject, textOf(value.description));
   return {
-    sha, subject, body, author: textOf(author.name), date: isoTime(committer.date),
+    sha, subject: plainLine(subject), body: textOf(cleanWords(body ?? "")), author: plainName(author.name), date: isoTime(committer.date),
     sent: { sha, message, author, committer, parents: (Array.isArray(value.parents) ? value.parents : []).flatMap((parent) => commitId(parent) ?? []) },
   };
 }
@@ -87,14 +87,14 @@ export interface Seeds {
   certain<T>(seed: Server, work: Promise<T>, signal?: AbortSignal): Promise<T>;
 }
 
-/** Nothing is asked until a method is called. `host` names a seed to ask first. */
-export function createSeeds(id: string, host: string | undefined, send: FetchLike = (url, init) => fetch(url, init)): Seeds {
+/** Nothing is asked until a method is called. `host` names a seed to ask first, and `name` is what to call the repository until a seed has told it. */
+export function createSeeds(id: string, host: string | undefined, send: FetchLike = (url, init) => fetch(url, init), name = id): Seeds {
   const hosts = [...new Set([...(host ? [host.toLowerCase()] : []), ...RADICLE_SEEDS])];
   const turn = inTurn(hosts.map(seedNamed));
-  let label = id;
+  let label = name;
 
   const get: Seeds["get"] = async (seed, path, what, said, signal) => {
-    const response = await ask(send, `https://${seed.host}${path}`, { ...seed, signal });
+    const response = await ask(send, `https://${seed.host}${path}`, { ...seed, signal, redirect: "error" });
     if (response.ok) return response;
     const { status } = response;
     if (status === 404 || status === 400) throw new RepoSourceError({ code: "not_found", what }, said);

@@ -59,6 +59,75 @@ describe("what a declaration refers to", () => {
     };
     expect(await references(files, "main.cc", "main")).toEqual(["uses Store 4", "creates Store 4", "calls Store.Recover 5"]);
   });
+
+  test("a private method is the one of the class these lines are in, whatever stands before the dot", async () => {
+    const files = { "client.js": "export class Other {\n  #run() {\n    return 1;\n  }\n}\n\nexport class Client {\n  #tries = 0;\n\n  static create(input) {\n    const client = new Client();\n    return client.#run(input);\n  }\n\n  #run(input) {\n    this.#tries += 1;\n    return input;\n  }\n}\n" };
+    expect(await references(files, "client.js", "create")).toEqual(["creates Client 11", "calls Client.#run 12"]);
+  });
+
+  test("what Rust takes out of an enum has the type that its variant holds", async () => {
+    const files = {
+      "Cargo.toml": "[package]\nname = \"tool\"\nversion = \"0.1.0\"\n",
+      // Nothing in the project says what `parse` gives back: a macro writes it.
+      "src/main.rs": "mod args;\nuse args::Args;\n\nfn main() {\n    let args = Args::parse();\n    args.run();\n}\n",
+      "src/args.rs": "use clap::Parser;\n\n#[derive(Parser)]\npub struct Args {\n    command: Command,\n}\n\npub enum Command {\n    Add(AddArgs),\n    Drop(Box<DropArgs>),\n}\n\nimpl Args {\n    pub fn run(&self) -> usize {\n        match &self.command {\n            Command::Add(x) => x.run(),\n            Command::Drop(x) if true => x.run(),\n        }\n    }\n}\n\npub struct AddArgs {}\n\nimpl AddArgs {\n    pub fn run(&self) -> usize { 1 }\n}\n\npub struct DropArgs {}\n\nimpl DropArgs {\n    pub fn run(&self) -> usize { 2 }\n}\n",
+    };
+    expect(await references(files, "src/main.rs", "main")).toContain("calls Args.run 6");
+    expect((await references(files, "src/args.rs", "run")).filter((one) => one.startsWith("calls"))).toEqual(["calls AddArgs.run 16", "calls DropArgs.run 17"]);
+  });
+
+  test("a field is not the method of the same name, and a type that is handed back or taken apart is not made", async () => {
+    const rust = {
+      "Cargo.toml": "[package]\nname = \"lex\"\nversion = \"0.1.0\"\n",
+      "src/lib.rs": "pub struct Token {\n    pub text: String,\n}\n\npub struct Builder {\n    text: String,\n    last: Token,\n}\n\nimpl Builder {\n    pub fn text(mut self, text: String) -> Self {\n        self.text = text;\n        self\n    }\n\n    pub fn last(&self) -> &Token {\n        &self.last\n    }\n\n    pub fn size(&self, other: Token) -> usize {\n        let Token { text } = other;\n        self.text.len() + text.len() + self.last().text.len()\n    }\n\n    pub fn build(self) -> Token {\n        Token { text: self.text }\n    }\n}\n",
+    };
+    expect(await references(rust, "src/lib.rs", "build")).toEqual(["uses Token 26"]);
+    expect(await references(rust, "src/lib.rs", "last")).toEqual(["uses Token 16"]);
+    expect(await references(rust, "src/lib.rs", "size")).toEqual(["calls Builder.last 22"]);
+    const java = { "Account.java": "public class Account {\n    private String name;\n    public String name() { return name; }\n    public String title() {\n        return this.name + name();\n    }\n}\n" };
+    expect(await references(java, "Account.java", "title")).toEqual(["calls Account.name 5"]);
+    const python = { "job.py": "class Job:\n    def __init__(self, path):\n        self.path = path\n\n    def path(self):\n        return 1\n\n    @property\n    def size(self):\n        return 2\n\n    def run(self):\n        return self.path, self.size\n" };
+    expect(await references(python, "job.py", "run")).toEqual(["uses Job.size 13"]);
+  });
+
+  test("a letter that stands for a type means what the type has to be", async () => {
+    const rust = { "Cargo.toml": "[package]\nname = \"work\"\nversion = \"0.1.0\"\n", "src/lib.rs": "pub trait Worker {\n    fn work(&mut self) -> usize;\n}\n\npub fn start<W: Worker>(mut worker: W) -> usize {\n    worker.work()\n}\n" };
+    expect(await references(rust, "src/lib.rs", "start")).toContain("calls Worker.work 6");
+    const script = { "shape.ts": "export abstract class Shape {\n  abstract area(): number;\n  twice(): number {\n    return this.area() * 2;\n  }\n}\n\nexport function total<T extends Shape>(shape: T): number {\n  return shape.twice();\n}\n" };
+    expect(await references(script, "shape.ts", "total")).toContain("calls Shape.twice 9");
+  });
+});
+
+test("who keeps the promises of a type: classes that name it in their head, and Rust's blocks for it", async () => {
+  const keepers = async (files: Record<string, string>, path: string, name: string) => {
+    const { index, files: texts } = await buildCodebaseIndex(createMemorySource({ files, name: "sample" }));
+    const project = projectOf(index, texts);
+    const file = project.at(path)!;
+    return project.implementers(file, project.symbols(file).find((one) => one.name === name)!).map(({ file: at, symbol }) => `${index.files[at]!.path} ${symbol.parent ? `${symbol.parent}.` : ""}${symbol.name}`);
+  };
+  expect(await keepers({
+    "store.ts": "export interface Store {\n  read(): string;\n}\n",
+    "disk.ts": "import type { Store } from \"./store\";\n\nexport class Disk\n  implements Store {\n  read() { return \"disk\"; }\n}\n\n/** Takes a Store, and is none. */\nexport class Cache {\n  constructor(private readonly store: Store) {}\n}\n",
+    "other.ts": "export class Store {}\nexport class Mine extends Store {}\n",
+  }, "store.ts", "Store")).toEqual(["disk.ts Disk"]);
+  expect(await keepers({
+    "Cargo.toml": "[package]\nname = \"work\"\nversion = \"0.1.0\"\n",
+    "src/lib.rs": "mod queue;\n\npub trait Worker {\n    fn work(&mut self) -> usize;\n}\n\npub struct Idle;\n\nimpl Worker for Idle {\n    fn work(&mut self) -> usize { 0 }\n}\n",
+    "src/queue.rs": "use crate::Worker;\n\npub struct Queue {\n    size: usize,\n}\n\nimpl Queue {\n    pub fn grow(&mut self) { self.size += 1; }\n}\n\nimpl Worker for Queue {\n    fn work(&mut self) -> usize {\n        self.size\n    }\n}\n",
+  }, "src/lib.rs", "Worker")).toEqual(["src/lib.rs Idle.work", "src/queue.rs Queue.work"]);
+});
+
+test("a comment that the index cut is read on to the end of its paragraph, and no further", async () => {
+  const long = "Reads every row of the file it is given, one after another and from the top to the bottom, keeps those whose first field holds a number that is greater than the limit set by the caller, leaves out the rest";
+  for (const after of [" *\n * And then something else.", " * @example read('a')", " * ```js\n * read('a')\n * ```", " */\nexport const LIMIT = 3;\n/**"]) {
+    const text = `/**\n * ${long},\n * and gives them back as a list.\n${after}\n */\nexport function read(path) {\n  return [path];\n}\n`;
+    const isApart = after.includes("LIMIT");
+    const { index, files } = await buildCodebaseIndex(createMemorySource({ files: { "read.js": text }, name: "sample" }));
+    const project = projectOf(index, files);
+    const symbol = project.symbols(0).find(({ name }) => name === (isApart ? "LIMIT" : "read"))!;
+    expect(symbol.doc).toEndWith("…");
+    expect(project.doc(0, symbol)).toBe(`${long}, and gives them back as a list.`);
+  }
 });
 
 test("an import whose address is written as a URL names what is taken from it, not the address", () => {
@@ -71,4 +140,18 @@ test("an import whose address is written as a URL names what is taken from it, n
   expect(facts.imports.map(({ specifier, names, deferred }) => [specifier, names.map(({ name }) => name), deferred === true])).toEqual([
     ["./hand.js", ["hand"], true], ["./main.js", [], true], ["./worker.js", [], false], ["./run.js", ["run"], true],
   ]);
+});
+
+test("a remark in the code is not taken for what a function is for", async () => {
+  const purposes = async (path: string, comments: readonly string[], head = (at: number) => `export function part${at}(row) {\n  return row;\n}\n`) => {
+    const { index, files } = await buildCodebaseIndex(createMemorySource({ files: { [path]: comments.map((comment, at) => `${comment}\n${head(at)}`).join("\n") }, name: "sample" }));
+    const project = projectOf(index, files);
+    return project.symbols(0).map((symbol) => project.purpose(0, symbol));
+  };
+  expect(await purposes("rows.js", [
+    "// `NaN` fails the comparison, so it is rejected too.", "// Errors contain a position, which has to fit the rows.", "// Only plain rows are merged.", "// Outside the recorder, so each try counts.", "// Writes are never read back.",
+    "// Joins the rows with a comma.", "// Whether a row is empty.", "// Settles like the first row.", "// Write rows to the disk.", "/** Every row that is left. */", "/** Not through the cache. */",
+  ])).toEqual(["", "", "", "", "", "Joins the rows with a comma.", "Whether a row is empty.", "Settles like the first row.", "Write rows to the disk.", "Every row that is left.", ""]);
+  // C has no other form for what documents a function.
+  expect(await purposes("rows.c", ["/* Raw mode: 1960 magic shit. */", "/* Free row heap allocated stuff. */"], (at) => `void part${at}(int row) {\n  row = 1;\n}\n`)).toEqual(["", "Free row heap allocated stuff."]);
 });

@@ -2,19 +2,18 @@
   display: grid;
   grid-template-columns: minmax(0, .92fr) minmax(0, 1.08fr);
   align-items: start;
-  gap: clamp(1.1rem, 4vw, 2.8rem);
+  gap: 0 clamp(1.1rem, 4vw, 2.8rem);
   padding: clamp(1.55rem, 5vw, 3rem) max(1.15rem, calc((100% - 40rem) / 2));
   border-bottom: 1px solid var(--line);
 }
-.lp-invitation-intro, .lp-invitation-work, .lp-invitation-work > div { min-width: 0; }
+.lp-activity-picker, .lp-invitation-intro, .lp-invitation-work, .lp-invitation-work > div { min-width: 0; }
 .lp-invitation-work { align-self: center; }
 .lp-invitation-work > [hidden] { display: none; }
 .lp-activity-picker {
   display: flex;
   flex-wrap: wrap;
-  gap: 0 .64rem;
-  width: fit-content;
-  max-width: 100%;
+  gap: 0 .9rem;
+  grid-column: 1 / -1;
   border-bottom: 1px solid var(--line);
   font: 500 max(13px, .53rem)/1.3 var(--mono-body);
 }
@@ -51,6 +50,7 @@
   border-radius: .2rem;
 }
 .lp-first-turn form, .lp-first-reply { display: grid; gap: .5rem; }
+.lp-first-turn [aria-invalid] { border-bottom-color: var(--destructive); }
 .lp-first-label, .lp-first-source {
   color: var(--ink-soft);
   font: 500 max(14px, .56rem)/1.4 var(--mono-body);
@@ -114,12 +114,16 @@
 .lp-first-link:disabled { opacity: .55; cursor: default; }
 @media (max-width: 800px) {
   .lp > .lp-invitation { grid-template-columns: minmax(0, 1fr); gap: 1rem; padding-block: 1.05rem 1.5rem; }
+  .lp-activity-picker { margin-bottom: -.6rem; }
   .lp .lp-invitation h1 { margin: .42rem 0 .35rem; }
   .lp .lp-invitation-voice .lead { max-width: 38ch; }
 }
 @media (max-width: 600px) {
   .lp > .lp-invitation { gap: .78rem; padding: .55rem .77rem 1rem; }
-  .lp-activity-picker { gap: 0 .55rem; }
+  /* Six names fit one row, down to the narrowest phone, without their articles. */
+  .lp-activity-picker { justify-content: space-between; gap: 0 min(.4rem, 2vw); }
+  .lp .lp-activity-picker a { font-size: clamp(.5rem, 3.33vw, 13px); }
+  .lp-activity-picker a > span { display: none; }
   .lp-first-turn { padding: .72rem; }
   .lp .lp-invitation-voice .lead { font-size: max(16px, .75rem); }
   .lp-first-history summary { min-height: 44px; }

@@ -23,6 +23,7 @@ import type { TerminalGlyphMode } from "./design-contract.js";
 import type { TuiTheme } from "./host/theme.js";
 import type { TuiColorRole } from "./palette.js";
 import { asciiText, sacredTextWidth, sacredTruncateText } from "./sacred.js";
+import { paintThumb } from "./scroll-thumb.js";
 
 export interface SacredMenuRow {
   readonly label: string;
@@ -232,7 +233,7 @@ export interface SacredMenuRenderableOptions extends Omit<SelectRenderableOption
   dense?: boolean;
 }
 
-const MARKS = { unicode: { selected: "›", current: "●", thumb: "▐" }, ascii: { selected: ">", current: "*", thumb: "|" } } as const;
+const MARKS = { unicode: { selected: "›", current: "●" }, ascii: { selected: ">", current: "*" } } as const;
 
 /** Keyboard movement and selection events come from `SelectRenderable`; the drawing is ours. */
 export class SacredMenuRenderable extends SelectRenderable {
@@ -340,11 +341,7 @@ export class SacredMenuRenderable extends SelectRenderable {
         buffer.drawText(cell.text, cell.x, y, fg, cell.x >= bar ? band : ground, onBar ? attributes | inverse : attributes);
       }
     }
-    if (!overflows) return;
-    const thumb = Math.max(1, Math.round((height / lines.length) * height));
-    const at = Math.round((this.firstLine / (lines.length - height)) * (height - thumb));
-    const { fg, attributes } = theme.type("border");
-    for (let y = at; y < at + thumb; y += 1) buffer.drawText(marks.thumb, width - 1, y, fg, ground, attributes);
+    paintThumb(buffer, theme, width - 1, 0, { first: this.firstLine, visible: height, total: lines.length });
   }
 
   protected override onMouseEvent(event: MouseEvent): void {

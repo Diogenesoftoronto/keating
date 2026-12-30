@@ -1,0 +1,125 @@
+{
+	"version": 1,
+	"slug": "ioannidis-2005",
+	"about": {
+		"who": "John P. A. Ioannidis was at the University of Ioannina School of Medicine in Greece and at Tufts University in Boston when this appeared.",
+		"why": "Findings from clinical trials, from studies of who falls ill and from molecular research were being overturned by later work, and concern was growing that false claims were common. Others had already blamed the habit of treating one significant study as the last word."
+	},
+	"sections": [
+		{
+			"title": "Summary",
+			"page": 1
+		},
+		{
+			"title": "Modeling the Framework for False Positive Findings",
+			"page": 1,
+			"says": "Sets up the model: what goes into the chance that a claimed finding is true."
+		},
+		{
+			"title": "Bias",
+			"page": 2,
+			"says": "Defines bias and adds it to the model."
+		},
+		{
+			"title": "Testing by Several Independent Teams",
+			"page": 2,
+			"says": "Adds the case of many teams working on the same question."
+		},
+		{
+			"title": "Corollaries",
+			"page": 2,
+			"says": "Draws six rules of thumb about which fields to trust more and which less."
+		},
+		{
+			"title": "Most Research Findings Are False for Most Research Designs and for Most Fields",
+			"page": 4,
+			"says": "Puts numbers into the model for several kinds of study."
+		},
+		{
+			"title": "Claimed Research Findings May Often Be Simply Accurate Measures of the Prevailing Bias",
+			"page": 5,
+			"says": "A thought experiment about a field in which there is nothing to find."
+		},
+		{
+			"title": "How Can We Improve the Situation?",
+			"page": 5,
+			"says": "Says what might help, and what cannot be known."
+		},
+		{
+			"title": "References",
+			"page": 6,
+			"back": true
+		}
+	],
+	"terms": [
+		{
+			"term": "p-value",
+			"meaning": "If there were no real link, the chance of data at least as striking as these. Below 0.05 is often called significant.",
+			"page": 1
+		},
+		{
+			"term": "statistical power",
+			"meaning": "The chance that a study detects a link that is really there.",
+			"page": 1
+		},
+		{
+			"term": "pre-study odds",
+			"meaning": "Before the study is done, the number of real links for each non-existent one among those a field tests.",
+			"page": 2
+		},
+		{
+			"term": "positive predictive value",
+			"meaning": "Of the claims of a link, the share that are true. Shortened to PPV.",
+			"page": 1
+		},
+		{
+			"term": "effect sizes",
+			"meaning": "How large the links or differences are, for instance how much a gene raises the risk of a disease.",
+			"page": 1
+		},
+		{
+			"term": "data dredging",
+			"meaning": "Searching the data in many ways until something passes the significance test.",
+			"page": 4
+		},
+		{
+			"term": "null field",
+			"meaning": "An imagined field in which none of the links being studied is real.",
+			"page": 5
+		}
+	],
+	"figures": [
+		{
+			"label": "Table 1",
+			"page": 2
+		},
+		{
+			"label": "Table 2",
+			"page": 2
+		},
+		{
+			"label": "Figure 1",
+			"page": 3,
+			"says": "The panels differ in power. Follow one level of bias as the odds before the study rise."
+		},
+		{
+			"label": "Table 3",
+			"page": 3
+		},
+		{
+			"label": "Figure 2",
+			"page": 4,
+			"says": "Compare the curve for a single study with the curves for many studies of the same question."
+		},
+		{
+			"label": "Box 1",
+			"page": 4,
+			"says": "Follow one number through the example: the chance that a given link is real."
+		},
+		{
+			"label": "Table 4",
+			"page": 5,
+			"says": "Each row is a kind of study. See what differs between the rows that fare well and badly."
+		}
+	]
+}

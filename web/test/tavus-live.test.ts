@@ -163,7 +163,7 @@ describe("Tavus Live provider", () => {
 		expect(session.embeddedSurface).toEqual({
 			kind: "tavus",
 			url: "https://tavus.daily.co/c_keating_123?t=short-lived",
-			title: "KeatingBot interactive video conversation",
+			title: "Keating Bot interactive video conversation",
 		});
 		expect(session.videoCapable).toBe(false);
 		expect(session.videoRoute).toBe("provider-hosted");

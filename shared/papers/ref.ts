@@ -184,7 +184,9 @@ export function paperPath(ref: PaperRef): string {
 export function refFromPath(path: string): PaperRef | undefined {
   const at = path.indexOf("/");
   const source = PAPER_SOURCES.find((name) => name === path.slice(0, at).toLowerCase());
-  const id = path.slice(at + 1).replace(/\/+$/, "");
+  const rest = path.slice(at + 1);
+  // A slash at the end means nothing, unless it belongs to the query of an address on the web.
+  const id = rest.includes("?") ? rest : rest.replace(/\/+$/, "");
   if (at < 1 || !source || !id || id.length > MAX_INPUT) return undefined;
   if (source === "file") return /^[0-9a-f]{32}$/.test(id) ? { source, id } : undefined;
   if (source === "keating") return id === OWN_PAPER.id ? OWN_PAPER : undefined;

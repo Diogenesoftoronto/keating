@@ -1,57 +1,54 @@
-# Visual Architecture
+# Visual architecture
 
-Keating treats visual explanation as part of the teaching system, not as decoration added after the fact.
+A picture in Keating has a teaching job: it shows how things hang together, or how something changes. This page says what Keating draws, where each picture comes from, and which parts a model writes.
 
-Source diagram: `docs/visual-pipeline.mmd`
+The [developer handbook](https://dev.keating.help) and [the architecture guide](ARCHITECTURE.md) describe the parts around it.
 
-## Layers
+## From a topic to a picture, on the command line
 
-1. Meaning maps
-   - generated from lesson structure and topic semantics
-   - stored as Mermaid source
-   - used for static inspection, navigation, and "map of meaning" style teaching
+```mermaid
+flowchart LR
+  topic[Topic] --> plan[Lesson plan]
+  policy[Teaching policy] --> plan
+  plan --> map[Concept map]
+  topic --> manifest[Manifest and storyboard]
+  policy --> manifest
+  manifest --> model{{Model writes the scene}}
+  model --> scene[Animated scene]
+```
 
-2. Animated scenes
-   - generated as Hyperframes source bundles
-   - used for graph motion, probability updates, entropy distributions, and concept emphasis
-   - stored as source so they can be versioned, tested, and evolved
+Everything here is saved under `.keating/outputs/`, as text that you can read, compare and change.
 
-3. Evaluation and traceability
-   - benchmark and evolution traces explain why a policy is changing
-   - prompt-evolution reports explain why a teaching prompt revision was selected
-   - animation manifests explain why a scene grammar was selected
-   - storyboards connect the visual artifact back to pedagogical intent
+| Command | What it makes | Written by |
+| --- | --- | --- |
+| `keating plan <topic>` | the order of a lesson (`src/core/lesson-plan.ts`) | fixed rules |
+| `keating map <topic>` | a concept map as Mermaid source (`src/core/map.ts`) | fixed rules, from the plan |
+| `keating animate <topic>` | a folder with an animated scene (`src/core/animation.ts`) | fixed rules and the model |
 
-## Artifact Flow
+The folder of an animation holds:
 
-- `plan` builds a deterministic teaching sequence.
-- `map` turns that sequence into a structural knowledge graph.
-- `animate` turns the topic and policy into an executable explanation bundle.
-- `bench`, `evolve`, and `prompt-evolve` provide the feedback loop that should eventually tune visual choices too.
+- `manifest.json` and `storyboard.md`. They follow from the topic and the teaching policy. The manifest says which kind of scene was picked, and why.
+- `scene.html`. The model writes it, with the kind of scene as a hint. When no model answers, Keating saves a fixed scene instead. The scene loads its animation library from the network.
+- `player.html`, `README.md` and `keating-artifact-theme.css`, to look at the scene in a browser.
 
-## Current Responsibilities
+So a map is the same every time, and a scene is not. Look at a scene before you teach with it.
 
-- `src/core/lesson-plan.ts`
-  - chooses the pedagogical phase sequence
-- `src/core/map.ts`
-  - converts the plan into Mermaid meaning maps
-- `src/core/animation.ts`
-  - selects a scene grammar and emits `player.html`, `scene.html`, `storyboard.md`, and `manifest.json`
-- `src/core/project.ts`
-  - persists visual artifacts under `.keating/outputs/`
-- `src/core/prompt-evolution.ts`
-  - scores prompt templates across multiple teaching objectives and writes evolved prompt artifacts that can later inform visual teaching behavior
+## In the web app
 
-## Why Mermaid Source
+- **Diagrams and maps in a lesson** can be changed by the learner. `packages/learner-contracts/src/diagram-edit.ts` holds the rules, so that a changed diagram means the same on every client.
+- **Interactive replies** are figures with something to move or enter. The model chooses one and fills it in, and `web/src/components/interactive-replies/` draws it.
+- **Animated scenes in a chat** come from the tutor's tools in `web/src/keating/browser-tools/`.
+- **The map of a repository** is drawn from its index, without a model. Every arrow stands for lines of code that you can open (`shared/codebase/atlas.ts`).
+- **The figures of a paper** are pictures of its own pages. Keating does not redraw them (`shared/papers/layout.ts`).
 
-Mermaid source is the right fit for the static part of the pipeline because it keeps the diagram source legible:
+## Films about code
 
-- Mermaid remains easy to diff and hand-edit
-- generated maps can sit beside benchmark and evolution reports as equal citizens
-- visual artifacts can now sit beside prompt-evolution reports too, which makes prompt changes inspectable instead of hidden inside the runtime
+`shared/code-explainer` turns places in the code, and a few words about each, into a narrated film. It draws the film each time it plays. The code always comes from the repository. The words come from the tour of the repository, from a change, or from the tutor when a learner asked for the film. See [films about code](code-explainers.md).
 
-## Near-Term Direction
+## What evaluation has to do with it
 
-- use benchmark traces to recommend scene grammars, not just topic-name heuristics
-- add browser-level acceptance checks for animation playback
-- connect meaning maps and animation manifests so each scene can cite the exact conceptual nodes it covers
+Teaching experiments judge what the tutor says, not what it draws. The reports of `evolve` say which policy changes were proposed, and none of them is applied. The reports of `prompt-evolve` say why a revision of a prompt was preferred. Nothing chooses a kind of scene from such results today: the topic decides it.
+
+## Why Mermaid source
+
+A map is saved as the text it is drawn from. You can change it by hand, see in a comparison what changed, and keep it beside the reports of the same topic.

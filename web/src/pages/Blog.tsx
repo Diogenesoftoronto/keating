@@ -3278,7 +3278,7 @@ function UpdateFilters({
             <input
               value={query}
               onChange={(event) => onQueryChange(event.target.value)}
-              placeholder="Search versions, providers, runtime, sharing, PWA..."
+              placeholder="Search versions, providers, runtime, sharing, PWA…"
               className={styles.input}
             />
           </span>

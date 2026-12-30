@@ -1,24 +1,32 @@
 import { MAX_LANDING_DRAFT_LENGTH } from "../lib/landing-draft";
 
 export type FirstLessonMode = "topic" | "sentence" | "hunch";
-export type InvitationMode = FirstLessonMode | "sketch";
+export type InvitationMode = FirstLessonMode | "codebase" | "paper" | "sketch";
 export type PracticeTurn = { question: string; answer: string };
 
 export const openings = {
   topic: {
-    id: "try-a-topic", tab: "A topic", heading: "What do you keep", accent: "looking up?",
-    lead: "Give me a topic. I’ll ask you one question about it.",
+    id: "try-a-topic", tab: "topic", heading: "What do you keep", accent: "looking up?",
+    lead: "Give me a topic, or a link to code or to a paper. I’ll ask you one question about it.",
+  },
+  codebase: {
+    id: "open-a-codebase", tab: "codebase", heading: "Whose code do you", accent: "have to read?",
+    lead: "Paste its address. I’ll draw you a map of it, then ask what you make of it.",
+  },
+  paper: {
+    id: "open-a-paper", tab: "paper", heading: "Which paper do you", accent: "have to read?",
+    lead: "Paste a link to it. I’ll open it, and ask what you think they found before you read.",
   },
   sentence: {
-    id: "unpack-a-sentence", tab: "A sentence", heading: "Which sentence", accent: "lost you?",
+    id: "unpack-a-sentence", tab: "sentence", heading: "Which sentence", accent: "lost you?",
     lead: "Paste the line where a recipe, article, or textbook stopped making sense.",
   },
   hunch: {
-    id: "test-a-hunch", tab: "A hunch", heading: "What’s a hunch you’d like", accent: "to test?",
+    id: "test-a-hunch", tab: "hunch", heading: "What’s a hunch you’d like", accent: "to test?",
     lead: "Tell me something you think is true. Let’s figure out how you’d know.",
   },
   sketch: {
-    id: "draw-a-prediction", tab: "A sketch", heading: "When does your coffee", accent: "cool fastest?",
+    id: "draw-a-prediction", tab: "sketch", heading: "When does your coffee", accent: "cool fastest?",
     lead: "Sketch how you think the temperature changes. Then compare your guess with a cooling model.",
   },
 } satisfies Record<InvitationMode, { id: string; tab: string; heading: string; accent: string; lead: string }>;
@@ -30,7 +38,7 @@ export const maxFollowUps = 2;
 
 export const firstLessons = {
   topic: {
-    label: "Your topic", button: "Ask me one question", placeholder: "e.g. Moon phases",
+    label: "Your topic", button: "Ask me one question", placeholder: "Moon phases, or a GitHub link",
     sample: "Why the Moon changes shape.", aliases: ["moon phases", "phases of the moon"],
     first: "When you see a crescent moon, what do you think makes the rest look dark?",
     choices: [

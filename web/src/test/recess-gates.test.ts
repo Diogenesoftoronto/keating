@@ -9,7 +9,7 @@ import type { RecessPack, RecessQuestion, RecessResult, RecessWind } from "../co
  * what happens to a miss, and what stands still when the learner looks away. */
 
 interface World {
-  state: string; W: number; H: number; T: number; score: number; mult: number;
+  state: string; W: number; H: number; T: number; RT: number; score: number; mult: number;
   P: { x: number; y: number; inv: number; hearts: number; bombs: number; shotT: number };
   inp: { tx: number; ty: number };
   gates: { y: number; hold: number; st: number; t: number; pick: number; a: { t: string; ok: boolean }[]; first?: object } | null;
@@ -222,11 +222,11 @@ describe("Pausing", () => {
   test("a pause stands everything still, and he comes back with a moment to find his feet", () => {
     flight({}, ({ G, game, fly, paused }) => {
       fly(1);
-      const at = G.T;
+      const at = G.T, effectsAt = G.RT;
       game.pause();
       expect(paused).toEqual([true]);
       fly(5);
-      expect(G).toMatchObject({ state: "pause", T: at });
+      expect(G).toMatchObject({ state: "pause", T: at, RT: effectsAt });
       game.pause(); // a second press changes nothing
       game.resume();
       expect(paused).toEqual([true, false]);

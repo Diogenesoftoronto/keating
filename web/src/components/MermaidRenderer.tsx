@@ -338,7 +338,7 @@ export function MermaidRenderer({ content, className, htmlLabels = true, decodeE
 		return (
 			<div ref={containerRef} className={cx("mermaid-container mermaid-embedded", className)} data-mermaid-chrome="none">
 				{loading ? (
-					<Loading size="inline" label="Rendering diagram..." />
+					<Loading size="inline" label="Rendering diagram…" />
 				) : svg ? (
 					<>
 						<EmbeddedDiagram svg={svg} controlsHost={controlsHost} expandTool={<IconButton ref={expandButtonRef} size="sm" glyph="expand" label="Expand diagram" aria-expanded={expanded} onClick={() => setExpanded(true)} />} />
@@ -355,7 +355,7 @@ export function MermaidRenderer({ content, className, htmlLabels = true, decodeE
 			className={cx("specialist-frame mermaid-container", rendererClass, className)}
 		>
 			{loading ? (
-				<Loading label="Rendering diagram..." />
+				<Loading label="Rendering diagram…" />
 			) : svg ? (
 				<>
 					<DiagramViewport caption="Mermaid diagram" tools={<IconButton ref={expandButtonRef} glyph="expand" label="Expand diagram" aria-expanded={expanded} onClick={() => setExpanded(true)} />}>

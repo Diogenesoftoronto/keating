@@ -148,6 +148,26 @@ describe("modal keys", () => {
   });
 });
 
+describe("reading back from the composer", () => {
+  const talking = { transcriptVisible: true };
+
+  test("the page keys turn the conversation, in the middle of a question and in both of Vim's modes", () => {
+    for (const state of [base, vimNormal, initialTuiInteractionState("vim")]) {
+      expect(press(state, "pageup", talking)).toEqual({ state, suppress: "all", effects: [{ type: "transcript-scroll", direction: -1 }] });
+      expect(press(state, "pagedown", talking)).toEqual({ state, suppress: "all", effects: [{ type: "transcript-scroll", direction: 1 }] });
+    }
+  });
+
+  test("they are nobody's on the home screen, with another key held, or where something else has the keyboard", () => {
+    expect(press(base, "pageup", { transcriptVisible: false }).effects).toEqual([]);
+    expect(press(base, { name: "pageup", shift: true }, talking).effects).toEqual([]);
+    expect(press({ ...base, focusArea: "sidebar" }, "pageup", { ...talking, sidebarVisible: true }).effects).toEqual([]);
+    // With the focus, the transcript turns its pages itself.
+    expect(press({ ...base, focusArea: "transcript" }, "pageup", talking).effects).toEqual([]);
+    expect(press(withModal(true), "pageup", talking).effects).toEqual([{ type: "dialog-scroll", direction: -1 }]);
+  });
+});
+
 describe("home screen keys", () => {
   const home = { homeHasKeys: true, transcriptVisible: false };
 
@@ -290,10 +310,9 @@ describe("vim normal mode", () => {
     for (const key of ["i", "o", "a"]) {
       expect(press(vimNormal, key).state.vimState).toBe("insert");
     }
-    expect(press(vimNormal, "a").effects).toEqual([
-      { type: "vim-edit", action: "append" },
-      { type: "vim-mode", mode: "insert" },
-    ]);
+    for (const [key, action] of [["a", "append"], ["o", "open-line"]] as const) {
+      expect(press(vimNormal, key).effects).toEqual([{ type: "vim-edit", action }, { type: "vim-mode", mode: "insert" }]);
+    }
   });
 
   test("movement keys edit without changing mode", () => {

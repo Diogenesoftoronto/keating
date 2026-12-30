@@ -1,0 +1,188 @@
+{
+  "key": "doi:10.1371/journal.pone.0120644",
+  "field": "Psychology of learning",
+  "level": 1,
+  "summary": "In 1880 Hermann Ebbinghaus learned lists of nonsense syllables, waited, and timed how long it took to learn them again. His forgetting curve is in every textbook, yet it comes from one man's memory. Here a student repeats the experiment, with some 70 hours of learning spread over 75 days and gaps from twenty minutes to a month, to see whether the curve comes back.",
+  "before": [
+    "What a mean and an error bar say",
+    "How to read an axis whose steps grow from minutes to days"
+  ],
+  "after": [
+    "What savings measure, and how that differs from being able to recall something",
+    "Why a curve from one person had to be repeated by another",
+    "Why the first and last items of a list bend the curve",
+    "Why a bump after one day is no proof that sleep helps memory"
+  ],
+  "about": {
+    "who": "Jaap Murre works on models of memory at the University of Amsterdam. Joeri Dros was a student there, and the only subject of the study: he learned and relearned every list himself.",
+    "why": "Psychologists had grown uneasy about findings that nobody had repeated, and this is one of the best known of all. Earlier repeats had shown the syllables more slowly or stopped after a few days, and the closest one had only appeared in German. The authors also wanted to know things Ebbinghaus never reported, such as which places in a list are forgotten first."
+  },
+  "sections": {
+    "Introduction": "Says what Ebbinghaus did, why later repeats changed too much, and what savings are.",
+    "The Replication Experiment": "Describes the lists, the seven gaps and the routine of learning, and is open about every point where it differs from 1880.",
+    "Results": "Sets the new curve beside three older ones, then looks at single places in a list.",
+    "Discussion": "Asks what the savings method really measures, fits equations to all four curves, and looks closely at the point at 24 hours."
+  },
+  "terms": [
+    { "term": "savings", "meaning": "How much less time it takes to learn something a second time, as a share of the first time. With no forgetting they are 100 per cent; when relearning takes as long as learning did, they are 0." },
+    { "term": "nonsense syllables", "meaning": "Made-up syllables such as “wes” or “niem”, used so that every item is about equally hard and reminds the learner of nothing." },
+    { "term": "retention interval", "meaning": "The time between the end of learning and the start of the test, here between learning a list and relearning it." },
+    { "term": "serial position", "meaning": "The place an item has in its list: first, second, and so on to the thirteenth." },
+    { "term": "primacy and recency effects", "meaning": "The first and the last items of a list are remembered better than those in the middle." },
+    { "term": "massed learning", "meaning": "Learning packed into a short time instead of spread out. It tends to be forgotten sooner." },
+    { "term": "Akaike Information Criterion", "meaning": "A score for how well an equation fits, with a penalty for each number the equation may choose freely. Lower is better." }
+  ],
+  "figures": {
+    "Figure 1": "When each list was learned. Find where the lists for the 31-day gap stand, and keep it in mind for the results.",
+    "Figure 2": "One panel for each person, from 1880 to this study. Compare the points at one and two days with the line.",
+    "Figure 4": "The four curves laid over one another. Look for the place where they part.",
+    "Figure 5": "How long a list took to learn as the weeks went by.",
+    "Figure 6": "Recall by place in the list. Compare the ends with the middle."
+  },
+  "questions": [
+    {
+      "id": "guess",
+      "kind": "predict",
+      "ask": "One student relearned lists of nonsense syllables after up to a month, with the method of 1880. How do you expect his forgetting to compare with that of Ebbinghaus?",
+      "options": [
+        "Much the same: a steep loss at first, then a slower one",
+        "An even loss, about as much every day",
+        "Hardly any loss in the first day, then a sudden drop",
+        "No clear pattern, since every memory is different"
+      ],
+      "why": "Most of the loss came within hours and then slowed down, as it had in 1880. Only the point at 31 days fell well below the older curves.",
+      "quotes": ["We were able to follow his method quite closely and the resulting curve is very similar to both that of Ebbinghaus and that of the two subjects in an earlier German replication"]
+    },
+    {
+      "id": "savings",
+      "kind": "passage",
+      "ask": "You needed 40 repetitions to learn a list. A week later you need 10 to learn it again. What are your savings?",
+      "options": ["75 per cent", "25 per cent", "30 per cent", "10 per cent"],
+      "why": "You saved 30 of the 40 repetitions, and 30 out of 40 is 75 per cent. The paper works through the same sum with 25 and 20.",
+      "quotes": ["This is 5 less than the original 25; we can say that on relearning we saved 20% with respect to the original 25 rehearsals"]
+    },
+    {
+      "id": "why-repeat",
+      "kind": "passage",
+      "ask": "Ebbinghaus tested only himself, with hundreds of trials. What could his own data never tell him?",
+      "options": [
+        "Whether other people forget in the same way",
+        "Whether he forgot more in a day than in an hour",
+        "How much the results vary from one list to the next",
+        "Whether he learned faster in the morning"
+      ],
+      "why": "More trials with the same person make that person's curve more exact. They say nothing about whether his memory was an unusual one.",
+      "quotes": ["A disadvantage of a single-subject design is that it remains unclear what the shape of forgetting would be with other subjects."]
+    },
+    {
+      "id": "slow-lists",
+      "kind": "passage",
+      "ask": "Two early repeats showed each syllable for two seconds, where Ebbinghaus read one in 0.4 seconds. Why do the authors think that matters?",
+      "options": [
+        "Slow reading leaves time to give the syllables a meaning",
+        "Slow reading tires the subject before the list is learned",
+        "Slow reading makes the gaps between tests too long",
+        "Slow reading hides the difference between the ends and the middle"
+      ],
+      "why": "The syllables were made to mean nothing. With time to think of something they resemble, a learner remembers that instead, and the study measures another kind of memory.",
+      "quotes": ["Slowing down the presentation this much alters the nature of the processing with more time to generate meaningful associations to otherwise meaningless syllables."]
+    },
+    {
+      "id": "month",
+      "kind": "passage",
+      "ask": "Savings after 31 days were far below those of the other three subjects. Which feature of the timetable may have caused that?",
+      "options": [
+        "The lists for that gap were all learned close together, at the start",
+        "The lists for that gap were longer than the others",
+        "The lists for that gap were relearned late in the evening",
+        "Only one list was learned for that gap"
+      ],
+      "why": "With only 75 days, lists that had to wait a month could only be learned in the first weeks, close together. The authors offer this as one possible reason, not as a finding.",
+      "quotes": ["It is also possible that the low savings score on the 31 day point is an effect of the relatively short time period in which initial learning took place for the 31-day data point (i.e., massed learning)"]
+    },
+    {
+      "id": "too-easy",
+      "kind": "passage",
+      "ask": "Someone learns a very easy list in one trial, forgets all of it, and relearns it in one trial. What do savings say about them?",
+      "options": [
+        "That they forgot nothing",
+        "That they forgot everything",
+        "That they forgot about half",
+        "That the list was too long"
+      ],
+      "why": "One trial then and one trial now look like perfect memory. When learning cannot be any quicker, the method cannot see forgetting.",
+      "quotes": ["when stimuli are very easy to learn true forgetting becomes impossible to measure with the savings method, because original learning will be at ceiling"]
+    },
+    {
+      "id": "bump",
+      "kind": "passage",
+      "ask": "After one day, savings are higher than the fitted curve expects. What do the authors allow themselves to conclude?",
+      "options": [
+        "The curve seems to jump there, and the cause is still open",
+        "A night of sleep strengthens what was learned the day before",
+        "The measurement at 24 hours is a mistake that keeps coming back",
+        "The equations are wrong, since forgetting stops after one day"
+      ],
+      "why": "The jump shows in all four curves, so it is unlikely to be chance. But nobody in this study was kept from sleeping, so it cannot say that sleep did it.",
+      "quotes": ["although we may not conclude from this that the local increase is due to sleep per se"]
+    },
+    {
+      "id": "argument",
+      "kind": "argument",
+      "ask": "Put the argument of the paper in order.",
+      "steps": [
+        "The most famous curve in memory research comes from one man",
+        "One man's memory may be unusual, so somebody else has to be measured",
+        "The new study copies the old method as closely as the old texts allow",
+        "The new curve falls on the old ones, except after a month",
+        "So the curve was no oddity of one person, and its small jump deserves a closer look"
+      ],
+      "why": "Everything rests on the third step. Had they changed the method as earlier repeats did, a different curve would have told them nothing about Ebbinghaus.",
+      "quotes": [
+        "In all experiments reported by Ebbinghaus [9], he used only himself as a subject.",
+        "If our replication yielded similar results, this would support the generality of Ebbinghaus’ curve",
+        "Given expected individual differences, we find the resemblance of the four graphs remarkable."
+      ]
+    },
+    {
+      "id": "evidence",
+      "kind": "claims",
+      "ask": "Match each claim with the evidence the paper gives for it.",
+      "pairs": [
+        ["Learning became harder as the experiment went on", "The time for a list grew by 2.67 seconds a day"],
+        ["Slower learning does not explain the low point at 31 days", "Corrected for it, savings rise to 0.137, and the others are near 0.20"],
+        ["The end of a list is hardly forgotten", "The line for places 11 to 13 is nearly flat"],
+        ["Ebbinghaus's equations fit his own data better than other people's", "The fit is far worse for Mack and for Dros"]
+      ],
+      "why": "Each claim is about a comparison, and the evidence is the number or the line that makes it.",
+      "quotes": [
+        "there was an average increase in learning time of 2.67 s per day for a list",
+        "This, however, is still well below the values for the three others, which are in the 0.20 range.",
+        "indicating that indeed there is virtually no forgetting in the final positions 11 to 13",
+        "they do not always fit the other curves well, with especially Mack and Dros showing a relatively bad fit on these ‘classic’ equations"
+      ]
+    },
+    {
+      "id": "limits",
+      "kind": "limits",
+      "ask": "Which of these does the study show, and which would it take another study to know?",
+      "groups": {
+        "This study shows it": [
+          "The method of 1880 gives a similar curve in another person",
+          "Savings after one day lie above the fitted curve",
+          "The middle of a list is forgotten faster than its end"
+        ],
+        "It would take another study": [
+          "Most people forget at this rate",
+          "Sleep is what lifts the curve after one day",
+          "Why this student had lost so much after 31 days"
+        ]
+      },
+      "why": "One more person makes the curve more believable, but four people are not everyone. And a study that changes nothing about sleep, or that learns all its month-long lists at once, cannot say what caused what.",
+      "quotes": [
+        "We can only speculate at the reason for this.",
+        "although we may not conclude from this that the local increase is due to sleep per se"
+      ]
+    }
+  ]
+}

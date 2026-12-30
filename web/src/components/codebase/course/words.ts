@@ -1,4 +1,4 @@
-import type { CheckpointSet, CodeActivity, CourseUnit, QuestionKind } from "../../../../../shared/codebase/index.js";
+import type { CodeActivity, QuestionKind } from "../../../../../shared/codebase/index.js";
 import { isRecalled, type UnitStanding } from "../../../keating/codebase/course-progress";
 import { withoutCodeSpans } from "../../lesson/CodeSpans";
 import { plural } from "../labels";
@@ -60,18 +60,9 @@ export function unitWords({ unit, open, shownAt, recalledAt, lessons, next, miss
 /** Nothing of the unit has been done, seen or tried. */
 export const isUntouched = ({ open, shownAt, misses, lessons }: UnitStanding): boolean => !open && shownAt === undefined && !misses && lessons.every((lesson) => !lesson.done);
 
-export const minutesOf = (...units: readonly CourseUnit[]): number => units.flatMap((unit) => unit.lessons).reduce((sum, lesson) => sum + lesson.minutes, 0);
-
-/** "about 2 hours" for a whole course, "25 minutes" for a unit. */
-export function duration(minutes: number): string {
-	if (minutes < 60) return plural(minutes, "minute");
-	const halves = Math.round(minutes / 30) / 2;
-	return halves === 1 ? "about an hour" : `about ${halves % 1 ? `${Math.floor(halves)} and a half` : halves} hours`;
-}
-
 /** "5 of 6 right", with half credit told as it is. */
-export function scoreWords(credits: Readonly<Record<string, number>>, set?: CheckpointSet): string {
-	const all = set ? set.activities.map((activity) => credits[activity.id] ?? 0) : Object.values(credits);
+export function scoreWords(credits: Readonly<Record<string, number>>): string {
+	const all = Object.values(credits);
 	const right = all.filter((credit) => credit >= 1).length;
 	const partly = all.filter((credit) => credit > 0 && credit < 1).length;
 	return `${right} of ${all.length} right${partly ? `, ${partly} partly` : ""}`;

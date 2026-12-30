@@ -1,4 +1,5 @@
 import type { CodebaseIndex, IndexedFile } from "../../../../shared/codebase/index.js";
+import { atOnce } from "./steps";
 
 export interface TreeFolder {
 	/** Folder names joined with slashes when each held only the next one. */
@@ -114,7 +115,10 @@ export interface TextMatch {
 }
 
 /** Lines holding exactly what was typed, most depended-upon files first and at most three to a file. */
-export function findText(index: CodebaseIndex, texts: ReadonlyMap<string, string>, query: string, limit = 40): TextMatch[] {
+export const findText = (index: CodebaseIndex, texts: ReadonlyMap<string, string>, query: string, limit = 40): TextMatch[] => atOnce(textSteps(index, texts, query, limit));
+
+/** The same, a file at a time. */
+export function* textSteps(index: CodebaseIndex, texts: ReadonlyMap<string, string>, query: string, limit: number): Generator<void, TextMatch[]> {
 	const wanted = query.trim();
 	if (wanted.length < 2) return [];
 	const exact = /\p{Lu}/u.test(wanted);
@@ -123,6 +127,7 @@ export function findText(index: CodebaseIndex, texts: ReadonlyMap<string, string
 	for (const file of [...index.files].sort((a, b) => b.rank - a.rank)) {
 		const text = texts.get(file.path);
 		if (!text) continue;
+		yield;
 		const searched = exact ? text : text.toLowerCase();
 		let from = searched.indexOf(needle);
 		let line = 1;

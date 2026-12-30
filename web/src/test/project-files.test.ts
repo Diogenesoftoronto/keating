@@ -5,7 +5,7 @@ import { join } from "node:path";
 import ignore from "ignore";
 
 import nitroConfig from "../../nitro.config";
-import { pathIsIgnored, projectFilesPathFromUrlPathname, resolveProjectPath } from "../../server/api/project-files/[...path]";
+import { isHardBlocked, pathIsIgnored, projectFilesPathFromUrlPathname, resolveProjectPath } from "../../server/api/project-files/[...path]";
 
 describe("project files route", () => {
   it("rejects symlinks that resolve outside the project root", async () => {
@@ -24,6 +24,11 @@ describe("project files route", () => {
     } finally {
       await rm(temp, { recursive: true, force: true });
     }
+  });
+
+  it("hands out no file that holds secrets by custom, whatever is ignored", () => {
+    for (const path of [".env", ".env.local", "apps/web/.env.production", ".npmrc", "home/.netrc", ".ssh/config", "deploy/id_ed25519", "certs/server.PEM", "signing.key", "node_modules/a/index.js", ".git/config"]) expect([path, isHardBlocked(path)]).toEqual([path, true]);
+    for (const path of [".env.example", "docs/.env.sample", "src/environment.ts", "keys.ts", "README.md", "src/env.d.ts", ".gitignore", "id_rsa.pub", ""]) expect([path, isHardBlocked(path)]).toEqual([path, false]);
   });
 
   it("matches gitignored directory entries when listing the project root", () => {

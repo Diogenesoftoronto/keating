@@ -129,7 +129,7 @@ export default function LiveScreen() {
 
   if (live && liveContext) {
     return (
-      <Screen title="Live with KeatingBot" subtitle="Your video, tools, and transcript stay inside Keating" scroll={false}>
+      <Screen title="Live with Keating Bot" subtitle="Your video, tools, and transcript stay inside Keating" scroll={false}>
         <TavusLiveCall
           conversationalContext={liveContext.text}
           executeTool={executeTool}
@@ -151,7 +151,7 @@ export default function LiveScreen() {
           resizeMode="contain"
         />
         <Text style={styles.heading}>Live with Keating</Text>
-        <Text style={styles.body}>Talk face to face with KeatingBot while it works from your current lesson and learning history.</Text>
+        <Text style={styles.body}>Talk face to face with Keating Bot while it works from your current lesson and learning history.</Text>
       </View>
 
       <View style={styles.status}>
@@ -159,7 +159,7 @@ export default function LiveScreen() {
         <View style={styles.statusCopy}>
           <Text style={styles.statusTitle}>A continuous Keating lesson</Text>
           <Text style={styles.statusBody}>
-            KeatingBot receives a bounded dossier of this lesson, your learner-provided context, goals, and relevant artifacts. The final transcript returns to Tutor when you end the call.
+            Keating Bot receives a bounded dossier of this lesson, your learner-provided context, goals, and relevant artifacts. The final transcript returns to Tutor when you end the call.
           </Text>
         </View>
       </View>
@@ -175,7 +175,7 @@ export default function LiveScreen() {
 				<Ionicons name="person-circle-outline" size={22} color={colors.primary} />
 				<View style={styles.statusCopy}>
 					<Text style={styles.statusTitle}>Not Organic account needed</Text>
-					<Text style={styles.statusBody}>Sign in before starting KeatingBot so the Tavus conversation is bound to your account and device.</Text>
+					<Text style={styles.statusBody}>Sign in before starting Keating Bot so the Tavus conversation is bound to your account and device.</Text>
 					{notOrganic.error ? <Text style={styles.accountError}>{notOrganic.error}</Text> : null}
 					<Button
 						loading={notOrganic.status === "loading" || notOrganic.status === "authorizing"}
@@ -192,7 +192,7 @@ export default function LiveScreen() {
         <View style={styles.courseContext}>
           <Text style={styles.courseEyebrow}>CURRENT COURSE</Text>
           <Text style={styles.courseTitle}>{course.course.title}</Text>
-          <Text style={styles.courseSummary}>KeatingBot will receive this course, its active lesson, objectives, reading excerpt, and relevant materials.</Text>
+          <Text style={styles.courseSummary}>Keating Bot will receive this course, its active lesson, objectives, reading excerpt, and relevant materials.</Text>
         </View>
       ) : null}
 

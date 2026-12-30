@@ -18,13 +18,14 @@
  * To put it in the palette and behind a slash, add a row to `TUI_COMMANDS` and
  * a case to `runCommand`. Nothing else in the host needs to know about it.
  */
-import { BoxRenderable, TextRenderable, type CliRenderer, type ScrollBoxRenderable } from "@opentui/core";
+import { BoxRenderable, TextRenderable, type CliRenderer } from "@opentui/core";
 import { CelebrationLayer } from "../celebration-layer.js";
 import type { MotionScheduler } from "../motion/scheduler.js";
+import { PAGE_MARGIN } from "../page.js";
 import { SacredTranscriptRenderable } from "../sacred-transcript.js";
 import { createComposerFrame, type ComposerFrame } from "./composer-frame.js";
 import { HomeScreen } from "./home-screen.js";
-import { createScrollBox } from "./scroll-box.js";
+import { BelowMark, ScrollPane } from "./scroll-pane.js";
 import { markdownSyntaxStyle, type TuiTheme } from "./theme.js";
 import { TourScreen } from "./tour-screen.js";
 
@@ -36,7 +37,8 @@ export interface TuiShell extends ComposerFrame {
   tour: TourScreen;
   home: HomeScreen;
   workspace: BoxRenderable;
-  scroll: ScrollBoxRenderable;
+  scroll: ScrollPane;
+  below: BelowMark;
   transcript: SacredTranscriptRenderable;
   status: TextRenderable;
   celebration: CelebrationLayer;
@@ -61,15 +63,6 @@ export function createTuiShell(renderer: CliRenderer, theme: TuiTheme, motion: M
     // Sized by what the page leaves over, never by how long the conversation is.
     id: `${id}-workspace`, flexGrow: 1, flexShrink: 1, flexBasis: 0, width: "100%", flexDirection: "row", visible: false,
   });
-  const scroll = createScrollBox(renderer, theme, {
-    id: `${id}-transcript-scroll`,
-    flexGrow: 1,
-    stickyScroll: true,
-    stickyStart: "bottom",
-    // A short conversation sits on the composer, the way it is read and
-    // written, instead of hanging from the header over an empty pane.
-    contentOptions: { justifyContent: "flex-end" },
-  });
   const transcript = new SacredTranscriptRenderable(renderer, {
     id: `${id}-transcript`,
     entries: [],
@@ -78,6 +71,19 @@ export function createTuiShell(renderer: CliRenderer, theme: TuiTheme, motion: M
     width: Math.max(20, renderer.terminalWidth),
     syntaxStyle: markdownSyntaxStyle(theme),
   });
+  const scroll = new ScrollPane(renderer, {
+    id: `${id}-transcript-scroll`,
+    theme,
+    flexGrow: 1,
+    stickyScroll: true,
+    stickyStart: "bottom",
+    // A short conversation sits on the composer, the way it is read and
+    // written, instead of hanging from the header over an empty pane.
+    contentOptions: { justifyContent: "flex-end" },
+    blocks: () => transcript.blocks(),
+  });
+  // On the blank row above the composer, where there is one.
+  const below = new BelowMark(renderer, theme, scroll, { id: `${id}-below`, right: PAGE_MARGIN });
 
   const composerFrame = createComposerFrame(renderer, theme, motion);
   const status = new TextRenderable(renderer, { id: `${id}-status`, content: "", height: 1, width: "100%", flexShrink: 0, wrapMode: "none" });
@@ -85,10 +91,11 @@ export function createTuiShell(renderer: CliRenderer, theme: TuiTheme, motion: M
 
   scroll.add(transcript);
   workspace.add(scroll);
+  workspace.add(below);
   for (const part of [header, tour.root, home.root, workspace, composerFrame.composer, status, celebration]) page.add(part);
   desk.add(page);
   shell.add(desk);
   renderer.root.add(shell);
 
-  return { shell, desk, page, header, tour, home, workspace, scroll, transcript, ...composerFrame, status, celebration };
+  return { shell, desk, page, header, tour, home, workspace, scroll, below, transcript, ...composerFrame, status, celebration };
 }

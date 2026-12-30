@@ -1,0 +1,119 @@
+{
+	"version": 1,
+	"slug": "mora-2011",
+	"about": {
+		"who": "Camilo Mora and four colleagues were biologists at Dalhousie University in Canada, some also tied to the University of Hawaii, a United Nations monitoring centre or Microsoft Research.",
+		"why": "After 250 years of naming species, the total was still unknown, and earlier ways of estimating it rested on disputed assumptions. Species were meanwhile being lost. The work was funded through the Census of Marine Life."
+	},
+	"sections": [
+		{
+			"title": "Abstract",
+			"page": 1
+		},
+		{
+			"title": "Introduction",
+			"page": 1,
+			"says": "Says why the question is open and what the new idea is."
+		},
+		{
+			"title": "Results",
+			"page": 1,
+			"says": "Looks at how fast each rank is being discovered, sets out the method, then tests what could throw the estimate off."
+		},
+		{
+			"title": "Discussion",
+			"page": 4,
+			"says": "Sets the estimate beside what has been catalogued and asks what describing the rest would take."
+		},
+		{
+			"title": "Materials and Methods",
+			"page": 7,
+			"says": "Names the databases and explains the curve fitting."
+		},
+		{
+			"title": "Notes and references",
+			"page": 7,
+			"back": true
+		}
+	],
+	"terms": [
+		{
+			"term": "taxa",
+			"meaning": "Named groups of living things at any rank, such as a genus or a phylum. One is a taxon.",
+			"page": 1
+		},
+		{
+			"term": "higher taxa",
+			"meaning": "Groups above the species, from genus up to phylum.",
+			"page": 1
+		},
+		{
+			"term": "eukaryotes",
+			"meaning": "Living things whose cells have a nucleus: animals, plants, fungi and many single-celled forms.",
+			"page": 2
+		},
+		{
+			"term": "prokaryotes",
+			"meaning": "Single cells without a nucleus: bacteria and archaea.",
+			"page": 2
+		},
+		{
+			"term": "asymptote",
+			"meaning": "The level that a curve draws ever closer to as it flattens.",
+			"page": 2
+		},
+		{
+			"term": "extrapolation",
+			"meaning": "Carrying a pattern beyond the data it was drawn from.",
+			"page": 1
+		},
+		{
+			"term": "synonyms",
+			"meaning": "Different names that turn out to stand for the same species or group.",
+			"page": 2
+		}
+	],
+	"figures": [
+		{
+			"label": "Table 1",
+			"page": 3,
+			"says": "For each earlier method, note what it has to assume."
+		},
+		{
+			"label": "Figure 1",
+			"page": 4,
+			"says": "In the first six panels, see which curves are flattening. Then follow panel G to the species level."
+		},
+		{
+			"label": "Figure 2",
+			"page": 5,
+			"says": "Each point is a group. See how far it lies from the dotted line where two counts agree."
+		},
+		{
+			"label": "Table 2",
+			"page": 5,
+			"says": "Compare catalogued with predicted, group by group, and note the ranges."
+		},
+		{
+			"label": "Figure 3",
+			"page": 6,
+			"says": "Each row of panels tests a different worry. The caption says which."
+		},
+		{
+			"label": "Figure S1",
+			"page": 7
+		},
+		{
+			"label": "Figure S2",
+			"page": 7
+		},
+		{
+			"label": "Figure S3",
+			"page": 7
+		},
+		{
+			"label": "Figure S4",
+			"page": 7
+		}
+	]
+}

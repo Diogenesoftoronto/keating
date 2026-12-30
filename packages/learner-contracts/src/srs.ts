@@ -115,6 +115,22 @@ export function applyReview(state: CardSrsState, rating: SrsRating, now: string)
   return { next, appliedIntervalDays: interval, isLapse: false };
 }
 
+/** What a rating says about recall. "Hard" is a card recalled with difficulty, not a failure. */
+const REVIEW_RECALL: Record<SrsRating, number> = { 0: 0.05, 1: 0.45, 2: 0.75, 3: 0.9 };
+
+/**
+ * How far one review moves the estimate of what a learner retains: the score of
+ * its rating, weighted by the gap the review tested. That is the interval before
+ * the review; the next one says nothing about it and is zero after a lapse.
+ * Reviews saved without the earlier interval count least.
+ */
+export function cardReviewEvidence(review: { rating: SrsRating; previousIntervalDays?: number }): { score: number; weight: number } {
+  return {
+    score: REVIEW_RECALL[review.rating],
+    weight: 0.3 + Math.min(0.7, Math.max(0, review.previousIntervalDays ?? 0) / 21),
+  };
+}
+
 /** The immutable due-time component of a persisted review outcome. */
 export function dueAtAfterReview(createdAt: string, rating: SrsRating, appliedIntervalDays: number): string {
   timestampMillis(createdAt);

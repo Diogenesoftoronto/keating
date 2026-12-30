@@ -4,24 +4,27 @@
  * a third; file text comes from the raw file host, which the API quota does not
  * count.
  */
-import { gitHubCommit } from "./github-history.js";
+import { GITHUB, gitHubCommit, RETRY_DELAYS_MS, signedFetch } from "./github-history.js";
 import { compareText } from "./hash.js";
-import { encodePath, isObject, once, pause, textOf, type FetchLike, type FetchResponse, type Json } from "./http.js";
+import { ask, encodePath, isObject, once, readBytes, textOf, type FetchLike, type FetchResponse, type Json } from "./http.js";
+import { cleanWords } from "./plain.js";
 import { isGitHubOwner, isGitHubRepoName, isGitRefName } from "./ref.js";
+import type { Server } from "./servers.js";
 import {
   isSafeRepoPath, isUnderSubpath, RepoSourceError,
   type RepoChange, type RepoCommit, type RepoDescription, type RepoDiffFile, type RepoFileEntry, type RepoSource,
 } from "./source.js";
+import { plainLine, plainName } from "./story/text.js";
 
 export type { FetchLike, FetchResponse };
 
 const API = "https://api.github.com";
 const RAW = "https://raw.githubusercontent.com";
+const RAW_HOST = { who: "GitHub", host: "raw.githubusercontent.com" };
 /** GitHub lists at most this many changed files in one commit or comparison. */
 const MAX_DIFF_FILES = 300;
 /** The last commits of a very long pull request say what it came to. */
 const MAX_COMMITS = 100;
-const RETRY_DELAYS_MS = [250, 1000];
 
 /** Which repository to open. The `ref` of a successful `parseRepoRef` fits as it is. */
 export interface GitHubTarget {
@@ -64,8 +67,8 @@ function parseCommit(value: unknown): RepoCommit {
   const person = isObject(author) ? author : {};
   return {
     sha: value.sha,
-    subject: (typeof message === "string" ? message : "").split("\n")[0]!.trim(),
-    author: textOf(person.name),
+    subject: plainLine((typeof message === "string" ? message : "").split("\n")[0]!),
+    author: plainName(person.name),
     date: (isObject(committer) ? textOf(committer.date) : null) ?? textOf(person.date),
   };
 }
@@ -117,41 +120,14 @@ export function createGitHubSource(target: GitHubTarget, options: GitHubSourceOp
   const token = options.token?.trim();
   const repository = `${API}/repos/${owner}/${repo}`;
 
-  /** One GET, retried when the connection or the server fails. Resolves with any other status. */
-  const get = async (url: string, headers: Record<string, string>, signal?: AbortSignal): Promise<FetchResponse> => {
-    for (let attempt = 0; ; attempt += 1) {
-      signal?.throwIfAborted();
-      let failure: RepoSourceError;
-      try {
-        const response = await send(url, { headers, ...(signal ? { signal } : {}) });
-        if (response.status < 500) return response;
-        failure = new RepoSourceError({ code: "network", status: response.status }, `GitHub answered with an error (${response.status}). Try again in a moment.`);
-      } catch {
-        signal?.throwIfAborted();
-        failure = new RepoSourceError({ code: "network", status: null }, "GitHub could not be reached. Check the connection and try again.");
-      }
-      const delay = RETRY_DELAYS_MS[attempt];
-      if (delay === undefined) throw failure;
-      await pause(delay, signal);
-    }
-  };
-
-  const rateLimited = (response: FetchResponse, authenticated: boolean): RepoSourceError => {
-    const wait = Number(response.headers.get("retry-after") ?? NaN);
-    const reset = Number(response.headers.get("x-ratelimit-reset") ?? NaN);
-    const resetAt = Number.isFinite(wait) ? Date.now() + wait * 1000 : Number.isFinite(reset) && reset > 0 ? reset * 1000 : null;
-    return new RepoSourceError({ code: "rate_limited", resetAt, authenticated }, authenticated
-      ? "GitHub's request limit for this token is used up for now."
-      : "GitHub's request limit for visitors without a token is used up for now.");
-  };
+  const signed = signedFetch(send, token);
+  const get = (fetching: FetchLike, url: string, server: Server, signal?: AbortSignal) => ask(fetching, url, { ...server, retries: RETRY_DELAYS_MS, ...(signal ? { signal } : {}) });
+  const textIn = async (response: FetchResponse, server: Server, signal?: AbortSignal) => new TextDecoder().decode(await readBytes(response, { ...server, ...(signal ? { signal } : {}) }));
 
   /** A response body from the API, with failures turned into typed errors. `missing` says what a 404 means here. */
   const api = async (path: string, missing: Missing, signal?: AbortSignal, accept = "application/vnd.github+json", sought = wantedRef ?? "HEAD"): Promise<string> => {
-    const response = await get(`${repository}${path}`, { Accept: accept, ...(token ? { Authorization: `Bearer ${token}` } : {}) }, signal);
-    if (response.ok) return response.text();
-    if (response.status === 429 || (response.status === 403 && (response.headers.get("x-ratelimit-remaining") === "0" || response.headers.get("retry-after") !== null))) {
-      throw rateLimited(response, Boolean(token));
-    }
+    const response = await get(signed(accept), `${repository}${path}`, GITHUB, signal);
+    if (response.ok) return textIn(response, GITHUB, signal);
     if (response.status === 401) throw new RepoSourceError({ code: "forbidden" }, "GitHub did not accept the access token.");
     if (response.status === 403 || response.status === 451) throw new RepoSourceError({ code: "forbidden" }, `GitHub does not allow reading ${owner}/${repo}.`);
     if (response.status === 409) throw new RepoSourceError({ code: "not_found", what: "ref" }, `${owner}/${repo} has no commits yet.`);
@@ -259,9 +235,8 @@ export function createGitHubSource(target: GitHubTarget, options: GitHubSourceOp
     async readText(path, signal) {
       if (!isSafeRepoPath(path)) throw new RepoSourceError({ code: "not_found", what: "path" }, "That is not a repository path.");
       const sha = isSha(wantedRef) ? wantedRef : (await pinned(signal)).sha;
-      const response = await get(`${RAW}/${owner}/${repo}/${sha}/${encodePath(path)}`, {}, signal);
-      if (response.ok) return response.text();
-      if (response.status === 429) throw rateLimited(response, false);
+      const response = await get(send, `${RAW}/${owner}/${repo}/${sha}/${encodePath(path)}`, RAW_HOST, signal);
+      if (response.ok) return textIn(response, RAW_HOST, signal);
       // The raw host only serves public repositories; with a token the API can read the rest.
       if (token) return api(`/contents/${encodePath(path)}?ref=${sha}`, "path", signal, "application/vnd.github.raw+json");
       if (response.status === 404) throw new RepoSourceError({ code: "not_found", what: "path" }, `${owner}/${repo} has no file ${path} at this commit.`);
@@ -283,7 +258,7 @@ export function createGitHubSource(target: GitHubTarget, options: GitHubSourceOp
         const { sha, subject, author, date } = parseCommit(commit);
         const message = isObject(commit.commit) && typeof commit.commit.message === "string" ? commit.commit.message : "";
         return {
-          kind: "commit", number: null, title: subject, body: textOf(message.split("\n").slice(1).join("\n")), author, date,
+          kind: "commit", number: null, title: subject, body: textOf(cleanWords(message.split("\n").slice(1).join("\n"))), author, date,
           url: `https://github.com/${owner}/${repo}/commit/${sha}`, state: null,
           from: Array.isArray(commit.parents) ? shaOf(commit.parents[0]) : null, to: sha, ...parseDiffFiles(commit, wantedSubpath), ...parseCommits([commit]),
         };
@@ -300,7 +275,7 @@ export function createGitHubSource(target: GitHubTarget, options: GitHubSourceOp
       if (!isObject(comparison) || !from) throw invalidResponse("a comparison");
       const mergedAt = textOf(pull.merged_at);
       return {
-        kind: "pull", number, title: textOf(pull.title) ?? `Pull request ${number}`, body: textOf(pull.body),
+        kind: "pull", number, title: plainLine(textOf(pull.title) ?? "") || `Pull request ${number}`, body: textOf(cleanWords(textOf(pull.body) ?? "")),
         author: isObject(pull.user) ? textOf(pull.user.login) : null, date: mergedAt ?? textOf(pull.created_at),
         url: `https://github.com/${owner}/${repo}/pull/${number}`, state: mergedAt ? "merged" : pull.state === "closed" ? "closed" : "open",
         from, to: head, ...parseDiffFiles(comparison, wantedSubpath), ...parseCommits(comparison.commits),

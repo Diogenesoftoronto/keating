@@ -244,8 +244,9 @@ export function useAgentSessionLifecycle({
       refs.ensureSessionStartContextRef.current = ensureSessionStartContext;
 
       // NodePod is the browser-only local sandbox. Explicit remote/cloud modes
-      // stay external and must never be silently captured by a local pod.
-      if (shouldAutoBootNodePod(agentRuntime)) {
+      // stay external and must never be silently captured by a local pod. A chat
+      // about a repository reads its code and has nothing to run.
+      if (shouldAutoBootNodePod(agentRuntime) && !refs.document?.source) {
         refreshToolsForNodePod({
           refs, agent, sessionId: agentSessionId, resolvedModel, portableHosts,
           speechSettings, courseContext, toolOptions, bootNodePod,
@@ -411,7 +412,7 @@ export function useChatPanelAttachment({
                 ? Promise.resolve(requestedId)
                 : (
                     sessions.getAllMetadata() as Promise<SessionMetadata[]>
-                  ).then(items => latestRestorableSessionId(items, refs.document?.id)),
+                  ).then(items => latestRestorableSessionId(items, refs.document?.id, refs.document?.chat)),
               "Restoring latest session",
             );
             if (!mayProceed()) return;
@@ -424,7 +425,8 @@ export function useChatPanelAttachment({
               if (!mayProceed()) return;
               if (session) {
                 await loadSession(session, request);
-                if (requestedId) {
+                // A chat about a repository or a paper opens on another page.
+                if (requestedId && refs.sessionIdRef.current === session.id) {
                   window.history.replaceState(
                     {},
                     "",

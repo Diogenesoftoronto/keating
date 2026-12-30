@@ -1,0 +1,304 @@
+{
+	"version": 1,
+	"slug": "wang-2024",
+	"about": {
+		"who": "Rose Wang, Ana Ribeiro, Carly Robinson, Susanna Loeb and Dora Demszky are at Stanford University, and Wang and Ribeiro share first authorship. One of the authors also worked part time with FEV Tutor, the company whose tutors took part.",
+		"why": "Training by experts is costly and hard to fit around part-time work, so many new tutors learn on the job while their pupils may lose out. Language models learn mostly from web text and often miss how experienced teachers think. The group had earlier recorded experts' reasoning and used it to steer a model, and now asked whether this helps in live lessons."
+	},
+	"sections": [
+		{
+			"title": "Abstract",
+			"page": 1
+		},
+		{
+			"title": "Introduction",
+			"page": 1,
+			"says": "Sets out the problem of training tutors, what language models lack, how the tool is meant to work and four research questions."
+		},
+		{
+			"title": "Methods",
+			"page": 4,
+			"says": "Describes the tutoring programme, how tutors were assigned, who the tutors and pupils were, the data and the analyses."
+		},
+		{
+			"title": "Results",
+			"page": 8,
+			"says": "Takes the four questions in turn: pupils' results, differences between tutors, what tutors wrote and what they thought."
+		},
+		{
+			"title": "Discussion",
+			"page": 13,
+			"says": "Places the work among other research, says what the authors think it means and lists its limits and next steps."
+		},
+		{
+			"title": "Notes and references",
+			"page": 17,
+			"back": true
+		},
+		{
+			"title": "Tutor CoPilot: A Human-AI Approach for Scaling Real-Time Expertise",
+			"page": 24,
+			"says": "Opens the supplementary material."
+		},
+		{
+			"title": "Appendix A. Tutor CoPilot",
+			"page": 24,
+			"says": "Shows what the tutor sees, what is sent to the model and how the tool was tried out first."
+		},
+		{
+			"title": "Appendix B. Exit Ticket Significance and Expected Impact on MAP",
+			"page": 25,
+			"says": "Asks how lesson tests relate to yearly scores and estimates what a full year might bring."
+		},
+		{
+			"title": "Appendix C. Descriptive Statistics",
+			"page": 27,
+			"says": "Counts the sessions and shows how often, by whom and at what moments the tool was used."
+		},
+		{
+			"title": "Appendix D. Student-level analysis",
+			"page": 31,
+			"says": "Looks at yearly test scores against how much each pupil met tutors who had the tool."
+		},
+		{
+			"title": "Appendix E. Tutor Survey Analysis",
+			"page": 33,
+			"says": "Reports the tutors' answers to a survey at the end."
+		},
+		{
+			"title": "Appendix F. Compliance",
+			"page": 34,
+			"says": "Deals with control tutors who got access by mistake."
+		},
+		{
+			"title": "Appendix G. Alternative Model Specifications",
+			"page": 34,
+			"says": "Repeats the main analyses with other statistical models."
+		},
+		{
+			"title": "Appendix H. Treatment on the Treated Analysis",
+			"page": 39,
+			"says": "Estimates what using the tool does, as distinct from having it."
+		},
+		{
+			"title": "Appendix I. Structured Interview Protocol with Tutors",
+			"page": 43,
+			"says": "Gives the plan followed in the interviews with tutors."
+		},
+		{
+			"title": "Appendix J. Balance Checks and Attrition",
+			"page": 44,
+			"says": "Checks that the groups stayed comparable and describes the training given."
+		},
+		{
+			"title": "Appendix L. Study data",
+			"page": 46,
+			"says": "Says what was known about tutors, pupils and sessions."
+		},
+		{
+			"title": "Appendix M. Development of NLP Classifiers",
+			"page": 47,
+			"says": "Explains how programs were trained to label strategies and moments in the chats."
+		},
+		{
+			"title": "Appendix N. Study Costs",
+			"page": 51,
+			"says": "Works out what the model calls cost."
+		},
+		{
+			"title": "References for Supplementary Information",
+			"page": 52,
+			"back": true
+		}
+	],
+	"terms": [
+		{
+			"term": "exit ticket",
+			"meaning": "A short check at the end of a session. A pupil has to pass it to move on to the next lesson.",
+			"page": 4
+		},
+		{
+			"term": "intent-to-treat",
+			"meaning": "Comparing groups as they were assigned, whether or not people used what they were offered.",
+			"page": 3
+		},
+		{
+			"term": "treatment on the treated",
+			"meaning": "An estimate of the effect where the tool was actually used, not only offered.",
+			"page": 9
+		},
+		{
+			"term": "p.p.",
+			"meaning": "Percentage points: the plain difference between two percentages. From 50 to 55 per cent is 5 points.",
+			"page": 1
+		},
+		{
+			"term": "heterogeneity analysis",
+			"meaning": "Asking whether an effect differs between kinds of people, here between tutors.",
+			"page": 4
+		},
+		{
+			"term": "Romano-Wolf",
+			"meaning": "A correction that makes p-values stricter when many outcomes are tested at once.",
+			"page": 7
+		},
+		{
+			"term": "classifiers",
+			"meaning": "Programs trained to label text, here to spot which teaching strategy a message uses.",
+			"page": 4
+		},
+		{
+			"term": "Bridge",
+			"meaning": "The method that turns experienced teachers' thinking aloud into instructions for a language model.",
+			"page": 3
+		}
+	],
+	"figures": [
+		{
+			"label": "Figure 1",
+			"page": 3,
+			"says": "Follow one click: what the tutor sees, what is removed before anything is sent, and how much say the tutor keeps."
+		},
+		{
+			"label": "Table 1",
+			"page": 10,
+			"says": "Compare the outcomes, and set each starred p-value beside its corrected one in brackets."
+		},
+		{
+			"label": "Figure 2",
+			"page": 11,
+			"says": "Compare the two groups within each third of tutors, then compare across the thirds."
+		},
+		{
+			"label": "Table 2",
+			"page": 12,
+			"says": "Read the examples of each strategy and decide which ones make a pupil think."
+		},
+		{
+			"label": "Figure 3",
+			"page": 13,
+			"says": "Sides and colours show which group used a strategy more. Grey marks no clear difference."
+		},
+		{
+			"label": "Table 3",
+			"page": 23
+		},
+		{
+			"label": "Table 4",
+			"page": 26
+		},
+		{
+			"label": "Table 5",
+			"page": 27
+		},
+		{
+			"label": "Table 6",
+			"page": 28
+		},
+		{
+			"label": "Figure 4",
+			"page": 29
+		},
+		{
+			"label": "Figure 5",
+			"page": 29
+		},
+		{
+			"label": "Figure 6",
+			"page": 30
+		},
+		{
+			"label": "Table 7",
+			"page": 31
+		},
+		{
+			"label": "Table 8",
+			"page": 32
+		},
+		{
+			"label": "Figure 7",
+			"page": 32,
+			"says": "How much of their tutoring each pupil had with tutors who held the tool. Keep it in mind when reading about yearly scores."
+		},
+		{
+			"label": "Table 9",
+			"page": 33
+		},
+		{
+			"label": "Table 10",
+			"page": 34
+		},
+		{
+			"label": "Table 11",
+			"page": 35
+		},
+		{
+			"label": "Table 12",
+			"page": 35
+		},
+		{
+			"label": "Table 13",
+			"page": 36
+		},
+		{
+			"label": "Figure 8",
+			"page": 36
+		},
+		{
+			"label": "Table 14",
+			"page": 37
+		},
+		{
+			"label": "Table 15",
+			"page": 38
+		},
+		{
+			"label": "Table 16",
+			"page": 40
+		},
+		{
+			"label": "Table 17",
+			"page": 40
+		},
+		{
+			"label": "Table 18",
+			"page": 41
+		},
+		{
+			"label": "Table 19",
+			"page": 41
+		},
+		{
+			"label": "Table 20",
+			"page": 42
+		},
+		{
+			"label": "Table 21",
+			"page": 42
+		},
+		{
+			"label": "Table 22",
+			"page": 43
+		},
+		{
+			"label": "Table 23",
+			"page": 45
+		},
+		{
+			"label": "Table 24",
+			"page": 45
+		},
+		{
+			"label": "Table 25",
+			"page": 46
+		},
+		{
+			"label": "Table 26",
+			"page": 46
+		},
+		{
+			"label": "Table 27",
+			"page": 51
+		}
+	]
+}

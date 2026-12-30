@@ -125,7 +125,7 @@ export function createSoundPlayer(host: SoundHost, initial: SoundSettings): Soun
 		download.catch(() => host.later(() => downloads.delete(file), RETRY_MS));
 		return download;
 	}
-	const warm = (category: SoundCategory) => Promise.allSettled(recordingsOf(category).flatMap(takesOf).map(load));
+	const warm = (category: SoundCategory, game?: string) => Promise.allSettled(recordingsOf(category, game).flatMap(takesOf).map(load));
 	const isReady = (name: RecordingName) => takesOf(name).some((take) => buffers.has(take));
 
 	/** A loaded take of a recording, and not the one it played last if there is another. */
@@ -232,7 +232,7 @@ export function createSoundPlayer(host: SoundHost, initial: SoundSettings): Soun
 
 	function perform(id: CueId, cue: Cue, options: SoundCueOptions, patience: number): void {
 		const context = rig!.context, names = recordingsIn(cue), asked = host.now();
-		void warm(cue.category);
+		void warm(cue.category, cue.category === "games" ? id.split(".")[1] ?? "" : undefined);
 		if (!warmed) {
 			// Whatever played first, the next thing that has to be on time is the answer to a question.
 			warmed = true;

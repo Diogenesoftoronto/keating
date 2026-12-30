@@ -387,8 +387,8 @@ export function FlashcardShaderField({
 		draw(reducedMotion ? 8 : 0);
 
 		const intersectionObserver = "IntersectionObserver" in window
-			? new IntersectionObserver(([entry]) => {
-					visible = entry?.isIntersecting ?? false;
+			? new IntersectionObserver((entries) => {
+					visible = entries.at(-1)!.isIntersecting;
 					sync();
 				}, { rootMargin: "96px" })
 			: null;

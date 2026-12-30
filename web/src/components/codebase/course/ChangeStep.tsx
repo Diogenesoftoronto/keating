@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { gradeChange, targetOf, type ChangeActivity, type RepoDiffFile } from "../../../../../shared/codebase/index.js";
+import { authorsWords, gradeChange, targetOf, type ChangeActivity, type RepoDiffFile } from "../../../../../shared/codebase/index.js";
 import type { EvidenceKind } from "../../../../../shared/evidence";
 import { KeatingGlyph } from "../../../design-system/glyphs";
 import { Button, Loading, TextArea } from "../../../design-system/kit";
@@ -65,6 +65,7 @@ function Predict({ unit, activity, found: { change, question }, next }: StepProp
 	const verdict = useRef<HTMLDivElement>(null);
 	const field = useId();
 	const { review } = desk;
+	const words = authorsWords(change.body);
 	const byPath = new Map(change.files.map((file) => [file.path, file]));
 	const elsewhere = change.files.filter((file) => !question.files.some((one) => one.path === file.path));
 	const finish = (skipped: boolean) => {
@@ -94,7 +95,7 @@ function Predict({ unit, activity, found: { change, question }, next }: StepProp
 		</> : <>
 			<section className="cc-compare"><h4>What it was for</h4>
 				{guess.trim() && <blockquote className="cc-said">{guess.trim()}</blockquote>}
-				{change.body ? <p className="cb-author-words">{change.body}</p> : <p className="cb-faint">The author wrote no more than the title. The lines below say the rest.</p>}</section>
+				{words ? <p className="cb-author-words">{words}</p> : <p className="cb-faint">The author wrote no more than the title. The lines below say the rest.</p>}</section>
 			{question.files.map(({ path }) => byPath.get(path)).filter((file) => file !== undefined).map((file, at) => <details key={file.path} className="cc-patch" open={at === 0}><summary><code>{file.path}</code></summary><Patch file={file} /></details>)}
 			{elsewhere.length > 0 && <p className="cb-faint">It also touched {plural(elsewhere.length, "file")} without code to ask about: {elsewhere.map((file) => file.path).join(", ")}.</p>}
 			<Verdict at={verdict} credit={result.credit} skipped={result.skipped} counts={result.counts} next={next}>

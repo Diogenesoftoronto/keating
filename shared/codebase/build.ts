@@ -2,7 +2,7 @@
 import { analyseText, type Analysis } from "./analyse/index.js";
 import { describingParagraph, markdownHeadings, openingParagraph, restructuredHeadings } from "./analyse/markdown.js";
 import { clip } from "./analyse/source-text.js";
-import { baseName, directoryOf, isExamplePath, looksBinary, looksGenerated } from "./classify.js";
+import { baseName, classifyPath, directoryOf, homeOf, isExamplePath, looksBinary, looksGenerated } from "./classify.js";
 import { findEntryPoints } from "./entry-points.js";
 import { cyclesOf, layersOf, pathsFrom, rankFiles } from "./graph.js";
 import { compareText, normaliseNewlines, shortHash, utf8Length } from "./hash.js";
@@ -80,7 +80,7 @@ export async function buildCodebaseIndex(source: RepoSource, options: BuildIndex
   enter("listing");
   const entries = await source.listFiles(signal);
   const skipped = new SkipLog();
-  const candidates = triage(entries, limits, skipped);
+  const candidates = triage(entries, limits, skipped, repository.subpath);
   const { subpath } = repository;
 
   const texts = new Map<string, string>();
@@ -97,7 +97,7 @@ export async function buildCodebaseIndex(source: RepoSource, options: BuildIndex
       const text = read.get(candidate.path);
       if (text === undefined) { skipped.add("unreadable", candidate); continue; }
       if (looksBinary(text)) { skipped.add("binary", candidate); continue; }
-      if (looksGenerated(text)) { skipped.add("generated", candidate); continue; }
+      if (looksGenerated(text, candidate.category === "docs")) { skipped.add("generated", candidate); continue; }
       texts.set(candidate.path, normaliseNewlines(text));
       kept.set(candidate.path, candidate);
     }
@@ -118,7 +118,7 @@ export async function buildCodebaseIndex(source: RepoSource, options: BuildIndex
 
   if (fits) await fetch(candidates);
   else {
-    const budget = new Budget(candidates, limits, subpath);
+    const budget = new Budget(candidates, limits, homeOf(candidates, subpath));
     for (const share of ROUNDS) {
       const importers = new Map<string, number>();
       if (analyses.size) {
@@ -142,18 +142,20 @@ export async function buildCodebaseIndex(source: RepoSource, options: BuildIndex
   await pause();
   signal?.throwIfAborted();
   const paths = allPaths.filter((path) => texts.has(path));
-  const files: LinkFile[] = paths.map((path) => ({ path, category: kept.get(path)!.category, analysis: analyses.get(path)! }));
+  const home = homeOf(paths.map((path) => kept.get(path)!), subpath);
+  const files: LinkFile[] = paths.map((path) => ({ path, category: kept.get(path)!.category, analysis: analyses.get(path)!, ...(isExamplePath(path, home) ? { isExample: true } : {}) }));
   const { manifests, resolver } = connect();
   const links = linkFiles(files, resolver);
   const { edges } = links;
-  const isMain = files.map(({ path, category }) => category === "source" && !isExamplePath(path));
+  const isMain = files.map(({ category, isExample }) => category === "source" && !isExample);
   // A file that only passes names on is not what its users need; the files behind it are.
   const needs = edges.map((list, from) => [...new Set([...links.reaches[from]!.keys(), ...list.filter(({ names, loose }) => !names && !loose).map(({ to }) => to)])].map((to) => ({ to })));
   const ranks = rankFiles(needs, files.map((_, at) => isMain[at] ? 1 : 0.1));
   const layers = layersOf(edges);
   const read = (path: string) => texts.get(path);
-  const { of, modules } = clusterModules({ files, links, ranks, manifests, resolver, repoName: repository.name, subpath, read });
-  const entryPoints = findEntryPoints({ files, graph: edges, reaches: links.reaches, resolver, manifests, repoName: repository.name });
+  const { of, modules } = clusterModules({ files, links, ranks, manifests, resolver, repoName: repository.name, home, read });
+  const readme = describeReadme(texts, subpath, repository.name);
+  const entryPoints = findEntryPoints({ files, graph: edges, reaches: links.reaches, resolver, manifests, repoName: repository.name, readme: readme ? texts.get(readme.path)! : "" });
   const cycles = cyclesOf(edges);
   await breathe();
 
@@ -193,8 +195,8 @@ export async function buildCodebaseIndex(source: RepoSource, options: BuildIndex
       edges: edges.reduce((sum, list) => sum + list.length, 0), cycles: cycles.length,
       languages: [...languages].map(([language, share]) => ({ language, ...share })).sort((a, b) => b.lines - a.lines || compareText(a.language, b.language)),
     },
-    readme: describeReadme(texts, subpath, name), license: findLicense(texts, subpath),
-    packages: manifests.filter(({ path }) => !isExamplePath(path) && kept.get(path)!.category !== "test").map(({ path, kind: manager, name: title, description }) => ({ path, kind: manager, name: title, description })),
+    readme, license: findLicense(texts, subpath),
+    packages: manifests.filter(({ path }) => !isExamplePath(path, home) && kept.get(path)!.category !== "test").map(({ path, kind: manager, name: title, description }) => ({ path, kind: manager, name: title, description })),
     files: indexed, skipped: skipped.list(), modules, entryPoints,
     hotPaths: findHotPaths(files, edges, ranks, entryPoints, isMain),
     cycles: cycles.slice(0, MAX_CYCLES), dependencies: countDependencies(files, links.external),
@@ -238,7 +240,7 @@ const atTop = (path: string, subpath: string) => directoryOf(path) === subpath;
 function describeReadme(texts: ReadonlyMap<string, string>, subpath: string, name: string): CodebaseIndex["readme"] {
   const order = ["readme.md", "readme.markdown", "readme.rst", "readme.adoc", "readme.txt", "readme"];
   const rank = (path: string) => { const at = order.indexOf(baseName(path).toLowerCase()); return at < 0 ? order.length : at; };
-  const path = [...texts.keys()].filter((one) => atTop(one, subpath) && /^readme(?:\.\w+)*$/i.test(baseName(one))).sort((a, b) => rank(a) - rank(b) || compareText(a, b))[0];
+  const path = [...texts.keys()].filter((one) => atTop(one, subpath) && /^readme(?:\.\w+)*$/i.test(baseName(one)) && classifyPath(one).category === "docs").sort((a, b) => rank(a) - rank(b) || compareText(a, b))[0];
   if (path === undefined) return null;
   const text = texts.get(path)!;
   const headings = /\.rst$/i.test(path) ? restructuredHeadings(text) : markdownHeadings(text);
@@ -261,8 +263,8 @@ function findLicense(texts: ReadonlyMap<string, string>, subpath: string): Codeb
 
 function countDependencies(files: readonly LinkFile[], external: readonly string[][]): CodebaseIndex["dependencies"] {
   const count = new Map<string, number>();
-  files.forEach(({ path, category, analysis }, at) => {
-    if (category !== "source" || isExamplePath(path)) return;
+  files.forEach(({ category, analysis, isExample }, at) => {
+    if (category !== "source" || isExample) return;
     for (const name of external[at]!) if (isPlain(name) && !isStandardLibrary(analysis.language ?? "", name)) count.set(name, (count.get(name) ?? 0) + 1);
   });
   return [...count].map(([name, users]) => ({ name, files: users })).sort((a, b) => b.files - a.files || compareText(a.name, b.name)).slice(0, MAX_DEPENDENCIES);
@@ -296,12 +298,13 @@ function findHotPaths(files: readonly LinkFile[], edges: ReadonlyArray<readonly 
  */
 function trimSymbols(index: CodebaseIndex): void {
   const { files, limits } = index;
+  const home = homeOf(files, index.repo.subpath);
   let size = utf8Length(JSON.stringify(index));
   if (size <= limits.maxIndexBytes) return;
   const all = files.flatMap(({ symbols, category, path, rank }, file) => {
     const offered = new Set(symbols.filter((symbol) => symbol.exported && !symbol.parent).map((symbol) => symbol.name));
     return symbols.map((symbol, at) => {
-      const isMinor = category !== "source" || isExamplePath(path);
+      const isMinor = category !== "source" || isExamplePath(path, home);
       const tier = symbol.kind === "heading" ? (symbol.parent ? 5 : 2) : (symbol.exported && !symbol.parent ? 0 : symbol.parent && offered.has(symbol.parent) ? 1 : symbol.parent ? 4 : 3) + (isMinor ? 3 : 0);
       const { signature: _signature, doc: _doc, ...bare } = symbol;
       return { file, at, tier, rank, uses: symbol.uses ?? 0, bare, size: utf8Length(JSON.stringify(symbol)) + 1, bareSize: utf8Length(JSON.stringify(bare)) + 1 };

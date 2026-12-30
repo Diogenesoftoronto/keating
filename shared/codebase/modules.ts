@@ -1,7 +1,7 @@
 /** Groups files into directory modules and says, in one line each, what they are for. */
 import { describingParagraph } from "./analyse/markdown.js";
 import { clip, firstSentence, plainWords } from "./analyse/source-text.js";
-import { baseName, directoryOf, isExamplePath } from "./classify.js";
+import { baseName, directoryOf } from "./classify.js";
 import { layersOf } from "./graph.js";
 import { compareText } from "./hash.js";
 import type { LinkFile, Links } from "./link.js";
@@ -16,8 +16,8 @@ export interface ModuleInput {
   manifests: readonly Manifest[];
   resolver: Resolver;
   repoName: string;
-  /** Directory the index is limited to; "" for the whole repository. */
-  subpath: string;
+  /** Directory that holds the project; "" when that is the whole repository. */
+  home: string;
   /** Text of an analysed file. */
   read: (path: string) => string | undefined;
 }
@@ -59,14 +59,14 @@ export function lower(text: string): string {
 }
 
 export function clusterModules(input: ModuleInput): { of: number[]; modules: ModuleInfo[] } {
-  const { files, links, ranks, manifests, resolver, repoName, subpath } = input;
+  const { files, links, ranks, manifests, resolver, repoName, home } = input;
   const packageDirs = new Set(manifests.map((manifest) => manifest.dir));
   const codeOf = (at: number) => files[at]!.analysis.masked ? files[at]!.analysis.code : 0;
   const isSource = (at: number) => files[at]!.category === "source" && codeOf(at) > 0;
   const weight = (cluster: Cluster) => cluster.files.reduce((sum, at) => sum + codeOf(at), 0);
 
   /** Of everything that is the project's own code, how much is in these files. */
-  const ownCode = (members: readonly number[]) => members.reduce((sum, at) => sum + (isSource(at) && !isExamplePath(files[at]!.path) ? codeOf(at) : 0), 0);
+  const ownCode = (members: readonly number[]) => members.reduce((sum, at) => sum + (isSource(at) && !files[at]!.isExample ? codeOf(at) : 0), 0);
 
   const clusters = new Map<string, Cluster>();
   const place = (path: string, at: number[], tree?: ModuleKind) => {
@@ -74,7 +74,7 @@ export function clusterModules(input: ModuleInput): { of: number[]; modules: Mod
     if (known) known.files.push(...at); else clusters.set(path, { path, files: [...at], ...(tree ? { tree } : {}) });
   };
   files.forEach(({ path }, at) => {
-    const inside = subpath ? subpath.split("/").length : 0;
+    const inside = home && path.startsWith(`${home}/`) ? home.split("/").length : 0;
     const segments = directoryOf(path).split("/").filter(Boolean);
     // Below `src/main/java` the directories spell a package name.
     const spelled = segments.findIndex((segment, depth) => depth >= 2 && /^(?:java|kotlin|scala|groovy)$/.test(segment) && segments[depth - 2] === "src");
@@ -87,7 +87,7 @@ export function clusterModules(input: ModuleInput): { of: number[]; modules: Mod
 
   const kindOf = ({ files: members, tree }: Cluster): ModuleKind => {
     if (tree) return tree;
-    if (members.some((at) => isSource(at) && !isExamplePath(files[at]!.path))) return "source";
+    if (members.some((at) => isSource(at) && !files[at]!.isExample)) return "source";
     if (members.some(isSource)) return "example";
     const count = (category: string) => members.filter((at) => files[at]!.category === category).length;
     if (count("test")) return "test";
@@ -242,6 +242,12 @@ const within = (path: string, directory: string) => !directory || path === direc
 
 interface Description { purpose: string; purposeSource: PurposeSource }
 
+/** Whether two descriptions have a word in common, by how it begins. Yes as well when one of them says too little to tell. */
+function isAlike(one: string, other: string): boolean {
+  const [first, second] = [one, other].map((text) => new Set((text.toLowerCase().match(/[a-z]{4,}/g) ?? []).map((word) => word.slice(0, 4))));
+  return first!.size < 3 || second!.size < 3 || [...first!].some((start) => second!.has(start));
+}
+
 /** What the project's own overview documents say about directories: map tables, bullet lists and drawn trees. */
 export function directoryNotes(documents: readonly string[]): Map<string, string> {
   const notes = new Map<string, string>();
@@ -290,10 +296,13 @@ function describeModules(input: ModuleInput & { ordered: readonly Cluster[]; kin
     return words.replace(/`[^`]*`/g, "x").split(/\s+/).length >= 3 ? { purpose: upper(/[\p{L}\p{N})`”"']$/u.test(words) && words.length < MAX_PURPOSE ? `${words}.` : words), purposeSource: source } : null;
   };
 
+  const front = files.find(({ path, category }) => category === "docs" && /^readme(?:\.\w+)?$/i.test(path));
+  const introduction = front ? describingParagraph(read(front.path) ?? "") : "";
   /** Package descriptions go to the module that holds the package's own code. */
   const described = new Map<number, string>();
   for (const manifest of manifests) {
-    if (!manifest.description) continue;
+    // Some only say what the file with the description itself is there for.
+    if (!manifest.description || (manifest.dir === "" && !isAlike(manifest.description, introduction))) continue;
     const file = mainFile(manifest, resolver);
     const main = file ? of[position.get(file) ?? -1] : undefined;
     const holds = (module: number | undefined) => module !== undefined && kinds[module] === "source" && !isFrontDoor[module] && within(ordered[module]!.path, manifest.dir);
@@ -311,7 +320,7 @@ function describeModules(input: ModuleInput & { ordered: readonly Cluster[]; kin
     const kind = kinds[module]!;
     // The root's README speaks for the whole project; it describes the root module only when the code lives there.
     if (!isFrontDoor[module]) {
-      const readme = members.find((at) => directoryOf(files[at]!.path) === path && /^readme(?:\.\w+)?$/i.test(baseName(files[at]!.path)));
+      const readme = members.find((at) => files[at]!.category === "docs" && directoryOf(files[at]!.path) === path && /^readme(?:\.\w+)?$/i.test(baseName(files[at]!.path)));
       const opening = readme === undefined ? "" : firstSentence(describingParagraph(read(files[readme]!.path) ?? ""), MAX_PURPOSE);
       const front = members.filter((at) => directoryOf(files[at]!.path) === path && files[at]!.analysis.facts.summary && (FRONT.test(baseName(files[at]!.path)) || baseName(files[at]!.path).replace(/\.\w+$/, "") === baseName(path) || /^Package \w+ /.test(files[at]!.analysis.facts.summary!)))
         .sort((a, b) => Number(/^Package \w+ /.test(files[b]!.analysis.facts.summary!)) - Number(/^Package \w+ /.test(files[a]!.analysis.facts.summary!)) || ranks[b]! - ranks[a]! || a - b)[0];

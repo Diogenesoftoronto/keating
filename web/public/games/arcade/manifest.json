@@ -1,0 +1,64 @@
+{
+  "model": "OpenAI ImageGen (built-in)",
+  "date": "2026-12-29",
+  "licence": "Original generated artwork for this project, subject to OpenAI terms. No third-party source art.",
+  "processing": "ImageMagick crop, resize to width, strip metadata, WebP at listed quality",
+  "sources": {
+    "covers": {
+      "prompt": "Create ONE square full bleed illustration sheet of four independent square game cover paintings in a precise 2 by 2 grid, split exactly at halfway both ways with NO margins, borders, typography or gutters. Stylized hand-painted physical toys from a vintage classroom, gouache over sculpted chunky simple forms, worn enamel, buttery highlights upper left, rich occlusion, strong silhouettes with one large subject centered per panel, legible as tiny icons. Dark teal green shadows, cream, brick red, glints of warm brass. Intimate closeups, cinematic vignettes, joyful and tactile. Top left: a single oversized round glowing golden glass lightbulb with brilliant filament bolted to a chunky brass and red socket on a dark green cutting mat, looping red insulated wire and little sparks. Top right: front view toy forest green heavy old printing press with two black ink rollers, brass fittings and flywheel, blank cream sheet coming out with a single red pencil slash, inky midnight blue background. Bottom left: a lovable curious fuzzy charcoal baby moth with huge glossy black eyes, two curly antennae, red scarf, its wide open wings made of folded ivory pages, nibbling an open book in the glow of a desk lamp at midnight, falling golden paper crumbs. Bottom right: shiny brick-red and ivory windup toy rocket with brass window flying diagonally up to the right with a trail of white puffs past golden stars on a deep teal chalkboard. Absolutely no writing, no letters, no numbers or symbols, no people, no logos. No extra panels.",
+      "crops": [
+        [
+          "trace-1",
+          2,
+          2,
+          623,
+          623,
+          320
+        ],
+        [
+          "misprint-1",
+          629,
+          2,
+          623,
+          623,
+          320
+        ],
+        [
+          "bookmoth-1",
+          2,
+          629,
+          623,
+          623,
+          320
+        ],
+        [
+          "recess-1",
+          629,
+          629,
+          623,
+          623,
+          320
+        ]
+      ],
+      "quality": 82
+    }
+  },
+  "files": {
+    "trace-1.webp": {
+      "bytes": 27524,
+      "sha256": "e277db28faf1f82e9efbbc6ae9d118b0b00a00fdce71d42302fb1d7e82e9d48a"
+    },
+    "misprint-1.webp": {
+      "bytes": 21068,
+      "sha256": "14dab593d4b95d203e494d55517e193e74e4450f5d995f5defdd0712f675f740"
+    },
+    "bookmoth-1.webp": {
+      "bytes": 28346,
+      "sha256": "5190346068196c5d1cdcc0cc9c130da890761a7153697d60f4dd12155f29893f"
+    },
+    "recess-1.webp": {
+      "bytes": 21708,
+      "sha256": "f905520701ddf755d864231ad51f833746aa1c384367e51588c973039f847843"
+    }
+  }
+}

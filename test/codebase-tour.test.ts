@@ -36,6 +36,7 @@ function check({ index, files }: Pick<BuiltIndex, "index" | "files">, tour: Code
       if (/^(?:calls|creates|renders|uses|has the method)/.test(via)) expect(lines[line - 1]).toContain(name!);
       else if (via.startsWith("reaches")) expect(lines[line - 1]).toContain(others[0]!.split(/\.|::|#/).pop()!);
       else if (via.startsWith("takes")) expect(others.length + 1).toBeGreaterThanOrEqual(2);
+      else if (via.startsWith("is implemented by")) expect(index.files.some(({ symbols }) => symbols.some((one) => one.name === name!.split(/\.|::|#/).pop()))).toBe(true);
       else expect(paths.has(name!)).toBe(true);
     }
   }
@@ -101,6 +102,19 @@ describe("a tour of a small project", () => {
 });
 
 describe("what the stops say", () => {
+  test("what a package is built from is shown without its authors' addresses", async () => {
+    const built = await build({
+      "README.md": "# walk\n\nPrints every folder below the one it is given.\n",
+      "package.json": `{\n  "name": "walk",\n  "version": "1.0.0",\n  "author": {\n    "name": "Sam",\n    "email": "sam@example.org"\n  },\n  "bin": "walk.js",\n  "scripts": {\n    "test": "node test.js"\n  }\n}\n`,
+      "walk.js": "export function walk(root) {\n  const found = [root];\n  return found;\n}\n",
+    }, "walk");
+    const tour = buildTour(built.index, built.files);
+    check(built, tour);
+    const layout = tour.stops.find(({ kind }) => kind === "layout")!;
+    expect(layout.excerpt).not.toContain("@");
+    expect(layout.excerpt).toStartWith(`  "bin": "walk.js",`);
+  });
+
   test("a class too long to show at once leads on to its methods", async () => {
     const fields = ["rows", "marks", "names", "sizes", "dates", "kinds", "notes", "links", "parts"].map((name) => `    this.${name} = [];\n`).join("");
     const counts = ["one", "two", "three", "four", "five"].map((name, at) => `\n  ${name}() {\n    return this.rows.length > ${at};\n  }\n`).join("");
@@ -146,6 +160,115 @@ describe("what the stops say", () => {
     expect(change.title).toBe("Where you would add to `src/commands`");
     expect(change.why).toContain("each builds on `Command`");
     expect(change.excerpt).toContain("add: new AddCommand(),");
+  });
+});
+
+describe("which places a tour stops at", () => {
+  const steps = (name: string, count: number) => Array.from({ length: count }, (_, at) => `  const ${name}${at} = rows.filter((row) => row > ${at});\n`).join("");
+  const titles = (tour: CodebaseTour) => tour.stops.map(({ title }) => title);
+
+  test("a call that a trait only promises leads on to where the promise is kept", async () => {
+    const rows = Array.from({ length: 6 }, (_, at) => `        let part${at} = sort(self.rows.iter().filter(|row| **row > ${at}).count());\n`).join("");
+    const built = await build({
+      "Cargo.toml": "[package]\nname = \"jobs\"\nversion = \"0.1.0\"\n",
+      "src/main.rs": "mod queue;\nmod sort;\nmod worker;\n\nfn main() {\n    let queue = queue::open(3);\n    let size = worker::start(queue);\n    println!(\"{}\", size);\n}\n",
+      "src/worker.rs": "/// Something that works until it is done.\npub trait Worker {\n    /// Do all of it, and say how much it was.\n    fn work(&mut self) -> usize;\n}\n\n/// Put a worker to work and wait for it.\npub fn start<W: Worker>(mut worker: W) -> usize {\n    let before = 0;\n    let done = worker.work();\n    before + done\n}\n",
+      "src/queue.rs": `use crate::sort::sort;\nuse crate::worker::Worker;\n\npub struct Queue {\n    rows: Vec<usize>,\n}\n\npub fn open(size: usize) -> Queue {\n    let rows = (0..size).collect();\n    Queue { rows }\n}\n\nimpl Worker for Queue {\n    fn work(&mut self) -> usize {\n${rows}        part0 + part5\n    }\n}\n`,
+      "src/sort.rs": "pub fn sort(size: usize) -> usize {\n    let half = size / 2;\n    let rest = size - half;\n    half.max(rest)\n}\n",
+    }, "jobs");
+    const tour = buildTour(built.index, built.files);
+    check(built, tour);
+    const work = tour.stops.find(({ title }) => title === "`Queue::work`")!;
+    expect(work.why).toContain("`start` reaches this through `Worker::work` on line 10 of `src/worker.rs`.");
+  });
+
+  test("functions that all begin with the same word are not all alike", async () => {
+    const draw = (name: string, next: string) => `/* ${name[6]!.toUpperCase()}${name.slice(7)} the page. */\nint ${name}(int *rows, int count) {\n  int total = 0;\n  for (int at = 0; at < count; at++) total += rows[at];\n${next}  return total;\n}\n`;
+    const names = ["editorShow", "editorScroll", "editorInsert", "editorErase"];
+    const built = await build({ "edit.c": `${names.map((name) => draw(name, "")).join("\n")}\nint main(void) {\n  int rows[2] = {1, 2};\n${names.map((name) => `  ${name}(rows, 2);\n`).join("")}  return 0;\n}\n` }, "edit");
+    const tour = buildTour(built.index, built.files);
+    check(built, tour);
+    for (const name of names) expect(tour.stops.map(({ symbols }) => symbols[0])).toContain(name);
+  });
+
+  test("a function that fits on two screens is marked as a whole, and one far longer where it leads on", async () => {
+    const files = (count: number) => ({
+      "package.json": `{ "name": "walk", "bin": "main.js" }`,
+      "main.js": `import { walk } from "./walk.js";\n\nfunction main(rows) {\n  const found = walk(rows);\n  return found;\n}\n\nmain([1]);\n`,
+      "walk.js": `import { finish } from "./finish.js";\n\nexport function walk(rows) {\n${steps("some", count)}  if (some0.length) {\n    return finish(some0);\n  }\n  return [];\n}\n`,
+      "finish.js": `export function finish(rows) {\n  const all = rows.map((row) => row + 1);\n  const last = all.at(-1);\n  return [...all, last];\n}\n`,
+    });
+    const [short, long] = await Promise.all([60, 160].map(async (count) => {
+      const built = await build(files(count), "walk");
+      const tour = buildTour(built.index, built.files);
+      check(built, tour);
+      return tour.stops.find(({ symbols }) => symbols[0] === "walk")!;
+    }));
+    expect([short!.startLine, short!.endLine]).toEqual([3, 68]);
+    expect(short!.excerpt.split("\n").length).toBeLessThanOrEqual(40);
+    expect(long!.why).toContain("`walk` is 166 lines long; these are the ones that lead on.");
+    expect(long!.excerpt).toContain("return finish(some0);");
+  });
+
+  test("a title keeps only what can stand alone", async () => {
+    const of = async (doc: string) => {
+      const built = await build({ "package.json": `{ "name": "send", "bin": "main.js" }`, "main.js": `import { sendAll } from "./send.js";\n\nfunction main(rows) {\n  const sent = sendAll(rows);\n  return sent;\n}\n\nmain([1]);\n`, "send.js": `/** ${doc} */\nexport function sendAll(rows) {\n${steps("some", 5)}  return some4.length;\n}\n` }, "send");
+      return titles(buildTour(built.index, built.files)).find((title) => title.startsWith("`sendAll`"));
+    };
+    expect(await of("Send every row, one after the other.")).toBe("`sendAll`: send every row, one after the other");
+    expect(await of("Send every row to the other side of the line, so that nobody who waits there for one has to ask for it a second time.")).toBe("`sendAll`: send every row to the other side of the line");
+    // What comes before the comma says nothing without the rest.
+    expect(await of("Unlike the others, this gives every row to the other side of the line at once, and errors such as a closed line come back before the first of them has been sent.")).toBe("`sendAll`");
+    // Nor does a title leave out what the rest hangs on.
+    expect(await of("The flag tells the sender to stop at once, or simply to go on with the next row as if nothing at all had happened there.")).toBe("`sendAll`");
+    expect(await of("Send every row in one go to the other side of the line when somebody there says to be ready for all of them at once.")).toBe("`sendAll`");
+  });
+
+  test("a script beside the code is no part of the project, and a folder that much is taken from is", async () => {
+    const built = await build({
+      "package.json": `{ "name": "mill", "bin": "src/main.ts" }`,
+      "src/main.ts": `import { grind } from "./stones/grind";\n\nexport function main(rows: number[]): number {\n  const flour = grind(rows);\n  return flour;\n}\n\nmain([1]);\n`,
+      "src/stones/grind.ts": `import { sieve } from "../sieve/sieve";\n\nexport function grind(rows: number[]): number {\n${steps("fine", 340)}  return sieve(fine0);\n}\n`,
+      "src/sieve/sieve.ts": `export function sieve(rows: number[]): number {\n${steps("kept", 340)}  return kept0.length;\n}\n`,
+      "tools/count.ts": `export function countLines(text: string): number {\n  const lines = text.split("\\n");\n  const full = lines.filter((line) => line !== "");\n  return full.length;\n}\n\nconsole.log(countLines("a"));\n`,
+    }, "mill");
+    const tour = buildTour(built.index, built.files);
+    check(built, tour);
+    expect(tour.stops.map(({ path }) => path)).toContain("src/sieve/sieve.ts");
+    expect(tour.stops.map(({ path }) => path)).not.toContain("tools/count.ts");
+  });
+
+  test("a short script says which line hands over, and to which file", async () => {
+    const built = await build({
+      "package.json": `{ "name": "bell", "bin": "bin/bell.js" }`,
+      "bin/bell.js": `#!/usr/bin/env node\nimport { ring } from "../lib/ring.js";\n\nring(process.argv.slice(2));\n`,
+      "lib/ring.js": `export function ring(words) {\n  const said = words.join(" ");\n  console.log(said);\n  return said;\n}\n`,
+    }, "bell");
+    const tour = buildTour(built.index, built.files);
+    check(built, tour);
+    const entry = tour.stops.find(({ kind }) => kind === "entry")!;
+    expect([entry.startLine, entry.endLine]).toEqual([1, 4]);
+    expect(entry.why).toContain("Line 4 hands over to `lib/ring.js`, and the work goes on there.");
+  });
+
+  test("a type without methods is told by its fields, and a change begins at a function of some size", async () => {
+    const user = (name: string) => [`src/${name}.ts`, `import { clean, tidy } from "./text";\nimport type { Row } from "./row";\n\n/** The ${name} of a row. */\nexport function ${name}(row: Row): string {\n  const text = clean(row.text);\n  const full = tidy(text, row.size);\n  return "${name}" + full;\n}\n`] as const;
+    const names = ["head", "body", "foot", "side"];
+    const built = await build({
+      "package.json": `{ "name": "page", "bin": "src/main.ts" }`,
+      "src/main.ts": `${names.map((name) => `import { ${name} } from "./${name}";\n`).join("")}\nexport function main(text: string): string {\n  const row = { text, size: 3, marks: [] };\n  return ${names.map((name) => `${name}(row)`).join(" + ")};\n}\n\nmain("a");\n`,
+      ...Object.fromEntries(names.map(user)),
+      "src/other.ts": `import { clean } from "./text";\n\nexport const other = clean(" b ");\n`,
+      "src/row.ts": `export interface Row {\n  text: string;\n  /** In letters. */\n  readonly size: number;\n  marks?: { from: number; to: number }[];\n}\n`,
+      "src/text.ts": `export function clean(text: string): string {\n  return text.trim();\n}\n\nexport function tidy(text: string, size: number): string {\n${Array.from({ length: 9 }, (_, at) => `  const part${at} = text.slice(${at}, size);\n`).join("")}  return part0 + part8;\n}\n`,
+    }, "page");
+    const tour = buildTour(built.index, built.files);
+    check(built, tour);
+    const said = tour.stops.map(({ why }) => why).join("\n");
+    expect(said).toContain("`Row` is an interface with the fields `text`, `size` and `marks`.");
+    // `clean` is used by more files, but its three lines have little to teach.
+    const short = buildTour(built.index, built.files, { maxStops: 5 });
+    expect(titles(short).at(-1)).toBe("Before you change `tidy`");
   });
 });
 
