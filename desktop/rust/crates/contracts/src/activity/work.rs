@@ -77,6 +77,22 @@ impl fmt::Display for Refusal {
 
 impl std::error::Error for Refusal {}
 
+/// The name that the tutor gave to a lesson, out of the one of its document. Empty when they gave none.
+fn given_name(document_id: &str) -> Option<&str> {
+    let hash = document_id.strip_prefix("openui-")?;
+    let after = hash.trim_start_matches(|letter: char| letter.is_ascii_digit() || letter.is_ascii_lowercase());
+    (after.len() < hash.len()).then_some(after)
+}
+
+/// What a lesson asks and says, in whichever message it stands and whenever it was read.
+fn content(document: &Value) -> String {
+    let mut content = document.clone();
+    for name in ["id", "createdAt", "updatedAt"] {
+        content.as_object_mut().and_then(|fields| fields.shift_remove(name));
+    }
+    json::stable(&content)
+}
+
 /// Under which name the work in a document is kept.
 pub fn key(document_id: &str) -> String {
     format!("{NAME}{}", encoded(document_id))
@@ -207,6 +223,34 @@ impl Work {
                     && json::stable(work.document.json()) == json::stable(document.json())
         };
         found.into_iter().find(is_newer).unwrap_or_else(|| Self::new(document.clone()))
+    }
+
+    /// Finds the work in a document when nothing is kept under any of its names. Until December 2026 the web app
+    /// named a lesson that was just being written in a way that no later visit can work out again. `all` is the work
+    /// that is kept, at least what went to this conversation, and `is_shown` tells for the name of a document whether
+    /// a lesson with it is there. The work of that one belongs to it, not to another lesson that asks the same.
+    pub fn stranded(document: &Document, session: &str, all: &[Self], is_shown: impl Fn(&str) -> bool) -> Option<Self> {
+        let declared = given_name(&document.id)?;
+        let is_of_lesson = |work: &&Self| {
+            given_name(&work.document.id) == Some(declared) && work.sessions().any(|other| other == session)
+        };
+        let found: Vec<&Self> = all.iter().filter(is_of_lesson).collect();
+        let begun = |work: &Self| work.receipts.first().map(|receipt| receipt.created_at.clone());
+        let content = content(document.json());
+        let lost = found.iter().filter(|work| {
+            // The work and its copy under another name begin with the same deed. Then the lesson has it already.
+            !is_shown(&work.document.id)
+                && found.iter().filter(|other| begun(other) == begun(work)).count() == 1
+                && work.deliveries.first().is_some_and(|first| self::content(&first.0["sourceDocument"]) == content)
+        });
+        let furthest =
+            lost.reduce(|best, work| if work.document.revision > best.document.revision { work } else { best });
+        furthest?.renamed(&document.id)
+    }
+
+    /// The conversations in which the learner did it.
+    pub fn sessions(&self) -> impl Iterator<Item = &str> {
+        self.deliveries.iter().map(Delivery::session_id)
     }
 
     pub fn read(saved: &str) -> Option<Self> {

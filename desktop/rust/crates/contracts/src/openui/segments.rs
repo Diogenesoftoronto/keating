@@ -1,9 +1,15 @@
 //! Splits a reply into Markdown and the blocks that hold activities. The Rust
 //! version of `web/src/keating/openui/segments.ts`.
 
+use std::collections::HashSet;
+
 use serde::{Deserialize, Serialize};
 
-use crate::{number::MAX_SAFE, text};
+use crate::{
+    message::{Message, Role},
+    number::MAX_SAFE,
+    text,
+};
 
 /// How long an activity and the learner's work in it are kept.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -18,19 +24,62 @@ pub enum Retention {
 
 /// Where a reply stands. Activities get their names from it, and saved answers
 /// are found under those names, so it has to be what the web app uses.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Scope {
     pub session: String,
     pub message: String,
+    /// Other names of the message, under which older work can still lie.
+    pub former: Vec<String>,
 }
 
 impl Scope {
     /// The tutor's reply at this place in the list of all messages of a session.
     /// `timestamp` is the one saved with the message, in milliseconds.
     pub fn reply(session: impl Into<String>, index: usize, timestamp: Option<i64>) -> Self {
-        let timestamp = timestamp.map_or_else(String::new, |timestamp| timestamp.to_string());
-        Self { session: session.into(), message: format!("assistant-{index}-{timestamp}") }
+        Self { session: session.into(), message: reply_name(index, timestamp), former: Vec::new() }
     }
+
+    /// All replies of a saved conversation by their places in it, with the other names that they have or had in the
+    /// web app. There the messages of one turn and its tools are a single row. Until December 2026 its activities
+    /// went by the row, which has its name from its place among the rows and from its last message. Now they go by
+    /// the first message with an activity.
+    pub fn replies(session: &str, messages: &[Message]) -> Vec<(usize, Self)> {
+        let mut rows: Vec<Vec<(usize, &Message)>> = Vec::new();
+        let mut calls = HashSet::new();
+        for (index, message) in messages.iter().enumerate() {
+            let is_reply = message.role() == Role::Assistant;
+            calls.extend(message.tool_calls().filter(|_| is_reply).map(|call| call.id));
+            match rows.last_mut() {
+                Some(row) if is_reply && row[0].1.role() == Role::Assistant => row.push((index, message)),
+                // A tool's answer stands with its call.
+                _ if message.role() == Role::ToolResult && calls.contains(message.answered_call().0) => {}
+                _ => rows.push(vec![(index, message)]),
+            }
+        }
+        let rows = rows.iter().enumerate().filter(|(_, row)| row[0].1.role() == Role::Assistant);
+        rows.flat_map(|(place, row)| {
+            let written_at = row.iter().rev().find_map(|(_, message)| message.timestamp().filter(|at| *at != 0));
+            let first = |is_it: fn(&str) -> bool| row.iter().find(|(_, message)| message.texts().any(is_it));
+            let first = first(|text| text.contains("openui")).or_else(|| first(|text| !text.is_empty()));
+            let first = first.map(|(index, message)| {
+                let own = message.get("id").as_str().filter(|id| (1..=200).contains(&text::length(id)));
+                own.map_or_else(|| reply_name(*index, message.timestamp()), str::to_owned)
+            });
+            let row_name = reply_name(place, written_at.or(row[0].1.timestamp()));
+            let mut names: Vec<_> = first.into_iter().chain([row_name]).collect();
+            names.dedup();
+            row.iter().map(move |(index, message)| {
+                let mut scope = Self::reply(session, *index, message.timestamp());
+                scope.former = names.iter().filter(|name| **name != scope.message).cloned().collect();
+                (*index, scope)
+            })
+        })
+        .collect()
+    }
+}
+
+fn reply_name(index: usize, timestamp: Option<i64>) -> String {
+    format!("assistant-{index}-{}", timestamp.map_or_else(String::new, |timestamp| timestamp.to_string()))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -103,7 +152,7 @@ pub fn split<'a>(reply: &'a str, scope: &Scope) -> Vec<Segment<'a>> {
 
 /// A reply without its activities, to copy or to read aloud.
 pub fn prose(reply: &str) -> String {
-    let nowhere = Scope { session: String::new(), message: String::new() };
+    let nowhere = Scope::default();
     let texts = split(reply, &nowhere).into_iter().filter_map(|segment| match segment {
         Segment::Text(text) => Some(text),
         Segment::Block(_) => None,
@@ -195,18 +244,19 @@ impl Header {
             let entries = text::words(line).filter_map(|word| word.split_once('='));
             entries.filter(|(found, _)| *found == name).last().map(|(_, value)| value)
         };
-        let whole = format!("{}:{}", scope.session, scope.message);
+        let of_session = |message: &String| format!("{}:{message}", scope.session);
         let named = |place: &str, id: &str| text::cut(&format!("openui-{}-{id}", text::hash(place)), MAX_ID).to_owned();
         let unnamed = |scope: &str| format!("openui-{}", text::hash(&format!("{scope}:{line}:{place}")));
-        let (id, mut legacy_ids) = match entry("id").filter(|id| is_id(id)) {
-            Some(id) => (
-                named(&format!("{whole}:{place}"), id),
-                vec![named(&format!("{}:{place}", scope.message), id), named(&scope.message, id)],
-            ),
-            None => (unnamed(&whole), vec![unnamed(&scope.message)]),
+        let given = entry("id").filter(|id| is_id(id));
+        let names = |scope: &str| match given {
+            Some(id) => vec![named(&format!("{scope}:{place}"), id), named(scope, id)],
+            None => vec![unnamed(scope)],
         };
-        legacy_ids.dedup();
-        legacy_ids.retain(|legacy| *legacy != id);
+        let id = names(&of_session(&scope.message)).swap_remove(0);
+        let former = || scope.former.iter().filter(|name| **name != scope.message);
+        let before = former().map(of_session).chain([scope.message.clone()]).chain(former().cloned());
+        let mut known = HashSet::from([id.clone()]);
+        let legacy_ids = before.flat_map(|scope| names(&scope)).filter(|name| known.insert(name.clone())).collect();
         Self {
             id,
             legacy_ids,

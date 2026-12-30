@@ -22,7 +22,8 @@
 //! `import` looks for it at every start and remembers what it took. What only
 //! one app changed since then counts. Of what both changed, the later version
 //! counts, and when nothing says which one that is, both stay. What the learner
-//! removed here stays removed, unless they went on with it there afterwards.
+//! removed here stays removed, unless they went on with it there afterwards. Work
+//! in lessons gets the names under which this app looks for it: see `lost`.
 //!
 //! **Not seen by the Electron app:** what the learner does here, except for what
 //! is shared. That app reads only its page. The way back is the file of
@@ -45,6 +46,7 @@ pub mod import;
 pub mod keeper;
 mod keys;
 pub mod learning;
+mod lost;
 mod materials;
 pub mod portable;
 pub mod providers;
@@ -61,6 +63,10 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
+use jiff::{
+    Timestamp,
+    tz::{Offset, TimeZone},
+};
 use keating_contracts::time;
 use keating_core::{
     failure::{Failure, Result, told},
@@ -285,6 +291,7 @@ impl Inner {
             writer: self.writer.clone(),
             sessions: self.sessions.clone(),
             learning: self.learning.clone(),
+            activities: self.activities.clone(),
             settings: self.settings.clone(),
             tasks: self.tasks.clone(),
             files: self.files.clone(),
@@ -365,6 +372,12 @@ pub(crate) async fn join_all<T>(futures: Vec<impl Future<Output = T>>) -> Vec<T>
 /// In milliseconds since 1970.
 pub(crate) fn now_millis() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_millis() as i64)
+}
+
+/// What a clock on the learner's wall shows, as the time of the world. Both are in milliseconds since 1970.
+pub fn local(wall: i64) -> i64 {
+    let shown = Timestamp::from_millisecond(wall).map(|moment| Offset::UTC.to_datetime(moment));
+    shown.and_then(|shown| TimeZone::system().to_timestamp(shown)).map_or(wall, |moment| moment.as_millisecond())
 }
 
 /// The moment as the web app writes it.
