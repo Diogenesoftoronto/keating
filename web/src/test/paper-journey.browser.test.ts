@@ -189,6 +189,10 @@ test.concurrent("a file of one's own opens without asking anybody, and one that 
 	const choose = (name: string, bytes: Uint8Array) => page.getByLabel("A PDF from this device").setInputFiles({ name, mimeType: "application/pdf", buffer: Buffer.from(bytes) });
 	await choose("scan of a book.pdf", SCAN);
 	await page.getByText(/^This file holds pictures of its pages and no text/).first().waitFor();
+	expect(await page.getByText(/its questions come from/).count()).toBe(0);
+	// Scanners write their pages as a fax does, and those pages are all there is to read.
+	await page.getByRole("tab", { name: "Read" }).click();
+	await page.waitForFunction(() => [...document.querySelectorAll("canvas")].some((canvas) => canvas.width > 0 && canvas.getContext("2d")!.getImageData(canvas.width / 2, canvas.height / 4, 1, 1).data.join() === "0,0,0,255"));
 	await page.getByRole("tab", { name: "Check yourself" }).click();
 	await page.getByText("This file has no text, so there is nothing to ask about it here.").waitFor();
 	expect(await page.getByRole("button", { name: /^Start/ }).count()).toBe(0);

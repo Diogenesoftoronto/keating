@@ -62,7 +62,7 @@ export function AboutView() {
 				{meta.licence ? <p><a href={meta.licence.url} target="_blank" rel="noreferrer">{meta.licence.name}</a>: {licenceMeaning(meta.licence)}{entry && ` Checked on ${entry.licence.checked}.`}</p> : <p>Its licence is not known here. Keating keeps this copy on your device only.</p>}
 				{code.map((one) => <p key={one.to}>Its code: <a href={one.to}>{one.name}</a></p>)}
 			</section>
-			{paper.prepared && entry ? <section><h3>Who wrote this page</h3><p>{sayWho(entry)}</p></section> : <p className="pp-faint">Nobody has prepared this paper, so its questions come from how it is built.</p>}
+			{paper.prepared && entry ? <section><h3>Who wrote this page</h3><p>{sayWho(entry)}</p></section> : !paper.scanned && <p className="pp-faint">Nobody has prepared this paper, so its questions come from how it is built.</p>}
 		</aside>
 	</div>;
 }

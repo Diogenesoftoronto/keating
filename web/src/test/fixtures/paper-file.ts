@@ -10,7 +10,12 @@ export interface Drawn {
 	runs: Array<{ text: string; x: number; y: number; size: number; font?: keyof typeof FONTS }>;
 	/** Lines of a drawing, each from one point to another. */
 	lines?: Array<[number, number, number, number]>;
+	/** A black area, as a picture in the coding of a fax: its left, top, width and height. */
+	faxed?: [number, number, number, number];
 }
+
+/** Eight black lines of eight dots. The first says "none white, eight black", the others "as the line above". */
+const FAXED = String.fromCharCode(...`001${"00110101"}000101${"11".repeat(7)}${"000000000001".repeat(2)}0`.match(/.{8}/g)!.map((byte) => Number.parseInt(byte, 2)));
 
 /** Writes a small PDF: one content stream for each page, and two fonts every reader has. */
 export function pdfFile(pages: readonly Drawn[]): Uint8Array {
@@ -21,8 +26,9 @@ export function pdfFile(pages: readonly Drawn[]): Uint8Array {
 		"<< /Type /Catalog /Pages 2 0 R >>",
 		`<< /Type /Pages /Count ${pages.length} /Kids [${pages.map((_, index) => `${pageAt(index)} 0 R`).join(" ")}] >>`,
 		...Object.values(FONTS).map((name) => `<< /Type /Font /Subtype /Type1 /BaseFont /${name} /Encoding /WinAnsiEncoding >>`),
-		...pages.flatMap(({ runs, lines = [] }, index) => {
+		...pages.flatMap(({ runs, lines = [], faxed }, index) => {
 			const stream = [
+				...(faxed ? [`q ${faxed[2]} 0 0 ${faxed[3]} ${faxed[0]} ${HEIGHT - faxed[1] - faxed[3]} cm BI /W 8 /H 8 /BPC 1 /CS /G /F /CCF /DP << /K -1 /Columns 8 /Rows 8 >> ID ${FAXED}\nEI Q`] : []),
 				...lines.map(([x1, y1, x2, y2]) => `${x1} ${HEIGHT - y1} m ${x2} ${HEIGHT - y2} l S`),
 				...runs.map(({ text: words, x, y, size, font = "plain" }) => `BT /${font} ${size} Tf ${x} ${HEIGHT - y} Td (${text(words)}) Tj ET`),
 			].join("\n");
@@ -134,4 +140,4 @@ export const breaksFacts = (file: Uint8Array): PaperFacts => ({
 });
 
 /** A file that holds a picture of each page and not one letter. */
-export const SCAN = pdfFile([{ runs: [], lines: [[80, 100, 500, 100], [80, 120, 500, 120], [80, 140, 300, 140]] }, { runs: [], lines: [[80, 100, 500, 100]] }]);
+export const SCAN = pdfFile([{ runs: [], faxed: [80, 100, 420, 200] }, { runs: [], lines: [[80, 100, 500, 100]] }]);
