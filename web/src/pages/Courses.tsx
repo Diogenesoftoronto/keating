@@ -141,10 +141,9 @@ function CourseLibrary({ account }: { account: CoursesAccount }) {
   return (
     <>
       <AppBar
+        isSection
         className="cw-bar"
-        start={<img className="courses-wordmark" src="/brand/logo-lockup-compact.avif" alt="Keating" />}
         title="Courses"
-        back={{ label: "Chat", to: "/chat" }}
         subtitle={
           account.mode === "hosted"
             ? "Account workspace"
@@ -278,7 +277,7 @@ export function Courses() {
         <CourseLibrary account={access.account} />
       ) : (
         <>
-          <AppBar title="Courses" back={{ label: "Chat", to: "/chat" }} />
+          <AppBar isSection title="Courses" />
           <CoursesAccessGate state={access} onRetry={retry} />
         </>
       )}

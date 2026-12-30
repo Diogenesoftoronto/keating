@@ -38,8 +38,7 @@ test.describe("codebases", () => {
 	test("a question asked before signing in is put to Keating after it, and the chat is found again in the list", async ({ page, authority }) => {
 		const question = "Where does the backward pass begin?";
 		await page.goto(READY);
-		await expect(page.getByRole("heading", { level: 1 })).toContainText("micrograd");
-		await page.keyboard.press("/");
+		await page.getByRole("button", { name: /ask a question/ }).click();
 		await page.getByRole("combobox", { name: /ask a question/ }).fill(question);
 		await page.getByRole("dialog").getByRole("button", { name: "Ask Keating" }).click();
 		await page.getByRole("button", { name: "Sign in with Not Organic" }).click();
@@ -47,9 +46,9 @@ test.describe("codebases", () => {
 		await expect.poll(() => authority.exchanges, { timeout: 60_000 }).toBeGreaterThan(0);
 		await page.waitForURL((url) => url.pathname === READY, { timeout: 60_000 });
 		const pane = page.getByRole("complementary", { name: "Ask Keating" });
-		await settled(page);
 		await expect(pane).toContainText(question);
-		expect(authority.callsFor(question).length).toBeGreaterThan(0);
+		await expect.poll(() => authority.callsFor(question).length, { timeout: 30_000 }).toBeGreaterThan(0);
+		await settled(page);
 		await page.goto("/chat");
 		await reachComposer(page);
 		await page.getByRole("button", { name: /^Open session .*about karpathy\/micrograd$/ }).first().click();

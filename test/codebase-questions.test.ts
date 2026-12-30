@@ -120,7 +120,7 @@ async function asked(form: string, name: string, files: Readonly<Record<string, 
   const project = projectOf(index, texts);
   const examiner = new Examiner(project, "seed", index.files.flatMap(({ category }, at) => category === "source" ? [at] : []));
   return index.files.flatMap((_, file) => project.symbols(file).filter((symbol) => symbol.name === name).flatMap((symbol) => askAbout(examiner, { file, symbol }, false))).filter((one) => one.form === form)
-    .map(({ question: { prompt, explanation = "", choices = [], correctAnswer, correctAnswers = [] } }) => ({ prompt, explanation, right: choices.filter(({ id }) => id === correctAnswer || correctAnswers.includes(id)).map(({ label }) => label), labels: choices.map(({ label }) => label) }));
+    .map(({ code, question: { prompt, explanation = "", choices = [], correctAnswer, correctAnswers = [] } }) => ({ code, prompt, explanation, right: choices.filter(({ id }) => id === correctAnswer || correctAnswers.includes(id)).map(({ label }) => label), labels: choices.map(({ label }) => label) }));
 }
 
 describe("a function is asked about only for what it does itself", () => {
@@ -153,6 +153,48 @@ describe("a function is asked about only for what it does itself", () => {
     const ruby = await asked("outcome", "clear", { "lib/drawer.rb": `class Drawer\n  def clear(coins)\n    return nil if coins.size == 0\n    return if coins.size > 100\n    coins.clear\n  end\nend\n` });
     expect(ruby.length).toBeGreaterThan(0);
     for (const { labels } of ruby) { expect(labels.filter((label) => /nil|nothing to hand back/.test(label))).toHaveLength(1); expect(labels.join()).not.toContain(" if "); }
+  });
+});
+
+describe("a question about a condition shows the code down to it, with what follows left blank", () => {
+  const labelsOf = (found: ReadonlyArray<{ labels: string[] }>) => found.flatMap(({ labels }) => labels);
+
+  test("the lines are those of the file, and none of them gives the answer", async () => {
+    const files = { "src/rank.ts": `const LIMIT = 9;\n\n/** Returns an empty list when there is nothing to rank. */\nexport function rankAll(notes: string[], words: string[]) {\n  const wanted = words.filter(Boolean);\n  if (!wanted.length) return []; // nothing to rank\n  if (notes.length > LIMIT) {\n    throw new RangeError("too many notes");\n  }\n  return notes.map((note) => note.length);\n}\n` };
+    const [empty, many] = await asked("outcome", "rankAll", files);
+    expect(empty!.code).toEqual({ path: "src/rank.ts", language: "typescript", startLine: 4, text: "export function rankAll(notes: string[], words: string[]) {\n  const wanted = words.filter(Boolean);\n  if (!wanted.length) ______" });
+    expect(many!.code!.text).toEndWith("  if (notes.length > LIMIT) {\n    ______");
+    // Something stands in the gap, no loop is there to go on with, and one error is enough.
+    for (const label of ["It carries on with the line below.", "It leaves the loop.", "It skips the rest of this round of the loop."]) expect(labelsOf([empty!, many!])).not.toContain(label);
+    expect(empty!.labels).toContain('It throws `RangeError("too many notes")`.');
+    expect(empty!.labels).not.toContain("It throws an error.");
+  });
+
+  test("a docstring is left out, for it may say what comes back", async () => {
+    const [found] = await asked("outcome", "keep", { "pkg/keep.py": `def keep(book: str, books: dict[str, int]) -> int | None:\n    """Put a book on the shelf: returns None when it is there already.\n\n    More words.\n    """\n    # Look first.\n    known = books.get(book)\n    if known:\n        return None\n    books[book] = 1\n    return books[book]\n` });
+    expect(found!.code).toMatchObject({ startLine: 7, text: "    known = books.get(book)\n    if known:\n        ______" });
+    const [plain] = await asked("outcome", "keep", { "pkg/keep.py": `def keep(book, books):\n    if book in books:\n        return 1\n    books.append(book)\n    return 2\n` });
+    expect(plain!.code).toMatchObject({ startLine: 1, text: "def keep(book, books):\n    if book in books:\n        ______" });
+  });
+
+  test("both ways out are blank where one line holds them, and the condition stays where it stands", async () => {
+    const [script] = await asked("outcome", "nameOf", { "src/name.ts": `export function nameOf(isNew: boolean, name: string) {\n  return isNew ? name.trim() : name;\n}\n\nexport function other(name: string) {\n  if (!name) return null;\n  return name.length;\n}\n` });
+    expect(script!.code!.text).toEndWith("\n  return isNew ? ______ : ______");
+    expect(script!.right).toEqual(["It returns `name.trim()`."]);
+    expect(script!.labels.filter((label) => !label.startsWith("It returns `"))).toEqual([]);
+    const [python] = await asked("outcome", "name_of", { "pkg/name.py": `def name_of(is_new, name):\n    return name.strip() if is_new else name\n\ndef other(name):\n    if not name:\n        return None\n    return len(name)\n` });
+    expect(python!.code!.text).toEndWith("\n    return ______ if is_new else ______");
+    const [ruby] = await asked("outcome", "clear", { "lib/drawer.rb": `class Drawer\n  def clear(coins)\n    return [] if coins.size > 100\n    coins.clear\n  end\nend\n` });
+    expect(ruby!.code!.text).toEndWith("\n    ______ if coins.size > 100");
+  });
+
+  test("of a long function it shows a stretch that begins where one begins", async () => {
+    const long = (gap: string) => ({ "src/long.ts": `export function walk(rows: string[]) {\n${Array.from({ length: 30 }, (_, at) => at === 14 ? gap : `  rows.push("${at}");\n`).join("")}  if (rows.length > 40) {\n    return "long";\n  }\n  return "short";\n}\n` });
+    const [parted] = await asked("outcome", "walk", long("\n"));
+    expect([parted!.code!.startLine, parted!.code!.text.split("\n")[0]]).toEqual([17, '  rows.push("15");']);
+    const [nested] = await asked("outcome", "walk", long('  rows.push(\n    "a",\n    "b",\n  );\n'));
+    expect([nested!.code!.startLine, nested!.code!.text.split("\n")[0]]).toEqual([20, '  rows.push("15");']);
+    for (const { code } of [parted!, nested!]) { expect(code!.text.split("\n").length).toBeLessThanOrEqual(20); expect(code!.text).toEndWith("  if (rows.length > 40) {\n    ______"); }
   });
 });
 

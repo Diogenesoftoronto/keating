@@ -19,8 +19,7 @@ export function LearningShell({ current, controls, actions, children }: {
   children: ReactNode;
 }) {
   return <>
-    <AppBar className="lr-appbar" title={<span role="heading" aria-level={1}>Learning</span>} subtitle="From sessions on this device"
-      back={{ label: "Chat", to: "/chat" }} start={<img className="lr-logo" src="/brand/logo-lockup-compact.avif" alt="Keating" />}>
+    <AppBar isSection className="lr-appbar" title="Learning" isHeading subtitle="From sessions on this device">
       {actions}
     </AppBar>
     <SubBar className="lr-sub">

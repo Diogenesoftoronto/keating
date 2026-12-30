@@ -39,11 +39,14 @@
 .cu-reviewStrip.k-card {flex-direction:row;justify-content:space-between;align-items:center}
 .cu-reviewStrip .k-button > span {display:inline-flex;align-items:center;gap:.28rem}
 
-.cu-assignments [data-open-assignments] {margin:0;border:1px solid var(--line);border-radius:var(--k-radius)}
-.cu-assignments [data-open-assignments] > div:first-child {padding:.65rem;border-color:var(--line-soft)}
-.cu-assignments [data-open-assignments-empty] {margin:0;padding:.65rem;border:0;font:.625rem/1.45 var(--font-ui)}
-.cu-assignments #coming-up-assignments {font:650 .8rem/1.3 var(--font-ui)}
-.cu-assignments [data-assignment] {border:0;border-top:1px solid var(--line-soft);border-radius:0}
+.cu-panel .cu-list + .cu-title {margin-top:.6rem}
+.cu-task + .cu-task {border-top:1px solid var(--line-soft);padding-top:.65rem}
+.cu-task .cu-cardHead {align-items:baseline}
+.cu-task .cu-toolbar {margin-top:.2rem}
+.cu-task .k-button > span {display:inline-flex;align-items:center;gap:.28rem}
+.cu-facts {display:flex;flex-wrap:wrap;gap:.15rem .7rem;font-size:.5769rem;color:var(--ink-soft)}
+.cu-facts li {display:inline-flex;align-items:center;gap:.25rem}
+.cu-late {color:var(--ink);font-weight:650}
 .cu-main .k-card .k-button.k-outline {background:transparent;border-color:transparent}
 
 html[data-fx="off"] .cu-page .k-halftone::after {display:none}

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { codeLines, type CodeLine } from "../../../../shared/code-highlight/index.js";
 import { classes } from "../../design-system/kit/primitives";
-import { splitSource } from "../../keating/codebase/text";
+import { filledIn, splitSource } from "../../keating/codebase/text";
 import { useFileText, useFiles } from "./desk";
 
 /** Lines of code as the codebase pages draw them: in the reader, beside a question, and before and after a change. */
@@ -123,6 +123,17 @@ export function CodeExcerpt({ text, path, language, startLine, label, tones, onP
 		}}>
 		<div className="cb-lines">{lines.map(row)}</div>
 	</div>;
+}
+
+/** Code with a gap for what is asked. Once the answer is out, the gap holds what the file says. */
+export function GapExcerpt({ code: { path, language, startLine, text }, isTold, tones, label }: {
+	code: Excerpt & { path: string; language: string | null }; isTold: boolean; tones?: ReadonlyMap<number, CodeTone>; label: string;
+}) {
+	const file = useFileText(useFiles(), isTold ? path : undefined);
+	const source = isTold && file.status === "ready" ? file.text : undefined;
+	const filled = useMemo(() => source === undefined ? undefined : filledIn({ text, startLine }, source), [source, text, startLine]);
+	const marks = useMemo(() => filled ? new Map<number, CodeTone>([...filled.lines.map((line) => [line, "cited"] as const), ...tones ?? []]) : tones, [filled, tones]);
+	return <CodeExcerpt text={filled?.text ?? text} path={path} language={language} startLine={startLine} tones={marks} label={label} />;
 }
 
 export interface DiffRow {
