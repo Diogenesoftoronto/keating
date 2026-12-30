@@ -440,7 +440,7 @@ html[data-high-contrast=true] .cb { --line: var(--ink); --line-soft: var(--ink-s
 .cb-shelf { padding-bottom: 2rem; }
 .cb-gallery .cb-shelf ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: .6rem; margin-top: .6rem; }
 .cb-shelf li { position: relative; }
-.cb-shelf a { display: grid; gap: .24rem; height: 100%; padding: .53rem .62rem; border: 1px solid var(--line); border-radius: .1923rem; background: var(--card); color: inherit; text-decoration: none; }
+.cb-shelf li > :is(a, div) { display: grid; align-content: start; gap: .24rem; height: 100%; padding: .53rem .62rem; border: 1px solid var(--line); border-radius: .1923rem; background: var(--card); color: inherit; text-decoration: none; }
 .cb-shelf a:hover { border-color: var(--ink); }
 .cb-shelf b { padding-inline-end: 1.2rem; font: 600 .625rem/1.4 var(--font-code); overflow-wrap: anywhere; }
 .cb-shelf :is(span, small) { color: var(--ink-soft); font-size: .5529rem; }
