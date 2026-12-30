@@ -16,13 +16,11 @@ use gpui::{
     relative,
 };
 use keating_contracts::{
-    activity::{Deed, TaskWork, keep},
+    activity::{Deed, TaskWork, Work, keep},
     document::task::{SubmissionFormat, TaskItem, TaskKind},
     learning::homework::{self, Assignment},
 };
-use keating_frame::{
-    ActiveKeating as _, Exercise, ExerciseEvent, Lesson, LessonEvent, Lessons, Place, Row, Shown, go, leave, sentence,
-};
+use keating_frame::{ActiveKeating as _, Lesson, Place, go, leave};
 use keating_kit::{
     ActiveLook as _, Dress as _, Glyph, app_bar, button, checkbox, dress, empty, heading, hint, icon, icon_button,
     loading, named, rem, text_area, text_field, warning, words,
@@ -31,6 +29,7 @@ use keating_kit::{
 use crate::{
     SCREEN,
     assignments::{Names, facts, facts_row, names},
+    behind::{Behind, BehindEvent},
     card_text::tutor_text,
     desk::Desk,
     dues::{day_and_time, time_of_day},
@@ -45,11 +44,7 @@ const GONE: &str = "The lesson that gave you this is not there any more, so ther
 pub struct AssignmentView {
     desk: Entity<Desk>,
     key: String,
-    lesson: Option<Entity<Lesson>>,
-    /// The task as a part of its lesson. Everything that the learner does goes through it.
-    exercise: Option<Entity<Exercise>>,
-    /// Why it cannot be handed in, or why the last deed was not kept.
-    trouble: Option<SharedString>,
+    behind: Option<Entity<Behind>>,
     /// The document whose draft is in the fields.
     document: Option<String>,
     lines: Entity<TextareaState>,
@@ -93,9 +88,7 @@ impl AssignmentView {
         let mut this = Self {
             desk,
             key,
-            lesson: None,
-            exercise: None,
-            trouble: None,
+            behind: None,
             document: None,
             lines,
             line,
@@ -142,78 +135,20 @@ impl AssignmentView {
             self.open_note(&item, note, window, cx);
         }
         self.is_changed = false;
-        self.find_lesson(&entry, window, cx);
+        let behind = cx.new(|cx| Behind::new(&entry.session, entry.work.document.id.clone(), GONE, cx));
+        self._watching.push(cx.observe(&behind, |_, _, cx| cx.notify()));
+        self._watching.push(cx.subscribe(&behind, |this, _, event: &BehindEvent, cx| this.hear(event, cx)));
+        self.behind = Some(behind);
     }
 
-    /// Opens the lesson that gave the task, behind this page.
-    fn find_lesson(&mut self, entry: &Assignment, window: &mut Window, cx: &mut Context<Self>) {
-        let opening = Lessons::open(&entry.session, None, cx);
-        let document = entry.work.document.id.clone();
-        (self.lesson, self.exercise) = (None, None);
-        cx.spawn_in(window, async move |this, cx| {
-            let opened = opening.await;
-            this.update_in(cx, |this, window, cx| {
-                match opened {
-                    Ok(lesson) => this.take_lesson(lesson, &document, window, cx),
-                    Err(failure) => {
-                        this.trouble = Some(sentence(
-                            failure,
-                            "The lesson that gave you this could not be read. Go back and open this again.",
-                        ));
-                    }
-                }
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
-    }
-
-    fn take_lesson(
-        &mut self,
-        lesson: Option<Entity<Lesson>>,
-        document: &str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let exercise = lesson.as_ref().and_then(|lesson| {
-            let replies = lesson.read(cx).rows().iter().filter_map(|row| match row {
-                Row::Reply(reply) => Some(reply.read(cx)),
-                _ => None,
-            });
-            let exercises = replies.flat_map(|reply| reply.shown()).filter_map(|shown| match shown {
-                Shown::Activity(exercise) => Some(exercise.clone()),
-                _ => None,
-            });
-            exercises.into_iter().find(|exercise| {
-                let state = &exercise.read(cx).activity().state;
-                matches!(state, keating_contracts::openui::State::Ready(ready) if ready.id == document)
-            })
-        });
-        self.trouble = exercise.is_none().then(|| GONE.into());
-        if let Some(exercise) = &exercise {
-            self._watching.push(cx.observe(exercise, |_, _, cx| cx.notify()));
-            self._watching.push(cx.subscribe_in(exercise, window, |this, _, event, _, cx| this.hear(event, cx)));
-        }
-        if let Some(lesson) = &lesson {
-            self._watching.push(cx.observe(lesson, |_, _, cx| cx.notify()));
-            self._watching.push(cx.subscribe(lesson, |this, _, _: &LessonEvent, cx| {
-                this.desk.update(cx, |desk, cx| desk.read_again(cx));
-            }));
-        }
-        (self.lesson, self.exercise) = (lesson, exercise);
-    }
-
-    fn hear(&mut self, event: &ExerciseEvent, cx: &mut Context<Self>) {
+    fn hear(&mut self, event: &BehindEvent, cx: &mut Context<Self>) {
         match event {
-            ExerciseEvent::Changed if self.is_handing_in => {
+            BehindEvent::Kept if self.is_handing_in => {
                 self.is_handing_in = false;
                 self.keep_copy(cx);
             }
-            ExerciseEvent::Changed => {}
-            ExerciseEvent::Refused(why) => {
-                (self.is_handing_in, self.trouble) = (false, Some(why.clone()));
-            }
+            BehindEvent::Refused => self.is_handing_in = false,
+            _ => {}
         }
         self.desk.update(cx, |desk, cx| desk.read_again(cx));
         cx.notify();
@@ -223,7 +158,7 @@ impl AssignmentView {
     /// has it only there.
     fn keep_copy(&self, cx: &gpui::App) {
         let Some(entry) = self.entry(cx) else { return };
-        let Some(work) = self.exercise.as_ref().and_then(|exercise| exercise.read(cx).work()) else { return };
+        let Some(work) = self.lesson_work(cx) else { return };
         let receipt = work.done(&entry.task.id, |deed| matches!(deed, Deed::SubmitTask(_)));
         if let Some((Deed::SubmitTask(done), at)) = receipt.map(|receipt| (&receipt.action.deed, &receipt.created_at)) {
             let name = keep::task_key(&entry.work.document.id, &entry.task.id, entry.task.round);
@@ -267,13 +202,19 @@ impl AssignmentView {
     }
 
     fn act(&mut self, deed: Deed, sentence: String, cx: &mut Context<Self>) {
-        let Some((exercise, node)) = self.exercise.clone().zip(self.entry(cx).map(|entry| entry.task.id.clone()))
-        else {
-            return;
-        };
-        self.trouble = None;
-        exercise.update(cx, |exercise, cx| exercise.act(node, deed, sentence, cx));
-        cx.notify();
+        let node = self.entry(cx).map(|entry| entry.task.id.clone());
+        if let Some((behind, node)) = self.behind.clone().zip(node) {
+            behind.update(cx, |behind, cx| behind.act(node, deed, sentence, cx));
+        }
+    }
+
+    /// What the learner did, as the lesson has it.
+    fn lesson_work<'a>(&self, cx: &'a gpui::App) -> Option<&'a Work> {
+        self.behind.as_ref()?.read(cx).work(cx)
+    }
+
+    fn trouble(&self, cx: &gpui::App) -> Option<SharedString> {
+        self.behind.as_ref()?.read(cx).trouble().cloned()
     }
 
     fn tick(&mut self, item: &TaskItem, is_done: bool, cx: &mut Context<Self>) {
@@ -303,8 +244,7 @@ impl AssignmentView {
     }
 
     fn is_done(&self, entry: &Assignment, item: &str, cx: &gpui::App) -> bool {
-        let work = self.exercise.as_ref().and_then(|exercise| exercise.read(cx).work());
-        let ticked = work.and_then(|work| {
+        let ticked = self.lesson_work(cx).and_then(|work| {
             work.done(&entry.task.id, |deed| matches!(deed, Deed::CompleteTaskItem { item_id, .. } if item_id == item))
         });
         match ticked.map(|receipt| &receipt.action.deed) {
@@ -313,16 +253,11 @@ impl AssignmentView {
         }
     }
 
-    /// Whether something can be done with it now.
-    fn is_ready(&self, cx: &gpui::App) -> bool {
-        self.exercise.as_ref().is_some_and(|exercise| exercise.read(cx).work().is_some())
-    }
-
     fn steps(&self, entry: &Assignment, names: &Names, cx: &mut Context<Self>) -> Option<AnyElement> {
         let items = entry.task.items.as_ref().filter(|items| !items.is_empty())?;
         let of = cx.colours();
         let is_over = entry.handed_in.is_some();
-        let is_open = !is_over && self.is_ready(cx);
+        let is_open = !is_over && self.lesson_work(cx).is_some();
         let done = items.iter().filter(|item| self.is_done(entry, &item.id, cx)).count();
         let rows: Vec<_> = items
             .iter()
@@ -404,7 +339,7 @@ impl AssignmentView {
                       lesson for the same task in words.";
             return Some(panel.child(words(no)).child(self.to_lesson(entry, false)).into_any_element());
         }
-        let is_ready = self.is_ready(cx) && !self.is_handing_in;
+        let is_ready = self.lesson_work(cx).is_some() && !self.is_handing_in;
         let written = self.submission(entry, cx);
         let count = written.split_whitespace().count();
         let target = wanted.target_words.map(|target| format!("{count} of about {target} words"));
@@ -431,7 +366,7 @@ impl AssignmentView {
                 .child(field.disabled(self.is_handing_in))
                 .children(target.map(|target| hint(target, cx)))
                 .children(paper.map(|paper| hint(paper, cx)))
-                .children(self.trouble.clone().map(|trouble| warning(trouble, cx)))
+                .children(self.trouble(cx).map(|trouble| warning(trouble, cx)))
                 .child(div().flex().items_center().gap(rem(0.5)).child(submit).children(saved.map(|saved| {
                     named("draft-saved", Role::Status, saved.clone())
                         .mono(0.5048, cx)
@@ -461,7 +396,7 @@ impl AssignmentView {
                 parts.push(tutor_text(id, &feedback.text, cx).into_any_element());
             }
             None => {
-                let lesson = self.lesson.as_ref().map(|lesson| lesson.read(cx));
+                let lesson = self.behind.as_ref().and_then(|behind| behind.read(cx).lesson(cx));
                 let is_busy = lesson.is_some_and(Lesson::is_busy);
                 let words = match lesson {
                     Some(lesson) if lesson.trouble().is_some() || !lesson.has_model() => {
@@ -645,7 +580,7 @@ impl Render for AssignmentView {
                 let work = self.work(&entry, &names, cx);
                 // Without a field the reason stands alone.
                 let alone = work.is_none() || entry.handed_in.is_some() || entry.task.diagram.is_some();
-                let trouble = self.trouble.clone().filter(|_| alone).map(|trouble| warning(trouble, cx));
+                let trouble = self.trouble(cx).filter(|_| alone).map(|trouble| warning(trouble, cx));
                 page.child(brief).children(earlier).children(work).children(trouble)
             }
         };

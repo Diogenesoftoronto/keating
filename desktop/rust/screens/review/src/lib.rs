@@ -3,6 +3,7 @@
 
 mod assignment;
 mod assignments;
+mod behind;
 mod board;
 mod bookmarks;
 mod card_text;
@@ -18,6 +19,7 @@ mod package;
 mod parts;
 mod round;
 mod screen;
+mod talk;
 mod today;
 mod transfer;
 

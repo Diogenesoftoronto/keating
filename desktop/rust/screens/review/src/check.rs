@@ -8,14 +8,14 @@ use gpui::{
     div,
     prelude::*,
 };
-use keating_frame::{ActiveKeating as _, Lessons, Place, go, leave, sentence, work};
+use keating_frame::{ActiveKeating as _, Place, leave, sentence, work};
 use keating_kit::{
     ActiveLook as _, Dress as _, Glyph, app_bar, button, dress, empty, heading, icon_button, rem, text_area, warning,
     words,
 };
 use serde_json::Value;
 
-use crate::{SCREEN, board::ask, card_text::tutor_text, desk::Desk, parts};
+use crate::{SCREEN, card_text::tutor_text, desk::Desk, parts, talk};
 
 pub struct CheckView {
     desk: Entity<Desk>,
@@ -62,26 +62,17 @@ impl CheckView {
             "This is my answer to the open check on {topic}.\n\n{list}\n\nMy answer: {words}\n\nTell me what holds and \
              what is missing."
         );
-        let Some(session) = check["sessionId"].as_str().map(str::to_owned) else {
-            self.sent(cx);
-            return ask(&message, window, cx);
-        };
+        let session = check["sessionId"].as_str().map(str::to_owned);
         self.is_sending = true;
-        let opening = Lessons::open(&session, None, cx);
-        cx.spawn_in(window, async move |this: WeakEntity<Self>, cx| {
-            let opened = opening.await;
-            this.update_in(cx, |this, window, cx| {
+        let sending = talk::go_on(session.as_deref(), message, window, cx);
+        cx.spawn(async move |this: WeakEntity<Self>, cx| {
+            let sent = sending.await;
+            this.update(cx, |this, cx| {
                 this.is_sending = false;
-                match opened {
-                    Ok(Some(lesson)) => {
-                        lesson.update(cx, |lesson, cx| lesson.ask(&message, cx));
-                        let id = lesson.read(cx).id().to_owned();
-                        this.sent(cx);
-                        go(Place::new("lesson", id), window, cx);
-                    }
-                    Ok(None) => {
-                        this.sent(cx);
-                        ask(&message, window, cx);
+                match sent {
+                    Ok(()) => {
+                        let id = this.id.clone();
+                        this.desk.update(cx, |desk, _| desk.answers.remove(&id));
                     }
                     Err(failure) => {
                         let general = "The lesson could not be opened, so your answer was not sent. Try again.";
@@ -94,12 +85,6 @@ impl CheckView {
         })
         .detach();
         cx.notify();
-    }
-
-    /// The answer is in the lesson now.
-    fn sent(&mut self, cx: &mut Context<Self>) {
-        let id = self.id.clone();
-        self.desk.update(cx, |desk, _| desk.answers.remove(&id));
     }
 
     fn complete(&mut self, window: &mut Window, cx: &mut Context<Self>) {
