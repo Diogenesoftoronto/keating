@@ -120,6 +120,9 @@ describe("the reader of codebases", () => {
 		expect(page.sections.map(({ name }: any) => name)).toEqual(expect.arrayContaining(["What it is", "How it got here", "Who makes it"]));
 		expect(page.purpose[0]).toMatchObject({ t: "quote", title: "README", go: "code:README.md#6" });
 		expect(page.time.streams.every(({ counts }: any) => counts.length === page.time.steps)).toBe(true);
+		// The copy holds what was worked out from the files. What is known about one is there without its text.
+		expect(await app.request("code.file", { key: about.key, path: "micrograd/engine.py" })).toMatchObject({ name: "engine.py", count: 94, problem: expect.any(String) });
+		expect((await app.request("code.note", { key: about.key, path: "micrograd/engine.py" })).title).toBe("engine.py");
 		// Nothing leads to a view that this app does not have.
 		expect(JSON.stringify(page)).not.toContain("view:course");
 	});
