@@ -224,7 +224,11 @@ impl Attempt {
         let mut address = Url::parse(page).map_err(Failure::hidden)?;
         let redirect = self.redirect();
         let mut scope: Vec<&str> = FACTS.scope.split_whitespace().collect();
-        scope.extend(FACTS.lesson_scopes.iter().map(String::as_str).filter(|one| !FACTS.scope.contains(one)));
+        for one in &FACTS.lesson_scopes {
+            if !scope.contains(&one.as_str()) {
+                scope.push(one);
+            }
+        }
         let (prompt, return_to) = match &self.invite {
             Some(_) => {
                 let back = Url::parse_with_params(&redirect, [("returnTo", LESSON)]).map_err(Failure::hidden)?;

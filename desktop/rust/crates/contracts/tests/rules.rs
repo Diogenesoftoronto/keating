@@ -2,7 +2,8 @@
 
 use keating_cases::{gives, hold, tries};
 use keating_contracts::srs::{self, CardState, Rating, ReviewEvent};
-use serde_json::Value;
+use serde::Deserialize;
+use serde_json::{Value, json};
 
 #[test]
 fn spaced_repetition() {
@@ -20,6 +21,12 @@ fn spaced_repetition() {
             tries(state.and_then(|state| state.is_due(&args.get::<String>(1))))
         }
         "replaySrsEvents" => tries(args.get::<CardState>(0).replay(&args.get::<Vec<ReviewEvent>>(1))),
+        "cardReviewEvidence" => {
+            let review = args.get::<Value>(0);
+            let rating = Rating::deserialize(&review["rating"]).unwrap();
+            let (score, weight) = srs::evidence(rating, review["previousIntervalDays"].as_f64().unwrap_or_default());
+            gives(json!({ "score": score, "weight": weight }))
+        }
         "formatInterval" => tries(srs::format_interval(args.get(0))),
         "formatDueInMillis" => gives(srs::format_due(args.get(0), args.get(1))),
         _ => panic!("{call} is not written in Rust"),
