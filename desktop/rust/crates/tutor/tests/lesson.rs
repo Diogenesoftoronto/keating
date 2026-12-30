@@ -287,6 +287,50 @@ async fn stop_stops_at_once_and_keeps_what_there_is() {
 }
 
 #[tokio::test]
+async fn a_message_right_after_a_stop_is_answered() {
+    let slow = Reply::texts(["One ", "two ", "three"]).slowly(Duration::from_secs(1));
+    let mut lesson = lesson([slow, Reply::text("Yes.")]).await;
+    lesson.ask("Count");
+    while !matches!(lesson.next().await, Event::Changed(Change::Text(..))) {}
+    // The tutor has had no time to stop when this is sent.
+    lesson.conversation.stop();
+    lesson.ask("Is one a prime?");
+    assert_eq!(lesson.rest().await, None);
+    let (messages, _) = lesson.conversation.watch();
+    let texts: Vec<_> = short(&messages).into_iter().map(|(_, text)| text).collect();
+    assert_eq!(texts, ["Count", "One ", "Is one a prime?", "Yes."]);
+    assert_eq!(messages[1].stop_reason(), Some(StopReason::Aborted));
+    assert!(!lesson.conversation.is_busy());
+}
+
+#[tokio::test]
+async fn what_the_tutor_has_not_read_is_saved_too() {
+    let slow = Reply::texts(["One ", "two ", "three"]).slowly(Duration::from_secs(1));
+    let mut lesson = lesson([slow]).await;
+    let saved = |lesson: &Lesson| {
+        let messages = lesson.conversation.to_save();
+        let says = messages.iter().map(|message| (message.texts().collect::<String>(), message.stop_reason()));
+        says.collect::<Vec<_>>()
+    };
+    let unfinished = Some(StopReason::Aborted);
+    lesson.ask("Count");
+    // The answer has not begun yet.
+    assert_eq!(saved(&lesson), [("Count".into(), None), (String::new(), unfinished)]);
+    while !matches!(lesson.next().await, Event::Changed(Change::Text(..))) {}
+    assert_eq!(saved(&lesson), [("Count".into(), None), ("One ".into(), unfinished)]);
+    lesson.ask("And then?");
+    let all = [("Count", None), ("One ", unfinished), ("And then?", None), ("", unfinished)];
+    assert_eq!(saved(&lesson), all.map(|(text, reason)| (text.to_owned(), reason)));
+
+    // Opened again, the lesson goes on with everything that the learner had asked.
+    let mut again = lesson_with([Reply::text("Two.")], lesson.conversation.to_save(), brief()).await;
+    assert!(again.conversation.retry());
+    assert_eq!(again.listen().await.1, None);
+    let asked = again.server.asked()[0]["messages"].clone();
+    assert!(asked[1].to_string().contains("Count") && asked[2].to_string().contains("And then?"), "{asked}");
+}
+
+#[tokio::test]
 async fn stop_ends_a_tool_and_a_preparation_that_never_end() {
     struct Never;
     impl Desk for Never {
