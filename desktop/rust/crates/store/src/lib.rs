@@ -35,6 +35,7 @@ use serde_json::json;
 use tokio::sync::watch;
 
 pub use keys::{KeyringChoice, Keys};
+pub use start::START;
 
 use crate::{
     activities::Activities,
