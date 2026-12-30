@@ -13,6 +13,7 @@ use crate::{
     dress::{Dress as _, SEMIBOLD},
     glyph::{Glyph, icon},
     look::rem,
+    words::named,
 };
 
 /// Says what the learner waits for, with three dots that take turns.
@@ -30,10 +31,7 @@ pub fn loading(label: impl Into<SharedString>, cx: &App) -> impl IntoElement {
         })
         .into_any_element()
     };
-    div()
-        .id(ElementId::Name(format!("loading {label}").into()))
-        .role(Role::Status)
-        .aria_label(label.clone())
+    named(ElementId::Name(format!("loading {label}").into()), Role::Status, label.clone())
         .flex()
         .flex_none()
         .items_center()

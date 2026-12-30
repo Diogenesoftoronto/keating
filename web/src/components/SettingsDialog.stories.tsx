@@ -172,11 +172,6 @@ function AppContent() {
 			<Section id="animation" title="Animation">
 				Hyperframes is selected so animation artifacts render directly in chat and in the artifact viewer.
 			</Section>
-			<Section id="flashcards" title="Flashcards">
-				<SettingRow title="Flashcard sounds" description="Play quiet feedback ticks while flipping and grading.">
-					<Toggle checked={false} onChange={fn()} aria-label="Flashcard sounds" />
-				</SettingRow>
-			</Section>
 		</div>
 	);
 }

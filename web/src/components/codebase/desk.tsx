@@ -56,7 +56,7 @@ export interface CodebaseDesk {
 	/** Walks through one commit or pull request; absent when there is nowhere to read it from. */
 	review?(change: StoryChange): void;
 	markRead(stopId: string): void;
-	/** `helped` says that the code or the tutor was in view while the question was open. */
+	/** `helped` says that a hint, the code or the tutor was in view while the question was open, or its answer not long before. */
 	answered(question: CodebaseQuestion, credit: number, helped?: boolean): void;
 	/** What was in view while each question waited. Absent where nothing keeps track of it. */
 	help?: HelpLog;

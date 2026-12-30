@@ -127,7 +127,7 @@ A file lists what it depends on in `imports`, so an edge points from the user to
 
 ### A module
 
-A module is a folder of files that belong together. A folder with very little in it goes with the one around it, and a folder of tests, examples or documents is one module with everything inside.
+A module is a folder of files that belong together. A folder with very little in it goes with the one around it, and a folder of tests, examples or documents is one module with everything inside. An example that was asked for by its own link is no example then, and nor is a folder such as `website` that holds all the code there is.
 
 | Field of `modules[]` | Meaning |
 | --- | --- |
@@ -161,7 +161,7 @@ A manifest often names a file that only exists once the project is built. Keatin
 
 `buildCodebaseIndex(source, { limits })` takes others. They are written into the index.
 
-Some files are never read: those that a tool wrote (`generated`), code of others (`vendored`), `lockfile`, `binary`, `asset`, and `link` for symbolic links and submodules. A file that a tool wrote is known by its place, by its name or by a line at its top that says so.
+Some files are never read: those that a tool wrote (`generated`), code of others (`vendored`), `lockfile`, `binary`, `asset`, and `link` for symbolic links and submodules. A file that a tool wrote is known by its place, by its name or by a comment at its top that says so. A top folder called `coverage`, `target` or `out` is read when nothing in it looks like the output of a tool.
 
 When there is more than fits, three quarters of the room is for source. Tests get at most 15% of it, documents and settings 12%, and examples 3%. What they leave over goes to source. Within a group the README and the manifests at the top come first, then files whose name says that something starts there, and files near the top before those far down. Files are read in rounds, and a file that many of those read so far import moves forward. `skipped` says what was left out, as `too-large`, `over-file-budget`, `over-byte-budget` or `unreadable`.
 
@@ -284,14 +284,14 @@ Then try it on two or three real projects. Something will be wrong that no fixtu
 
 The same input has to give the same index, everywhere. So nothing in the package reads a clock, a language setting or an order that a machine could choose: texts are compared by their characters (`compareText`), and what looks like chance comes from a seed.
 
-When a change makes another index of an unchanged repository, raise `CODEBASE_ANALYSER_VERSION` in `types.ts` and build the gallery again. Stored copies made by older rules are then known for what they are. It is still 1 because nothing has been released yet. `CODEBASE_SCHEMA_VERSION` is for a change of the shape itself.
+When a change makes another index, tour or question of an unchanged repository, raise `CODEBASE_ANALYSER_VERSION` in `types.ts` and build the gallery again. Stored copies made by older rules are then known for what they are: the terminal makes them again, and so does the web app when a learner looks for newer commits, both from the files they hold. `CODEBASE_SCHEMA_VERSION` is for a change of the shape itself.
 
 ## What does not work
 
 - **There is no compiler behind it.** A call is shown only when it is certain whose function it is, so some are missing. Tours and questions about a project that is written mostly in these ways are thinner than they could be. The next table says which calls are followed.
 - **One commit needs two indexes.** The older commit is read as well, and on GitHub that is another set of requests. Undoing the patch would do.
 - **Code that a tool wrote and does not say so** is taken for the work of people.
-- **Old encodings.** Text is read as UTF-8, so a file in another encoding has wrong letters in it.
+- **Old encodings.** Text is read as UTF-8. In a folder on this computer, a file with a few accents of the older Western encoding is read as that. From a forge, and in any other encoding, some letters are wrong.
 - **Notebooks** (`.ipynb`) are not read.
 - **Large functions of a small project** are not always in the tour. It follows one path, and what is beside it has to be important to get a stop.
 - **A line longer than 140 characters** that was changed is mentioned in a change, but not quoted.

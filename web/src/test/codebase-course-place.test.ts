@@ -44,7 +44,7 @@ describe("an address in the course", () => {
 });
 
 describe("what the tutor sees of the course", () => {
-	const sight = (record: CourseRecord, search: Parameters<typeof placeIn>[1], isOpen = true) => courseSight(courseStanding(course, record, NOW), record, placeIn(course, search, record), isOpen);
+	const sight = (record: CourseRecord, search: Parameters<typeof placeIn>[1], isOpen = true) => courseSight(courseStanding(course, record, NOW), record, placeIn(course, search, record), isOpen, NOW);
 
 	test("is where the learner is, and the question they have not answered", () => {
 		const { unit, lesson } = courseLessons(course)[0]!;

@@ -3,6 +3,7 @@
  * now, or as they were at any commit. Nothing is written, links are never
  * followed, and what git ignores is never handed out.
  */
+import { isUtf8 } from "node:buffer";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
@@ -100,6 +101,12 @@ async function commitsAt(repository: GitRepository, commit: string, limit: numbe
 const timeOf = async (repository: GitRepository, commit: string) => (await repository.run(["show", "--no-patch", "--no-show-signature", "--format=%cI", commit])).trim() || null;
 /** A mark that some editors put before the first letter, which no other source hands on either. */
 const withoutMark = (text: string) => text.replace(/^\uFEFF/, "");
+/** The text of a file. Where nothing beyond plain letters is UTF-8, and there is little of it, it is from an older editor of the West, and its accents are read as that wrote them. */
+function decode(bytes: Buffer): string {
+  const text = withoutMark(bytes.toString("utf8"));
+  if (!text.includes("\uFFFD") || /[\u0080-\ufffc]/.test(text) || isUtf8(bytes) || bytes.includes(0) || bytes.reduce((sum, byte) => sum + Number(byte > 127), 0) > bytes.length / 10) return text;
+  return new TextDecoder("windows-1252").decode(bytes);
+}
 
 /* The files at a commit */
 
@@ -124,15 +131,15 @@ function commitOf(repository: GitRepository, commit: string, ref: string) {
       const file = (await list()).get(path);
       if (!file || file.link) throw missing("path", `There is no file ${path} at ${ref}.`);
       if (file.size > LARGEST_TEXT) throw new RepoSourceError({ code: "too_large" }, `${path} is too large to read.`);
-      return withoutMark(await readBlob(file.blob!));
+      return decode(await readBlob(file.blob!));
     },
     listCommits: (limit: number) => commitsAt(repository, commit, limit),
   };
 }
 
 /** Reads blobs from one git process, because starting one takes longer than reading a file. It ends when nothing was asked of it for a moment. */
-function blobReader(root: string): (id: string) => Promise<string> {
-  interface Asked { id: string; resolve(text: string): void; reject(error: Error): void }
+function blobReader(root: string): (id: string) => Promise<Buffer> {
+  interface Asked { id: string; resolve(bytes: Buffer): void; reject(error: Error): void }
   let running: { ask(one: Asked): void } | null = null;
   const start = () => {
     const child = spawn("git", ["-C", root, "cat-file", "--batch"], { stdio: ["pipe", "pipe", "ignore"], windowsHide: true, env: { ...process.env, LC_ALL: "C", GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0" } });
@@ -163,7 +170,7 @@ function blobReader(root: string): (id: string) => Promise<string> {
         size = all.length - end;
         if (!end) return;
         if (expected !== null) {
-          waiting.shift()!.resolve(all.toString("utf8", 0, end - 1));
+          waiting.shift()!.resolve(all.subarray(0, end - 1));
           expected = null;
         } else {
           // "<id> blob <size>", or "<id> missing" in a clone that left some out.
@@ -208,7 +215,7 @@ function filesOf(root: string, repository: GitRepository | null) {
       const file = (await list()).get(path);
       if (!file || file.link) throw missing("path", `There is no file ${path} in ${prefix || root}.`);
       if (file.size > LARGEST_TEXT) throw new RepoSourceError({ code: "too_large" }, `${path} is too large to read.`);
-      return withoutMark(await readFile(join(root, path), "utf8").catch(() => { throw new RepoSourceError({ code: "forbidden" }, `${path} cannot be read.`); }));
+      return decode(await readFile(join(root, path)).catch(() => { throw new RepoSourceError({ code: "forbidden" }, `${path} cannot be read.`); }));
     },
     listCommits: async (limit: number) => repository && head ? commitsAt(repository, head, limit) : [],
   };

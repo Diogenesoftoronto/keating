@@ -129,15 +129,23 @@ pub fn without_notice(text: str) -> str {
     "${clean[..at]}\n${if rest.starts_with("\n") { rest[1..].clone() } else { rest }}"
 }
 
-/// A message in words that anybody can read, as the list of lessons and the search use them.
+/// A message in words that anybody can read. Files that came with it stand in it as they are kept.
 pub fn Message.readable(m: Message) -> str {
     let all: Vec<str> = []
     for part in parts_of(std.json.Value.parse(m.raw) ?? .Null) {
         if text_at(part, "type") != "text" || !field_of(part, "text").is_str() { continue }
         let words = without_notice(text_at(part, "text"))
-        all.push(if read_submission(words) is .Some(done) { done.readable() } else { words })
+        all.push(quotes_in_short(if read_submission(words) is .Some(done) { done.readable() } else { words }))
     }
     std.text.join(all, " ")
+}
+
+/// The same with no more than the names of files. A title does without these too when there are other words.
+priv fn Message.in_short(m: Message, is_title: bool) -> str {
+    let pieces = message_pieces(m.readable())
+    let words = std.text.join([text.clone() for piece in pieces if piece is .Words { text }], " ")
+    if is_title && !js_trim(words).is_empty() { return words }
+    std.text.join([match piece { .Words { text } => text.clone(), .File { file } => "Attached ${file.name}" } for piece in pieces], " ")
 }
 
 /// Milliseconds since 1970 as every Keating app writes a time.
@@ -197,7 +205,7 @@ priv fn js_cut(text: str, limit: u64) -> str {
 /// Adds a message. The first words of the learner name a lesson that has no name.
 pub fn Lesson.add(mut l: Lesson, move message: Message) {
     if l.title == UNTITLED && message.from == .Learner {
-        let words = std.text.join(js_words(message.readable()), " ")
+        let words = std.text.join(js_words(message.in_short(true)), " ")
         if !words.is_empty() { l.title = js_cut(words, MAX_TITLE) }
     }
     l.changed = iso_time(std.num.max(message.at, 1))
@@ -230,13 +238,14 @@ pub fn Lesson.save(l: Lesson) -> HostCall {
         entry_.put("modelReasoning", "false")
     }
     whole.put("messages", json_list([message.raw.clone() for message in l.messages]))
-    let readable = [message.readable() for message in l.messages]
-    readable.retain { text => !text.is_empty() }
-    let words = std.text.join(readable, "\n")
+    let short = [message.in_short(false) for message in l.messages]
+    let whole_words = [files_for_search(message.readable()) for message in l.messages]
+    short.retain { text => !text.is_empty() }
+    whole_words.retain { text => !text.is_empty() }
     entry_.put("messageCount", "${l.messages.len()}")
     entry_.put("usage", l.usage())
-    entry_.put("preview", json_text(js_cut(words, MAX_PREVIEW)))
-    entry_.put("searchText", json_text(words))
+    entry_.put("preview", json_text(js_cut(std.text.join(short, "\n"), MAX_PREVIEW)))
+    entry_.put("searchText", json_text(std.text.join(whole_words, "\n")))
     HostCall { method: "store.batch", params: "{\"mutations\":[{\"type\":\"put\",\"store\":\"sessions\",\"key\":${json_text(l.id)},\"value\":${whole.finish()}},{\"type\":\"put\",\"store\":\"sessions-metadata\",\"key\":${json_text(l.id)},\"value\":${entry_.finish()}}]}" }
 }
 

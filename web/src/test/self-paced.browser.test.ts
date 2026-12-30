@@ -138,6 +138,17 @@ test.concurrent("notes that were opened make the answers after them answers with
 	await opened.close();
 });
 
+test.concurrent("notes that are opened again count, although their work is done", async () => {
+	const answered = (at: number) => ({ id: `answer-${at}`, courseId: "c1", activityId: "practice", kind: "independent" as const, at: T0 + at, verdict: "met" as const, by: "key" as const, questionId: `q${at}` });
+	const opened = await visit("/learn/c1", { learning: [{ ...underWay(), materials: ["idea", "practice", "recall"].map((id) => materialFor(id)), evidence: [...underWay().evidence, answered(1), answered(2)] }], at: T0 + 26 * HOUR });
+	await toggle(opened, "idea", /^Review/);
+	await opened.page.getByText("An explanation.").waitFor();
+	await toggle(opened, "recall", /^Open/);
+	await opened.page.getByText("You saw the notes not long ago").first().waitFor();
+	expect((await only(opened)).evidence.at(-1)).toMatchObject({ activityId: "idea", kind: "exposure" });
+	await opened.close();
+});
+
 // ---- Answers in words ----
 
 const SUBMITTED = "weights 0.5 and 0.5";

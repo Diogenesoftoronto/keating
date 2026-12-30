@@ -51,6 +51,11 @@ describe("a function of the repository to work on", () => {
 		expect(await prepareExercise(activity("function clip(text: string) { return window.top!.name + text; }", [["a"], ["b"], ["c"]]), { run })).toBeUndefined();
 	});
 
+	test("takes a value however JavaScript lets it be written", () => {
+		for (const [typed, value] of [["{a: 1}", { a: 1 }], ["{ 'a': 1, }", { a: 1 }], ["['a', 'b']", ["a", "b"]], ["`it's`", "it's"], ['"it\\"s"', 'it"s'], [".5", 0.5], ["1_000", 1000], ["[1,2,]", [1, 2]], ["{ b: [2], a: 1 }", { a: 1, b: [2] }]] satisfies Array<[string, UiCodeValue]>) expect([typed, saysValue(typed, value)]).toEqual([typed, true]);
+		for (const [typed, value] of [["{a: 2}", { a: 1 }], ["{a: 1, b: 2}", { a: 1 }], ["['b', 'a']", ["a", "b"]], ["1, 2", [1, 2]], ["1 2", 1], ["`${1}`", "1"], ["{}", []]] satisfies Array<[string, UiCodeValue]>) expect([typed, saysValue(typed, value)]).toEqual([typed, false]);
+	});
+
 	test("takes a value written as code or as bare text, and nothing else", () => {
 		expect([saysValue('"abc"', "abc"), saysValue("abc", "abc"), saysValue("'abc'", "abc"), saysValue(" [1,2] ", [1, 2]), saysValue("true", true), saysValue("4", 4), saysValue("4.0", 4)]).toEqual([true, true, true, true, true, true, true]);
 		expect([saysValue("abd", "abc"), saysValue("4", "5"), saysValue("[2, 1]", [1, 2]), saysValue("", 0), saysValue("{", {})]).toEqual([false, false, false, false, false]);

@@ -5,7 +5,7 @@ use std::borrow::Cow;
 
 use gpui::{
     App, ElementId, IntoElement, ParentElement as _, RenderOnce, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Window, div, prelude::*, rems, svg,
+    Styled as _, TestSupportExt as _, Window, div, prelude::*, rems, svg,
 };
 
 use crate::ActiveLook as _;
@@ -84,6 +84,7 @@ impl RenderOnce for Icon {
         match self.label {
             Some(label) => picture
                 .id(ElementId::Name(format!("icon {label}").into()))
+                .test_support()
                 .role(gpui::Role::Image)
                 .aria_label(label)
                 .into_any_element(),

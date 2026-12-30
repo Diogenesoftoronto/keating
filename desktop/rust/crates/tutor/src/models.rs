@@ -11,7 +11,7 @@ use reqwest::{Client, Method, StatusCode};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::{network::Key, provider};
+use crate::{network::Key, notorganic, provider};
 
 /// Someone who offers models and wants a key for it.
 #[derive(Debug, Clone, Deserialize)]
@@ -37,7 +37,7 @@ impl Provider {
 /// These need a sign-in. A key that a learner could paste does not exist.
 const SIGN_IN_ONLY: [&str; 2] = ["openai-codex", "github-copilot"];
 /// Who answers a learner that has connected several providers and chosen none.
-const FIRST_CHOICES: [&str; 4] = ["anthropic", "openai", "google", "inception"];
+const FIRST_CHOICES: [&str; 5] = [notorganic::ID, "anthropic", "openai", "google", "inception"];
 
 static PROVIDERS: LazyLock<Vec<Provider>> = LazyLock::new(|| {
     #[derive(Deserialize)]
@@ -68,6 +68,9 @@ pub fn provider(id: &str) -> Option<&'static Provider> {
 
 /// The models of a provider. The one for a new learner comes first.
 pub fn of(provider: &str) -> &'static [Model] {
+    if provider == notorganic::ID {
+        return notorganic::all_models();
+    }
     self::provider(provider).map_or(&[], Provider::models)
 }
 

@@ -1,0 +1,29 @@
+{
+  "about": "What a learner wrote themselves in a message.",
+  "module": "shared/learner-words.ts",
+  "cases": [
+    {"call":"learnerWords","args":[{"role":"user","content":[{"type":"text","text":""}]}],"result":""},
+    {"call":"learnerWords","args":[{"role":"user","content":[{"type":"text","text":"Why?"}]}],"result":"Why?"},
+    {"call":"learnerWords","args":[{"role":"user","content":[{"type":"text","text":"  spaced \n out  "}]}],"result":"spaced \n out"},
+    {"call":"learnerWords","args":[{"role":"user","content":[{"type":"text","text":"From Keating's reply:\n> a passage\nComment: What does this mean?\n\nFrom Keating's reply:\n> another\n\nI'm lost  here\n\n<!-- keating-quotes v2 {\"quotes\":[{\"source\":{\"kind\":\"message\",\"id\":\"m\"},\"exact\":\"a passage\",\"comment\":\"What does this mean?\"},{\"source\":{\"kind\":\"message\",\"id\":\"m\"},\"exact\":\"another\"}]} -->"}]}],"result":"What does this mean?\nI'm lost  here"},
+    {"call":"learnerWords","args":[{"role":"user","content":[{"type":"text","text":"From Keating's reply:\n> a passage\nComment: What does this mean?\n\nFrom Keating's reply:\n> another\n\nI'm lost  here\n\n<!-- keating-quotes v7 {\"quotes\":[{\"source\":{\"kind\":\"message\",\"id\":\"m\"},\"exact\":\"a passage\",\"comment\":\"What does this mean?\"},{\"source\":{\"kind\":\"message\",\"id\":\"m\"},\"exact\":\"another\"}]} -->"}]}],"result":""},
+    {"call":"learnerWords","args":[{"role":"user","content":[{"type":"text","text":"<attachment name=\"a.txt\" type=\"text/plain\">\nI am confused\n</attachment>\nWhat is this?"}]}],"result":"What is this?"},
+    {"call":"learnerWords","args":[{"role":"user","content":[{"type":"text","text":"<keating-learner-response version=\"1\">\n{}\n</keating-learner-response>"}]}],"result":""},
+    {"call":"learnerWords","args":[{"role":"user","content":[{"type":"text","text":" \n<keating-learner-responses>"}]}],"result":"<keating-learner-responses>"},
+    {"call":"learnerWords","args":[{"role":"user","content":[{"type":"text","text":"[file: a.md]\nI am lost"}]}],"result":""},
+    {"call":"learnerWords","args":[{"role":"user","content":[{"type":"text","text":"[file: a.md] I am lost"}]}],"result":"[file: a.md] I am lost"},
+    {"call":"learnerWords","args":[{"role":"user","content":[{"type":"text","text":"I finished the quiz on Tides. Score: 3/5. Use it to guide what to study next."}]}],"result":""},
+    {"call":"learnerWords","args":[{"role":"user","content":[{"type":"text","text":"I finished the quiz on Tides. Score: high. Use it to guide what to study next."}]}],"result":"I finished the quiz on Tides. Score: high. Use it to guide what to study next."},
+    {"call":"learnerWords","args":[{"role":"user","content":[{"type":"text","text":"I finished the quiz\nand <keating-quiz-result json='{}'>"}]}],"result":""},
+    {"call":"learnerWords","args":[{"role":"user","content":[{"type":"text","text":"I finished the Tides quiz: 3/5 correct (70% with partial credit). More"}]}],"result":""},
+    {"call":"learnerWords","args":[{"role":"user","content":[{"type":"text","text":"Here are my answers about Tides:\n\n- a\n- b\n\nUse these to pitch the next step at the right level. "}]}],"result":""},
+    {"call":"learnerWords","args":[{"role":"user","content":[{"type":"text","text":"Here are my answers:\n\n- a"}]}],"result":"Here are my answers:\n\n- a"},
+    {"call":"learnerWords","args":[{"role":"user","content":[{"type":"text","text":"I finished the interactive exercise “Tides”.\n\nResult: 5"}]}],"result":""},
+    {"call":"learnerWords","args":[{"role":"user","content":[{"type":"text","text":"<file name=\"/a\">\ncode\n</file>\nExplain it"}]}],"result":"Explain it"},
+    {"call":"learnerWords","args":[{"role":"user","content":"plain text"}],"result":"plain text"},
+    {"call":"learnerWords","args":[{"role":"user","content":[{"type":"text","text":" one "},{"type":"image"},{"type":"text","text":"two"}]}],"result":"one\ntwo"},
+    {"call":"learnerWords","args":[{"role":"user","content":"imported","keatingPrivateFork":{"version":1,"kind":"imported-context"}}],"result":""},
+    {"call":"learnerWords","args":[{"role":"user","content":"mine","keatingPrivateFork":{"version":2,"kind":"imported-context"}}],"result":"mine"},
+    {"call":"learnerWords","args":[{"role":"user"}],"result":""}
+  ]
+}

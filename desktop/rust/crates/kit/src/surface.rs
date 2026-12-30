@@ -11,7 +11,7 @@ use crate::{
     dress::{BOLD, Dress as _, SEMIBOLD},
     glyph::{Glyph, icon},
     look::rem,
-    words::hint,
+    words::{hint, named},
 };
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -175,10 +175,7 @@ pub fn avatar(
 ) -> impl IntoElement {
     let (name, of) = (name.into(), cx.colours());
     let letter = name.trim().chars().next().map(|letter| letter.to_uppercase().to_string()).unwrap_or_default();
-    div()
-        .id(ElementId::Name(format!("avatar {name}").into()))
-        .role(gpui::Role::Image)
-        .aria_label(name)
+    named(ElementId::Name(format!("avatar {name}").into()), gpui::Role::Image, name)
         .flex()
         .flex_none()
         .items_center()

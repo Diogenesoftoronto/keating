@@ -5,10 +5,14 @@
 //! (`writer`), and what a screen shows is in memory. Provider keys and sign-ins
 //! are not in the store: `keating_core::credentials` keeps them.
 
+mod checkpoint;
+pub mod chromium;
 #[cfg(feature = "fake")]
 pub mod fake;
+pub mod import;
 pub mod keeper;
 mod keys;
+pub mod learning;
 pub mod providers;
 pub mod sessions;
 pub mod settings;
@@ -32,7 +36,9 @@ use tokio::sync::watch;
 pub use keys::{KeyringChoice, Keys};
 
 use crate::{
+    import::{Imported, Importer},
     keeper::{Keeper, Plan, Service, Stats},
+    learning::Learning,
     providers::Providers,
     sessions::{SUMMARIES, Sessions},
     settings::{SETTINGS, Settings},
@@ -65,8 +71,10 @@ struct Inner {
     writer: Writer,
     sessions: Sessions,
     settings: Settings,
+    learning: Learning,
     providers: Providers,
     keys: Keys,
+    imported: watch::Sender<Option<Imported>>,
     /// How often the store had been written when the last run ended.
     last_length: u64,
     opening: Mutex<watch::Receiver<Option<Result<Found>>>>,
@@ -79,11 +87,17 @@ impl Store {
     pub fn open(plan: Plan, keyring: KeyringChoice) -> Self {
         let data = plan.data.clone();
         let start = Start::read(&data);
+        #[cfg(not(feature = "fake"))]
+        let clock = Arc::new(now_millis);
+        #[cfg(feature = "fake")]
+        let clock = fake::clock(plan.fake.clone());
         let keeper = Keeper::new(plan);
         let writer = Writer::new(keeper.clone(), data.store());
         let store = Self(Arc::new(Inner {
             sessions: Sessions::new(writer.clone(), start.sessions),
             settings: Settings::new(writer.clone(), start.settings),
+            learning: Learning::new(writer.clone(), clock),
+            imported: watch::Sender::default(),
             providers: Providers::new(writer.clone()),
             keys: Keys::new(data.credentials(), keyring, keeper.clone()),
             last_length: start.length,
@@ -101,7 +115,14 @@ impl Store {
         let (result, opening) = watch::channel(None);
         *self.0.opening.lock().unwrap_or_else(PoisonError::into_inner) = opening.clone();
         let inner = self.0.clone();
-        tokio::spawn(async move { result.send(Some(inner.load().await)) });
+        tokio::spawn(async move {
+            let found = inner.load().await;
+            let is_open = found.is_ok();
+            let _ = result.send(Some(found));
+            if is_open {
+                inner.import().await;
+            }
+        });
         opening
     }
 
@@ -121,6 +142,16 @@ impl Store {
 
     pub fn settings(&self) -> &Settings {
         &self.0.settings
+    }
+
+    /// The learner's work: goals, decks, answers, results, and what they say.
+    pub fn learning(&self) -> &Learning {
+        &self.0.learning
+    }
+
+    /// What was taken over from the Electron app at this start, once that is done.
+    pub fn imported(&self) -> watch::Receiver<Option<Imported>> {
+        self.0.imported.subscribe()
     }
 
     /// Model providers that the learner added.
@@ -174,6 +205,21 @@ impl Inner {
             self.settings.load(settings);
         }
         Ok(if length < self.last_length { Found::Less } else { Found::Whole })
+    }
+
+    /// Takes over what the Electron app kept in its page since the last time.
+    async fn import(&self) {
+        let importer = Importer {
+            profile: self.data.path().to_owned(),
+            writer: self.writer.clone(),
+            sessions: self.sessions.clone(),
+            learning: self.learning.clone(),
+            settings: self.settings.clone(),
+        };
+        match importer.run(&self.keys).await {
+            Ok(imported) => drop(self.imported.send_replace(Some(imported))),
+            Err(cause) => eprintln!("keating: what the Electron app kept was not taken over: {cause}"),
+        }
     }
 
     async fn read_all<T: serde::de::DeserializeOwned>(&self, store: &str) -> Result<Vec<T>> {

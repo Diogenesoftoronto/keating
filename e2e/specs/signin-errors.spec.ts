@@ -10,7 +10,7 @@ import { reachComposer, send, signIn } from "../fixtures/app";
 const GENERIC = /sign-in was not approved|could not finish sign-in/i;
 
 const callbackCases: Array<{ id: string; code: string; copy: RegExp; not?: RegExp }> = [
-	{ id: "A4", code: "email_not_verified", copy: /Confirm your email to get started/, not: /invite|credit|wallet/i },
+	{ id: "A4", code: "email_not_verified", copy: /Confirm your email/, not: /invite|credit|wallet/i },
 	{ id: "A5", code: "verification_unknown", copy: /couldn.t check your email confirmation/i, not: /invite code is invalid|Confirm your email/i },
 	{ id: "A5", code: "invite_invalid", copy: /invite code is invalid/i, not: /Confirm your email/i },
 	{ id: "A5", code: "invite_expired", copy: /invite has expired/i, not: /Confirm your email/i },
@@ -36,7 +36,7 @@ test.describe("sign-in errors at the callback", () => {
 });
 
 const tokenCases: Array<{ id: string; status: number; code: string; category: string; copy: RegExp }> = [
-	{ id: "A6", status: 403, code: "email_not_verified", category: "verification", copy: /Confirm your email to get started/ },
+	{ id: "A6", status: 403, code: "email_not_verified", category: "verification", copy: /Confirm your email/ },
 	{ id: "A6", status: 503, code: "verification_unknown", category: "readiness", copy: /couldn.t check your email confirmation/i },
 	{ id: "A6", status: 401, code: "invalid_authorization", category: "auth", copy: /expired or was rejected/i },
 	{ id: "A6", status: 429, code: "rate_limited", category: "limits", copy: /too many requests/i },

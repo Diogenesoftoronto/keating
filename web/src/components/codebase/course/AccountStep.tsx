@@ -20,7 +20,7 @@ function Person({ person }: { person: StoryPerson }) {
 /** Something that happened here, told with the words people wrote about it. A guess is called one. */
 export function AccountStep({ unit, activity, next }: StepProps<AccountActivity>) {
 	const desk = useDesk();
-	const { before, settle } = useWork(unit, activity);
+	const { settle } = useWork(unit, activity);
 	const { title, text, basis, quotes, people, citation, change } = activity;
 	return <article className="cc-account">
 		<h3><CodeSpans text={title} /></h3>
@@ -29,7 +29,7 @@ export function AccountStep({ unit, activity, next }: StepProps<AccountActivity>
 		{quotes.map((quote) => <WrittenWords key={quote.text} {...quote} now={desk.now} />)}
 		{people && people.length > 0 && <ul className="cc-people">{people.map((person) => <Person key={person.id} person={person} />)}</ul>}
 		<div className="cb-actions">
-			<Button variant="primary" glyph="right" onClick={() => { if (!before) settle({ kind: "exposure" }); next.run(); }}>{next.label}</Button>
+			<Button variant="primary" glyph="right" onClick={() => { settle({ kind: "exposure" }); next.run(); }}>{next.label}</Button>
 			{citation && <Button glyph="code" onClick={() => desk.open({ path: citation.path, startLine: citation.startLine, endLine: citation.endLine })}>The code it led to</Button>}
 			{change && desk.review && <Button glyph="compare" onClick={() => desk.review!(change)}>Walk through the change</Button>}
 		</div>

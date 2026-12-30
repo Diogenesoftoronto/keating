@@ -17,6 +17,7 @@ pub fn all() -> Vec<Cow<'static, [u8]>> {
         "KeatingMargin-Regular" "JetBrainsMono-Regular" "JetBrainsMono-Medium" "JetBrainsMono-SemiBold"
         "JetBrainsMono-Bold" "Literata-Regular" "Literata-Italic" "Literata-SemiBold" "Literata-Bold"
         "MonaspaceNeon-Regular" "SpaceMono-Regular" "SpaceMono-Bold"]);
+    faces.extend(crate::maths::faces());
     if cfg!(target_os = "linux") {
         // Many Linux systems have only variable fonts, which would leave the interface without bold words,
         // and an emoji font in a form that GPUI cannot draw.

@@ -4,7 +4,7 @@ import fc from "fast-check";
 import { gradeQuestionResponse } from "../packages/learner-contracts/src/objective-quiz.js";
 import type { UiQuestion, UiQuestionGroupResponse } from "../packages/learner-contracts/src/ui.js";
 import { buildCodebaseIndex } from "../shared/codebase/build.js";
-import { arrange, impact, longestChain, reading, readingOfExample, trace, whereIs, whoCalls, type Maker } from "../shared/codebase/course-activities.js";
+import { arrange, callOrder, impact, longestChain, reading, readingOfExample, trace, whereIs, whoCalls, type Maker } from "../shared/codebase/course-activities.js";
 import { CourseCode, type Site } from "../shared/codebase/course-code.js";
 import { literalArguments, tryIt } from "../shared/codebase/course-try.js";
 import {
@@ -155,6 +155,8 @@ describe("a course for a small project", () => {
       expect(lesson.aim).toMatch(/^[A-Z].*\.$/);
       expect(unit.outcome).not.toMatch(/\.$|undefined|null/);
       expect(lesson.title).not.toMatch(/undefined|null/);
+      // Where a trace ends is the answer to its last step.
+      for (const one of lesson.activities) if (one.kind === "trace") for (const words of [lesson.title, lesson.aim, unit.outcome]) expect(words).not.toContain(`\`${one.end.symbol}\``);
     }
   });
 
@@ -437,6 +439,33 @@ describe("reading code for a course", () => {
     expect(gradeArrange(made, [...made.order].reverse())).toBe(0);
     expect(gradeArrange(made, made.order.slice(1))).toBe(0);
     expect([made.head, ...written, made.tail].join("\n").replace(/\n+$/, "")).toBe(maker.code.lines(site("src/fold.ts", "fold").file)!.slice(0, 9).join("\n"));
+  });
+
+  test("a function that is declared further down can be used before it, so it never stands in a block of its own", async () => {
+    const { maker, site } = await reader({
+      "src/fold.ts": `export function fold(text: string, width: number) {\n  const words = text.split(" ");\n  const lines = group(words);\n  function group(all: string[]) {\n    return [all.join(" ")];\n  }\n  const cut = lines.map((line) => line.slice(0, width));\n  const joined = cut.join("\\n");\n  const whole = joined.trim();\n  return whole;\n}\n`,
+      "src/wrap.ts": `export function wrap(text: string) {\n  const words = text.split(" ");\n  function group(all: string[]) {\n    return [all.join(" "), String(words.length)];\n  }\n  const lines = group(words);\n  const joined = lines.join("\\n");\n  const whole = joined.trim();\n  return whole;\n}\n`,
+    });
+    for (const name of ["fold", "wrap"]) {
+      const made = arrange(maker, site(`src/${name}.ts`, name))!;
+      expect(made.blocks.filter(({ text }) => text.trim().startsWith("function")), name).toEqual([]);
+      expect(made.blocks.some(({ text }) => text.includes("function group")), name).toBe(true);
+    }
+  });
+
+  test("calls are put in the order they run in, or not asked about", async () => {
+    const steps = ["openStore", "readRows", "cleanRows", "writeReport", "closeStore"];
+    const { maker, site } = await reader({
+      "src/steps.ts": steps.map((name) => `export function ${name}(given: string) {\n  return given + "${name}";\n}\n`).join("\n"),
+      "src/run.ts": `import { ${steps.join(", ")} } from "./steps.js";\n\nexport function plain(path: string) {\n  const store = openStore(path);\n  const rows = readRows(store);\n  const report = writeReport(rows);\n  return closeStore(report);\n}\n\nexport function nested(path: string) {\n  const store = openStore(path);\n  writeReport(\n    cleanRows(\n      readRows(store),\n    ),\n  );\n  closeStore(store);\n}\n`,
+      "go.mod": "module example.org/app\n",
+      "app.go": `package app\n\n${steps.map((name) => `func ${name}(given string) string {\n\treturn given\n}\n`).join("\n")}\nfunc Run(path string) string {\n\tstore := openStore(path)\n\tdefer closeStore(store)\n\trows := readRows(store)\n\tclean := cleanRows(rows)\n\tgo writeReport(clean)\n\treturn clean\n}\n`,
+    });
+    const asked = (path: string, name: string) => callOrder(maker, site(path, name))?.question.question.correctAnswers;
+    expect(asked("src/run.ts", "plain")).toEqual(["`openStore`", "`readRows`", "`writeReport`", "`closeStore`"]);
+    // What stands inside another call runs before it, whatever line it is on.
+    expect(asked("src/run.ts", "nested")).toBeUndefined();
+    expect(asked("app.go", "Run")).toEqual(["`openStore`", "`readRows`", "`cleanRows`"]);
   });
 
   test("blocks with the same text can stand in for one another", () => {

@@ -208,6 +208,64 @@ impl Manipulative {
     }
 }
 
+impl Manipulative {
+    /// What a learner made, in a sentence.
+    pub fn describe(&self, state: &State) -> String {
+        let counted = |count: &u64, word: &str| format!("{count} {word}{}", if *count == 1 { "" } else { "s" });
+        match (state, &self.model) {
+            (State::NumberLine { value }, _) => {
+                format!("Put the point at {} on the number line.", number::text(tidy(*value)))
+            }
+            (State::TenFrame { cells }, model) => {
+                let size = if let Model::TenFrame { frames, .. } = model { frames * 10 } else { 10 };
+                let frames = if size > 10 { "frames" } else { "frame" };
+                format!("Filled {} of {size} spaces in the ten {frames}.", cells.len())
+            }
+            (State::PlaceValue { hundreds, tens, ones }, _) => format!(
+                "Built {}, {} and {}, which makes {}.",
+                counted(hundreds, "hundred"),
+                counted(tens, "ten"),
+                counted(ones, "one"),
+                hundreds * 100 + tens * 10 + ones
+            ),
+            (State::FractionBars { shaded }, model) => {
+                let bars = if let Model::FractionBars { bars } = model { &bars[..] } else { &[] };
+                let bar = |(place, cells): (usize, &Vec<u64>)| {
+                    let label = bars.get(place).and_then(|bar| bar.label.as_ref()).filter(|label| !label.is_empty());
+                    let label = label.map(|label| format!("{label}: ")).unwrap_or_default();
+                    format!("{label}{}", fraction(cells, bars.get(place)))
+                };
+                format!("Shaded {}.", shaded.iter().enumerate().map(bar).collect::<Vec<_>>().join(", "))
+            }
+            (State::Array { marked }, model) => {
+                let count = marked.len() as u64;
+                let total = if let Model::Array { rows, columns, .. } = model { rows * columns } else { count };
+                format!("Counted {count} of the {total} objects.")
+            }
+            (State::Clock { hour, minute }, _) => format!("Set the clock to {hour}:{minute:02}."),
+        }
+    }
+
+    /// Only the answer: a number, a fraction for each bar, or a time.
+    pub fn in_short(&self, state: &State) -> String {
+        match state {
+            State::NumberLine { value } => number::text(*value),
+            State::TenFrame { cells: places } | State::Array { marked: places } => places.len().to_string(),
+            State::PlaceValue { hundreds, tens, ones } => (hundreds * 100 + tens * 10 + ones).to_string(),
+            State::FractionBars { shaded } => {
+                let bars = if let Model::FractionBars { bars } = &self.model { &bars[..] } else { &[] };
+                let bar = |(place, cells): (usize, &Vec<u64>)| fraction(cells, bars.get(place));
+                shaded.iter().enumerate().map(bar).collect::<Vec<_>>().join(", ")
+            }
+            State::Clock { hour, minute } => format!("{hour}:{minute:02}"),
+        }
+    }
+}
+
+fn fraction(shaded: &[u64], bar: Option<&Bar>) -> String {
+    format!("{}/{}", shaded.len(), bar.map_or_else(|| "?".to_owned(), |bar| bar.parts.to_string()))
+}
+
 /// Whether every place is one of so many, and none is there twice.
 fn are_places(places: &[u64], count: u64) -> bool {
     places.iter().all(|place| *place < count) && are_distinct(places)

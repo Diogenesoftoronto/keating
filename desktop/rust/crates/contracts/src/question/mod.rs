@@ -181,7 +181,7 @@ impl Question {
             && self.step.is_none_or(|step| step > 0.0)
     }
 
-    fn has_choice(&self, id: &str) -> bool {
+    pub fn has_choice(&self, id: &str) -> bool {
         self.choices.iter().flatten().any(|choice| choice.id == id)
     }
 }

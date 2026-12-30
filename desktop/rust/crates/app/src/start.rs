@@ -1,0 +1,208 @@
+//! From the start of the program to its end.
+
+use std::{
+    path::{Path, PathBuf},
+    process::ExitCode,
+    time::Duration,
+};
+
+use gpui::{App, AsyncApp, Bounds, TaskExt as _, WindowBounds, WindowOptions, point, px, size};
+use keating_core::{
+    environment,
+    failure::{Failure, Result, told},
+    folders::{self, DataFolder, Resources},
+    keyring::SystemKeyring,
+};
+use keating_frame::{CloseWindow, Place, Quit, keys, shell};
+use keating_kit::{Assets, Choices};
+use keating_store::{KeyringChoice, Store, keeper::Plan};
+use tokio::runtime::Runtime;
+
+use crate::{
+    instance::{self, Instance},
+    screens::SCREENS,
+};
+
+/// The name of the data folder, and the name under which the Electron app keeps its key in the system's keyring.
+const APP: &str = "Keating";
+/// So long the app waits for what is not saved yet when it closes.
+const LAST_SAVES: Duration = Duration::from_secs(10);
+
+/// What the learner, or a test, said on the command line.
+struct Arguments {
+    data: Option<PathBuf>,
+}
+
+impl Arguments {
+    fn read() -> Self {
+        let mut data = None;
+        for argument in std::env::args_os().skip(1) {
+            // The Electron app has the same one.
+            if let Some(folder) = argument.to_string_lossy().strip_prefix("--user-data-dir=") {
+                data = Some(PathBuf::from(folder));
+            }
+        }
+        Self { data }
+    }
+}
+
+pub fn run() -> ExitCode {
+    match open() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(failure) => {
+            eprintln!("keating: {}", failure.for_learner("Keating could not start."));
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn data_folder() -> Result<PathBuf> {
+    let settings = dirs::config_dir().ok_or_else(|| told("Keating found no folder for your settings."))?;
+    Ok(settings.join(APP))
+}
+
+/// Where the parts lie that are not in this program: beside it, or in the build folder while it is developed.
+fn resources() -> PathBuf {
+    let beside = std::env::current_exe().ok().and_then(|program| Some(program.parent()?.join("resources")));
+    let built = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../dist");
+    beside.filter(|folder| folder.is_dir() || !cfg!(debug_assertions)).unwrap_or(built)
+}
+
+fn open() -> Result<()> {
+    let folder = Arguments::read().data.map_or_else(data_folder, Ok)?;
+    let data = DataFolder::open(&folder)?;
+    let first = match instance::claim(data.path()).map_err(Failure::hidden)? {
+        Instance::First(first) => first,
+        Instance::Second => return Ok(()),
+    };
+    let runtime = Runtime::new().map_err(Failure::hidden)?;
+    let guard = runtime.enter();
+    let plan = Plan::new(&Resources::new(resources()), data.clone(), environment::own());
+    let keyring = KeyringChoice::System(SystemKeyring::new(APP, data.path().to_owned()));
+    let store = Store::open(plan, keyring);
+    drop(guard);
+    let answers = keys::answers(&store)?;
+    let handle = runtime.handle().clone();
+    let closing = store.clone();
+
+    let app = gpui::platform::application().with_assets(Assets);
+    app.run(move |cx| {
+        keating_kit::init(Choices::default(), cx);
+        keating_frame::init(store, answers, SCREENS, handle, cx);
+        cx.on_action(|_: &Quit, cx| cx.quit());
+        cx.on_action(|_: &CloseWindow, cx| {
+            if let Some(window) = cx.active_window() {
+                window.update(cx, |_, window, _| window.remove_window()).ok();
+            }
+        });
+        cx.on_window_closed(|cx, _| {
+            // On a Mac an app stays open without a window.
+            if cx.windows().is_empty() && !cfg!(target_os = "macos") {
+                cx.quit();
+            }
+        })
+        .detach();
+        let (come, mut calls) = tokio::sync::mpsc::unbounded_channel();
+        let call = move || {
+            // Nobody hears it only while the app ends.
+            come.send(()).ok();
+        };
+        if let Err(error) = first.listen(call) {
+            eprintln!("keating: a second start cannot call this one: {error}");
+        }
+        cx.spawn(async move |cx: &mut AsyncApp| {
+            while calls.recv().await.is_some() {
+                cx.update(|cx| {
+                    cx.activate(true);
+                    if let Some(window) = cx.windows().first() {
+                        window.update(cx, |_, window, _| window.activate_window()).ok();
+                    }
+                });
+            }
+        })
+        .detach();
+        // The lock is held until the program ends.
+        std::mem::forget(first);
+        open_window(data, cx);
+    });
+
+    // The window is closed. What the learner did last must be saved before the program ends.
+    let saved = runtime.block_on(async { tokio::time::timeout(LAST_SAVES, closing.close()).await });
+    let failure = match saved {
+        Ok(Ok(())) => None,
+        Ok(Err(failure)) => Some(failure),
+        Err(_) => Some(told("Saving took too long.")),
+    };
+    if let Some(failure) = failure {
+        eprintln!("keating: {}", failure.for_learner("Not everything could be saved."));
+        runtime.block_on(closing.leave());
+    }
+    runtime.shutdown_timeout(Duration::from_secs(2));
+    Ok(())
+}
+
+fn open_window(data: DataFolder, cx: &mut App) {
+    let remembered = data.recall();
+    let usual = size(px(1200.0), px(800.0));
+    let bounds = remembered.window.map_or_else(
+        || WindowBounds::Windowed(Bounds::centered(None, usual, cx)),
+        |window| {
+            let bounds = Bounds {
+                origin: point(px(window.x as f32), px(window.y as f32)),
+                size: size(px(window.width as f32), px(window.height as f32)),
+            };
+            if window.maximized { WindowBounds::Maximized(bounds) } else { WindowBounds::Windowed(bounds) }
+        },
+    );
+    let options = WindowOptions {
+        window_bounds: Some(bounds),
+        window_min_size: Some(size(px(480.0), px(360.0))),
+        app_id: Some("help.keating.desktop".into()),
+        titlebar: Some(gpui::TitlebarOptions { title: Some("Keating".into()), ..Default::default() }),
+        ..Default::default()
+    };
+    cx.spawn(async move |cx: &mut AsyncApp| {
+        cx.background_executor().timer(input_method_pause()).await;
+        cx.update(|cx| {
+            gpui::open_window(options, cx, move |window, cx| {
+                remember_bounds(data, window, cx);
+                shell(Place::at(""), window, cx)
+            })
+        })
+        .await
+    })
+    .detach_and_log_err(cx);
+}
+
+/// On X11 the toolkit loses its connection to an input method when the first window gets the keyboard before the
+/// two have finished greeting each other, and then nobody can write Chinese, Japanese or Korean. They need two
+/// milliseconds of an idle app. Without an input method there is nothing to wait for.
+fn input_method_pause() -> Duration {
+    let is_set = |name| std::env::var_os(name).is_some_and(|value| !value.is_empty());
+    let has_method =
+        std::env::var("XMODIFIERS").is_ok_and(|value| value.contains("@im=") && !value.contains("@im=none"));
+    let is_x11 = cfg!(target_os = "linux") && !is_set("WAYLAND_DISPLAY") && is_set("DISPLAY");
+    if is_x11 && has_method { Duration::from_millis(50) } else { Duration::ZERO }
+}
+
+/// The next start opens the window where this one leaves it.
+fn remember_bounds(data: DataFolder, window: &mut gpui::Window, cx: &mut App) {
+    window.on_window_should_close(cx, move |window, _| {
+        let bounds = window.window_bounds();
+        let place = bounds.get_bounds();
+        let memory = folders::Remembered {
+            window: Some(folders::Bounds {
+                x: f32::from(place.origin.x) as i32,
+                y: f32::from(place.origin.y) as i32,
+                width: f32::from(place.size.width) as u32,
+                height: f32::from(place.size.height) as u32,
+                maximized: matches!(bounds, WindowBounds::Maximized(_)),
+            }),
+            ..data.recall()
+        };
+        if let Err(failure) = data.remember(&memory) {
+            eprintln!("keating: the place of the window was not kept: {failure}");
+        }
+        true
+    });
+}
