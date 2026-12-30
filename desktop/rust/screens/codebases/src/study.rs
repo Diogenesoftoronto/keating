@@ -150,6 +150,11 @@ impl Study {
         &self.progress
     }
 
+    /// The same, to hold on to: it is another one once something in it has changed.
+    pub fn record(&self) -> &Arc<Value> {
+        &self.progress
+    }
+
     /// Where the learner is. The view that is shown goes there.
     pub fn here(&self) -> &Address {
         &self.here
@@ -377,6 +382,9 @@ impl Study {
     /// Says more exactly where the learner is. It is no place of its own to go back from.
     pub fn settle_at(&mut self, address: Address, cx: &mut Context<Self>) {
         if self.here != address {
+            if self.before.last() == Some(&address) {
+                self.before.pop();
+            }
             self.here = address;
             self.look(cx);
             cx.notify();

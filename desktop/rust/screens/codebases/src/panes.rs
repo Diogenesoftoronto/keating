@@ -18,10 +18,11 @@ type OnSide = Box<dyn Fn(bool, &mut Window, &mut App)>;
 #[derive(IntoElement)]
 pub struct Panes {
     label: SharedString,
-    side: AnyElement,
+    side: Option<AnyElement>,
     main: AnyElement,
     margin: Option<AnyElement>,
     is_open: bool,
+    is_even: bool,
     on_side: OnSide,
 }
 
@@ -34,11 +35,25 @@ pub fn panes(
 ) -> Panes {
     Panes {
         label: label.into(),
-        side: side.into_any_element(),
+        side: Some(side.into_any_element()),
         main: main.into_any_element(),
         margin: None,
         is_open,
+        is_even: false,
         on_side: Box::new(on_side),
+    }
+}
+
+/// A page that has no list beside it.
+pub fn page(label: impl Into<SharedString>, main: impl IntoElement) -> Panes {
+    Panes {
+        label: label.into(),
+        side: None,
+        main: main.into_any_element(),
+        margin: None,
+        is_open: false,
+        is_even: false,
+        on_side: Box::new(|_, _, _| ()),
     }
 }
 
@@ -46,6 +61,11 @@ impl Panes {
     pub fn margin(mut self, margin: Option<impl IntoElement>) -> Self {
         self.margin = margin.map(IntoElement::into_any_element);
         self
+    }
+
+    /// Gives the margin as much room as the page, for a lesson beside its code.
+    pub fn even(self) -> Self {
+        Self { is_even: true, ..self }
     }
 }
 
@@ -72,19 +92,23 @@ impl RenderOnce for Panes {
         let is_wide = is_wide(window);
         let mut page = div().size_full().relative().flex();
         let mut over = None;
-        if is_wide {
-            let side = named("side", Role::Complementary, self.label.clone()).size_full().child(self.side);
-            page = page
-                .child(div().flex_none().w(side_width(window)).h_full().border_r_1().border_color(of.line).child(side));
-        } else if self.is_open {
+        let has_side = self.side.is_some();
+        if let Some(side) = self.side.filter(|_| is_wide || self.is_open) {
+            if is_wide {
+                let side = named("side", Role::Complementary, self.label.clone()).size_full().child(side);
+                page = page.child(
+                    div().flex_none().w(side_width(window)).h_full().border_r_1().border_color(of.line).child(side),
+                );
+            } else {
             let close = on_side.clone();
             over = Some(
                 sheet("side-sheet", self.label.clone(), move |window, cx| close(false, window, cx))
                     .width(20.0)
-                    .child(div().h(window.viewport_size().height * 0.7).child(self.side)),
+                    .child(div().h(window.viewport_size().height * 0.7).child(side)),
             );
+            }
         }
-        let open = (!is_wide).then(|| {
+        let open = (!is_wide && has_side).then(|| {
             let open = button("open-side", self.label.clone()).small().glyph(Glyph::Menu);
             div()
                 .flex_none()
@@ -100,8 +124,10 @@ impl RenderOnce for Panes {
                 div().w_full().h(relative(0.4)).flex_none().border_t(px(1.5)).border_color(of.line_strong).child(margin)
             }
             false => div()
-                .flex_none()
-                .w(share(window, 15.0, 0.27, 19.5))
+                .map(|this| match self.is_even {
+                    true => this.flex_1().min_w_0(),
+                    false => this.flex_none().w(share(window, 15.0, 0.27, 19.5)),
+                })
                 .h_full()
                 .border_l_1()
                 .border_color(of.line)

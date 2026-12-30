@@ -235,7 +235,7 @@ fn follow(id: SharedString, name: impl Into<SharedString>, address: String, page
 
 /// Draws a line of Markdown in the text style of its place, which is only known when it is drawn.
 #[derive(IntoElement)]
-pub(crate) struct LineOf(pub String);
+pub struct LineOf(pub String);
 
 impl RenderOnce for LineOf {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {

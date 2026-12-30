@@ -5,7 +5,7 @@ use gpui::{App, Font, FontStyle, FontWeight, IntoElement, StyledText, TextRun, W
 use keating_kit::ActiveLook as _;
 
 #[derive(Debug, Clone, Default, PartialEq)]
-pub(crate) struct Piece {
+pub struct Piece {
     pub text: String,
     pub is_code: bool,
     pub is_strong: bool,
@@ -15,19 +15,19 @@ pub(crate) struct Piece {
 }
 
 /// Takes the line apart. What is no mark is text.
-pub(crate) fn pieces(markdown: &str) -> Vec<Piece> {
+pub fn pieces(markdown: &str) -> Vec<Piece> {
     let mut found = Vec::new();
     read(markdown, &Piece::default(), &mut found);
     found
 }
 
 /// The words alone, for a screen reader or for a field that knows no Markdown.
-pub(crate) fn plain(markdown: &str) -> String {
+pub fn plain(markdown: &str) -> String {
     pieces(markdown).into_iter().map(|piece| piece.text).collect()
 }
 
 /// The first place that the line leads to.
-pub(crate) fn first_link(markdown: &str) -> Option<String> {
+pub fn first_link(markdown: &str) -> Option<String> {
     pieces(markdown).into_iter().find_map(|piece| piece.go)
 }
 
@@ -136,7 +136,7 @@ fn until<'a>(text: &'a str, mark: &str) -> Option<(&'a str, &'a str)> {
 }
 
 /// Draws the line in the text style around it, with code in the typeface for code. Links are only words here.
-pub(crate) fn line(markdown: &str, window: &Window, cx: &App) -> impl IntoElement + use<> {
+pub fn line(markdown: &str, window: &Window, cx: &App) -> impl IntoElement + use<> {
     let style = window.text_style();
     let around = style.font();
     let code = font(cx.look().fonts.code.clone());
@@ -163,7 +163,7 @@ pub(crate) fn line(markdown: &str, window: &Window, cx: &App) -> impl IntoElemen
 }
 
 /// A title in which code stands between backticks, as Markdown of one line.
-pub(crate) fn spans(title: &str) -> String {
+pub fn spans(title: &str) -> String {
     let text = |part: &str| {
         part.chars().fold(String::new(), |mut line, letter| {
             if letter.is_ascii_punctuation() {
