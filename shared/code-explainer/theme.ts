@@ -30,6 +30,9 @@ const THEMES: Readonly<Record<CodeExplainerTheme, Readonly<Record<string, string
   },
 };
 
+/** The colours of a theme by name, for a player that is no browser. */
+export const themeColours = (theme: CodeExplainerTheme): Readonly<Record<string, string>> => THEMES[theme];
+
 /** Colours of code on the dark pane. Every one keeps at least 4.5:1 against it. */
 export const TOKEN_COLOURS: Readonly<Record<string, string>> = {
   comment: "#86a593", string: "#f0b866", number: "#f59a83", keyword: PALETTE.phosphor, function: "#ffffff", type: "#86d9cb",

@@ -12,9 +12,13 @@ pub struct Trace(pub Vec<Point>);
 
 impl Trace {
     pub fn read(path: &str) -> Self {
+        Self::of(&outline(path))
+    }
+
+    pub fn of(steps: &[Step]) -> Self {
         let mut points: Vec<Point> = Vec::new();
-        for step in outline(path) {
-            match step {
+        for step in steps {
+            match *step {
                 Step::Move(to) | Step::Line(to) | Step::Arc { to, .. } => points.push(to),
                 Step::Curve(first, second, to) => {
                     let from = points.last().copied().unwrap_or(to);

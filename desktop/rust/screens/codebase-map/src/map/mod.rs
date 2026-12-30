@@ -32,7 +32,9 @@ use serde_json::{Value, json};
 
 use blank::Attempt;
 use data::{Heat, Level, Mode, Note, Way};
-use level::{REM, Shown};
+pub(crate) use level::REM;
+use level::Shown;
+pub(crate) use line::Trace;
 use zoom::{REST, box_towards, lasts, poses};
 
 /// The strip along the edge of a level, in the web app's rem. Three are kept free, so every level gets the same space.

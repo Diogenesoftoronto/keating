@@ -98,6 +98,7 @@ export function resetCodebaseStore(): void {
 	held = undefined;
 	loose.clear();
 	progress.clear();
+	looseFilms.clear();
 }
 
 /** One commit of one repository, however the learner wrote its name. */
@@ -130,6 +131,9 @@ export const saveCodebase = (codebase: Kept): Promise<void> => inTurn(async () =
 /** Removes a copy. Films stay: a model wrote their words, and they cannot be made again. */
 async function clear(key: string, films = false): Promise<void> {
 	loose.delete(key);
+	if (films) {
+		for (const name of looseFilms.keys()) if (name.startsWith(`${key}\n`)) looseFilms.delete(name);
+	}
 	if (!root) return;
 	const folder = folderOf(key);
 	const names = await readdir(folder).catch(() => []);

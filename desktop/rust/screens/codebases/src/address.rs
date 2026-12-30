@@ -14,6 +14,8 @@ pub enum Address {
     At(String),
     /// A step of the course, by the place in the code that it is about.
     Stop(String),
+    /// A film about the code.
+    Film(String),
     /// A page of the course, in the reader's own words: nothing for its first page, or `unit/…`, `lesson/…`, `check/…`.
     Course(String),
     /// A view, by its path.
@@ -52,6 +54,7 @@ impl Address {
             "part" => Self::Part(decode(rest)?),
             "at" => Self::At(decode(rest)?),
             "stop" => Self::Stop(decode(rest)?),
+            "film" => Self::Film(decode(rest)?),
             "course" => Self::Course(rest.to_owned()),
             "view" => Self::View(rest.to_owned()),
             "review" => Self::Review(rest.to_owned()),
@@ -73,6 +76,7 @@ impl Address {
             Self::Map(_) => "map",
             Self::At(_) => "at",
             Self::Stop(_) => "stop",
+            Self::Film(_) => "film",
             Self::Course(_) => "course",
             Self::View(_) => "view",
             Self::Review(_) => "review",
@@ -132,6 +136,7 @@ mod tests {
             ("part:src/%5Bid%5D", Address::Part("src/[id]".into())),
             ("ask:Why%3F 100%", Address::Ask("Why? 100%".into())),
             ("review:commit:1feef4d", Address::Review("commit:1feef4d".into())),
+            ("film:unit:path", Address::Film("unit:path".into())),
             ("course:lesson/u%2F1/end", Address::Course("lesson/u%2F1/end".into())),
             ("course:", Address::Course(String::new())),
             ("story:read", Address::Story),

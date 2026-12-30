@@ -1,22 +1,24 @@
 /** What a tutor beside a codebase is told, and the tools that read it: those of the web app (`tutor.ts` there). */
 import type { WhyAnswer } from "../../../src/core/codebase-why.js";
 import { sourceUrl } from "../../../web/src/keating/codebase/address.js";
+import type { AskedFilm } from "../../../web/src/keating/codebase/films.js";
 import type { CodeHistory } from "../../../web/src/keating/codebase/history.js";
 import type { CodeLocation } from "../../../web/src/keating/codebase/navigate.js";
 import { emptyProgress, type CodebaseProgress } from "../../../web/src/keating/codebase/progress.js";
 import { composeRound } from "../../../web/src/keating/codebase/practice.js";
 import { placeNow } from "../../../web/src/keating/codebase/moved.js";
-import { linkCodeReferences, locationFromHref, locationLabel, pastFromHref } from "../../../web/src/keating/codebase/references.js";
+import { filmFromHref, linkCodeReferences, locationFromHref, locationLabel, pastFromHref } from "../../../web/src/keating/codebase/references.js";
 import { arriveAt, earlierCommit, type Stay } from "../../../web/src/keating/codebase/stays.js";
 import { splitSource } from "../../../web/src/keating/codebase/text.js";
 import { TUTOR_KEEPS, tutorPrompt, tutorTools, type TutorHost, type TutorSight, type TutorStance } from "../../../web/src/keating/codebase/tutor.js";
-import { codeAt } from "./blocks.js";
+import { codeAt, filmAt } from "./blocks.js";
 import type { Study } from "./desk.js";
+import { askedOf, keep } from "./film.js";
 import { askedNow } from "./taught.js";
 import { runInFolder } from "./threads.js";
 
-/** What a tool did besides answering, for the app to carry out. */
-export interface Acts { show?: string; practise?: { about: object; only: string[] } }
+/** What a tool did besides answering, for the app to carry out. `film` is one that the learner asked for, still to be kept. */
+export interface Acts { show?: string; film?: AskedFilm; practise?: { about: object; only: string[] } }
 
 export interface Asked { views: ReadonlySet<string>; sight?: TutorSight; progress?: CodebaseProgress; hasMovedOn?: boolean }
 
@@ -33,6 +35,7 @@ function hostOf(study: Study, { views, sight, progress, hasMovedOn }: Asked, act
 	return {
 		...(hasMovedOn ? { hasMovedOn } : {}), navigator, tour, ...(taught ? { taught } : {}), questions, texts, ...(history ? { history } : {}), story: () => story.ask(),
 		progress: () => known, sight: () => sight ?? { view: "overview" }, show: (location) => { acts.show = codeAt(location); },
+		...(views.has("films") ? { keepFilm(film: AskedFilm) { acts.film = film; acts.show = filmAt(film.id); return true; } } : {}),
 		practise(about) {
 			if (!views.has("practice")) return [];
 			const round = composeRound(questions, known, { ...about, now: Date.now() });
@@ -71,7 +74,7 @@ export function tools(study: Study, asked: Asked, acts: Acts = {}) {
 	return { tools: [...all.map(({ name, description, parameters }) => ({ name, description, parameters })), ...(study.codebase.folder ? [GIT_WHY] : [])], keeps: TUTOR_KEEPS };
 }
 
-export async function useTool(study: Study, name: string, params: Record<string, unknown>, asked: Asked, signal: AbortSignal): Promise<{ text: string; acts: Acts }> {
+export async function useTool(study: Study, name: string, params: Record<string, unknown>, asked: Asked, signal: AbortSignal): Promise<{ text: string; acts: Omit<Acts, "film"> }> {
 	const { navigator, codebase: { folder } } = study;
 	if (folder && name === GIT_WHY.name) {
 		const path = String(params.path ?? "").trim();
@@ -79,11 +82,18 @@ export async function useTool(study: Study, name: string, params: Record<string,
 		const [from, to] = [Number(params.start_line) || 0, Number(params.end_line) || Number(params.start_line) || 0];
 		return { text: toldByGit(await runInFolder({ kind: "folder-why", directory: folder, place: `${path}${from ? `:${from}-${Math.max(from, to)}` : ""}` }, { signal })), acts: {} };
 	}
+	const { film, ...rest } = await useKnown(study, name, params, asked, signal);
+	if (film) await keep(study.codebase.key, film);
+	return rest;
+}
+
+async function useKnown(study: Study, name: string, params: Record<string, unknown>, asked: Asked, signal: AbortSignal): Promise<{ text: string; acts: Acts; film?: AskedFilm }> {
 	const acts: Acts = {};
 	const tool = tutorTools(hostOf(study, asked, acts)).find((one) => one.name === name && (!NEEDS[name] || asked.views.has(NEEDS[name]!)));
 	if (!tool) throw new Error(`There is no tool ${name} here.`);
 	const { content } = await tool.execute("", params, signal);
-	return { text: content.flatMap((part) => part.type === "text" ? [part.text] : []).join("\n"), acts };
+	const { film, ...rest } = acts;
+	return { text: content.flatMap((part) => part.type === "text" ? [part.text] : []).join("\n"), acts: rest, ...(film ? { film } : {}) };
 }
 
 /** The commits a conversation has stood at, with this one. `kept` is what the web app keeps in the page. */
@@ -94,8 +104,11 @@ export function arrive(about: string, sha: string, kept: string | undefined, now
 }
 
 /** The Markdown of a reply with its citations as links to lines. One that leads nowhere, or to an earlier commit, says so. */
-export function cite({ navigator, codebase: { repo } }: Study, markdown: string, stays: readonly Stay[], writtenAt: number | undefined): string {
-	return linkCodeReferences(markdown, navigator, undefined, earlierCommit(stays, writtenAt)).replace(/\]\((#(?:code|past)-[^)\s]*)\)/g, (whole, href: string) => {
+export async function cite({ navigator, codebase: { key, repo } }: Study, markdown: string, stays: readonly Stay[], writtenAt: number | undefined): Promise<string> {
+	const films = /\[\s*film:/i.test(markdown) ? await askedOf(key) : [];
+	return linkCodeReferences(markdown, navigator, (id) => films.find((film) => film.id === id)?.title, earlierCommit(stays, writtenAt)).replace(/\]\((#(?:code|past|film)-[^)\s]*)\)/g, (whole, href: string) => {
+		const film = filmFromHref(href);
+		if (film) return `](${filmAt(film)})`;
 		const past = pastFromHref(href);
 		if (past) { const url = sourceUrl({ ...repo, sha: past.sha }, past); return ` (at ${past.sha.slice(0, 7)})](${url ?? `past:${past.sha}`})`; }
 		const location = locationFromHref(href);
@@ -127,6 +140,10 @@ export function starters({ navigator: { index }, codebase: { documents: { questi
 		...(test && questions.questions.some(({ kind }) => kind === "why") ? [{ label: "Assess", text: "Test me on why this code is the way it is", detail: "questions settled by the record" }] : []),
 	];
 	const entry = index.files[index.entryPoints[0]?.file ?? -1];
+	if (view === "films") return [
+		{ label: "Learn", text: `Make me a short film of the main path through this code${entry ? `, starting from \`${entry.path}\`` : ""}`, detail: "about a minute, with the code on screen" },
+		{ label: "Diagnose", text: "Make me a short film of the part that is hardest to change, and say why", detail: "what depends on it, line by line" },
+	];
 	return [
 		{ label: "Start here", text: "What is this project, and how is it put together?", detail: "the shape first, then the files" },
 		{ label: "Plan", text: entry ? `Follow what happens when \`${entry.path}\` runs` : "Follow the main path through this code", detail: "one step at a time" },

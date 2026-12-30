@@ -194,6 +194,10 @@ It speaks like the host: `host.ready` first, JSON lines, `close`, and it ends wh
 | `code.map.heat` | the same | that level through time, or null where the record does not say which files changed |
 | `code.map.note` | `key`, `id`, `progress` | the note beside the map |
 | `code.map.why` | `key`, `id`, `what`: `uses <id>`, `usedBy <id>` or `pair <above>\n<below>` | the places in the code behind an arrow |
+| `code.films` | `key`, `progress`, `wait` | the tour, requested films, updates and course units. Set `wait` to include the course once ready |
+| `code.film` | `key`, `id`, `dark` | scenes, captions, chapter links to source and follow-up questions, or null for an unknown film |
+| `code.film.keep` | `key`, `id` | retries saving a requested film that is only in memory and returns `isKept` |
+| `code.film.delete` | `key`, `id` | removes a requested film from memory and disk |
 | `code.document` | `key`, `name`: `tour` `course` `questions` `story` `updates` | the document as the web app has it |
 | `code.standing` | `key`, `progress` | how many answers are `due`, and how many of the `units` were `shown` |
 | `code.course` | `key`, `progress`, `at`: what stands behind `course:`, or `stop/<id>` | one page of the course (`reader/course.ts`) with its contents beside it, the exact place, and what the tutor is told; `elsewhere` when no lesson shows that stop |

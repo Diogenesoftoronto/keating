@@ -24,6 +24,7 @@ import type { Answer } from "../../../web/src/keating/codebase/course-answers.js
 import { course } from "./course.js";
 import { about, destination, failureOf, forget, known, open, openFolder, Trouble, update, type Work } from "./desk.js";
 import * as files from "./files.js";
+import * as playback from "./film.js";
 import type { ReadFolder } from "./folder.js";
 import { serveGallery, shelf } from "./gallery.js";
 import { codebaseGames, lessonGames } from "./games.js";
@@ -148,7 +149,13 @@ const lasting: Record<string, Method> = {
 	},
 	shelf: ({ progress }) => shelf(Array.isArray(progress) ? progress.flatMap((one) => record(one) ?? []) : []),
 	/** Removes the copy of the code. With `all`, what the learner asked for beside it goes too; their record is with the app. */
-	async forget({ key, all }) { forget(text(key, "The codebase")); await deleteCodebase(text(key, "The codebase"), { progress: all === true }); return {}; },
+	async forget({ key, all }) {
+		const name = text(key, "The codebase");
+		forget(name);
+		await deleteCodebase(name, { progress: all === true });
+		if (all === true) playback.forgetUnsaved(name);
+		return {};
+	},
 	link: ({ link }) => destination(text(link, "The link")),
 	open: ({ link, folder: directory }, work) => orFailure(async () => about(await (directory === undefined ? open(text(link, "The link"), work) : openFolder(text(directory, "The folder"), work)))),
 	update: ({ key, progress }, work) => orFailure(async () => {
@@ -188,6 +195,12 @@ const lasting: Record<string, Method> = {
 	"map.heat": async ({ key, ...params }) => map.heat(await known(key), await levelAsked(key, params)),
 	"map.note": async ({ key, ...params }) => map.note(await known(key), await levelAsked(key, params), views),
 	"map.why": async ({ key, id, what }) => map.why(await known(key), { id: text(id, "The place"), what: text(what, "What is asked") }),
+	/** Every film there is about it, each as it looks before it plays. It is partial until the course is made; `wait` makes it. */
+	films: async ({ key, progress, wait }) => playback.films(await known(key), record(progress), wait === true),
+	/** One of them, ready to play: its picture, its chapters and its captions. Null when it is not here. */
+	film: async ({ key, id, dark }) => playback.film(await known(key), text(id, "The film"), dark === true),
+	"film.keep": async ({ key, id }) => playback.again((await known(key)).codebase.key, text(id, "The film")),
+	"film.delete": async ({ key, id }) => { await playback.remove((await known(key)).codebase.key, text(id, "The film")); return {}; },
 	/** The documents as the web app keeps them, for views that have their own rules in Rust or their own drawing. */
 	async document({ key, name }) {
 		const { codebase: { documents }, course, story } = await known(key);
@@ -231,7 +244,7 @@ const lasting: Record<string, Method> = {
 	"tutor.tools": async ({ key, ...params }) => tutor.tools(await known(key), asked(params)),
 	"tutor.use": async ({ key, name, arguments: given, ...params }, { signal }) => tutor.useTool(await known(key), text(name, "The tool"), (given ?? {}) as Params, asked(params), signal),
 	"tutor.arrive": async ({ key, kept }) => { const study = await known(key); return tutor.arrive(about(study).chat, study.codebase.repo.sha, typeof kept === "string" ? kept : undefined); },
-	"tutor.cite": async ({ key, markdown, stays, writtenAt }) => ({ markdown: tutor.cite(await known(key), text(markdown, "The text"), Array.isArray(stays) ? stays : [], whole(writtenAt)) }),
+	"tutor.cite": async ({ key, markdown, stays, writtenAt }) => ({ markdown: await tutor.cite(await known(key), text(markdown, "The text"), Array.isArray(stays) ? stays : [], whole(writtenAt)) }),
 	"tutor.reveal": async ({ key, id, exact }) => tutor.reveal(await known(key), text(id, "The quote"), text(exact, "The words")),
 	"tutor.starters": async ({ key, view }) => tutor.starters(await known(key), String(view), views),
 };

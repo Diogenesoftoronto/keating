@@ -270,6 +270,58 @@ describe("the reader of codebases", () => {
 		if (heat) expect(heat.when.length === heat.steps && heat.captions.length === heat.steps && Object.values(heat.shades).every((shades: any) => shades.length === heat.steps)).toBe(true);
 	});
 
+	async function requestGardenFilm(key: string) {
+		const made = await app.request("code.tutor.use", {
+			key, name: "make_film", arguments: {
+				title: "From a list to the console", opening: "How does the garden print its beds?",
+				steps: [
+					{ title: "Start in main", path: "src/index.ts", start_line: 4, end_line: 6, why: "The loop in main calls readBeds to get the names it will print." },
+					{ title: "Read the beds", path: "src/beds.ts", start_line: 2, end_line: 4, why: "The array returned by readBeds contains one name, Herbs." },
+					{ title: "Print each name", path: "src/index.ts", start_line: 5, end_line: 5, why: "The loop prints one name on each pass through the array." },
+				],
+				question: "Where would you add another bed?", answer: "In the array returned by readBeds.",
+			},
+		});
+		expect(made.acts.show).toStartWith("film:");
+		return { id: decodeURIComponent(made.acts.show.slice(5)), link: made.acts.show };
+	}
+
+	test("a requested film reopens offline with its code and captions, then leaves the shelf when deleted", async () => {
+		const open = () => app.request("code.begin", { directory: join(place, "shelf"), ready, views: ["overview", "films", "files"] });
+		await open();
+		const { key, emptyProgress } = await app.request("code.open", { folder: await garden() });
+		const { id, link } = await requestGardenFilm(key);
+		expect((await app.request("code.tutor.cite", { key, markdown: `[film:${id}]` })).markdown).toContain(`(${link})`);
+		await app.close();
+		app = start();
+		await open();
+		await app.request("code.open", { link: key });
+		const movie = await app.request("code.film", { key, id, dark: true });
+		expect(movie).toMatchObject({ canDelete: true, isLoose: false, check: { question: "Where would you add another bed?" } });
+		expect(movie.beside).toContain("code:src/beds.ts#2-4");
+		expect(movie.film.picture.captions.length).toBeGreaterThan(0);
+		expect(movie.film.picture.scenes.length).toBeGreaterThan(1);
+		const { progress } = await app.request("code.did", { key, film: id, progress: emptyProgress });
+		const shelf = await app.request("code.films", { key, progress, wait: true });
+		expect(shelf.rows.flatMap((row: any) => row.films).find((card: any) => card.id === id)?.watched).toBe(true);
+		expect(progress.questions).toEqual(emptyProgress.questions);
+		await app.request("code.film.delete", { key, id });
+		expect(await app.request("code.film", { key, id })).toBeNull();
+	});
+
+	test("forgetting all work clears a requested film even on a shelf without disk storage", async () => {
+		await app.request("code.begin", { ready, views: ["overview", "films", "files"] });
+		const folder = await garden();
+		const { key } = await app.request("code.open", { folder });
+		const { id } = await requestGardenFilm(key);
+		await app.request("code.forget", { key });
+		await app.request("code.open", { folder });
+		expect((await app.request("code.film", { key, id })).id).toBe(id);
+		await app.request("code.forget", { key, all: true });
+		await app.request("code.open", { folder });
+		expect(await app.request("code.film", { key, id })).toBeNull();
+	});
+
 	test("makes questions for the arcade of a lesson and of a repository", async () => {
 		const taught = "**Mitosis** produces two identical daughter cells, whereas **meiosis** produces four genetically different gametes.\n\n1. **Prophase** condenses the chromosomes.\n2. **Metaphase** lines them up in the middle.\n3. **Anaphase** pulls the sister chromatids apart.\n4. **Telophase** forms two new nuclei.";
 		const lesson = await app.request("games.lesson", { messages: [{ role: "user", content: "What is mitosis?" }, { role: "assistant", content: [{ type: "text", text: taught }] }] });

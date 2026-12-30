@@ -12,6 +12,7 @@
  *   tie:<what>            why a part of the map uses another one, or is used by it
  *   at:<id>               a turning point, a chapter or a section of the overview
  *   stop:<id>             a place in the course
+ *   film:<id>             a film about this codebase
  *   view:<name>           another view of this codebase
  *   review:commit:<id>    a change to walk through, or review:pull:<number>
  *   ask:<question>        a question for the tutor
@@ -50,6 +51,7 @@ export const codeAt = ({ path, startLine, endLine }: { path: string } & Partial<
 	`${scheme}:${named(path)}${startLine ? `#${startLine}${endLine && endLine > startLine ? `-${endLine}` : ""}` : ""}`;
 export const partAt = (path: string) => `part:${named(path)}`;
 export const askFor = (question: string) => `ask:${named(question)}`;
+export const filmAt = (id: string) => `film:${named(id)}`;
 export const placeAt = (id: string) => `at:${named(id)}`;
 
 /** Words as Markdown that shows exactly them. A line break stays one. */
