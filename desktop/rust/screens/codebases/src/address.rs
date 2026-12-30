@@ -30,6 +30,8 @@ pub enum Address {
     Web(String),
     /// Something that the tutor named, and that is not in this codebase.
     Missing,
+    /// Lines of an earlier commit that nobody can show any more.
+    Past(String),
 }
 
 impl Address {
@@ -52,6 +54,7 @@ impl Address {
             "why" => Self::Why(rest.to_owned()),
             "story" => Self::Story,
             "missing" => Self::Missing,
+            "past" => Self::Past(rest.to_owned()),
             _ => return None,
         })
     }
@@ -72,6 +75,7 @@ impl Address {
             Self::Why(_) => "why",
             Self::Web(_) => "https",
             Self::Missing => "missing",
+            Self::Past(_) => "past",
         }
     }
 }
@@ -110,7 +114,8 @@ mod tests {
 
     #[test]
     fn reads_what_the_reader_writes() {
-        let spot = |path: &str, start_line, end_line| Spot { path: path.into(), start_line, end_line, is_missing: false };
+        let spot =
+            |path: &str, start_line, end_line| Spot { path: path.into(), start_line, end_line, is_missing: false };
         for (address, meant) in [
             ("code:src/a%20b.ts", Address::Code(spot("src/a b.ts", None, None))),
             ("code:src/m.py#12", Address::Code(spot("src/m.py", Some(12), Some(12)))),
@@ -120,6 +125,7 @@ mod tests {
             ("review:commit:1feef4d", Address::Review("commit:1feef4d".into())),
             ("story:read", Address::Story),
             ("missing:", Address::Missing),
+            ("past:1feef4d", Address::Past("1feef4d".into())),
             ("https://example.org/a#b", Address::Web("https://example.org/a#b".into())),
         ] {
             assert_eq!(Address::read(address), Some(meant), "{address}");

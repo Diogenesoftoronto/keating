@@ -26,9 +26,13 @@
 //! and a margin beside them.
 
 pub mod address;
+mod ask;
 pub mod blocks;
+pub mod code;
 pub mod data;
 mod dress;
+mod files;
+mod finder;
 mod inline;
 mod opening;
 mod overview;
@@ -38,6 +42,7 @@ mod screen;
 mod shelf;
 mod study;
 mod timeline;
+mod tree;
 mod workspace;
 
 use gpui::{AnyView, App, AppContext as _, Entity, SharedString, Window};
@@ -50,10 +55,10 @@ pub use study::{Go, Remark, Study, StudyEvent};
 
 /// Its place names a codebase by its link, or by `folder:` and a path. Without a name it is the first page.
 pub const SCREEN: Screen = Screen {
-    path: "codebases",
+    path: "code",
     name: "Codebases",
     glyph: Glyph::Code,
-    keys: Some("secondary-2"),
+    keys: Some("secondary-3"),
     open: |detail, window, cx| cx.new(|cx| Codebases::new(detail, window, cx)).into(),
 };
 
@@ -74,11 +79,22 @@ pub struct View {
 }
 
 /// Every view of a codebase, in the order of the row. The first one opens at the start.
-pub static VIEWS: &[View] = &[View {
-    path: "overview",
-    name: "Overview",
-    glyph: Glyph::Book,
-    shows: &["at"],
-    count: |_| None,
-    open: |study, window, cx| cx.new(|cx| overview::OverviewPage::new(study, window, cx)).into(),
-}];
+pub static VIEWS: &[View] = &[
+    View {
+        path: "overview",
+        name: "Overview",
+        glyph: Glyph::Book,
+        shows: &["at"],
+        count: |_| None,
+        open: |study, window, cx| cx.new(|cx| overview::OverviewPage::new(study, window, cx)).into(),
+    },
+    View {
+        path: "files",
+        name: "Files",
+        glyph: Glyph::Folder,
+        // A map of the parts, further up in this list, would show `part`.
+        shows: &["code", "part"],
+        count: |_| None,
+        open: |study, window, cx| cx.new(|cx| files::FilesPage::new(study, window, cx)).into(),
+    },
+];

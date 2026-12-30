@@ -74,7 +74,9 @@ pub(crate) fn steps(stage: &Stage, cx: &App) -> impl IntoElement + use<> {
                     .gap(rem(0.43))
                     .child(mark)
                     .child(div().flex_1().min_w_0().child(step.doing.clone()))
-                    .children(step.note.clone().map(|note| div().mono(0.5048, cx).text_color(of.ink_faint).child(note))),
+                    .children(
+                        step.note.clone().map(|note| div().mono(0.5048, cx).text_color(of.ink_faint).child(note)),
+                    ),
             )
             .children(how_far)
     };
@@ -86,7 +88,12 @@ pub(crate) fn steps(stage: &Stage, cx: &App) -> impl IntoElement + use<> {
         .children(stage.note.clone().map(|note| words(note).text_color(of.ink_soft)))
 }
 
-pub(crate) fn opening(name: &str, stage: &Stage, stop: impl Fn(&mut gpui::Window, &mut App) + 'static, cx: &App) -> Div {
+pub(crate) fn opening(
+    name: &str,
+    stage: &Stage,
+    stop: impl Fn(&mut gpui::Window, &mut App) + 'static,
+    cx: &App,
+) -> Div {
     let doing = if stage.steps.iter().any(|step| step.state != StepState::Later) { "Reading" } else { "Opening" };
     let name = stage.name.as_deref().unwrap_or(name);
     let note = "The first time takes a few seconds. After that it opens from this device.";
@@ -108,9 +115,8 @@ pub(crate) fn failed(trouble: &Trouble, again: impl Fn(&mut gpui::Window, &mut A
             .glyph(Glyph::Folder)
             .on_click(move |_, window, cx| go(place.clone(), window, cx))
     };
-    let folders = (!trouble.folders.is_empty()).then(|| {
-        div().flex().flex_wrap().gap(rem(0.3)).children(trouble.folders.iter().enumerate().map(folder))
-    });
+    let folders = (!trouble.folders.is_empty())
+        .then(|| div().flex().flex_wrap().gap(rem(0.3)).children(trouble.folders.iter().enumerate().map(folder)));
     let card = card(cx)
         .id("trouble")
         .role(Role::Alert)

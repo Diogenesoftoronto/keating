@@ -5,12 +5,13 @@ use gpui::{
     AnyElement, App, Div, IntoElement, PathBuilder, Pixels, Role, SharedString, Window, base, canvas, div, point,
     prelude::*, px, relative,
 };
-use keating_kit::{ActiveLook as _, Dress as _, Glyph, Tip as _, button, dress, icon, named, rem, still_prose};
+use keating_kit::tip::Tip as _;
+use keating_kit::{ActiveLook as _, Dress as _, Glyph, button, dress, exact_prose, icon, named, rem};
 
 use crate::{
     data::{Action, ActionKind, Block, Declared, Fact, Line, Tone},
     dress::{Reading as _, way},
-    inline::{first_link, line, plain},
+    inline::{first_link, line, plain, spans},
     study::Go,
 };
 
@@ -42,18 +43,15 @@ impl Page {
 
 /// All of them, from top to bottom.
 pub fn blocks(blocks: &[Block], page: &Page, window: &mut Window, cx: &mut App) -> Div {
-    let drawn: Vec<_> = blocks
-        .iter()
-        .enumerate()
-        .map(|(index, one)| block(one, &page.within(index, page.room), window, cx))
-        .collect();
+    let drawn: Vec<_> =
+        blocks.iter().enumerate().map(|(index, one)| block(one, &page.within(index, page.room), window, cx)).collect();
     div().flex().flex_col().gap(rem(if page.is_note { 0.43 } else { 0.58 })).w_full().children(drawn)
 }
 
 /// A paragraph that can be selected, with links that follow the page.
 pub fn text(markdown: &str, page: &Page, cx: &App) -> base::TextView {
     let go = page.go.clone();
-    still_prose(SharedString::from(format!("text {}", page.id)), markdown.to_owned(), cx)
+    exact_prose(SharedString::from(format!("text {}", page.id)), markdown.to_owned(), cx)
         .on_link_click(move |address, _, window, cx| go(address, window, cx))
 }
 
@@ -72,12 +70,15 @@ fn block(one: &Block, page: &Page, window: &mut Window, cx: &mut App) -> AnyElem
                 None => words.reading(0.6731, cx).line_height(relative(1.55)),
             };
             let words = div().flex_1().min_w_0().max_w(rem(40.0)).child(words);
-            let glyph = glyph.as_deref().and_then(Glyph::named).map(|glyph| {
-                div().flex_none().pt(rem(0.12)).text_color(of.ink_faint).child(icon(glyph).size(13.0))
-            });
+            let glyph = glyph
+                .as_deref()
+                .and_then(Glyph::named)
+                .map(|glyph| div().flex_none().pt(rem(0.12)).text_color(of.ink_faint).child(icon(glyph).size(13.0)));
             let row = div().flex().gap(rem(0.34)).children(glyph).child(words);
             if *tone == Some(Tone::Alert) {
-                named(SharedString::from(format!("alert {}", page.id)), Role::Alert, plain(md)).child(row).into_any_element()
+                named(SharedString::from(format!("alert {}", page.id)), Role::Alert, plain(md))
+                    .child(row)
+                    .into_any_element()
             } else {
                 row.into_any_element()
             }
@@ -170,7 +171,13 @@ fn block(one: &Block, page: &Page, window: &mut Window, cx: &mut App) -> AnyElem
                 row.flex_col()
                     .items_stretch()
                     .gap(rem(0.2))
-                    .child(div().flex().gap(rem(1.1)).child(div().flex_1().min_w_0().child(name)).child(div().w(rem(5.0)).child(drawn)))
+                    .child(
+                        div()
+                            .flex()
+                            .gap(rem(1.1))
+                            .child(div().flex_1().min_w_0().child(name))
+                            .child(div().w(rem(5.0)).child(drawn)),
+                    )
                     .child(words)
                     .into_any_element()
             } else {
@@ -186,22 +193,24 @@ fn block(one: &Block, page: &Page, window: &mut Window, cx: &mut App) -> AnyElem
 
 /// Buttons for what can be done here. The small ones stand under something else.
 pub fn actions(actions: &[Action], page: &Page, is_small: bool) -> Div {
-    div().flex().flex_wrap().items_center().gap(rem(0.3846)).children(actions.iter().enumerate().map(|(index, action)| {
-        let (go, address) = (page.go.clone(), action.go.clone());
-        let mut button = button(SharedString::from(format!("action {} {index}", page.id)), action.label.clone())
-            .on_click(move |_, window, cx| go(&address, window, cx));
-        if let Some(glyph) = action.glyph.as_deref().and_then(Glyph::named) {
-            button = button.glyph(glyph);
-        }
-        if is_small {
-            button = button.small();
-        }
-        match action.kind {
-            Some(ActionKind::Primary) => button.primary(),
-            Some(ActionKind::Ghost) => button.ghost(),
-            None => button,
-        }
-    }))
+    div().flex().flex_wrap().items_center().gap(rem(0.3846)).children(actions.iter().enumerate().map(
+        |(index, action)| {
+            let (go, address) = (page.go.clone(), action.go.clone());
+            let mut button = button(SharedString::from(format!("action {} {index}", page.id)), action.label.clone())
+                .on_click(move |_, window, cx| go(&address, window, cx));
+            if let Some(glyph) = action.glyph.as_deref().and_then(Glyph::named) {
+                button = button.glyph(glyph);
+            }
+            if is_small {
+                button = button.small();
+            }
+            match action.kind {
+                Some(ActionKind::Primary) => button.primary(),
+                Some(ActionKind::Ghost) => button.ghost(),
+                None => button,
+            }
+        },
+    ))
 }
 
 /// Words that lead somewhere, as one control.
@@ -215,10 +224,11 @@ fn follow(id: SharedString, name: impl Into<SharedString>, address: String, page
         .min_w_0()
         .max_w_full()
         .text_left()
-        .border_b_1()
-        .border_color(of.line)
+        .line_height(relative(1.45))
+        .underline()
+        .text_decoration_color(of.line)
         .cursor_pointer()
-        .hover(|style| style.text_color(of.green_deep).border_color(of.green_deep))
+        .hover(|style| style.text_color(of.green_deep).text_decoration_color(of.green_deep))
         .focus_visible(|style| style.focus_line(cx))
         .on_click(move |_, window, cx| go(&address, window, cx))
 }
@@ -239,9 +249,9 @@ fn quote(md: &str, [by, title, go, date]: [&Option<String>; 4], page: &Page, cx:
     let source = title.as_ref().map(|title| match go {
         Some(go) => follow(format!("source {}", page.id).into(), title.clone(), go.clone(), page, cx)
             .text_color(of.green_deep)
-            .child(div().min_w_0().child(title.clone()))
+            .child(div().min_w_0().child(LineOf(spans(title))))
             .into_any_element(),
-        None => div().child(title.clone()).into_any_element(),
+        None => div().child(LineOf(spans(title))).into_any_element(),
     });
     let from = div()
         .flex()
@@ -331,23 +341,25 @@ fn outline(rows: &[Declared], page: &Page, cx: &App) -> AnyElement {
     let of = cx.colours();
     let row = |(index, one): (usize, &Declared)| {
         let (go, address) = (page.go.clone(), one.go.clone());
-        way(SharedString::from(format!("outline {} {index}", page.id)), format!("{} {}, line {}", one.kind, one.name, one.line), cx)
-            .flex()
-            .items_center()
-            .gap(rem(0.34))
-            .w_full()
-            .pl(rem(0.24 + 0.7 * one.depth))
-            .pr(rem(0.24))
-            .py(rem(0.12))
-            .rounded(px(2.0))
-            .when(one.here, |this| this.bg(of.wash))
-            .on_click(move |_, window, cx| go(&address, window, cx))
-            .when_some(one.tip.clone(), |this, tip| this.tip(tip))
-            .child(
-                div().flex_none().w(rem(0.9)).mono(0.4808, cx).text_color(of.ink_faint).child(one.mark.clone()),
-            )
-            .child(div().flex_1().min_w_0().truncate().code(0.5529, cx).child(one.name.clone()))
-            .child(div().flex_none().mono(0.4808, cx).text_color(of.ink_faint).child(one.line.to_string()))
+        way(
+            SharedString::from(format!("outline {} {index}", page.id)),
+            format!("{} {}, line {}", one.kind, one.name, one.line),
+            cx,
+        )
+        .flex()
+        .items_center()
+        .gap(rem(0.34))
+        .w_full()
+        .pl(rem(0.24 + 0.7 * one.depth))
+        .pr(rem(0.24))
+        .py(rem(0.12))
+        .rounded(px(2.0))
+        .when(one.here, |this| this.bg(of.wash))
+        .on_click(move |_, window, cx| go(&address, window, cx))
+        .when_some(one.tip.clone(), |this, tip| this.tip(tip))
+        .child(div().flex_none().w(rem(0.9)).mono(0.4808, cx).text_color(of.ink_faint).child(one.mark.clone()))
+        .child(div().flex_1().min_w_0().truncate().code(0.5529, cx).line_height(relative(1.5)).child(one.name.clone()))
+        .child(div().flex_none().mono(0.4808, cx).text_color(of.ink_faint).child(one.line.to_string()))
     };
     div().flex().flex_col().mx(rem(-0.24)).children(rows.iter().enumerate().map(row)).into_any_element()
 }
@@ -382,7 +394,8 @@ fn table(head: &[String], rows: &[Vec<String>], page: &Page, cx: &App) -> AnyEle
         .whitespace_nowrap()
         .child(row(head, true))
         .children(rows.iter().enumerate().map(|(index, cells)| {
-            named(SharedString::from(format!("row {} {index}", page.id)), Role::Row, says(cells)).child(row(cells, false))
+            named(SharedString::from(format!("row {} {index}", page.id)), Role::Row, says(cells))
+                .child(row(cells, false))
         }))
         .into_any_element()
 }

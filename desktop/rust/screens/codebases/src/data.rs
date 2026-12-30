@@ -407,3 +407,162 @@ pub struct Named {
     pub commits: String,
     pub era: i32,
 }
+
+/* The files. */
+
+/// The folders and files that show in the tree.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Tree {
+    pub open: Vec<String>,
+    pub rows: Vec<TreeRow>,
+    pub left: Left,
+    /// With a filter these files have it in their names, and there are no rows.
+    pub matches: Option<Vec<Match>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TreeRow {
+    pub kind: RowKind,
+    pub path: String,
+    pub name: String,
+    pub depth: usize,
+    #[serde(default)]
+    pub open: Option<bool>,
+    pub position: usize,
+    pub siblings: usize,
+    /// A step of the course is in it.
+    #[serde(default)]
+    pub is_taught: bool,
+    pub tip: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RowKind {
+    Folder,
+    File,
+}
+
+/// What was not read, and why.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+pub struct Left {
+    pub count: u64,
+    pub rows: Vec<LeftOut>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct LeftOut {
+    pub name: String,
+    pub count: u64,
+    pub paths: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct Match {
+    pub name: String,
+    pub path: String,
+    pub within: String,
+}
+
+/// The text of a file with what is known about it.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct FileText {
+    pub path: String,
+    pub name: String,
+    pub within: String,
+    /// There is no such file at this commit, or none that is read.
+    pub is_missing: bool,
+    pub commit: String,
+    /// So many lines it has, also when they could not be read.
+    pub count: usize,
+    /// Why the text is not here.
+    pub problem: Option<String>,
+    pub lines: Vec<String>,
+    /// For each line the kinds of its words: `keyword`, `string`. Nothing for a line without any.
+    pub colours: Vec<Option<Vec<(String, String)>>>,
+    /// The names that lead somewhere.
+    pub names: std::collections::HashSet<String>,
+    pub forge: Option<Forge>,
+    pub stops: Vec<StopAt>,
+}
+
+/// A step of the course that begins on a line.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct StopAt {
+    pub id: String,
+    pub title: String,
+    pub line: u32,
+}
+
+/// What a name in the code refers to.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct NameInfo {
+    pub name: String,
+    pub kind: String,
+    pub signature: String,
+    pub doc: String,
+    pub note: String,
+    pub go: Option<Way>,
+    pub uses: Uses,
+    /// The address that takes its lines into a question.
+    pub ask: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct Way {
+    pub label: String,
+    pub address: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct Uses {
+    pub count: usize,
+    pub rows: Vec<Use>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct Use {
+    pub path: String,
+    pub line: u32,
+    pub go: String,
+}
+
+/// What stands beside a file.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Note {
+    pub eyebrow: String,
+    pub title: String,
+    pub blocks: Vec<Block>,
+    pub failure: Option<Trouble>,
+}
+
+/// What a few words lead to.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Found {
+    /// So many files there are, and so many of them can be searched.
+    pub files: u32,
+    pub held: u32,
+    pub groups: Vec<Group>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct Group {
+    pub title: String,
+    pub rows: Vec<Place>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Place {
+    pub glyph: String,
+    pub name: String,
+    pub detail: String,
+    pub go: String,
+    #[serde(default)]
+    pub is_code: bool,
+}

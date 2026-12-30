@@ -7,7 +7,8 @@ use gpui::{
     AnyElement, App, Context, EventEmitter, FocusHandle, IntoElement, KeyDownEvent, MouseButton, Pixels, Render, Role,
     SharedString, Task, Window, base, div, prelude::*, px, relative,
 };
-use keating_kit::{ActiveLook as _, Dress as _, Glyph, Tip as _, button, dress, named, rem, words};
+use keating_kit::tip::Tip as _;
+use keating_kit::{ActiveLook as _, Dress as _, Glyph, button, dress, named, rem, words};
 
 use crate::{
     blocks::{self, quiet, stream},
@@ -212,7 +213,13 @@ impl Timeline {
                     .focus_visible(|style| style.inner_focus_line(of.green_deep))
                     .on_click(cx.listener(move |_, _, _, cx| cx.emit(TimelineEvent::Chapter(id.clone()))))
                     .when(!fits, |this| this.tip(era.title.clone()))
-                    .child(div().flex_none().text_size(rem(1.1)).line_height(relative(0.95)).child(format!("{}", index + 1)))
+                    .child(
+                        div()
+                            .flex_none()
+                            .text_size(rem(1.1))
+                            .line_height(relative(0.95))
+                            .child(format!("{}", index + 1)),
+                    )
                     .when(fits, |this| {
                         this.child(
                             div()
@@ -250,7 +257,8 @@ impl Timeline {
             .children(pins.iter().map(|(index, pin, row)| {
                 let index = *index;
                 let moment = self.overview.moments.iter().find(|moment| moment.id == pin.id);
-                let name = moment.map(|moment| format!("{}: {}, {}", moment.kind, plain_title(&moment.title), moment.day));
+                let name =
+                    moment.map(|moment| format!("{}: {}, {}", moment.kind, plain_title(&moment.title), moment.day));
                 let is_quiet = self.followed.as_ref().is_some_and(|part| !pin.boxes.contains(part));
                 let is_hidden = self._playing.is_some() && self.at.is_some_and(|at| pin.place > at as f32 + 1.0);
                 let is_pointed = self.pointed == Some(index);
@@ -296,7 +304,8 @@ impl Timeline {
         let is_followed = one.part.is_some() && one.part == self.followed;
         let lit = self.pointed.and_then(|index| pins.iter().find(|(at, ..)| *at == index)).map(|(_, pin, _)| *pin);
         let is_lit = |pin: &Pin| one.part.as_ref().is_some_and(|part| pin.boxes.contains(part));
-        let is_faint = (self.followed.is_some() && !is_followed) || lit.is_some_and(|pin| !is_lit(pin) && one.part.is_some());
+        let is_faint =
+            (self.followed.is_some() && !is_followed) || lit.is_some_and(|pin| !is_lit(pin) && one.part.is_some());
         let colour = match () {
             () if is_followed => of.green_deep,
             () if is_faint => of.paper.blend(of.ink_faint.opacity(0.34)),
@@ -383,9 +392,18 @@ impl Timeline {
     }
 
     /// The lines between chapters, the step being looked at, and the name of the pin under the pointer.
-    fn over(&self, time: &Time, marked: Option<&str>, pins: &[(usize, &Pin, usize)], rows: usize, cx: &App) -> AnyElement {
+    fn over(
+        &self,
+        time: &Time,
+        marked: Option<&str>,
+        pins: &[(usize, &Pin, usize)],
+        rows: usize,
+        cx: &App,
+    ) -> AnyElement {
         let of = cx.colours();
-        let line = |place: f32, colour| div().absolute().left(self.across(place)).top(rem(3.2)).bottom_0().w(px(1.0)).bg(colour);
+        let line = |place: f32, colour| {
+            div().absolute().left(self.across(place)).top(rem(3.2)).bottom_0().w(px(1.0)).bg(colour)
+        };
         let named = self.pointed.and_then(|index| pins.iter().find(|(at, ..)| *at == index)).and_then(|(_, pin, _)| {
             let moment = self.overview.moments.iter().find(|moment| moment.id == pin.id)?;
             let most = (self.width - px(NAMED)).max(px(0.0));
@@ -406,7 +424,12 @@ impl Timeline {
                     .rounded(rem(0.1923))
                     .bg(of.paper)
                     .raised(cx)
-                    .child(div().mono(0.4808, cx).text_color(of.ink_faint).child(format!("{} · {}", moment.kind, moment.day)))
+                    .child(
+                        div()
+                            .mono(0.4808, cx)
+                            .text_color(of.ink_faint)
+                            .child(format!("{} · {}", moment.kind, moment.day)),
+                    )
                     .child(div().ui(0.601, cx).font_weight(dress::SEMIBOLD).child(plain_title(&moment.title))),
             )
         });
@@ -504,6 +527,10 @@ impl Timeline {
         let most = time.most;
         let widest = vec![1.0, (most / 9.0).round().max(1.0), most, most];
         let drawing = stream(widest, 0, most, quiet(cx)).w(px(44.0)).h(px(14.0));
+        let says = match most {
+            ..=1.0 => format!("1 change a {}", time.step),
+            most => format!("1 to {} changes a {}", number(most), time.step),
+        };
         let has = |is_wrong: bool| time.pins.iter().any(|pin| pin.is_wrong == is_wrong);
         div()
             .flex()
@@ -513,10 +540,7 @@ impl Timeline {
             .mono(0.4808, cx)
             .line_height(relative(1.5))
             .text_color(of.ink_faint)
-            .child(entry(
-                drawing.into_any_element(),
-                format!("1 to {} changes a {}", number(most), time.step),
-            ))
+            .child(entry(drawing.into_any_element(), says))
             .when(has(false), |this| {
                 this.child(entry(mark(false, of.ink, cx).into_any_element(), "a turning point".into()))
             })
@@ -592,7 +616,7 @@ fn part_name(index: usize, one: &Stream, is_followed: bool, cx: &mut Context<Tim
             .when(is_followed, |this| this.font_weight(dress::BOLD))
             .focus_visible(|style| style.focus_line(cx))
             .on_click(cx.listener(move |_, _, _, cx| cx.emit(TimelineEvent::Follow(next.clone()))))
-            .child(div().truncate().child(one.name.clone())),
+            .child(div().truncate().line_height(relative(1.6)).child(one.name.clone())),
     )
 }
 
@@ -631,7 +655,8 @@ impl Render for Timeline {
         let steps = self.steps();
         let gap = PIN_GAP / f32::from(self.width).max(1.0) * steps as f32;
         let rows = stack(time.pins.iter().map(|pin| pin.place), gap);
-        let pins: Vec<_> = time.pins.iter().zip(&rows).enumerate().map(|(index, (pin, row))| (index, pin, *row)).collect();
+        let pins: Vec<_> =
+            time.pins.iter().zip(&rows).enumerate().map(|(index, (pin, row))| (index, pin, *row)).collect();
         let rows = rows.iter().max().map_or(1, |row| row + 1);
         let marked = match self.at {
             Some(at) => time.names.get(at).and_then(|named| time.eras.get(usize::try_from(named.era).ok()?)),
@@ -741,7 +766,8 @@ impl Render for Timeline {
             (false, Some(_)) if self.is_held => (Glyph::Play, "Play on"),
             _ => (Glyph::Play, "Watch it grow"),
         };
-        let play = button("play", label).small().glyph(glyph).on_click(cx.listener(|timeline, _, _, cx| timeline.play(cx)));
+        let play =
+            button("play", label).small().glyph(glyph).on_click(cx.listener(|timeline, _, _, cx| timeline.play(cx)));
         let all = (self.is_held && !is_playing).then(|| {
             button("all-of-it", "All of it")
                 .small()
@@ -765,7 +791,8 @@ impl Render for Timeline {
             )
             .child(self.marks(time, cx));
         let lately = time.lately.as_ref().map(|lately| self.lately(&lately.title, &lately.streams, rem(names), cx));
-        let numbers = Block::Fold { title: "The same as numbers".into(), blocks: vec![time.numbers.clone()], open: false };
+        let numbers =
+            Block::Fold { title: "The same as numbers".into(), blocks: vec![time.numbers.clone()], open: false };
         let page = blocks::Page::new("numbers", self.go.clone(), self.room - names);
         let numbers = div().pl(rem(names)).child(blocks::blocks(std::slice::from_ref(&numbers), &page, window, cx));
         let view = cx.weak_entity();
@@ -813,6 +840,9 @@ mod tests {
 
     #[test]
     fn numbers_are_grouped() {
-        assert_eq!(["0", "999", "1,000", "36,777"], [0.0, 999.0, 1000.0, 36777.0].map(number).map(|n| n.to_string())[..]);
+        assert_eq!(
+            ["0", "999", "1,000", "36,777"],
+            [0.0, 999.0, 1000.0, 36777.0].map(number).map(|n| n.to_string())[..]
+        );
     }
 }

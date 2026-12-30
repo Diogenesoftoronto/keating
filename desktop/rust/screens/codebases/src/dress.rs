@@ -1,6 +1,6 @@
 //! What the pages of a codebase wear besides the styles of the kit.
 
-use gpui::{App, IntoElement, SharedString, StatefulInteractiveElement as _, Styled, base, div, prelude::*, px, relative};
+use gpui::{App, IntoElement, SharedString, StatefulInteractiveElement as _, Styled, base, div, prelude::*, relative};
 use keating_kit::{ActiveLook as _, Dress as _, Glyph, Named, heading, icon, rem};
 
 /// Long passages, and the titles over them, in the typeface for reading.
@@ -52,12 +52,12 @@ pub(crate) fn scrolls(id: impl Into<gpui::ElementId>) -> gpui::Stateful<gpui::Di
     div().id(id).size_full().overflow_y_scroll()
 }
 
-/// The thin line between two rows.
-pub(crate) fn rule(cx: &App) -> gpui::Div {
-    div().h(px(1.0)).w_full().bg(cx.colours().line_soft)
-}
-
 /// Tells how large the element is in which it stands, whenever that has changed.
-pub(crate) fn measure(on: impl Fn(gpui::Size<gpui::Pixels>, &mut gpui::Window, &mut App) + 'static) -> impl IntoElement {
-    gpui::canvas(move |bounds, window, cx| on(bounds.size, window, cx), |_, (), _, _| ()).absolute().inset_0().size_full()
+pub(crate) fn measure(
+    on: impl Fn(gpui::Size<gpui::Pixels>, &mut gpui::Window, &mut App) + 'static,
+) -> impl IntoElement {
+    gpui::canvas(move |bounds, window, cx| on(bounds.size, window, cx), |_, (), _, _| ())
+        .absolute()
+        .inset_0()
+        .size_full()
 }

@@ -120,6 +120,9 @@ describe("the reader of codebases", () => {
 		expect(page.sections.map(({ name }: any) => name)).toEqual(expect.arrayContaining(["What it is", "How it got here", "Who makes it"]));
 		expect(page.purpose[0]).toMatchObject({ t: "quote", title: "README", go: "code:README.md#6" });
 		expect(page.time.streams.every(({ counts }: any) => counts.length === page.time.steps)).toBe(true);
+		// The copy holds what was worked out from the files. What is known about one is there without its text.
+		expect(await app.request("code.file", { key: about.key, path: "micrograd/engine.py" })).toMatchObject({ name: "engine.py", count: 94, problem: expect.any(String) });
+		expect((await app.request("code.note", { key: about.key, path: "micrograd/engine.py" })).title).toBe("engine.py");
 		// Nothing leads to a view that this app does not have.
 		expect(JSON.stringify(page)).not.toContain("view:course");
 	});
@@ -273,7 +276,14 @@ describe("the reader of codebases", () => {
 		expect((await use("current_view", {}, { sight: { view: "files", picked: { path: "src/beds.ts", startLine: 2, endLine: 2 } } })).text).toContain("They selected src/beds.ts:2.");
 		const cite = async (markdown: string) => (await app.request("code.tutor.cite", { key, markdown })).markdown;
 		expect(await cite("It reads the beds [src/beds.ts:2-4], and `[src/beds.ts:2]` is code.")).toBe("It reads the beds [src/beds.ts:2-4](code:src/beds.ts#2-4), and `[src/beds.ts:2]` is code.");
-		expect(await cite("See [src/beds.ts:90].")).toBe("See [src/beds.ts:90](missing:).");
+		expect(await cite("See [src/beds.ts:90].")).toBe("See [src/beds.ts:90 (not in this commit)](missing:).");
+		const before = { stays: [{ sha: "0".repeat(40), from: 5 }, { sha, from: 9 }], writtenAt: 7 };
+		expect((await app.request("code.tutor.cite", { key, markdown: "See [src/beds.ts:2].", ...before })).markdown).toBe(`See [src/beds.ts:2 (at 0000000)](past:${"0".repeat(40)}).`);
+		const { id, exact } = await app.request("code.lines", { key, path: "src/beds.ts", startLine: 2, endLine: 2 });
+		expect(await app.request("code.tutor.reveal", { key, id, exact })).toBe("code:src/beds.ts#2");
+		expect(await app.request("code.tutor.reveal", { key, id: "code:src/beds.ts:3", exact })).toBe("code:src/beds.ts#2");
+		expect(await app.request("code.tutor.reveal", { key, id: "paper:7", exact })).toBeNull();
+		expect(await app.request("code.tutor.starters", { key, view: "files" })).toContainEqual({ label: "Assess", text: "Test me on what I have read so far", detail: "questions settled by the code" });
 		expect(await app.request("code.tutor.arrive", { key, kept: JSON.stringify([{ sha: "0".repeat(40), from: 5 }]) })).toMatchObject({ stays: [{ from: 5 }, { sha }] });
 		expect(chat).toBe(`codebase:folder:${folder}`);
 	});

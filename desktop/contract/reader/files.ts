@@ -42,15 +42,21 @@ export async function file(study: Study, path: string, signal: AbortSignal) {
 	const { navigator, texts, codebase: { repo, documents: { tour } } } = study;
 	const found = navigator.file(path);
 	if (!found) return { path, isMissing: true, commit: repo.sha.slice(0, 7) };
-	const text = await texts.read(path, signal);
+	const url = isForge(repo.kind) ? forgeLink(repo, { sha: repo.sha, path }) : undefined;
+	const known = { path, name: fileName(path), within: path.slice(0, path.lastIndexOf("/") + 1), count: found.lines, forge: url ? { url, name: FORGES[repo.kind as keyof typeof FORGES].name } : null };
+	const read = await texts.read(path, signal).then((text) => ({ text }), (error: unknown) => {
+		signal.throwIfAborted();
+		return { problem: error instanceof Error ? error.message : "The file could not be read." };
+	});
+	// A repository that comes with the app holds only what was worked out from its files.
+	if ("problem" in read) return { ...known, problem: read.problem };
+	const { text } = read;
 	const lines = splitSource(text);
 	const names = new Set(lines.flatMap((line) => line.match(NAMES) ?? []));
-	const url = isForge(repo.kind) ? forgeLink(repo, { sha: repo.sha, path }) : undefined;
 	return {
-		path, name: fileName(path), within: path.slice(0, path.lastIndexOf("/") + 1), lines, colours: codeLines(text, found.language, path).slice(0, lines.length).map(coloured),
+		...known, lines, colours: codeLines(text, found.language, path).slice(0, lines.length).map(coloured),
 		/** Names that lead somewhere. */
 		names: [...names].filter((name) => navigator.definition(path, name, 1) !== undefined),
-		forge: url ? { url, name: FORGES[repo.kind as keyof typeof FORGES].name } : null,
 		stops: tour.stops.filter((stop) => stop.path === path).map(({ id, title, startLine }) => ({ id, title, line: startLine })),
 		symbols: found.symbols.filter(({ kind }) => kind !== "heading").map(({ name, line, endLine }) => ({ name, line, endLine })),
 	};

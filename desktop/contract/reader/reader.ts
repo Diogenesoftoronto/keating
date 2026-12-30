@@ -190,6 +190,7 @@ const lasting: Record<string, Method> = {
 	"tutor.use": async ({ key, name, arguments: given, ...params }, { signal }) => tutor.useTool(await known(key), text(name, "The tool"), (given ?? {}) as Params, asked(params), signal),
 	"tutor.arrive": async ({ key, kept }) => { const study = await known(key); return tutor.arrive(about(study).chat, study.codebase.repo.sha, typeof kept === "string" ? kept : undefined); },
 	"tutor.cite": async ({ key, markdown, stays, writtenAt }) => ({ markdown: tutor.cite(await known(key), text(markdown, "The text"), Array.isArray(stays) ? stays : [], whole(writtenAt)) }),
+	"tutor.reveal": async ({ key, id, exact }) => tutor.reveal(await known(key), text(id, "The quote"), text(exact, "The words")),
 	"tutor.starters": async ({ key, view }) => tutor.starters(await known(key), String(view), views),
 };
 
