@@ -57,7 +57,7 @@ Every reason says which of three kinds it is:
 
 - **Stated.** Whoever made the change wrote it down.
 - **Linked.** The change points at a problem that somebody wrote down, such as the issue it closes.
-- **Inferred.** Nobody said. Keating says what the change itself suggests, such as "This looks like a fix: it changes four lines in two files", and marks it as its guess.
+- **Inferred.** Nobody said. Keating says what the change itself suggests, such as "This looks like a fix: it adds three lines and removes one in two files", and marks it as its guess.
 
 A decision record says by itself what there was to solve and what was decided, so a project that keeps such records can be asked about even when its commits say nothing more than their titles.
 

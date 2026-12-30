@@ -87,6 +87,12 @@ describe("the map beside its note", () => {
 		expect(markup).toContain(`serve<small>${INDEX.files[2]!.path.split("/").pop()}</small>`);
 	});
 
+	test("a part with two ways in says why of both", () => {
+		const twice = { ...INDEX, entryPoints: ["The server starts here.", "The checker starts here."].map((reason, at) => ({ file: 0, kind: "bin" as const, name: `way-${at}`, reason })) };
+		const markup = renderToStaticMarkup(<DeskProvider value={{ ...desk, navigator: createNavigator(twice) }}><MapPanes hideMargin={false} /></DeskProvider>);
+		expect(markup).toMatch(/aria-label="[^"]*\. The server starts here\. The checker starts here\./);
+	});
+
 	test("a file is the deepest level: its code takes the place of the drawing", () => {
 		const markup = page("src/server.ts", { reader: (lead) => <div className="code">{lead}</div>, note: <p>About the file</p> });
 		expect(markup).toContain('class="code"');

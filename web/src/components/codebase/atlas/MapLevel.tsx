@@ -199,13 +199,13 @@ export function MapLevel({ map, id, space, small, unit, states, lit, pointed, op
 						{inside(box)}
 					</div>;
 				}
-				const door = plate.doors.find((entry) => entry.box === box.id);
+				const ways = plate.doors.filter((entry) => entry.box === box.id).map((entry) => entry.entry.reason).join(" ");
 				const { size: place } = shape(box);
 				const size = <em>{amount(node)}{!heat && record.due > 0 && <b>{record.due} due</b>}</em>;
 				return <button type="button" key={box.id} {...look(box)} title={node.path || undefined} tabIndex={box.id === first ? 0 : -1}
-					aria-label={`${node.name}. ${withoutCodeSpans(node.purpose)} ${sizeOf(node)}. ${heat ? `${amount(node)} in ${heat.when}` : STATE_NAMES[record.state].name}.${door ? ` ${withoutCodeSpans(door.entry.reason)}.` : ""}${said(box.id, "uses")}${said(box.id, "is used by")}`}
+					aria-label={`${node.name}. ${withoutCodeSpans(node.purpose)} ${sizeOf(node)}. ${heat ? `${amount(node)} in ${heat.when}` : STATE_NAMES[record.state].name}.${ways && ` ${withoutCodeSpans(ways)}`}${said(box.id, "uses")}${said(box.id, "is used by")}`}
 					onFocus={() => setHeld(box.id)} onClick={() => open(box.id)}>
-					<span className="ca-words"><span className="ca-name">{door && <i title={door.entry.reason}><KeatingGlyph name="play" size={11} /></i>}<BoxName name={node.name} />{!heat && record.state === "checked" && <KeatingGlyph name="check" size={13} />}{place === "name" && size}</span>
+					<span className="ca-words"><span className="ca-name">{ways && <i title={withoutCodeSpans(ways)}><KeatingGlyph name="play" size={11} /></i>}<BoxName name={node.name} />{!heat && record.state === "checked" && <KeatingGlyph name="check" size={13} />}{place === "name" && size}</span>
 					{ties(box.id) ?? <small className="ca-says">{place === "text" && <>{size}{node.purpose && " · "}</>}<CodeSpans text={node.purpose} /></small>}{place === "bottom" && size}</span>
 					{inside(box)}
 				</button>;

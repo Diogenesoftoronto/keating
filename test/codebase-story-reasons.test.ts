@@ -92,6 +92,13 @@ test("nobody is said to have been silent when not everything was read", () => {
   expect(reason).toMatchObject({ kind: "undo", basis: "inferred", text: "It takes an earlier change back. Keating found no reason for that in what was written." });
 });
 
+test("a guess counts a line that was edited once on each side, and not as two that changed", () => {
+  const guess = (...files: Array<[path: string, additions: number, deletions: number]>) => reasonsBehind({ commit: commit("Fix the bell", { files: files.map(([path, additions, deletions]) => ({ path, status: "modified", additions, deletions })) }) }).reasons[0]!.text;
+  expect(guess(["src/bell.ts", 1, 1])).toBe("This looks like a fix: it adds one line and removes one in one file.");
+  expect(guess(["src/bell.ts", 0, 3])).toBe("This looks like a fix: it removes three lines in one file.");
+  expect(guess(["src/bell.ts", 3, 1], ["test/bell.test.ts", 6, 0])).toBe("This looks like a fix: it adds nine lines and removes one in two files, a test among them.");
+});
+
 describe("the kind of a change", () => {
   const later = "\n\nA failure is shown at once, and the outline no longer breaks on an error or a crash.";
   test.each([
