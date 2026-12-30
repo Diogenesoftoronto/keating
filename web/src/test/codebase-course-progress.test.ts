@@ -120,6 +120,41 @@ describe("a checkpoint", () => {
 		expect(sit(again, updated, 1, START + HOUR).sittings[first.id]!.every((sitting) => sitting.endedAt !== undefined)).toBe(true);
 	});
 
+	describe("that an update gave other questions", () => {
+		/** The same unit after an update: the set keeps its place, and the questions at these places are others. */
+		const swapped = (...places: number[]): CourseUnit => ({ ...first, checkpoint: first.checkpoint.map((set) => ({ ...set, activities: set.activities.map((one, at) => places.includes(at) ? { ...one, id: `${one.id}-new` } : one) })) });
+
+		test("keeps the result of the ones that were asked", () => {
+			const passed = sit(emptyCourse(START), first, 1, START);
+			const updated = swapped(0, 1);
+			const { latest, shownAt } = unitStanding(passed, updated);
+			expect(shownAt).toBe(START);
+			expect(resultOf(latest!)).toMatchObject({ passed: true, asked: first.checkpoint[0]!.activities.length });
+			// Nobody missed what was never asked.
+			expect(lessonsToRevisit(updated, latest!)).toEqual([]);
+		});
+
+		test("goes on with those it asks now, and counts no others", () => {
+			const { activities } = first.checkpoint[0]!;
+			let record = withSittingBegun(emptyCourse(START), first, first.checkpoint[0]!, "show", START);
+			for (const one of activities.slice(0, 2)) record = withSittingAnswer(record, first, one.id, 0, START);
+			const updated = swapped(0, 1);
+			for (let asked = askedNow(unitStanding(record, updated)); asked; asked = askedNow(unitStanding(record, updated))) record = withSittingAnswer(record, updated, asked.set.activities[asked.position]!.id, 1, START + HOUR);
+			const { latest, open } = unitStanding(record, updated);
+			expect(open).toBeUndefined();
+			expect(Object.keys(latest!.credits).sort()).toEqual(updated.checkpoint[0]!.activities.map((one) => one.id).sort());
+			expect(resultOf(latest!)).toMatchObject({ credit: activities.length, asked: activities.length, passed: true });
+		});
+
+		test("is not left open when nothing in it waits for an answer any more", () => {
+			const { activities } = first.checkpoint[0]!;
+			let record = withSittingBegun(emptyCourse(START), first, first.checkpoint[0]!, "show", START);
+			for (const one of activities.slice(0, -1)) record = withSittingAnswer(record, first, one.id, 1, START);
+			const shorter = { ...first, checkpoint: first.checkpoint.map((set) => ({ ...set, activities: set.activities.slice(0, -1) })) };
+			expect(unitStanding(record, shorter).open).toBeUndefined();
+		});
+	});
+
 	test("that went wrong sends the learner to the lessons that opened the code", () => {
 		for (const unit of course.units) {
 			const [set] = unit.checkpoint;
@@ -205,6 +240,15 @@ describe("evidence", () => {
 		// Once the unit has been recalled, everything it held back is free.
 		const recalled = sit(sat, first, 1, START + 13 * HOUR);
 		expect(first.checkpoint.flatMap((one) => one.activities).some((one) => reservedQuestions(course, recalled).has(one.id))).toBe(false);
+	});
+
+	test("questions that are asked again from memory are kept back until then", () => {
+		const single = { ...course, units: course.units.map((unit) => ({ ...unit, checkpoint: unit.checkpoint.slice(0, 1) })) };
+		const [unit] = single.units as [CourseUnit];
+		const ids = unit.checkpoint[0]!.activities.map((one) => one.id);
+		const reserved = (record: CourseRecord) => ids.filter((id) => reservedQuestions(single, record).has(id));
+		for (const credit of [0, 1]) expect(reserved(sit(emptyCourse(START), unit, credit, START))).toEqual(ids);
+		expect(reserved(sit(sit(emptyCourse(START), unit, 1, START), unit, 1, START + 13 * HOUR))).toEqual([]);
 	});
 
 	test("whatever is answered, credit never shows a unit below its mark", () => {

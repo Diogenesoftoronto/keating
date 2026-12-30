@@ -19,6 +19,7 @@ import {
 import { baseName } from "./classify.js";
 import { distancesFrom } from "./graph.js";
 import { shortHash } from "./hash.js";
+import { notTakenApart } from "./tour.js";
 import type { CodebaseStory } from "./story-types.js";
 import { subjectOf, titleOfSubject } from "./subject.js";
 import type { CodebaseIndex, CodebaseTour, FileTexts, QuestionBank, TourStop } from "./types.js";
@@ -29,6 +30,7 @@ export {
 } from "./course-check.js";
 export { courseChange, findCourseChange, gradeChange, withChange, worthPredicting, type ChangeFacts, type ChangeSource } from "./course-change.js";
 export { withReasons, withUnits } from "./course-story.js";
+export { literalArguments } from "./course-try.js";
 
 export interface BuildCourseOptions {
   /** Its stops become the reading inside lessons. */
@@ -130,7 +132,8 @@ function doing(activity: CodeActivity): string {
       case "bug-hunt": return "find a mistake";
       case "why": return "say why something was done";
     }
-    case "trace": return `follow ${count(activity.steps.length, "call")} from \`${activity.steps[0]!.symbol}\` to \`${activity.end.symbol}\``;
+    // Where it ends is what its last step asks.
+    case "trace": return `follow ${count(activity.steps.length, "call")} from \`${activity.steps[0]!.symbol}\``;
     case "arrange": return `put \`${activity.symbol}\` back together`;
     case "wire": return "draw what depends on what";
     case "impact": return activity.id.startsWith("covers") ? `find the tests that use \`${activity.symbol}\`` : `work out what a change to \`${activity.symbol}\` would touch`;
@@ -148,10 +151,11 @@ function aimOf(activities: readonly CodeActivity[]): string {
   return `${listed(all).replace(/^./, (first) => first.toUpperCase())}.`;
 }
 
+const traced = (one: TraceActivity) => `Follow the calls from ${code(one.steps[0]!.symbol)}`;
 /** Name a lesson after the piece of work it turns on. */
 const titled = (otherwise: string) => (activities: readonly CodeActivity[]): string => {
   for (const one of activities) {
-    if (one.kind === "trace") return `From ${code(one.steps[0]!.symbol)} to ${code(one.end.symbol)}`;
+    if (one.kind === "trace") return traced(one);
     if (one.kind === "try") return `Repair ${code(one.symbol)}`;
     if (one.kind === "arrange") return `How ${code(one.symbol)} works`;
   }
@@ -203,10 +207,11 @@ class Planner {
     const checks = new Map([...drafts].sort((a, b) => FIRST.indexOf(a.kind) - FIRST.indexOf(b.kind)).map((draft) => [draft, this.#firstSets(draft)]));
     const units = drafts.flatMap((draft) => this.#unit(draft, checks.get(draft)!) ?? []);
     this.#placeRest(units, drafts);
+    const unread = notTakenApart(this.#index);
     return {
       schemaVersion: COURSE_SCHEMA_VERSION, repo: { owner: repo.owner, name: repo.name, sha: repo.sha }, seed: this.#maker.seed,
       title: `${titleOfSubject(repo)}, from the inside`,
-      promise: units.length ? `When you finish, you can explain how ${subjectOf(repo)} works, find your way in its code, tell what a change would touch, and plan one yourself.` : `There is too little code in ${subjectOf(repo)} to ask fair questions about.`,
+      promise: units.length ? `When you finish, you can explain how ${subjectOf(repo)} works, find your way in its code, tell what a change would touch, and plan one yourself.` : unread ? `Most of ${subjectOf(repo)} is ${unread}, which Keating cannot take apart yet. So there are no questions about it that its code could settle.` : `There is too little code in ${subjectOf(repo)} to ask fair questions about.`,
       units,
     };
   }
@@ -518,11 +523,11 @@ class Planner {
     const longest = [...way].sort((a, b) => (b.symbol.endLine - b.symbol.line) - (a.symbol.endLine - a.symbol.line));
     const draft: Draft = {
       kind: "path", id: "path", title: `Follow one ${of} from start to end`,
-      outcome: `follow the code from ${code(followed.steps[0]!.symbol)} to ${code(followed.end.symbol)}, and say what each step hands to the next`,
+      outcome: `follow the code from ${code(followed.steps[0]!.symbol)} through ${count(followed.steps.length, "call")}, and say what each step hands to the next`,
       modules: [...new Set(files.map((file) => this.#modulePath(file)))], files: new Set(files.map((file) => this.#index.files[file]!.path)), pool, keep: [followed],
       asks: [["order", "next", "impact", "arrange", "callers", "read", "bug"], ["callers", "bug", "arrange", "next", "find", "impact"], ["read", "next", "impact", "find", "bug"]],
       lessons: [
-        { title: `From ${code(followed.steps[0]!.symbol)} to ${code(followed.end.symbol)}`, steps: [() => [followed], () => read, () => [explainChain(maker, start, followed)]] },
+        { title: traced(followed), steps: [() => [followed], () => read, () => [explainChain(maker, start, followed)]] },
         {
           title: titled(`Inside ${code(nameOf(longest[0]!))}`),
           steps: [

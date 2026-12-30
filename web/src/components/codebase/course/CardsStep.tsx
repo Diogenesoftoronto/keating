@@ -24,7 +24,7 @@ export function CardsStep({ unit, activity, next }: StepProps<CardsActivity>) {
 	}, [desk.repo]);
 	const all = turned.size === activity.cards.length;
 	const held = kept !== undefined && activity.cards.every((card) => kept.has(card.id));
-	const done = () => { if (!before) settle({ kind: "exposure" }); next.run(); };
+	const done = () => { settle({ kind: "exposure" }); next.run(); };
 	const keep = async () => {
 		setState("keeping");
 		try {

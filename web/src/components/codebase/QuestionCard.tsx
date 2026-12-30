@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { gradeQuestionResponse, sourceCitationLabel, type UiQuestion, type UiQuestionGroupResponse } from "@keating/learner-contracts";
 import type { CodebaseQuestion } from "../../../../shared/codebase/index.js";
+import { recallOpensAt } from "../../../../shared/evidence";
 import { KeatingGlyph } from "../../design-system/glyphs";
 import { Button } from "../../design-system/kit";
 import { recordAnswer } from "../../keating/codebase/course-records";
 import { answerText } from "../../keating/codebase/grade";
-import { wasHelped } from "../../keating/codebase/help";
 import { QUESTION_KIND_LABELS } from "../../keating/codebase/practice";
 import { Question } from "../../keating/openui/shared-renderer";
 import { playCue } from "../../keating/sound/cue";
@@ -101,32 +101,34 @@ export interface QuestionCardProps {
 	question: CodebaseQuestion;
 	/** Shown again after it was answered: nothing is recorded twice. */
 	answered?: number;
-	/** `helped` says that the code or the tutor was in view while the question was open. */
+	/** `helped` says that a hint, the code or the tutor was in view while the question was open, or its answer not long before. */
 	onAnswered(credit: number, helped: boolean): void;
 	next?: { label: string; onNext(): void };
-	/** The answer was on screen not long ago, so giving it back counts as help. */
-	fresh?: boolean;
 	/** Asks it once more. */
 	again?(): void;
 }
 
 /** One question about the code: answered, checked against the index, and settled by the lines that prove it. */
-export function QuestionCard({ question, answered, onAnswered, next, fresh = false, again }: QuestionCardProps) {
+export function QuestionCard({ question, answered, onAnswered, next, again }: QuestionCardProps) {
 	const desk = useDesk();
 	/** The answer as it stands. Held aside: only whether it is complete changes what is shown. */
 	const response = useRef<UiQuestionGroupResponse | undefined>(undefined);
 	const [ready, setReady] = useState(false);
 	const [skipped, setSkipped] = useState(false);
-	const [helped, setHelped] = useState(false);
+	/** What helped with the answer, when something did. */
+	const [helped, setHelped] = useState<string>();
 	const verdict = useRef<HTMLDivElement>(null);
 	const checked = answered !== undefined;
 	const heard = useCallback((value: UiQuestionGroupResponse | undefined) => { response.current = value; setReady(value !== undefined); }, []);
 	useEffect(() => { if (!checked) desk.help?.ask(question.id); }, [desk.help, question.id, checked]);
 
 	function settle(credit: number, answer: string) {
-		const withHelp = fresh || (desk.help !== undefined && wasHelped(desk.help.since(question.id)));
+		const help = desk.help?.since(question.id);
+		const last = desk.progress.questions[question.id]?.answeredAt;
+		const why = last !== undefined && Date.now() < recallOpensAt(last) ? "You saw the answer not long ago" : help?.materialVisible ? "The code, the tutor or the answer was in view" : help?.hintShown ? "You opened the hint" : undefined;
+		const withHelp = why !== undefined;
 		desk.help?.settle(question.id);
-		setHelped(withHelp);
+		setHelped(why);
 		desk.answered(question, credit, withHelp);
 		onAnswered(credit, withHelp);
 		void recordAnswer(desk.repo, { question: question.question.prompt, answer, credit, helped: withHelp }).catch(() => { /* Progress on this repository is kept separately, so nothing is lost here. */ });
@@ -142,7 +144,7 @@ export function QuestionCard({ question, answered, onAnswered, next, fresh = fal
 	const right = answered === 1;
 
 	return <article className="cb-question" data-kind={question.kind} aria-label={QUESTION_KIND_LABELS[question.kind].name}>
-		<QuestionBody question={question} checked={checked} onAnswer={heard} onEnter={check} />
+		<QuestionBody question={question} checked={checked} onAnswer={heard} onEnter={check} onHint={() => desk.help?.hint(question.id)} />
 		{!checked ? <div className="cb-actions">
 			<Button variant="primary" disabled={!ready} onClick={check}>Check</Button>
 			<Button variant="ghost" onClick={() => { setSkipped(true); settle(0, "I don't know"); }}>I don't know</Button>
@@ -150,10 +152,10 @@ export function QuestionCard({ question, answered, onAnswered, next, fresh = fal
 			<p><KeatingGlyph name={right ? "check" : skipped ? "bulb" : "x"} size={14} /> <b>{right ? "Right." : skipped ? "Here is the answer." : answered > 0 ? "Partly right." : "Not quite."}</b> {question.question.explanation && <CodeProse text={question.question.explanation} from={question.citations[0] && { path: question.citations[0].path, line: question.citations[0].startLine }} />}</p>
 			{!right && <Key question={question.question} />}
 			<QuestionProof question={question} />
-			{helped && right && <p className="cb-faint">{fresh ? "You saw the answer not long ago" : "The code or the tutor was in view"}, so this counts as answered with help.</p>}
+			{helped && right && <p className="cb-faint">{helped}, so this counts as answered with help.</p>}
 			<div className="cb-actions">
 				{next && <Button variant="primary" glyph="right" onClick={next.onNext}>{next.label}</Button>}
-				{again && <Button variant="ghost" glyph="undo" onClick={again}>Answer it again</Button>}
+				{again && <Button variant="ghost" glyph="undo" onClick={() => { desk.help?.reveal(question.id); again(); }}>Answer it again</Button>}
 				{!right && <Button variant="ghost" glyph="message" onClick={() => {
 					const [proof] = question.citations;
 					desk.ask({ ...(proof ? { lines: { path: proof.path, startLine: proof.startLine, endLine: proof.endLine } } : {}), text: `I was asked: "${question.question.prompt}" ${skipped ? "I did not know." : "I got it wrong."} Help me see it from ${proof ? sourceCitationLabel(proof) : question.quotes ? "what its makers wrote" : "the code"}, one step at a time.` });
