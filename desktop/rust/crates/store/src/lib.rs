@@ -65,6 +65,7 @@ use serde_json::json;
 use tokio::sync::watch;
 
 pub use keys::{KeyringChoice, Keys};
+pub use start::START;
 
 use crate::{
     activities::Activities,
@@ -280,7 +281,7 @@ impl Inner {
     async fn import(&self) {
         match self.importer().run(&self.keys).await {
             Ok(imported) => drop(self.imported.send_replace(Some(imported))),
-            Err(cause) => eprintln!("keating: what the Electron app kept was not taken over: {cause}"),
+            Err(cause) => keating_core::note!("what the Electron app kept was not taken over: {cause}"),
         }
     }
 
@@ -300,7 +301,7 @@ impl Inner {
             (Err(failure), _) | (_, Err(failure)) => Err(failure),
         };
         if let Err(cause) = kept {
-            eprintln!("keating: the next start was not prepared: {cause}");
+            keating_core::note!("the next start was not prepared: {cause}");
         }
     }
 }

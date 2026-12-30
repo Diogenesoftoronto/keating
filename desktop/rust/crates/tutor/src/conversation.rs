@@ -21,7 +21,7 @@ use crate::{
     answers::{Answers, Boxed, Live, Step},
     arguments, clock, history, network,
     tool::{Call, Outcome, Tool, Trust},
-    trouble::Trouble,
+    trouble::{Kind, Trouble},
 };
 
 /// How often a tutor may use tools and think again before it must have answered.
@@ -258,6 +258,10 @@ impl Lesson {
             if !state.take_waiting() {
                 state.stop = None;
                 let trouble = state.messages.last().and_then(Trouble::of_answer);
+                if let Some(trouble) = trouble.as_ref().filter(|trouble| trouble.kind != Kind::Aborted) {
+                    let status = trouble.status.map(|status| format!(", status {status}")).unwrap_or_default();
+                    keating_core::note!("an answer broke off: {} ({}{status})", trouble.title, state.model.provider());
+                }
                 state.tell(Event::Resting(trouble));
                 return;
             }

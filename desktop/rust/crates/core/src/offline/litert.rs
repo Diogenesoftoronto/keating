@@ -65,7 +65,7 @@ impl Runner {
                 Ok(_) => "It is another program than expected.".to_owned(),
                 Err(problem) => problem.to_string(),
             };
-            eprintln!("keating: the offline runtime cannot be used. {problem}");
+            crate::note!("the offline runtime cannot be used. {problem}");
             Err(())
         };
         self.works.get_or_try_init(probe).await.is_ok()
@@ -185,7 +185,7 @@ impl LiteRt {
         }
         let printed = self.runner.program(args, lines, ANSWER_LIMIT, MAX_ANSWER_BYTES).run(&busy.cancel).await;
         let printed = printed.map_err(|problem| {
-            eprintln!("keating: the offline tutor stopped: {problem}");
+            crate::note!("the offline tutor stopped: {problem}");
             told(match problem {
                 Stopped::Cancelled => ANSWER_CANCELLED,
                 Stopped::Limit => TOO_LONG,

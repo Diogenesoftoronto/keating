@@ -16,7 +16,7 @@ use gpui::{
 use crate::{
     ActiveLook as _, chart,
     dress::SEMIBOLD,
-    look::rem,
+    look::{Typeface, rem},
     maths::{self, with_dollars},
     picture::Alone,
 };
@@ -49,13 +49,19 @@ pub fn still_prose(id: impl Into<gpui::ElementId>, markdown: impl Into<SharedStr
 fn dress(view: TextView, cx: &App) -> TextView {
     let look = cx.look();
     let of = look.colours;
+    // The three look equally large at these sizes.
+    let size = match look.choices.reply_typeface {
+        Typeface::Serif => 0.7692,
+        Typeface::Sans => 0.7212,
+        Typeface::Mono => 0.65,
+    };
     let refine = StyleRefinement::default;
-    let heading = |level: u8| {
+    let heading = move |level: u8| {
         StyleRefinement::default()
             .text_size(rem(match level {
                 1 => 0.95,
                 2 => 0.82,
-                _ => 0.7212,
+                _ => size,
             }))
             .font_weight(SEMIBOLD)
             .line_height(relative(1.3))
@@ -84,8 +90,8 @@ fn dress(view: TextView, cx: &App) -> TextView {
         .plugin(maths::Block)
         .plugin(chart::Fence)
         .plugin(Alone)
-        .font_family(look.fonts.ui.clone())
-        .text_size(rem(0.7212))
+        .font_family(look.fonts.reading.clone())
+        .text_size(rem(size))
         .line_height(relative(1.62))
 }
 

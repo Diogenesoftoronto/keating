@@ -8,7 +8,7 @@ use keating_cases::{Args, contract, gives, hold, list, tries};
 use keating_contracts::{
     activity::{Deed, Work},
     document::Document,
-    learning::{cards::Deck, state::Belief, words::Signal},
+    learning::{cards::Deck, forget::Thing, state::Belief, words::Signal},
     model::Model,
     question::Grade,
     srs::Rating,
@@ -36,7 +36,10 @@ fn named(value: Value) -> Value {
             made.map_or(text.clone(), |(time, _)| format!("made at {time}")).into()
         }
         Value::Array(items) => items.into_iter().map(named).collect(),
-        Value::Object(fields) => fields.into_iter().map(|(name, item)| (name, named(item))).collect(),
+        // Only this app marks what was forgotten.
+        Value::Object(fields) => {
+            fields.into_iter().filter(|(name, _)| name != "forgotten").map(|(name, item)| (name, named(item))).collect()
+        }
         other => other,
     }
 }
@@ -260,6 +263,62 @@ fn the_same_work_leaves_the_same_records() {
         assert_eq!(tidy(&found["saved"][kind]), tidy(records), "{kind}");
     }
     hold("learning-store", |_, args: &Args, _| gives(runtime.block_on(run(args.get(0)))));
+}
+
+#[tokio::test]
+async fn what_is_forgotten_stays_forgotten() {
+    let folder = tempfile::tempdir().unwrap();
+    let memory = Arc::new(Memory::default());
+    let store = memory.store(folder.path());
+    store.ready().await.unwrap();
+    let learning = store.learning();
+    let messages = |text: &str, at: i64| vec![keating_contracts::message::Message::typed(text, at)];
+    let note = |value| Belief { category: "interest", value, is_explicit: false, evidence: "asked", confidence: None };
+    let work = async |at, topic: &str| {
+        memory.set_time(at);
+        let quiz = Quiz { topic: Some(topic.to_owned()), score: 0.5, questions: 2, ..Quiz::default() };
+        learning.save_quiz(quiz, Some("a")).await.unwrap();
+    };
+    let topics = async || {
+        let state = learning.learner_state().await.unwrap();
+        list(&state["topicsExplored"]).iter().map(|topic| topic.as_str().unwrap().to_owned()).collect::<Vec<_>>()
+    };
+    work(1_000, "Tides").await;
+    work(1_001, "Ropes").await;
+    learning.save_remarks(&messages("I'm lost", 1_500), "b", Some("Tides")).await.unwrap();
+    let sails = learning.remember(note("Sailing")).await.unwrap();
+    learning.remember(note("Birds")).await.unwrap();
+    let before = learning.learner_state().await.unwrap();
+
+    memory.set_time(2_000);
+    learning.forget(Thing::Note(&sails)).await.unwrap();
+    learning.forget(Thing::Topic("tides ")).await.unwrap();
+    let state = learning.learner_state().await.unwrap();
+    assert_eq!(state["profileBeliefs"].as_array().unwrap().len(), 1);
+    assert_eq!(topics().await, ["Ropes"]);
+    assert!(!state.to_string().to_lowercase().contains("sail"), "a mark says nothing about it: {state}");
+
+    // Neither the lesson nor a copy of the record in another app brings it back.
+    learning.save_remarks(&messages("I'm lost", 1_500), "b", Some("Tides")).await.unwrap();
+    assert_eq!(topics().await, ["Ropes"]);
+    let joined = keating_contracts::learning::state::merge(&state, &before);
+    assert!(!joined["topicsExplored"].to_string().contains("Tides"));
+    assert_eq!(joined["profileBeliefs"], state["profileBeliefs"]);
+
+    // What comes later is new.
+    memory.set_time(3_000);
+    learning.remember(note("Sailing")).await.unwrap();
+    learning.save_remarks(&messages("I'm lost again", 2_500), "b", Some("Tides")).await.unwrap();
+    assert_eq!(topics().await, ["Ropes", "Tides"]);
+
+    memory.set_time(4_000);
+    learning.forget(Thing::Everything).await.unwrap();
+    let state = learning.learner_state().await.unwrap();
+    for field in ["profileBeliefs", "topicsExplored", "topicProfiles", "feedbackHistory", "sessions"] {
+        assert_eq!(state[field], json!([]), "{field}");
+    }
+    assert!(learning.all("quiz-results").await.unwrap().is_empty());
+    store.close().await.unwrap();
 }
 
 /// Numbers as one kind, and the fields in the order of their names.

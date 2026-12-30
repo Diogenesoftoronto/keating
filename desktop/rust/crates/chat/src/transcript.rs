@@ -7,8 +7,8 @@ use gpui::{
     prelude::*,
     px, relative,
 };
-use keating_contracts::{openui, passage_quote::Quote, review_notice::Notice};
-use keating_frame::{Deed, Exercise, Lesson, Mood, Reply, Said, Shown, ToolUse, browse};
+use keating_contracts::{openui, passage_quote::Quote, review_notice::Notice, text::cut};
+use keating_frame::{Deed, Exercise, Lesson, Mood, Reply, Said, Shown, ToolUse, browse, ui_settings};
 use keating_kit::{
     ActiveLook as _, Dress as _, Glyph, button, card, dress, eyebrow, hint, icon, icon_button, loading, named, prose,
     rem, warning, words,
@@ -173,7 +173,9 @@ pub(crate) fn reply(
 ) -> AnyElement {
     let shown: Vec<AnyElement> = {
         // The exercises are taken out first, because drawing one may make its view.
-        let pieces: Vec<_> = reply.read(cx).shown().map(|shown| Piece::of(shown, is_mended)).collect();
+        let may_think = ui_settings(cx).show_reasoning;
+        let pieces = reply.read(cx).shown().map(|shown| Piece::of(shown, is_mended));
+        let pieces: Vec<_> = pieces.filter(|piece| may_think || !matches!(piece, Piece::Thoughts(_))).collect();
         pieces
             .into_iter()
             .enumerate()
@@ -266,6 +268,8 @@ enum Piece {
     Tool(ToolUse),
 }
 
+/// So much of what a tool was asked and gave back is shown to those who want to see it.
+const MOST_DETAIL: usize = 6_000;
 const MENDED: &str = "This activity could not be displayed. Keating writes it again.";
 
 impl Piece {
@@ -314,7 +318,8 @@ fn thoughts(
 ) -> AnyElement {
     let key = (index, place);
     let of = cx.colours();
-    let is_open = chat.open_thoughts.contains(&key);
+    // The set has those that are not as the learner's settings have them.
+    let is_open = chat.open_thoughts.contains(&key) != ui_settings(cx).auto_expand_reasoning;
     let id = SharedString::from(format!("thoughts {index} {place}"));
     div()
         .flex()
@@ -352,7 +357,7 @@ fn tool_line(tool: &ToolUse, cx: &App) -> AnyElement {
         Some(result) if result.is_tool_error() => (Glyph::Alert, "did not work", of.amber),
         Some(_) => (Glyph::Check, "done", of.green_deep),
     };
-    named(ElementId::Name(format!("tool {}", tool.id).into()), Role::Status, format!("{name}: {word}"))
+    let line = named(ElementId::Name(format!("tool {}", tool.id).into()), Role::Status, format!("{name}: {word}"))
         .flex()
         .items_center()
         .gap(rem(0.24))
@@ -360,8 +365,33 @@ fn tool_line(tool: &ToolUse, cx: &App) -> AnyElement {
         .text_color(of.ink_soft)
         .child(div().text_color(colour).child(icon(glyph).size(13.0)))
         .child(div().font_weight(dress::MEDIUM).child(name))
-        .child(div().text_color(of.ink_faint).child(word))
-        .into_any_element()
+        .child(div().text_color(of.ink_faint).child(word));
+    if !ui_settings(cx).show_tool_ui {
+        return line.into_any_element();
+    }
+    // What a tool gives back can come from strangers. It is shown as text.
+    let asked = serde_json::to_string_pretty(&tool.arguments).unwrap_or_default();
+    let came = tool.result.as_ref().map(|result| result.texts().collect::<Vec<_>>().join("\n"));
+    let detail = |title: &'static str, text: &str| {
+        let shown = cut(text, MOST_DETAIL);
+        let more = if shown.len() < text.len() { "\n…" } else { "" };
+        div()
+            .child(div().mono(0.49, cx).text_color(of.ink_soft).child(title))
+            .child(words(format!("{shown}{more}")).mono(0.5, cx).line_height(relative(1.45)))
+    };
+    let details = div()
+        .id(ElementId::Name(format!("details {}", tool.id).into()))
+        .flex()
+        .flex_col()
+        .gap(rem(0.3))
+        .max_h(rem(12.0))
+        .overflow_y_scroll()
+        .pl(rem(0.5))
+        .border_l_2()
+        .border_color(of.line)
+        .child(detail("Asked", &asked))
+        .children(came.map(|came| detail("Came back", &came)));
+    div().flex().flex_col().gap(rem(0.3)).child(line).child(details).into_any_element()
 }
 
 /// Why there is no whole answer, and what the learner can do.

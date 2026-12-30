@@ -22,6 +22,7 @@ use std::{
 
 use keating_contracts::{
     json,
+    learning::forget,
     model::Model,
     session::{Session, SessionSummary},
 };
@@ -216,6 +217,8 @@ impl Store {
             records.push((LEARNER_STATE, state));
         }
         let joining = self.learning().change(&KINDS, |desk| {
+            // The learner chose this file, so what is in it may come back even when they had it forgotten here.
+            desk.update_state(forget::allow_again);
             let count = records.into_iter().map(|(kind, record)| usize::from(desk.join(kind, record))).sum();
             desk.update_state(|_| {});
             Ok(count)

@@ -25,7 +25,9 @@ use tokio::time::{Instant, sleep, sleep_until};
 use crate::{
     answer::Change,
     answers::{Answers, Boxed, Live, Step},
-    clock, models, names,
+    clock,
+    models::{self, KeyCheck},
+    names,
     notorganic::{self, Account, Obstacle},
     provider::{self, Incoming, Request},
     trouble::{OWN_WORDS, Trouble},
@@ -78,6 +80,9 @@ pub struct Server {
     pub key: Option<Key>,
 }
 
+/// What a learner chose about models, as the web app keeps it.
+pub const MODEL_PREFERENCES: &str = "keating_model_prefs";
+
 /// The keys as this app and the web app save them.
 impl Keys for Store {
     fn key<'a>(&'a self, provider: &'a str) -> Boxed<'a, Result<Option<Key>>> {
@@ -86,11 +91,25 @@ impl Keys for Store {
 
     fn servers<'a>(&'a self, name: &'a str) -> Boxed<'a, Result<Vec<Server>>> {
         Box::pin(async move {
-            let saved = self.providers().all().await?.into_iter().filter(|saved| saved.name == name);
-            // The web app keeps the key of such a server beside its address.
-            let servers =
-                saved.map(|saved| Server { key: saved.key_beside_it().map(Key::new), address: saved.base_url });
-            Ok(servers.collect())
+            let mut servers = Vec::new();
+            for saved in self.providers().all().await?.into_iter().filter(|saved| saved.name == name) {
+                // The web app keeps the key beside the address. This app keeps it with the others.
+                let key = self.keys().get(&saved.key_name()).await?;
+                let key = key.or_else(|| saved.key_beside_it().map(str::to_owned)).map(Key::new);
+                servers.push(Server { address: saved.base_url, key });
+            }
+            // A model that the learner added by hand can be at another address than the provider's others.
+            let preferences: Value = self.settings().get(MODEL_PREFERENCES).unwrap_or_default();
+            let own = preferences["customModels"].as_array().into_iter().flatten();
+            let addresses = own.filter(|model| model["provider"] == name).filter_map(|model| model["baseUrl"].as_str());
+            for address in addresses.filter(|address| !address.is_empty()) {
+                let key = match servers.first() {
+                    Some(server) => server.key.clone(),
+                    None => self.keys().get(name).await?.map(Key::new),
+                };
+                servers.push(Server { address: address.to_owned(), key });
+            }
+            Ok(servers)
         })
     }
 }
@@ -326,6 +345,10 @@ impl Direct {
 }
 
 impl Answers for Direct {
+    fn check_key<'a>(&'a self, model: &'a Model, key: &'a Key) -> Boxed<'a, KeyCheck> {
+        Box::pin(models::check_key(model, key))
+    }
+
     fn answer<'a>(&'a self, step: Step, live: &'a mut dyn Live) -> Boxed<'a, Message> {
         Box::pin(self.ask(step, None, live))
     }

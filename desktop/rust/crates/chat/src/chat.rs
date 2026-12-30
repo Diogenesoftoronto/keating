@@ -76,6 +76,8 @@ pub struct Chat {
     suggestions: Vec<SharedString>,
     /// The lesson on the page. Nothing before the first message of a new one.
     lesson: Option<Entity<Lesson>>,
+    /// Who was chosen here for a lesson that has not begun.
+    next_model: Option<(Model, ThinkingLevel)>,
     /// Under which name the unsent words on the page are remembered: that of the lesson, or what a new one is about.
     page: String,
     composer: Entity<Composer>,
@@ -157,6 +159,7 @@ impl Chat {
             ways: None,
             suggestions: Vec::new(),
             lesson: None,
+            next_model: None,
             page: String::new(),
             composer,
             connect: None,
@@ -320,7 +323,7 @@ impl Chat {
         });
         self._following = following.collect();
         let id = lesson.as_ref().map(|lesson| lesson.read(cx).id().to_owned());
-        self.lesson = lesson;
+        (self.lesson, self.next_model) = (lesson, None);
         cx.emit(ChatEvent::Opened(id));
         cx.notify();
     }
@@ -392,7 +395,7 @@ impl Chat {
 
     fn send(&mut self, message: String, window: &mut Window, cx: &mut Context<Self>) {
         let lesson = self.lesson.clone().or_else(|| {
-            let (model, thinking) = models::chosen(cx)?;
+            let (model, thinking) = self.model(cx)?;
             Some(Lessons::begin(model, thinking, self.subject.as_ref(), cx))
         });
         let message = Message::typed(&message, keating_frame::now());
@@ -463,7 +466,7 @@ impl Chat {
     /// Who answers here: the model of the lesson, or the one a new lesson would begin with.
     fn model(&self, cx: &App) -> Option<(Model, ThinkingLevel)> {
         let of_lesson = self.lesson.as_ref().map(|lesson| lesson.read(cx)).filter(|lesson| lesson.has_model());
-        of_lesson.map(Lesson::model).or_else(|| models::chosen(cx))
+        of_lesson.map(Lesson::model).or_else(|| self.next_model.clone()).or_else(|| models::chosen(cx))
     }
 
     fn choose(&mut self, model: Model, thinking: ThinkingLevel, cx: &mut Context<Self>) {
@@ -471,6 +474,8 @@ impl Chat {
         models::remember(&model, thinking, cx);
         if let Some(lesson) = &self.lesson {
             lesson.update(cx, |lesson, cx| lesson.choose(model, thinking, cx));
+        } else {
+            self.next_model = Some((model, thinking));
         }
         cx.notify();
     }

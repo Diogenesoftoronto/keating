@@ -154,6 +154,12 @@ pub struct KeyCheck {
     pub sentence: &'static str,
 }
 
+impl KeyCheck {
+    pub fn unknown(sentence: &'static str) -> Self {
+        Self { is_accepted: None, sentence }
+    }
+}
+
 const KEY_LIMIT: Duration = Duration::from_secs(20);
 const SERVER_LIMIT: Duration = Duration::from_secs(20);
 
@@ -164,7 +170,7 @@ fn client(limit: Duration) -> Result<Client> {
 
 /// Tries a key for the provider of this model, with the cheapest question there is: which models it has.
 pub async fn check_key(model: &Model, key: &Key) -> KeyCheck {
-    let unknown = |sentence| KeyCheck { is_accepted: None, sentence };
+    let unknown = KeyCheck::unknown;
     let (Some(probe), Ok(client)) = (probe(model, key), client(KEY_LIMIT)) else {
         return unknown("This provider can't be checked automatically; send a message to try it.");
     };

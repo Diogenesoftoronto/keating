@@ -367,7 +367,7 @@ impl Inner {
     async fn write_step(&self, step: String) -> Result<()> {
         self.keeper.ask_in_json::<()>(Service::Store, "batch", &step).await.inspect_err(|failure| {
             if let Failure::Hidden(cause) = failure {
-                eprintln!("keating: a change was not saved: {cause}");
+                keating_core::note!("a change was not saved: {cause}");
             }
         })?;
         let folder = self.folder.clone();

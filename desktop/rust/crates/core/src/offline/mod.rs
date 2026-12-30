@@ -180,7 +180,7 @@ impl Offline {
         let lite_rt = join_all(self.0.lite_rt.values().map(|tutor| tutor.activity.close()));
         let ending = async { tokio::join!(lite_rt, self.0.bonsai.stop()) };
         if timeout(GOODBYE_LIMIT, ending).await.is_err() {
-            eprintln!("keating: the offline tutors did not end in time.");
+            crate::note!("the offline tutors did not end in time.");
         }
     }
 }

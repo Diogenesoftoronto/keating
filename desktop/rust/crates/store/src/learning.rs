@@ -21,7 +21,9 @@ use keating_contracts::{
     json,
     learning::{
         cards::{Deck, Outcome},
-        deeds, goals,
+        deeds,
+        forget::{self, Thing},
+        goals,
         merge::{self, Merged},
         state::{self, Belief},
         words::{self, Signal},
@@ -29,7 +31,7 @@ use keating_contracts::{
     message::{Message, Role},
     question::Grade,
     srs::Rating,
-    text, time,
+    text, time, topic,
 };
 use keating_core::failure::{Failure, Result, told};
 use serde::Deserialize;
@@ -589,6 +591,7 @@ impl Learning {
         self.change(&[&EVIDENCE[..], &TOPICS].concat(), |desk| {
             let mut known: Vec<Value> = desk.cloned(FEEDBACK);
             known.retain(|entry| entry["source"] == "turn-analysis");
+            let state = desk.saved_state();
             let mut count = 0;
             for (signal, evidence, said_at) in remarks {
                 let is_known = known.iter().any(|entry| {
@@ -604,6 +607,9 @@ impl Learning {
                 let source = if worked.is_some() { "turn-analysis" } else { "session-title" };
                 let topic = worked.or_else(|| Some(title?.trim().to_owned()).filter(|title| !title.is_empty()));
                 let (false, Some(topic)) = (is_known, topic) else { continue };
+                if forget::is_forgotten(&state, &topic, said_at.map_or(0.0, |said_at| said_at as f64)) {
+                    continue;
+                }
                 let entry = json!({
                     "id": desk.new_id(),
                     "topic": topic,
@@ -648,10 +654,28 @@ impl Learning {
         .await
     }
 
-    /// Forgets what Keating knows about the learner. Evidence of their work is no statement about them, and stays.
+    /// Forgets what Keating noted about the learner. Evidence of their work is no statement about them, and stays.
     pub async fn forget_beliefs(&self) -> Result<()> {
+        self.forget(Thing::Notes).await
+    }
+
+    /// Forgets something, with all work that says something about it: of a topic the answers, quiz results, reviews
+    /// and remarks. Lessons, goals and flashcards are the learner's own, and stay.
+    pub async fn forget(&self, thing: Thing<'_>) -> Result<()> {
         self.change(&EVIDENCE, |desk| {
-            desk.update_state(|state| state["profileBeliefs"] = json!([]));
+            let is_about = |record: &Value| match thing {
+                Thing::Everything => true,
+                Thing::Topic(name) => topic::key(record["topic"].as_str().unwrap_or_default()) == topic::key(name),
+                Thing::Notes | Thing::Note(_) => false,
+            };
+            for kind in EVIDENCE.into_iter().filter(|kind| *kind != LEARNER_STATE) {
+                let about = desk.all(kind).into_iter().filter(|record| is_about(record));
+                for id in about.filter_map(|record| name_of(kind, record)).collect::<Vec<_>>() {
+                    desk.remove(kind, &id);
+                }
+            }
+            let now = desk.now;
+            desk.update_state(|state| forget::forget(state, thing, now));
             Ok(())
         })
         .await

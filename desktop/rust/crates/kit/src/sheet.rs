@@ -160,7 +160,17 @@ impl RenderOnce for Sheet {
                     .child(cross),
             )
             .children(self.description.clone().map(|text| crate::words(text).flex_none()))
-            .child(div().id("sheet-body").flex_1().min_h_0().overflow_y_scroll().children(self.children))
+            // A little wider than what stands in it, so that the line around a field with the keyboard is whole.
+            .child(
+                div()
+                    .id("sheet-body")
+                    .flex_1()
+                    .min_h_0()
+                    .m(px(-4.0))
+                    .p(px(4.0))
+                    .overflow_y_scroll()
+                    .children(self.children),
+            )
             .children((!self.footer.is_empty()).then(|| {
                 div()
                     .flex()

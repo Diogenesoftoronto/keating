@@ -29,6 +29,7 @@ futures-util = { version = "0.3", default-features = false, features = ["std"] }
 getrandom = "0.4"
 httparse = "1"
 pbkdf2 = { version = "0.13", features = ["hmac"] }
+regex = { version = "1", default-features = false, features = ["std", "unicode-perl"] }
 reqwest = { version = "0.13", default-features = false, features = ["stream", "system-proxy"] }
 serde.workspace = true
 serde_json.workspace = true
