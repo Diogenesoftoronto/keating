@@ -3,8 +3,8 @@
 use gpui::{AnyElement, App, Div, Entity, ExternalPaths, Role, Stateful, div, prelude::*, relative};
 use keating_contracts::learning::anki::thousands;
 use keating_kit::{
-    ActiveLook as _, Dress as _, Glyph, Named, button, choice, icon, icon_button, loading_block, named, rem,
-    tabs as kit_tabs, warning,
+    ActiveLook as _, AloudExt as _, Dress as _, Glyph, alarm, button, choice, icon, icon_button, loading_block, named,
+    rem, tabs as kit_tabs,
 };
 
 use crate::{DECKS, GOALS, desk::Desk, screen::show, transfer};
@@ -76,13 +76,13 @@ pub fn not_read(desk: &Entity<Desk>, cx: &App) -> Option<AnyElement> {
             desk.update(cx, |desk, cx| desk.read_again(cx));
         });
         let part = div().flex().flex_col().items_start().gap(rem(0.5));
-        return Some(part.child(warning(failure.clone(), cx)).child(again).into_any_element());
+        return Some(part.child(alarm(failure.clone(), cx)).child(again).into_any_element());
     }
     (!read.is_read).then(|| loading_block("Loading your review queue", cx).into_any_element())
 }
 
 /// What came of the last thing the learner did, along the bottom of the window.
-pub fn notice(desk: &Entity<Desk>, cx: &App) -> Option<Named> {
+pub fn notice(desk: &Entity<Desk>, cx: &App) -> Option<impl IntoElement + use<>> {
     let (notice, of) = (desk.read(cx).notice.clone()?, cx.colours());
     let (role, colour, glyph) = if notice.is_problem {
         (Role::Alert, of.amber, Glyph::Alert)
@@ -96,22 +96,21 @@ pub fn notice(desk: &Entity<Desk>, cx: &App) -> Option<Named> {
             cx.notify();
         });
     });
-    Some(
-        named("notice", role, notice.words.clone())
-            .flex_none()
-            .flex()
-            .items_center()
-            .gap(rem(0.34))
-            .px(rem(1.0))
-            .py(rem(0.35))
-            .border_t_1()
-            .border_color(of.line)
-            .bg(of.paper)
-            .ui(0.5769, cx)
-            .child(div().flex_none().text_color(colour).child(icon(glyph)))
-            .child(div().flex_1().min_w_0().child(notice.words))
-            .child(dismiss),
-    )
+    let line = named("notice", role, notice.words.clone())
+        .flex_none()
+        .flex()
+        .items_center()
+        .gap(rem(0.34))
+        .px(rem(1.0))
+        .py(rem(0.35))
+        .border_t_1()
+        .border_color(of.line)
+        .bg(of.paper)
+        .ui(0.5769, cx)
+        .child(div().flex_none().text_color(colour).child(icon(glyph)))
+        .child(div().flex_1().min_w_0().child(notice.words))
+        .child(dismiss);
+    Some(if notice.is_problem { line.aloud_at_once() } else { line.aloud() })
 }
 
 /// How long ago something was, in days.

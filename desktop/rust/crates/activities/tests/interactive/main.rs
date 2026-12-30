@@ -3,6 +3,7 @@
 
 #[path = "../bench/mod.rs"]
 mod bench;
+mod simulation;
 mod sort_board;
 mod state_machine;
 
@@ -58,6 +59,11 @@ impl Bench {
             window.pointer_down(from, MouseButton::Left, cx);
             window.pointer_move(to, Some(MouseButton::Left), cx);
         });
+    }
+
+    /// Goes on with what is held.
+    fn hold_on(&mut self, to: Point<Pixels>) {
+        self.theatre.studio.act(&self.stage, |window, cx| window.pointer_move(to, Some(MouseButton::Left), cx));
     }
 
     fn let_go(&mut self, at: Point<Pixels>) {

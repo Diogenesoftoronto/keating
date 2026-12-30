@@ -7,7 +7,7 @@ use keating_contracts::{
 };
 use keating_kit::{ActiveLook as _, Colours};
 
-use super::{
+use crate::{
     outline::outline,
     pen::{Face, From, Pen, Tints, at, mix, stroke},
 };

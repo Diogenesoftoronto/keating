@@ -8,7 +8,7 @@ use keating_contracts::{
     interactive::sort_board::{End, Layout, Place, SortBoard, SortRun},
 };
 
-use crate::interactive::pen::{Face, From, at, distance, face};
+use crate::pen::{Face, From, at, distance, face};
 
 pub(super) const NAME: Face = face(12.5).strong();
 pub(super) const SMALL: Face = face(10.5);

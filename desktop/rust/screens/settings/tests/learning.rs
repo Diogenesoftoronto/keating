@@ -2,7 +2,7 @@
 
 use gpui::{Window, px, size, test::TestQueryExt as _};
 use keating_contracts::{
-    learning::{state::Belief, words::Signal},
+    learning::{LEARNER_STATE, state::Belief, words::Signal},
     message::Message,
     profile::Profile,
     pursuit::Status,
@@ -192,6 +192,22 @@ fn a_learner_reads_what_keating_remembers_and_has_it_forgotten() {
             let belief = Belief { category, value, is_explicit, evidence, confidence: None, conversation };
             learning.remember(belief, Some("lesson")).await.unwrap();
         }
+        // An older version kept this one without looking for it in what the learner wrote.
+        let mut state = learning.all(LEARNER_STATE).await.unwrap().remove(0);
+        let note = json!({
+            "id": "old", "category": "motivation", "value": "Wants to pass an exam", "source": "explicit",
+            "evidence": "The learner has an exam in June.", "confidence": 1, "updatedAt": 1,
+        });
+        state["profileBeliefs"].as_array_mut().unwrap().push(note);
+        learning.put(LEARNER_STATE, state).await.unwrap();
+        let steps = json!([
+            { "id": "a", "title": "Say what a spring tide is", "kind": "concept", "status": "done" },
+            { "id": "b", "title": "Plan a trip around low water", "kind": "project", "status": "not_started" },
+        ]);
+        let goal = json!({
+            "id": "tides", "title": "Read a tide table", "status": "active", "steps": steps, "createdAt": 1,
+        });
+        learning.save_goal(goal, Some("lesson")).await.unwrap();
     });
     theatre.studio.act(&stage, |_, cx| {
         let pursuit = json!([{
@@ -207,6 +223,11 @@ fn a_learner_reads_what_keating_remembers_and_has_it_forgotten() {
     theatre.studio.click(&stage, "Where from: Recursion");
     theatre.studio.photograph_both(&stage, "settings-memory");
 
+    theatre.studio.click(&stage, "Remove the goal: Read a tide table");
+    theatre.until(&stage, "no goal", |window, _| !has(window, "Goals from your lessons"));
+    assert!(theatre.run(store.learning().goals()).unwrap().is_empty());
+    theatre.studio.click(&stage, "Forget: Wants to pass an exam");
+    theatre.until(&stage, "no old note", |window, _| !has(window, "Forget: Wants to pass an exam"));
     theatre.studio.click(&stage, "Forget: Sailing");
     theatre.until(&stage, "one note less", |window, _| !has(window, "Forget: Sailing"));
     theatre.studio.click(&stage, "Forget: Build a compiler");

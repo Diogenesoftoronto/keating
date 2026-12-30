@@ -21,7 +21,7 @@ use keating_tutor::{
 use crate::{
     own_models::OwnModels,
     parts::{actions, editor, entry, landing, sentence},
-    rows::{rows, status},
+    rows::{outcome, rows, status},
     servers::Servers,
 };
 
@@ -295,7 +295,7 @@ impl Providers {
         editor(cx)
             .child(text_field(format!("{} API key", provider.name), &self.key).disabled(is_busy))
             .child(actions(buttons))
-            .children(result.into_iter().chain(problem).map(|(dot, sentence)| status(dot, sentence, cx)))
+            .children(result.into_iter().chain(problem).map(|(dot, sentence)| outcome(dot, sentence, cx)))
             .when(has_key, |this| this.child(shown_switch(&provider.id, cx)))
             .child(catalogue)
     }

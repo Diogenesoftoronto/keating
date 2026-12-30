@@ -8,8 +8,8 @@ use keating_contracts::{
 use keating_kit::{ActiveLook as _, Colours};
 
 use super::plan::{END, Field, Groups, LEADING, Laid, NAME, Picture, SMALL, Sheet, Track};
-use crate::interactive::{
-    art,
+use crate::{
+    interactive::art,
     pen::{From, Pen, Stroke, Tints, at, distance, face, stroke},
 };
 

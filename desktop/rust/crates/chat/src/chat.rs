@@ -718,7 +718,9 @@ impl Chat {
         );
         let trigger = button("model", now.name().to_owned()).ghost().after(Glyph::Chev);
         let trigger = if self.subject.is_some() { trigger.small() } else { trigger };
-        Some(menu("models", "Who answers", trigger, entries))
+        // Models that came out since stand there a moment later.
+        let look = |cx: &mut App| models::refresh(false, cx).detach();
+        Some(menu("models", "Who answers", trigger, entries).on_open(look))
     }
 
     /// The learner's other chats about the same thing, for the head of the pane. `what` is it called in a sentence,

@@ -12,7 +12,7 @@ use keating_store::portable::{Added, Exported, FILE_NAME};
 
 use crate::{
     parts::sentence,
-    rows::{row, rows, status},
+    rows::{outcome, row, rows},
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -148,7 +148,7 @@ impl Render for YourData {
             .drag_over::<ExternalPaths>(move |style, _, _, _| style.bg(of.wash))
             .on_drop(drop)
             .child(rows([export.into_any_element(), import.into_any_element()], cx))
-            .children(self.notice.clone().map(|(state, told)| status(state, told, cx)))
+            .children(self.notice.clone().map(|(state, told)| outcome(state, told, cx)))
             .child(sentence(
                 "The file is the one of the web app, so you can go on there with what you have here, and the other way \
                  round. Whoever has it can read your conversations, so keep it where only you can.",

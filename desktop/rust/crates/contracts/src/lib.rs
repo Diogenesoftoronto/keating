@@ -26,6 +26,7 @@ pub mod pursuit;
 pub mod question;
 pub mod quote_draft;
 pub mod review_notice;
+pub mod scale;
 pub mod session;
 pub mod session_list;
 pub mod srs;

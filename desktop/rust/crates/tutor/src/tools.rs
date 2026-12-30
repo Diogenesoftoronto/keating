@@ -1,5 +1,6 @@
 //! The tools of a lesson. Their names, words, schemas and risks are those of
-//! the web app, recorded in `desktop/contract/tools.json`.
+//! the web app, recorded in `desktop/contract/tools.json`. Only the words
+//! about pages in HTML differ, because this app opens them in a browser.
 //!
 //! As there, the model is not offered tools for making quizzes and decks: it
 //! writes those in the lesson language. Neither are there tools to look up the
@@ -26,6 +27,7 @@ use crate::{
 
 mod grading;
 mod learner;
+mod pages;
 mod workspace;
 
 #[derive(Deserialize)]
@@ -42,7 +44,13 @@ static RECORDED: LazyLock<HashMap<String, Recorded>> = LazyLock::new(|| {
     }
     let file = include_str!("../../../../contract/tools.json");
     let file: File = serde_json::from_str(file).expect("the recorded tools can be read");
-    file.tools.into_iter().map(|tool| (tool.text.name.clone(), tool)).collect()
+    let reword = |mut tool: Recorded| {
+        for (there, here) in pages::WORDS {
+            tool.text.description = tool.text.description.replace(there, here);
+        }
+        (tool.text.name.clone(), tool)
+    };
+    file.tools.into_iter().map(reword).collect()
 });
 
 /// The tool with this name in the web app, done by a Rust function.
@@ -71,6 +79,8 @@ pub fn of_a_lesson(store: &Store) -> Vec<Arc<dyn Tool>> {
         recorded("set_learner_goal", store, learner::set_goal),
         recorded("update_goal_step", store, learner::update_goal_step),
         recorded("revise_study_plan", store, learner::revise_study_plan),
+        recorded("animate", store, pages::animate),
+        recorded("interactive_page", &(), pages::interactive_page),
     ]
 }
 
@@ -233,6 +243,49 @@ mod tests {
                 )
             })
         });
+    }
+
+    #[test]
+    fn every_word_of_the_web_app_that_is_not_true_here_is_still_there_to_be_changed() {
+        let web: Value = serde_json::from_str(include_str!("../../../../contract/tools.json")).unwrap();
+        let web: Vec<_> = web["tools"].as_array().unwrap().iter().map(|tool| tool["description"].to_string()).collect();
+        for (there, here) in pages::WORDS {
+            let written = Value::from(there).to_string();
+            let count: usize = web.iter().map(|words| words.matches(written.trim_matches('"')).count()).sum();
+            assert_eq!(count, 1, "{there}");
+            assert!(RECORDED.values().any(|tool| tool.text.description.contains(here)), "{here}");
+        }
+        for untrue in ["inline in the chat", "next message", "chat column", "to tutor", "what was sent"] {
+            let tool = RECORDED.values().find(|tool| tool.text.description.contains(untrue));
+            assert!(tool.is_none(), "{untrue}: {}", tool.unwrap().text.name);
+        }
+    }
+
+    #[tokio::test]
+    async fn the_result_of_a_page_is_copied_and_a_page_without_one_is_refused() {
+        let folder = tempfile::tempdir().unwrap();
+        let store = Arc::new(Memory::default()).store(folder.path());
+        let mut page =
+            json!({ "title": "Tides", "description": "Shows how the moon pulls the sea.", "html": "<p>Sea</p>" });
+        let ready =
+            "The interactive page “Tides” is ready. The learner opens it in their browser from the card in the chat.";
+        let answered = answer(&store, "interactive_page", &page, &[]).await;
+        assert_eq!(answered["text"], ready);
+        assert_eq!(answered["keating-interactive"]["html"], page["html"]);
+
+        page["purpose"] = "exercise".into();
+        let refused = answer(&store, "interactive_page", &page, &[]).await;
+        assert!(
+            refused["error"].as_str().unwrap().starts_with("A page with purpose \"exercise\" must call keating.share")
+        );
+
+        page["html"] = "<button onclick='keating.share({})'>Done</button>".into();
+        let answered = answer(&store, "interactive_page", &page, &[]).await;
+        assert_eq!(
+            answered["text"],
+            format!("{ready} They copy their result there and paste it into a message to you.")
+        );
+        assert_eq!(answered["keating-interactive"]["purpose"], "exercise");
     }
 
     /// Knows only the tides.

@@ -10,7 +10,7 @@ use gpui::{
 };
 use keating_frame::{ActiveKeating as _, Place, leave, sentence, work};
 use keating_kit::{
-    ActiveLook as _, Dress as _, Glyph, app_bar, button, dress, empty, heading, icon_button, rem, text_area, warning,
+    ActiveLook as _, Dress as _, Glyph, alarm, app_bar, button, dress, empty, heading, icon_button, rem, text_area,
     words,
 };
 use serde_json::Value;
@@ -146,7 +146,7 @@ impl Render for CheckView {
                                 "Keating answers in the lesson. The check stays here until you mark it complete.",
                             ),
                         )
-                        .children(self.problem.clone().map(|problem| warning(problem, cx)))
+                        .children(self.problem.clone().map(|problem| alarm(problem, cx)))
                         .child(
                             div()
                                 .flex()

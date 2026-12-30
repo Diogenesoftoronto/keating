@@ -130,50 +130,70 @@ pub async fn revise_study_plan(store: Store, call: Call) -> Result<Outcome> {
     Ok(outcome)
 }
 
-/// Topics for which the web app knows more than their name: what to know
-/// before, what is often mistaken, and what it leads to.
-const KNOWN: [(&str, &str, &str, &str, &str); 4] = [
-    (
-        "derivative",
-        "Derivative",
-        "functions, limits, slope",
-        "A derivative is not just plugging into a formula; it is an instantaneous rate of change.",
-        "motion",
-    ),
-    (
-        "entropy",
-        "Entropy",
-        "probability, energy, microstate vs macrostate",
-        "Entropy is not simply 'chaos'; it is a count of compatible arrangements.",
-        "information theory",
-    ),
-    (
-        "bayes",
-        "Bayes' Rule",
-        "conditional probability, fractions, base rates",
-        "A highly accurate test can still produce many false positives.",
-        "diagnostics",
-    ),
-    (
-        "recursion",
-        "Recursion",
-        "functions, call stack, conditional branching",
-        "Stack overflow is not the same as infinite recursion; it is the consequence of unbounded recursion hitting \
-         memory limits.",
-        "mathematical induction",
-    ),
-];
+/// What the web app knows of a topic: `resolveTopic` in `web/src/keating/core.ts`.
+pub struct Topic {
+    pub title: String,
+    pub summary: String,
+    /// What to know before.
+    before: String,
+    /// What is often mistaken.
+    mistake: String,
+    leads_to: String,
+}
+
+impl Topic {
+    pub fn of(name: &str) -> Self {
+        let slug = topic::slug(name);
+        let known = match slug.strip_suffix("-rule").unwrap_or(&slug) {
+            "derivative" => [
+                "Derivative",
+                "The derivative measures how a quantity changes at an instant.",
+                "functions, limits, slope",
+                "A derivative is not just plugging into a formula; it is an instantaneous rate of change.",
+                "motion",
+            ],
+            "entropy" => [
+                "Entropy",
+                "Entropy tracks how many micro-configurations are compatible with what we observe macroscopically.",
+                "probability, energy, microstate vs macrostate",
+                "Entropy is not simply 'chaos'; it is a count of compatible arrangements.",
+                "information theory",
+            ],
+            "bayes" => [
+                "Bayes' Rule",
+                "Bayes' rule updates beliefs when new evidence arrives.",
+                "conditional probability, fractions, base rates",
+                "A highly accurate test can still produce many false positives.",
+                "diagnostics",
+            ],
+            "recursion" => [
+                "Recursion",
+                "Recursion solves a problem by having a function call itself on a smaller subproblem until it reaches a \
+                 base case.",
+                "functions, call stack, conditional branching",
+                "Stack overflow is not the same as infinite recursion; it is the consequence of unbounded recursion \
+                 hitting memory limits.",
+                "mathematical induction",
+            ],
+            _ => {
+                let title = topic::title(name);
+                return Self {
+                    summary: format!("{title} taught through intuition first, then structure, then transfer."),
+                    before: "basic vocabulary, one motivating example".to_owned(),
+                    mistake: format!("{title} is not just a slogan; it has structure, assumptions, and trade-offs."),
+                    leads_to: "comparison".to_owned(),
+                    title,
+                };
+            }
+        };
+        let [title, summary, before, mistake, leads_to] = known.map(str::to_owned);
+        Self { title, summary, before, mistake, leads_to }
+    }
+}
 
 /// Steps for a goal that came without any: understand, practise, build, explain.
 fn usual_steps(goal: &str, topic: &str) -> Value {
-    let slug = topic::slug(topic);
-    let known = KNOWN.iter().find(|(known, ..)| slug.strip_suffix("-rule").unwrap_or(&slug) == *known);
-    let title = topic::title(topic);
-    let general = format!("{title} is not just a slogan; it has structure, assumptions, and trade-offs.");
-    let (topic, before, mistake, leads_to) = known.map_or(
-        (title.as_str(), "basic vocabulary, one motivating example", general.as_str(), "comparison"),
-        |(_, title, before, mistake, leads_to)| (title, before, mistake, leads_to),
-    );
+    let Topic { title: topic, before, mistake, leads_to, .. } = Topic::of(topic);
     json!([
         {
             "title": format!("Foundations of {topic}"),

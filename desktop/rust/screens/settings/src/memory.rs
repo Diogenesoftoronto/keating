@@ -8,12 +8,13 @@ use gpui::{
 };
 use keating_contracts::{
     learning::{
-        CARD_REVIEWS, FEEDBACK, QUESTION_CHECKS, QUIZ_RESULTS,
+        CARD_REVIEWS, FEEDBACK, GOALS, QUESTION_CHECKS, QUIZ_RESULTS,
         forget::Thing,
+        goals::progress,
         profile::{self, Evidence, Kind},
         state,
     },
-    pursuit::{Pursuit, Source},
+    pursuit::{self, Pursuit},
     time, topic,
 };
 use keating_core::failure::Result;
@@ -26,7 +27,7 @@ use serde_json::Value;
 
 use crate::{
     parts::{actions, part},
-    rows::{rows, status},
+    rows::{outcome, rows},
 };
 
 /// So many things that say something about a topic are listed.
@@ -36,6 +37,8 @@ const MOST_SOURCES: usize = 20;
 #[derive(Default)]
 struct Known {
     notes: Vec<Value>,
+    /// Goals that the learner made with the tutor.
+    goals: Vec<Value>,
     topics: Vec<Topic>,
 }
 
@@ -98,7 +101,7 @@ async fn read(store: &Store) -> Result<Known> {
     topics.sort_by(|left, right| last(right).total_cmp(&last(left)));
     let mut notes = record["profileBeliefs"].as_array().cloned().unwrap_or_default();
     notes.reverse();
-    Ok(Known { notes, topics })
+    Ok(Known { notes, goals: learning.goals().await?, topics })
 }
 
 fn day(moment: f64) -> String {
@@ -215,8 +218,8 @@ impl Memory {
                     page.notice = Some((Status::Good, "Forgotten".into()));
                     cx.notify();
                 }));
-            let quote = pursuit.evidence.as_deref().unwrap_or_default();
-            remembered("What you work on", &pursuit.title, false, quote, pursuit.updated_at as f64, forget, cx)
+            let source = Source::Noticed(pursuit.evidence.as_deref().unwrap_or_default());
+            remembered("What you work on", &pursuit.title, source, pursuit.updated_at as f64, forget, cx)
         });
         let pursuits: Vec<_> = pursuits.collect();
         let notes = known.notes.iter().enumerate().map(|(index, note)| {
@@ -235,8 +238,13 @@ impl Memory {
                 .on_click(cx.listener(move |page, _, _, cx| {
                     page.forget(Forgotten::Note(this.clone()), "Forgotten", cx);
                 }));
+            let source = match text("source") {
+                _ if !state::is_quoted(note) => Source::Unchecked,
+                "explicit" => Source::Said(text("evidence")),
+                _ => Source::Noticed(text("evidence")),
+            };
             let at = note["updatedAt"].as_f64().unwrap_or_default();
-            remembered(kind, text("value"), text("source") == "explicit", text("evidence"), at, forget, cx)
+            remembered(kind, text("value"), source, at, forget, cx)
         });
         let entries: Vec<_> = notes.chain(pursuits).collect();
         if entries.is_empty() {
@@ -244,6 +252,41 @@ impl Memory {
             return div().p(rem(0.55)).framed(of.line_soft).child(hint(sentence, cx)).into_any_element();
         }
         named("notes", Role::List, "What Keating noted about you").child(rows(entries, cx)).into_any_element()
+    }
+
+    /// The goals from lessons, with how far each is. Nothing when there are none.
+    fn goals(&self, known: &Known, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let goals = known.goals.iter().enumerate().map(|(index, goal)| {
+            let title = goal["title"].as_str().unwrap_or_default();
+            let way = progress(goal);
+            let steps = if way.total == 1 { "step" } else { "steps" };
+            let last = day(goal["updatedAt"].as_f64().unwrap_or_default());
+            let about = format!("{} of {} {steps} done · {last}", way.done, way.total);
+            let id = goal["id"].as_str().unwrap_or_default().to_owned();
+            let remove = button(("remove-goal", index), "Remove")
+                .named(format!("Remove the goal: {title}"))
+                .ghost()
+                .small()
+                .on_click(cx.listener(move |page, _, _, cx| {
+                    page.forget(Forgotten::Goal(id.clone()), "Goal removed", cx);
+                }));
+            let title = words(title.to_owned()).ui(0.6, cx).font_weight(dress::SEMIBOLD).line_height(relative(1.4));
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap(rem(0.4))
+                .p(rem(0.5))
+                .child(div().flex_1().min_w(rem(9.0)).child(title).child(hint(about, cx)))
+                .child(remove)
+                .into_any_element()
+        });
+        let goals: Vec<_> = goals.collect();
+        (!goals.is_empty()).then(|| {
+            let list = named("goals", Role::List, "Goals from your lessons").child(rows(goals, cx));
+            let about = "The tutor is told of them when a lesson begins, and helps you with the next step.";
+            part("remembered-goals", "Goals from your lessons", about, None, cx).child(list).into_any_element()
+        })
     }
 
     fn topics(&self, known: &Known, cx: &mut Context<Self>) -> AnyElement {
@@ -360,6 +403,7 @@ impl Memory {
 /// Something to forget, for work that outlives the page.
 enum Forgotten {
     Note(Value),
+    Goal(String),
     Topic(String),
     Everything,
 }
@@ -367,6 +411,7 @@ enum Forgotten {
 impl Forgotten {
     async fn go(&self, store: &Store) -> Result<()> {
         let thing = match self {
+            Self::Goal(id) => return store.learning().remove(GOALS, id).await,
             Self::Note(note) => Thing::Note(note),
             Self::Topic(name) => Thing::Topic(name),
             Self::Everything => Thing::Everything,
@@ -378,28 +423,44 @@ impl Forgotten {
 /// What Keating noticed that the learner works on. What they named themselves stands in their profile.
 fn observed(cx: &App) -> Vec<Pursuit> {
     let mut pursuits = declared(cx).pursuits();
-    pursuits.retain(|pursuit| pursuit.source == Source::Observed);
+    pursuits.retain(|pursuit| pursuit.source == pursuit::Source::Observed);
     pursuits
 }
 
 fn forget_pursuits(is_it: impl Fn(&Pursuit) -> bool, cx: &mut App) {
     let mut pursuits = declared(cx).pursuits();
-    pursuits.retain(|pursuit| pursuit.source != Source::Observed || !is_it(pursuit));
+    pursuits.retain(|pursuit| pursuit.source != pursuit::Source::Observed || !is_it(pursuit));
     change_profile(|profile| profile.set("pursuits", serde_json::to_value(pursuits).unwrap_or_default()), cx);
+}
+
+/// Where a note came from, with the learner's own words.
+enum Source<'a> {
+    Said(&'a str),
+    Noticed(&'a str),
+    /// Older versions kept what the tutor wrote without comparing it with the learner's messages.
+    Unchecked,
 }
 
 /// One thing that Keating noted, with the words it came from.
 fn remembered(
     kind: &'static str,
     value: &str,
-    is_said: bool,
-    quote: &str,
+    source: Source,
     at: f64,
     forget: impl IntoElement,
     cx: &App,
 ) -> AnyElement {
     let of = cx.colours();
-    let from = if is_said { "You said so" } else { "Keating noticed it" };
+    let (from, quote) = match source {
+        Source::Said(quote) => ("You said so", quote.trim()),
+        Source::Noticed(quote) => ("Keating noticed it", quote.trim()),
+        Source::Unchecked => ("", ""),
+    };
+    let about = match source {
+        Source::Unchecked => "Keating noted this before notes had to quote you. It may be wrong.".to_owned(),
+        _ if quote.is_empty() => String::new(),
+        _ => format!("“{quote}”"),
+    };
     let from = [from.to_owned(), day(at)].into_iter().filter(|text| !text.is_empty()).collect::<Vec<_>>().join(" · ");
     div()
         .flex()
@@ -416,9 +477,8 @@ fn remembered(
                 .gap(rem(0.12))
                 .child(div().mono(0.49, cx).text_color(of.ink_soft).child(kind))
                 .child(words(value.to_owned()).ui(0.6, cx).font_weight(dress::SEMIBOLD).line_height(relative(1.4)))
-                .when(!quote.trim().is_empty(), |this| {
-                    let quote = format!("“{}”", quote.trim());
-                    this.child(words(quote).ui(0.56, cx).line_height(relative(1.45)).text_color(of.ink_soft))
+                .when(!about.is_empty(), |this| {
+                    this.child(words(about).ui(0.56, cx).line_height(relative(1.45)).text_color(of.ink_soft))
                 })
                 .child(hint(from, cx)),
         )
@@ -448,12 +508,13 @@ impl Render for Memory {
         let of_topics = "What your answers, reviews and remarks say, and where each of them came from. Forgetting a \
                          topic removes them.";
         let page = page
+            .children(self.goals(&known, cx))
             .child(part("remembered-notes", "Notes about you", about, None, cx).child(self.notes(&known, cx)))
             .child(
                 part("remembered-topics", "Topics you worked on", of_topics, None, cx).child(self.topics(&known, cx)),
             )
-            .children(self.failure.clone().map(|failure| status(Status::Bad, failure, cx)))
-            .children(self.notice.clone().map(|(state, sentence)| status(state, sentence, cx)))
+            .children(self.failure.clone().map(|failure| outcome(Status::Bad, failure, cx)))
+            .children(self.notice.clone().map(|(state, sentence)| outcome(state, sentence, cx)))
             .child(div().flex().child(forget))
             .children(self.question(cx));
         self.known = Some(known);

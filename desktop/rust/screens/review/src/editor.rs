@@ -15,7 +15,7 @@ use keating_contracts::learning::cards::{Card, Sides};
 use keating_core::failure::{Failure, Result, told};
 use keating_frame::{ActiveKeating as _, files, sentence, work};
 use keating_kit::{
-    ActiveLook as _, Dress as _, Glyph, button, confirm, hint, named, rem, sheet, text_area, text_field, warning,
+    ActiveLook as _, Dress as _, Glyph, alarm, button, confirm, hint, named, rem, sheet, text_area, text_field,
 };
 
 use crate::{
@@ -307,7 +307,7 @@ impl Render for Editor {
                     editor.save(false, window, cx);
                 }
             }))
-            .children(self.problem.clone().map(|problem| warning(problem, cx)))
+            .children(self.problem.clone().map(|problem| alarm(problem, cx)))
             .child(self.side(Side::Front, cx))
             .child(self.side(Side::Back, cx))
             .child(hint(about, cx))

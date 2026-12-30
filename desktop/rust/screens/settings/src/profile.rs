@@ -33,7 +33,7 @@ use keating_tutor::prompt;
 use crate::{
     parts::{actions, answer, beside, sentence as plain},
     reading::reading,
-    rows::{Sought, row, rows, saved_hint, status},
+    rows::{Sought, outcome, row, rows, saved_hint},
     screen::ZOOM,
 };
 
@@ -548,7 +548,7 @@ impl Profile {
             }));
         let repeated = self.repeated.as_ref().map(|language| {
             let sentence = format!("{language} is already in your list. Each language can only appear once.");
-            status(Status::Bad, sentence, cx)
+            outcome(Status::Bad, sentence, cx)
         });
         let others = div().flex().flex_col().items_start().gap(rem(0.45)).children(rows).children(repeated).child(add);
         vec![
@@ -1083,7 +1083,7 @@ impl Render for Profile {
             .child(div().child(heading(3, title, cx)).child(plain(about, cx)))
             .children(answers)
             .child(match &self.notice {
-                Some((state, sentence)) => status(*state, sentence.clone(), cx).into_any_element(),
+                Some((state, sentence)) => outcome(*state, sentence.clone(), cx).into_any_element(),
                 None => saved_hint(cx).into_any_element(),
             });
         let view = cx.weak_entity();

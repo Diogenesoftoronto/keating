@@ -3,7 +3,7 @@
 //! With the pointer: drag a thing, or press it once, choose a place and press again. With the keyboard: Enter, the
 //! arrow keys, and Enter. Escape leaves a thing where it was. A screen reader hears where it would go.
 
-use std::{cell::Cell, rc::Rc, time::Duration};
+use std::time::Duration;
 
 use gpui::{
     App, Bounds, ClickEvent, Context, CursorStyle, DispatchPhase, ElementId, IntoElement, KeyDownEvent, MouseButton,
@@ -15,10 +15,8 @@ use gpui::{
 };
 use keating_contracts::document::chart::{Area, Point};
 
-use super::{
-    desk::{Desk, Kind, Said},
-    pen::{at, distance, zoom},
-};
+use super::desk::{Desk, Kind, Said};
+use crate::pen::{Ground, at, distance};
 
 /// A press that slips by less than this is not a drag.
 const SLIP: f32 = 4.0;
@@ -32,23 +30,11 @@ pub(crate) fn keys(what: &str) -> String {
     format!("Without dragging: press Enter on {what}, choose its place with the arrow keys, and press Enter again.")
 }
 
-/// Where a drawing stands in the window, and how large a pixel of the web app is there.
-#[derive(Clone, Default)]
-pub(crate) struct Ground(Rc<Cell<(Bounds<Pixels>, f32)>>);
-
-impl Ground {
-    fn spot(&self, position: gpui::Point<Pixels>) -> Point {
-        let (bounds, zoom) = self.0.get();
-        let from_corner = position - bounds.origin;
-        at(f32::from(from_corner.x) / zoom, f32::from(from_corner.y) / zoom)
-    }
-
-    /// Whether a spot is on the drawing, or close to it.
-    fn is_near(&self, spot: Point) -> bool {
-        let (bounds, zoom) = self.0.get();
-        let is_within = |spot: f32, length: Pixels| (-REACH..=f32::from(length) / zoom + REACH).contains(&spot);
-        is_within(spot.x, bounds.size.width) && is_within(spot.y, bounds.size.height)
-    }
+/// Whether a spot is on the drawing, or close to it.
+fn is_near(ground: &Ground, spot: Point) -> bool {
+    let is_within = |spot: f32, length: f32| (-REACH..=length + REACH).contains(&spot);
+    let size = ground.size();
+    is_within(spot.x, size.width) && is_within(spot.y, size.height)
 }
 
 /// Lets a thing slide to a new place. What is in the hand is there at once.
@@ -187,7 +173,7 @@ impl<K: Holding> Desk<K> {
     pub fn watch(&self, cx: &Context<Self>) -> impl IntoElement + use<K> {
         let (desk, ground) = (cx.weak_entity(), self.ground.clone());
         let place = move |bounds: Bounds<Pixels>, window: &mut Window, _: &mut App| {
-            ground.0.set((bounds, zoom(window)));
+            ground.set(bounds, window);
         };
         let listen = move |bounds: Bounds<Pixels>, (), window: &mut Window, _: &mut App| {
             let watching = desk.clone();
@@ -228,7 +214,7 @@ impl<K: Holding> Desk<K> {
 
     fn follow(&mut self, position: gpui::Point<Pixels>, is_down: bool, window: &mut Window, cx: &mut Context<Self>) {
         let pointer = self.ground.spot(position);
-        let is_near = self.ground.is_near(pointer);
+        let is_near = is_near(&self.ground, pointer);
         let Some(held) = self.kind.hand() else { return };
         let Hand::Pointer { at, from, is_pressed, has_moved, .. } = &mut held.hand else { return };
         // The button was let go where this window could not see it.

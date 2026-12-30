@@ -18,8 +18,8 @@ use keating_contracts::{
 use keating_core::failure::Failure;
 use keating_frame::{ActiveKeating as _, Place, everywhere, leave, sentence, work};
 use keating_kit::{
-    ActiveLook as _, Dress as _, Entry, Glyph, app_bar, button, card, dress, glyph, headline, hint, icon, icon_button,
-    item, key, menu, meter, named, rem, warning, words,
+    ActiveLook as _, AloudExt as _, Dress as _, Entry, Glyph, alarm, app_bar, button, card, dress, glyph, headline,
+    hint, icon, icon_button, item, key, menu, meter, named, rem, words,
 };
 
 use crate::{
@@ -411,6 +411,8 @@ impl RoundView {
                 .w_full()
                 .font_weight(weight)
                 .child(card_text(shown, side, size, cx).line_height(relative(1.5)))
+                // The keyboard stays where it is from one card to the next, so nothing else says what is on them.
+                .aloud()
         };
         let mark =
             icon_button("bookmark", Glyph::Bookmark, if is_marked { "Remove bookmark" } else { "Bookmark card" })
@@ -771,7 +773,7 @@ impl Render for RoundView {
                         .child(column().py(rem(0.5)).children(middle)),
                 )
                 .children(
-                    self.problem.clone().map(|problem| column().flex_none().pb(rem(0.4)).child(warning(problem, cx))),
+                    self.problem.clone().map(|problem| column().flex_none().pb(rem(0.4)).child(alarm(problem, cx))),
                 )
                 .children(bottom.map(|bottom| {
                     div()
