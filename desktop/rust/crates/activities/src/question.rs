@@ -77,8 +77,9 @@ impl QuestionView {
         Self { is_alone: true, is_locked: is_saved, is_saved, ..Self::new(question, answer, window, cx) }
     }
 
-    /// A question inside a quiz or a group, which decides when it is done.
-    pub(crate) fn new(question: Question, answer: Option<Answer>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    /// A question inside a quiz, a group or a page of its own, which decides when it is done. Listen to its
+    /// [`QuestionEvent`]s.
+    pub fn new(question: Question, answer: Option<Answer>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let draft = answer.map_or_else(|| Draft::new(&question), |answer| Draft::resume(&question, &answer));
         let mut fields = Vec::new();
         let answer = draft.answer(&question);
@@ -177,16 +178,18 @@ impl QuestionView {
         self.draft.is_ready(&self.question)
     }
 
-    pub(crate) fn set_locked(&mut self, is_locked: bool, cx: &mut Context<Self>) {
+    /// The answer can no longer be changed.
+    pub fn set_locked(&mut self, is_locked: bool, cx: &mut Context<Self>) {
         self.is_locked = is_locked;
         cx.notify();
     }
 
-    pub(crate) fn is_checked(&self) -> bool {
+    pub fn is_checked(&self) -> bool {
         self.is_checked
     }
 
-    pub(crate) fn set_checked(&mut self, is_checked: bool, cx: &mut Context<Self>) {
+    /// Marks what was right and what was wrong.
+    pub fn set_checked(&mut self, is_checked: bool, cx: &mut Context<Self>) {
         self.is_checked = is_checked;
         cx.notify();
     }

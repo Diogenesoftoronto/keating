@@ -32,7 +32,7 @@ use keating_contracts::{
 use keating_kit::{rem, still_prose, warning, words};
 
 pub use frame::{Frame, frame};
-pub use question::QuestionView;
+pub use question::{QuestionEvent, QuestionView};
 pub use quiz::QuizView;
 pub use spans::with_code;
 
