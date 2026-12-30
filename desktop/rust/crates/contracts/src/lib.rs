@@ -29,6 +29,7 @@ pub mod quote_draft;
 pub mod review_notice;
 pub mod session;
 pub mod session_list;
+pub mod sound;
 pub mod srs;
 pub mod text;
 pub mod time;

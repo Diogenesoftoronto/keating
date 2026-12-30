@@ -16,6 +16,6 @@ function withStored<T>(name: string, value: unknown, read: () => T): T {
 
 /** The choices about the interface that the Rust app has as well. */
 export function chosen(stored: unknown): unknown {
-  const { replyTypeface, reasoningLevel, showToolUi, showReasoning, autoExpandReasoning, webSearch } = withStored("keating_ui_settings", stored, loadKeatingUiSettings);
-  return { replyTypeface, reasoningLevel, showToolUi, showReasoning, autoExpandReasoning, webSearch };
+  const { replyTypeface, reasoningLevel, showToolUi, showReasoning, autoExpandReasoning, webSearch, visualEffects, sound } = withStored("keating_ui_settings", stored, loadKeatingUiSettings);
+  return { replyTypeface, reasoningLevel, showToolUi, showReasoning, autoExpandReasoning, webSearch, visualEffects, sound };
 }

@@ -15,8 +15,16 @@ fn choices_about_the_interface() {
     hold("ui-settings", |call, args, _| match call {
         "chosen" => gives({
             let settings = UiSettings::read(&args.get::<Value>(0)).to_value();
-            let names =
-                ["replyTypeface", "reasoningLevel", "showToolUi", "showReasoning", "autoExpandReasoning", "webSearch"];
+            let names = [
+                "replyTypeface",
+                "reasoningLevel",
+                "showToolUi",
+                "showReasoning",
+                "autoExpandReasoning",
+                "webSearch",
+                "visualEffects",
+                "sound",
+            ];
             names.map(|name| (name, settings[name].clone())).into_iter().collect::<std::collections::BTreeMap<_, _>>()
         }),
         _ => panic!("{call} is not written in Rust"),
