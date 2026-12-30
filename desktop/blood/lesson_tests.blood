@@ -1,0 +1,341 @@
+/// A lesson without a window: what a tutor writes, what a learner answers, and what is sent and kept.
+namespace keating
+
+const SCOPE: str = "3f0c-session:assistant-4-1787616000000"
+const AT: str = "2026-08-25T10:00:00.000Z"
+
+/// The document in a reply, which has to have one.
+priv fn document_in(reply: str) -> Document {
+    for segment in split_reply(reply, SCOPE, AT, false) { if segment is .Activity { document, .. } { return document.clone() } }
+    Document { id: "none", revision: 0, title: "", description: "", nodes: [], json: "{}" }
+}
+
+/// Each segment in a word or two.
+priv fn kinds(segments: Vec<Segment>) -> Vec<str> {
+    let all: Vec<str> = []
+    for segment in segments {
+        all.push(match segment {
+            .Prose { text } => "prose ${text.trim()}",
+            .Activity { document, whole } => "${document.nodes.len()} ${if whole { "whole" } else { "coming" }}",
+            .Broken { message } => "broken: $message",
+        })
+    }
+    all
+}
+
+test "a reply is split into words and cards" {
+    let card = "check = Question([{\"question\":\"Why?\",\"choices\":[\"A\",\"B\"],\"correctAnswer\":\"B\"}])\nroot = LearningSurface([check])\n"
+    assert kinds(split_reply("Look:\n\n```openui id=one\n$card```\nand go on.", SCOPE, AT, false)) == ["prose Look:", "1 whole", "prose and go on."]
+    // A fence inside of a text does not end the card, and other code is no card.
+    assert kinds(split_reply("```openui\nnote = Explanation(\"```\\nx\\n```\")\nroot = LearningSurface([note])\n```", SCOPE, AT, false)) == ["1 whole"]
+    assert kinds(split_reply("```js\nlet a = 1\n```", SCOPE, AT, false)) == ["prose ```js\nlet a = 1\n```"]
+    assert kinds(split_reply("```openui\nroot = LearningSurface([gone])\n```", SCOPE, AT, false)) == ["broken: OpenUI binding gone is unresolved."]
+    assert kinds(split_reply("```openui\nroot = LearningSurface([x])\nx = Explanation(fetch)\n```", SCOPE, AT, false)) == ["broken: OpenUI identifier fetch is not allowed."]
+}
+
+test "a card grows while it arrives" {
+    let whole = "```openui id=q\nnote = Explanation(\"Read this.\")\ncheck = Question([{\"question\":\"Why?\"}])\nroot = LearningSurface([note, check])\n```\n"
+    let most: u64 = 0
+    for end in 1..whole.len() {
+        let part = whole[..end].clone()
+        for segment in split_reply(part, SCOPE, AT, true) {
+            match segment {
+                .Activity { document, .. } => {
+                    // Nothing that was there goes away again.
+                    assert document.nodes.len() >= most
+                    most = document.nodes.len()
+                },
+                .Prose { text } => assert "```openui id=q".starts_with(text.trim()),
+                .Broken { message } => std.test.fail_msg(message),
+            }
+        }
+    }
+    assert most == 2
+}
+
+test "documents have the names that every Keating app gives them" {
+    // Taken from the web app: the hash of nothing, and documents with and without a name of their own.
+    assert short_hash("") == "ztntfp"
+    assert document_header(.Some("id=check lifecycle=resumable revision=3"), "s:m", 0).id == "openui-${short_hash("s:m:0")}-check"
+    assert document_header(.None, "s:m", 7).id == "openui-${short_hash("s:m::7")}"
+    let header = document_header(.Some("id=../x lifecycle=for-ever revision=-1"), "s:m", 0)
+    assert header.retention == "ephemeral" && header.revision == 0 && header.id == "openui-${short_hash("s:m:id=../x lifecycle=for-ever revision=-1:0")}"
+}
+
+priv fn only_question(reply: str) -> Question {
+    match document_in(reply).nodes[0] {
+        .Questions { questions, .. } | .Quiz { questions, .. } => questions[0].clone(),
+        _ => read_question(.Null),
+    }
+}
+
+priv fn asked(question: str) -> Question { only_question("```openui\nq = Quiz(\"quiz\", \"Tides\", [$question])\nroot = LearningSurface([q])\n```") }
+
+test "answers are marked as in every Keating app" {
+    let one = asked("{\"id\":\"moon\",\"type\":\"choice\",\"question\":\"What pulls?\",\"options\":[\"Moon\",\"Sun\"],\"correctAnswer\":\"moon\"}")
+    assert one.id == "quiz-moon" && one.correct == "quiz-moon-choice-1"
+    assert one.mark(one.response(Answer { chosen: ["quiz-moon-choice-1"] })) == .Right
+    assert one.mark(one.response(Answer { chosen: ["quiz-moon-choice-2"] })) == .Wrong
+    let several = asked("{\"id\":\"all\",\"type\":\"multi_select\",\"question\":\"Which?\",\"options\":[\"A\",\"B\",\"C\"],\"correctAnswers\":[\"A\",\"C\"]}")
+    assert several.mark(several.response(Answer { chosen: ["quiz-all-choice-3", "quiz-all-choice-1"] })) == .Right
+    assert several.mark(several.response(Answer { chosen: ["quiz-all-choice-1"] })) == .Wrong
+    let open = asked("{\"id\":\"why\",\"type\":\"short_answer\",\"question\":\"Why?\",\"correctAnswer\":\"Gravity\"}")
+    assert open.mark(open.response(Answer { text: " gravity " })) == .Right
+    assert open.mark(open.response(Answer { text: "it pulls" })) == .Waiting
+    assert open.mark(open.response(Answer {})) == .Wrong
+    let gaps = asked("{\"id\":\"g\",\"type\":\"fill_in\",\"question\":\"___ and ___\",\"blanks\":[{},{}],\"correctAnswers\":[\"ebb\",\"flow\"]}")
+    assert gaps.mark(gaps.response(Answer { blanks: ["Ebb", "flow "] })) == .Right
+    let slider = asked("{\"id\":\"s\",\"type\":\"slider\",\"question\":\"How many?\",\"min\":0,\"max\":10,\"step\":2,\"correctAnswer\":\"4\"}")
+    assert slider.mark(slider.response(Answer { text: "4.0" })) == .Right
+    assert slider.mark(slider.response(Answer { text: "6" })) == .Wrong
+    let pairs = asked("{\"id\":\"m\",\"type\":\"matching\",\"question\":\"Match\",\"items\":[\"high\",\"low\"],\"options\":[\"flood\",\"ebb\"],\"correctMatches\":[\"flood\",\"ebb\"]}")
+    assert pairs.matches == ["quiz-m-choice-1", "quiz-m-choice-2"]
+    // The answers stood beside their rows, so they are dealt anew.
+    assert (pairs.choices ?? [])[0].id != "quiz-m-choice-1"
+    assert pairs.mark(pairs.response(Answer { rows: ["quiz-m-choice-1", "quiz-m-choice-2"] })) == .Right
+    let steps = asked("{\"id\":\"o\",\"type\":\"ordering\",\"question\":\"Order\",\"items\":[\"one, then\",\"two\",\"three\"],\"correctAnswers\":[\"one, then\",\"two\",\"three\"]}")
+    assert steps.items != ["one, then", "two", "three"]
+    assert steps.mark(steps.response(Answer { order: ["one, then", "two", "three"] })) == .Right
+    assert steps.mark(steps.response(Answer { order: ["two", "one, then", "three"] })) == .Wrong
+}
+
+test "answers can be read back from a lesson" {
+    let questions = [
+        asked("{\"id\":\"a\",\"type\":\"ordering\",\"question\":\"Order\",\"items\":[\"one, then\",\"two\",\"one\"]}"),
+        asked("{\"id\":\"b\",\"type\":\"fill_in\",\"question\":\"___ ___\",\"blanks\":[{},{}]}"),
+        asked("{\"id\":\"c\",\"type\":\"matching\",\"question\":\"Match\",\"items\":[\"x\",\"y\"],\"options\":[\"P\",\"Q\"],\"requireReasons\":true}"),
+        asked("{\"id\":\"d\",\"type\":\"choice\",\"question\":\"?\",\"options\":[\"P\",\"Q\"]}"),
+    ]
+    let answers = [
+        Answer { order: ["one", "one, then", "two"] }, Answer { blanks: ["ebb", "flow, too"] },
+        Answer { rows: ["quiz-c-choice-2", "quiz-c-choice-1"], reasons: ["because", "so"] }, Answer { chosen: ["quiz-d-choice-2"] },
+    ]
+    for i in 0..questions.len() {
+        let response = questions[i].response(answers[i])
+        let kept = std.json.Value.parse("{\"questionId\":\"x\",\"answer\":${json_text(response.as_text())}}")?
+        assert questions[i].response(questions[i].restore(kept)).json("x") == response.json("x")
+        assert questions[i].response(questions[i].restore(std.json.Value.parse(response.json("x"))?)).json("x") == response.json("x")
+    }
+}
+
+priv fn some_model(dialect: Dialect) -> Model { Model { provider: "anthropic", id: "claude-x", name: "Claude X", dialect, base: "https://example.org", context: 1000, longest: 500 } }
+
+/// Feeds an answer in pieces of `size` bytes.
+priv fn streamed(dialect: Dialect, text: str, size: u64) -> Draft {
+    let draft = Draft.new()
+    let rest = std.bytes.Bytes.new()
+    let bytes = std.bytes.of_str(text)
+    let at: u64 = 0
+    while at < bytes.len() {
+        let end = std.num.min(at + size, bytes.len())
+        draft.take(dialect, bytes[at..end], mut rest)
+        at = end
+    }
+    draft.finish(dialect, mut rest)
+    draft
+}
+
+const ANTHROPIC_REPLY: str = r#"event: message_start
+data: {"type":"message_start","message":{"usage":{"input_tokens":12,"output_tokens":1,"cache_read_input_tokens":5}}}
+
+event: content_block_start
+data: {"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"","signature":""}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"Hm."}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"seal"}}
+
+data: {"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}}
+
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"Good 🌙"}}
+
+: a remark
+data: {"type":"content_block_start","index":2,"content_block":{"type":"tool_use","id":"t1","name":"grade_quiz","input":{}}}
+
+data: {"type":"content_block_delta","index":2,"delta":{"type":"input_json_delta","partial_json":"{\"result_id\":"}}
+
+data: {"type":"content_block_delta","index":2,"delta":{"type":"input_json_delta","partial_json":"\"r\"}"}}
+
+data: {"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":40}}
+
+data: {"type":"message_stop"}
+
+"#
+
+test "a reply of Anthropic's arrives in any pieces" {
+    let wanted = r#"{"role":"assistant","content":[{"type":"thinking","thinking":"Hm.","thinkingSignature":"seal"},{"type":"text","text":"Good 🌙"},{"type":"toolCall","id":"t1","name":"grade_quiz","arguments":{"result_id":"r"}}],"api":"anthropic-messages","provider":"anthropic","model":"claude-x","usage":{"input":12,"output":40,"cacheRead":5,"cacheWrite":0,"totalTokens":57,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"toolUse","timestamp":7}"#
+    for size in [1u64, 3, 17, 4096] {
+        let draft = streamed(.Anthropic, ANTHROPIC_REPLY, size)
+        assert draft.ending() == .Calls
+        assert draft.message(some_model(.Anthropic), 7, draft.ending(), "") == wanted
+    }
+}
+
+test "a reply of OpenAI's kind, and one that breaks off" {
+    let text = "data: {\"choices\":[{\"delta\":{\"role\":\"assistant\",\"content\":\"\"}}]}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"Hel\"}}]}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"lo\"}}]}\n\n"
+        .concat("data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"grade_quiz\",\"arguments\":\"\"}}]}}]}\n\ndata: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"{}\"}}]}}]}\n\n")
+    let broken = streamed(.OpenAi, text, 5)
+    assert broken.text() == "Hello" && broken.ending() == .Failed && broken.problem() == "The reply broke off before it was finished."
+    let whole = streamed(.OpenAi, text.concat("data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\ndata: {\"choices\":[],\"usage\":{\"prompt_tokens\":9,\"completion_tokens\":2,\"prompt_tokens_details\":{\"cached_tokens\":4}}}\n\ndata: [DONE]\n"), 11)
+    assert whole.ending() == .Calls && whole.calls()[0].id == "c1" && whole.calls()[0].arguments == "{}"
+    assert whole.message(some_model(.OpenAi), 1, .Calls, "").contains("\"input\":5,\"output\":2,\"cacheRead\":4")
+}
+
+test "a model is asked with the whole lesson, and no call is left without a result" {
+    let draft = streamed(.Anthropic, ANTHROPIC_REPLY, 4096)
+    let call = std.json.Value.parse(draft.message(some_model(.Anthropic), 7, .Calls, ""))?
+    let half = std.json.Value.parse(draft.message(some_model(.Anthropic), 8, .Stopped, INTERRUPTED))?
+    let brief = Brief { system: "Teach.", tools: lesson_tools() }
+    let first = std.json.Value.parse(learner_message("Hello", 1).raw)?
+    let result = std.json.Value.parse(tool_message(draft.calls()[0], "Recorded.", false, 8))?
+    let request = reply_request(some_model(.Anthropic), "sk-ant-x", brief, [first.clone(), call.clone(), result, half.clone()])
+    assert request.address == "https://example.org/v1/messages" && request.headers.contains("x-api-key: sk-ant-x")
+    let body = std.json.Value.parse(request.body ?? "")?
+    let turns = field_of(body, "messages")
+    assert turns.len() == 3 && text_at(turns.at(1)?, "role") == "assistant"
+    assert field_of(turns.at(1)?, "content").encode() == r#"[{"type":"thinking","thinking":"Hm.","signature":"seal"},{"type":"text","text":"Good 🌙"},{"type":"tool_use","id":"t1","name":"grade_quiz","input":{"result_id":"r"}}]"#
+    assert field_of(turns.at(2)?, "content").encode() == r#"[{"type":"tool_result","tool_use_id":"t1","content":"Recorded.","is_error":false,"cache_control":{"type":"ephemeral"}}]"#
+    // The learner went on without waiting for the tool.
+    let later = std.json.Value.parse(learner_message("Go on", 9).raw)?
+    let other = reply_request(some_model(.OpenAi), "k", brief, [first, call, later])
+    let said = field_of(std.json.Value.parse(other.body ?? "")?, "messages")
+    assert other.headers.contains("authorization: Bearer k")
+    assert [text_at(said.at(i)?, "role") for i in 0..said.len()] == ["system", "user", "assistant", "tool", "user"]
+}
+
+test "a quiz goes to the tutor, into the lesson and back" {
+    let reply = "```openui id=tides lifecycle=resumable\nq = Quiz(\"quiz\", \"Tides\", [{\"id\":\"moon\",\"type\":\"choice\",\"question\":\"What pulls?\",\"options\":[\"Moon\",\"Sun\"],\"correctAnswer\":\"Moon\"},{\"id\":\"why\",\"type\":\"short_answer\",\"question\":\"Why?\",\"correctAnswer\":\"Gravity\"}])\nroot = LearningSurface([q])\n```"
+    let document = document_in(reply)
+    let .Quiz { id, title, questions, .. } = document.nodes[0] else { return std.test.fail_msg("no quiz") }
+    let answers: std.Map<str, Answer> = std.Map.new()
+    answers.insert(questions[0].id.clone(), Answer { chosen: [questions[0].correct.clone()] })
+    answers.insert(questions[1].id.clone(), Answer { text: "It pulls the water." })
+    let lesson = Lesson.new("lesson-1", 1_787_616_000_000)
+    lesson.add(learner_message("Explain   the\ntides", 1_787_616_000_000))
+    lesson.add(learner_message(quiz_message(document, id, title, questions, answers, 61_400, 1_787_616_100_000), 1_787_616_100_000))
+    let .Some(done) = lesson.submission(document.id, "quiz") else { return std.test.fail_msg("not found again") }
+    assert done.title == "Quiz submitted" && done.items[0] == ("Total time", "1 min 1 s") && done.items[1] == ("Auto-scored", "1 of 2")
+    assert done.result.starts_with("quiz-") && done.result.ends_with("-result")
+    assert questions[1].restore(done.answers.lookup_str("quiz-why") ?? .Null).text == "It pulls the water."
+    // The tutor's verdicts are found again too, and only those for this quiz.
+    assert grade_quiz("{\"result_id\":${json_text(done.result)},\"grades\":[{\"question_id\":\"quiz-why\",\"verdict\":\"partial\"}]}", [done.result.clone()])? == "Recorded 1 open-ended grade(s)."
+    assert (try grade_quiz("{\"result_id\":\"other\",\"grades\":[{\"question_id\":\"x\",\"verdict\":\"correct\"}]}", [done.result.clone()])) is .Err(_)
+    let raw = "{\"role\":\"assistant\",\"content\":[{\"type\":\"toolCall\",\"id\":\"c\",\"name\":\"grade_quiz\",\"arguments\":{\"result_id\":${json_text(done.result)},\"grades\":[{\"question_id\":\"quiz-why\",\"verdict\":\"partial\",\"note\":\"Nearly.\"}]}}],\"timestamp\":3}"
+    lesson.add(read_message(std.json.Value.parse(raw)?))
+    let verdicts = lesson.verdicts(done.result)
+    assert verdicts.len() == 1 && verdicts[0].mark == .Partly && verdicts[0].note == "Nearly."
+    // Kept and read again, it is the same lesson.
+    let call = lesson.save()
+    let changes = field_of(std.json.Value.parse(call.params)?, "mutations")
+    let whole = field_of(changes.at(0)?, "value")
+    let .Some(again) = read_lesson(whole, []) else { return std.test.fail_msg("not read") }
+    assert again.title == "Explain the tides" && again.messages.len() == 3 && again.save().params == call.params
+    let entry_ = field_of(changes.at(1)?, "value")
+    assert text_at(entry_, "id") == "lesson-1" && number_at(entry_, "messageCount") == 3.0 && text_at(entry_, "createdAt") == "2026-08-25T00:00:00.000Z"
+    assert text_at(entry_, "preview").starts_with("Explain   the\ntides\nQuiz submitted\n")
+}
+
+test "what a lesson had and this app does not know stays in it" {
+    let text = r#"{"id":"s","title":"Named by hand","createdAt":"a","lastModified":"b","model":{"provider":"notorganic","id":"m","cost":{"tiers":[1]}},"thinkingLevel":"high","nativeSession":{"x":[1,2]},"messages":[{"role":"user","content":"old","timestamp":1,"extra":true},{"role":"custom","kind":"note"}]}"#
+    let value = std.json.Value.parse(text)?
+    let .Some(lesson) = read_lesson(value, providers([])) else { return std.test.fail_msg("not read") }
+    let kept = field_of(field_of(std.json.Value.parse(lesson.save().params)?, "mutations").at(0)?, "value")
+    assert same(kept, value, true)
+    assert lesson.messages[0].text == "old" && lesson.messages[1].from == .Other
+}
+
+test "whose key it is, and what the models are" {
+    let known = providers([("ANTHROPIC_BASE_URL", "http://127.0.0.1:9/"), ("OPENAI_BASE_URL", "http://example.org"), ("GROQ_BASE_URL", "https://groq.example/v1")])
+    assert [provider_of_key(key, known) ?? "?" for key in ["sk-ant-1", "sk-or-1", "sk-proj-1", "AIzaX", "gsk_1", "xai-1", "hello"]] == ["anthropic", "openrouter", "openai", "google", "groq", "xai", "?"]
+    // A key never goes out without encryption, except to this computer itself.
+    assert [one.base.clone() for one in known if one_of(one.id, ["anthropic", "openai", "groq"])] == ["http://127.0.0.1:9", "https://groq.example/v1", "https://api.openai.com/v1"]
+    let .Some(anthropic) = find_provider(known, "anthropic") else { return std.test.fail_msg("none") }
+    let models = read_models(anthropic, "{\"data\":[{\"id\":\"claude-opus-9\",\"display_name\":\"Claude Opus 9\",\"max_tokens\":64000},{\"id\":\"claude-sonnet-9\",\"display_name\":\"Claude Sonnet 9\"},{\"id\":\"claude-sonnet-8\"}]}")
+    assert [one.id.clone() for one in models] == ["claude-sonnet-9", "claude-opus-9", "claude-sonnet-8"]
+    assert models[1].longest == LONGEST_REPLY && models[0].longest == USUAL_REPLY
+    let .Some(openai) = find_provider(known, "openai") else { return std.test.fail_msg("none") }
+    let list = read_models(openai, "{\"data\":[{\"id\":\"gpt-5\",\"created\":5},{\"id\":\"gpt-9-sol\",\"created\":9},{\"id\":\"gpt-image-2\",\"created\":10},{\"id\":\"text-embedding-3\",\"created\":3}]}")
+    assert [one.id.clone() for one in list] == ["gpt-9-sol", "gpt-5"]
+    assert read_model(std.json.Value.parse(list[0].json())?, known) == .Some(list[0].clone())
+}
+
+/// What a list of changes does, without the numbers of the parts.
+priv fn told_changes(changes: Vec<Change>) -> Vec<str> {
+    let all: Vec<str> = []
+    for change in changes {
+        all.push(match change {
+            .Make { part, kind } => "make $part $kind",
+            .Say { part, what, text } => "say $part $what $text",
+            .Set { part, what, number } => "set $part $what ${number_text(number)}",
+            .Place { part, into, after } => "place $part in $into after $after",
+            .Drop { part } => "drop $part",
+        })
+    }
+    all
+}
+
+priv fn named(key: str, words: str) -> Part { Part { key: key.clone(), ..label(words, "") } }
+
+test "only what changed is drawn again" {
+    let painter = Painter.new()
+    assert std.text.join(told_changes(painter.show(column("", [named("a", "A"), named("b", "B")]))), "; ") == std.text.join([
+        "make 1 Kind.Column", "make 2 Kind.Text", "say 2 1 A", "place 2 in 1 after 0", "make 3 Kind.Text", "say 3 1 B", "place 3 in 1 after 2", "place 1 in 0 after 0",
+    ], "; ")
+    assert painter.show(column("", [named("a", "A"), named("b", "B")])).is_empty()
+    assert told_changes(painter.show(column("", [named("a", "A"), named("c", "C"), named("b", "new")]))) == ["make 4 Kind.Text", "say 4 1 C", "place 4 in 1 after 2", "say 3 1 new"]
+    assert told_changes(painter.show(column("", [named("b", "new"), named("a", "A")]))) == ["place 2 in 1 after 3", "drop 4"]
+    assert told_changes(painter.show(column("", [named("a", "A")]))) == ["drop 3"]
+}
+
+priv fn an_editor(words: str) -> Part { Part { kind: .Editor, words: words.clone(), wish: .Write { field: "ask" } } }
+
+test "what a learner writes is not written back" {
+    let painter = Painter.new()
+    let _ = painter.show(an_editor("H"))
+    painter.wrote(1, "He")
+    assert painter.show(an_editor("He")).is_empty()
+    assert told_changes(painter.show(an_editor(""))) == ["say 1 1 "]
+    assert painter.wish(1) is .Write { .. }
+}
+
+priv fn versioned(version: u64, words: str) -> Part { Part { version, ..named("m", words) } }
+
+test "a part with a version is kept until the version changes" {
+    let painter = Painter.new()
+    let _ = painter.show(column("", [versioned(1, "one")]))
+    assert painter.has("m", 1) && !painter.has("m", 2)
+    assert painter.show(column("", [Part { kind: .Kept, key: "m" }])).is_empty()
+    assert told_changes(painter.show(column("", [versioned(2, "two")]))) == ["say 2 1 two"]
+    let _ = painter.show(column("", []))
+    assert !painter.has("m", 2)
+}
+
+/// The words of a part and everything in it, with the marks of each text.
+priv fn words_in(part: Part) -> Vec<str> {
+    let all: Vec<str> = []
+    if part.kind == .Text { all.push(if part.marks.is_empty() { part.words.clone() } else { "${part.words} [${part.marks.replace("\n", "; ")}]" }) }
+    for inside in part.parts { all.append_move(words_in(inside)) }
+    all
+}
+
+test "Markdown becomes parts" {
+    assert words_in(markdown("A **bold** *word* and `code`, a [link](https://example.org/a).\n\nNext.")) == ["A bold word and code, a link. [2 4 b; 7 4 i; 16 4 c; 24 4 l https://example.org/a]", "Next."]
+    assert words_in(markdown("1. one\n2. two\n   - in\n\nend")) == ["1.", "one", "2.", "two", "•", "in", "end"]
+    assert words_in(markdown("| a | b |\n|---|--:|\n| 1 | 2 |")) == ["a", "b", "1", "2"]
+    assert words_in(markdown("```rust\nlet x = 1;\n```"))[0].starts_with("let x = 1; [0 3 k")
+    assert words_in(markdown("[bad](javascript:alert(1))")) == ["bad"]
+    // Sums, and prices, which are none.
+    assert words_in(markdown("so $$x^2$$ and `$$y$$`")) == ["so x² and $$y$$ [3 3 i; 11 3 c]"]
+    assert words_in(markdown("It costs $$5 or $$6.")) == ["It costs $$5 or $$6."]
+    assert sum_words(r"\frac{a+b}{2} \approx \sqrt{\pi} \cdot x_{10}^{-1}") == "(a + b)/2 ≈ √π · x₁₀⁻¹"
+}
+
+test "times and pauses" {
+    assert iso_time(1_787_616_000_007) == "2026-08-25T00:00:00.007Z"
+    let minute: u64 = 60_000
+    let messages: Vec<Message> = [learner_message("one", 1_787_616_000_000), learner_message("two", 1_787_616_000_000 + minute), learner_message("three", 1_787_616_000_000 + 3 * 24 * 60 * minute)]
+    let told = with_times(messages, 0)
+    assert told.len() == 5
+    assert message_text(told[0]).starts_with("[Keating time note: sent Tuesday, August 25, 2026 at 00:00; first message in this conversation.]")
+    assert message_text(told[3]).ends_with("3 days after the previous message.]")
+}

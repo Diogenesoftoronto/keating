@@ -4,8 +4,8 @@ import { pageReferences } from "../../keating/papers/reading";
 
 /** How a tutor's references to its source become links that open it. */
 export interface Citations {
-  /** Rewrites the references in a reply as Markdown links. */
-  link: (markdown: string) => string;
+  /** Rewrites the references in a reply as Markdown links. `writtenAt` is when the reply was written, when that is known. */
+  link: (markdown: string, writtenAt?: number) => string;
   /** Draws one of those links, or nothing for any other link. */
   render: (href: string, children: ReactNode) => ReactNode | undefined;
 }
@@ -25,11 +25,11 @@ export interface ReaderPanel {
 }
 export const ReaderContext = createContext<ReaderPanel | undefined>(undefined);
 
-export function ReaderReply({ reader, content, streaming }: {
-  reader: ReaderPanel; content: string; streaming?: boolean;
+export function ReaderReply({ reader, content, writtenAt, streaming }: {
+  reader: ReaderPanel; content: string; writtenAt?: number; streaming?: boolean;
 }) {
   return <MarkdownLinkOverride.Provider value={reader.cite.render}>
-    <MarkdownBlock content={reader.cite.link(content)} streaming={streaming} />
+    <MarkdownBlock content={reader.cite.link(content, writtenAt)} streaming={streaming} />
   </MarkdownLinkOverride.Provider>;
 }
 

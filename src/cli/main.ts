@@ -446,6 +446,8 @@ function firstPositional(args: string[]): string | undefined {
 
 function firstWebPositional(args: string[]): string | undefined {
   const optionsWithValues = new Set([
+    "--listen",
+    "--root",
     "--remote-provider",
     "--remote-endpoint",
     "--remote-region",
@@ -496,6 +498,7 @@ function parseWebCommand(args: string[]): { port: number; options: ServeWebOptio
     port,
     options: {
       agentRuntimeMode,
+      listen: optionValue(args, "--listen"),
       projectRoot: optionValue(args, "--root"),
       noIgnore: args.includes("--no-ignore"),
       allowLocalExec: args.includes("--allow-local-exec"),

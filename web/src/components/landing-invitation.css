@@ -120,8 +120,9 @@
 }
 @media (max-width: 600px) {
   .lp > .lp-invitation { gap: .78rem; padding: .55rem .77rem 1rem; }
-  /* Five names fit one row of a phone without their articles. */
-  .lp-activity-picker { justify-content: space-between; gap: 0 .4rem; }
+  /* Six names fit one row, down to the narrowest phone, without their articles. */
+  .lp-activity-picker { justify-content: space-between; gap: 0 min(.4rem, 2vw); }
+  .lp .lp-activity-picker a { font-size: clamp(.5rem, 3.33vw, 13px); }
   .lp-activity-picker a > span { display: none; }
   .lp-first-turn { padding: .72rem; }
   .lp .lp-invitation-voice .lead { font-size: max(16px, .75rem); }

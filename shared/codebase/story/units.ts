@@ -13,6 +13,7 @@ import { compareText, shortHash } from "../hash.js";
 import { splitLines } from "../lex.js";
 import { sentenceList } from "../modules.js";
 import { clip } from "../plain.js";
+import { subjectOf } from "../subject.js";
 import type { CodebaseStory, StoryBasis, StoryChange, StoryPerson, StoryQuote, StoryReason, StorySource } from "../story-types.js";
 import type { CodebaseIndex, CodebaseQuestion, FileTexts, QuestionQuote } from "../types.js";
 import { DAY, monthOf, tick, upper } from "./words.js";
@@ -34,7 +35,8 @@ interface Told {
   reasons: readonly StoryReason[];
   problem: StoryQuote | null;
   turnedDown: readonly StoryQuote[];
-  people: readonly string[];
+  /** Ids of whoever made it. */
+  makers: readonly string[];
   change: StoryChange | null;
 }
 /** A question of the bank, and what it is about; null when it is about the whole or a part. */
@@ -80,7 +82,7 @@ class Teller {
   private readonly asked: ReadonlySet<string>;
 
   constructor(private readonly story: CodebaseStory, private readonly index: CodebaseIndex, questions: readonly CodebaseQuestion[], private readonly files?: FileTexts) {
-    this.name = story.repo.name;
+    this.name = subjectOf(index.repo);
     this.sources = new Map(story.sources.map((source) => [source.id, source]));
     this.people = new Map(story.people.map((person) => [person.id, person]));
     const told = new Map<string, Told>();
@@ -202,12 +204,12 @@ class Teller {
     const order = used.find(({ question }) => formOf(question) === "order");
     const { eras } = this.story;
     if (!order) return null;
-    const chapters = eras.map(({ from, to, title, summary }) => {
+    const chapters = eras.map(({ from, to, title }) => {
       const [first, last] = [monthOf(Date.parse(from)), monthOf(Date.parse(to) - 1)];
-      return `${first === last ? first : `${first} to ${last}`}: ${title}. ${/^.+?\.(?=\s|$)/s.exec(summary)?.[0] ?? summary}`;
+      return `${first === last ? first : `${first} to ${last}`}: ${title}.`;
     });
     // How the time is divided is nobody's word but Keating's.
-    const account = eras.length > 1 && this.#account(idOf("told", "way"), `The chapters of ${this.name}`, ["Keating divides the record into chapters by where the work went.", ...chapters].join("\n\n"), "inferred", []);
+    const account = eras.length > 1 && this.#account(idOf("told", "way"), `The chapters of ${this.name}`, ["Keating divides the record into chapters by where the work went.", ...chapters].join(" "), "inferred", []);
     return { title: "The way so far", aim: `Put turning points in the order they came${account ? ", then read how the work moved from one thing to the next" : ""}.`, activities: [activityOf(order.question), ...(account ? [account] : [])] };
   }
 
@@ -248,25 +250,26 @@ class Teller {
     const { moments, threads } = this.story;
     return [
       ...moments.map(({ id, kind, title, date, reasons, problem, turnedDown, people, change }): Told => ({
-        id, title: upper(title.replace(/^Taken back:\s*/, "")), time: Date.parse(date), reasons, problem, turnedDown, people: people.map(({ person }) => person), change, isDecision: kind === "decision",
+        id, title: upper(title.replace(/^Taken back:\s*/, "")), time: Date.parse(date), reasons, problem, turnedDown, makers: people.filter(({ part }) => part === "made").map(({ person }) => person), change, isDecision: kind === "decision",
         when: `${kind === "undo" ? "was taken back" : kind === "decision" ? "was decided" : "came"} in ${monthOf(Date.parse(date))}`,
       })),
       ...threads.map(({ id, title, from, to, reasons, people }): Told => {
         const [first, last] = [monthOf(Date.parse(from)), monthOf(Date.parse(to))];
-        return { id, title, time: Date.parse(to), reasons, problem: null, turnedDown: [], people, change: null, isDecision: false, when: first === last ? `was worked on in ${first}` : `was worked on from ${first} to ${last}` };
+        return { id, title, time: Date.parse(to), reasons, problem: null, turnedDown: [], makers: people, change: null, isDecision: false, when: first === last ? `was worked on in ${first}` : `was worked on from ${first} to ${last}` };
       }),
     ];
   }
 
   /** What happened, why, and what else was thought of, with the words of that time. */
-  #tell({ id, title, when, isDecision, reasons, problem, turnedDown, people, change }: Told): AccountActivity | null {
+  #tell({ id, title, when, isDecision, reasons, problem, turnedDown, makers, change }: Told): AccountActivity | null {
+    const by = this.#named(makers).map(nameOf);
     const given = reasons.filter(({ basis }) => basis !== "inferred").flatMap(({ quotes }) => quotes);
     const quotes = [...(problem ? [problem] : []), ...given.slice(0, 3), ...turnedDown.slice(0, 2)];
     const text = [
-      `${quoted(title)} ${when}.`, reasons[0]?.text ?? "", problem && given.length ? `The first words below say what ${isDecision ? "had to be decided" : "led to it"}.` : "",
+      `${quoted(title)}${by.length ? ` by ${sentenceList(by.length > 3 ? [...by.slice(0, 2), "others"] : by)}` : ""} ${when}.`, reasons[0]?.text ?? "", problem && given.length ? `The first words below say what ${isDecision ? "had to be decided" : "led to it"}.` : "",
       turnedDown.length ? "The last ones say what was thought of and not done." : "",
     ].filter(Boolean).join(" ");
-    const account = this.#account(idOf("told", id), title, text, reasons.find(({ basis }) => basis !== "inferred")?.basis ?? "stated", quotes, this.#named(people).slice(0, 4));
+    const account = this.#account(idOf("told", id), title, text, reasons.find(({ basis }) => basis !== "inferred")?.basis ?? "stated", quotes);
     return account && { ...account, change: isReachable(change) ? change : null };
   }
 
@@ -300,12 +303,13 @@ class Teller {
     const text = [
       ...(started.length ? [`${listed(started)} started ${this.name}${beginning ? ` in ${monthOf(Date.parse(beginning.date))}` : ""}${stayed.length === started.length ? ` and still ${started.length === 1 ? "looks" : "look"} after it` : ""}.`] : []),
       ...(now.length ? [`${listed(now)} ${now.length === 1 ? "looks" : "look"} after it now${stayed.length && stayed.length < started.length ? `, together with ${listed(stayed)}` : ""}.`] : []),
-      ...(!keepers.length && !others.length ? [`The latest change on record is from ${monthOf(end)}.`] : []),
+      ...(!keepers.length && !others.length ? [`The latest change on record is from ${monthOf(everyone.reduce((latest, one) => Math.max(latest, Date.parse(one.latest ?? "") || -Infinity), -Infinity))}.`] : []),
       ...(others.length ? [`${listed(others)} worked on it in the last year of the record.`] : []),
       ...(programs.length ? [`Some of the changes come from programs: ${listed(programs)}.`] : []),
       ...(speakers.length ? [`Below is what ${listed(speakers)} wrote about ${speakers.length === 1 ? "a change" : "changes"} of their own.`] : []),
     ].join(" ");
-    return this.#account(idOf("told", "people"), "The people behind it", text, "stated", quotes, shown);
+    // Of somebody who has left, only the beginning is still true.
+    return this.#account(idOf("told", "people"), "The people behind it", text, "stated", quotes, shown.map((one) => keepers.includes(one) || isLate(one) ? one : { ...one, roles: one.roles.filter((role) => role === "started"), areas: [] }));
   }
 
   #account(id: string, title: string, text: string, basis: StoryBasis, quotes: readonly StoryQuote[], people: readonly StoryPerson[] = []): AccountActivity | null {

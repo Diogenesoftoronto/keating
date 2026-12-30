@@ -10,12 +10,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Learn a codebase
 
 - Paste the address of a public repository on GitHub, Tangled or Radicle at `/code`. Your browser reads it and makes a map you can walk into, a course, questions, films and a review of any change. You need no account and no model for that. Nine repositories are ready to open.
-- Courses teach a project from its own code: follow a call, put a function back in order, find the changed line, run a function in the browser. Only a checkpoint passed without help shows a unit, and it is asked about again at least twelve hours later.
+- Courses teach a project from its own code: follow a call, put a function back in order, find the changed line, run a function in the browser. When its history has been read, two more units ask why it exists and where it is going. Only a checkpoint passed without help shows a unit, and it is asked about again at least twelve hours later.
 - The overview tells who makes a project, why, how it got here and where it is going, in the words people left in its commits, issues, pull requests and releases.
 - Ask why a file or some lines are there. Keating quotes whoever wrote the reason down, follows a file to its earlier names, and says so when nobody did.
 - Review a pull request, a patch or a commit in steps: first the problem it answers, then what changed and who depends on it, then questions about it.
 - Type a question into Find in this code to get the places that answer it. The tutor beside the code cites lines for what it says, and a wrong citation is marked.
-- `keating codebase` does the same in the terminal, for a folder of yours too: `index`, `tour`, `quiz`, `course`, `search`, `diff` and `why`.
+- `keating codebase` does the same in the terminal, for a folder of yours too: `index`, `tour`, `quiz`, `course`, `story`, `search`, `diff` and `why`.
 
 ### Read a paper
 
@@ -50,10 +50,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - One rule marks an answer everywhere, and the quiz score you see is the one that is recorded.
 - Deleting a chat also deletes the memories, passages and saved judgements that came from it, on the web and on the phone.
 - Learner files that cannot be read are kept, instead of being replaced by an empty one.
+- When a chat cannot be saved, it says so under the message box until a save works again.
 - `keating improve` bases its proposals on what was measured, and prompt revisions are compared by one rule that the report explains.
+
+### Privacy and safety
+
+- `keating web` can be reached from this computer only. `--listen=0.0.0.0` opens it to your network, as it was before. It never hands out `.env` files, private keys and other files that hold secrets by custom.
+- Usage analytics no longer say which repository, paper, course or public profile somebody opened.
+- The desktop app keeps long lessons. It used to refuse a lesson above 64 kB without a word.
 
 ### Around the app
 
+- A chat about a repository or a paper says so in your list of chats, and opens beside it.
 - The landing page opens a repository or a paper from its address, and lets you look around Flask before you do.
 - New guides for codebases, papers, films, games, the workshop, sounds and the terminal at docs.keating.help, and new pages for developers at dev.keating.help.
 - New desktop apps are being built in `desktop/rust` and `desktop/blood`. Neither is released.

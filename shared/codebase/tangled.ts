@@ -9,9 +9,11 @@
 import { readArchive } from "./archive.js";
 import { changeCommits, changedFiles, MAX_CHANGE_COMMITS, newFile, readUnifiedDiff, type SentCommit } from "./forge-diff.js";
 import { isObject, isoTime, once, readBytes, textOf, type FetchLike, type Json } from "./http.js";
+import { cleanWords } from "./plain.js";
 import { isCommitName, isDid, isGitHubRepoName, isGitRefName, isPublicHost, isTangledHandle, tangledUrl } from "./ref.js";
 import { atMost, commitId, createArchiveSource, FILES_AT_ONCE, inTurn, isMissing, notUnderstood } from "./servers.js";
 import { isSafeRepoPath, RepoSourceError, type RepoChange, type RepoDescription, type RepoSource } from "./source.js";
+import { plainLine } from "./story/text.js";
 import { createTangledServers, knotAt, TANGLED, type GitServer } from "./tangled-servers.js";
 
 /** Which repository to open. The `ref` of a successful `parseRepoRef` fits as it is. */
@@ -181,7 +183,7 @@ export function createTangledSource(target: TangledTarget, options: TangledSourc
     ]);
     const { author, title, body, createdAt } = ticket;
     return {
-      kind: "pull", number: key, title: (isObject(title) ? textOf(title.text) : null) ?? `Pull request ${key}`, body: isObject(body) ? textOf(body.text) : null,
+      kind: "pull", number: key, title: plainLine((isObject(title) ? textOf(title.text) : null) ?? "") || `Pull request ${key}`, body: isObject(body) ? textOf(cleanWords(textOf(body.text) ?? "")) : null,
       author: isObject(author) ? textOf(author.handle) ?? textOf(author.did) : null, date: mergedAt ?? isoTime(createdAt), url: tangledUrl(id, { pull: key }), state,
       from, to, ...files, ...commitsOf(id, (commits ?? []).map(({ sent }) => sent)), ...(typeof total === "number" && total > 1 ? { revision: { number: total, of: total, author: null } } : {}),
     };

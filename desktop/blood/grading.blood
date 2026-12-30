@@ -1,0 +1,322 @@
+/// Marking answers. The rules are those of every Keating app (`packages/learner-contracts/src/objective-quiz.ts`
+/// and `question-response.ts`): only what has one right answer is marked here, and a tutor judges the rest.
+namespace keating
+
+/// What a learner has put into a question so far.
+pub struct Answer {
+    /// The names of the choices.
+    chosen: Vec<str> = [],
+    text: str = "",
+    blanks: Vec<str> = [],
+    /// For each row the name of its choice, empty where there is none yet.
+    rows: Vec<str> = [],
+    reasons: Vec<str> = [],
+    order: Vec<str> = [],
+}
+
+/// An answer in the shape that the question asks for.
+pub enum Response {
+    Text { answer: str },
+    Choice { chosen: Vec<str>, text: Option<str> },
+    Blanks { answers: Vec<str> },
+    Rows { items: Vec<str>, chosen: Vec<str>, reasons: Option<Vec<str>> },
+    Order { items: Vec<str> },
+}
+
+/// What becomes of an answer when it arrives.
+@derive(Copy, Eq, Show)
+pub enum Mark { Right, Wrong, Partly, Waiting }
+
+/// How many gaps a question shows.
+pub fn Question.gaps(q: Question) -> u64 {
+    if q.blanks is .Some(blanks) { return blanks.len() }
+    let gaps = q.prompt.count("{{blank}}")
+    let run: u64 = 0
+    for byte in std.bytes.of_str("${q.prompt} ") {
+        if byte == '_' { run += 1 } else {
+            if run >= 3 { gaps += 1 }
+            run = 0
+        }
+    }
+    gaps
+}
+
+priv fn Question.has_rows(q: Question) -> bool { q.kind == "classification" || q.kind == "matching" }
+
+/// Free text: the key guides whoever reads it, and is not something to compare with.
+pub fn Question.is_open(q: Question) -> bool {
+    let unnamed = q.kind.is_empty() && (q.choices.is_none() || (q.choices is .Some(all) && all.is_empty()))
+    one_of(q.kind, ["short_answer", "transfer", "text"]) || unnamed || (q.kind == "fill_in" && (q.blanks.is_none() || (q.blanks is .Some(all) && all.is_empty())))
+}
+
+/// Whether an open answer has something to be judged against.
+pub fn Question.is_judged(q: Question) -> bool { !q.sum && q.is_open() && (!q.correct.trim().is_empty() || !q.corrects.is_empty() || !q.rubric.trim().is_empty()) }
+
+priv fn entry(list: Vec<str>, at: u64) -> str { if at < list.len() { list[at].clone() } else { "" } }
+
+/// The answer as it goes to the tutor and into the lesson.
+pub fn Question.response(q: Question, answer: Answer) -> Response {
+    if q.kind == "ordering" { return .Order { items: if answer.order.is_empty() { q.items.clone() } else { answer.order.clone() } } }
+    if q.has_rows() {
+        return .Rows {
+            items: q.items.clone(), chosen: [entry(answer.rows, i) for i in 0..q.items.len()],
+            reasons: if q.reasons { .Some([entry(answer.reasons, i) for i in 0..q.items.len()]) } else { .None },
+        }
+    }
+    if q.kind == "blanks" || q.kind == "fill_in" { return .Blanks { answers: [entry(answer.blanks, i) for i in 0..std.num.max(q.gaps(), 1)] } }
+    if q.choices.is_some() { return .Choice { chosen: answer.chosen.clone(), text: if q.allow_text { .Some(answer.text.clone()) } else { .None } } }
+    .Text { answer: answer.text.clone() }
+}
+
+/// Whether a learner has said anything at all.
+pub fn Response.says(r: Response) -> bool {
+    match r {
+        .Text { answer } => !answer.trim().is_empty(),
+        .Choice { chosen, text } => !chosen.is_empty() || (text is .Some(words) && !words.trim().is_empty()),
+        .Blanks { answers } => answers.any { one => !one.trim().is_empty() },
+        .Rows { chosen, reasons, .. } => chosen.any({ one => !one.is_empty() }) || (reasons is .Some(all) && all.any({ one => !one.trim().is_empty() })),
+        .Order { items } => !items.is_empty(),
+    }
+}
+
+priv fn same_text(one: str, other: str) -> bool { one.trim().lower() == other.trim().lower() }
+
+priv fn Question.keyed(q: Question) -> Vec<str> { if !q.corrects.is_empty() { q.corrects.clone() } else if !q.correct.is_empty() { [q.correct.clone()] } else { [] } }
+
+priv fn Question.offers(q: Question, id: str) -> bool { if q.choices is .Some(all) { all.any { one => one.id == id } } else { false } }
+
+/// The credit for an answer, or `.None` when only a tutor can decide. A key that cannot belong to its question is
+/// the author's mistake, and the learner is not marked wrong for it.
+pub fn Question.credit(q: Question, response: Response) -> Option<bool> {
+    // Only an exact check may mark a sum, and this app has none.
+    if q.sum || q.is_open() { return .None }
+    match response {
+        .Text { answer } => {
+            let key = if !q.correct.is_empty() { q.correct.clone() } else { entry(q.corrects, 0) }
+            if key.is_empty() { return .None }
+            if answer.trim().is_empty() { return .Some(false) }
+            if q.kind == "slider" { return q.slider_credit(answer, key) }
+            .Some(same_text(answer, key))
+        },
+        .Choice { chosen, text } => {
+            // One pick cannot satisfy two keys together, so for a single choice each listed key is right.
+            let key: std.Set<str> = std.Set.new()
+            if !q.several && !q.correct.is_empty() { let _ = key.insert(q.correct.clone()) }
+            for id in if q.several || q.correct.is_empty() { q.keyed() } else { q.corrects.clone() } { let _ = key.insert(id.clone()) }
+            if key.is_empty() || key.items().any({ id => !q.offers(id) }) { return .None }
+            if chosen.is_empty() && !(text ?? "").trim().is_empty() { return .None }
+            let picked: std.Set<str> = std.Set.new()
+            for id in chosen { let _ = picked.insert(id.clone()) }
+            .Some(picked.len() == (if q.several { key.len() } else { 1 }) && chosen.all({ id => key.contains(id) }))
+        },
+        .Blanks { answers } => {
+            let key = q.keyed()
+            let gaps = if q.blanks is .Some(all) { all.len() } else { answers.len() }
+            if key.is_empty() || key.len() != gaps { return .None }
+            .Some(answers.len() == key.len() && every(key.len(), { i => same_text(answers[i], key[i]) }))
+        },
+        .Rows { chosen, .. } => {
+            let key = if !q.matches.is_empty() { q.matches.clone() } else { q.corrects.clone() }
+            if key.is_empty() || key.len() != q.items.len() || key.any({ id => !q.offers(id) }) { return .None }
+            .Some(chosen.len() == key.len() && every(key.len(), { i => chosen[i] == key[i] }))
+        },
+        .Order { items } => {
+            let key = [one.trim() for one in q.corrects]
+            let (left, right) = (key.clone(), [one.trim() for one in q.items])
+            left.sort()
+            right.sort()
+            if key.is_empty() || left != right { return .None }
+            .Some([one.trim() for one in items] == key)
+        },
+    }
+}
+
+priv fn Question.slider_credit(q: Question, answer: str, key: str) -> Option<bool> {
+    let (.Some(value), .Some(wanted)) = ((try std.num.parse_f64(answer.trim())).ok(), (try std.num.parse_f64(key.trim())).ok()) else { return .None }
+    if value == wanted { return .Some(true) }
+    let steps = (wanted - q.least) / q.step
+    if wanted >= q.least && wanted <= q.most && (steps - steps.round()).abs() < 0.000001 { .Some(false) } else { .None }
+}
+
+/// The mark an answer gets when it arrives. An open one waits for a reader, unless it is empty or repeats the key
+/// word for word.
+pub fn Question.mark(q: Question, response: Response) -> Mark {
+    if q.credit(response) is .Some(right) { return if right { .Right } else { .Wrong } }
+    if !q.is_judged() { return .Waiting }
+    if !response.says() { return .Wrong }
+    let key = q.keyed()
+    let said: Vec<str> = if response is .Blanks { answers } { answers.clone() } else { [response.as_text()] }
+    let repeats = if said.len() == 1 { key.any { one => same_text(said[0], one) } } else { said.len() == key.len() && every(key.len(), { i => same_text(said[i], key[i]) }) }
+    if repeats { .Right } else { .Waiting }
+}
+
+/// An answer as one text, which is how a quiz is kept.
+pub fn Response.as_text(r: Response) -> str {
+    match r {
+        .Text { answer } => answer.clone(),
+        .Choice { chosen, text } => if chosen.is_empty() { text.clone() ?? "" } else { std.text.join(chosen, ",") },
+        .Blanks { answers } => std.text.join(answers, ","),
+        .Order { items } => std.text.join(items, ","),
+        .Rows { items, chosen, reasons } => {
+            let all: Vec<str> = []
+            for i in 0..items.len() {
+                let reason = if reasons is .Some(given) { given[i].clone() } else { "" }
+                all.push("${items[i]}:${chosen[i]}${if reason.is_empty() { "" } else { " ($reason)" }}")
+            }
+            std.text.join(all, "; ")
+        },
+    }
+}
+
+/// An answer as the shared contract writes it.
+pub fn Response.json(r: Response, question: str) -> str {
+    let id = json_text(question)
+    match r {
+        .Text { answer } => "{\"questionId\":$id,\"type\":\"text\",\"answer\":${json_text(answer)}}",
+        .Choice { chosen, text } => "{\"questionId\":$id,\"type\":\"choice\",\"optionIds\":${json_texts(chosen)}${if text is .Some(words) { ",\"text\":${json_text(words)}" } else { "" }}}",
+        .Blanks { answers } => "{\"questionId\":$id,\"type\":\"blanks\",\"answers\":${json_texts(answers)}}",
+        .Order { items } => "{\"questionId\":$id,\"type\":\"order\",\"items\":${json_texts(items)}}",
+        .Rows { items, chosen, reasons } => {
+            let rows: Vec<str> = []
+            for i in 0..items.len() {
+                let reason = if reasons is .Some(given) { ",\"reason\":${json_text(given[i])}" } else { "" }
+                rows.push("{\"item\":${json_text(items[i])},\"optionId\":${json_text(chosen[i])}$reason}")
+            }
+            "{\"questionId\":$id,\"type\":\"rows\",\"rows\":${json_list(rows)}}"
+        },
+    }
+}
+
+/// What a choice says.
+pub fn Question.label(q: Question, id: str) -> str {
+    if q.choices is .Some(all) { for one in all { if one.id == id { return one.label.clone() } } }
+    id.clone()
+}
+
+/// An answer in words, for a person to read.
+pub fn Response.words(r: Response, q: Question) -> str {
+    match r {
+        .Text { answer } => answer.trim(),
+        .Choice { chosen, text } => {
+            let all = [q.label(id) for id in chosen]
+            if text is .Some(words) { if !words.trim().is_empty() { all.push(words.trim()) } }
+            std.text.join(all, "; ")
+        },
+        .Blanks { answers } => std.text.join(answers, ", "),
+        .Order { items } => std.text.join(["${i + 1}. ${items[i]}" for i in 0..items.len()], "; "),
+        .Rows { items, chosen, reasons } => {
+            let all: Vec<str> = []
+            for i in 0..items.len() {
+                let reason = if reasons is .Some(given) { given[i].trim() } else { "" }
+                all.push("${items[i]}: ${q.label(chosen[i])}${if reason.is_empty() { "" } else { " ($reason)" }}")
+            }
+            std.text.join(all, "; ")
+        },
+    }
+}
+
+/// How a question is answered on the screen.
+@derive(Copy, Eq, Show)
+pub enum AnswerShape { Choices, Gaps, Rows, Order, Slider, Words }
+
+pub fn Question.shape(q: Question) -> AnswerShape {
+    if q.kind == "ordering" { return .Order }
+    if q.has_rows() { return .Rows }
+    if q.kind == "blanks" || q.kind == "fill_in" { return .Gaps }
+    if q.kind == "slider" { return .Slider }
+    if q.choices is .Some(all) { if !all.is_empty() { return .Choices } }
+    .Words
+}
+
+/// Whether the learner has begun with it.
+pub fn Answer.is_begun(a: Answer) -> bool {
+    !a.chosen.is_empty() || !a.text.trim().is_empty() || a.blanks.any({ one => !one.trim().is_empty() }) || a.rows.any({ one => !one.is_empty() }) || !a.order.is_empty()
+}
+
+/// Whether the author wrote down what is right.
+pub fn Question.has_key(q: Question) -> bool { !q.correct.trim().is_empty() || !q.corrects.is_empty() || !q.matches.is_empty() || !q.rubric.trim().is_empty() }
+
+/// Whether a choice belongs to the right answer.
+pub fn Question.is_key(q: Question, choice: str) -> bool { q.correct == choice || q.corrects.contains(choice) }
+
+/// The right answer in words, where the marks on the choices do not show it.
+pub fn Question.key_words(q: Question) -> Option<str> {
+    match q.shape() {
+        .Choices | .Rows => .None,
+        .Order => if q.corrects.is_empty() { .None } else { .Some(std.text.join(q.corrects, ", then ")) },
+        _ => {
+            let key = q.keyed()
+            if key.is_empty() { .None } else { .Some(std.text.join(key, ", ")) }
+        },
+    }
+}
+
+/// Reads an answer back from a lesson: from the shape the contract writes, or from the one text of a quiz.
+pub fn Question.restore(q: Question, value: std.json.Value) -> Answer {
+    match text_at(value, "type") {
+        "choice" => Answer { chosen: texts_at(value, "optionIds"), text: text_at(value, "text") },
+        "blanks" => Answer { blanks: texts_at(value, "answers") },
+        "order" => Answer { order: texts_at(value, "items") },
+        "rows" => Answer { rows: each_at(value, "rows", { one => text_at(one, "optionId") }), reasons: each_at(value, "rows", { one => text_at(one, "reason") }) },
+        "text" => Answer { text: text_at(value, "answer") },
+        _ => q.read_back(text_at(value, "answer")),
+    }
+}
+
+/// Finds the order of `items` that makes up `text`, joined by commas. Items may have commas of their own.
+priv fn arranged(items: Vec<str>, text: str, depth: u64) -> Option<Vec<str>> {
+    if items.is_empty() { return if text.is_empty() { .Some([]) } else { .None } }
+    if depth > 64 { return .None }
+    for i in 0..items.len() {
+        let item = items[i]
+        if !text.starts_with(item) { continue }
+        let rest = text[item.len()..].clone()
+        if items.len() > 1 && !rest.starts_with(",") { continue }
+        let left: Vec<str> = []
+        for n in 0..items.len() { if n != i { left.push(items[n].clone()) } }
+        if arranged(left, if items.len() > 1 { rest[1..].clone() } else { rest }, depth + 1) is .Some(found) {
+            let all: Vec<str> = [item.clone()]
+            for one in found { all.push(one.clone()) }
+            return .Some(all)
+        }
+    }
+    .None
+}
+
+priv fn Question.read_back(q: Question, answer: str) -> Answer {
+    if answer.is_empty() { return Answer {} }
+    match q.shape() {
+        .Order => Answer { order: arranged(q.items, answer, 0) ?? answer.split(",") },
+        .Gaps => {
+            let gaps = std.num.max(q.gaps(), 1)
+            let parts = answer.split(",")
+            if gaps == 1 { return Answer { blanks: [answer.clone()] } }
+            if parts.len() <= gaps { return Answer { blanks: parts } }
+            // More commas than gaps: the last one keeps the rest.
+            let blanks: Vec<str> = parts[..gaps - 1].to_vec()
+            blanks.push(std.text.join(parts[gaps - 1..].to_vec(), ","))
+            Answer { blanks }
+        },
+        .Rows => {
+            let rows: Vec<str> = []
+            let reasons: Vec<str> = []
+            let from: u64 = 0
+            for i in 0..q.items.len() {
+                let start = from + q.items[i].len() + 1
+                if start > answer.len() { break }
+                let end = if i + 1 < q.items.len() { (try answer.find_from("; ${q.items[i + 1]}:", start)).ok() ?? answer.len() } else { answer.len() }
+                let cell = answer[start..end].clone()
+                let split = (try cell.find(" (")).ok() ?? cell.len()
+                rows.push(cell[..split].clone())
+                reasons.push(if split < cell.len() { cell[split + 2..cell.len() - 1].clone() } else { "" })
+                from = std.num.min(end + 2, answer.len())
+            }
+            Answer { rows, reasons }
+        },
+        .Choices => {
+            let chosen = answer.split(",")
+            if chosen.all({ id => q.offers(id) }) { Answer { chosen } } else { Answer { text: answer.clone() } }
+        },
+        .Slider | .Words => Answer { text: answer.clone() },
+    }
+}

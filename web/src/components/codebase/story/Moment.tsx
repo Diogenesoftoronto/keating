@@ -1,6 +1,7 @@
 import type { StoryMoment, StoryMomentKind } from "../../../../../shared/codebase/index.js";
 import { KeatingGlyph, type GlyphName } from "../../../design-system/glyphs";
 import { Button } from "../../../design-system/kit";
+import { isFromNotes } from "../../../keating/codebase/story";
 import { CodeSpans } from "../../lesson/CodeSpans";
 import { useDesk } from "../desk";
 import { Because, Names, Parts, Quote, useStory } from "./parts";
@@ -31,7 +32,7 @@ export function Moment({ moment, open, toggle }: { moment: StoryMoment; open: bo
 			{!open && reasons[0] && <Because reason={reasons[0]} />}
 			{open && <div className="cs-moment-body">
 				{problem && <section><h5>The problem</h5><Quote quote={problem} /></section>}
-				{reasons.length > 0 && <section><h5>{reasons.every((reason) => reason.basis === "inferred") ? "Why, as far as anyone can tell" : "Why it was done"}</h5>{reasons.map((reason) => <Because key={reason.text} reason={reason} full />)}</section>}
+				{reasons.length > 0 && <section><h5>{reasons.every((reason) => reason.basis === "inferred") ? "Why, as far as anyone can tell" : isFromNotes(moment.id) ? "What its notes say" : "Why it was done"}</h5>{reasons.map((reason) => <Because key={reason.text} reason={reason} full />)}</section>}
 				{turnedDown.length > 0 && <section><h5>What was turned down</h5>{turnedDown.map((quote) => <Quote key={quote.text} quote={quote} />)}</section>}
 				{(modules.length > 0 || known.length > 0) && <section><h5>What it changed</h5>
 					{modules.length > 0 && <p>Mostly <Parts paths={modules} />.</p>}

@@ -31,7 +31,13 @@ export interface ReleaseRecord {
 const TAG = /^(?<prefix>|.{0,80}?[^\d.])v?(?<version>\d+(?:\.\d+)+)(?<rest>[-.+_]?(?:a|b|c|rc|alpha|beta|dev|pre|preview|next|canary|snapshot|nightly|post|final|ga|release)?[\w.+-]*)$/i;
 const PRE = /(?:a|b|c|rc|alpha|beta|dev|pre|preview|next|canary|snapshot|nightly)[\d.-]*/i;
 
-interface Named { prefix: string; numbers: number[]; isPre: boolean }
+interface Named {
+  prefix: string;
+  numbers: number[];
+  isPre: boolean;
+  /** `1.2.0-3`: npm counts like this towards a version, and packages count on from one. Either way, the version without it comes first. */
+  isNumbered: boolean;
+}
 
 function parseVersion(text: string): Named | null {
   const found = TAG.exec(text.trim())?.groups;
@@ -40,7 +46,7 @@ function parseVersion(text: string): Named | null {
   if (/^[-.]?x\b|\b(?:maint(?:enance)?|branch|latest)\b/i.test(found.rest ?? "")) return null;
   const numbers = found.version!.split(".").map(Number);
   // A date such as 2024.01.05 counts the days, not the changes; the first two parts still name a release.
-  return numbers.some((part) => part > 99_999) ? null : { prefix: (found.prefix ?? "").toLowerCase().replace(/[-_/@ ]+$/, "").replace(/^(?:release|version|ver|rel)$/, ""), numbers, isPre: PRE.test(found.rest ?? "") };
+  return numbers.some((part) => part > 99_999) ? null : { prefix: (found.prefix ?? "").toLowerCase().replace(/[-_/@ ]+$/, "").replace(/^(?:release|version|ver|rel)$/, ""), numbers, isPre: PRE.test(found.rest ?? "") || /^-0\b/.test(found.rest ?? ""), isNumbered: /^-\d/.test(found.rest ?? "") };
 }
 
 const keyOf = (numbers: readonly number[]) => { const parts = [...numbers]; while (parts.length > 2 && parts.at(-1) === 0) parts.pop(); return parts.join("."); };
@@ -58,10 +64,11 @@ export function findReleases(material: Material, changelogs: readonly ChangelogE
   const prefixes = new Set(own.length ? own : [...counts].sort((a, b) => b[1] - a[1]).slice(0, 1).map(([prefix]) => prefix));
 
   const found = new Map<string, { numbers: number[]; release: HistoryRelease | null; entry: ChangelogEntry | null; time: number | null }>();
-  for (const { release, named } of tagged) {
+  for (const { release, named } of [...tagged].sort((a, b) => Number(a.named.isNumbered) - Number(b.named.isNumbered))) {
     if (named.isPre || !prefixes.has(named.prefix)) continue;
     const key = keyOf(named.numbers);
     const known = found.get(key);
+    if (known && named.isNumbered) continue;
     if (known) { known.time = Math.min(known.time!, Date.parse(release.date)); if (release.body.length > (known.release?.body.length ?? 0)) known.release = release; continue; }
     found.set(key, { numbers: named.numbers, release, entry: null, time: Date.parse(release.date) });
   }

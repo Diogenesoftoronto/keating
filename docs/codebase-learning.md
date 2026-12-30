@@ -50,16 +50,18 @@ keating codebase why src/cli/main.ts                 # why a file is there, in p
 
 | Option | For | What it does |
 | --- | --- | --- |
-| `--ref=<name>` | index, tour, quiz, course, search | Reads another branch, tag or commit |
-| `--out=<folder>` | index, tour, quiz, course, diff | Saves the pages somewhere else |
+| `--ref=<name>` | index, tour, quiz, course, story, search | Reads another branch, tag or commit |
+| `--out=<folder>` | index, tour, quiz, course, story, diff | Saves the pages somewhere else |
 | `--json` | all of them | Prints data and saves nothing |
 | `--count=<n>` | quiz, diff | How many questions |
 | `--kind=<kind>` | quiz | Only `locate`, `structure`, `trace`, `read` or `bug-hunt` questions |
-| `--seed=<text>` | quiz, course, diff | Another choice of questions |
+| `--seed=<text>` | quiz, course, story, diff | Another choice of questions |
 | `--limit=<n>` | search | How many places to show |
 | `--all` | why | Every change to the place, not only the latest |
 
-`index`, `tour`, `quiz`, `course` and `diff` save what they made in `.keating/outputs/codebases/`, in a folder for each repository: `index.json`, `tour.md`, `quiz.md`, `course.md` and `changes.md`, and the quiz and the course also as data. None of the commands starts a model.
+All but `search` and `why` save what they made in `.keating/outputs/codebases/`, in a folder for each repository: `index.json`, `tour.md`, `quiz.md`, `course.md`, `story.md` and `changes.md`. The quiz, the course and the story are saved as data too. None of the commands starts a model.
+
+The course of a folder also says why the code is the way it is, who makes it and where it is going, because the folder has its history with it. A forge is asked for nothing extra, so for a repository there, run `keating codebase story` first. The next course then uses what it saved.
 
 A folder is read as git sees it: tracked files and new ones, without those that git ignores. `why` works only for a project on this computer. What was read from a forge is kept in `.keating/cache/codebases/` for an hour, but `index` and `diff` always look for something newer. `GITHUB_TOKEN` raises the number of questions that GitHub answers. It is sent to GitHub only.
 
@@ -72,7 +74,7 @@ forge or folder ──> RepoSource ──> index ──> tour ──> course
                                      │         └────> films
                                      ├──> map, search, changes
                                      └──> questions ──> course
-history ──────────> HistoryReader ──> story ──> reasons in lessons
+history ──────────> HistoryReader ──> story ──> reasons in lessons, two units of the course
 ```
 
 [`shared/codebase`](../shared/codebase) holds everything that reads and works out. It is plain TypeScript, runs in a browser and in Node, and calls no model. Files come in through a `RepoSource`, the past through a `HistoryReader`. The same commit, limits and seed give the same result, byte for byte.
@@ -98,14 +100,14 @@ Keating finds functions, types and imports in TypeScript, JavaScript, Vue, Svelt
 | --- | --- | --- |
 | Tour | At most 10 to 20 stops, by the size of the repository. Each is a range of real lines, and every step from one to the next is a connection that the code makes. | [`tour.ts`](../shared/codebase/tour.ts) |
 | Questions | 40 to 160, by the size of the repository, and fewer where there is little code. A wrong choice is offered only when the code rules it out. For a bug hunt, one thing in a real piece of code is changed. | [`questions.ts`](../shared/codebase/questions.ts), [`mutations.ts`](../shared/codebase/mutations.ts) |
-| Course | Units for finding your way, one path from start to end, up to four main parts, the tests, and making a change. Tour stops become the reading, questions the checks. | [`course.ts`](../shared/codebase/course.ts) |
+| Course | Units for finding your way, one path from start to end, up to four main parts, the tests, and making a change. Tour stops become the reading, questions the checks. Once the history has been read, there are up to two units about it: why the project exists, and where it is going. | [`course.ts`](../shared/codebase/course.ts), [`units.ts`](../shared/codebase/story/units.ts) |
 | Map | Levels of at most twelve boxes. An arrow is drawn only when lines of code prove it. | [`atlas.ts`](../shared/codebase/atlas.ts), [`atlas-layout.ts`](../shared/codebase/atlas-layout.ts) |
 | Films | The whole, one for each unit and one for each update, from the tour or the change. For a film you ask for, a model picks up to eight places and writes what is said. The code on screen is always the repository's. | [`films.ts`](../web/src/keating/codebase/films.ts) |
 | Story | Commits, issues, proposed changes, releases and written decisions, put in order. People are quoted, never ranked. What could not be read is named. | [`story/build.ts`](../shared/codebase/story/build.ts) |
 | Changes | A pull request, a patch, a commit or an update, in the order that explains it, with questions about it | [`changes.ts`](../shared/codebase/changes.ts), [`change-questions.ts`](../shared/codebase/change-questions.ts) |
 | Search | Names, comments and file text, best match first | [`search.ts`](../shared/codebase/search.ts) |
 
-Whatever claims something about the code points at it. A citation is a path, a range of lines, a commit and a hash of the text, and `checkCitation` in [`cite.ts`](../shared/codebase/cite.ts) says whether it still holds. The tutor's citations go through the same check, and a wrong one is marked in its answer.
+Whatever claims something about the code points at it. A citation is a path, a range of lines, a commit and a hash of the text, and `checkCitation` in [`cite.ts`](../shared/codebase/cite.ts) says whether it still holds. The tutor's citations go through the same check, and a wrong one is marked in its answer. In a conversation that goes on after an update, the citations of earlier answers open the lines as they were then, on the forge.
 
 ### What counts as shown
 

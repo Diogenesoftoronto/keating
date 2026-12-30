@@ -18,7 +18,7 @@ export function Footer() {
             </p>
           </div>
           <div className="foot-col">
-            <h5><T>Product</T></h5>
+            <h5 aria-level={2}><T>Product</T></h5>
             <ul>
               <li>
                 <Link to="/chat"><T>Open Keating</T></Link>
@@ -44,7 +44,7 @@ export function Footer() {
             </ul>
           </div>
           <div className="foot-col">
-            <h5><T>Resources</T></h5>
+            <h5 aria-level={2}><T>Resources</T></h5>
             <ul>
               <li>
                 <Link to={DOCUMENTATION_URL}><T>Documentation</T></Link>
@@ -76,7 +76,7 @@ export function Footer() {
             </ul>
           </div>
           <div className="foot-col">
-            <h5><T>Source</T></h5>
+            <h5 aria-level={2}><T>Source</T></h5>
             <ul>
               <li>
                 <a

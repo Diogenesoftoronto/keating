@@ -59,6 +59,11 @@ export function linkedFile(ref: Pick<RepoRef, "file" | "refPath">, holds: (path:
 	return parts.map((_, index) => parts.slice(index + 1).join("/")).find((path) => path && holds(path));
 }
 
+/** What a link calls its file, for one that no list of files holds. `branch` is what the copy was asked for, which can have slashes in its name. */
+export function linkedPath({ file, refPath }: Pick<RepoRef, "file" | "refPath">, branch: string | null): string | undefined {
+	return branch && refPath?.startsWith(`${branch}/`) ? refPath.slice(branch.length + 1) : file ?? undefined;
+}
+
 /** As much of a reference as an address needs. */
 export type AnyRef = Parameters<typeof repoAddress>[0];
 

@@ -1,0 +1,739 @@
+/// The small language in which a tutor writes the interactive parts of a reply. Every Keating app reads it the same
+/// way (`packages/learner-contracts/src/openui-source.ts`) and turns it into the same JSON document, so that a
+/// lesson can go from one app to the other. Nothing in it is ever run.
+namespace keating
+
+const MAX_SOURCE: u64 = 131_072
+const MAX_STATEMENTS: u64 = 64
+const MAX_COLLECTION: u64 = 512
+const MAX_SOURCE_DEPTH: u64 = 24
+const MAX_SOURCE_ARGUMENTS: u64 = 16
+const MAX_CONTRACT_ID: u64 = 128
+const MIN_EXAM_QUESTIONS: u64 = 20
+const FORBIDDEN_NAMES: [str; 15] = [
+    "eval", "Function", "globalThis", "window", "document", "process", "require", "import", "export", "fetch", "XMLHttpRequest", "WebSocket",
+    "constructor", "prototype", "__proto__",
+]
+
+/// Why a source makes no document.
+@derive(Copy, Eq, Show)
+pub enum SourceFault {
+    /// More of it may still come.
+    Partial,
+    Invalid,
+    Unsafe,
+    /// It names something that Keating does not have.
+    Unsupported,
+}
+
+@derive(Eq, Show)
+pub struct BadSource { kind: SourceFault, message: str }
+
+/// A value in a source.
+enum Term {
+    Nothing,
+    Flag { on: bool },
+    Number { value: f64 },
+    Text { text: str },
+    Many { items: Vec<Term> },
+    Fields { names: Vec<str>, values: Vec<Term> },
+    /// Stands for another statement.
+    Name { name: str },
+    /// Another statement, in place of its name.
+    Element { component: str, id: str, names: Vec<str>, values: Vec<Term> },
+}
+
+struct Statement { id: str, component: str, args: Vec<Term> }
+
+struct SourceReader { source: str, at: u64 }
+
+priv fn bad(kind: SourceFault, message: str) -> BadSource { BadSource { kind, message: message.clone() } }
+
+/// The names a component's arguments have when they come without one. Empty for what this app cannot show.
+priv fn positional_fields(component: str) -> Vec<str> {
+    match component {
+        "LearningSurface" => ["content", "title", "description", "lifecycle"],
+        "Explanation" => ["markdown", "title"],
+        "Callout" => ["markdown", "tone", "title"],
+        "Question" => ["questions", "lifecycle", "topic", "intro"],
+        "Quiz" => ["id", "topic", "questions", "lifecycle", "timeLimit"],
+        "Exam" => ["id", "topic", "questions", "lifecycle", "examTimeLimit"],
+        "Flashcards" => ["id", "topic", "title", "cards", "lifecycle", "description"],
+        "StudyPlan" => ["id", "title", "items", "lifecycle", "overview", "relatedPlans"],
+        "ConceptMap" => ["code", "lifecycle", "title"],
+        "LearningImage" => ["src", "alt", "lifecycle", "title", "caption"],
+        "SharedNotes" => ["id", "title", "lifecycle", "initialValue", "placeholder"],
+        _ => [],
+    }
+}
+
+/// Parts of a lesson that Keating's other apps draw and this one does not.
+const ELSEWHERE: [str; 38] = [
+    "LanguagePractice", "SystemDesign", "Diagram", "LearningAnimation", "AudioResponse", "VideoResponse", "Assignment", "Practice", "Draft", "Fieldwork",
+    "Connect", "PersonBrief", "Simulation", "CodingChallenge", "Lab", "MusicLab", "NumberLine", "TenFrame", "PlaceValue", "FractionBars", "CountingArray",
+    "Clock", "StateMachine", "Construction", "FractionLine", "EquationWorkbench", "PermutationLab", "LinkedModel", "SortBoard", "DataExplorer",
+    "PlanTimeline", "EvidenceBoard", "Anatomy3D", "PharmLab", "MethodsLab", "PhysicsLab", "Film", "Game",
+]
+
+priv fn SourceReader.done(r: SourceReader) -> bool { r.at >= r.source.len() }
+
+priv fn SourceReader.peek(r: SourceReader) -> u8 { if r.done() { 0 } else { r.source.byte(r.at) } }
+
+/// Whether there was any space.
+priv fn SourceReader.skip_space(mut r: SourceReader) -> bool {
+    let start = r.at
+    while !r.done() {
+        let len = space_len(std.bytes.of_str(r.source), r.at)
+        if len == 0 { break }
+        r.at += len
+    }
+    r.at > start
+}
+
+priv fn SourceReader.expect(mut r: SourceReader, byte: u8, context: str) fails { BadSource } {
+    if r.done() { fail bad(.Partial, "OpenUI source ends inside $context.") }
+    if r.peek() != byte { fail bad(.Invalid, "OpenUI $context is malformed.") }
+    r.at += 1
+}
+
+priv fn is_name_start(byte: u8) -> bool { std.text.is_ascii_alpha(byte) || byte == '_' || byte == '$' }
+
+priv fn SourceReader.identifier(mut r: SourceReader, context: str) -> str fails { BadSource } {
+    if r.done() { fail bad(.Partial, "OpenUI source ends before the $context.") }
+    if !is_name_start(r.peek()) { fail bad(.Invalid, "OpenUI $context is invalid.") }
+    let start = r.at
+    while !r.done() && (is_name_start(r.peek()) || std.text.is_ascii_digit(r.peek()) || r.peek() == '-') { r.at += 1 }
+    r.source[start..r.at].clone()
+}
+
+priv fn allowed_name(name: str) -> str fails { BadSource } {
+    if one_of(name, FORBIDDEN_NAMES) { fail bad(.Unsafe, "OpenUI identifier $name is not allowed.") }
+    name.clone()
+}
+
+priv fn SourceReader.statement(mut r: SourceReader) -> Statement fails { BadSource } {
+    let id = allowed_name(r.identifier("binding name")?)?
+    let _ = r.skip_space()
+    r.expect('=', "assignment")?
+    let _ = r.skip_space()
+    let component = allowed_name(r.identifier("component name")?)?
+    if positional_fields(component).is_empty() && !one_of(component, ELSEWHERE) {
+        fail bad(.Unsupported, "OpenUI component $component is not supported by this contract version.")
+    }
+    let _ = r.skip_space()
+    r.expect('(', "component arguments")?
+    let args: Vec<Term> = []
+    let _ = r.skip_space()
+    while r.peek() != ')' {
+        if args.len() >= MAX_SOURCE_ARGUMENTS { fail bad(.Invalid, "OpenUI component contains too many arguments.") }
+        args.push(r.value(0)?)
+        let _ = r.skip_space()
+        if r.peek() != ',' { break }
+        r.at += 1
+        let _ = r.skip_space()
+        if r.peek() == ')' { fail bad(.Invalid, "Trailing commas are not accepted in OpenUI component arguments.") }
+    }
+    r.expect(')', "component arguments")?
+    Statement { id, component, args }
+}
+
+priv fn SourceReader.value(mut r: SourceReader, depth: u64) -> Term fails { BadSource } {
+    if depth > MAX_SOURCE_DEPTH { fail bad(.Invalid, "OpenUI source is nested too deeply.") }
+    let _ = r.skip_space()
+    if r.done() { fail bad(.Partial, "OpenUI source ends inside a value.") }
+    let next = r.peek()
+    if next == '"' { return .Text { text: r.quoted()? } }
+    if next == '[' { return r.list(depth + 1)? }
+    if next == '{' { return r.fields(depth + 1)? }
+    if next == '-' || std.text.is_ascii_digit(next) { return .Number { value: r.number()? } }
+    if is_name_start(next) {
+        let name = r.identifier("value")?
+        return match name {
+            "true" => .Flag { on: true },
+            "false" => .Flag { on: false },
+            "null" => .Nothing,
+            other => .Name { name: allowed_name(other)? },
+        }
+    }
+    if next == '@' { fail bad(.Unsafe, "OpenUI directives are not allowed.") }
+    fail bad(.Invalid, "Unexpected token in OpenUI source.")
+}
+
+priv fn SourceReader.list(mut r: SourceReader, depth: u64) -> Term fails { BadSource } {
+    r.at += 1
+    let items: Vec<Term> = []
+    let _ = r.skip_space()
+    while r.peek() != ']' {
+        if items.len() >= MAX_COLLECTION { fail bad(.Invalid, "OpenUI array is too large.") }
+        items.push(r.value(depth)?)
+        let _ = r.skip_space()
+        if r.peek() == ']' { break }
+        r.expect(',', "array")?
+        let _ = r.skip_space()
+        if r.peek() == ']' { fail bad(.Invalid, "Trailing commas are not accepted in OpenUI arrays.") }
+    }
+    r.at += 1
+    .Many { items }
+}
+
+priv fn SourceReader.fields(mut r: SourceReader, depth: u64) -> Term fails { BadSource } {
+    r.at += 1
+    let names: Vec<str> = []
+    let values: Vec<Term> = []
+    let _ = r.skip_space()
+    while r.peek() != '}' {
+        if names.len() >= MAX_COLLECTION { fail bad(.Invalid, "OpenUI object has too many fields.") }
+        let name = if r.peek() == '"' { r.quoted()? } else { r.identifier("object key")? }
+        if one_of(name, FORBIDDEN_NAMES) { fail bad(.Unsafe, "OpenUI object field $name is not allowed.") }
+        if names.contains(name) { fail bad(.Invalid, "OpenUI object field $name is not allowed.") }
+        let _ = r.skip_space()
+        r.expect(':', "object field")?
+        values.push(r.value(depth)?)
+        names.push(name)
+        let _ = r.skip_space()
+        if r.peek() == '}' { break }
+        r.expect(',', "object")?
+        let _ = r.skip_space()
+        if r.peek() == '}' { fail bad(.Invalid, "Trailing commas are not accepted in OpenUI objects.") }
+    }
+    r.at += 1
+    .Fields { names, values }
+}
+
+/// A text in quotes, as JSON writes it.
+priv fn SourceReader.quoted(mut r: SourceReader) -> str fails { BadSource } {
+    let start = r.at
+    r.at += 1
+    while !r.done() {
+        let byte = r.peek()
+        r.at += 1
+        if byte == '\\' {
+            r.at += 1
+        } else if byte == '"' {
+            let read = std.json.Value.parse(r.source[start..r.at]) ?? .Null
+            let .Some(text) = read.as_str() else { fail bad(.Invalid, "OpenUI string contains an invalid escape sequence.") }
+            return text
+        } else if byte < 0x20 {
+            fail bad(.Invalid, "OpenUI strings must use escaped control characters.")
+        }
+    }
+    fail bad(.Partial, "OpenUI source ends inside a string.")
+}
+
+priv fn SourceReader.digits(mut r: SourceReader) -> u64 {
+    let start = r.at
+    while std.text.is_ascii_digit(r.peek()) { r.at += 1 }
+    r.at - start
+}
+
+priv fn SourceReader.number(mut r: SourceReader) -> f64 fails { BadSource } {
+    let start = r.at
+    if r.peek() == '-' { r.at += 1 }
+    // A zero stands alone before the point. What follows it is somebody else's fault.
+    if r.peek() == '0' { r.at += 1 } else if r.digits() == 0 { fail bad(.Invalid, "OpenUI number is invalid.") }
+    let end = r.at
+    if r.peek() == '.' {
+        r.at += 1
+        if r.digits() > 0 { end = r.at }
+        r.at = end
+    }
+    if r.peek() == 'e' || r.peek() == 'E' {
+        r.at += 1
+        if r.peek() == '+' || r.peek() == '-' { r.at += 1 }
+        if r.digits() > 0 { end = r.at }
+        r.at = end
+    }
+    let value = std.num.parse_f64(r.source[start..end]) ?? { fail bad(.Invalid, "OpenUI number must be finite.") }
+    if !value.is_finite() { fail bad(.Invalid, "OpenUI number must be finite.") }
+    value
+}
+
+// ---- What a value says ----
+
+priv fn Term.text(t: Term) -> Option<str> { if t is .Text { text } { .Some(text.clone()) } else { .None } }
+
+priv fn Term.flag(t: Term) -> Option<bool> { if t is .Flag { on } { .Some(on) } else { .None } }
+
+priv fn Term.number(t: Term) -> Option<f64> { if t is .Number { value } { .Some(value) } else { .None } }
+
+/// The entries of a list. Anything else has none.
+priv fn Term.list(t: Term) -> Vec<Term> { if t is .Many { items } { items.clone() } else { [] } }
+
+priv fn Term.is_list(t: Term) -> bool { t is .Many { .. } }
+
+/// A list in which every entry is a text.
+priv fn Term.texts(t: Term) -> Option<Vec<str>> {
+    let .Many { items } = t else { return .None }
+    let all: Vec<str> = []
+    for item in items { all.push(item.text()?) }
+    .Some(all)
+}
+
+/// A field of an object or an element, `Nothing` when there is none.
+priv fn Term.field(t: Term, name: str) -> Term {
+    match t {
+        .Fields { names, values } | .Element { names, values, .. } => {
+            for i in 0..names.len() { if names[i] == name { return values[i].clone() } }
+            .Nothing
+        },
+        _ => .Nothing,
+    }
+}
+
+priv fn Term.has(t: Term, name: str) -> bool {
+    match t {
+        .Fields { names, .. } | .Element { names, .. } => names.contains(name),
+        _ => false,
+    }
+}
+
+// ---- From statements to elements ----
+
+/// Puts elements in the place of their names.
+struct Resolver { statements: Vec<Statement>, active: Vec<str>, lenient: bool }
+
+priv fn Resolver.element(mut r: Resolver, id: str) -> Term fails { BadSource } {
+    let .Some(at) = r.statements.find_index { one => one.id == id } else { fail bad(.Invalid, "OpenUI binding $id is unresolved.") }
+    if r.active.contains(id) { fail bad(.Invalid, "OpenUI binding $id is recursive.") }
+    r.active.push(id.clone())
+    let component = r.statements[at].component.clone()
+    let args = r.statements[at].args.clone()
+    let names: Vec<str> = []
+    let values: Vec<Term> = []
+    let only = if args.len() == 1 { args[0].clone() } else { Term.Nothing }
+    if only is .Fields { names: given, values: terms } {
+        names = given.clone()
+        for term in terms { values.push(r.resolve(term)?) }
+    } else {
+        let fields = positional_fields(component)
+        if args.len() > fields.len() && !one_of(component, ELSEWHERE) { fail bad(.Invalid, "$component has too many arguments.") }
+        for i in 0..std.num.min(args.len(), fields.len()) {
+            names.push(fields[i].clone())
+            values.push(r.resolve(args[i])?)
+        }
+    }
+    let _ = r.active.pop() ?? ""
+    .Element { component, id: id.clone(), names, values }
+}
+
+priv fn Resolver.resolve(mut r: Resolver, term: Term) -> Term fails { BadSource } {
+    match term {
+        .Name { name } => r.element(name)?,
+        .Many { items } => {
+            let all: Vec<Term> = []
+            for item in items {
+                match try r.resolve(item) {
+                    .Ok(found) => all.push(found),
+                    // While a reply is still coming, some names have no statement yet.
+                    .Err(problem) => if !(r.lenient && item is .Name { .. }) { fail problem },
+                }
+            }
+            .Many { items: all }
+        },
+        .Fields { names, values } => {
+            let all: Vec<Term> = []
+            for value in values { all.push(r.resolve(value)?) }
+            .Fields { names: names.clone(), values: all }
+        },
+        other => other.clone(),
+    }
+}
+
+// ---- From elements to the document ----
+
+/// The plain letters inside the letters of European languages.
+const LATIN_LETTERS: [(str, str); 40] = [
+    ("À", "A"), ("Á", "A"), ("Â", "A"), ("Ã", "A"), ("Ä", "A"), ("Å", "A"), ("Ç", "C"), ("È", "E"), ("É", "E"), ("Ê", "E"), ("Ë", "E"), ("Í", "I"), ("Ñ", "N"),
+    ("Ó", "O"), ("Ô", "O"), ("Ö", "O"), ("Ú", "U"), ("Ü", "U"), ("à", "a"), ("á", "a"), ("â", "a"), ("ã", "a"), ("ä", "a"), ("å", "a"), ("ç", "c"), ("è", "e"),
+    ("é", "e"), ("ê", "e"), ("ë", "e"), ("ì", "i"), ("í", "i"), ("î", "i"), ("ï", "i"), ("ñ", "n"), ("ó", "o"), ("ô", "o"), ("ö", "o"), ("ú", "u"), ("û", "u"), ("ü", "u"),
+]
+
+priv fn is_name_char(char: std.text.Char) -> bool {
+    char < 128 && (std.text.is_ascii_alnum(char.to_u8()) || char == '.' || char == '_' || char == ':' || char == '-')
+}
+
+/// A name that is safe in every app: only plain letters, digits and `._:-`, and at most 128 of them. An accent
+/// counts as something of its own, as in the other apps.
+pub fn contract_id(value: str, fallback: str) -> str {
+    let split = value.clone()
+    if std.bytes.of_str(value).any({ byte => byte >= 0x80 }) { for (letter, plain) in LATIN_LETTERS { split = split.replace(letter, "$plain ") } }
+    let out = ""
+    let gap = false
+    for char in split.chars() {
+        let plain = is_name_char(char)
+        if plain {
+            if gap { out.push("-") }
+            out.push_char(char)
+        }
+        gap = !plain
+    }
+    if gap { out.push("-") }
+    let trimmed = out.trim_matches("-")
+    let id = trimmed[..std.num.min(trimmed.len(), MAX_CONTRACT_ID)].clone()
+    if id.is_empty() { fallback.clone() } else { id }
+}
+
+/// The id of the part `index` of `parent`, counted from 0.
+priv fn child_id(parent: str, kind: str, index: u64) -> str { contract_id("$parent-$kind-${index + 1}", "$kind-${index + 1}") }
+
+/// Turns a source into the JSON of a document. `lenient` is for a reply that is still coming: what is not there yet
+/// is left out. `at` is the time of the reply.
+pub fn compile_source(source: str, about: DocumentHeader, at: str, lenient: bool) -> str fails { BadSource } {
+    if source.trim().is_empty() { fail bad(.Partial, "OpenUI source is empty.") }
+    if js_len(source) > MAX_SOURCE { fail bad(.Invalid, "OpenUI source exceeds the shared size limit.") }
+    for char in source.chars() {
+        if (char < 0x20 && char != 9 && char != 10 && char != 13) || char > 0xffff { fail bad(.Unsafe, "OpenUI source contains unsupported control characters.") }
+    }
+    for line in source.lines() { if line.trim_start().starts_with("@") { fail bad(.Unsafe, "OpenUI directives are not allowed.") } }
+    let reader = SourceReader { source: source.clone(), at: 0 }
+    let statements: Vec<Statement> = []
+    let _ = reader.skip_space()
+    while !reader.done() {
+        if statements.len() >= MAX_STATEMENTS { fail bad(.Invalid, "OpenUI source contains too many statements.") }
+        let statement = reader.statement()?
+        if statements.any({ one => one.id == statement.id }) { fail bad(.Invalid, "OpenUI binding ${statement.id} is duplicated.") }
+        statements.push(statement)
+        if !reader.skip_space() && !reader.done() { fail bad(.Invalid, "OpenUI statements must be separated by whitespace.") }
+    }
+    let resolver = Resolver { statements, active: [], lenient }
+    let root = if lenient && !resolver.statements.any({ one => one.id == "root" }) { resolver.waiting()? } else { resolver.element("root")? }
+    let .Element { component, .. } = root else { fail bad(.Invalid, "OpenUI source has no LearningSurface root.") }
+    if component != "LearningSurface" { fail bad(.Invalid, "OpenUI source has no LearningSurface root.") }
+    let content = root.field("content")
+    let elements = content.list()
+    if !content.is_list() || !elements.all({ one => one is .Element { .. } }) { fail bad(.Invalid, "OpenUI LearningSurface content is invalid.") }
+    let nodes: Vec<str> = []
+    for i in 0..elements.len() { nodes.push(map_element(elements[i], i)?) }
+    let out = JsonObject.new()
+    out.put("schemaVersion", "1")
+    out.put("id", json_text(contract_id(about.id, "openui-document")))
+    out.put("revision", "${about.revision}")
+    out.put("lifecycle", "\"ready\"")
+    let kept = root.field("lifecycle").text() ?? ""
+    out.put("retention", json_text(if one_of(about.retention, RETENTIONS) { about.retention } else if one_of(kept, RETENTIONS) { kept } else { "ephemeral" }))
+    out.put("supportedSurfaces", "[\"web\",\"desktop\",\"mobile\",\"terminal\"]")
+    out.put_text("title", filled(root.field("title").text()))
+    out.put_text("description", filled(root.field("description").text()))
+    out.put("nodes", json_list(nodes))
+    out.put("createdAt", json_text(at))
+    out.put("updatedAt", json_text(at))
+    out.finish()
+}
+
+const RETENTIONS: [str; 3] = ["ephemeral", "resumable", "workspace"]
+
+/// `.None` for an empty text.
+priv fn filled(text: Option<str>) -> Option<str> { if text is .Some(words) { if words.is_empty() { .None } else { .Some(words.clone()) } } else { .None } }
+
+/// The parts that are there already, before the statement that puts them together has come.
+priv fn Resolver.waiting(mut r: Resolver) -> Term fails { BadSource } {
+    let ids = [one.id.clone() for one in r.statements]
+    let items: Vec<Term> = []
+    for id in ids { items.push(r.element(id)?) }
+    .Element { component: "LearningSurface", id: "root", names: ["content"], values: [.Many { items }] }
+}
+
+priv fn map_element(element: Term, index: u64) -> str fails { BadSource } {
+    let .Element { component, id: statement, .. } = element else { return "null" }
+    let id = contract_id(statement, "openui-node-${index + 1}")
+    let own = contract_id(element.field("id").text() ?? id, id)
+    let out = JsonObject.new()
+    match component {
+        "Explanation" => {
+            let title = element.field("title").text() ?? ""
+            let words = element.field("markdown").text() ?? ""
+            out.put("type", "\"markdown\"")
+            out.put("id", json_text(id))
+            out.put("markdown", json_text(if title.is_empty() { words } else { "### $title\n\n$words" }))
+        },
+        "Callout" => {
+            out.put("type", "\"callout\"")
+            out.put("id", json_text(id))
+            out.put("markdown", json_text(element.field("markdown").text() ?? ""))
+            out.put("tone", json_text(element.field("tone").text() ?? "info"))
+            out.put_text("title", filled(element.field("title").text()))
+        },
+        "Question" => {
+            out.put("type", "\"question-group\"")
+            out.put("id", json_text(id))
+            out.put_text("topic", element.field("topic").text())
+            out.put_text("intro", element.field("intro").text())
+            out.put("questions", map_questions(id, element.field("questions").list(), false)?)
+        },
+        "Quiz" | "Exam" => {
+            let questions = element.field("questions").list()
+            out.put("type", "\"quiz\"")
+            if component == "Exam" {
+                if questions.len() < MIN_EXAM_QUESTIONS { fail bad(.Invalid, "Exam requires at least $MIN_EXAM_QUESTIONS questions.") }
+                out.put("mode", "\"exam\"")
+            }
+            out.put("id", json_text(own))
+            out.put("title", json_text(element.field("topic").text() ?? component))
+            if component == "Exam" {
+                out.put("examTimeLimit", number_text(element.field("examTimeLimit").number() ?? 1800.0))
+            } else if (element.field("timeLimit").number() ?? -1.0) >= 0.0 {
+                out.put_number("timeLimit", element.field("timeLimit").number())
+            }
+            out.put("questions", map_questions(own, questions, true)?)
+        },
+        "Flashcards" => {
+            out.put("type", "\"deck\"")
+            out.put("id", json_text(own))
+            out.put("title", json_text(element.field("title").text() ?? "Flashcards"))
+            out.put("topic", json_text(element.field("topic").text() ?? "Study"))
+            out.put_text("description", element.field("description").text())
+            let cards: Vec<str> = []
+            for card in element.field("cards").list() {
+                let fallback = child_id(own, "card", cards.len())
+                let one = JsonObject.new()
+                one.put("id", json_text(contract_id(card.field("id").text() ?? fallback, fallback)))
+                one.put("front", json_text(card.field("front").text() ?? "Front"))
+                one.put("back", json_text(card.field("back").text() ?? "Back"))
+                one.put_texts("tags", card.field("tags").texts())
+                cards.push(one.finish())
+            }
+            out.put("cards", json_list(cards))
+        },
+        "StudyPlan" => {
+            out.put("type", "\"study-plan\"")
+            out.put("id", json_text(own))
+            out.put("title", json_text(element.field("title").text() ?? "Study plan"))
+            out.put_text("overview", filled(element.field("overview").text()))
+            out.put("items", map_steps(own, element.field("items").list()))
+            if element.field("relatedPlans").is_list() { out.put("relatedPlans", map_related(element.field("relatedPlans").list())) }
+        },
+        "ConceptMap" => {
+            out.put("type", "\"concept-map\"")
+            out.put("id", json_text(id))
+            out.put("source", json_text(element.field("code").text() ?? ""))
+            out.put_text("title", filled(element.field("title").text()))
+        },
+        "LearningImage" => {
+            let resource = JsonObject.new()
+            resource.put("id", json_text(contract_id("$id-resource", "resource-1")))
+            resource.put("title", json_text(element.field("title").text() ?? "Learning image"))
+            resource.put("format", "\"uri\"")
+            resource.put("uri", json_text(element.field("src").text() ?? ""))
+            out.put("type", "\"image\"")
+            out.put("id", json_text(id))
+            out.put("alt", json_text(element.field("alt").text() ?? "Learning image"))
+            out.put("resource", resource.finish())
+        },
+        "SharedNotes" => {
+            out.put("type", "\"notes\"")
+            out.put("id", json_text(own))
+            out.put("title", json_text(element.field("title").text() ?? "Learner notes"))
+            out.put("value", json_text(element.field("initialValue").text() ?? ""))
+            out.put_text("placeholder", filled(element.field("placeholder").text()))
+        },
+        other => {
+            out.put("type", "\"elsewhere\"")
+            out.put("id", json_text(own))
+            out.put("component", json_text(other))
+            out.put("title", json_text(element.field("title").text() ?? ""))
+        },
+    }
+    out.finish()
+}
+
+priv fn map_related(links: Vec<Term>) -> str {
+    let all: Vec<str> = []
+    for link in links {
+        let fallback = "related-plan-${all.len() + 1}"
+        let one = JsonObject.new()
+        one.put("planId", json_text(contract_id(link.field("planId").text() ?? fallback, fallback)))
+        one.put("title", json_text(link.field("title").text() ?? "Related plan"))
+        let relation = link.field("relation").text() ?? ""
+        if one_of(relation, ["prerequisite", "follow-up", "related"]) { one.put("relation", json_text(relation)) }
+        one.put_text("detail", link.field("detail").text())
+        all.push(one.finish())
+    }
+    json_list(all)
+}
+
+priv fn map_steps(parent: str, steps: Vec<Term>) -> str {
+    let all: Vec<str> = []
+    for step in steps {
+        let fallback = child_id(parent, "item", all.len())
+        let id = contract_id(step.field("id").text() ?? fallback, fallback)
+        let one = JsonObject.new()
+        one.put("id", json_text(id))
+        one.put("title", json_text(step.field("title").text() ?? "Study item"))
+        one.put_text("detail", step.field("detail").text())
+        if step.field("dependsOn").texts() is .Some(needs_) { one.put("dependsOn", json_texts([contract_id(need, "dependency") for need in needs_])) }
+        one.put_number("estimatedMinutes", step.field("estimatedMinutes").number())
+        one.put_texts("outcomes", step.field("outcomes").texts())
+        one.put("status", "\"not_started\"")
+        let children = step.field("children").list()
+        if !children.is_empty() { one.put("children", map_steps(id, children)) }
+        all.push(one.finish())
+    }
+    json_list(all)
+}
+
+// ---- Questions ----
+
+/// Something to choose from.
+struct Offered { id: str, label: str }
+
+priv fn map_questions(parent: str, questions: Vec<Term>, quiz: bool) -> str fails { BadSource } {
+    let all: Vec<str> = []
+    for i in 0..questions.len() { all.push(map_question(parent, questions[i], i, quiz)?) }
+    json_list(all)
+}
+
+/// An answer in a key may be given by the choice's name or by its words.
+priv fn choice_named(value: str, choices: Vec<Offered>, field: str) -> str fails { BadSource } {
+    for choice in choices { if choice.id == value { return choice.id.clone() } }
+    let exact = [choice.id.clone() for choice in choices if choice.label == value]
+    let folded = [choice.id.clone() for choice in choices if choice.label.lower() == value.lower()]
+    let found = if exact.is_empty() { folded.clone() } else { exact.clone() }
+    if found.len() > 1 { fail bad(.Invalid, "$field label ${json_text(value)} is ambiguous.") }
+    if found.is_empty() { fail bad(.Invalid, "$field value ${json_text(value)} does not match a choice.") }
+    found[0].clone()
+}
+
+priv fn choices_named(values: Vec<str>, choices: Option<Vec<Offered>>, field: str) -> Vec<str> fails { BadSource } {
+    let .Some(known) = choices else { return values.clone() }
+    let all: Vec<str> = []
+    for value in values { all.push(choice_named(value, known, field)?) }
+    all
+}
+
+/// Authors tend to list steps in the right order. Such rows are dealt anew, always in the same way, so that a
+/// question does not show its answer. `solved` says for an order of the rows whether it is the answer.
+priv fn unsolved_order(words: Vec<str>, solved: [u64] -> bool) -> Vec<u64> {
+    let order = [i for i in 0..words.len()]
+    if words.len() < 2 || !solved(order) { return order }
+    let state: u32 = 0x811c9dc5
+    for char in std.text.join(words, "\n").chars() { state = (state ^ char).wrapping_mul(0x01000193) }
+    if state == 0 { state = 1 }
+    let last = order.len() - 1
+    while last > 0 {
+        state = state ^ (state << 13)
+        state = state ^ (state >> 17)
+        state = state ^ (state << 5)
+        let pick = state.to_u64() % (last + 1)
+        let (one, other) = (order[last], order[pick])
+        order[last] = other
+        order[pick] = one
+        last -= 1
+    }
+    if !solved(order) { return order }
+    let turned = order[1..].to_vec()
+    turned.push(order[0])
+    turned
+}
+
+priv fn folded_words(text: str) -> str { std.text.join(text.trim().split_whitespace(), " ").lower() }
+
+/// The key of an ordering in the rows' own words.
+priv fn ordering_key(rows: Vec<str>, key: Vec<str>) -> Vec<str> fails { BadSource } {
+    let left = rows.clone()
+    let ordered: Vec<str> = []
+    for entry in key {
+        let near = [row.clone() for row in left if folded_words(row) == folded_words(entry)]
+        let found = if left.contains(entry) { entry.clone() } else if near.len() == 1 { near[0].clone() } else {
+            fail bad(.Invalid, "Ordering answers must name every item once: ${json_text(entry)} does not.")
+        }
+        let _ = left.remove(left.find_index { row => row == found } ?? 0) ?? ""
+        ordered.push(found)
+    }
+    if !left.is_empty() { fail bad(.Invalid, "Ordering answers must name every item once: ${json_text(left[0])} is missing.") }
+    ordered
+}
+
+priv fn map_question(parent: str, item: Term, index: u64, quiz: bool) -> str fails { BadSource } {
+    let fallback = child_id(parent, "question", index)
+    let id = if quiz { contract_id("$parent-${item.field("id").text() ?? "question-${index + 1}"}", fallback) } else { fallback }
+    let kind = item.field("type").text() ?? if quiz { "short_answer" } else { "choice" }
+    let ordering = kind == "ordering"
+    let labels = if ordering { Option<Vec<str>>.None } else { item.field(if quiz { "options" } else { "choices" }).texts() }
+    let choices: Option<Vec<Offered>> = .None
+    if labels is .Some(given) {
+        let all: Vec<Offered> = []
+        for label in given { all.push(Offered { id: child_id(id, "choice", all.len()), label: label.clone() }) }
+        choices = .Some(all)
+    } else if kind == "true_false" {
+        choices = .Some([Offered { id: contract_id("$id-true", "true-1"), label: "True" }, Offered { id: contract_id("$id-false", "false-1"), label: "False" }])
+    }
+    let matches: Option<Vec<str>> = if item.field("correctMatches").texts() is .Some(given) { .Some(choices_named(given, choices, "correctMatches")?) } else { .None }
+    let shown = choices.clone()
+    if choices is .Some(all) {
+        if kind == "matching" && matches is .Some(key) {
+            let order = unsolved_order([choice.label.clone() for choice in all]) { order =>
+                key.len() <= order.len() && every(key.len(), { row => all[order[row]].id == key[row] })
+            }
+            shown = .Some([all[i].clone() for i in order])
+        }
+    }
+    let out = JsonObject.new()
+    out.put("id", json_text(id))
+    let problem = item.field("mathProblem")
+    out.put("prompt", json_text(if problem is .Fields { .. } { math_prompt(problem) } else { item.field("question").text() ?? "Question" }))
+    if problem is .Fields { .. } { out.put("mathProblem", problem.json()) }
+    out.put("kind", json_text(kind))
+    out.put_text("header", item.field("header").text())
+    if shown is .Some(all) { out.put("choices", json_list(["{\"id\":${json_text(choice.id)},\"label\":${json_text(choice.label)}}" for choice in all])) }
+    let key = item.field("correctAnswers").texts()
+    if ordering {
+        let rows = item.field("items").texts() ?? item.field("options").texts() ?? item.field("choices").texts() ?? key.clone() ?? []
+        if key is .Some(given) {
+            let ordered = ordering_key(rows, given)?
+            let order = unsolved_order(rows) { order => every(ordered.len(), { row => rows[order[row]] == ordered[row] }) }
+            out.put("items", json_texts([rows[i].clone() for i in order]))
+            out.put("correctAnswers", json_texts(ordered))
+        } else if !rows.is_empty() { out.put("items", json_texts(rows)) }
+    } else { out.put_texts("items", item.field("items").texts()) }
+    if item.field("blanks").is_list() {
+        let blanks: Vec<str> = []
+        for blank in item.field("blanks").list() {
+            let one = JsonObject.new()
+            one.put_text("placeholder", blank.field("placeholder").text())
+            one.put_text("hint", blank.field("hint").text())
+            blanks.push(one.finish())
+        }
+        out.put("blanks", json_list(blanks))
+    }
+    out.put_text("hint", item.field("hint").text())
+    out.put_flag("allowText", item.field("allowText").flag())
+    if item.field("multiSelect").flag().is_some() || kind == "multi_select" { out.put("multiSelect", "${item.field("multiSelect").flag() ?? true}") }
+    out.put_flag("requireReasons", item.field("requireReasons").flag())
+    for name in ["itemLabel", "choiceLabel", "reasonLabel"] { out.put_text(name, item.field(name).text()) }
+    out.put_flag("uniqueMatches", item.field("uniqueMatches").flag())
+    out.put_texts("correctMatches", matches)
+    out.put_text("level", item.field("level").text())
+    if item.field("correctAnswer").text() is .Some(answer) {
+        let known = if choices is .Some(all) { if problem is .Fields { .. } { answer } else { choice_named(answer, all, "correctAnswer")? } } else { answer }
+        out.put("correctAnswer", json_text(known))
+    }
+    if !ordering { if key is .Some(given) { out.put("correctAnswers", json_texts(choices_named(given, choices, "correctAnswers")?)) } }
+    out.put_text("explanation", item.field("explanation").text())
+    out.put_text("rubric", item.field("rubric").text())
+    for name in ["timeLimit", "min", "max", "step"] { out.put_number(name, item.field(name).number()) }
+    out.finish()
+}
+
+/// What a checked sum asks for.
+priv fn math_prompt(problem: Term) -> str {
+    if problem.field("kind").text() == .Some("linear-equation") {
+        return "Solve for x: ${(problem.field("left").text() ?? "").trim()} = ${(problem.field("right").text() ?? "").trim()}"
+    }
+    "Calculate: ${(problem.field("expression").text() ?? "").trim()}"
+}
+
+/// The value as JSON.
+priv fn Term.json(t: Term) -> str {
+    match t {
+        .Nothing | .Name { .. } => "null",
+        .Flag { on } => "$on",
+        .Number { value } => number_text(value),
+        .Text { text } => json_text(text),
+        .Many { items } => json_list([item.json() for item in items]),
+        .Fields { names, values } | .Element { names, values, .. } => {
+            let out = JsonObject.new()
+            for i in 0..names.len() { out.put(names[i], values[i].json()) }
+            out.finish()
+        },
+    }
+}

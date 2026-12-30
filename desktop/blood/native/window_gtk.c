@@ -1,357 +1,611 @@
-// window.h for Linux, on GTK 3 and WebKitGTK 4.1.
+// window.h for Linux, on GTK 4.
 #include "window.h"
+#include <fontconfig/fontconfig.h>
 #include <glib-unix.h>
 #include <gtk/gtk.h>
+#include <math.h>
 #include <string.h>
-#include <webkit2/webkit2.h>
 
-static const char HANDLER[] = "keating";
-static const char WORLD[] = "keating";
+static const char look[] = {
+#embed "look.css"
+	, 0
+};
 
 typedef struct {
 	int32_t kind;
-	uint32_t flags;
-	uint64_t id;
+	uint32_t part;
+	double number;
 	GBytes *text;
 } Event;
 
-static GtkWidget *window;
-static WebKitWebView *view;
-static WebKitUserContentManager *content;
-static char *rules_folder;
+typedef struct {
+	uint32_t id;
+	int32_t kind;
+	GtkWidget *widget; // what stands in its place
+	GtkWidget *inside; // what holds its parts, its words or what is drawn
+	GtkWidget *hint;   // what an empty editor says
+	gboolean loose;    // made, and not placed yet
+	char *words, *marks, *shapes;
+	double least, most, step;
+	int columns, x, y;
+	gboolean chosen, stays, at_end, sends;
+} Part;
+
+static GtkWindow *window;
+static GtkCssProvider *sheet, *colours;
+static GHashTable *parts;     // number to Part
+static GHashTable *colour_of; // name to GdkRGBA
+static char *code_ground;
 static char **keys;
 static GQueue events = G_QUEUE_INIT;
 static GBytes *current; // the text of the event fetched last
-static GHashTable *questions; // id to the object that waits for the answer
-static guint64 last_question;
 static gint woken;
 static const int endings[] = { SIGTERM, SIGINT, SIGHUP };
 static guint watched[G_N_ELEMENTS(endings)];
+static GDBusConnection *bus;
+static guint settings_watch;
 
 static char *text_of(const uint8_t *bytes, size_t len) { return g_strndup((const char *)bytes, len); }
 
-static void tell(int32_t kind, uint32_t flags, uint64_t id, GBytes *text) {
+static void drop_event(gpointer event) {
+	if (((Event *)event)->text) g_bytes_unref(((Event *)event)->text);
+	g_free(event);
+}
+
+static void tell(int32_t kind, uint32_t part, double number, const char *text) {
+	// Only what a field says last counts.
+	Event *last = g_queue_peek_tail(&events);
+	if (last && (kind == KW_CHANGED || kind == KW_MOVED) && last->kind == kind && last->part == part) drop_event(g_queue_pop_tail(&events));
 	Event *event = g_new(Event, 1);
-	*event = (Event){ kind, flags, id, text };
+	*event = (Event){ kind, part, number, text ? g_bytes_new(text, strlen(text)) : NULL };
 	g_queue_push_tail(&events, event);
 }
 
-static void tell_text(int32_t kind, uint32_t flags, const char *text) {
-	tell(kind, flags, 0, g_bytes_new(text ? text : "", text ? strlen(text) : 0));
+static Part *part_of(uint32_t id) { return parts ? g_hash_table_lookup(parts, GUINT_TO_POINTER(id)) : NULL; }
+
+static const GdkRGBA *colour(const char *name) {
+	static const GdkRGBA black = { 0, 0, 0, 1 };
+	const GdkRGBA *found = colour_of ? g_hash_table_lookup(colour_of, name) : NULL;
+	return found ? found : &black;
 }
 
-static void ask(int32_t kind, uint32_t flags, gpointer waiting, const char *text) {
-	guint64 id = ++last_question;
-	g_hash_table_insert(questions, g_memdup2(&id, sizeof id), g_object_ref(waiting));
-	tell(kind, flags, id, g_bytes_new(text ? text : "", text ? strlen(text) : 0));
+// ---- A widget that only holds others ----
+
+typedef struct { GtkWidget parent; } KwBox;
+typedef struct { GtkWidgetClass parent; } KwBoxClass;
+G_DEFINE_TYPE(KwBox, kw_box, GTK_TYPE_WIDGET)
+
+static void let_children_go(GtkWidget *widget) {
+	GtkWidget *child;
+	while ((child = gtk_widget_get_first_child(widget))) gtk_widget_unparent(child);
 }
 
-static void on_message(WebKitUserContentManager *manager, WebKitJavascriptResult *result, gpointer data) {
-	JSCValue *value = webkit_javascript_result_get_js_value(result);
-	if (jsc_value_is_string(value)) tell(KW_MESSAGE, 0, 0, jsc_value_to_string_as_bytes(value));
+static void kw_box_dispose(GObject *object) {
+	let_children_go(GTK_WIDGET(object));
+	G_OBJECT_CLASS(kw_box_parent_class)->dispose(object);
 }
 
-static uint32_t cause(WebKitNavigationAction *action) {
-	gboolean clicked = webkit_navigation_action_get_navigation_type(action) == WEBKIT_NAVIGATION_TYPE_LINK_CLICKED;
-	return (clicked || webkit_navigation_action_is_user_gesture(action) ? KW_BY_PERSON : 0)
-		| (webkit_navigation_action_is_redirect(action) ? KW_REDIRECTED : 0);
+// Only a part that is told to grow does, not the ones around it.
+static void grow_by_itself(GtkWidget *widget, gboolean *across, gboolean *down) { *across = *down = FALSE; }
+
+static void kw_box_class_init(KwBoxClass *class) {
+	G_OBJECT_CLASS(class)->dispose = kw_box_dispose;
+	GTK_WIDGET_CLASS(class)->compute_expand = grow_by_itself;
+	gtk_widget_class_set_css_name(GTK_WIDGET_CLASS(class), "box");
 }
 
-static const char *destination(WebKitNavigationAction *action) {
-	return webkit_uri_request_get_uri(webkit_navigation_action_get_request(action));
+static void kw_box_init(KwBox *self) {}
+
+static GtkWidget *new_box(GtkLayoutManager *layout) { return g_object_new(kw_box_get_type(), "layout-manager", layout, NULL); }
+
+static GtkSizeRequestMode height_for_width(GtkLayoutManager *layout, GtkWidget *widget) { return GTK_SIZE_REQUEST_HEIGHT_FOR_WIDTH; }
+
+static GskTransform *moved(double x, double y) { return gsk_transform_translate(NULL, &GRAPHENE_POINT_INIT(x, y)); }
+
+// ---- One part in the middle, never wider than told ----
+
+typedef struct { GtkLayoutManager parent; int widest; } KwMiddle;
+typedef struct { GtkLayoutManagerClass parent; } KwMiddleClass;
+G_DEFINE_TYPE(KwMiddle, kw_middle, GTK_TYPE_LAYOUT_MANAGER)
+
+static int middle_width(KwMiddle *self, GtkWidget *child, int width) {
+	int least;
+	gtk_widget_measure(child, GTK_ORIENTATION_HORIZONTAL, -1, &least, NULL, NULL, NULL);
+	return MIN(width, MAX(least, self->widest));
 }
 
-static gboolean on_decide(WebKitWebView *from, WebKitPolicyDecision *decision, WebKitPolicyDecisionType type, gpointer data) {
-	// WebKit itself shows what it can show and saves what a server sends as an attachment.
-	if (type == WEBKIT_POLICY_DECISION_TYPE_RESPONSE) return FALSE;
-	WebKitNavigationAction *action = webkit_navigation_policy_decision_get_navigation_action(WEBKIT_NAVIGATION_POLICY_DECISION(decision));
-	if (type == WEBKIT_POLICY_DECISION_TYPE_NEW_WINDOW_ACTION) {
-		tell_text(KW_POPUP, cause(action), destination(action));
-		webkit_policy_decision_ignore(decision);
-	} else ask(KW_VISIT, cause(action), decision, destination(action));
-	return TRUE;
+static void kw_middle_measure(GtkLayoutManager *layout, GtkWidget *widget, GtkOrientation way, int other, int *least, int *best, int *least_line, int *best_line) {
+	GtkWidget *child = gtk_widget_get_first_child(widget);
+	*least = *best = 0;
+	if (!child) return;
+	if (way == GTK_ORIENTATION_VERTICAL && other >= 0) other = middle_width((KwMiddle *)layout, child, other);
+	gtk_widget_measure(child, way, other, least, best, NULL, NULL);
+	if (way == GTK_ORIENTATION_HORIZONTAL) *best = MAX(*least, MIN(*best, ((KwMiddle *)layout)->widest));
 }
 
-static GtkWidget *on_popup(WebKitWebView *from, WebKitNavigationAction *action, gpointer data) {
-	tell_text(KW_POPUP, cause(action), destination(action));
-	return NULL;
+static void kw_middle_allocate(GtkLayoutManager *layout, GtkWidget *widget, int width, int height, int line) {
+	GtkWidget *child = gtk_widget_get_first_child(widget);
+	if (!child) return;
+	int own = middle_width((KwMiddle *)layout, child, width);
+	gtk_widget_allocate(child, own, height, line, moved((width - own) / 2, 0));
 }
 
-static void on_load(WebKitWebView *from, WebKitLoadEvent event, gpointer data) {
-	if (event == WEBKIT_LOAD_COMMITTED) tell_text(KW_ARRIVED, 0, webkit_web_view_get_uri(from));
+static void kw_middle_class_init(KwMiddleClass *class) {
+	GtkLayoutManagerClass *layout = GTK_LAYOUT_MANAGER_CLASS(class);
+	layout->get_request_mode = height_for_width;
+	layout->measure = kw_middle_measure;
+	layout->allocate = kw_middle_allocate;
 }
 
-static gboolean on_failed(WebKitWebView *from, WebKitLoadEvent event, const char *address, GError *error, gpointer data) {
-	gboolean stopped = g_error_matches(error, WEBKIT_NETWORK_ERROR, WEBKIT_NETWORK_ERROR_CANCELLED)
-		|| g_error_matches(error, WEBKIT_POLICY_ERROR, WEBKIT_POLICY_ERROR_FRAME_LOAD_INTERRUPTED_BY_POLICY_CHANGE);
-	tell_text(KW_FAILED, stopped ? KW_STOPPED : 0, address);
-	return TRUE; // no error page of WebKit's own
-}
+static void kw_middle_init(KwMiddle *self) { self->widest = 720; }
 
-static gboolean on_permission(WebKitWebView *from, WebKitPermissionRequest *request, gpointer data) {
-	uint32_t wants = 0;
-	if (WEBKIT_IS_USER_MEDIA_PERMISSION_REQUEST(request)) {
-		WebKitUserMediaPermissionRequest *media = WEBKIT_USER_MEDIA_PERMISSION_REQUEST(request);
-		if (webkit_user_media_permission_is_for_audio_device(media)) wants |= KW_MICROPHONE;
-		if (webkit_user_media_permission_is_for_video_device(media)) wants |= KW_CAMERA;
-		if (webkit_user_media_permission_is_for_display_device(media)) wants |= KW_SCREEN;
-	}
-	ask(KW_PERMISSION, wants ? wants : KW_OTHER, request, webkit_web_view_get_uri(from));
-	return TRUE;
-}
+// ---- A row that starts new lines ----
 
-static void on_crash(WebKitWebView *from, WebKitWebProcessTerminationReason reason, gpointer data) {
-	tell_text(KW_CRASHED, 0, NULL);
-}
+typedef struct { GtkLayoutManager parent; } KwWrap;
+typedef struct { GtkLayoutManagerClass parent; } KwWrapClass;
+G_DEFINE_TYPE(KwWrap, kw_wrap, GTK_TYPE_LAYOUT_MANAGER)
+enum { WRAP_GAP = 6 };
 
-static gboolean on_where(WebKitDownload *download, const char *name, gpointer data) {
-	ask(KW_SAVE, 0, download, name);
-	return TRUE;
-}
+typedef struct { GtkWidget *child; int x, y, width, line; } Standing;
 
-static void on_download(WebKitWebContext *context, WebKitDownload *download, gpointer data) {
-	g_signal_connect(download, "decide-destination", G_CALLBACK(on_where), NULL);
-}
-
-// Leaves what helps with text, pictures and links. Going back, reloading and new windows are not for a menu here.
-static gboolean on_menu(WebKitWebView *from, WebKitContextMenu *menu, GdkEvent *event, WebKitHitTestResult *hit, gpointer data) {
-	GList *items = g_list_copy(webkit_context_menu_get_items(menu));
-	for (GList *at = items; at; at = at->next) {
-		switch (webkit_context_menu_item_get_stock_action(at->data)) {
-		case WEBKIT_CONTEXT_MENU_ACTION_OPEN_LINK:
-		case WEBKIT_CONTEXT_MENU_ACTION_OPEN_LINK_IN_NEW_WINDOW:
-		case WEBKIT_CONTEXT_MENU_ACTION_OPEN_IMAGE_IN_NEW_WINDOW:
-		case WEBKIT_CONTEXT_MENU_ACTION_OPEN_FRAME_IN_NEW_WINDOW:
-		case WEBKIT_CONTEXT_MENU_ACTION_OPEN_VIDEO_IN_NEW_WINDOW:
-		case WEBKIT_CONTEXT_MENU_ACTION_OPEN_AUDIO_IN_NEW_WINDOW:
-		case WEBKIT_CONTEXT_MENU_ACTION_GO_BACK:
-		case WEBKIT_CONTEXT_MENU_ACTION_GO_FORWARD:
-		case WEBKIT_CONTEXT_MENU_ACTION_STOP:
-		case WEBKIT_CONTEXT_MENU_ACTION_RELOAD:
-		case WEBKIT_CONTEXT_MENU_ACTION_INSPECT_ELEMENT:
-			webkit_context_menu_remove(menu, at->data);
-			break;
-		default:
-			break;
+// Finds the place of every child and the height of every line, and returns the height of all of them.
+static int wrap_lines(GtkWidget *widget, int width, GArray *places, GArray *heights) {
+	int x = 0, y = 0, tall = 0;
+	for (GtkWidget *child = gtk_widget_get_first_child(widget); child; child = gtk_widget_get_next_sibling(child)) {
+		if (!gtk_widget_should_layout(child)) continue;
+		int least, best, high;
+		gtk_widget_measure(child, GTK_ORIENTATION_HORIZONTAL, -1, &least, &best, NULL, NULL);
+		int own = MAX(least, MIN(best, width));
+		gtk_widget_measure(child, GTK_ORIENTATION_VERTICAL, own, NULL, &high, NULL, NULL);
+		if (x > 0 && x + own > width) {
+			g_array_append_val(heights, tall);
+			y += tall + WRAP_GAP;
+			x = tall = 0;
 		}
+		Standing at = { child, x, y, own, heights->len };
+		g_array_append_val(places, at);
+		x += own + WRAP_GAP;
+		tall = MAX(tall, high);
 	}
-	g_list_free(items);
-	WebKitContextMenuItem *last = webkit_context_menu_last(menu);
-	while (last && webkit_context_menu_item_is_separator(last)) {
-		webkit_context_menu_remove(menu, last);
-		last = webkit_context_menu_last(menu);
-	}
-	return webkit_context_menu_get_n_items(menu) == 0;
+	g_array_append_val(heights, tall);
+	return y + tall;
 }
 
-static gboolean on_key(GtkWidget *from, GdkEventKey *event, gpointer data) {
+static void kw_wrap_measure(GtkLayoutManager *layout, GtkWidget *widget, GtkOrientation way, int other, int *least, int *best, int *least_line, int *best_line) {
+	*least = *best = 0;
+	for (GtkWidget *child = gtk_widget_get_first_child(widget); child; child = gtk_widget_get_next_sibling(child)) {
+		int child_least, child_best;
+		if (!gtk_widget_should_layout(child)) continue;
+		gtk_widget_measure(child, GTK_ORIENTATION_HORIZONTAL, -1, &child_least, &child_best, NULL, NULL);
+		*least = MAX(*least, child_least);
+		*best += child_best + (*best ? WRAP_GAP : 0);
+	}
+	if (way == GTK_ORIENTATION_HORIZONTAL) return;
+	g_autoptr(GArray) places = g_array_new(FALSE, FALSE, sizeof(Standing));
+	g_autoptr(GArray) heights = g_array_new(FALSE, FALSE, sizeof(int));
+	*least = *best = wrap_lines(widget, other >= 0 ? other : *best, places, heights);
+}
+
+static void kw_wrap_allocate(GtkLayoutManager *layout, GtkWidget *widget, int width, int height, int line) {
+	g_autoptr(GArray) places = g_array_new(FALSE, FALSE, sizeof(Standing));
+	g_autoptr(GArray) heights = g_array_new(FALSE, FALSE, sizeof(int));
+	wrap_lines(widget, width, places, heights);
+	for (guint i = 0; i < places->len; i++) {
+		Standing *at = &g_array_index(places, Standing, i);
+		gtk_widget_allocate(at->child, at->width, g_array_index(heights, int, at->line), -1, moved(at->x, at->y));
+	}
+}
+
+static void kw_wrap_class_init(KwWrapClass *class) {
+	GtkLayoutManagerClass *layout = GTK_LAYOUT_MANAGER_CLASS(class);
+	layout->get_request_mode = height_for_width;
+	layout->measure = kw_wrap_measure;
+	layout->allocate = kw_wrap_allocate;
+}
+
+static void kw_wrap_init(KwWrap *self) {}
+
+// ---- Drawings ----
+
+// What KW_SHAPES says is in window.h.
+typedef struct { GtkWidget parent; Part *part; } KwDrawing;
+typedef struct { GtkWidgetClass parent; } KwDrawingClass;
+G_DEFINE_TYPE(KwDrawing, kw_drawing, GTK_TYPE_WIDGET)
+
+static void best_size(GtkWidget *child, int *width, int *height) {
+	gtk_widget_measure(child, GTK_ORIENTATION_HORIZONTAL, -1, NULL, width, NULL, NULL);
+	gtk_widget_measure(child, GTK_ORIENTATION_VERTICAL, *width, NULL, height, NULL, NULL);
+}
+
+static void kw_drawing_measure(GtkWidget *widget, GtkOrientation way, int other, int *least, int *best, int *least_line, int *best_line) {
+	Part *own = ((KwDrawing *)widget)->part;
+	int width = 0, height = 0;
+	if (own && own->kind == KW_CANVAS && own->shapes) sscanf(own->shapes, "size %d %d", &width, &height);
+	for (GtkWidget *child = gtk_widget_get_first_child(widget); child; child = gtk_widget_get_next_sibling(child)) {
+		Part *part = g_object_get_data(G_OBJECT(child), "part");
+		int wide, high;
+		best_size(child, &wide, &high);
+		width = MAX(width, part->x + wide);
+		height = MAX(height, part->y + high);
+	}
+	*least = *best = way == GTK_ORIENTATION_HORIZONTAL ? width : height;
+}
+
+static void kw_drawing_size_allocate(GtkWidget *widget, int width, int height, int line) {
+	for (GtkWidget *child = gtk_widget_get_first_child(widget); child; child = gtk_widget_get_next_sibling(child)) {
+		Part *part = g_object_get_data(G_OBJECT(child), "part");
+		int wide, high;
+		best_size(child, &wide, &high);
+		gtk_widget_allocate(child, wide, high, -1, moved(part->x, part->y));
+	}
+}
+
+static void draw_path(GtkSnapshot *snapshot, const char *text, const GdkRGBA *with, double thickness, gboolean dashes) {
+	g_autoptr(GskPath) path = gsk_path_parse(text);
+	if (!path) return;
+	if (thickness <= 0) {
+		gtk_snapshot_append_fill(snapshot, path, GSK_FILL_RULE_EVEN_ODD, with);
+		return;
+	}
+	g_autoptr(GskStroke) stroke = gsk_stroke_new(thickness);
+	const float gaps[] = { 4, 5 };
+	if (dashes) gsk_stroke_set_dash(stroke, gaps, 2);
+	gtk_snapshot_append_stroke(snapshot, path, stroke, with);
+}
+
+static void draw_words(GtkWidget *widget, GtkSnapshot *snapshot, const char *text, const GdkRGBA *with, double size, double x, double y, const char *side) {
+	g_autoptr(PangoLayout) layout = gtk_widget_create_pango_layout(widget, text);
+	PangoFontDescription *font = pango_font_description_copy(pango_context_get_font_description(pango_layout_get_context(layout)));
+	pango_font_description_set_absolute_size(font, size * PANGO_SCALE);
+	pango_layout_set_font_description(layout, font);
+	pango_font_description_free(font);
+	int width, height;
+	pango_layout_get_pixel_size(layout, &width, &height);
+	if (g_str_equal(side, "middle")) x -= width / 2.0;
+	if (g_str_equal(side, "end")) x -= width;
+	gtk_snapshot_save(snapshot);
+	gtk_snapshot_translate(snapshot, &GRAPHENE_POINT_INIT(x, y - height / 2.0));
+	gtk_snapshot_append_layout(snapshot, layout, with);
+	gtk_snapshot_restore(snapshot);
+}
+
+static void draw_shape(GtkWidget *widget, GtkSnapshot *snapshot, const char *line) {
+	char name[32], side[8];
+	double thickness, size, x, y;
+	int rest = 0;
+	if (sscanf(line, "fill %31s %n", name, &rest) == 1 && rest) draw_path(snapshot, line + rest, colour(name), 0, FALSE);
+	else if (sscanf(line, "line %31s %lf %n", name, &thickness, &rest) == 2 && rest) draw_path(snapshot, line + rest, colour(name), thickness, FALSE);
+	else if (sscanf(line, "dashes %31s %lf %n", name, &thickness, &rest) == 2 && rest) draw_path(snapshot, line + rest, colour(name), thickness, TRUE);
+	else if (sscanf(line, "words %31s %lf %lf %lf %7s %n", name, &size, &x, &y, side, &rest) == 5 && rest)
+		draw_words(widget, snapshot, line + rest, colour(name), size, x, y, side);
+}
+
+static void kw_drawing_snapshot(GtkWidget *widget, GtkSnapshot *snapshot) {
+	Part *part = ((KwDrawing *)widget)->part;
+	if (part && part->shapes && part->kind == KW_ICON) {
+		GdkRGBA own;
+		gtk_widget_get_color(widget, &own);
+		double width = gtk_widget_get_width(widget), height = gtk_widget_get_height(widget), size = MIN(width, height);
+		gtk_snapshot_save(snapshot);
+		gtk_snapshot_translate(snapshot, &GRAPHENE_POINT_INIT((width - size) / 2, (height - size) / 2));
+		gtk_snapshot_scale(snapshot, size / 24, size / 24);
+		g_auto(GStrv) lines = g_strsplit(part->shapes, "\n", -1);
+		// A small icon needs a stronger line to look the same.
+		for (char **line = lines; *line; line++) draw_path(snapshot, **line == '=' ? *line + 1 : *line, &own, **line == '=' ? 0 : size <= 13 ? 2.1 : size <= 16 ? 1.9 : 1.8, FALSE);
+		gtk_snapshot_restore(snapshot);
+	} else if (part && part->shapes) {
+		g_auto(GStrv) lines = g_strsplit(part->shapes, "\n", -1);
+		for (char **line = lines; *line; line++) draw_shape(widget, snapshot, *line);
+	}
+	GTK_WIDGET_CLASS(kw_drawing_parent_class)->snapshot(widget, snapshot);
+}
+
+static void kw_drawing_dispose(GObject *object) {
+	let_children_go(GTK_WIDGET(object));
+	G_OBJECT_CLASS(kw_drawing_parent_class)->dispose(object);
+}
+
+static void kw_drawing_class_init(KwDrawingClass *class) {
+	G_OBJECT_CLASS(class)->dispose = kw_drawing_dispose;
+	GTK_WIDGET_CLASS(class)->measure = kw_drawing_measure;
+	GTK_WIDGET_CLASS(class)->size_allocate = kw_drawing_size_allocate;
+	GTK_WIDGET_CLASS(class)->snapshot = kw_drawing_snapshot;
+	GTK_WIDGET_CLASS(class)->compute_expand = grow_by_itself;
+	gtk_widget_class_set_css_name(GTK_WIDGET_CLASS(class), "drawing");
+}
+
+static void kw_drawing_init(KwDrawing *self) {}
+
+// ---- Words with marks ----
+
+static const struct { char letter; const char *colour; } code_colours[] = {
+	{ 'k', "codeKeyword" }, { 't', "codeText" }, { 'n', "codeNumber" }, { 'r', "codeRemark" }, { 'f', "codeFunction" }, { 'y', "codeType" },
+};
+
+static void open_mark(GString *out, char letter) {
+	if (letter == 'b') g_string_append(out, "<span weight=\"600\">");
+	else if (letter == 'i') g_string_append(out, "<i>");
+	else if (letter == 's') g_string_append(out, "<s>");
+	else if (letter == 'u') g_string_append(out, "<u>");
+	else if (letter == 'c') g_string_append_printf(out, "<span font_family=\"JetBrains Mono, monospace\" size=\"92%%\" background=\"%s\">", code_ground ? code_ground : "#ffffff");
+	else for (guint i = 0; i < G_N_ELEMENTS(code_colours); i++) {
+		if (code_colours[i].letter != letter) continue;
+		const GdkRGBA *with = colour(code_colours[i].colour);
+		g_string_append_printf(out, "<span foreground=\"#%02x%02x%02x\">", (int)round(with->red * 255), (int)round(with->green * 255), (int)round(with->blue * 255));
+	}
+}
+
+static void close_mark(GString *out, char letter) {
+	if (letter == 'i' || letter == 's' || letter == 'u') g_string_append_printf(out, "</%c>", letter);
+	else if (letter && strchr("bcktnrfy", letter)) g_string_append(out, "</span>");
+}
+
+static void write_plain(GString *out, const char *from, size_t len) {
+	g_autofree char *safe = g_markup_escape_text(from, len);
+	g_string_append(out, safe);
+}
+
+static void write_words(Part *part) {
+	const char *words = part->words ? part->words : "";
+	if (!part->marks || !*part->marks) {
+		gtk_label_set_text(GTK_LABEL(part->inside), words);
+		return;
+	}
+	size_t len = strlen(words), at = 0;
+	g_autoptr(GString) out = g_string_new(NULL);
+	g_auto(GStrv) lines = g_strsplit(part->marks, "\n", -1);
+	for (char **line = lines; *line; line++) {
+		unsigned long start, size;
+		char letters[16];
+		int rest = 0;
+		if (sscanf(*line, "%lu %lu %15s %n", &start, &size, letters, &rest) < 3) continue;
+		if (start < at || start > len || size > len - start) continue;
+		if ((words[start] & 0xC0) == 0x80 || (words[start + size] & 0xC0) == 0x80) continue;
+		write_plain(out, words + at, start - at);
+		gboolean link = strchr(letters, 'l') && rest && (*line)[rest];
+		if (link) {
+			g_autofree char *address = g_markup_escape_text(*line + rest, -1);
+			g_string_append_printf(out, "<a href=\"%s\">", address);
+		}
+		for (char *letter = letters; *letter; letter++) open_mark(out, *letter);
+		write_plain(out, words + start, size);
+		for (char *letter = letters + strlen(letters); letter > letters; letter--) close_mark(out, letter[-1]);
+		if (link) g_string_append(out, "</a>");
+		at = start + size;
+	}
+	write_plain(out, words + at, len - at);
+	gtk_label_set_markup(GTK_LABEL(part->inside), out->str);
+}
+
+static gboolean on_link(GtkLabel *label, const char *address, gpointer data) {
+	tell(KW_LINK, ((Part *)data)->id, 0, address);
+	return TRUE;
+}
+
+// ---- What a person does ----
+
+static void on_pressed(GtkButton *button, gpointer data) { tell(KW_PRESSED, ((Part *)data)->id, 0, NULL); }
+
+static void on_field(GtkEditable *field, gpointer data) { tell(KW_CHANGED, ((Part *)data)->id, 0, gtk_editable_get_text(field)); }
+
+static void on_field_sent(GtkEntry *entry, gpointer data) { tell(KW_SENT, ((Part *)data)->id, 0, NULL); }
+
+static char *editor_text(Part *part) {
+	GtkTextBuffer *buffer = gtk_text_view_get_buffer(GTK_TEXT_VIEW(part->inside));
+	GtkTextIter start, end;
+	gtk_text_buffer_get_bounds(buffer, &start, &end);
+	return gtk_text_buffer_get_text(buffer, &start, &end, FALSE);
+}
+
+static void on_editor(GtkTextBuffer *buffer, gpointer data) {
+	Part *part = data;
+	g_autofree char *text = editor_text(part);
+	gtk_widget_set_visible(part->hint, !*text);
+	tell(KW_CHANGED, part->id, 0, text);
+}
+
+static gboolean on_enter(GtkEventControllerKey *from, guint key, guint code, GdkModifierType state, gpointer data) {
+	Part *part = data;
+	if (!part->sends || (state & (GDK_SHIFT_MASK | GDK_CONTROL_MASK | GDK_ALT_MASK))) return FALSE;
+	if (key != GDK_KEY_Return && key != GDK_KEY_KP_Enter && key != GDK_KEY_ISO_Enter) return FALSE;
+	// An input method that is composing gets the key first.
+	if (gtk_text_view_im_context_filter_keypress(GTK_TEXT_VIEW(part->inside), gtk_event_controller_get_current_event(GTK_EVENT_CONTROLLER(from)))) return TRUE;
+	tell(KW_SENT, part->id, 0, NULL);
+	return TRUE;
+}
+
+static void on_moved(GtkRange *range, gpointer data) { tell(KW_MOVED, ((Part *)data)->id, gtk_range_get_value(range), NULL); }
+
+static gboolean on_key(GtkEventControllerKey *from, guint key, guint code, GdkModifierType state, gpointer data) {
 	if (!keys) return FALSE;
-	guint32 letter = gdk_keyval_to_unicode(event->keyval);
-	GString *name = g_string_new(NULL);
-	if (event->state & GDK_CONTROL_MASK) g_string_append(name, "Ctrl+");
-	if (event->state & GDK_MOD1_MASK) g_string_append(name, "Alt+");
-	if ((event->state & GDK_SHIFT_MASK) && (!letter || g_unichar_isalpha(letter))) g_string_append(name, "Shift+");
+	guint32 letter = gdk_keyval_to_unicode(key);
+	g_autoptr(GString) name = g_string_new(NULL);
+	if (state & GDK_CONTROL_MASK) g_string_append(name, "Ctrl+");
+	if (state & GDK_ALT_MASK) g_string_append(name, "Alt+");
+	if ((state & GDK_SHIFT_MASK) && (!letter || g_unichar_isalpha(letter))) g_string_append(name, "Shift+");
 	if (letter > ' ') g_string_append_unichar(name, g_unichar_toupper(letter));
-	else g_string_append(name, gdk_keyval_name(event->keyval) ? gdk_keyval_name(event->keyval) : "");
+	else g_string_append(name, gdk_keyval_name(key) ? gdk_keyval_name(key) : "");
 	gboolean ours = g_strv_contains((const char *const *)keys, name->str);
-	if (ours) tell_text(KW_KEY, 0, name->str);
-	g_string_free(name, TRUE);
+	if (ours) tell(KW_KEY, 0, 0, name->str);
 	return ours;
 }
 
-static gboolean on_close(GtkWidget *from, GdkEvent *event, gpointer data) {
-	tell_text(KW_CLOSE, 0, NULL);
+static gboolean on_close(GtkWindow *from, gpointer data) {
+	tell(KW_CLOSE, 0, 0, NULL);
 	return TRUE; // it stays until the program says otherwise
 }
 
 static gboolean on_ending(gpointer data) {
-	tell_text(KW_CLOSE, 0, NULL);
+	tell(KW_CLOSE, 0, 0, NULL);
 	return G_SOURCE_CONTINUE;
 }
 
-int32_t kw_open(const uint8_t *id, size_t id_len, const uint8_t *title, size_t title_len,
-	const uint8_t *data, size_t data_len, const uint8_t *cache, size_t cache_len, int32_t width, int32_t height) {
+static void on_scrolled(GtkAdjustment *way, gpointer data) {
+	((Part *)data)->at_end = gtk_adjustment_get_value(way) + gtk_adjustment_get_page_size(way) >= gtk_adjustment_get_upper(way) - 24;
+}
+
+static void on_longer(GtkAdjustment *way, gpointer data) {
+	Part *part = data;
+	if (part->stays && part->at_end) gtk_adjustment_set_value(way, gtk_adjustment_get_upper(way) - gtk_adjustment_get_page_size(way));
+}
+
+// ---- Light or dark ----
+
+static void say_theme(GVariant *value) {
+	GVariant *inner = g_variant_ref(value);
+	while (g_variant_is_of_type(inner, G_VARIANT_TYPE_VARIANT)) {
+		GVariant *next = g_variant_get_variant(inner);
+		g_variant_unref(inner);
+		inner = next;
+	}
+	if (g_variant_is_of_type(inner, G_VARIANT_TYPE_UINT32)) tell(KW_THEME, 0, g_variant_get_uint32(inner) == 1, NULL);
+	g_variant_unref(inner);
+}
+
+static void on_setting(GDBusConnection *from, const char *sender, const char *path, const char *interface, const char *signal, GVariant *of, gpointer data) {
+	const char *space, *name;
+	g_autoptr(GVariant) value = NULL;
+	if (!g_variant_is_of_type(of, G_VARIANT_TYPE("(ssv)"))) return;
+	g_variant_get(of, "(&s&sv)", &space, &name, &value);
+	if (g_str_equal(space, "org.freedesktop.appearance") && g_str_equal(name, "color-scheme")) say_theme(value);
+}
+
+static void on_scheme(GObject *from, GAsyncResult *result, gpointer data) {
+	g_autoptr(GVariant) answer = g_dbus_connection_call_finish(G_DBUS_CONNECTION(from), result, NULL);
+	if (!answer || !window) return;
+	g_autoptr(GVariant) value = g_variant_get_child_value(answer, 0);
+	say_theme(value);
+}
+
+static void watch_theme(void) {
+	static const char name[] = "org.freedesktop.portal.Desktop", path[] = "/org/freedesktop/portal/desktop", settings[] = "org.freedesktop.portal.Settings";
+	bus = g_bus_get_sync(G_BUS_TYPE_SESSION, NULL, NULL);
+	if (!bus) return;
+	settings_watch = g_dbus_connection_signal_subscribe(bus, name, settings, "SettingChanged", path, "org.freedesktop.appearance", G_DBUS_SIGNAL_FLAGS_NONE, on_setting, NULL, NULL);
+	g_dbus_connection_call(bus, name, path, settings, "Read", g_variant_new("(ss)", "org.freedesktop.appearance", "color-scheme"), G_VARIANT_TYPE("(v)"),
+		G_DBUS_CALL_FLAGS_NONE, 5000, NULL, on_scheme, NULL);
+}
+
+// ---- The window ----
+
+static void end_part(gpointer data) {
+	Part *part = data;
+	if (parts && part_of(part->id) == part) g_hash_table_remove(parts, GUINT_TO_POINTER(part->id));
+	g_free(part->words);
+	g_free(part->marks);
+	g_free(part->shapes);
+	g_free(part);
+}
+
+static void keep_part(Part *part) {
+	g_object_set_data_full(G_OBJECT(part->widget), "part", part, end_part);
+	g_hash_table_insert(parts, GUINT_TO_POINTER(part->id), part);
+}
+
+void kw_font(const uint8_t *path, size_t len) {
+	g_autofree char *file = text_of(path, len);
+	FcConfigAppFontAddFile(NULL, (const FcChar8 *)file);
+}
+
+int32_t kw_open(const uint8_t *id, size_t id_len, const uint8_t *title, size_t title_len, int32_t width, int32_t height) {
 	g_autofree char *name = text_of(id, id_len);
-	g_autofree char *shown = text_of(title, title_len);
-	g_autofree char *data_folder = text_of(data, data_len);
-	g_autofree char *cache_folder = text_of(cache, cache_len);
+	g_autofree char *words = text_of(title, title_len);
 	g_set_prgname(name);
-	g_set_application_name(shown);
-	if (!gtk_init_check(NULL, NULL)) return 1;
-	questions = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, g_object_unref);
-	rules_folder = g_build_filename(cache_folder, "rules", NULL);
-
-	g_autoptr(WebKitWebsiteDataManager) storage = webkit_website_data_manager_new(
-		"base-data-directory", data_folder, "base-cache-directory", cache_folder, NULL);
-	g_autoptr(WebKitWebContext) context = webkit_web_context_new_with_website_data_manager(storage);
-	webkit_web_context_set_cache_model(context, WEBKIT_CACHE_MODEL_DOCUMENT_BROWSER);
-	webkit_web_context_set_sandbox_enabled(context, TRUE); // the page's process sees no files of the person
-	webkit_web_context_set_spell_checking_enabled(context, TRUE);
-	g_signal_connect(context, "download-started", G_CALLBACK(on_download), NULL);
-
-	content = webkit_user_content_manager_new();
-	g_signal_connect(content, "script-message-received::keating", G_CALLBACK(on_message), NULL);
-	webkit_user_content_manager_register_script_message_handler_in_world(content, HANDLER, WORLD);
-
-	g_autoptr(WebKitSettings) settings = webkit_settings_new_with_settings(
-		"enable-media-stream", TRUE,
-		"enable-webrtc", TRUE,
-		"media-playback-requires-user-gesture", FALSE,
-		// Otherwise a window that opens after an answer from the network is dropped without a word.
-		"javascript-can-open-windows-automatically", TRUE,
-		"enable-developer-extras", FALSE, NULL);
-	view = g_object_new(WEBKIT_TYPE_WEB_VIEW, "web-context", context, "user-content-manager", content, "settings", settings, NULL);
-	g_signal_connect(view, "decide-policy", G_CALLBACK(on_decide), NULL);
-	g_signal_connect(view, "create", G_CALLBACK(on_popup), NULL);
-	g_signal_connect(view, "load-changed", G_CALLBACK(on_load), NULL);
-	g_signal_connect(view, "load-failed", G_CALLBACK(on_failed), NULL);
-	g_signal_connect(view, "permission-request", G_CALLBACK(on_permission), NULL);
-	g_signal_connect(view, "web-process-terminated", G_CALLBACK(on_crash), NULL);
-	g_signal_connect(view, "context-menu", G_CALLBACK(on_menu), NULL);
-
-	window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
-	gtk_window_set_title(GTK_WINDOW(window), shown);
-	gtk_window_set_icon_name(GTK_WINDOW(window), name);
-	gtk_window_set_default_size(GTK_WINDOW(window), width, height);
-	g_signal_connect(window, "delete-event", G_CALLBACK(on_close), NULL);
-	g_signal_connect(window, "key-press-event", G_CALLBACK(on_key), NULL);
-	gtk_container_add(GTK_CONTAINER(window), GTK_WIDGET(view));
-	gtk_widget_show_all(window);
-	gtk_widget_grab_focus(GTK_WIDGET(view));
+	if (!gtk_init_check()) return 1;
+	g_object_set(gtk_settings_get_default(), "gtk-label-select-on-focus", FALSE, NULL);
+	parts = g_hash_table_new(NULL, NULL);
+	sheet = gtk_css_provider_new();
+	gtk_css_provider_load_from_string(sheet, look);
+	gtk_style_context_add_provider_for_display(gdk_display_get_default(), GTK_STYLE_PROVIDER(sheet), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION + 1);
+	window = GTK_WINDOW(gtk_window_new());
+	gtk_window_set_title(window, words);
+	gtk_window_set_icon_name(window, name);
+	gtk_window_set_default_size(window, width, height);
+	Part *root = g_new0(Part, 1);
+	root->widget = root->inside = new_box(gtk_bin_layout_new());
+	gtk_window_set_child(window, root->widget);
+	keep_part(root);
+	GtkEventController *listener = gtk_event_controller_key_new();
+	gtk_event_controller_set_propagation_phase(listener, GTK_PHASE_CAPTURE);
+	g_signal_connect(listener, "key-pressed", G_CALLBACK(on_key), NULL);
+	gtk_widget_add_controller(GTK_WIDGET(window), listener);
+	g_signal_connect(window, "close-request", G_CALLBACK(on_close), NULL);
 	for (guint i = 0; i < G_N_ELEMENTS(endings); i++) watched[i] = g_unix_signal_add(endings[i], on_ending, NULL);
+	watch_theme();
+	gtk_window_present(window);
 	return 0;
 }
 
-void kw_hide(void) { gtk_widget_hide(window); }
-
-static void drop(gpointer event) {
-	g_bytes_unref(((Event *)event)->text);
-	g_free(event);
+void kw_title(const uint8_t *title, size_t len) {
+	g_autofree char *words = text_of(title, len);
+	gtk_window_set_title(window, words);
 }
+
+void kw_hide(void) { gtk_widget_set_visible(GTK_WIDGET(window), FALSE); }
 
 void kw_close(void) {
 	if (!window) return;
 	for (guint i = 0; i < G_N_ELEMENTS(watched); i++) g_source_remove(watched[i]);
-	g_hash_table_remove_all(questions);
-	gtk_widget_destroy(window);
+	if (settings_watch) g_dbus_connection_signal_unsubscribe(bus, settings_watch);
+	g_clear_object(&bus);
+	GtkWindow *old = window;
 	window = NULL;
-	view = NULL;
-	g_clear_object(&content);
-	while (g_main_context_iteration(NULL, FALSE)) { }
-	g_queue_clear_full(&events, drop);
-	g_clear_pointer(&questions, g_hash_table_unref);
+	gtk_window_destroy(old);
+	while (g_main_context_iteration(NULL, FALSE)) {}
+	g_clear_pointer(&parts, g_hash_table_unref);
+	g_clear_object(&sheet);
+	g_clear_object(&colours);
+	g_queue_clear_full(&events, drop_event);
 	g_clear_pointer(&current, g_bytes_unref);
-	g_clear_pointer(&keys, g_strfreev);
-	g_clear_pointer(&rules_folder, g_free);
 }
 
-static gboolean on_time(gpointer up) {
-	*(gboolean *)up = TRUE;
-	return G_SOURCE_REMOVE;
+void kw_raise(void) { gtk_window_present(window); }
+
+void kw_full_screen(int32_t on) {
+	if (on) gtk_window_fullscreen(window);
+	else gtk_window_unfullscreen(window);
 }
 
-int32_t kw_next(int32_t timeout_ms, uint64_t *id, uint32_t *flags, uint64_t *len) {
-	gboolean up = FALSE;
-	guint timer = timeout_ms < 0 ? 0 : g_timeout_add((guint)timeout_ms, on_time, &up);
-	while (g_queue_is_empty(&events) && !g_atomic_int_get(&woken) && !up) g_main_context_iteration(NULL, TRUE);
-	if (timer && !up) g_source_remove(timer);
-	*id = 0;
-	*flags = 0;
-	*len = 0;
-	if (g_atomic_int_compare_and_exchange(&woken, 1, 0)) return KW_WOKEN;
-	g_autofree Event *event = g_queue_pop_head(&events);
-	if (!event) return KW_NOTHING;
-	g_clear_pointer(&current, g_bytes_unref);
-	current = event->text;
-	*id = event->id;
-	*flags = event->flags;
-	*len = g_bytes_get_size(current);
-	return event->kind;
+int32_t kw_size(int32_t *width, int32_t *height) {
+	gtk_window_get_default_size(window, width, height);
+	return gtk_window_is_maximized(window) || gtk_window_is_fullscreen(window);
 }
 
-uint64_t kw_text(uint8_t *out, size_t cap) {
-	if (!current) return 0;
-	gsize size;
-	const void *bytes = g_bytes_get_data(current, &size);
-	if (size > cap) size = cap;
-	if (size) memcpy(out, bytes, size);
-	return size;
-}
+void kw_fill(void) { gtk_window_maximize(window); }
 
-void kw_wake(void) {
-	g_atomic_int_set(&woken, 1);
-	g_main_context_wakeup(NULL);
-}
-
-static void on_place(GtkNativeDialog *dialog, int response, gpointer waiting) {
-	g_autoptr(WebKitDownload) download = waiting;
-	if (response == GTK_RESPONSE_ACCEPT) {
-		g_autofree char *uri = gtk_file_chooser_get_uri(GTK_FILE_CHOOSER(dialog));
-		webkit_download_set_allow_overwrite(download, TRUE); // the dialog has asked
-		webkit_download_set_destination(download, uri);
-	} else webkit_download_cancel(download);
-	g_object_unref(dialog);
-}
-
-static void choose_place(WebKitDownload *download) {
-	WebKitURIResponse *response = webkit_download_get_response(download);
-	const char *suggested = response ? webkit_uri_response_get_suggested_filename(response) : NULL;
-	g_autofree char *name = g_path_get_basename(suggested && *suggested ? suggested : "download");
-	GtkFileChooserNative *dialog = gtk_file_chooser_native_new(NULL, GTK_WINDOW(window), GTK_FILE_CHOOSER_ACTION_SAVE, NULL, NULL);
-	const char *folder = g_get_user_special_dir(G_USER_DIRECTORY_DOWNLOAD);
-	if (folder) gtk_file_chooser_set_current_folder(GTK_FILE_CHOOSER(dialog), folder);
-	gtk_file_chooser_set_current_name(GTK_FILE_CHOOSER(dialog), name);
-	gtk_file_chooser_set_do_overwrite_confirmation(GTK_FILE_CHOOSER(dialog), TRUE);
-	gtk_native_dialog_set_modal(GTK_NATIVE_DIALOG(dialog), TRUE);
-	g_signal_connect(dialog, "response", G_CALLBACK(on_place), g_object_ref(download));
-	gtk_native_dialog_show(GTK_NATIVE_DIALOG(dialog));
-}
-
-void kw_answer(uint64_t id, int32_t yes) {
-	GObject *waiting = questions ? g_hash_table_lookup(questions, &id) : NULL;
-	if (!waiting) return;
-	if (WEBKIT_IS_POLICY_DECISION(waiting)) {
-		if (yes) webkit_policy_decision_use(WEBKIT_POLICY_DECISION(waiting));
-		else webkit_policy_decision_ignore(WEBKIT_POLICY_DECISION(waiting));
-	} else if (WEBKIT_IS_PERMISSION_REQUEST(waiting)) {
-		if (yes) webkit_permission_request_allow(WEBKIT_PERMISSION_REQUEST(waiting));
-		else webkit_permission_request_deny(WEBKIT_PERMISSION_REQUEST(waiting));
-	} else if (yes) choose_place(WEBKIT_DOWNLOAD(waiting));
-	else webkit_download_cancel(WEBKIT_DOWNLOAD(waiting));
-	g_hash_table_remove(questions, &id);
-}
-
-void kw_script(const uint8_t *script, size_t len, int32_t apart) {
-	g_autofree char *source = text_of(script, len);
-	WebKitUserScript *added = apart
-		? webkit_user_script_new_for_world(source, WEBKIT_USER_CONTENT_INJECT_TOP_FRAME, WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START, WORLD, NULL, NULL)
-		: webkit_user_script_new(source, WEBKIT_USER_CONTENT_INJECT_TOP_FRAME, WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START, NULL, NULL);
-	webkit_user_content_manager_add_script(content, added);
-	webkit_user_script_unref(added);
-}
-
-typedef struct {
-	gboolean done;
-	WebKitUserContentFilter *filter;
-} Compiled;
-
-static void on_compiled(GObject *store, GAsyncResult *result, gpointer to) {
-	Compiled *compiled = to;
-	compiled->filter = webkit_user_content_filter_store_save_finish(WEBKIT_USER_CONTENT_FILTER_STORE(store), result, NULL);
-	compiled->done = TRUE;
-}
-
-int32_t kw_rules(const uint8_t *rules, size_t len) {
-	g_autoptr(WebKitUserContentFilterStore) store = webkit_user_content_filter_store_new(rules_folder);
-	g_autoptr(GBytes) source = g_bytes_new(rules, len);
-	Compiled compiled = { 0 };
-	webkit_user_content_filter_store_save(store, "keating", source, NULL, on_compiled, &compiled);
-	while (!compiled.done) g_main_context_iteration(NULL, TRUE);
-	if (!compiled.filter) return 1;
-	webkit_user_content_manager_remove_all_filters(content);
-	webkit_user_content_manager_add_filter(content, compiled.filter);
-	webkit_user_content_filter_unref(compiled.filter);
-	return 0;
+void kw_colours(const uint8_t *text, size_t len, int32_t dark) {
+	g_autofree char *all = text_of(text, len);
+	g_auto(GStrv) lines = g_strsplit(all, "\n", -1);
+	g_clear_pointer(&colour_of, g_hash_table_unref);
+	colour_of = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
+	g_autoptr(GString) css = g_string_new(":root{");
+	for (char **line = lines; *line; line++) {
+		char *value = strchr(*line, ' ');
+		GdkRGBA parsed;
+		if (!value) continue;
+		*value++ = 0;
+		if (!gdk_rgba_parse(&parsed, value)) continue;
+		g_string_append_printf(css, "--%s:%s;", *line, value);
+		if (g_str_equal(*line, "codeGround")) {
+			g_free(code_ground);
+			code_ground = g_strndup(value, 7);
+		}
+		g_hash_table_insert(colour_of, g_strdup(*line), g_memdup2(&parsed, sizeof parsed));
+	}
+	g_string_append(css, "}");
+	if (!colours) {
+		colours = gtk_css_provider_new();
+		gtk_style_context_add_provider_for_display(gdk_display_get_default(), GTK_STYLE_PROVIDER(colours), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+	}
+	gtk_css_provider_load_from_string(colours, css->str);
+	g_object_set(gtk_settings_get_default(), "gtk-application-prefer-dark-theme", dark != 0, NULL);
+	GHashTableIter each;
+	Part *part;
+	g_hash_table_iter_init(&each, parts);
+	while (g_hash_table_iter_next(&each, NULL, (gpointer *)&part)) {
+		if (part->kind == KW_TEXT && part->marks) write_words(part);
+		if (part->kind == KW_CANVAS) gtk_widget_queue_draw(part->inside);
+	}
 }
 
 void kw_keys(const uint8_t *names, size_t len) {
@@ -360,43 +614,423 @@ void kw_keys(const uint8_t *names, size_t len) {
 	keys = g_strsplit(lines, "\n", -1);
 }
 
-void kw_go(const uint8_t *address, size_t len) {
-	g_autofree char *uri = text_of(address, len);
-	webkit_web_view_load_uri(view, uri);
+void kw_copy(const uint8_t *text, size_t len) {
+	g_autofree char *words = text_of(text, len);
+	gdk_clipboard_set_text(gtk_widget_get_clipboard(GTK_WIDGET(window)), words);
 }
 
-void kw_page(const uint8_t *html, size_t len) {
-	g_autofree char *text = text_of(html, len);
-	webkit_web_view_load_html(view, text, NULL);
+void kw_announce(const uint8_t *text, size_t len) {
+	g_autofree char *words = text_of(text, len);
+	gtk_accessible_announce(GTK_ACCESSIBLE(window), words, GTK_ACCESSIBLE_ANNOUNCEMENT_PRIORITY_MEDIUM);
 }
 
-void kw_reload(void) { webkit_web_view_reload(view); }
+// ---- Events ----
 
-void kw_call(const uint8_t *name, size_t name_len, const uint8_t *text, size_t text_len) {
-	g_autofree char *function = text_of(name, name_len);
-	g_autofree char *argument = text_of(text, text_len);
-	GVariantDict arguments;
-	g_variant_dict_init(&arguments, NULL);
-	g_variant_dict_insert(&arguments, "name", "s", function);
-	g_variant_dict_insert(&arguments, "text", "s", argument);
-	webkit_web_view_call_async_javascript_function(view, "window[name]?.(text)", -1, g_variant_dict_end(&arguments), NULL, NULL, NULL, NULL, NULL);
+static gboolean on_time(gpointer passed) {
+	*(gboolean *)passed = TRUE;
+	return G_SOURCE_REMOVE;
 }
 
-void kw_zoom(int32_t percent) { webkit_web_view_set_zoom_level(view, percent / 100.0); }
-
-void kw_full_screen(int32_t on) {
-	if (on) gtk_window_fullscreen(GTK_WINDOW(window));
-	else gtk_window_unfullscreen(GTK_WINDOW(window));
+int32_t kw_next(int32_t timeout_ms, uint32_t *part, double *number, uint64_t *len) {
+	gboolean passed = timeout_ms == 0;
+	guint timer = timeout_ms > 0 ? g_timeout_add(timeout_ms, on_time, &passed) : 0;
+	g_clear_pointer(&current, g_bytes_unref);
+	*part = 0;
+	*number = 0;
+	*len = 0;
+	int32_t kind = KW_NOTHING;
+	// The window is drawn even when the program keeps asking.
+	while (g_main_context_iteration(NULL, FALSE) && g_queue_is_empty(&events)) {}
+	for (;;) {
+		Event *event = g_queue_pop_head(&events);
+		if (event) {
+			kind = event->kind;
+			*part = event->part;
+			*number = event->number;
+			current = event->text;
+			*len = current ? g_bytes_get_size(current) : 0;
+			g_free(event);
+			break;
+		}
+		if (g_atomic_int_compare_and_exchange(&woken, 1, 0)) {
+			kind = KW_WOKEN;
+			break;
+		}
+		if (passed) break;
+		g_main_context_iteration(NULL, TRUE);
+	}
+	if (timer && !passed) g_source_remove(timer);
+	return kind;
 }
 
-void kw_raise(void) {
-	gtk_window_deiconify(GTK_WINDOW(window));
-	gtk_window_present_with_time(GTK_WINDOW(window), (guint32)(g_get_monotonic_time() / 1000));
+uint64_t kw_text(uint8_t *out, size_t cap) {
+	if (!current) return 0;
+	gsize len;
+	const void *bytes = g_bytes_get_data(current, &len);
+	len = MIN(len, cap);
+	if (len) memcpy(out, bytes, len);
+	return len;
 }
 
-int32_t kw_size(int32_t *width, int32_t *height) {
-	gtk_window_get_size(GTK_WINDOW(window), width, height);
-	return gtk_window_is_maximized(GTK_WINDOW(window)) ? 1 : 0;
+void kw_wake(void) {
+	g_atomic_int_set(&woken, 1);
+	g_main_context_wakeup(NULL);
 }
 
-void kw_fill(void) { gtk_window_maximize(GTK_WINDOW(window)); }
+// ---- Parts ----
+
+static GtkWidget *new_button(Part *part, GtkAccessibleRole role) {
+	GtkWidget *button = g_object_new(GTK_TYPE_BUTTON, "accessible-role", role, NULL);
+	part->inside = new_box(gtk_bin_layout_new());
+	gtk_button_set_child(GTK_BUTTON(button), part->inside);
+	g_signal_connect(button, "clicked", G_CALLBACK(on_pressed), part);
+	return button;
+}
+
+static GtkWidget *new_scroll(Part *part, gboolean down) {
+	GtkWidget *scroll = gtk_scrolled_window_new();
+	part->inside = new_box(gtk_bin_layout_new());
+	gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll), down ? GTK_POLICY_NEVER : GTK_POLICY_AUTOMATIC, down ? GTK_POLICY_AUTOMATIC : GTK_POLICY_NEVER);
+	gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroll), part->inside);
+	if (down) {
+		GtkAdjustment *way = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(scroll));
+		part->at_end = TRUE;
+		g_signal_connect(way, "value-changed", G_CALLBACK(on_scrolled), part);
+		g_signal_connect(way, "changed", G_CALLBACK(on_longer), part);
+	} else gtk_scrolled_window_set_propagate_natural_height(GTK_SCROLLED_WINDOW(scroll), TRUE);
+	return scroll;
+}
+
+static GtkWidget *new_editor(Part *part) {
+	GtkWidget *pile = new_box(gtk_bin_layout_new());
+	GtkWidget *scroll = gtk_scrolled_window_new();
+	part->inside = gtk_text_view_new();
+	gtk_text_view_set_wrap_mode(GTK_TEXT_VIEW(part->inside), GTK_WRAP_WORD_CHAR);
+	gtk_text_view_set_accepts_tab(GTK_TEXT_VIEW(part->inside), FALSE);
+	gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+	gtk_scrolled_window_set_propagate_natural_height(GTK_SCROLLED_WINDOW(scroll), TRUE);
+	gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroll), part->inside);
+	part->hint = gtk_label_new(NULL);
+	gtk_label_set_xalign(GTK_LABEL(part->hint), 0);
+	gtk_label_set_ellipsize(GTK_LABEL(part->hint), PANGO_ELLIPSIZE_END);
+	gtk_widget_set_valign(part->hint, GTK_ALIGN_START);
+	gtk_widget_set_can_target(part->hint, FALSE);
+	gtk_widget_add_css_class(part->hint, "hint");
+	gtk_widget_set_parent(scroll, pile);
+	gtk_widget_set_parent(part->hint, pile);
+	g_signal_connect(gtk_text_view_get_buffer(GTK_TEXT_VIEW(part->inside)), "changed", G_CALLBACK(on_editor), part);
+	GtkEventController *listener = gtk_event_controller_key_new();
+	gtk_event_controller_set_propagation_phase(listener, GTK_PHASE_CAPTURE);
+	g_signal_connect(listener, "key-pressed", G_CALLBACK(on_enter), part);
+	gtk_widget_add_controller(part->inside, listener);
+	return pile;
+}
+
+static GtkWidget *new_text(Part *part) {
+	GtkWidget *label = gtk_label_new(NULL);
+	gtk_label_set_xalign(GTK_LABEL(label), 0);
+	gtk_label_set_wrap(GTK_LABEL(label), TRUE);
+	gtk_label_set_wrap_mode(GTK_LABEL(label), PANGO_WRAP_WORD_CHAR);
+	g_signal_connect(label, "activate-link", G_CALLBACK(on_link), part);
+	return label;
+}
+
+static GtkWidget *new_field(Part *part, gboolean secret) {
+	GtkWidget *field = gtk_entry_new();
+	if (secret) {
+		gtk_entry_set_visibility(GTK_ENTRY(field), FALSE);
+		gtk_entry_set_input_purpose(GTK_ENTRY(field), GTK_INPUT_PURPOSE_PASSWORD);
+	}
+	g_signal_connect(field, "changed", G_CALLBACK(on_field), part);
+	g_signal_connect(field, "activate", G_CALLBACK(on_field_sent), part);
+	return field;
+}
+
+static GtkWidget *new_slider(Part *part) {
+	GtkWidget *slider = gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL, 0, 100, 1);
+	part->most = 100;
+	part->step = 1;
+	gtk_scale_set_draw_value(GTK_SCALE(slider), FALSE);
+	g_signal_connect(slider, "value-changed", G_CALLBACK(on_moved), part);
+	return slider;
+}
+
+static GtkWidget *new_busy(void) {
+	static const char *const names[] = { "first", "second", "third" };
+	GtkWidget *row = new_box(gtk_box_layout_new(GTK_ORIENTATION_HORIZONTAL));
+	for (guint i = 0; i < G_N_ELEMENTS(names); i++) {
+		GtkWidget *dot = new_box(NULL);
+		gtk_widget_add_css_class(dot, names[i]);
+		gtk_widget_set_parent(dot, row);
+	}
+	return row;
+}
+
+static GtkWidget *new_drawing(Part *part) {
+	KwDrawing *drawing = g_object_new(kw_drawing_get_type(), "accessible-role", part->kind == KW_ICON ? GTK_ACCESSIBLE_ROLE_PRESENTATION : GTK_ACCESSIBLE_ROLE_GROUP, NULL);
+	drawing->part = part;
+	return GTK_WIDGET(drawing);
+}
+
+static GtkWidget *new_widget(Part *part) {
+	switch (part->kind) {
+	case KW_ROW: return new_box(gtk_box_layout_new(GTK_ORIENTATION_HORIZONTAL));
+	case KW_WRAP: return new_box(g_object_new(kw_wrap_get_type(), NULL));
+	case KW_PILE: return new_box(gtk_bin_layout_new());
+	case KW_TABLE: return new_box(gtk_grid_layout_new());
+	case KW_MIDDLE: return new_box(g_object_new(kw_middle_get_type(), NULL));
+	case KW_SCROLL: return new_scroll(part, TRUE);
+	case KW_SIDEWAYS: return new_scroll(part, FALSE);
+	case KW_TEXT: return new_text(part);
+	case KW_BUTTON: return new_button(part, GTK_ACCESSIBLE_ROLE_BUTTON);
+	case KW_RADIO: return new_button(part, GTK_ACCESSIBLE_ROLE_RADIO);
+	case KW_CHECK: return new_button(part, GTK_ACCESSIBLE_ROLE_CHECKBOX);
+	case KW_FIELD: return new_field(part, FALSE);
+	case KW_SECRET: return new_field(part, TRUE);
+	case KW_EDITOR: return new_editor(part);
+	case KW_SLIDER: return new_slider(part);
+	case KW_ICON:
+	case KW_CANVAS: return new_drawing(part);
+	case KW_BUSY: return new_busy();
+	default: return new_box(gtk_box_layout_new(GTK_ORIENTATION_VERTICAL));
+	}
+}
+
+// The names a part has by its kind, so that the style sheet can speak of it.
+static const char *own_name(Part *part) {
+	if (part->kind == KW_EDITOR) return "editor";
+	if (part->kind == KW_BUSY) return "busy";
+	return NULL;
+}
+
+static void set_look(Part *part, const char *text) {
+	g_auto(GStrv) names = g_strsplit(text, " ", -1);
+	g_autoptr(GPtrArray) all = g_ptr_array_new();
+	for (char **name = names; *name; name++) if (**name) g_ptr_array_add(all, *name);
+	if (own_name(part)) g_ptr_array_add(all, (gpointer)own_name(part));
+	if (part->chosen) g_ptr_array_add(all, "chosen");
+	g_ptr_array_add(all, NULL);
+	gtk_widget_set_css_classes(part->widget, (const char **)all->pdata);
+}
+
+void kw_make(uint32_t id, int32_t kind) {
+	Part *part = g_new0(Part, 1);
+	part->id = id;
+	part->kind = kind;
+	part->columns = 1;
+	part->widget = new_widget(part);
+	if (!part->inside) part->inside = part->widget;
+	part->loose = TRUE;
+	g_object_ref_sink(part->widget);
+	keep_part(part);
+	set_look(part, "");
+}
+
+static void set_cells(Part *table) {
+	GtkLayoutManager *layout = gtk_widget_get_layout_manager(table->inside);
+	int at = 0;
+	for (GtkWidget *child = gtk_widget_get_first_child(table->inside); child; child = gtk_widget_get_next_sibling(child), at++) {
+		GtkGridLayoutChild *place = GTK_GRID_LAYOUT_CHILD(gtk_layout_manager_get_layout_child(layout, child));
+		gtk_grid_layout_child_set_column(place, at % table->columns);
+		gtk_grid_layout_child_set_row(place, at / table->columns);
+	}
+}
+
+void kw_place(uint32_t id, uint32_t into, uint32_t after) {
+	Part *part = part_of(id), *holder = part_of(into), *before = after ? part_of(after) : NULL;
+	if (!part || !holder || part == holder) return;
+	GtkWidget *old = gtk_widget_get_parent(part->widget);
+	g_object_ref(part->widget);
+	if (old && old != holder->inside) gtk_widget_unparent(part->widget);
+	gtk_widget_insert_after(part->widget, holder->inside, before ? before->widget : NULL);
+	if (part->loose) {
+		part->loose = FALSE;
+		g_object_unref(part->widget);
+	}
+	g_object_unref(part->widget);
+	if (holder->kind == KW_TABLE) set_cells(holder);
+}
+
+void kw_drop(uint32_t id) {
+	Part *part = part_of(id);
+	if (!part || !id) return;
+	if (part->loose) g_object_unref(part->widget);
+	else gtk_widget_unparent(part->widget);
+}
+
+static void set_words(Part *part, const char *text) {
+	if (part->kind == KW_TEXT) {
+		g_free(part->words);
+		part->words = g_strdup(text);
+		write_words(part);
+	} else if (part->kind == KW_FIELD || part->kind == KW_SECRET) {
+		if (g_str_equal(gtk_editable_get_text(GTK_EDITABLE(part->inside)), text)) return;
+		g_signal_handlers_block_by_func(part->inside, on_field, part);
+		gtk_editable_set_text(GTK_EDITABLE(part->inside), text);
+		gtk_editable_set_position(GTK_EDITABLE(part->inside), -1);
+		g_signal_handlers_unblock_by_func(part->inside, on_field, part);
+	} else if (part->kind == KW_EDITOR) {
+		g_autofree char *now = editor_text(part);
+		if (g_str_equal(now, text)) return;
+		GtkTextBuffer *buffer = gtk_text_view_get_buffer(GTK_TEXT_VIEW(part->inside));
+		g_signal_handlers_block_by_func(buffer, on_editor, part);
+		gtk_text_buffer_set_text(buffer, text, -1);
+		gtk_widget_set_visible(part->hint, !*text);
+		g_signal_handlers_unblock_by_func(buffer, on_editor, part);
+	}
+}
+
+static void set_hint(Part *part, const char *text) {
+	if (part->kind == KW_FIELD || part->kind == KW_SECRET) gtk_entry_set_placeholder_text(GTK_ENTRY(part->inside), text);
+	else if (part->kind == KW_EDITOR) gtk_label_set_text(GTK_LABEL(part->hint), text);
+	else gtk_widget_set_tooltip_text(part->widget, *text ? text : NULL);
+}
+
+static void set_name(Part *part, const char *text) {
+	GtkWidget *named = part->kind == KW_EDITOR ? part->inside : part->widget;
+	if (part->kind <= KW_MIDDLE && !gtk_widget_get_realized(named)) g_object_set(named, "accessible-role", GTK_ACCESSIBLE_ROLE_GROUP, NULL);
+	gtk_accessible_update_property(GTK_ACCESSIBLE(named), GTK_ACCESSIBLE_PROPERTY_LABEL, text, -1);
+}
+
+void kw_say(uint32_t id, int32_t what, const uint8_t *bytes, size_t len) {
+	Part *part = part_of(id);
+	if (!part) return;
+	g_autofree char *text = text_of(bytes, len);
+	switch (what) {
+	case KW_WORDS: set_words(part, text); break;
+	case KW_MARKS:
+		g_free(part->marks);
+		part->marks = g_strdup(text);
+		if (part->kind == KW_TEXT) write_words(part);
+		break;
+	case KW_LOOK: set_look(part, text); break;
+	case KW_NAME: set_name(part, text); break;
+	case KW_HINT: set_hint(part, text); break;
+	case KW_SHAPES:
+		g_free(part->shapes);
+		part->shapes = g_strdup(text);
+		gtk_widget_queue_resize(part->inside);
+		gtk_widget_queue_draw(part->inside);
+		break;
+	}
+}
+
+static GtkAlign side(int number) {
+	static const GtkAlign sides[] = { GTK_ALIGN_FILL, GTK_ALIGN_START, GTK_ALIGN_CENTER, GTK_ALIGN_END };
+	return sides[number & 3];
+}
+
+static void set_chosen(Part *part, gboolean on) {
+	part->chosen = on;
+	if (on) gtk_widget_add_css_class(part->widget, "chosen");
+	else gtk_widget_remove_css_class(part->widget, "chosen");
+	GtkAccessibleTristate state = on ? GTK_ACCESSIBLE_TRISTATE_TRUE : GTK_ACCESSIBLE_TRISTATE_FALSE;
+	if (part->kind == KW_RADIO || part->kind == KW_CHECK) gtk_accessible_update_state(GTK_ACCESSIBLE(part->widget), GTK_ACCESSIBLE_STATE_CHECKED, state, -1);
+	else if (part->kind == KW_BUTTON) gtk_accessible_update_state(GTK_ACCESSIBLE(part->widget), GTK_ACCESSIBLE_STATE_PRESSED, state, -1);
+}
+
+static void set_range(Part *part) {
+	if (part->kind != KW_SLIDER || part->step <= 0) return;
+	g_signal_handlers_block_by_func(part->inside, on_moved, part);
+	gtk_range_set_range(GTK_RANGE(part->inside), part->least, MAX(part->most, part->least + part->step));
+	gtk_range_set_increments(GTK_RANGE(part->inside), part->step, part->step * 10);
+	gtk_range_set_round_digits(GTK_RANGE(part->inside), part->step >= 1 ? 0 : MIN(6, (int)ceil(-log10(part->step))));
+	g_signal_handlers_unblock_by_func(part->inside, on_moved, part);
+}
+
+static void set_value(Part *part, double number) {
+	if (part->kind != KW_SLIDER || gtk_range_get_value(GTK_RANGE(part->inside)) == number) return;
+	g_signal_handlers_block_by_func(part->inside, on_moved, part);
+	gtk_range_set_value(GTK_RANGE(part->inside), number);
+	g_signal_handlers_unblock_by_func(part->inside, on_moved, part);
+}
+
+static void set_least_size(Part *part, int width, int height) {
+	int old_width, old_height;
+	gtk_widget_get_size_request(part->widget, &old_width, &old_height);
+	gtk_widget_set_size_request(part->widget, width < 0 ? old_width : width ? width : -1, height < 0 ? old_height : height ? height : -1);
+}
+
+static void set_text(Part *part, int32_t what, int number) {
+	GtkLabel *label = GTK_LABEL(part->inside);
+	if (what == KW_ACROSS) {
+		gtk_label_set_xalign(label, number == KW_CENTRE ? 0.5 : number == KW_END ? 1 : 0);
+		gtk_label_set_justify(label, number == KW_CENTRE ? GTK_JUSTIFY_CENTER : number == KW_END ? GTK_JUSTIFY_RIGHT : GTK_JUSTIFY_LEFT);
+	} else if (what == KW_LEVEL) {
+		if (!gtk_widget_get_realized(part->widget)) g_object_set(part->widget, "accessible-role", GTK_ACCESSIBLE_ROLE_HEADING, NULL);
+		gtk_accessible_update_property(GTK_ACCESSIBLE(part->widget), GTK_ACCESSIBLE_PROPERTY_LEVEL, number, -1);
+	} else if (what == KW_SELECTS) gtk_label_set_selectable(label, number);
+	else if (what == KW_LINES) {
+		gtk_label_set_ellipsize(label, number ? PANGO_ELLIPSIZE_END : PANGO_ELLIPSIZE_NONE);
+		gtk_label_set_lines(label, number ? number : -1);
+		gtk_label_set_wrap(label, number != 1);
+		// A line that takes the width that is left must not ask for all the width it could use.
+		gtk_label_set_max_width_chars(label, number == 1 && gtk_widget_get_hexpand(part->widget) ? 8 : -1);
+	}
+}
+
+void kw_set(uint32_t id, int32_t what, double number) {
+	Part *part = part_of(id);
+	if (!part) return;
+	int whole = (int)number;
+	if (part->kind == KW_TEXT) set_text(part, what, whole);
+	switch (what) {
+	case KW_OFF: gtk_widget_set_sensitive(part->widget, !whole); break;
+	case KW_CHOSEN: set_chosen(part, whole); break;
+	case KW_GROWS:
+		gtk_widget_set_hexpand(part->widget, whole & 1);
+		gtk_widget_set_vexpand(part->widget, whole & 2);
+		break;
+	case KW_ACROSS: gtk_widget_set_halign(part->widget, side(whole)); break;
+	case KW_DOWN: gtk_widget_set_valign(part->widget, side(whole)); break;
+	case KW_WIDEST:
+		if (part->kind == KW_MIDDLE) ((KwMiddle *)gtk_widget_get_layout_manager(part->inside))->widest = whole;
+		gtk_widget_queue_resize(part->inside);
+		break;
+	case KW_WIDTH: set_least_size(part, whole, -1); break;
+	case KW_HEIGHT: set_least_size(part, -1, whole); break;
+	case KW_TALLEST:
+		if (part->kind == KW_EDITOR) gtk_scrolled_window_set_max_content_height(GTK_SCROLLED_WINDOW(gtk_widget_get_parent(part->inside)), whole ? whole : -1);
+		break;
+	case KW_COLUMNS:
+		part->columns = MAX(whole, 1);
+		if (part->kind == KW_TABLE) set_cells(part);
+		break;
+	case KW_STAYS: part->stays = whole; break;
+	case KW_SENDS: part->sends = whole; break;
+	case KW_LEAST: part->least = number; set_range(part); break;
+	case KW_MOST: part->most = number; set_range(part); break;
+	case KW_STEP: part->step = number; set_range(part); break;
+	case KW_VALUE: set_value(part, number); break;
+	case KW_X: part->x = whole; gtk_widget_queue_resize(part->widget); break;
+	case KW_Y: part->y = whole; gtk_widget_queue_resize(part->widget); break;
+	}
+}
+
+void kw_focus(uint32_t id) {
+	Part *part = part_of(id);
+	if (part) gtk_widget_grab_focus(gtk_widget_get_focusable(part->inside) ? part->inside : part->widget);
+}
+
+static gboolean on_seen(GtkWidget *widget, GdkFrameClock *clock, gpointer frames) {
+	// A new part has its place only after a frame has been laid out.
+	int *left = frames;
+	if ((*left)-- > 0) return G_SOURCE_CONTINUE;
+	if (GTK_IS_SCROLLED_WINDOW(widget)) {
+		GtkAdjustment *way = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(widget));
+		gtk_adjustment_set_value(way, gtk_adjustment_get_upper(way));
+		return G_SOURCE_REMOVE;
+	}
+	GtkWidget *view = gtk_widget_get_ancestor(widget, GTK_TYPE_VIEWPORT);
+	if (view) gtk_viewport_scroll_to(GTK_VIEWPORT(view), widget, NULL);
+	return G_SOURCE_REMOVE;
+}
+
+void kw_show(uint32_t id) {
+	Part *part = part_of(id);
+	if (!part) return;
+	part->at_end = TRUE;
+	int *frames = g_new(int, 1);
+	*frames = 1;
+	gtk_widget_add_tick_callback(part->widget, on_seen, frames, g_free);
+}

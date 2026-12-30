@@ -7,6 +7,7 @@ import type { FileTexts } from "../types.js";
 import type { Material } from "./changes.js";
 import { isOpenIssue } from "./direction.js";
 import type { People, Someone } from "./people.js";
+import { seenFrom } from "./places.js";
 import type { Sources } from "./sources.js";
 import { plainLine, quoteAround, readability, readable, sentencesOf, withoutReferences, type Sentence } from "./text.js";
 
@@ -21,13 +22,14 @@ export interface FoundTakingPart {
 
 export function readTakingPart({ files, history, index, people }: Material, sources: Sources): FoundTakingPart {
   const paths = index.files.map(({ path }) => path);
-  const { owners, people: named } = readOwners(files, people.meet);
+  const { subpath } = index.repo;
+  const { owners, people: named } = readOwners(files, people.meet, subpath);
   return {
     people: named,
     takingPart: {
-      guide: nearest(paths, GUIDE),
-      conduct: nearest(paths, CONDUCT),
-      decisions: howDecided(files, index.readme?.path ?? null, sources),
+      guide: nearest(paths, GUIDE, subpath),
+      conduct: nearest(paths, CONDUCT, subpath),
+      decisions: howDecided(files, index.readme?.path ?? null, sources, subpath),
       owners,
       firstIssues: firstIssues(history.discussions).map((issue) => sources.discussion(issue)),
     },
@@ -40,10 +42,10 @@ const CONDUCT = /^code[-_ ]?of[-_ ]?conduct(?:\.(?:md|markdown|rst|adoc|txt))?$/
 const isOwn = (path: string) => !/(?:^|\/)(?:node_modules|vendor|third[-_]party|fixtures?|tests?|examples?|templates?)\//i.test(path);
 const isShelf = (folder: string) => /^(?:\.github|\.gitlab|docs?|documentation|community)$/i.test(folder);
 
-/** The document with such a name that speaks for the whole repository: at the top, among the forge's own files, or in the documentation. */
-function nearest(paths: readonly string[], name: RegExp): string | null {
-  const depth = (path: string) => { const folders = path.split("/").slice(0, -1); return folders.length + (folders.length && !isShelf(folders[0]!) ? 5 : 0); };
-  return paths.filter((path) => name.test(baseName(path)) && isOwn(path) && depth(path) < 5).sort((a, b) => depth(a) - depth(b) || compareText(a, b))[0] ?? null;
+/** The document with such a name that speaks for the whole repository, or for the folder `subpath` of it: at the top, among the forge's own files, or in the documentation. */
+function nearest(paths: readonly string[], name: RegExp, subpath: string): string | null {
+  const depth = (path: string) => { const folders = seenFrom(subpath, path).split("/").slice(0, -1); return folders.length + (folders.length && !isShelf(folders[0]!) ? 5 : 0); };
+  return paths.filter((path) => name.test(baseName(path)) && isOwn(seenFrom(subpath, path)) && depth(path) < 5).sort((a, b) => depth(a) - depth(b) || compareText(a, b))[0] ?? null;
 }
 
 /* ── How things are decided ──────────────────────────────────────────────── */
@@ -73,8 +75,8 @@ const HOW_SECTION = /\b(?:decision|decid|consensus(?! builder)|governance|voting
 interface Candidate { path: string; text: string; sentences: Sentence[]; at: number; worth: number }
 
 /** Sentences that may say how the project decides what goes into the code, the most telling first. */
-export function decidingSentences(files: FileTexts, readme: string | null): Candidate[] {
-  const documents = SPEAKS.flatMap(([name, weight]) => { const path = nearest([...files.keys()], name); return path ? [{ path, weight }] : []; });
+export function decidingSentences(files: FileTexts, readme: string | null, subpath = ""): Candidate[] {
+  const documents = SPEAKS.flatMap(([name, weight]) => { const path = nearest([...files.keys()], name, subpath); return path ? [{ path, weight }] : []; });
   if (readme && files.has(readme)) documents.push({ path: readme, weight: -0.2 });
   return documents.flatMap(({ path, weight }) => {
     const text = readable(files.get(path)!, 60_000);
@@ -97,8 +99,8 @@ export function decidingSentences(files: FileTexts, readme: string | null): Cand
 }
 
 /** The words in which a project says how it decides what goes into the code. Null when it does not say. */
-function howDecided(files: FileTexts, readme: string | null, sources: Sources): StoryQuote | null {
-  for (const { path, text, sentences, at } of decidingSentences(files, readme).slice(0, 8)) {
+function howDecided(files: FileTexts, readme: string | null, sources: Sources, subpath: string): StoryQuote | null {
+  for (const { path, text, sentences, at } of decidingSentences(files, readme, subpath).slice(0, 8)) {
     const quote = quoteAround(text, sentences, at, DECIDES);
     if (!quote) continue;
     const start = withoutReferences(files.get(path)!).replaceAll("\r\n", "\n").indexOf(quote);
@@ -115,7 +117,7 @@ const ACCOUNT = /(?<![\w./@])@([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))(?![\w/-])/g;
 const EVERYTHING = /^(?:\*|\/?\*\*?(?:\/\*)?|\/)$/;
 
 /** Owners by path from a CODEOWNERS file, or the people a MAINTAINERS file names, who look after everything. Teams are left out: only their members can say who is in them. */
-function readOwners(files: FileTexts, meet: People["meet"]): { owners: StoryTakingPart["owners"]; people: Set<Someone> } {
+function readOwners(files: FileTexts, meet: People["meet"], subpath: string): { owners: StoryTakingPart["owners"]; people: Set<Someone> } {
   const people = new Set<Someone>();
   const known = (accounts: ReadonlyArray<{ handle: string; around?: string }>): string[] => {
     const ids: string[] = [];
@@ -127,7 +129,7 @@ function readOwners(files: FileTexts, meet: People["meet"]): { owners: StoryTaki
     }
     return ids;
   };
-  const rules = nearest([...files.keys()], /^codeowners$/i);
+  const rules = nearest([...files.keys()], /^codeowners$/i, subpath);
   const groups = new Map<string, { patterns: string[]; people: string[] }>();
   if (rules) for (const line of splitLines(files.get(rules)!).slice(0, 5000)) {
     const [pattern, ...rest] = line.replace(/(?:^|\s)#.*$/, "").trim().split(/\s+/);
@@ -144,7 +146,7 @@ function readOwners(files: FileTexts, meet: People["meet"]): { owners: StoryTaki
   let owners = [...groups.values()].sort((a, b) => Number(b.patterns.includes("everything else")) - Number(a.patterns.includes("everything else")) || b.patterns.length - a.patterns.length || compareText(a.patterns[0]!, b.patterns[0]!))
     .slice(0, MOST_OWNED).map(({ patterns, people: ids }) => ({ paths: patterns.length === 1 && patterns[0] === "everything else" && groups.size === 1 ? "everything" : listed(patterns), people: ids }));
   if (!owners.length) {
-    const list = nearest([...files.keys()], /^maintainers\b/i);
+    const list = nearest([...files.keys()], /^maintainers\b/i, subpath);
     if (list) {
       const text = files.get(list)!.slice(0, 60_000);
       // Those who have stepped down are thanked at the end.

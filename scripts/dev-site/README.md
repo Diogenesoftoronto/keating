@@ -24,7 +24,7 @@ pages, navigation, search index and sitemap in ignored `public/`.
 From the repository root:
 
 ```sh
-rtk devenv up caddy
+devenv up caddy
 ```
 
 Devenv's native `services.caddy` serves <http://localhost:4190>. Its startup
@@ -32,7 +32,7 @@ dependency runs `keating:dev-site-build` first. The same service shows the user
 documentation at <http://localhost:4191>. After editing content or assets:
 
 ```sh
-rtk devenv tasks run keating:dev-site-build
+devenv tasks run keating:dev-site-build
 ```
 
 ## Railway / Railpack
@@ -47,13 +47,13 @@ documentation returns HTTP 404.
 Validate the plan from the repository root:
 
 ```sh
-rtk proxy railpack prepare scripts/dev-site --plan-out /tmp/keating-dev-plan.json
+railpack prepare scripts/dev-site --plan-out /tmp/keating-dev-plan.json
 ```
 
 Deploy this directory as an isolated upload to the developer service:
 
 ```sh
-rtk railway up scripts/dev-site --path-as-root --service keating-developer --environment production
+railway up scripts/dev-site --path-as-root --service keating-developer --environment production
 ```
 
 Keep the Bun package version and absolute build executable path in

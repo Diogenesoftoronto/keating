@@ -341,6 +341,14 @@ describe("the reader for one place", () => {
     expect(asked).toEqual([search, "repos/acme/tool/issues/7"]);
   });
 
+  test("asks nothing about an issue of another repository", async () => {
+    const { reader, asked } = gitHub({ [search]: { body: { items: [pull(12, "Cache the settings", "Fixes https://github.com/nodejs/node/issues/7")] } }, "repos/acme/tool/issues/7": { body: issue(7, "Slow start") } });
+    expect((await reader.discussion(squashed)).issues).toEqual([]);
+    expect(await reader.issues("Fixes https://github.com/nodejs/node/issues/7")).toEqual([]);
+    expect(asked).toEqual([search]);
+    expect((await reader.issues("Fixes https://github.com/acme/tool/issues/7")).map(({ number }) => number)).toEqual([7]);
+  });
+
   test("asks for the number itself when searches are used up or find something else", async () => {
     for (const reply of [usedUp("search"), { body: { items: [pull(30, "Merge stable", "")] } }]) {
       const { reader } = gitHub({ [search]: reply, "repos/acme/tool/issues/12": { body: pull(12, "Cache the settings", "Because.") } });

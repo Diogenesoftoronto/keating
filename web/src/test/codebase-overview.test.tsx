@@ -16,7 +16,7 @@ import { placeIn } from "../keating/codebase/course-place";
 import { courseStanding, emptyCourse, withActivity } from "../keating/codebase/course-progress";
 import { emptyProgress } from "../keating/codebase/progress";
 import type { SavedCodebase } from "../keating/codebase/store";
-import { chapterAt, momentsIn, partsChanged, people, peopleAround, peopleIn, placeOf, questionIn, streamPath, streamsOf, streamWidth, ticksOf } from "../keating/codebase/story";
+import { chapterAt, momentsIn, partsChanged, people, peopleAround, peopleIn, placeOf, rolesOf, questionIn, streamPath, streamsOf, streamWidth, ticksOf } from "../keating/codebase/story";
 import { BANK, INDEX, SHA, TOUR } from "./fixtures/codebase";
 import { STORY, WHY } from "./fixtures/codebase-story";
 import { jotter } from "./fixtures/jotter";
@@ -138,6 +138,14 @@ describe("parts, people and questions", () => {
 		const { around, earlier } = peopleAround({ ...STORY, people: [...STORY.people, keeper] });
 		expect(around).toContain(keeper);
 		expect(earlier).not.toContain(keeper);
+		expect(rolesOf(STORY, keeper)).toEqual(["looks after it"]);
+	});
+
+	test("what somebody did who has left is told as past", () => {
+		const gone: StoryPerson = { ...STORY.people[0]!, id: "ada", name: "Ada Quill", roles: ["started", "maintains", "writes"], latest: STORY.coverage.from };
+		const story = { ...STORY, people: [...STORY.people, gone] };
+		expect(peopleAround(story).earlier).toContain(gone);
+		expect(rolesOf(story, gone)).toEqual(["started it", "looked after it", "wrote code"]);
 	});
 
 	test("a chapter is checked with a question about something written in it", () => {
@@ -293,5 +301,10 @@ describe("the overview", () => {
 		expect(words).not.toMatch(/\d+ (?:commits?|changes?|pull requests?|issues?|lines?)/);
 		expect(words.indexOf("Wren")).toBeLessThan(words.indexOf("Ovid"));
 		expect(words).toContain("written with AI coding agents");
+		expect(words).not.toContain("No commit names");
+		// As on Radicle: a name in the commits, and an account that nothing ties to it.
+		const [wren, ovid, ...rest] = STORY.people;
+		const apart = { ...STORY, people: [{ ...wren!, handle: null }, { ...ovid!, roles: ["maintains" as const] }, ...rest] };
+		expect(text(renderToStaticMarkup(<DeskProvider value={deskWith({ story: apart })}><People /></DeskProvider>))).toContain("No commit names this account, so it may belong to someone who is listed here under another name: Ovid Marsh");
 	});
 });
