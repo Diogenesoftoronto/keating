@@ -9,8 +9,7 @@ use keating_contracts::{
 };
 use keating_core::failure::Result;
 use keating_tutor::{
-    answer::Change,
-    answers::{Answers, Live, Step},
+    answers::{Answers, Step},
     fake::{AnyKey, FakeNotOrganic, OpenSafe, Reply},
     models,
     network::{Direct, Patience},
@@ -57,7 +56,7 @@ impl Learner {
     async fn ask(&self, model: &Model) -> Message {
         let patience = Patience { pause: Duration::from_millis(5), gap: Duration::ZERO, ..Patience::default() };
         let direct = Direct::new(Arc::new(AnyKey), patience).unwrap().with_account(self.account.clone());
-        direct.answer(step(model), &mut Nobody).await
+        direct.answer(step(model), &mut ()).await
     }
 
     /// How often this was asked for.
@@ -68,12 +67,6 @@ impl Learner {
     async fn saved(&self) -> String {
         self.safe.read(SAFE_NAME).await.unwrap().unwrap_or_default()
     }
-}
-
-struct Nobody;
-
-impl Live for Nobody {
-    fn changed(&mut self, _: Change) {}
 }
 
 fn step(model: &Model) -> Step {

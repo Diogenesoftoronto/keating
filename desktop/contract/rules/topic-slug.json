@@ -81,6 +81,19 @@
     {"call":"topicSlug","args":["日本語 basics"],"result":"日本語-basics"},
     {"call":"topicKey","args":["日本語 basics"],"result":"日本語-basics"},
     {"call":"topicSlug","args":["K2 𝔸 math"],"result":"k2-math"},
-    {"call":"topicKey","args":["K2 𝔸 math"],"result":"k2-math"}
+    {"call":"topicKey","args":["K2 𝔸 math"],"result":"k2-math"},
+    {"call":"topicTitle","args":["bayes-rule"],"result":"Bayes-Rule"},
+    {"call":"topicTitle","args":["newton's laws of motion"],"result":"Newton's Laws Of Motion"},
+    {"call":"topicTitle","args":["the DNA of  tides"],"result":"The DNA Of  Tides"},
+    {"call":"topicTitle","args":[" spaced\tout\nnames "],"result":"Spaced\tOut\nNames"},
+    {"call":"topicTitle","args":["éducation à l'école"],"result":"Éducation À L'école"},
+    {"call":"topicTitle","args":["straße für ßharp"],"result":"Straße Für SSharp"},
+    {"call":"topicTitle","args":["ŉ ﬁne ǆ ὀδύσσεια"],"result":"ʼN FIne Ǆ Ὀδύσσεια"},
+    {"call":"topicTitle","args":["日本語 basics"],"result":"日本語 Basics"},
+    {"call":"topicTitle","args":["c++ and 𝔸 math"],"result":"C++ And 𝔸 Math"},
+    {"call":"topicTitle","args":["x—y z"],"result":"X—y Z"},
+    {"call":"topicTitle","args":["-a--b-c"],"result":"-A--B-C"},
+    {"call":"topicTitle","args":[""],"result":""},
+    {"call":"topicTitle","args":["  "],"result":""}
   ]
 }
