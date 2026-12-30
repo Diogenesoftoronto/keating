@@ -1,27 +1,59 @@
 //! What the whole app has in common.
 
-use std::sync::Arc;
+use std::{
+    rc::Rc,
+    sync::{Arc, Mutex, PoisonError},
+};
 
-use gpui::{App, AppContext as _, Entity, Global, TaskExt as _, WeakEntity};
+use gpui::{App, AppContext as _, Entity, Global, Task, TaskExt as _, WeakEntity};
+use keating_core::workspace::Workspace;
 use keating_store::Store;
-use keating_tutor::answers::Answers;
-use tokio::runtime::Handle;
+use keating_tutor::{answers::Answers, notorganic::Account, search::Search};
+use tokio::{runtime::Handle, task::JoinHandle};
 
-use crate::{Connected, Lessons, Screen, Shell, keys};
+use crate::{Browser, Connected, Lessons, Screen, Shell, keys};
 
 pub struct Keating {
     /// Everything the learner has.
     pub store: Store,
     /// Where the tutor's answers come from.
     pub answers: Arc<dyn Answers>,
+    pub search: Option<Arc<dyn Search>>,
+    pub account: Option<Account>,
+    pub workspace: Option<Arc<Workspace>>,
+    pub(crate) browser: Browser,
     /// The lessons that are open, also while another screen is shown.
     pub lessons: Entity<Lessons>,
     /// Who the learner can ask. Nothing until it has been read.
     pub connected: Option<Connected>,
+    /// Asks those for their models who have to be asked.
+    pub(crate) asking: Option<Task<()>>,
+    /// Counts how often somebody wanted to know who is connected.
+    pub(crate) reading: u64,
     /// Every screen of the app, in the order of the menu.
     pub screens: &'static [Screen],
     pub(crate) runtime: Handle,
     pub(crate) shell: WeakEntity<Shell>,
+}
+
+/// Those who do for the app what it cannot do itself.
+pub struct Services {
+    pub answers: Arc<dyn Answers>,
+    /// Searches the web for the tutor.
+    pub search: Option<Arc<dyn Search>>,
+    /// The learner's account at Not Organic.
+    pub account: Option<Account>,
+    /// The folder in which the tutor reads and writes files and runs programs.
+    pub workspace: Option<Arc<Workspace>>,
+    /// Shows a page of the web to the learner.
+    pub browser: Browser,
+}
+
+impl Services {
+    /// A tutor who answers, and nothing else.
+    pub fn only(answers: Arc<dyn Answers>) -> Self {
+        Self { answers, search: None, account: None, workspace: None, browser: Rc::new(|page, cx| cx.open_url(page)) }
+    }
 }
 
 impl Global for Keating {}
@@ -37,13 +69,50 @@ impl ActiveKeating for App {
     }
 }
 
+/// What is still being written when the window is gone. The program waits for it before it ends.
+#[derive(Clone, Default)]
+pub struct LastThings(Arc<Mutex<Vec<JoinHandle<()>>>>);
+
+impl LastThings {
+    pub async fn done(&self) {
+        let last = std::mem::take(&mut *self.0.lock().unwrap_or_else(PoisonError::into_inner));
+        for one in last {
+            one.await.ok();
+        }
+    }
+}
+
 /// Puts the parts together. Call it once, after `keating_kit::init` and before the first window.
-pub fn init(store: Store, answers: Arc<dyn Answers>, screens: &'static [Screen], runtime: Handle, cx: &mut App) {
+pub fn init(store: Store, services: Services, screens: &'static [Screen], runtime: Handle, cx: &mut App) -> LastThings {
+    let Services { answers, search, account, workspace, browser } = services;
     let lessons = cx.new(|_| Lessons::default());
     let shell = WeakEntity::new_invalid();
-    cx.set_global(Keating { store, answers, lessons, connected: None, screens, runtime, shell });
-    cx.on_app_quit(Lessons::leave_all).detach();
+    cx.set_global(Keating {
+        store,
+        answers,
+        search,
+        account,
+        workspace,
+        browser,
+        lessons,
+        connected: None,
+        asking: None,
+        reading: 0,
+        screens,
+        runtime,
+        shell,
+    });
+    let last = LastThings::default();
+    let things = last.clone();
+    cx.on_app_quit(move |cx| {
+        // The toolkit waits for a moment only. This may take longer when the disk is slow.
+        let leaving = cx.keating().runtime.spawn(Lessons::leave_all(cx));
+        things.0.lock().unwrap_or_else(PoisonError::into_inner).push(leaving);
+        Task::ready(())
+    })
+    .detach();
     crate::look::follow_settings(cx);
     crate::shell::bind_keys(cx);
     keys::refresh(cx).detach_and_log_err(cx);
+    last
 }

@@ -5,7 +5,7 @@ use gpui::{
     ScrollHandle, SharedString, Window, base, base::input::InputEvent, component::input::InputState, div, prelude::*,
     px, relative,
 };
-use keating_frame::{everywhere, go_back, stay};
+use keating_frame::{browse, everywhere, go_back, stay};
 use keating_kit::{
     ActiveLook as _, Dress as _, Entry, Glyph, app_bar, button, dress, heading, icon, icon_button, item, key, menu,
     named, rem, search_field, sub_bar, words,
@@ -318,7 +318,7 @@ impl Render for SettingsScreen {
                 button("documentation", "Documentation")
                     .ghost()
                     .glyph(Glyph::Book)
-                    .on_click(|_, _, cx| cx.open_url(DOCUMENTATION)),
+                    .on_click(|_, _, cx| browse(DOCUMENTATION, cx)),
             )
             .child(everywhere(cx));
         let body = if is_searching {

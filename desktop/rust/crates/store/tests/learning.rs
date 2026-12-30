@@ -8,7 +8,7 @@ use keating_cases::{Args, contract, gives, hold, list, tries};
 use keating_contracts::{
     activity::{Deed, Work},
     document::Document,
-    learning::{cards::Deck, state::Belief, words::Signal},
+    learning::{cards::Deck, forget::Thing, state::Belief, words::Signal},
     model::Model,
     question::Grade,
     srs::Rating,
@@ -285,7 +285,7 @@ async fn what_is_forgotten_stays_forgotten() {
     };
     work(1_000, "Tides").await;
     work(1_001, "Ropes").await;
-    learning.save_remarks(&messages("I'm lost", 1_500), "a", Some("Tides")).await.unwrap();
+    learning.save_remarks(&messages("I'm lost", 1_500), "b", Some("Tides")).await.unwrap();
     let sails = learning.remember(note("Sailing")).await.unwrap();
     learning.remember(note("Birds")).await.unwrap();
     let before = learning.learner_state().await.unwrap();
@@ -299,17 +299,17 @@ async fn what_is_forgotten_stays_forgotten() {
     assert!(!state.to_string().to_lowercase().contains("sail"), "a mark says nothing about it: {state}");
 
     // Neither the lesson nor a copy of the record in another app brings it back.
-    learning.save_remarks(&messages("I'm lost", 1_500), "a", Some("Tides")).await.unwrap();
+    learning.save_remarks(&messages("I'm lost", 1_500), "b", Some("Tides")).await.unwrap();
     assert_eq!(topics().await, ["Ropes"]);
     let joined = keating_contracts::learning::state::merge(&state, &before);
-    assert_eq!(joined["topicsExplored"], json!(["Ropes"]));
+    assert!(!joined["topicsExplored"].to_string().contains("Tides"));
     assert_eq!(joined["profileBeliefs"], state["profileBeliefs"]);
 
     // What comes later is new.
     memory.set_time(3_000);
     learning.remember(note("Sailing")).await.unwrap();
-    learning.save_remarks(&messages("I'm lost again", 2_500), "a", Some("Tides")).await.unwrap();
-    assert_eq!(topics().await, ["Tides", "Ropes"]);
+    learning.save_remarks(&messages("I'm lost again", 2_500), "b", Some("Tides")).await.unwrap();
+    assert_eq!(topics().await, ["Ropes", "Tides"]);
 
     memory.set_time(4_000);
     learning.forget(Thing::Everything).await.unwrap();

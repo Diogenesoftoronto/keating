@@ -8,12 +8,15 @@ use gpui::{
     px, relative,
 };
 use keating_contracts::{openui, passage_quote::Quote, review_notice::Notice};
-use keating_frame::{Deed, Exercise, Lesson, Mood, Reply, Said, Shown, ToolUse};
+use keating_frame::{Deed, Exercise, Lesson, Mood, Reply, Said, Shown, ToolUse, browse};
 use keating_kit::{
     ActiveLook as _, Dress as _, Glyph, button, card, dress, eyebrow, hint, icon, icon_button, loading, named, prose,
     rem, warning, words,
 };
-use keating_tutor::trouble::{Kind, Trouble};
+use keating_tutor::{
+    notorganic,
+    trouble::{Kind, Trouble},
+};
 
 use crate::Chat;
 
@@ -193,7 +196,7 @@ pub(crate) fn reply(
             .ghost()
             .small()
             .after(Glyph::Ext)
-            .on_click(move |_, _, cx| cx.open_url(&url))
+            .on_click(move |_, _, cx| browse(&url, cx))
     });
     let links: Vec<_> = links.collect();
     let copy = {
@@ -365,7 +368,25 @@ fn tool_line(tool: &ToolUse, cx: &App) -> AnyElement {
 /// Why there is no whole answer, and what the learner can do.
 pub(crate) fn trouble(trouble: &Trouble, cx: &mut Context<Chat>) -> AnyElement {
     let of = cx.colours();
-    let is_key = trouble.kind == Kind::Auth;
+    let way_out = match trouble.kind {
+        Kind::Auth => Some(button("another-key", "Use another key").glyph(Glyph::Key).on_click(cx.listener(
+            |chat, _, window, cx| {
+                let provider = chat.provider(cx);
+                chat.connect(provider.as_deref(), window, cx);
+            },
+        ))),
+        Kind::SignIn => Some(
+            button("sign-in-again", "Sign in / Sign up")
+                .glyph(Glyph::Signin)
+                .on_click(cx.listener(|chat, _, window, cx| chat.sign_in(window, cx))),
+        ),
+        Kind::Wallet => Some(
+            button("open-account", "Open your account")
+                .after(Glyph::Ext)
+                .on_click(|_, _, cx| browse(notorganic::account_page(), cx)),
+        ),
+        _ => None,
+    };
     card()
         .border_color(of.red)
         .child(words(trouble.title).font_weight(dress::SEMIBOLD).ui(0.673, cx))
@@ -375,14 +396,14 @@ pub(crate) fn trouble(trouble: &Trouble, cx: &mut Context<Chat>) -> AnyElement {
                 words(trouble.recovery.to_string()).ui(0.625, cx).line_height(relative(1.5)).text_color(of.ink_soft),
             )
         })
-        .child(div().flex().gap(rem(0.3)).pt(rem(0.2)).child(again(cx)).when(is_key, |this| {
-            this.child(
-                button("another-key", "Use another key")
-                    .small()
-                    .glyph(Glyph::Key)
-                    .on_click(cx.listener(|chat, _, window, cx| chat.connect(window, cx))),
-            )
-        }))
+        .child(
+            div()
+                .flex()
+                .gap(rem(0.3))
+                .pt(rem(0.2))
+                .children(way_out.map(|button| button.small().accent()))
+                .child(again(cx)),
+        )
         .into_any_element()
 }
 

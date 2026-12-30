@@ -1,7 +1,7 @@
 //! Ways to what a learner usually sets first, and the keys of the app.
 
 use gpui::{AnyElement, AnyView, App, IntoElement, SharedString, Window, div, prelude::*};
-use keating_frame::{ActiveKeating as _, Place, go};
+use keating_frame::{ActiveKeating as _, Place, browse, go};
 use keating_kit::{Glyph, button, facts, heading, key, rem};
 
 use crate::interface::Page;
@@ -41,7 +41,7 @@ fn draw(_: &mut Window, cx: &mut App) -> AnyElement {
             button("docs-link", "Documentation")
                 .ghost()
                 .after(Glyph::Ext)
-                .on_click(|_, _, cx| cx.open_url(DOCUMENTATION)),
+                .on_click(|_, _, cx| browse(DOCUMENTATION, cx)),
         )
         .child(heading(3, "Keys", cx).mt(rem(0.6)))
         .child(facts(keys.collect::<Vec<_>>(), cx))

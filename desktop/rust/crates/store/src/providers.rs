@@ -2,7 +2,7 @@
 //! Keating does not know. The web app keeps them under the same names.
 
 use keating_contracts::model::Model;
-use keating_core::{failure::Result, vault};
+use keating_core::failure::Result;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -46,13 +46,9 @@ impl Provider {
         self.rest.get("apiKey")?.as_str().filter(|key| !key.is_empty())
     }
 
-    /// The name of its key among the others. That is its own name, as in the web app, unless the encrypted file takes no
-    /// such name: a learner's names have capitals and spaces.
+    /// The name of its key among the others. Its own name could be that of a provider, such as `openai`.
     pub fn key_name(&self) -> String {
-        match vault::check_id(&self.name) {
-            Ok(()) => self.name.clone(),
-            Err(_) => format!("server:{}", self.id.to_lowercase()),
-        }
+        format!("server:{}", self.id.to_lowercase())
     }
 
     /// For when the key has found a better place, or none.

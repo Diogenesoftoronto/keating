@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use gpui::App;
 use keating_contracts::model::{Model, ThinkingLevel};
+use keating_store::providers::Provider;
 use keating_tutor::{
     conversation::Desk,
     models, notorganic,
@@ -14,7 +15,7 @@ use serde_json::{Map, Value, json};
 
 use crate::{ActiveKeating as _, Connected, Subject, clock};
 
-const PREFERENCES: &str = "keating_model_prefs";
+const PREFERENCES: &str = keating_tutor::network::MODEL_PREFERENCES;
 /// The web app remembers so many.
 const MOST_RECENT: usize = 7;
 
@@ -123,7 +124,8 @@ fn find_in(key: &str, preferences: &Preferences, cx: &App) -> Option<Model> {
     let (provider, id) = read_key(key)?;
     let here = |models: &[Model]| models.iter().find(|model| model.id() == id).cloned();
     if provider == notorganic::ID {
-        return here(&connected.account.as_ref()?.models);
+        // Until Not Organic has said which models there are, the usual ones can be asked.
+        return here(connected.account.as_ref()?).or_else(|| here(models::of(provider)));
     }
     let server = connected.servers.iter().find(|(name, _)| name == provider);
     let known = match server {
@@ -135,6 +137,25 @@ fn find_in(key: &str, preferences: &Preferences, cx: &App) -> Option<Model> {
         let own = preferences.custom_models.iter().find(|own| own.provider == provider && own.id == id)?;
         own.model(connected)
     })
+}
+
+/// The model of a saved lesson, as the learner's own lists describe it. What the lesson itself says about it can come
+/// from somebody else's file, and the learner's key would go to the address in it.
+pub(crate) fn of_lesson(saved: &Model, servers: &[Provider], cx: &App) -> Option<Model> {
+    let of_learner = || {
+        let own = own(cx).into_iter().find(|own| own.provider == saved.provider() && own.id == saved.id())?;
+        own.model(cx.keating().connected.as_ref()?)
+    };
+    if saved.provider() == notorganic::ID || models::provider(saved.provider()).is_some() {
+        let known = models::of(saved.provider()).iter().find(|model| model.id() == saved.id()).cloned();
+        return known.or_else(of_learner);
+    }
+    let server = servers.iter().find(|server| server.name == saved.provider())?;
+    let by_hand = server.models.iter().flatten().find(|model| model.id() == saved.id()).cloned();
+    let harmless = |(name, _): &(&String, &Value)| !["api", "baseUrl", "headers"].contains(&name.as_str());
+    let fields = saved.fields().iter().filter(harmless).map(|(name, value)| (name.clone(), value.clone()));
+    let model = by_hand.unwrap_or_else(|| Model::new(fields.collect()));
+    models::by_hand(&server.name, &server.kind, &server.base_url, &[model]).pop()
 }
 
 /// The model for a new lesson: the learner's standard one, else the one they used last, else the first of a
@@ -151,7 +172,7 @@ pub fn chosen(cx: &App) -> Option<(Model, ThinkingLevel)> {
     });
     known.or_else(|| {
         let connected = cx.keating().connected.as_ref()?;
-        let account = connected.account.as_ref().and_then(|account| account.models.first().cloned());
+        let account = connected.account.as_ref().and_then(|models| models.first().cloned());
         let with_key = || models::first_choice(|provider| connected.keys.contains(provider)).cloned();
         let on_server = || connected.servers.iter().find_map(|(_, models)| models.first().cloned());
         Some((account.or_else(with_key).or_else(on_server)?, usual))
@@ -162,7 +183,7 @@ pub fn chosen(cx: &App) -> Option<(Model, ThinkingLevel)> {
 pub fn offered(cx: &App) -> Vec<(String, Vec<Model>)> {
     let Some(connected) = &cx.keating().connected else { return Vec::new() };
     let preferences = preferences(cx);
-    let account = connected.account.iter().map(|account| (notorganic::ID, notorganic::NAME, &account.models[..]));
+    let account = connected.account.iter().map(|models| (notorganic::ID, notorganic::NAME, &models[..]));
     let with_key = models::providers().iter().filter(|provider| connected.keys.contains(&provider.id));
     let with_key = with_key.map(|provider| (provider.id.as_str(), provider.name.as_str(), provider.models()));
     let servers = connected.servers.iter().map(|(name, models)| (name.as_str(), name.as_str(), &models[..]));
@@ -247,6 +268,12 @@ pub fn remove_own(model: &OwnModel, cx: &mut App) {
 
 /// What the tutor brings to each turn of a lesson: who it is, what it knows of the learner, and its tools.
 pub(crate) fn desk(session: &str, beside: Option<&Subject>, cx: &App) -> Arc<dyn Desk> {
-    let here = Surroundings { beside: beside.map(|subject| subject.tutor.clone()), ..Surroundings::default() };
-    prompt::desk(cx.keating().store.clone(), session, here)
+    let keating = cx.keating();
+    let here = Surroundings {
+        search: keating.search.clone(),
+        workspace: keating.workspace.clone(),
+        beside: beside.map(|subject| subject.tutor.clone()),
+        ..Surroundings::default()
+    };
+    prompt::desk(keating.store.clone(), session, here)
 }

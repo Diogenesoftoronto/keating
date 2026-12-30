@@ -8,7 +8,7 @@ use gpui::{
 };
 use keating_contracts::model::Model;
 use keating_core::credentials::Persistence;
-use keating_frame::{ActiveKeating as _, Place, go, keys, models, sentence as in_words, work};
+use keating_frame::{ActiveKeating as _, Place, browse, go, keys, models, sentence as in_words, work};
 use keating_kit::{
     ActiveLook as _, Dress as _, Glyph, Status, button, confirm, loading, named, rem, search_field, switch, text_field,
     words,
@@ -279,7 +279,7 @@ impl Providers {
             button("key-page", "Get a key")
                 .ghost()
                 .after(Glyph::Ext)
-                .on_click(move |_, _, cx| cx.open_url(&provider.key_page))
+                .on_click(move |_, _, cx| browse(&provider.key_page, cx))
                 .into_any_element(),
         );
         let catalogue = models_list(
@@ -380,8 +380,9 @@ impl Render for Providers {
         let is_named = |name: &str| query.is_empty() || name.to_lowercase().contains(&query);
         let is_reading = cx.keating().connected.is_none();
         let account = is_named("Not Organic hosted account").then(|| {
-            let signed_in = cx.keating().connected.as_ref().and_then(|connected| connected.account.clone());
-            let about = match signed_in.as_ref().map(|account| account.name.as_deref()) {
+            let connected = cx.keating().connected.as_ref();
+            let signed_in = connected.filter(|connected| connected.account.is_some());
+            let about = match signed_in.map(|connected| connected.account_name.as_deref()) {
                 Some(Some(name)) => format!("Hosted · signed in as {name}"),
                 Some(None) => "Hosted · signed in".to_owned(),
                 None => "Hosted · Not Organic account".to_owned(),

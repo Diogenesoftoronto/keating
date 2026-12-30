@@ -48,7 +48,7 @@ impl Learner {
 
     fn direct(&self) -> Direct {
         let patience = Patience { pause: Duration::from_millis(5), gap: Duration::ZERO, ..Patience::default() };
-        Direct::new(Arc::new(AnyKey), patience).unwrap().with_account(self.account.clone())
+        Direct::new(Arc::new(AnyKey::default()), patience).unwrap().with_account(self.account.clone())
     }
 
     async fn ask(&self, model: &Model) -> Message {

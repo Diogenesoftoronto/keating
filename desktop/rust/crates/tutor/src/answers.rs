@@ -13,7 +13,6 @@ use crate::{
     ask::{Ask, ToolText},
     models::KeyCheck,
     network::Key,
-    notorganic::Account,
     trouble::Trouble,
 };
 
@@ -77,10 +76,5 @@ pub trait Answers: Send + Sync {
     /// Tries whether the provider of this model takes the key.
     fn check_key<'a>(&'a self, _model: &'a Model, _key: &'a Key) -> Boxed<'a, KeyCheck> {
         Box::pin(async { KeyCheck::unknown("This provider can't be checked here. Send a message to try the key.") })
-    }
-
-    /// The learner's account at Not Organic, when it can answer here.
-    fn account(&self) -> Option<&Account> {
-        None
     }
 }

@@ -3,7 +3,7 @@
 use gpui::{
     AnyView, App, ClipboardItem, Context, IntoElement, Render, SharedString, Task, WeakEntity, Window, div, prelude::*,
 };
-use keating_frame::{ActiveKeating as _, keys, sentence as in_words};
+use keating_frame::{ActiveKeating as _, Connected, browse, keys, sentence as in_words};
 use keating_kit::{ActiveLook as _, Dress as _, Glyph, Status, avatar, button, confirm, dress, loading, rem, words};
 use keating_tutor::notorganic::account_page;
 
@@ -35,7 +35,7 @@ impl Account {
             })
             .ok();
         };
-        let signing = keys::sign_in(on_page, cx);
+        let signing = keys::sign_in_and_tell(None, on_page, cx);
         self.wait(signing, "Keating could not sign you in. Try again.", cx);
     }
 
@@ -99,11 +99,15 @@ impl Account {
             }))
     }
 
-    fn signed_in(&self, account: &keys::SignedIn, cx: &mut Context<Self>) -> gpui::Div {
+    fn signed_in(&self, connected: &Connected, cx: &mut Context<Self>) -> gpui::Div {
         let of = cx.colours();
-        let name = account.name.clone().unwrap_or_else(|| "Not Organic account".to_owned());
-        let count = account.models.len();
-        let models = format!("{count} hosted model{} to choose from", if count == 1 { "" } else { "s" });
+        let name = connected.account_name.clone().unwrap_or_else(|| "Not Organic account".to_owned());
+        let models = match connected.account.as_ref().map_or(0, Vec::len) {
+            0 if connected.is_asking => "Asking which hosted models there are".to_owned(),
+            0 => "No hosted models were named. Check your connection and open Keating again.".to_owned(),
+            1 => "1 hosted model to choose from".to_owned(),
+            count => format!("{count} hosted models to choose from"),
+        };
         let leave = button("sign-out", "Sign out")
             .named("Sign out of Not Organic")
             .line()
@@ -125,7 +129,7 @@ impl Account {
                 button("details", "Credits and account details")
                     .line()
                     .after(Glyph::Ext)
-                    .on_click(|_, _, cx| cx.open_url(account_page()))
+                    .on_click(|_, _, cx| browse(account_page(), cx))
                     .into_any_element(),
                 leave
                     .on_click(cx.listener(|account, _, _, cx| {
@@ -142,10 +146,8 @@ impl Render for Account {
         let connected = cx.keating().connected.clone();
         let body = match connected {
             None => div().flex().child(loading("Checking account", cx)),
-            Some(connected) => match &connected.account {
-                Some(account) => self.signed_in(account, cx),
-                None => self.signed_out(cx),
-            },
+            Some(connected) if connected.account.is_some() => self.signed_in(&connected, cx),
+            Some(_) => self.signed_out(cx),
         };
         let view = cx.weak_entity();
         let leaving = self.is_leaving.then(|| {

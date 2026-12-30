@@ -9,25 +9,23 @@ use keating_contracts::{
     model::{Model, ThinkingLevel},
 };
 use keating_frame::{
-    ActiveKeating as _, Place, Screen, Shell, keys, models,
+    ActiveKeating as _, Place, Screen, Services, Shell, keys, models,
     stage::{Script, Theatre},
 };
 use keating_kit::studio::Stage;
 use keating_screen_settings::SCREEN;
 use keating_tutor::{
     answers::{Answers, Boxed, Live, Step},
-    fake::{FakeModel, FakeNotOrganic, OpenSafe, Reply},
+    fake::{FakeModel, FakeNotOrganic, Reply},
     models::KeyCheck,
     network::Key,
-    notorganic::Account,
 };
 
 static SCREENS: [Screen; 1] = [SCREEN];
 
-/// A tutor that knows which key is good, and the learner's account.
+/// A tutor that knows which key is good.
 #[derive(Default)]
 struct World {
-    account: Option<Account>,
     /// The providers whose keys were tried.
     tried: Arc<Mutex<Vec<String>>>,
 }
@@ -49,10 +47,6 @@ impl Answers for World {
         };
         Box::pin(async move { KeyCheck { is_accepted, sentence } })
     }
-
-    fn account(&self) -> Option<&Account> {
-        self.account.as_ref()
-    }
 }
 
 fn open(world: World, address: &str, width: f32) -> (Theatre, Stage<Shell>) {
@@ -60,7 +54,11 @@ fn open(world: World, address: &str, width: f32) -> (Theatre, Stage<Shell>) {
 }
 
 fn open_as(world: World, address: &str, width: f32, height: f32) -> (Theatre, Stage<Shell>) {
-    let mut theatre = Theatre::new(world, &SCREENS);
+    let theatre = Theatre::new(world, &SCREENS);
+    show(theatre, address, width, height)
+}
+
+fn show(mut theatre: Theatre, address: &str, width: f32, height: f32) -> (Theatre, Stage<Shell>) {
     let stage = theatre.open(Place::new("settings", address.to_owned()), size(px(width), px(height)));
     theatre.until(&stage, "who is connected", |_, cx| cx.keating().connected.is_some());
     (theatre, stage)
@@ -221,14 +219,15 @@ fn a_server_of_ones_own_is_asked_for_its_models() {
 fn an_account_answers_without_a_key() {
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let server = runtime.block_on(FakeNotOrganic::start([])).unwrap();
-    let account = Account::at(server.place(), Arc::new(OpenSafe::default())).unwrap();
-    let (mut theatre, stage) = open(World { account: Some(account), ..World::default() }, "models.account", 1200.0);
+    let services = |store: &_| Services::at(server.place(), store).unwrap();
+    let (mut theatre, stage) = show(Theatre::with(services, &SCREENS), "models.account", 1200.0, 900.0);
     theatre.studio.photograph_both(&stage, "settings-account");
     theatre.studio.click(&stage, "Sign in with your browser");
     theatre.until(&stage, "the page", |window, _| has(window, "Copy the address"));
     theatre.studio.photograph(&stage, "settings-account-waiting");
     theatre.studio.click(&stage, "Copy the address");
     let page = theatre.studio.act(&stage, |_, cx| cx.read_from_clipboard().and_then(|item| item.text())).unwrap();
+    assert_eq!(theatre.visited.borrow().last(), Some(&page), "the learner's own browser opens it");
     runtime.block_on(server.visit(&page)).unwrap();
     theatre.until(&stage, "the name", |window, _| has(window, "Robin"));
     theatre.studio.photograph_both(&stage, "settings-account-in");
