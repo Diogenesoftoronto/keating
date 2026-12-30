@@ -1,5 +1,7 @@
 //! What Keating is doing while the learner waits for a paper, and why one did not open.
 
+use std::path::PathBuf;
+
 use gpui::{App, Div, ExternalPaths, IntoElement, Role, Window, div, prelude::*, px, relative};
 use keating_frame::{Place, go};
 use keating_kit::{ActiveLook as _, Dress as _, Glyph, button, dress::SEMIBOLD, icon, meter, named, rem, words};
@@ -104,6 +106,7 @@ pub(crate) fn opening(name: &str, stage: &Stage, cx: &App) -> Div {
 }
 
 type Act = Box<dyn Fn(&mut Window, &mut App)>;
+type Take = Box<dyn Fn(PathBuf, &mut Window, &mut App)>;
 
 /// Every way there is to open it all the same.
 pub(crate) struct Ways {
@@ -111,7 +114,7 @@ pub(crate) struct Ways {
     /// The learner agrees that this site is asked for the file.
     pub allow: Act,
     pub choose: Act,
-    pub take: Box<dyn Fn(std::path::PathBuf, &mut Window, &mut App)>,
+    pub take: Take,
 }
 
 pub(crate) fn failed(failure: &Failure, ways: Ways, cx: &App) -> impl IntoElement + use<> {

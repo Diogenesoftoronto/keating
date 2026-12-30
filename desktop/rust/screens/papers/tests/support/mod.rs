@@ -6,7 +6,7 @@ use gpui::{ExternalPaths, FileDropEvent, PlatformInput};
 use keating_core::folders::{DataFolder, Resources};
 use keating_frame::{
     Screen, Shell,
-    stage::{Script, Theatre},
+    stage::{Line, Play, Script, Theatre},
 };
 use keating_kit::studio::Stage;
 use keating_screen_papers::SCREEN;
@@ -42,6 +42,14 @@ fn with_papers(mut theatre: Theatre) -> Theatre {
 
 pub fn theatre() -> Theatre {
     with_papers(Theatre::new(Script(Vec::new()), &SCREENS))
+}
+
+/// With a tutor that has these lines, and a key that is none.
+#[allow(dead_code, reason = "not every file of tests needs it")]
+pub fn with_tutor(lines: Vec<Line>) -> Theatre {
+    let mut theatre = with_papers(Theatre::new(Play(lines), &SCREENS));
+    theatre.connect();
+    theatre
 }
 
 /// The same learner on the next day.

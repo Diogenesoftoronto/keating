@@ -133,8 +133,6 @@ pub struct Paper {
     pub licence: Option<Licence>,
     /// Its page at the source.
     pub page: Option<SharedString>,
-    /// The same, when the paper was opened by its address there.
-    pub printed_at: Option<SharedString>,
     pub entry: Option<Entry>,
     pub outline: Option<Outline>,
     #[serde(default)]
@@ -304,7 +302,6 @@ pub struct Block {
 pub struct Mention {
     pub start: usize,
     pub end: usize,
-    pub kind: MentionKind,
     pub page: usize,
     pub block: usize,
 }
@@ -313,13 +310,6 @@ impl Mention {
     pub fn range(&self) -> Range<usize> {
         self.start..self.end
     }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum MentionKind {
-    Reference,
-    Figure,
 }
 
 // ── Opening one ─────────────────────────────────────────────────────────────

@@ -23,7 +23,7 @@ struct Key {
 
 enum State {
     Drawing(#[expect(dead_code, reason = "dropping it stops the drawing")] Task<()>),
-    Drawn { image: Arc<RenderImage>, area: Area, bytes: usize },
+    Drawn { image: Arc<RenderImage>, bytes: usize },
     Failed,
 }
 
@@ -35,9 +35,7 @@ struct Kept {
 
 /// A picture was trimmed: its place in the text can change in height.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct Settled {
-    pub page: usize,
-}
+pub(crate) struct Settled;
 
 pub(crate) struct Pictures {
     printer: Printer,
@@ -110,9 +108,9 @@ impl Pictures {
                         Some(drawn) => {
                             let is_new = cut.trims && pictures.trimmed.insert(place, drawn.area) != Some(drawn.area);
                             if is_new {
-                                cx.emit(Settled { page: cut.page });
+                                cx.emit(Settled);
                             }
-                            State::Drawn { image: drawn.image, area: drawn.area, bytes: drawn.bytes }
+                            State::Drawn { image: drawn.image, bytes: drawn.bytes }
                         }
                         None => State::Failed,
                     };

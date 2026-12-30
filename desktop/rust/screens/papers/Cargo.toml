@@ -11,18 +11,20 @@ publish.workspace = true
 workspace = true
 
 [features]
-driver = ["keating-activities/driver", "keating-frame/driver"]
+driver = ["keating-activities/driver", "keating-chat/driver", "keating-frame/driver"]
 
 [dependencies]
 gpui.workspace = true
 hayro = "0.10.0"
 image = { version = "0.25", default-features = false }
 keating-activities.workspace = true
+keating-chat.workspace = true
 keating-contracts.workspace = true
 keating-core.workspace = true
 keating-frame.workspace = true
 keating-kit.workspace = true
 keating-store.workspace = true
+keating-tutor.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true

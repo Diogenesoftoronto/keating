@@ -162,7 +162,7 @@ impl Check {
                         .w(rem(3.4))
                         .flex()
                         .justify_end()
-                        .child(button(("start", at), label).small().on_click(start)),
+                        .child(button(("start", at), label).named(format!("{label}: {name}")).small().on_click(start)),
                 )
         });
         let lines: Vec<_> = lines.collect();

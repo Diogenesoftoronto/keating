@@ -1,4 +1,4 @@
-//! What the learner wrote, beside the paper.
+//! Keating, and what the learner wrote, beside the paper.
 
 use gpui::{
     Context, Div, Entity, Focusable as _, IntoElement, KeyDownEvent, Render, Role, Window, base,
@@ -16,24 +16,30 @@ use crate::{
     parts::{Reading as _, cited, told, writing},
     read::Picked,
     set::readable,
+    tutor::Tutor,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Tab {
+    Chat,
     Notes,
     Words,
 }
 
 pub(crate) struct Aside {
     desk: Entity<Desk>,
+    tutor: Entity<Tutor>,
     pub tab: Tab,
+    /// It lies over the page, in a sheet that has a title and a button to close it.
+    pub is_over: bool,
     notes: Entity<TextareaState>,
     /// A passage they want to put in their own words.
     attempt: Option<(Picked, Entity<TextareaState>)>,
 }
 
 impl Aside {
-    pub(crate) fn new(desk: Entity<Desk>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub(crate) fn new(desk: Entity<Desk>, tutor: Entity<Tutor>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        cx.observe(&tutor, |_, _, cx| cx.notify()).detach();
         cx.observe(&desk, |_, _, cx| cx.notify()).detach();
         let written = desk.read(cx).progress().notes().to_owned();
         let notes = cx.new(|cx| TextareaState::new(window, cx).auto_grow(6, 30).default_value(written));
@@ -44,7 +50,7 @@ impl Aside {
             }
         })
         .detach();
-        Self { desk, tab: Tab::Notes, notes, attempt: None }
+        Self { desk, tutor, tab: Tab::Chat, is_over: false, notes, attempt: None }
     }
 
     /// Asks for a passage in the learner's own words.
@@ -178,7 +184,7 @@ impl Render for Aside {
         if said.is_empty() && self.tab == Tab::Words {
             self.tab = Tab::Notes;
         }
-        let mut choices = vec![choice(Tab::Notes, "Notes")];
+        let mut choices = vec![choice(Tab::Chat, "Chat"), choice(Tab::Notes, "Notes")];
         if !said.is_empty() {
             choices.push(choice(Tab::Words, "In your words"));
         }
@@ -190,8 +196,14 @@ impl Render for Aside {
         let close = move |cx: &mut gpui::App| desk.update(cx, |_, cx| cx.emit(Wish::CloseAside));
         let escape = close.clone();
         let list = |rows: Vec<Div>| div().flex().flex_col().gap(rem(0.5)).children(rows);
+        let is_chat = self.tab == Tab::Chat;
+        if is_chat && self.tutor.read(cx).is_still() {
+            let tutor = self.tutor.clone();
+            window.defer(cx, move |window, cx| tutor.update(cx, |tutor, cx| tutor.begin(window, cx)));
+        }
         let page = div().flex().flex_col().gap(rem(0.6)).px(rem(0.7)).pt(rem(0.7)).pb(rem(2.0));
         let page = match self.tab {
+            Tab::Chat => div().size_full().child(self.tutor.clone()),
             Tab::Notes => {
                 let rows =
                     passages.into_iter().map(|(at, passage)| self.passage(at, passage, true, cx)).collect::<Vec<_>>();
@@ -206,13 +218,33 @@ impl Render for Aside {
                 page.child(list(said.into_iter().map(|(at, passage)| self.passage(at, passage, false, cx)).collect()))
             }
         };
+        let chat = self.tutor.read(cx).chat().filter(|_| is_chat).cloned();
+        let menus = chat.map(|chat| div().children(chat.update(cx, |chat, cx| chat.others("this paper", cx))));
+        let is_over = self.is_over;
+        let head = (!is_over || menus.is_some()).then(|| {
+            div()
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(rem(0.3))
+                .pl(rem(0.7))
+                .pr(rem(0.3))
+                .pt(rem(0.3))
+                .children((!is_over).then(|| words("Keating").font_weight(SEMIBOLD)))
+                .child(div().flex_1())
+                .children(menus)
+                .children((!is_over).then(|| {
+                    icon_button("close-aside", Glyph::X, "Close Keating").small().on_click(move |_, _, cx| close(cx))
+                }))
+        });
+        let tab = tabs("aside-tabs", "Beside the paper", choices, self.tab, told(choose));
+        let shown = div().id("aside-page").flex_1().min_h_0();
+        let shown = if is_chat { shown } else { shown.overflow_y_scroll() };
         named("aside", Role::Complementary, "Keating")
             .size_full()
             .flex()
             .flex_col()
-            .border_l_1()
-            .border_color(of.line)
-            .bg(of.paper)
+            .when(!is_over, |this| this.border_l_1().border_color(of.line).bg(of.paper))
             .ui(0.673, cx)
             .line_height(relative(1.5))
             .on_key_down(move |event: &KeyDownEvent, _, cx| {
@@ -221,24 +253,8 @@ impl Render for Aside {
                     escape(cx);
                 }
             })
-            .child(
-                div()
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .gap(rem(0.5))
-                    .pl(rem(0.7))
-                    .pr(rem(0.3))
-                    .pt(rem(0.3))
-                    .child(words("Keating").font_weight(SEMIBOLD))
-                    .child(div().flex_1())
-                    .child(
-                        icon_button("close-aside", Glyph::X, "Close Keating")
-                            .small()
-                            .on_click(move |_, _, cx| close(cx)),
-                    ),
-            )
-            .child(div().flex_none().child(tabs("aside-tabs", "Beside the paper", choices, self.tab, told(choose))))
-            .child(div().id("aside-page").flex_1().min_h_0().overflow_y_scroll().child(page))
+            .children(head)
+            .child(div().flex_none().child(tab))
+            .child(shown.child(page))
     }
 }

@@ -189,7 +189,7 @@ function paperFor(opened: Opened, file: string) {
 	return {
 		key, keys, path: paperSplat(ref), source: ref.source, file, title: meta.title, authors: meta.authors, byline: authorLine(meta.authors), shortByline: authorLine(meta.authors, 2),
 		year: meta.year, venue: meta.venue, licence: meta.licence && { name: meta.licence.name, url: meta.licence.url, means: licenceMeaning(meta.licence), checked: entry?.licence.checked },
-		page: placeToGetIt(ref) ?? entry?.source, printedAt: placeToGetIt(ref), entry, outline, code, ...untilTheResult(abstract), minutes: readingMinutes(words), words,
+		page: placeToGetIt(ref) ?? entry?.source, entry, outline, code, ...untilTheResult(abstract), minutes: readingMinutes(words), words,
 		sections: sections.map((section, index) => ({ ...section, name: sectionName(section), words: sectionWords(pages, sections, index) })),
 		figures, questions: paper.questions, prepared, scanned, doubtful, guessSection: held && sectionAt(sections, held.page, held.block),
 		pages: pages.map((page) => ({

@@ -8,7 +8,7 @@ use keating_kit::{ActiveLook as _, Dress as _, Glyph, button, dress::SEMIBOLD, n
 use super::Read;
 use crate::{
     about::row,
-    desk::{Round, Wish},
+    desk::{Request, Round, Wish},
     parts::{cited, plural, writing},
 };
 
@@ -96,22 +96,37 @@ impl Read {
                 })
             });
             let say = if said.is_some() { "Say it better" } else { "Say what it was for" };
+            let check = said.clone().map(|said| {
+                let text = format!("Check my explanation of why the paper needed “{}”: {said}", part.name);
+                let request = Request { text: Some(text), quote: None, check: Some(part.id.clone()) };
+                let desk = self.desk.clone();
+                button(("check", section), "Check it with Keating")
+                    .small()
+                    .glyph(Glyph::Message)
+                    .on_click(move |_, _, cx| desk.update(cx, |_, cx| cx.emit(Wish::Ask(request.clone()))))
+            });
             let before = said.clone();
             let say = button(("say", section), say).small().glyph(Glyph::Pen).on_click(
                 cx.listener(move |read, _, window, cx| read.begin_saying(section, before.as_deref(), window, cx)),
             );
-            let set = |mark: Mark, id: String| {
-                cx.listener(move |read, _, _, cx| {
-                    read.desk.update(cx, |desk, cx| desk.change(|progress| progress.set_mark(&id, mark), cx));
-                })
-            };
             let lost = (mark != Mark::Lost).then(|| {
-                button(("lost", section), "I'm lost").ghost().small().on_click(set(Mark::Lost, part.id.clone()))
+                let text = format!("I'm lost in “{}” (p. {})", part.name, part.page);
+                let (desk, id) = (self.desk.clone(), part.id.clone());
+                button(("lost", section), "I'm lost").ghost().small().on_click(move |_, _, cx| {
+                    let request = Request { text: Some(text.clone()), ..Request::default() };
+                    desk.update(cx, |desk, cx| {
+                        desk.change(|progress| progress.set_mark(&id, Mark::Lost), cx);
+                        cx.emit(Wish::Ask(request));
+                    });
+                })
             });
             let skip = (mark == Mark::Unstarted).then(|| {
-                button(("skip", section), "Not for me").ghost().small().on_click(set(Mark::Skipped, part.id.clone()))
+                let id = part.id.clone();
+                button(("skip", section), "Not for me").ghost().small().on_click(cx.listener(move |read, _, _, cx| {
+                    read.desk.update(cx, |desk, cx| desk.change(|progress| progress.set_mark(&id, Mark::Skipped), cx));
+                }))
             });
-            row().children(answer).child(say).children(lost).children(skip)
+            row().children(answer).children(check).child(say).children(lost).children(skip)
         });
         let card = named(("end", section), Role::Group, format!("After {}", part.name))
             .w_full()

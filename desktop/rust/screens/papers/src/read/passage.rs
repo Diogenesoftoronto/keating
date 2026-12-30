@@ -447,6 +447,7 @@ impl Read {
             return;
         }
         match keys.key.as_str() {
+            "." => self.desk.update(cx, |_, cx| cx.emit(Wish::Ask(Request::default()))),
             "down" | "up" => self.step(keys.key == "down", window, cx),
             "right" | "left" => self.step_link(keys.key == "right", cx),
             "enter" | "space" => {

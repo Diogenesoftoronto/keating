@@ -23,6 +23,7 @@ mod round;
 mod rows;
 mod screen;
 mod set;
+mod tutor;
 mod workspace;
 
 use gpui::{AnyView, App, BorrowAppContext as _, Global, Window, prelude::*};
@@ -37,8 +38,7 @@ use keating_kit::Glyph;
 const PATH: &str = "papers";
 
 /// `Place::new("papers", "arxiv/2201.11903")` opens a paper by the address that it has in the web app after `/papers/`.
-pub const SCREEN: Screen =
-    Screen { path: PATH, name: "Papers", glyph: Glyph::Doc, keys: Some("secondary-shift-r"), open };
+pub const SCREEN: Screen = Screen { path: PATH, name: "Papers", glyph: Glyph::Doc, keys: Some("secondary-4"), open };
 
 fn open(detail: &str, window: &mut Window, cx: &mut App) -> AnyView {
     match place::split(detail) {

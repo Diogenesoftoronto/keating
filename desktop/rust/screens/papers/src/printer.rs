@@ -155,7 +155,7 @@ fn draw<'a>(page: &'a Page<'a>, cache: &RenderCache<'a>, settings: &InterpreterS
         bytes =
             (y..y + h).flat_map(|row| &bytes[(row * stride + x) * 4..(row * stride + x + w) * 4]).copied().collect();
     }
-    for pixel in bytes.chunks_exact_mut(4) {
+    for pixel in bytes.as_chunks_mut::<4>().0 {
         match cut.ink {
             Some([red, green, blue]) => {
                 let light = (u32::from(pixel[0]) * 54 + u32::from(pixel[1]) * 183 + u32::from(pixel[2]) * 19) >> 8;

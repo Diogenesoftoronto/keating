@@ -1,11 +1,12 @@
 //! An open paper: its name, the ways to work with it, and what the learner writes beside it.
 
-use std::sync::Arc;
+use std::{rc::Rc, sync::Arc};
 
 use gpui::{App, Context, Entity, FocusHandle, IntoElement, Render, Window, div, prelude::*, px};
-use keating_contracts::paper::{OWN, PaperQuestion};
+use keating_contracts::paper::OWN;
 use keating_frame::everywhere;
 use keating_kit::{ActiveLook as _, Glyph, app_bar, button, choice, rem, sheet, tabs};
+use serde_json::{Value, json};
 
 use crate::{
     about::About,
@@ -16,6 +17,7 @@ use crate::{
     read::Read,
     round::Questions,
     screen::back,
+    tutor::Tutor,
 };
 
 /// From this width on there is room for the paper and Keating side by side.
@@ -28,6 +30,7 @@ pub(crate) struct Workspace {
     read: Entity<Read>,
     check: Entity<Check>,
     aside: Entity<Aside>,
+    tutor: Entity<Tutor>,
     round: Option<Entity<Questions>>,
     /// Whether the learner opened or closed what is beside the paper. Until then the width of the window decides.
     panel: Option<bool>,
@@ -37,7 +40,6 @@ pub(crate) struct Workspace {
 
 impl Workspace {
     pub(crate) fn new(desk: Entity<Desk>, lesson: Option<String>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        _ = lesson;
         cx.observe(&desk, |_, _, cx| cx.notify()).detach();
         cx.subscribe_in(&desk, window, Self::hear).detach();
         let state = desk.read(cx);
@@ -45,13 +47,20 @@ impl Workspace {
         let begun =
             state.opened.has_begun() || state.opened.place().is_some_and(|place| place.page > 1 || place.block > 3);
         let view = if begun || state.paper.key == OWN { View::Read } else { View::About };
+        let workspace = cx.weak_entity();
+        let sight =
+            move |cx: &App| workspace.upgrade().map(|workspace| workspace.read(cx).sight(cx)).unwrap_or_default();
+        // Whoever comes back to a chat about the paper finds it open.
+        let (view, panel) = if lesson.is_some() { (View::Read, Some(true)) } else { (view, None) };
+        let tutor = cx.new(|cx| Tutor::new(desk.clone(), lesson, Rc::new(sight), cx));
         Self {
             about: cx.new(|cx| About::new(desk.clone(), window, cx)),
             read: cx.new(|cx| Read::new(desk.clone(), window, cx)),
             check: cx.new(|cx| Check::new(desk.clone(), window, cx)),
-            aside: cx.new(|cx| Aside::new(desk.clone(), window, cx)),
+            aside: cx.new(|cx| Aside::new(desk.clone(), tutor.clone(), window, cx)),
             round: None,
-            panel: None,
+            tutor,
+            panel,
             toggle: cx.focus_handle(),
             desk,
             view,
@@ -64,13 +73,36 @@ impl Workspace {
 
     /// Opens a lesson about this paper beside it.
     pub(crate) fn open_lesson(&mut self, lesson: &str, window: &mut Window, cx: &mut Context<Self>) {
-        _ = (lesson, window, cx);
+        self.tutor.update(cx, |tutor, cx| tutor.open_lesson(lesson, window, cx));
+        self.open_chat(window, cx);
     }
 
-    /// The question that waits for an answer now.
-    #[expect(dead_code, reason = "the tutor will ask for it")]
-    fn waiting(&self, cx: &App) -> Option<PaperQuestion> {
-        self.round.as_ref().and_then(|round| round.read(cx).waiting().cloned())
+    /// What the learner has before them, in the words of the web app's `PaperSight`.
+    fn sight(&self, cx: &App) -> Value {
+        let read = self.read.read(cx);
+        let (page, section) = read.at();
+        let view = match self.view {
+            View::About => "about",
+            View::Read => "read",
+            View::Check => "check",
+        };
+        let mut sight = json!({ "view": view, "page": page, "section": section });
+        if let Some(picked) = read.picked() {
+            sight["picked"] = picked.into();
+        }
+        let waiting = self.round.as_ref().and_then(|round| round.read(cx).waiting().cloned());
+        if let Some(prompt) = waiting.and_then(|question| question.question["prompt"].as_str().map(str::to_owned)) {
+            sight["question"] = prompt.into();
+        }
+        sight
+    }
+
+    fn open_chat(&mut self, window: &Window, cx: &mut Context<Self>) {
+        self.aside.update(cx, |aside, cx| {
+            aside.tab = Tab::Chat;
+            cx.notify();
+        });
+        self.open_aside(true, window, cx);
     }
 
     fn has_room(window: &Window, cx: &App) -> bool {
@@ -127,7 +159,10 @@ impl Workspace {
                     });
                 }
             }
-            Wish::Ask(_) => self.open_aside(true, window, cx),
+            Wish::Ask(request) => {
+                self.open_chat(window, cx);
+                self.tutor.update(cx, |tutor, cx| tutor.ask(request, window, cx));
+            }
             Wish::CloseAside => {
                 self.open_aside(false, window, cx);
                 window.focus(&self.toggle, cx);
@@ -182,18 +217,17 @@ impl Render for Workspace {
             },
         };
         let toggle = cx.listener(move |workspace, _, window, cx| workspace.open_aside(!is_open, window, cx));
-        let toggle = button("aside", "Notes").small().glyph(Glyph::Note).track_focus(&self.toggle).on_click(toggle);
+        let toggle =
+            button("aside", "Keating").small().glyph(Glyph::Message).track_focus(&self.toggle).on_click(toggle);
         let toggle = if is_open { toggle.primary() } else { toggle };
+        self.aside.update(cx, |aside, _| aside.is_over = !has_room);
         let beside = is_beside.then(|| div().flex_none().h_full().w(rem(19.0)).child(self.aside.clone()));
         let over = (is_open && !has_room).then(|| {
             let view = cx.weak_entity();
             let close = move |window: &mut Window, cx: &mut App| {
                 view.update(cx, |workspace, cx| workspace.open_aside(false, window, cx)).ok();
             };
-            let height = window.viewport_size().height;
-            sheet("aside-sheet", "Beside the paper", close)
-                .right()
-                .child(div().h(height * 0.85).child(self.aside.clone()))
+            sheet("aside-sheet", "Keating", close).right().child(div().size_full().child(self.aside.clone()))
         });
         let bar = app_bar(paper.title.clone()).subtitle(facts).start(back()).child(toggle).child(everywhere(cx));
         div()
