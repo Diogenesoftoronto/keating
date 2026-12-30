@@ -7,7 +7,7 @@
  */
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { INTERACTIVE_PAGE_LIBRARIES, interactivePageCsp, type InteractiveLibraryId } from "../../../web/src/keating/interactive-page/index.js";
 import { contractDirectory } from "./contract.js";
 
@@ -36,7 +36,8 @@ export async function makePage(): Promise<string> {
   const built = await Bun.build({ entrypoints: [join(directory, "page.ts")], target: "browser", metafile: true });
   if (!built.success) throw new AggregateError(built.logs, "The page did not build.");
   const hash = createHash("sha256").update(source);
-  for (const file of Object.keys(built.metafile!.inputs).sort()) hash.update(readFileSync(file));
+  // The bundler names files from the folder it runs in. Whole paths have the same order wherever that is.
+  for (const file of Object.keys(built.metafile!.inputs).map((name) => resolve(name)).sort()) hash.update(readFileSync(file));
   const script = (await built.outputs[0]!.text()).replaceAll("</script", "<\\/script").replaceAll("<!--", "<\\!--");
   return fill(source, { script: `// Made by desktop/scripts/record-page.ts from the source ${hash.digest("hex")}\n${script}` });
 }
