@@ -11,19 +11,21 @@ use keating_contracts::{
     learning::queue::{Item, Priority, Source, Target},
     srs::format_due,
 };
-use keating_frame::{ActiveKeating as _, Lessons, Place, go, models, sentence, work};
+use keating_frame::{ActiveKeating as _, Draft, Lessons, Place, go, models, sentence, work};
 use keating_kit::{
     ActiveLook as _, Dress as _, Entry, Glyph, button, choice, dress, empty, heading, icon, item, key, menu, named,
     rem, segmented, words,
 };
 
 use crate::{
-    DECK, ROUND,
+    CHECK, DECK, ROUND,
     desk::Desk,
     parts::{self, count},
     screen::show,
 };
 
+/// The place of a lesson that begins.
+const NEW: &str = "new";
 /// Below this width, in pixels of the usual text size, one lane is shown at a time.
 const NARROW: f32 = 700.0;
 
@@ -109,7 +111,7 @@ impl Board {
         match entry.target_type {
             Target::Deck if entry.due_count > 0 => show(format!("{ROUND}/{}", entry.target_id), window, cx),
             Target::Deck => show(format!("{DECK}/{}", entry.target_id), window, cx),
-            Target::Verification => {}
+            Target::Verification => show(format!("{CHECK}/{}", entry.target_id), window, cx),
             Target::Topic => practice(&entry.title, window, cx),
         }
     }
@@ -209,7 +211,7 @@ impl Board {
         let action = match entry.target_type {
             Target::Deck if entry.due_count > 0 => Some(("Review this deck", Glyph::Play)),
             Target::Deck => Some(("Look at the cards", Glyph::Layers)),
-            Target::Verification => None,
+            Target::Verification => Some(("Answer it", Glyph::Pen)),
             Target::Topic => Some(("Practice in chat", Glyph::Message)),
         };
         let actions = div()
@@ -351,12 +353,19 @@ fn entries_of(count: usize) -> String {
 
 /// Begins a lesson about a topic that needs another look. Without a provider the lesson asks for one first.
 pub fn practice(topic: &str, window: &mut Window, cx: &mut gpui::App) {
+    let words = format!("Can we practice {topic} again? Ask me something about it before you explain.");
+    ask(&words, window, cx);
+}
+
+/// Begins a lesson with these words. Without a provider the words wait in the field for a new lesson.
+pub fn ask(words: &str, window: &mut Window, cx: &mut gpui::App) {
     let Some((model, thinking)) = models::chosen(cx) else {
-        return go(Place::new("lesson", "new"), window, cx);
+        let draft = Draft { words: words.to_owned(), ..Draft::default() };
+        cx.keating().lessons.clone().update(cx, |lessons, _| lessons.keep_draft("", draft));
+        return go(Place::new("lesson", NEW), window, cx);
     };
     let lesson = Lessons::begin(model, thinking, None, cx);
-    let ask = format!("Can we practice {topic} again? Ask me something about it before you explain.");
-    lesson.update(cx, |lesson, cx| lesson.ask(&ask, cx));
+    lesson.update(cx, |lesson, cx| lesson.ask(words, cx));
     let id = lesson.read(cx).id().to_owned();
     go(Place::new("lesson", id), window, cx);
 }

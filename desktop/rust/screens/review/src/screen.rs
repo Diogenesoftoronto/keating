@@ -3,7 +3,10 @@
 use gpui::{AnyView, App, Context, IntoElement, Render, Window, div, prelude::*};
 use keating_frame::{Place, go};
 
-use crate::{DECK, DECKS, ROUND, SCREEN, deck::DeckView, decks::Decks, desk::Desk, round::RoundView, today::Today};
+use crate::{
+    ASSIGNMENT, CHECK, DECK, DECKS, ROUND, SCREEN, assignment::AssignmentView, check::CheckView, deck::DeckView,
+    decks::Decks, desk::Desk, round::RoundView, today::Today,
+};
 
 pub struct ReviewScreen {
     page: AnyView,
@@ -21,6 +24,14 @@ impl ReviewScreen {
             (DECK, id) => {
                 let id = id.to_owned();
                 cx.new(|cx| DeckView::new(desk, id, window, cx)).into()
+            }
+            (ASSIGNMENT, key) => {
+                let key = key.to_owned();
+                cx.new(|cx| AssignmentView::new(desk, key, window, cx)).into()
+            }
+            (CHECK, id) => {
+                let id = id.to_owned();
+                cx.new(|cx| CheckView::new(desk, id, window, cx)).into()
             }
             _ => cx.new(|cx| Today::new(desk, window, cx)).into(),
         };

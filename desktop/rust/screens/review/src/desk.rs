@@ -4,9 +4,9 @@
 use std::{collections::HashMap, time::Duration};
 
 use gpui::{App, AppContext as _, Context, Entity, Global, ScrollHandle, SharedString, Task, WeakEntity};
-use keating_contracts::learning::{cards::Deck, queue::Queue};
+use keating_contracts::learning::{cards::Deck, homework::Assignment, queue::Queue};
 use keating_core::failure::Result;
-use keating_frame::{ActiveKeating as _, sentence, work};
+use keating_frame::{ActiveKeating as _, local, sentence, work};
 use keating_store::learning::VERIFICATIONS;
 use serde_json::Value;
 
@@ -28,6 +28,8 @@ pub struct Desk {
     pub queue: Queue,
     /// Checks that a lesson left open and that nobody has done yet.
     pub checks: Vec<Value>,
+    /// The work that lessons gave the learner. What needs them first comes first.
+    pub homework: Vec<Assignment>,
     pub is_read: bool,
     /// Why nothing could be read.
     pub failure: Option<SharedString>,
@@ -36,6 +38,8 @@ pub struct Desk {
     pub is_busy: bool,
     /// After so many seconds a round shows the answer by itself. Zero for never.
     pub reveal_after: u32,
+    /// Answers to open checks that were not sent yet, by the names of the checks.
+    pub answers: HashMap<String, String>,
     /// How far down the learner was on each page.
     scrolls: HashMap<String, ScrollHandle>,
     _reading: Option<Task<()>>,
@@ -48,6 +52,7 @@ struct Read {
     decks: Vec<Deck>,
     checks: Vec<Value>,
     learner: Value,
+    homework: Vec<Assignment>,
 }
 
 struct Shared(Entity<Desk>);
@@ -99,6 +104,7 @@ impl Desk {
                         decks: learning.decks().await?,
                         checks: learning.all(VERIFICATIONS).await?,
                         learner: learning.learner_state().await?,
+                        homework: store.homework(local).await?,
                         now: learning.now(),
                     })
                 }
@@ -126,10 +132,10 @@ impl Desk {
     }
 
     fn take(&mut self, read: Read) {
-        let Read { now, decks, mut checks, learner } = read;
+        let Read { now, decks, mut checks, learner, homework } = read;
         self.queue = Queue::new(&decks, &checks, &learner, now);
         checks.retain(|check| check["completed"] != true);
-        (self.now, self.decks, self.checks) = (now, decks, checks);
+        (self.now, self.decks, self.checks, self.homework) = (now, decks, checks, homework);
         (self.is_read, self.failure) = (true, None);
     }
 

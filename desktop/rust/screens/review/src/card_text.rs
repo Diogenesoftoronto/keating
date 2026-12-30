@@ -3,9 +3,9 @@
 
 use std::borrow::Cow;
 
-use gpui::{App, ImageSource, SharedString, Styled as _, base::TextView};
+use gpui::{App, ImageSource, ParentElement as _, Role, SharedString, SharedUri, Styled as _, base::TextView};
 use keating_contracts::learning::cards::Card;
-use keating_kit::{rem, still_prose};
+use keating_kit::{Named, named, rem, still_prose};
 
 /// The pictures that stand in the text itself, which is where Keating puts them.
 const PICTURES: [&str; 5] =
@@ -36,15 +36,26 @@ pub fn card_text(card: &Card, side: Side, web: f32, cx: &App) -> TextView {
         .selectable(false)
         .text_size(rem(web))
         .on_link_click(|_, _, _, _| {})
-        .image_source(|address| {
-            if PICTURES.iter().any(|kind| address.starts_with(kind)) {
-                ImageSource::from(address.clone())
-            } else {
-                ImageSource::Custom(std::sync::Arc::new(|_, _| {
-                    Some(Err(gpui::ImageCacheError::Asset("Keating loads no pictures from the network.".into())))
-                }))
-            }
-        })
+        .image_source(own_picture)
+}
+
+/// Something that the tutor wrote. Its links open in the learner's browser.
+pub fn tutor_text(id: SharedString, text: &str, cx: &App) -> Named {
+    let words = SharedString::from(text.to_owned());
+    let prose = still_prose(SharedString::from(format!("text {id}")), words.clone(), cx)
+        .on_link_click(|address, _, _, cx| keating_frame::browse(address, cx))
+        .image_source(own_picture);
+    named(id, Role::Article, words).child(prose)
+}
+
+/// The picture of an address, when it needs no network.
+fn own_picture(address: &SharedUri) -> ImageSource {
+    if PICTURES.iter().any(|kind| address.starts_with(kind)) {
+        return ImageSource::from(address.clone());
+    }
+    ImageSource::Custom(std::sync::Arc::new(|_, _| {
+        Some(Err(gpui::ImageCacheError::Asset("Keating loads no pictures from the network.".into())))
+    }))
 }
 
 /// Plain text as Markdown: every mark in it stands for itself, and only its maths is typeset.

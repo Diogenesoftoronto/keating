@@ -1,12 +1,16 @@
 //! Coming up: what returns to the learner, on the day it should, and a round
 //! through the cards that are due, and what matters most to the learner.
 
+mod assignment;
+mod assignments;
 mod board;
 mod bookmarks;
 mod card_text;
+mod check;
 mod deck;
 mod decks;
 mod desk;
+mod dues;
 mod editor;
 mod edits;
 mod facts;
@@ -41,3 +45,9 @@ pub const ROUND: &str = "round";
 /// All decks. With the id of one behind it, `deck/`, the cards of that deck.
 pub const DECKS: &str = "decks";
 pub const DECK: &str = "deck";
+
+/// The work that a lesson gave the learner, with its key behind it.
+pub const ASSIGNMENT: &str = "assignment";
+
+/// A check that a lesson left open, with its id behind it.
+pub const CHECK: &str = "check";

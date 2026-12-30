@@ -4,18 +4,20 @@ use gpui::{Context, Entity, IntoElement, Render, Role, SharedString, Window, div
 use keating_frame::everywhere;
 use keating_kit::{ActiveLook as _, Dress as _, Glyph, app_bar, button, dress, heading, icon, named, rem, words};
 
-use crate::{ROUND, board::Board, desk::Desk, parts, screen::show};
+use crate::{ROUND, assignments::Assignments, board::Board, desk::Desk, parts, screen::show};
 
 pub struct Today {
     desk: Entity<Desk>,
     board: Entity<Board>,
+    assignments: Entity<Assignments>,
 }
 
 impl Today {
     pub fn new(desk: Entity<Desk>, _: &mut Window, cx: &mut Context<Self>) -> Self {
         cx.observe(&desk, |_, _, cx| cx.notify()).detach();
         let board = cx.new(|cx| Board::new(desk.clone(), cx));
-        Self { desk, board }
+        let assignments = cx.new(|cx| Assignments::new(desk.clone(), cx));
+        Self { desk, board, assignments }
     }
 
     fn numbers(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
@@ -26,6 +28,8 @@ impl Today {
             count => format!("{count} overdue by more than a day"),
         };
         let (decks, checks) = (desk.decks.len(), desk.checks.len());
+        let given = desk.homework.iter().filter(|entry| entry.status.is_open()).count();
+        let given = (given > 0).then(|| format!(" · {}", parts::count(given, "assignment")));
         div()
             .flex()
             .gap(rem(0.5))
@@ -39,7 +43,12 @@ impl Today {
             .child(number(
                 "Learning items",
                 queue.items.len().to_string(),
-                &format!("{} · {}", parts::count(decks, "deck"), parts::count(checks, "open check")),
+                &format!(
+                    "{} · {}{}",
+                    parts::count(decks, "deck"),
+                    parts::count(checks, "open check"),
+                    given.unwrap_or_default()
+                ),
                 cx,
             ))
     }
@@ -116,7 +125,11 @@ impl Render for Today {
         let page = parts::page("", &self.desk, cx);
         let page = match parts::not_read(&self.desk, cx) {
             Some(waiting) => page.child(waiting),
-            None => page.child(self.numbers(cx)).child(self.strip(cx)).child(self.board.clone()),
+            None => page
+                .child(self.numbers(cx))
+                .child(self.strip(cx))
+                .child(self.board.clone())
+                .child(self.assignments.clone()),
         };
         let whole = div().size_full().flex().flex_col().child(bar).child(parts::tabs("", &self.desk, cx)).child(page);
         parts::takes_files(whole, &self.desk, cx).children(parts::notice(&self.desk, cx))

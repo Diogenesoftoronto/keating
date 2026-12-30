@@ -41,6 +41,14 @@ pub struct Column {
     column: Div,
 }
 
+impl Column {
+    /// Narrower, for a page that is mostly text.
+    pub fn for_reading(mut self) -> Self {
+        self.column = self.column.max_w(rem(44.0));
+        self
+    }
+}
+
 impl gpui::ParentElement for Column {
     fn extend(&mut self, children: impl IntoIterator<Item = AnyElement>) {
         self.column.extend(children);

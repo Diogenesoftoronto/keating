@@ -18,7 +18,7 @@ const NOW: i64 = 1_787_616_000_000;
 const HOUR: i64 = 3_600_000;
 const TASK: &str = "Try it yourself.\n\n```openui lifecycle=resumable id=home\nroot = LearningSurface([task], \"Tides\")\n\
                     task = Assignment(\"watch\", \"Watch the water\", \"**Look** at a harbour twice.\", \
-                    [{id: \"noon\", title: \"Go at noon\"}, {id: \"six\", title: \"Go at six\"}], \"workspace\", 20)\n```\n";
+                    [], \"workspace\", 20, [{id: \"noon\", title: \"Go at noon\"}])\n```\n";
 
 /// The lesson as the tutor's side keeps it.
 fn lesson(messages: Vec<Value>) -> Session {
@@ -62,6 +62,8 @@ async fn a_task_is_found_again_from_the_day_it_was_given_to_the_answer_of_the_tu
     let task = only(&store).await;
     assert_eq!((task.status, task.presented_at, &*task.ask), (Status::NotStarted, NOW, "Look at a harbour twice."));
     assert_eq!(task.session_title.as_deref(), Some("Tides"));
+
+    assert_eq!(task.task.items.as_ref().unwrap()[0].title, "Go at noon");
 
     // Records of older versions do not have the document, so it is read where the tutor wrote it.
     let mut record = store.learning().all(PRESENTATIONS).await.unwrap().remove(0);

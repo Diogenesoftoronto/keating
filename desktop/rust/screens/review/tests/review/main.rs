@@ -1,6 +1,7 @@
 //! The screen as a learner uses it, with a store in memory and without a window.
 
 mod decks;
+mod homework;
 mod round;
 
 use gpui::{Window, test::TestQueryExt as _};
@@ -125,4 +126,15 @@ fn tab_to(theatre: &mut Theatre, stage: &Stage<Shell>, words: &str) {
         theatre.studio.press(stage, "tab");
     }
     panic!("the keyboard does not reach {words}");
+}
+
+fn is_enabled(window: &Window, label: &str) -> bool {
+    window.elements().iter().any(|element| element.label() == Some(label) && element.disabled() != Some(true))
+}
+
+/// Whether a field on the page holds these words.
+fn has_value(theatre: &mut Theatre, stage: &Stage<Shell>, words: &str) -> bool {
+    theatre.studio.act(stage, |window, _| {
+        window.elements().iter().any(|element| element.value().is_some_and(|value| value.contains(words)))
+    })
 }
