@@ -220,9 +220,9 @@ describe("readLayout", () => {
   });
 
   test("keeps the first lines of a page that starts higher than the others", () => {
-    const pages = Array.from({ length: 6 }, (_, at) => page(at + 1, [run("ADA EXAMPLE", 60, 40, 8), ...set(prose(100 + at, 8), 60, at === 3 ? 68 : 110, 460).runs]));
+    const pages = Array.from({ length: 9 }, (_, at) => page(at + 1, [run("ADA EXAMPLE", 60, 40, 8), ...set(prose(100 + at, 20), 60, at === 3 ? 68 : 110, 460).runs]));
     const read = readLayout(pages);
-    expect(read.map((entry) => entry.blocks.map((block) => block.text).join(" "))).toEqual(pages.map((_, at) => prose(100 + at, 8)));
+    expect(read.map((entry) => entry.blocks.map((block) => block.text).join(" "))).toEqual(pages.map((_, at) => prose(100 + at, 20)));
   });
 
   test("goes on with a paragraph in the next column when a name comes first there", () => {
@@ -234,7 +234,7 @@ describe("readLayout", () => {
   test("does not take a paragraph for cells of a table because a formula breaks its first line", () => {
     const text = set(prose(112, 8), 60, 330, 460).runs;
     const first = text[0]!;
-    const hat = [run("The factor of scale is", 60, 318), run("^", 175, 316, 10, "maths"), run("R", 174.4, 318, 10, "maths"), { ...run("and it compares the spread of distri-", 182, 318), width: 338 }];
+    const hat = [run("The factor of scale is", 60, 318), run("^", 175, 315.5, 10, "maths"), run("R", 174.4, 318, 10, "maths"), { ...run("and it compares the spread of distri-", 182, 318), width: 338 }];
     const cells = [["model", "size", "fit"], ["final", "23", "0.67"], ["basic", "8", "0.61"]].flatMap((row, at) => row.map((cell, column) => run(cell, 80 + column * 120, 262 + at * 12, 8)));
     const read = readLayout([page(1, [...set(prose(113, 8), 60, 100, 460).runs, run("Table 1. How the models compare.", 60, 245, 8, "bold"), ...cells, ...hat, { ...first, text: `butions. ${first.text}` }, ...text.slice(1)])]);
     const all = read[0]!.blocks;
