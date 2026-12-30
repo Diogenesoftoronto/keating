@@ -1,73 +1,18 @@
 /** The program that reads codebases for the desktop apps, as `contract/README.md` describes it. A forge in its own process answers it, and nothing leaves this computer. */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { execFileSync, spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
 import { bundleReader } from "../scripts/build-reader.mjs";
-
-const root = fileURLToPath(new URL("../..", import.meta.url));
-const ready = join(root, "web/public/codebases");
-const recording = join(root, "test/fixtures/codebase/github-micrograd.json");
-
-/** Takes the place of the network in the reader and in its threads. What `$FORGE` holds is how it answers. */
-const forge = `
-import { readFileSync } from "node:fs";
-const { sha, api, raw } = JSON.parse(readFileSync(${JSON.stringify(recording)}, "utf8"));
-const files = Object.fromEntries(Object.entries(raw).map(([path, body]) => ["https://raw.githubusercontent.com/karpathy/micrograd/" + sha + "/" + path, body]));
-globalThis.fetch = async (url, init) => {
-	const how = readFileSync(process.env.FORGE, "utf8");
-	if (how === "never") return new Promise((_, reject) => init?.signal?.addEventListener("abort", () => reject(init.signal.reason)));
-	if (how === "offline") throw new TypeError("fetch failed");
-	if (how === "limited") return new Response(JSON.stringify({ message: "API rate limit exceeded" }), { status: 403, headers: { "x-ratelimit-remaining": "0", "x-ratelimit-reset": "1900000000" } });
-	const known = url.replace("ada/tiny", "karpathy/micrograd");
-	const body = api[known] ?? files[known];
-	return body === undefined ? new Response("{}", { status: 404 }) : new Response((typeof body === "string" ? body : JSON.stringify(body)).replaceAll("karpathy/micrograd", "ada/tiny"));
-};`;
-
-/** The app's side of the protocol. */
-class App {
-	readonly events: any[] = [];
-	readonly exit: Promise<number | null>;
-	stderr = "";
-	private readonly child: ChildProcessWithoutNullStreams;
-	private readonly waiting = new Map<number, (answer: any) => void>();
-	private sequence = 0;
-	constructor(env: Record<string, string>) {
-		this.child = spawn("node", [join(program, "reader.js")], { env: { PATH: process.env.PATH ?? "", LANG: "en_US.UTF-8", ...env } });
-		this.exit = new Promise((resolve) => this.child.once("close", resolve));
-		let rest = "";
-		this.child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
-			const lines = (rest + chunk).split("\n");
-			rest = lines.pop()!;
-			for (const line of lines) {
-				const message = JSON.parse(line);
-				if (message.event) this.events.push(message);
-				else this.waiting.get(message.id)?.(message);
-			}
-		});
-		this.child.stderr.setEncoding("utf8").on("data", (chunk: string) => { this.stderr += chunk; });
-		this.child.stdin.on("error", () => {});
-	}
-	async request(method: string, params: Record<string, unknown> = {}): Promise<any> {
-		const id = ++this.sequence;
-		const answered = new Promise<any>((resolve) => this.waiting.set(id, resolve));
-		this.child.stdin.write(`${JSON.stringify({ id, method, params })}\n`);
-		const answer = await Promise.race([answered, this.exit.then((code) => ({ ok: false, error: { message: `ended with ${code}: ${this.stderr}` } }))]);
-		if (!answer.ok) throw new Error(answer.error.message);
-		return answer.result;
-	}
-	async close() { this.child.stdin.end(); return this.exit; }
-	kill() { this.child.kill("SIGKILL"); }
-}
+import { ready, serveForge, startReader, type App } from "./support/reader-app";
 
 let program: string;
 let place: string;
 let app: App;
 const answers = (how: string) => writeFile(join(place, "forge"), how);
-const start = () => new App({ HOME: place, FORGE: join(place, "forge"), NODE_OPTIONS: `--import ${pathToFileURL(join(place, "forge.mjs"))}` });
+const start = () => startReader(program, place);
 const begin = (one = app) => one.request("code.begin", { directory: join(place, "shelf"), ready, views: ["overview", "files"] });
 const git = (folder: string, ...args: string[]) => execFileSync("git", ["-C", folder, "-c", "user.name=Ada", "-c", "user.email=ada@example.org", "-c", "commit.gpgsign=false", ...args], { env: { PATH: process.env.PATH!, HOME: place, GIT_CONFIG_NOSYSTEM: "1" } });
 const put = async (folder: string, files: Record<string, string>) => { for (const [path, text] of Object.entries(files)) { await mkdir(dirname(join(folder, path)), { recursive: true }); await writeFile(join(folder, path), text); } };
@@ -76,8 +21,7 @@ beforeAll(async () => { program = await bundleReader(await mkdtemp(join(tmpdir()
 afterAll(() => rm(program, { recursive: true, force: true }));
 beforeEach(async () => {
 	place = await realpath(await mkdtemp(join(tmpdir(), "keating-codebases-")));
-	await writeFile(join(place, "forge.mjs"), forge);
-	await answers("offline");
+	await serveForge(place, "offline");
 	app = start();
 });
 afterEach(async () => { app.kill(); await app.exit; await rm(place, { recursive: true, force: true }); });
@@ -252,8 +196,8 @@ describe("the reader of codebases", () => {
 		const { key, emptyProgress } = await app.request("code.open", { link: "karpathy/micrograd" });
 		const tour = await app.request("code.document", { key, name: "tour" });
 		const bank = await app.request("code.document", { key, name: "questions" });
-		const read = await app.request("code.did", { key, progress: { ...emptyProgress, later: "kept" }, stop: tour.stops[0].id });
-		const right = await app.request("code.did", { key, progress: read, question: bank.questions[0].id, credit: 1 });
+		const { progress: read } = await app.request("code.did", { key, progress: { ...emptyProgress, later: "kept" }, stop: tour.stops[0].id });
+		const { progress: right } = await app.request("code.did", { key, progress: read, question: bank.questions[0].id, credit: 1 });
 		expect(right).toMatchObject({ key, later: "kept", stops: { [tour.stops[0].id]: expect.any(Number) }, questions: { [bank.questions[0].id]: { attempts: 1, right: true } } });
 		expect((await app.request("code.shelf", { progress: [right] })).begun[0]).toMatchObject({ read: 0, says: "0 of 3 units shown" });
 		expect((await app.request("code.document", { key, name: "course" })).units.length).toBeGreaterThan(0);
@@ -285,7 +229,7 @@ describe("the reader of codebases", () => {
 		if (inside) expect((await app.request("code.map", { ...asked, id: inside.id, from: "" })).way).toMatchObject({ isInward: true });
 		const { names } = level.blank;
 		expect(names.length).toBeGreaterThan(1);
-		const after = await app.request("code.did", { key, progress: emptyProgress, question: "map:.", credit: 0.5 });
+		const { progress: after } = await app.request("code.did", { key, progress: emptyProgress, question: "map:.", credit: 0.5 });
 		expect(Object.keys(after.questions)).toEqual(["map:."]);
 		const heat = await app.request("code.map.heat", asked);
 		if (heat) expect(heat.when.length === heat.steps && heat.captions.length === heat.steps && Object.values(heat.shades).every((shades: any) => shades.length === heat.steps)).toBe(true);

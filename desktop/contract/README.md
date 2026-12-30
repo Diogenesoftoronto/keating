@@ -195,7 +195,12 @@ It speaks like the host: `host.ready` first, JSON lines, `close`, and it ends wh
 | `code.map.note` | `key`, `id`, `progress` | the note beside the map |
 | `code.map.why` | `key`, `id`, `what`: `uses <id>`, `usedBy <id>` or `pair <above>\n<below>` | the places in the code behind an arrow |
 | `code.document` | `key`, `name`: `tour` `course` `questions` `story` `updates` | the document as the web app has it |
-| `code.did` | `key`, `progress`, and `stop`, `film`, or `question` with `credit` and `helped`; the names of a map are the question `map:<id>`, `map:.` for the whole | the learner's record after it |
+| `code.standing` | `key`, `progress` | how many answers are `due`, and how many of the `units` were `shown` |
+| `code.course` | `key`, `progress`, `at`: what stands behind `course:`, or `stop/<id>` | one page of the course (`reader/course.ts`) with its contents beside it, the exact place, and what the tutor is told; `elsewhere` when no lesson shows that stop |
+| `code.practice` | `key`, `progress`, `kinds`, `module` | what can be asked, and what was answered so far |
+| `code.round` | `key`, `progress`, `about`: `kinds`, `module`, `path`, `stopId`, `only` | the questions of one round, in order |
+| `code.question` | `key`, `progress`, `id` | one of them with its code. The right answer is in it, for controls that mark each choice; what explains it comes with `code.did` |
+| `code.did` | `key`, `progress`, and one deed: `stop`, `film`, `course` (`reader/learn.ts`), `question` with `answer` and `help`, or with `credit` and `helped`; `lookedUp` and `moved` are `true` | the learner's `progress` after it, absent when nothing changed. For an answer also what is `told` about it, and the `records` for the learner's history. The names of a map are the question `map:<id>`, `map:.` for the whole |
 | `code.tutor.prompt` `code.tutor.tools` | `key`, `stance`: `guide` or `answer`, `hasMovedOn` | `text`; `tools`, and `keeps`, the general ones that stay |
 | `code.tutor.use` | `key`, `name`, `arguments`, `sight`, `progress` | `text`, and `acts` for the shell to carry out |
 | `code.tutor.cite` | `key`, `markdown`, `stays`, `writtenAt` | the Markdown with citations as links: `code:`, `missing:`, and for an earlier commit its page or `past:` with the commit |
@@ -205,7 +210,7 @@ It speaks like the host: `host.ready` first, JSON lines, `close`, and it ends wh
 
 `{"event":"code.progress","payload":{"job","stage"}}` says how far an `open` or `update` is, in steps with words. A `failure` has a `title`, a `message`, `retry`, and `folders` to open instead where the whole is too large. These are the web app's sentences.
 
-- **What a learner did** is the web app's own record (`web/src/keating/codebase/progress.ts`). The shell keeps it, sends it along, and saves what comes back.
+- **What a learner did** is the web app's own record (`web/src/keating/codebase/progress.ts`). The shell keeps it, sends it along, and saves the `progress` that comes back. It changes one record at a time: two answers in a row, or two windows, must not write over each other.
 - **Pages are blocks**: titles, quotes, lists, lines that lead somewhere. `reader/blocks.ts` names them, and all addresses that a link can have. The shell draws them, and hands an address to whatever can open it.
 - **Words of strangers** come from repositories, commits and issues. They are escaped where they enter a block, so they are text and never a link or a picture, and a tutor gets them marked as quotes.
 - **A folder** can name programs in its settings for git. The reader takes those back before it calls git, and never downloads what a partial clone left out.

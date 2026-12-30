@@ -6,7 +6,7 @@ import { composeRound, QUESTION_KIND_LABELS, questionsFor, ROUND_SIZE, type Roun
 import { isDue, type CodebaseProgress } from "../../../web/src/keating/codebase/progress.js";
 import { codeAt, spans } from "./blocks.js";
 import type { Study } from "./desk.js";
-import { asked } from "./taught.js";
+import { asked, bankOf } from "./taught.js";
 import { questionTask, type Ask } from "./tasks.js";
 
 export type About = Pick<RoundOptions, "module" | "stopId" | "path" | "kinds"> & { only?: readonly string[] };
@@ -59,8 +59,10 @@ export async function round(study: Study, progress: CodebaseProgress, about: Abo
 	return { questions: composeRound(bank, progress, { ...wanted, now }).map(row) };
 }
 
+/** Any question there is: a round can hold one that a checkpoint has kept for itself since. */
 export async function questionCalled(study: Study, progress: CodebaseProgress | undefined, id: string): Promise<CodebaseQuestion> {
-	const found = (await asked(study, progress)).questions.find((question) => question.id === id);
+	const isIt = (question: CodebaseQuestion) => question.id === id;
+	const found = (await asked(study, progress)).questions.find(isIt) ?? bankOf(study).questions.find(isIt);
 	if (!found) throw new Error("There is no such question.");
 	return found;
 }
