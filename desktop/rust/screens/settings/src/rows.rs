@@ -307,9 +307,16 @@ pub static ROWS: &[Setting] = &[
         "privacy",
         "sd-fetched",
         "What you ask Keating to fetch",
-        "A picture, a page or an offline tutor comes from where it lies on the web. That place sees that somebody asked, \
-         and nothing of your lessons.",
-        "web picture page link address download",
+        "When you open a link or download an offline tutor, the site receives your request.",
+        "web page link address download",
+        DEVICE,
+    ),
+    setting(
+        "privacy",
+        "sd-picture-sites",
+        "Pictures from the web",
+        "Sites you allow can see when Keating loads their pictures. Choose Ask again to stop loading pictures automatically from a site.",
+        "images photos remote sites permissions always load allow forget revoke",
         DEVICE,
     ),
     setting(
@@ -481,6 +488,12 @@ impl RenderOnce for Row {
             }
             None => (self.control, None),
         };
+        // A row with several actions below it has no single control to announce its name.
+        let title = if control.is_none() {
+            words(self.label).role(Role::Heading).aria_level(3).into_any_element()
+        } else {
+            self.label.into_any_element()
+        };
         let about = div()
             .id("about")
             .flex_1()
@@ -494,11 +507,10 @@ impl RenderOnce for Row {
                     .flex_wrap()
                     .items_center()
                     .gap_x(rem(0.35))
-                    .child(div().ui(0.625, cx).font_weight(dress::SEMIBOLD).child(self.label.clone()))
+                    .child(div().ui(0.625, cx).font_weight(dress::SEMIBOLD).child(title))
                     .child(div().mono(0.49, cx).text_color(of.ink_soft).child(self.scope)),
             )
             .child(words(self.help).ui(0.56, cx).line_height(relative(1.45)).text_color(of.ink_soft));
-        // The control has the name. Said twice, it would only be in the way of whoever listens.
         div()
             .id(self.id)
             .relative()

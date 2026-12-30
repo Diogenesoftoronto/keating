@@ -160,6 +160,9 @@ web app used before still work. What is chosen is saved at once and seen at once
 | Models and connections | which model teaches, keys, servers and models of their own, the offline tutors, the account, web search |
 | Data and support | what leaves the computer, a file with everything that the web app reads too, a report for support, developer switches |
 
+To undo **Always from this site**, open **Settings → Data and support → What leaves this device → Pictures from the web**.
+Choose **Ask again** beside the site. Keating will ask before loading another picture from that site on this device.
+
 - A new setting is a line in `rows.rs`, with the words by which somebody would look for it, and a control on the page of its section.
   A new section is an entry in `groups.rs`.
 - A key goes in through `store.keys()` and never comes back to the window. `keating_core::note!` writes what went wrong into the

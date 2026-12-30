@@ -1,7 +1,7 @@
 //! What leaves this computer, and to whom it goes.
 
-use gpui::{AnyElement, AnyView, App, IntoElement, SharedString, Window, div, prelude::*, relative};
-use keating_frame::{ActiveKeating as _, Place, browse, go, models};
+use gpui::{AnyElement, AnyView, App, IntoElement, SharedString, TaskExt as _, Window, div, prelude::*, relative};
+use keating_frame::{ActiveKeating as _, Place, browse, go, models, pictures};
 use keating_kit::{ActiveLook as _, Dress as _, Glyph, button, hint, rem, words};
 use keating_tutor::{notorganic, offline};
 
@@ -40,6 +40,31 @@ fn teacher(cx: &App) -> String {
     }
 }
 
+fn picture_sites(cx: &App) -> AnyElement {
+    let mut sites = pictures::sites(cx);
+    sites.sort_unstable();
+    sites.dedup();
+    let setting = row("sd-picture-sites");
+    if sites.is_empty() {
+        return setting.child(hint("Keating asks before loading pictures from any site.", cx)).into_any_element();
+    }
+    setting
+        .children(sites.into_iter().map(|site| {
+            let ask = button(SharedString::from(format!("ask-again-{site}")), "Ask again")
+                .small()
+                .named(format!("Ask again for {site}"));
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .justify_between()
+                .gap(rem(0.4))
+                .child(words(site.clone()).mono(0.56, cx).max_w_full())
+                .child(ask.on_click(move |_, _, cx| pictures::forget(&site, cx).detach_and_log_err(cx)))
+        }))
+        .into_any_element()
+}
+
 fn draw(_: &mut Window, cx: &mut App) -> AnyElement {
     let way = |id: &'static str, label: &'static str, address: &'static str| {
         button(id, label)
@@ -68,6 +93,7 @@ fn draw(_: &mut Window, cx: &mut App) -> AnyElement {
         row("sd-account").control(goes_to(notorganic::NAME, cx)).into_any_element(),
         row("sd-new-models").control(goes_to("models.dev", cx)).into_any_element(),
         row("sd-fetched").control(goes_to("The site it lies on", cx)).into_any_element(),
+        picture_sites(cx),
         row("sd-analytics").control(goes_to("Nobody", cx)).into_any_element(),
         row("sd-crash").control(goes_to("Nobody, until you send it", cx)).into_any_element(),
     ]);

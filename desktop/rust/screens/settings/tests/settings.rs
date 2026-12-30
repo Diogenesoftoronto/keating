@@ -142,6 +142,41 @@ fn the_page_holds_in_a_narrow_window_and_with_larger_text() {
 }
 
 #[test]
+fn the_learner_can_ask_again_for_pictures_from_one_site() {
+    use keating_frame::ActiveKeating as _;
+    use serde_json::json;
+
+    const SITES: &str = "keating:picture-sites";
+    let mut theatre = Theatre::new(Script(Vec::new()), &SCREENS);
+    let sites = ["images.example.com", "maps.example.com"];
+    let saving = theatre.studio.cx.update(|cx| cx.keating().store.settings().set(SITES, &sites));
+    theatre.run(saving).expect("picture permissions are saved");
+
+    let privacy = || Place::new("settings", "data.privacy");
+    let room = size(px(1200.0), px(1200.0));
+    let found = search("image permissions");
+    let setting = found.first().expect("picture permissions appear in the settings search");
+    assert_eq!(setting.label, "Pictures from the web");
+    let stage = theatre.open(Place::new("settings", setting.to.address()), room);
+    assert!(theatre.studio.has(&stage, "Pictures from the web"));
+    theatre.studio.photograph(&stage, "settings-picture-permissions");
+    theatre.studio.click(&stage, "Ask again for images.example.com");
+    theatre.until(&stage, "only the map site remains", |window, _| {
+        !has(window, "Ask again for images.example.com") && has(window, "Ask again for maps.example.com")
+    });
+
+    let mut theatre = theatre.restart(Script(Vec::new()), &SCREENS);
+    let stage = theatre.open(privacy(), room);
+    assert_eq!(stored(&mut theatre, &stage, SITES), json!(["maps.example.com"]));
+    assert!(!theatre.studio.has(&stage, "Ask again for images.example.com"));
+    theatre.studio.click(&stage, "Ask again for maps.example.com");
+    theatre.until(&stage, "no site is allowed", |window, _| {
+        has(window, "Keating asks before loading pictures from any site.")
+    });
+    assert_eq!(stored(&mut theatre, &stage, SITES), json!([]));
+}
+
+#[test]
 fn a_learner_decides_what_they_hear() {
     let (mut theatre, stage) = open("interface.sound", 1200.0);
     let heard = keating_sound::fake::heard;
