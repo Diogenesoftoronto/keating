@@ -13,7 +13,7 @@ use std::{
 };
 
 pub use keating_contracts::learning::{
-    CARD_REVIEWS, DECKS, FEEDBACK, GOALS, LEARNER_STATE, LESSON_PLANS, META, QUESTION_CHECKS, QUIZ_RESULTS,
+    CARD_REVIEWS, DECKS, FEEDBACK, GOALS, LEARNER_STATE, LESSON_PLANS, META, PAPERS, QUESTION_CHECKS, QUIZ_RESULTS,
 };
 use keating_contracts::{
     activity::{Receipt, Refusal, Work},
@@ -41,8 +41,8 @@ use crate::{
 
 const PREFIX: &str = "keating-db/";
 
-/// The stores of `keating-db`.
-pub const KINDS: [&str; 21] = [
+/// The stores of `keating-db`, and what learners did with papers. The web app keeps that in a database of its own.
+pub const KINDS: [&str; 22] = [
     GOALS,
     QUIZ_RESULTS,
     QUESTION_CHECKS,
@@ -64,6 +64,7 @@ pub const KINDS: [&str; 21] = [
     "turn-judgements",
     "judgement-labels",
     META,
+    PAPERS,
 ];
 /// What the learner's record is made from.
 const EVIDENCE: [&str; 5] = [FEEDBACK, QUIZ_RESULTS, QUESTION_CHECKS, CARD_REVIEWS, LEARNER_STATE];
@@ -116,7 +117,7 @@ pub(crate) fn name_of(kind: &str, record: &Value) -> Option<String> {
 }
 
 fn name_field(kind: &str) -> &'static str {
-    if kind == META { "key" } else { "id" }
+    if [META, PAPERS].contains(&kind) { "key" } else { "id" }
 }
 
 impl Desk<'_> {
