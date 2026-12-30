@@ -165,3 +165,35 @@ test("over a page with no chat, a miss opens the lines that settle it and is han
 		await close();
 	}
 }, 60_000);
+
+test("with larger text a circuit has fewer columns, so its names keep their room", async () => {
+	const names = ["editorDelChar", "editorRowDelChar", "editorUpdateRow", "editorRefreshScreen", "editorInsertNewline", "editorProcessKeypress"];
+	const calls: GameContent = { ...lesson, items: [{ type: "sequence", id: "calls", skill: "ordering", prompt: "Put the calls in the order they run.", steps: names }] };
+	const { page, errors, close } = await openBrowserPage("arcade-larger-text", `
+		import "../base.css";
+		import { useState } from "react";
+		import { createRoot } from "react-dom/client";
+		import { RouterProvider, createMemoryHistory, createRootRoute, createRouter } from "@tanstack/react-router";
+		import Arcade from "../components/arcade/Arcade";
+
+		function Page() {
+			const [host, setHost] = useState(null);
+			return <div ref={setHost} style={{ position: "relative", height: "95vh" }}><Arcade content={${JSON.stringify(calls)}} mode="calm" host={host} onClose={() => {}} onOpen={() => {}} onDraft={() => {}} /></div>;
+		}
+		const router = createRouter({ routeTree: createRootRoute({ component: Page }), history: createMemoryHistory() });
+		createRoot(document.querySelector("main")).render(<RouterProvider router={router} />);
+	`, { device: { viewport: { width: 760, height: 1000 } } });
+	try {
+		// Half as large again as the standard text, which leaves this window the room of a phone.
+		await page.evaluate(() => { document.documentElement.style.fontSize = "31.2px"; });
+		await page.getByRole("button", { name: "Play Trace" }).first().click();
+		await page.getByRole("switch", { name: "Play against the clock" }).click();
+		await page.getByRole("button", { name: "Start" }).click();
+		await page.locator(".trace-node").nth(5).waitFor();
+		const lefts = await page.locator(".trace-node").evaluateAll((cards: HTMLElement[]) => cards.map(card => card.offsetLeft));
+		expect(new Set(lefts).size).toBe(2);
+		expect(errors).toEqual([]);
+	} finally {
+		await close();
+	}
+}, 60_000);
