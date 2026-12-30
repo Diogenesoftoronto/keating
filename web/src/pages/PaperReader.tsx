@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from "react";
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import { useLocation, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { authorLine, describePaperRef, OWN_PAPER, parsePaperRef, refFromPath, sectionAt, type PaperQuestion, type PaperRef } from "../../../shared/papers/index.js";
 import { AboutView } from "../components/papers/AboutView";
@@ -8,14 +8,17 @@ import { PaperDeskProvider, plural, type PaperDesk, type PaperRequest, type Pape
 import type { Picked } from "../components/papers/Moves";
 import { FailurePage, OpeningPage } from "../components/papers/Opening";
 import { sectionAnchor } from "../components/papers/PaperText";
+import { useAway } from "../components/papers/SectionEnd";
 import { QuestionLayer } from "../components/papers/QuestionLayer";
 import { ReadView, type At, type Going, type Side } from "../components/papers/ReadView";
 import { usePaper, type OpenedPaper } from "../components/papers/use-paper";
+import { useCompanionMode } from "../components/companion/CompanionSetting";
 import { SessionRail } from "../components/SessionRail";
 import { useAskedBefore, useTutorAccess } from "../components/documents/tutor-access";
 import { AppBar, Button, IconButton, Sheet, Tabs } from "../design-system/kit";
 import { useMediaQuery } from "../hooks/use-media-query";
 import { useSeo } from "../hooks/useSeo";
+import { gameContentFromPaper } from "../keating/arcade/paper-content";
 import { HelpLog } from "../keating/codebase/help";
 import { isOwn, paperSearch, paperSplat, type PaperSearch } from "../keating/papers/address";
 import type { OpenPaper } from "../keating/papers/library";
@@ -24,7 +27,10 @@ import { pageOfSource, sectionName } from "../keating/papers/reading";
 import { placeToGetIt } from "../keating/papers/sources";
 import { REVEAL_QUOTE_SOURCE_EVENT, type RevealQuoteSourceDetail } from "../keating/passage-quote";
 import { playCue } from "../keating/sound/cue";
+import { lazyChunk } from "../lib/lazy-chunk";
 import "../components/papers/papers.css";
+
+const Arcade = lazyChunk(() => import("../components/arcade/Arcade"));
 
 /** Room for the paper and Keating side by side. */
 const BESIDE = "(min-width: 1100px)";
@@ -78,6 +84,11 @@ function Workspace({ paper, opened, state, search, go }: { paper: OpenPaper; ope
 	const [round, setRound] = useState<PaperRound>();
 	const toggle = useRef<HTMLButtonElement>(null);
 	const questions = useMemo(() => [...paper.questions, ...progress.made], [paper.questions, progress.made]);
+	const games = useMemo(() => gameContentFromPaper({ key: paper.key, title: paper.meta.title }, questions), [paper, questions]);
+	const [playing, setPlaying] = useState(false);
+	const [work, setWork] = useState<HTMLDivElement | null>(null);
+	const companion = useCompanionMode();
+	useAway(playing, pace);
 	const summary = summarise(progress, now, questions);
 	// Beside the text there is room for Keating. Questions start without help, which can still be asked for.
 	const asideOpen = panel ?? (view === "read" && beside && !round);
@@ -169,13 +180,14 @@ function Workspace({ paper, opened, state, search, go }: { paper: OpenPaper; ope
 
 	return <PaperDeskProvider value={desk}><div className="pp">
 		<AppBar className="pp-top" back={own ? { label: "Paper", to: "/paper" } : { label: "Papers", to: "/papers" }} title={meta.title} isHeading={view !== "about"} subtitle={[authorLine(meta.authors, 2), meta.year, meta.licence?.name].filter(Boolean).join(" · ") || undefined}>
-			<Button ref={toggle} glyph="message" variant={asideOpen ? "primary" : "outline"} aria-expanded={asideOpen} onClick={() => setPanel(!asideOpen)} data-collapse="">Keating</Button>
+			{games && <Button glyph="shapes" aria-expanded={playing} onClick={() => setPlaying(true)} data-collapse="">Arcade</Button>}
+			<Button ref={toggle} glyph="message" variant={asideOpen ? "primary" : "outline"} aria-expanded={asideOpen} onClick={() => { setPlaying(false); setPanel(playing || !asideOpen); }} data-collapse="">Keating</Button>
 		</AppBar>
 		<Tabs className="pp-tabs" label="Ways to work with this paper" value={view} onChange={(next) => show(next as PaperView)} items={[
 			{ id: "about", label: "About", glyph: "doc" }, { id: "read", label: "Read", glyph: "book", count: summary.read ? `${summary.read}/${summary.sections}` : undefined },
 			{ id: "check", label: "Check yourself", glyph: "quiz", count: summary.due ? `${summary.due} due` : undefined },
 		]} />
-		<div className="pp-work" data-aside={asideOpen || undefined}>
+		<div ref={setWork} className="pp-work" data-aside={asideOpen || undefined} data-arcade-host="">
 			<div className="pp-main" role="tabpanel" id={view} aria-labelledby={`${view}-tab`} data-view={view}>
 				{view === "about" ? <div className="pp-page" inert={round !== undefined}><AboutView /></div> : view === "check" ? <div className="pp-page" inert={round !== undefined}><CheckView /></div> : <>
 					{!narrow && <div className="pp-rail" inert={round !== undefined}>{rail(!asideOpen)}</div>}
@@ -203,6 +215,11 @@ function Workspace({ paper, opened, state, search, go }: { paper: OpenPaper; ope
 			<Aside open={asideOpen} close={closePanel} chat={chat} onChat={setChat} tab={tab} onTab={setTab} access={access} grant={grant} request={request.what} count={request.count} sight={sight} attempt={attempt} settleAttempt={() => setAttempt(undefined)}
 				pose={(question) => { change((known) => ({ ...known, made: [...known.made, question] })); practise("Written by Keating", [question], "Back to the paper"); }} />
 		</div>
+		{playing && <Suspense fallback={null}>
+			{/* Going to another view closes the arcade, except to the page of a miss: it stands aside for that. */}
+			<Arcade content={games} mode={companion} host={work} page={view} onClose={() => setPlaying(false)} onDraft={(text) => { setPlaying(false); ask({ text }); }}
+				onOpen={(source) => { if (source.page) goTo({ page: source.page, quote: source.quote }, true); }} />
+		</Suspense>}
 		{contents && <Sheet open side="bottom" className="pp-contents-sheet" title={`Contents, ${plural(paper.pages.length, "page")}`} onClose={() => setContents(false)}><div className="pp-rail">{rail(true)}</div></Sheet>}
 	</div></PaperDeskProvider>;
 }

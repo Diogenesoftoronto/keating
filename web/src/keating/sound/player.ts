@@ -5,6 +5,7 @@
  */
 import { type Cue, type CueId, type RecordingName, recordingsOf, resolveCue, type SoundLayer, takesOf, transpose } from "./catalogue";
 import type { SoundCueOptions } from "./cue";
+import { FADE_IN, onsetOf } from "./onset";
 import { makeNoise, RECIPES } from "./recipes";
 import { categoryGain, masterGain, SOUND_CATEGORIES, type SoundCategory, type SoundSettings } from "./settings";
 
@@ -43,6 +44,8 @@ const GIVES_WAY: Partial<Record<SoundCategory, readonly SoundCategory[]>> = {
 };
 const DUCK_DB = -10;
 const COOLDOWN_MS = 30, VOICES = 3, MOST_VOICES = 16;
+/** How far ahead a cue is set, in seconds: one block of the audio clock, so that no attack is cut short. */
+const SOON = 0.003;
 /** A cue that cannot start this soon stays silent: a sound that misses its moment is worse than none. */
 const LATE_MS = 400, LATE_PREVIEW_MS = 4000;
 /** After this much silence the context goes to sleep, so an idle page spends nothing on audio. */
@@ -83,15 +86,6 @@ function build(context: AudioContext): Rig {
 		return [category, { level, duck }];
 	})) as Rig["buses"];
 	return { context, master, buses, noise: makeNoise(context) };
-}
-
-/** Where the sound starts in a decoded file: Safari keeps the few silent milliseconds an MP3 encoder puts in front. */
-function onsetOf(buffer: AudioBuffer): number {
-	const samples = buffer.getChannelData(0);
-	let peak = 0;
-	for (const sample of samples) peak = Math.max(peak, Math.abs(sample));
-	const first = samples.findIndex((sample) => Math.abs(sample) > peak * 0.003);
-	return Math.max(0, first / buffer.sampleRate - 0.001);
 }
 
 const recordingsIn = (cue: Cue): RecordingName[] => [...new Set(cue.layers.flatMap(({ source }) => ("file" in source ? [source.file] : [])))];
@@ -193,7 +187,8 @@ export function createSoundPlayer(host: SoundHost, initial: SoundSettings): Soun
 	function sound(layer: SoundLayer, start: number, shift: number, into: AudioNode): number {
 		const { context, noise } = rig!, at = start + (layer.at ?? 0), semitones = layer.note === undefined ? shift : transpose(layer.note, shift);
 		const out = context.createGain();
-		out.gain.value = decibels(layer.gain ?? 0);
+		const level = decibels(layer.gain ?? 0);
+		out.gain.value = level;
 		out.connect(into);
 		if ("recipe" in layer.source) {
 			return RECIPES[layer.source.recipe]({ context, out, at, ratio: ratioOf(semitones), toRatio: ratioOf(layer.to === undefined ? semitones : transpose(layer.to, shift)), noise });
@@ -202,6 +197,10 @@ export function createSoundPlayer(host: SoundHost, initial: SoundSettings): Soun
 		source.buffer = buffer;
 		source.playbackRate.value = ratioOf(semitones);
 		source.connect(out);
+		if (onset > 0) {
+			out.gain.setValueAtTime(0, at);
+			out.gain.linearRampToValueAtTime(level, at + FADE_IN);
+		}
 		source.start(at, onset);
 		return at + (buffer.duration - onset) / ratioOf(semitones);
 	}
@@ -223,7 +222,7 @@ export function createSoundPlayer(host: SoundHost, initial: SoundSettings): Soun
 		}
 		last.connect(buses[cue.category].level);
 
-		const at = context.currentTime + 0.005, shift = reach(cue, pitch), hasNotes = cue.layers.some((layer) => layer.note !== undefined);
+		const at = context.currentTime + SOON, shift = reach(cue, pitch), hasNotes = cue.layers.some((layer) => layer.note !== undefined);
 		// A note is played in tune. A noise drifts, and only follows the pitch asked for when there is no note to carry it.
 		const until = Math.max(...cue.layers.map((layer) => sound(layer, at, layer.note !== undefined ? shift : (hasNotes ? 0 : shift) + spread(0.5), out)));
 		voices.push({ id, out, last, until });

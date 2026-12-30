@@ -140,7 +140,13 @@ export default function BookmothBoard({ content, seed, level, running, calm, eff
         words.push(`${tool.name} ${tool.does}.`);
         break;
       }
-      case "sure": playCue("arcade.bookmoth.select"); words.push(event.on ? "Sure: the next slip counts double, and costs a page if it is wrong." : "Not sure."); break;
+      case "sure": {
+        playCue("arcade.bookmoth.select");
+        const told = event.on ? "Sure: the next slip counts double, and costs a page if it is wrong." : "Not sure. The next slip counts once.";
+        lines.push(<span key="sure">{told}</span>);
+        words.push(told);
+        break;
+      }
       case "warning": playCue("arcade.bookmoth.warning"); break;
       case "won":
         playCue("arcade.bookmoth.win");
@@ -237,7 +243,18 @@ export default function BookmothBoard({ content, seed, level, running, calm, eff
   }
 
   const mark = (key: number) => { if (key !== target) playCue("arcade.bookmoth.move"); setMarked(key); };
-  const use = (tool: MothTool) => act(now => mothTool(now, tool));
+  /** A tool that cannot be used yet says what it does and what it is waiting for: a phone has no room to say it beside the tool. */
+  function use(tool: MothTool) {
+    const now = rules.live.current;
+    if (!running || now.phase !== "play") return;
+    if (toolReady(now, tool)) { act(state => mothTool(state, tool)); return; }
+    const { name, does } = TOOLS.find(item => item.id === tool)!, short = now.sparks < TOOL_COST[tool];
+    const wait = short ? `It costs ${plural(TOOL_COST[tool], "spark")} and you have ${now.sparks}. Each mend earns one.`
+      : tool === "tape" ? "No page is missing yet." : "Every slip here fits somewhere.";
+    playCue("arcade.bookmoth.move");
+    setNews(<><span><b>{name}</b> {does}.</span><span>{wait}</span></>);
+    say(`${name} ${does}. ${wait}`);
+  }
   useEffect(() => {
     if (!running) return;
     const onKey = (event: KeyboardEvent) => {

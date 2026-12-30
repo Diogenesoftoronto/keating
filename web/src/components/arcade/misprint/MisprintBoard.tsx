@@ -233,9 +233,9 @@ export default function MisprintBoard({ content, seed, level, running, timed, ca
           <p className="mp-prompt"><GameText text={proof.prompt} /></p>
           <ol>
             {proof.lines.map((line, index) => {
-              const wrong = index === proof.wrong, shown = state.phase !== "proof" && wrong, tried = state.tried.includes(index);
+              const wrong = index === proof.wrong, shown = state.phase !== "proof" && wrong, tried = state.tried.includes(index), empty = !line.text.trim();
               return <li key={index}>
-                <button type="button" className="mp-line" data-mark={shown ? "struck" : tried ? "stet" : state.phase === "proof" ? "open" : "plain"} aria-disabled={state.phase !== "proof" || tried || undefined}
+                <button type="button" className="mp-line" data-mark={shown ? "struck" : tried ? "stet" : state.phase === "proof" && !empty ? "open" : "plain"} disabled={empty} aria-disabled={state.phase !== "proof" || tried || empty || undefined}
                   onClick={() => mark(index)}>
                   <span className="mp-key" aria-hidden="true">{proofKey(proof, index)}</span>
                   {proof.firstLine !== undefined && <span className="mp-number" aria-hidden="true">{proofNumber(proof, index)}</span>}

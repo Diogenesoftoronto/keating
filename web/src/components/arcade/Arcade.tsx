@@ -10,7 +10,7 @@ import { gameSourceLabel, mergeGameContent, registeredGameContent, type GameCont
 import { ARCADE_DEMOS } from "../../keating/arcade/demo-content";
 import { dueCardCount, gameContentFromDeck, gameContentFromLesson } from "../../keating/arcade/lesson-content";
 import { keepClock, openingLevel, readArcadeMemory, readClock, rememberGame } from "../../keating/arcade/memory";
-import { recommendGame, type ArcadePick } from "../../keating/arcade/recommend";
+import { lessonName, recommendGame, type ArcadePick } from "../../keating/arcade/recommend";
 import { missCards, runReward, saveGame, saveMissCards } from "../../keating/arcade/record";
 import { freshSeed } from "../../keating/arcade/rng";
 import type { ArcadeGameId, GameSummary } from "../../keating/arcade/session";
@@ -57,6 +57,9 @@ const NOT_SAVED: Recorded = { written: null, failed: false, reward: null };
 /** Decks with cards due that the arcade offers to play on. */
 const DUE_DECKS = 3;
 const NO_CHAT: HabitLesson = [];
+
+/** A lesson whose items name places on the page it was opened over. */
+const placed = ({ origin }: GameContent) => origin === "repository" || origin === "paper";
 
 /** One place for every game: pick one, play it over the lesson, and take what was missed back to it. */
 export default function Arcade({ lesson = NO_CHAT, content = null, sessionId, mode, host, page, onDraft, onRecess, onOpen, onClose }: Props) {
@@ -145,7 +148,7 @@ export default function Arcade({ lesson = NO_CHAT, content = null, sessionId, mo
     return content && count > 0 && bookmothReady(content) ? [{ content, count }] : [];
   }).sort((a, b) => b.count - a.count).slice(0, DUE_DECKS), [decks, now]);
   const feeds = useMemo<Feed[]>(() => [
-    { id: "chat", kind: "chat", label: chat?.origin === "repository" ? "This repository" : "This chat", note: chat?.title ?? "nothing taught yet", content: chat },
+    { id: "chat", kind: "chat", label: lessonName(chat), note: chat?.title ?? "nothing taught yet", content: chat },
     ...due.map(({ content, count }): Feed => ({ id: content.id, kind: "deck", label: content.title, note: `${count} ${count === 1 ? "card" : "cards"} due`, content })),
     ...ARCADE_DEMOS.map((content): Feed => ({ id: content.id, kind: "demo", label: content.title, note: "demo lesson", content })),
   ], [chat, due]);
@@ -231,7 +234,7 @@ export default function Arcade({ lesson = NO_CHAT, content = null, sessionId, mo
           filled={filled} onFill={roomy || filled ? () => setFilled(on => !on) : undefined} onEnd={summary => void settle(screen.run, summary)} onLeave={summary => leave(screen.run, summary)} />
         : <ArcadeResults key={screen.run.id} summary={screen.summary} content={screen.run.content} best={screen.best} recorded={recorded} next={pick}
           onAgain={() => launch(screen.run.game, screen.run.content, true)} onNext={() => { if (pick) launch(pick.game, contentOf(pick.feed)); }}
-          onArcade={() => setScreen({ at: "hub" })} onDraft={(text, source) => draft(text, screen.run.content.origin === "repository" ? source : undefined)} onSource={screen.run.content.origin === "chat" ? showSource : undefined} onLines={onOpen && screen.run.content.origin === "repository" ? showLines : undefined} onCards={() => saveCards(screen.run, screen.summary)} />}
+          onArcade={() => setScreen({ at: "hub" })} onDraft={(text, source) => draft(text, placed(screen.run.content) ? source : undefined)} onSource={screen.run.content.origin === "chat" ? showSource : undefined} onLines={onOpen && placed(screen.run.content) ? showLines : undefined} onCards={() => saveCards(screen.run, screen.summary)} />}
     </div>
   </>, root);
 }

@@ -145,6 +145,20 @@ describe("Reading a question in flight", () => {
     });
   });
 
+  test("a page that takes a moment to place the answers does not answer for him", () => {
+    flight({ read: 12 }, ({ G, game, fly }) => {
+      G.P.y = G.inp.ty = 280;
+      G.startGates(0);
+      fly(0.1);
+      game.placeGate(330);
+      fly(1);
+      expect(G.gates!.st).toBe(0);
+      G.inp.ty = 450;
+      fly(1);
+      expect(G.gates!.st).toBe(1);
+    });
+  });
+
   test("a floating target question lasts long enough to read it and still aim", () => {
     const odd: RecessQuestion = { kind: "oddone", q: "Which one does not belong?", a: ["odd", "b", "c", "d"] };
     flight({ gates: [odd], read: 11 }, ({ G, fly }) => {

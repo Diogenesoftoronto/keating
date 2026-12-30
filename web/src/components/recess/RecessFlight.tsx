@@ -26,6 +26,8 @@ export interface RecessFlightSettings {
   /** Local weapon/helper picks used when Companion mode is Off. */
   weaponId?: string;
   helperId?: string;
+  /** There has been a flight on this device, so how to fly no longer needs saying before one. */
+  flown?: boolean;
 }
 
 interface Props {
@@ -77,14 +79,18 @@ export const RecessLessonPage = memo(function RecessLessonPage({ pack, lesson }:
   }) ?? null;
 });
 
-/** The HUD changes up to fifteen times a second; only the parts that show it subscribe, never the lesson. */
+/** The HUD changes up to fifteen times a second, and only when a figure in it does; only the parts that show it subscribe, never the lesson. */
 type HudStore = { get(): RecessHud; set(value: RecessHud): void; subscribe(listener: () => void): () => void };
 function createHudStore(initial: RecessHud): HudStore {
   let value = initial;
   const listeners = new Set<() => void>();
   return {
     get: () => value,
-    set(next) { value = next; for (const listener of listeners) listener(); },
+    set(next) {
+      const shown = { ...next, combo: Math.round(next.combo * 30) / 30, charge: Math.round(next.charge * 100) / 100, meter: Math.round(next.meter * 100) / 100, boss: Math.round(next.boss * 200) / 200 };
+      if ((Object.keys(shown) as (keyof RecessHud)[]).every(key => Object.is(shown[key], value[key]))) return;
+      value = shown; for (const listener of listeners) listener();
+    },
     subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
   };
 }
@@ -225,7 +231,7 @@ function WindQuestion({ wind, answer, stop }: { wind: RecessWind; answer(index: 
 const KIND_LABELS: Partial<Record<RecessQuestionKind, string>> = {
   truefalse: "True or false?", why: "Why?", example: "Pick the example", order: "What comes next?", meaning: "What does it mean?",
   oddone: "Odd one out", compare: "Tell them apart", formula: "Complete it", correction: "Fix the mistake", apply: "Try it",
-  swap: "Which did Keating say?", name: "Name the idea", cloze: "Fill the gap",
+  swap: "Keating’s own words", name: "Name the idea", cloze: "Fill the gap",
 };
 const GATE_HOW = { targets: "Shoot the one that doesn’t belong, or press its number.", lanes: "Fly into an answer, or press its number." };
 /** Read out the choices by the number that answers them: numbers are true for lanes and targets alike, positions are not. */
@@ -236,6 +242,8 @@ function gateHint(options: readonly string[], targets: boolean) {
 
 /** Answers hang this far under the question. */
 const GATE_GAP = 14;
+/** An answer taller than this in its lane reads better under the question. */
+const LANE_LINES = 6;
 /** Reading the question and every answer once, before the answers come down: longer for a picture, and in calm play. */
 const gateReadSeconds = (question: RecessQuestion, calm: boolean) =>
   readingMs([question.q, ...question.a].join(" "), calm ? 1.5 : 1.1) / 1000 + (question.image ? 2.5 : 0);
@@ -336,6 +344,7 @@ export function RecessFlight({ pack, lesson, assets, condition, loadout, setting
     myths: pack.myths.map(myth => ({ wrong: recessPlainText(myth.wrong), right: recessPlainText(myth.right) })),
   }), [pack]);
   const [gate, setGate] = useState<{ question: string; options: string[]; kind?: string; image?: RecessQuestionImage; again?: boolean; first: boolean } | null>(null);
+  const [listedGate, setListedGate] = useState<typeof gate>(null), listed = Boolean(gate) && listedGate === gate;
   /** How the open gate was answered; it stays up long enough to read. */
   const [outcome, setOutcome] = useState<{ ok: boolean; right: string } | null>(null);
   const [paused, setPaused] = useState(false);
@@ -462,12 +471,14 @@ export function RecessFlight({ pack, lesson, assets, condition, loadout, setting
   useEffect(() => { engine.current?.setCalm(settings.calm); }, [settings.calm]);
   useEffect(() => { audio.current?.set(settings.sound && !paused); }, [settings.sound, paused]);
 
-  // The answers hang just under the question, however many lines it took, so neither covers the other.
+  // The answers hang just under the question, however many lines it took, so neither covers the other. Where a lane
+  // is too narrow to read an answer in, all of them stand under the question instead and the lanes carry their numbers.
   useLayoutEffect(() => {
     if (!gate || gate.kind === "oddone" || !card.current || !lanes.current) return;
-    const tallest = Math.max(0, ...[...lanes.current.children].map(lane => (lane as HTMLElement).offsetHeight));
+    const tickets = [...lanes.current.children] as HTMLElement[], tallest = Math.max(0, ...tickets.map(lane => lane.offsetHeight));
+    if (!listed && tickets.some(lane => lane.scrollWidth > lane.clientWidth || lane.offsetHeight > LANE_LINES * parseFloat(getComputedStyle(lane).lineHeight))) { setListedGate(gate); return; }
     engine.current?.placeGate(card.current.offsetTop + card.current.offsetHeight + GATE_GAP + tallest / 2);
-  }, [gate]);
+  }, [gate, listed]);
 
   // Looking away stops the run; coming back leaves it stopped until the learner says so.
   useEffect(() => {
@@ -507,16 +518,16 @@ export function RecessFlight({ pack, lesson, assets, condition, loadout, setting
           <span className="recess-log-mark" data-state={outcome.ok ? "ok" : "miss"} aria-hidden="true"><RecessIcon name={outcome.ok ? "check" : "miss"} size={12} /></span>
           <span>{outcome.ok ? "Right" : <>It was <b><RecessInlineMarkdown text={outcome.right} /></b></>}</span>
         </span> : <>
-          <span className="recess-gate-keys" onPointerDown={event => event.stopPropagation()}>
+          <span className="recess-gate-keys" data-listed={listed} onPointerDown={event => event.stopPropagation()}>
             {gate.options.map((option, index) => <button type="button" key={index} aria-label={`Answer ${index + 1}: ${recessPlainText(option)}`}
-              onClick={() => { engine.current?.answerGate(index); arena.current?.focus({ preventScroll: true }); }}>{index + 1}</button>)}
+              onClick={() => { engine.current?.answerGate(index); arena.current?.focus({ preventScroll: true }); }}>{listed ? <><b className="recess-choice-n">{index + 1}</b><span><RecessInlineMarkdown text={option} /></span></> : index + 1}</button>)}
           </span>
           {gate.first && <span className="recess-gate-how" aria-hidden="true">{gate.kind === "oddone" ? GATE_HOW.targets : GATE_HOW.lanes}</span>}
         </>}
       </div>}
       {/* Always mounted: the engine binds these layers when the run starts. */}
-      <div ref={lanes} className="recess-gate-lanes" aria-hidden="true" hidden={!gate || gate.kind === "oddone"} style={{ "--lanes": gate?.options.length ?? 3 } as CSSProperties}>
-        {gate && gate.kind !== "oddone" && gate.options.map((option, index) => <span key={index} data-lane={index}><b className="recess-choice-n">{index + 1}</b><RecessInlineMarkdown text={option} /></span>)}
+      <div ref={lanes} className="recess-gate-lanes" aria-hidden="true" data-listed={listed} hidden={!gate || gate.kind === "oddone"} style={{ "--lanes": gate?.options.length ?? 3 } as CSSProperties}>
+        {gate && gate.kind !== "oddone" && gate.options.map((option, index) => <span key={index} data-lane={index}><b className="recess-choice-n">{index + 1}</b>{!listed && <RecessInlineMarkdown text={option} />}</span>)}
       </div>
       <div ref={targets} className="recess-gate-targets" aria-hidden="true" hidden={gate?.kind !== "oddone"}>
         {gate?.kind === "oddone" && gate.options.map((option, index) => <span key={index} data-target={index}><b className="recess-choice-n">{index + 1}</b><RecessInlineMarkdown text={option} /></span>)}
