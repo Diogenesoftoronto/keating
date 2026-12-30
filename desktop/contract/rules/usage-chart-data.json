@@ -1,0 +1,20 @@
+{
+  "about": "How the learning page groups what a learner said about replies, and which lessons its timeline shows.",
+  "module": "web/src/components/usage-chart-data.ts",
+  "cases": [
+    {"call":"aggregateFeedback","args":[[]],"result":[]},
+    {"call":"aggregateFeedback","args":[[{"id":"a","signal":"thumbs-up","createdAt":3,"topic":"a","source":"explicit"},{"id":"b","signal":"confused","createdAt":5,"topic":"b","source":"explicit"},{"id":"c","signal":"thumbs-up","createdAt":9,"topic":"c","source":"explicit"},{"id":"d","signal":"meh","createdAt":2,"topic":"d","source":"explicit"}]],"result":[{"signal":"thumbs-up","label":"Helped","color":"var(--series-1)","count":2,"entries":[{"id":"c","signal":"thumbs-up","createdAt":9,"topic":"c","source":"explicit"},{"id":"a","signal":"thumbs-up","createdAt":3,"topic":"a","source":"explicit"}]},{"signal":"confused","label":"Confusing","color":"var(--series-3)","count":1,"entries":[{"id":"b","signal":"confused","createdAt":5,"topic":"b","source":"explicit"}]}]},
+    {"call":"aggregateFeedback","args":[[{"id":"a","signal":"thumbs-down","createdAt":3,"topic":"a","source":"explicit"},{"id":"b","signal":"confused","createdAt":5,"topic":"b","source":"explicit"}]],"result":[{"signal":"thumbs-down","label":"Did not help","color":"var(--series-2)","count":1,"entries":[{"id":"a","signal":"thumbs-down","createdAt":3,"topic":"a","source":"explicit"}]},{"signal":"confused","label":"Confusing","color":"var(--series-3)","count":1,"entries":[{"id":"b","signal":"confused","createdAt":5,"topic":"b","source":"explicit"}]}]},
+    {"call":"getVisibleCurriculumSessions","args":[[{"id":"1","startedAt":5000,"endedAt":9000,"topicsCovered":["Tides","Waves"]},{"startedAt":1000,"topicsCovered":["  "," Knots "]},{"startedAt":700,"topicsCovered":[]},{"startedAt":"x","topicsCovered":["No time"]},{"startedAt":800,"endedAt":100,"topicsCovered":["Backwards"]},{"startedAt":900}]],"result":[{"startedAt":800,"endedAt":100,"topicsCovered":["Backwards"]},{"startedAt":1000,"topicsCovered":["  "," Knots "]},{"id":"1","startedAt":5000,"endedAt":9000,"topicsCovered":["Tides","Waves"]}]},
+    {"call":"getVisibleCurriculumSessions","args":[null],"result":[]},
+    {"call":"getCurriculumDisplayEnd","args":[{"id":"1","startedAt":5000,"endedAt":9000,"topicsCovered":["Tides","Waves"]},2000],"result":9000},
+    {"call":"getCurriculumDisplayEnd","args":[{"id":"1","startedAt":5000,"endedAt":9000,"topicsCovered":["Tides","Waves"]},99999999],"result":9000},
+    {"call":"getCurriculumDisplayEnd","args":[{"startedAt":1000,"topicsCovered":["  "," Knots "]},2000],"result":2000},
+    {"call":"getCurriculumDisplayEnd","args":[{"startedAt":1000,"topicsCovered":["  "," Knots "]},99999999],"result":1801000},
+    {"call":"getCurriculumDisplayEnd","args":[{"startedAt":800,"endedAt":100,"topicsCovered":["Backwards"]},2000],"result":2000},
+    {"call":"getCurriculumDisplayEnd","args":[{"startedAt":800,"endedAt":100,"topicsCovered":["Backwards"]},99999999],"result":1800800},
+    {"call":"hasMeaningfulPolicyScores","args":[[]],"result":false},
+    {"call":"hasMeaningfulPolicyScores","args":[[{"score":0}]],"result":false},
+    {"call":"hasMeaningfulPolicyScores","args":[[{"score":0},{"score":0.1}]],"result":true}
+  ]
+}

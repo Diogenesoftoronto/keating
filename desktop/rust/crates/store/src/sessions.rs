@@ -121,7 +121,7 @@ impl Sessions {
     }
 
     /// Reads a conversation for somebody who will not hold it open.
-    pub(crate) async fn read(&self, id: &str) -> Result<Option<Session>> {
+    pub async fn read(&self, id: &str) -> Result<Option<Session>> {
         self.writer.read(SESSIONS, id).await
     }
 

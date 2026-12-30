@@ -23,6 +23,7 @@ keating-screen-codebase-map = { path = "screens/codebase-map" }
 keating-screen-codebases = { path = "screens/codebases" }
 keating-screen-lesson = { path = "screens/lesson" }
 keating-screen-papers = { path = "screens/papers" }
+keating-screen-progress = { path = "screens/progress" }
 keating-screen-review = { path = "screens/review" }
 keating-screen-settings = { path = "screens/settings" }
 keating-sound = { path = "crates/sound" }

@@ -6,18 +6,23 @@
 //! not know is saved again as it was.
 
 pub mod anki;
+pub mod bench;
 pub mod cards;
 pub mod deeds;
+pub mod evolution;
 pub mod forget;
 pub mod goals;
 pub mod homework;
 pub mod materials;
 pub mod merge;
 pub mod plans;
+pub mod policy;
 pub mod profile;
 pub mod queue;
 pub mod round;
+pub mod shown;
 pub mod state;
+pub mod usage;
 pub mod words;
 
 use std::collections::HashMap;

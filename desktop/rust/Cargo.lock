@@ -4602,6 +4602,7 @@ dependencies = [
  "keating-screen-codebases",
  "keating-screen-lesson",
  "keating-screen-papers",
+ "keating-screen-progress",
  "keating-screen-review",
  "keating-screen-settings",
  "keating-sound",
@@ -4644,6 +4645,7 @@ dependencies = [
  "regex",
  "serde",
  "serde_json",
+ "sha2",
  "unicode-normalization",
  "unicode-segmentation",
  "url",
@@ -4831,6 +4833,22 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+]
+
+[[package]]
+name = "keating-screen-progress"
+version = "0.0.0"
+dependencies = [
+ "gpui-kit",
+ "jiff 1.1.1",
+ "keating-contracts",
+ "keating-core",
+ "keating-frame",
+ "keating-kit",
+ "keating-screen-progress",
+ "keating-store",
+ "keating-tutor",
+ "serde_json",
 ]
 
 [[package]]

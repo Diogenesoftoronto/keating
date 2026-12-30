@@ -275,6 +275,39 @@ async fn a_lesson_that_the_page_saved_in_few_words_comes_along_whole() {
     store.close().await.unwrap();
 }
 
+/// `teaching.pack` was written by headless Chromium with the page's own `teaching-evolution-store.ts`.
+#[tokio::test]
+async fn the_attempts_to_teach_better_come_along_and_still_add_up() {
+    use keating_contracts::learning::evolution::Change;
+    const FIRST: &str = "00000000-0000-4000-8000-000000000001";
+    const SECOND: &str = "00000000-0000-4000-8000-000000000008";
+    let learner = Learner::new();
+    learner.page("teaching.pack", "page");
+    let recorded: Value = serde_json::from_str(include_str!("../../../../contract/teaching-evolution.json")).unwrap();
+    let base = recorded["base"].as_str().unwrap();
+    let in_use = async |store: &Store| {
+        let runs = store.teaching().runs(&[], base).await.unwrap();
+        assert_eq!((runs.len(), runs.iter().filter(|run| run.is_proven).count()), (4, 2));
+        runs.into_iter().filter(|run| run.is_in_use).map(|run| run.title).collect::<Vec<_>>()
+    };
+    let (store, imported) = learner.start().await;
+    assert_eq!((imported.records, imported.unreadable), (50, 0));
+    assert_eq!(in_use(&store).await, ["One step at a time", "Ask for the reason"]);
+    store.teaching().change(Change::TakeBack(SECOND)).await.unwrap();
+    store.close().await.unwrap();
+
+    // Nothing brings back what the learner took back, not even a page that is read again from its beginning.
+    learner.memory.set("imports", "127.0.0.1_46109", json!({ "id": "127.0.0.1_46109", "state": "older" }));
+    let (store, imported) = learner.start().await;
+    assert_eq!(imported.records, 0);
+    assert_eq!(in_use(&store).await, ["Ask for the reason"]);
+    store.teaching().change(Change::TakeBack(FIRST)).await.unwrap();
+    assert_eq!(in_use(&store).await, [""; 0]);
+    store.teaching().change(Change::Use(SECOND)).await.unwrap();
+    assert_eq!(in_use(&store).await.len(), 2);
+    store.close().await.unwrap();
+}
+
 #[tokio::test]
 async fn an_import_that_is_cut_off_begins_again() {
     let learner = Learner::new();
