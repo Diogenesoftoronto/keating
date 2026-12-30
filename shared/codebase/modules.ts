@@ -1,7 +1,7 @@
 /** Groups files into directory modules and says, in one line each, what they are for. */
 import { describingParagraph } from "./analyse/markdown.js";
 import { clip, firstSentence, plainWords } from "./analyse/source-text.js";
-import { baseName, directoryOf, isExamplePath } from "./classify.js";
+import { baseName, directoryOf } from "./classify.js";
 import { layersOf } from "./graph.js";
 import { compareText } from "./hash.js";
 import type { LinkFile, Links } from "./link.js";
@@ -16,8 +16,8 @@ export interface ModuleInput {
   manifests: readonly Manifest[];
   resolver: Resolver;
   repoName: string;
-  /** Directory the index is limited to; "" for the whole repository. */
-  subpath: string;
+  /** Directory that holds the project; "" when that is the whole repository. */
+  home: string;
   /** Text of an analysed file. */
   read: (path: string) => string | undefined;
 }
@@ -59,14 +59,14 @@ export function lower(text: string): string {
 }
 
 export function clusterModules(input: ModuleInput): { of: number[]; modules: ModuleInfo[] } {
-  const { files, links, ranks, manifests, resolver, repoName, subpath } = input;
+  const { files, links, ranks, manifests, resolver, repoName, home } = input;
   const packageDirs = new Set(manifests.map((manifest) => manifest.dir));
   const codeOf = (at: number) => files[at]!.analysis.masked ? files[at]!.analysis.code : 0;
   const isSource = (at: number) => files[at]!.category === "source" && codeOf(at) > 0;
   const weight = (cluster: Cluster) => cluster.files.reduce((sum, at) => sum + codeOf(at), 0);
 
   /** Of everything that is the project's own code, how much is in these files. */
-  const ownCode = (members: readonly number[]) => members.reduce((sum, at) => sum + (isSource(at) && !isExamplePath(files[at]!.path) ? codeOf(at) : 0), 0);
+  const ownCode = (members: readonly number[]) => members.reduce((sum, at) => sum + (isSource(at) && !files[at]!.isExample ? codeOf(at) : 0), 0);
 
   const clusters = new Map<string, Cluster>();
   const place = (path: string, at: number[], tree?: ModuleKind) => {
@@ -74,7 +74,7 @@ export function clusterModules(input: ModuleInput): { of: number[]; modules: Mod
     if (known) known.files.push(...at); else clusters.set(path, { path, files: [...at], ...(tree ? { tree } : {}) });
   };
   files.forEach(({ path }, at) => {
-    const inside = subpath ? subpath.split("/").length : 0;
+    const inside = home && path.startsWith(`${home}/`) ? home.split("/").length : 0;
     const segments = directoryOf(path).split("/").filter(Boolean);
     // Below `src/main/java` the directories spell a package name.
     const spelled = segments.findIndex((segment, depth) => depth >= 2 && /^(?:java|kotlin|scala|groovy)$/.test(segment) && segments[depth - 2] === "src");
@@ -87,7 +87,7 @@ export function clusterModules(input: ModuleInput): { of: number[]; modules: Mod
 
   const kindOf = ({ files: members, tree }: Cluster): ModuleKind => {
     if (tree) return tree;
-    if (members.some((at) => isSource(at) && !isExamplePath(files[at]!.path))) return "source";
+    if (members.some((at) => isSource(at) && !files[at]!.isExample)) return "source";
     if (members.some(isSource)) return "example";
     const count = (category: string) => members.filter((at) => files[at]!.category === category).length;
     if (count("test")) return "test";

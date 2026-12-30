@@ -60,7 +60,10 @@ export function mutationsOf(examiner: Examiner, { file, symbol }: Declared): Mut
       // `if (size > limit) return limit;` gives the same with `>=`: when both are equal, either will do.
       const sides = [right.split(/[;,)&|?{:]| (?:and|or|then)\b/)[0]!, code.slice(0, at).split(/[;,(&|?{]|\b(?:if|elif|elsif|unless|while|return|and|or|not)\b/).pop()!].map((side) => side.trim());
       const isSame = !isLoop && sides.some((side) => /^[\w.$@]+$/.test(side) && hasWord(`${right.slice(sides[0]!.length + 1)}\n${masked[row + 1] ?? ""}`, side));
-      if ((isLoop || isBound) && !isSame) put("off-by-one", at, sign, near, isLoop ? 9 : isBound && settles ? 6 : 4, `the limit was moved by one, from ${tick(sign)} to ${tick(near)}`);
+      // `names.length >= 0 && names.includes(name)`, and a loop over no names at all: the empty list comes out the same.
+      const counted = isLoop || !/^0$/.test(sides[sign === ">" ? 0 : 1]!) || sign.length === 2 ? undefined : /^(?:len\(([\w.$]+)\)|([\w.$]+?)(?:\.|->)(?:length|size|count|len)(?:\(\))?)$/i.exec(sides[sign === ">" ? 1 : 0]!)?.slice(1).find((name) => name);
+      const isEmptySame = counted !== undefined && hasWord([right, ...masked.slice(row + 1, row + 3)].join("\n"), counted);
+      if ((isLoop || isBound) && !isSame && !isEmptySame) put("off-by-one", at, sign, near, isLoop ? 9 : isBound && settles ? 6 : 4, `the limit was moved by one, from ${tick(sign)} to ${tick(near)}`);
     }
     for (const match of code.matchAll(/(?<=[\w)\]"'`$?!]) (===|!==|==|!=) (?=[\w(\-!&*"'`$:])/g)) {
       const [sign, at] = [match[1]!, match.index + 1];

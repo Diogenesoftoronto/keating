@@ -142,10 +142,10 @@ function Workspace({ codebase, link, search, state }: { codebase: SavedCodebase;
 	const [help] = useState(() => new HelpLog());
 	const inside = useRef<readonly string[]>([]);
 	/** Something that explains the code is on screen, so a question that waits is answered with help. */
-	const showing = asking.open || view === "overview" || view === "films" || view === "map" || view === "files" || view === "changes" || wanted !== undefined || reading !== undefined;
+	const showing = asking.open || finding || view === "overview" || view === "films" || view === "map" || view === "files" || view === "changes" || wanted !== undefined || reading !== undefined;
 	useLayoutEffect(() => help.see(showing), [help, showing]);
 	const sitting = study?.standing.units.find((one) => one.open)?.unit;
-	const lookedUp = sitting !== undefined && (showing || view === "practice" || place?.at === "lesson");
+	const lookedUp = sitting !== undefined && (showing || playing || view === "practice" || place?.at === "lesson");
 	useEffect(() => { if (lookedUp) study!.change((current) => withSittingHelped(current, sitting!)); }, [lookedUp, sitting]);
 
 	const start = useCallback((about: PracticeAbout) => {
@@ -247,7 +247,7 @@ function Workspace({ codebase, link, search, state }: { codebase: SavedCodebase;
 	const hideMargin = asking.open && !narrow;
 
 	const asked = view === "practice" ? round?.questions[round.position] : undefined;
-	const learning = study && courseSight(study.standing, study.record, study.place, view === "course");
+	const learning = study && courseSight(study.standing, study.record, study.place, view === "course", study.now);
 	const sight = {
 		stopId: reading?.stopId ?? undefined,
 		shown: view === "files" && filePath ? { path: filePath, ...lines } : partFile ? { path: partFile.path, ...lines } : wanted ? { path: wanted, ...lines } : reading && { path: reading.citation.path, startLine: reading.citation.startLine, endLine: reading.citation.endLine },

@@ -48,7 +48,7 @@ export function useCodebase(ref: RepoRef) {
 		setUpdating({ stage: { kind: "indexing", progress: null }, cancel });
 		try {
 			const next = await updateCodebase(codebase, { signal: controller.signal, onProgress: (step) => setUpdating({ stage: { kind: "indexing", progress: step }, cancel }) });
-			if (next !== codebase) change((current) => afterUpdate(current, next.documents.updates[0]!, Date.now()));
+			if (next.repo.sha !== codebase.repo.sha) change((current) => afterUpdate(current, next.documents.updates[0]!, Date.now()));
 			setOpening({ status: "ready", codebase: next });
 			setUpdating(undefined);
 			return next;

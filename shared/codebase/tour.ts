@@ -7,7 +7,7 @@
 import { clip } from "./analyse/source-text.js";
 import { readCode } from "./analyse/index.js";
 import { describingParagraphs } from "./analyse/markdown.js";
-import { baseName, directoryOf, PROGRAMMING_LANGUAGES } from "./classify.js";
+import { baseName, directoryOf, PROGRAMMING_LANGUAGES, unreadLanguage } from "./classify.js";
 import { carriedFrom, distancesFrom } from "./graph.js";
 import { compareText, shortHash } from "./hash.js";
 import { lineAt } from "./lex.js";
@@ -181,9 +181,10 @@ function orient(project: Project): Draft | null {
   const first = stats.languages.find(({ language }) => !/^(?:css|scss|sass|less|html|xml|json|yaml|toml|markdown|restructuredtext|svg|template)$/.test(language)) ?? stats.languages[0];
   const summary = readme.summary.endsWith("…") ? readme.summary.replace(/(?<=[.!?]) [^.!?]*…$/, "") : readme.summary;
   const size = first ? `Most of it is ${languageName(first.language)}: ${plural(first.files, "file")} and ${first.lines.toLocaleString("en-US")} lines.` : "";
+  const unread = notTakenApart(index);
   return {
     kind: "orientation", file, startLine: start + 1, endLine: end + 1, title: `What ${tick(repo.subpath || repo.name)} is for`,
-    opening: [summary && !/[.!?…]["')\]]*$/.test(summary) ? `${summary}.` : summary, size, license?.spdx ? `Anyone may use it under the ${license.spdx} licence.` : ""].filter(Boolean), closing: [],
+    opening: [summary && !/[.!?…]["')\]]*$/.test(summary) ? `${summary}.` : summary, size, unread ? `Keating cannot take ${unread} apart yet, so this tour shows only what stands around that code.` : "", license?.spdx ? `Anyone may use it under the ${license.spdx} licence.` : ""].filter(Boolean), closing: [],
   };
 }
 
@@ -191,6 +192,11 @@ const LANGUAGE_NAMES: Readonly<Record<string, string>> = {
   typescript: "TypeScript", javascript: "JavaScript", php: "PHP", csharp: "C#", cpp: "C++", html: "HTML", css: "CSS", json: "JSON", yaml: "YAML", sql: "SQL", ocaml: "OCaml", fsharp: "F#", graphql: "GraphQL", xml: "XML", scss: "SCSS",
 };
 export const languageName = (language: string) => LANGUAGE_NAMES[language] ?? language[0]!.toUpperCase() + language.slice(1);
+/** The name of the language that most of a repository is written in, when Keating cannot take that apart. */
+export function notTakenApart({ stats }: Pick<CodebaseIndex, "stats">): string | null {
+  const language = unreadLanguage(stats.languages);
+  return language && languageName(language);
+}
 
 /** Lines worth reading in the file that names a package, and the one that names it. */
 const MANIFEST_LINE = /^\s*"(?:name|description|main|module|exports|bin|scripts|start|dev|build|test|workspaces|dependencies)"\s*:|^\s*(?:name|description|version|scripts|requires-python|dependencies|gui-scripts|entry_points|packages|py_modules)\s*=|^\s*\[\[?(?!tool\.)[\w.-]+\]\]?|<(?:artifactId|name|description|module|mainClass|TargetFrameworks?|PackageId|Description)>|^(?:module|require|go) |\.(?:name|summary|description|files|executables|add_\w*dependency)\b|^(?:project|add_executable|add_library)\s*\(|^[\w./-]+\s*:(?!=)|\b(?:name|products|targets):|^\s*(?:id|application|implementation|api)\b/i;
@@ -328,8 +334,10 @@ function headline(text: string, startsWithVerb: boolean): string {
   if (text.length <= 88) return text;
   // "Unlike the others, a read of the body …" says what it is about after the comma, and "errors, such as …, reject …" after the second.
   if (!startsWithVerb && /^(?:unlike|when|whenever|if|for|in|on|at|after|before|while|because|since|although|though|as|with|without|instead|once|given|like|until|unless|whether|by|from|even|to)\b/i.test(text)) return "";
-  const clause = startsWithVerb ? /^((?:\S+ ){2,}?\S+?)(?:,| and | that | which | so | when | if | using | starting | because |; |\. )/ : /^((?:\S+ ){2,}?\S+?)(?:, (?=(?:so|which|and|but|or|then|because|if|unless|when|where|while|with|without|by|\w+ing)\b)| that | which | so | when | if | using | starting | because |; |\. )/;
-  return clause.exec(text.slice(0, 96))?.[1] ?? "";
+  // A sentence may stop before what it adds, but not before what it depends on: "or", "when" and "if" change what was said.
+  const clause = startsWithVerb ? /^((?:\S+ ){2,}?\S+?)(?:,(?! (?:or|but|unless|if|when)\b)| and | that | which | so | using | starting |; |\. )/ : /^((?:\S+ ){2,}?\S+?)(?:, (?=(?:so|which|and|with|by|\w+ing)\b)| that | which | so | using | starting |; |\. )/;
+  const [, short = ""] = clause.exec(text.slice(0, 96)) ?? [];
+  return /\b(?:of|to|in|on|for|from|with|by|an?|the|than|as|or|and|when|if)$/.test(short) ? "" : short;
 }
 
 /** What the README talks about, without the words that a good part of all names have in common: they tell none of them from the others. */
@@ -567,7 +575,7 @@ class Guide {
   about(file: number, symbol: IndexedSymbol): string {
     const { language } = this.project.file(file);
     const name = fullName(symbol, language);
-    if (symbol.doc) { const said = aboutSymbol(symbol.name, this.project.doc(file, symbol)); if (said) return said.replace(tick(symbol.name), tick(name)); }
+    if (symbol.doc) { const said = aboutSymbol(symbol.name, this.project.purpose(file, symbol)); if (said) return said.replace(tick(symbol.name), tick(name)); }
     if (isType(symbol)) {
       const methods = [...new Set(this.project.symbols(file).filter((member) => member.parent === symbol.name && isCallable(member) && !PLAIN_NAMES.test(member.name) && member.name !== symbol.name).map((member) => tick(member.name)))];
       const kind = symbol.kind === "type" ? "type" : symbol.kind;
@@ -743,7 +751,7 @@ class Guide {
 
   private stopTitle(file: number, symbol: IndexedSymbol): string {
     const name = tick(fullName(symbol, this.project.file(file).language));
-    const [, said = "", isVerb] = /^`[^`]*`(?:: (.*)|( .*))$/.exec(aboutSymbol(symbol.name, symbol.doc ?? "").replace(/\s*\([^()]*\)/g, "").replace(/[.…]+$/, "")) ?? [];
+    const [, said = "", isVerb] = /^`[^`]*`(?:: (.*)|( .*))$/.exec(aboutSymbol(symbol.name, this.project.purpose(file, symbol) && (symbol.doc ?? "")).replace(/\s*\([^()]*\)/g, "").replace(/[.…]+$/, "")) ?? [];
     const short = headline(said || (isVerb ?? "").trim(), said === "");
     return short && short.split("`").length % 2 === 1 ? `${name}: ${short}` : name;
   }

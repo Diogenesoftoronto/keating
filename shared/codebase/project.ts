@@ -1,7 +1,7 @@
 /** An index together with the text of its files: what a range of lines holds, what a name stands for, and what a function calls. */
 import { analyseText, type Analysis } from "./analyse/index.js";
 import { commentLines, firstSentence, plainWords } from "./analyse/source-text.js";
-import { baseName, directoryOf, isExamplePath } from "./classify.js";
+import { baseName, directoryOf, homeOf, isExamplePath } from "./classify.js";
 import { normaliseNewlines, shortHash } from "./hash.js";
 import { lineAt, splitLines } from "./lex.js";
 import { MAX_NAMES, qualifiersOf } from "./link.js";
@@ -42,10 +42,25 @@ export const doingIt = ({ how }: Pick<Reference, "how">): string => how === "cre
 const IMPLICIT_SELF = new Set(["java", "kotlin", "csharp", "cpp", "swift", "ruby", "groovy", "scala"]);
 /** Languages in which the methods of a type need not stand in the file that declares it. */
 const APART = new Set(["cpp", "go", "rust", "csharp", "swift"]);
+/** Languages in which a field may be called like a method of its type; only brackets tell which of the two is meant. */
+const NAMESAKES = new Set(["java", "kotlin", "rust"]);
 const SELF = /^(?:this|self|Self|cls|static)$/;
 const WORD = /[A-Za-z_$][\w$]*[!?]?/g;
 /** The longest documentation shown above a declaration; more would push the code out of sight. */
 const MAX_LEADING_LINES = 12;
+
+/** Languages with a form of comment that documents what comes next. A plain `//` there may be about anything. */
+const DOCUMENTED = new Set(["typescript", "javascript", "vue", "svelte", "astro", "rust", "java", "kotlin", "csharp", "swift", "php"]);
+/** How a sentence starts that says what a function does: with a verb and what it is done to. */
+const DOES = new RegExp([
+  "^(?:Whether\\b|(?:Add|Append|Appl(?:y|ie)|Build|Calculate|Check|Clean|Clear|Clone|Close|Collect|Compare|Compute|Convert|Cop(?:y|ie)|Count|Create|Decode|Delete|Download|Draw|Encode|Execute|Fetch|Filter|Find|Format|Generate|Get|Handle|Initiali[sz]e|Insert|Join|Load|Merge|Move|Normali[sz]e|Open|Parse|Print|Process|Read|Register|Remove|Render|Replace|Resolve|Retrieve|Return|Run|Save|Search|Send|Set|Sort|Split|Start|Stop|Store|Strip|Transform|Trim|Update|Validate|Verif(?:y|ie)|Wait|Wrap|Write)(?:e?s)?\\b(?! (?:are|is|was|were|must|can|may|should|will|do|does|have|has|never|always|only)\\b)",
+  "(?!(?:About|Above|After|All|Also|As|At|Before|Below|Between|Both|But|By|Despite|During|Either|Even|For|From|If|In|Inside|Into|Like|Neither|Not|Of|On|Once|Only|Outside|Over|Per|Same|Since|Than|Then|To|Under|Unless|Until|When|Where|While|With|Without|\\w+ing)\\b)[A-Z][a-z]+ (?:(?:the|an?|its|all|each|every|any|one|two|this|whether|what|how|out|up|back|into|like)\\b|[`“\"]))",
+].join("|"));
+const NAMES_IT = /^(?:An?|The) (?!.*\b(?:is|are|was|were|must|not)\b)/;
+/** How a sentence starts that tells what a function does not do, or what is wrong with it. */
+const ASIDE = /^(?:No|Not|Other|Personal|But|And|Because|Since|Also|Mutants)\b|^(?:The|An?) .*\b(?:is|are) not\b/;
+/** A sentence that stops where an example or a list begins, and words that help no learner. */
+const UNFIT = /(?<!-)\b(?:like|the|an?|following)$|\b(?:shit\w*|fuck\w*|crap\w*|damn\w*|bullshit)\b/i;
 
 interface Imported {
   target: Declared;
@@ -80,7 +95,8 @@ export class Project {
 
   constructor(readonly index: CodebaseIndex, readonly texts: FileTexts) {
     this.positions = new Map(index.files.map(({ path }, at) => [path, at]));
-    this.own = index.files.map(({ category, path }) => category === "source" && !isExamplePath(path));
+    const home = homeOf(index.files, index.repo.subpath);
+    this.own = index.files.map(({ category, path }) => category === "source" && !isExamplePath(path, home));
     this.methodNames = index.files.some(({ symbolsOmitted }) => symbolsOmitted) ? undefined : new Set(index.files.flatMap(({ symbols }) => symbols.filter((symbol) => symbol.parent !== undefined && isCallable(symbol)).map(({ name }) => name)));
   }
 
@@ -155,6 +171,17 @@ export class Project {
       if (at >= 0) return firstSentence(words.slice(at), 320) || doc;
     }
     return doc;
+  }
+
+  /** What a declaration is for, by its own comment; "" when that is a remark on how it is written rather than what it does. */
+  purpose(file: number, symbol: IndexedSymbol): string {
+    const doc = this.doc(file, symbol);
+    if (!doc || !(isCallable(symbol) || isType(symbol))) return doc;
+    if (UNFIT.test(doc.replace(/`[^`]*`/g, "x").replace(/[.…]+$/, "")) || (isCallable(symbol) && ASIDE.test(doc))) return "";
+    if (!DOCUMENTED.has(this.file(file).language ?? "")) return doc;
+    const { startLine } = this.range(file, symbol);
+    const last = this.lines(file).slice(startLine - 1, symbol.line - 1).filter((_, row) => !this.code(file, startLine + row, startLine + row).trim()).at(-1) ?? "";
+    return !/^\s*\/\/(?![/!])/.test(last) || (DOES.test(doc) || (isType(symbol) && NAMES_IT.test(doc))) ? doc : "";
   }
 
   /** Lines of a declaration, with the comment and decorators directly above it. */
@@ -381,7 +408,7 @@ export class Project {
       const isBare = language === "ruby" || language === "shell";
       const isCall = isBare || /^#?[\w$!?]*\s*(?:(?:::)?<[^<>()]*(?:<[^<>()]*>)?[^<>()]*>)?\s*\(/.test(body.slice(offset, offset + 160)) || /\bnew\s+$/.test(before);
       // `Reply{…}` and `Reply { … }` build a value in Go, Rust and C++; after `)` it is what a function returns.
-      const isBuilt = offset < headEnd ? false : language === "ruby" ? /^[\w:]+\.new\b/.test(body.slice(offset, offset + 80)) : (language === "go" ? /\bnew\(\s*$/.test(before) : isCall) || (/^[\w$]+\s*\{/.test(body.slice(offset, offset + 80)) && /(?:[=(,&]|(?<!\)\s*):|\breturn)\s*&?\s*$/.test(before));
+      const isBuilt = offset < headEnd ? false : language === "ruby" ? /^[\w:]+\.new\b/.test(body.slice(offset, offset + 80)) : (language === "go" ? /\bnew\(\s*$/.test(before) : isCall) || (/^[\w$]+\s*\{/.test(body.slice(offset, offset + 80)) && /(?:[=(,]|(?<!->\s*|\bfor\s*)&|(?<!\)\s*):|\breturn)\s*&?\s*$/.test(before) && !(language === "rust" && isTakenApart(before, body.slice(offset, offset + 200))));
       // `<Panel …>` draws a component; `Map<Panel>` names a type.
       const isDrawn = isScript && /(?:^|[^\w$)\]])<$/.test(before) && (!isType(target.symbol) || target.symbol.kind === "class");
       references.push({ to: target, line, at: from + offset, how: isDrawn ? "renders" : isType(target.symbol) ? isBuilt ? "creates" : "uses" : isCall && isCallable(target.symbol) ? "calls" : "uses", certain });
@@ -427,7 +454,12 @@ export class Project {
         const isBare = language === "ruby" || /^\(/.test(after);
         hit = (self !== undefined && isBare && IMPLICIT_SELF.has(language ?? "") ? method(file, self, name) : undefined) ?? own(name) ?? imported.get(name);
         if (hit && (isLocal(name) || (isCrowded && /^[A-Z]/.test(name)))) continue;
-      } else if (SELF.test(near) && chain.length === 1) hit = self === undefined ? undefined : method(file, self, name);
+      } else if (SELF.test(near) && chain.length === 1) {
+        const isField = NAMESAKES.has(language ?? "") && /[.]\s*$/.test(body.slice(Math.max(0, offset - 40), offset)) && !/^(?:\(|::<|<)/.test(after);
+        hit = self === undefined || isField ? undefined : method(file, self, name);
+        // `self.path = path` in Python makes a field that hides a method.
+        if (hit && language === "python" && !/^\(/.test(after) && new RegExp(`\\bself\\.${name}\\s*(?::[^=\\n]*)?=(?!=)`).test(masked)) hit = { ...hit, certain: false };
+      }
       else if (chain.length === 1 || (isSelf(further) && chain.length === 2)) {
         hit = chain.length === 1 ? imported.get(`${near}.${name}`) : undefined;
         if (!hit && /^(?:\(|<|::<)/.test(after) && this.methodNames?.has(name) !== false) {
@@ -553,6 +585,9 @@ function receiversBefore(code: string, at: number): string[] | null {
   }
 }
 
+/** Whether Rust's `Point { x, y }` takes a value apart, as after `let` and in the arm of a `match`, and builds none. */
+const isTakenApart = (before: string, after: string): boolean => /\blet\b[^=;]*$/.test(before) || /^[\w$]+\s*\{[^{}]*\}[\s)]*(?:=>|\|(?!\|)|if\b)/.test(after);
+
 /** The type whose new object a method is called on, when the object is made right there. */
 function madeBefore(code: string, at: number): string | undefined {
   const link = linkBefore(code, at);
@@ -614,10 +649,11 @@ function localsOf(body: string, hasParameters: boolean): (name: string) => boole
 
 /** Offset just past the bracket that closes the one at `open`. */
 export function closing(code: string, open: number): number {
+  const [opens, closes] = code[open] === "{" ? "{}" : "()";
   let depth = 0;
   for (let at = open; at < code.length; at += 1) {
-    if (code[at] === "(") depth += 1;
-    else if (code[at] === ")") { depth -= 1; if (!depth) return at + 1; }
+    if (code[at] === opens) depth += 1;
+    else if (code[at] === closes) { depth -= 1; if (!depth) return at + 1; }
   }
   return code.length;
 }
@@ -651,6 +687,13 @@ const SILENT = /^(?:void|\*|\/|&?\s*(?:mut\s+)?self|cls|this)$/;
 
 /** A function's parameters as its signature writes them; null when there is none, or it was cut. */
 export const parameterTexts = (symbol: IndexedSymbol): string[] | null => partsOf(symbol)?.parts.filter((part) => !SILENT.test(part)) ?? null;
+
+/** Whether a call may leave a parameter out, by how it is written: with a default, a question mark, or taking what is left over. */
+export function canLeaveOut(parameter: string, language: string | null): boolean {
+  let flat = parameter;
+  for (let last = ""; last !== flat;) { last = flat; flat = flat.replace(/\([^()]*\)|\[[^[\]]*\]|\{[^{}]*\}|<[^<>]*>/g, ""); }
+  return /(?<![=!<>])=(?![=>])|\.\.\.|^\*|[\w$]\?\s*:|^(?:params|vararg)\b/.test(flat) || (language === "ruby" && /^&|^\w+:\s*\S/.test(flat));
+}
 
 /** The signature with its parameters put down another way; null when it cannot be taken apart. */
 export function headWith(symbol: IndexedSymbol, rewrite: (texts: readonly string[]) => readonly string[]): string | null {

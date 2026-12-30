@@ -5,6 +5,7 @@ import type { EvidenceKind } from "../../../../../shared/evidence";
 import { KeatingGlyph } from "../../../design-system/glyphs";
 import { Button } from "../../../design-system/kit";
 import { NOT_KNOWN } from "../../../keating/codebase/course-answers";
+import { isRested } from "../../../keating/codebase/course-progress";
 import { Question } from "../../../keating/openui/shared-renderer";
 import { playCue } from "../../../keating/sound/cue";
 import { answerCue } from "../../../keating/sound/cue-ids";
@@ -12,7 +13,7 @@ import { CodeSpans } from "../../lesson/CodeSpans";
 import { CodeExcerpt, type CodeTone } from "../code-text";
 import { CodeProse } from "../CodeProse";
 import { useDesk } from "../desk";
-import { Verdict, type StepProps } from "./Step";
+import { AskedAgain, Verdict, type StepProps } from "./Step";
 import { useWork } from "./study";
 import { capital, inWords } from "./words";
 
@@ -29,13 +30,14 @@ function Trail({ activity, reached, finished }: { activity: TraceActivity; reach
 /** Walks a real chain of calls: the learner says where it goes, and only then does the code move there. */
 export function TraceStep({ unit, activity, next }: StepProps<TraceActivity>) {
 	const desk = useDesk();
-	const { before, settle } = useWork(unit, activity);
-	const [old, setOld] = useState(before !== undefined);
+	const { before, settle, again } = useWork(unit, activity);
+	const [rested, setRested] = useState(() => isRested(before, Date.now()));
+	const [old, setOld] = useState(before !== undefined && !rested);
 	const [at, setAt] = useState(0);
 	const [picked, setPicked] = useState<string>();
 	/** What was answered at each step passed or told. */
 	const [answers, setAnswers] = useState<string[]>([]);
-	const [result, setResult] = useState<{ credit: number; counts: EvidenceKind } | undefined>(() => before && { credit: before.credit ?? 0, counts: before.kind });
+	const [result, setResult] = useState<{ credit: number; counts: EvidenceKind } | undefined>(() => old ? { credit: before!.credit ?? 0, counts: before!.kind } : undefined);
 	const told = useRef<HTMLDivElement>(null);
 	const { steps, end } = activity;
 	/** Past the last step the chain is summed up. */
@@ -60,12 +62,13 @@ export function TraceStep({ unit, activity, next }: StepProps<TraceActivity>) {
 		<Trail activity={activity} reached={steps.length - 1} finished />
 		<ol className="cc-told">{steps.map((one, position) => <li key={position} data-result={old ? undefined : answers[position] === one.answer ? "right" : "wrong"}><p><CodeProse text={one.explanation} from={{ path: one.citation.path, line: one.line }} /></p>{!old && answers[position] !== one.answer && <small>You said <code>{label(position)}</code>.</small>}</li>)}</ol>
 		<Verdict at={told} credit={result!.credit} counts={result!.counts} before={old} explanation={end.note} from={{ path: end.citation.path, line: end.citation.startLine }} next={next}
-			again={() => { setOld(false); setResult(undefined); setAnswers([]); setPicked(undefined); setAt(0); }}
+			again={() => { again(); setRested(false); setOld(false); setResult(undefined); setAnswers([]); setPicked(undefined); setAt(0); }}
 			ask={() => desk.ask({ lines: { path: steps[0]!.citation.path, startLine: steps[0]!.citation.startLine, endLine: steps[0]!.citation.endLine }, text: `I followed the calls from ${steps[0]!.symbol} to ${end.symbol} and lost my way. Take me through it, one call at a time.` })} />
 	</div>;
 	const right = answer === step.answer;
 	const tones = new Map<number, CodeTone>(isTold ? [[step.line, "cited"]] : []);
 	return <div className="cb-question cc-trace">
+		{rested && at === 0 && !isTold && <AskedAgain before={before!} next={next} />}
 		{at === 0 && <p className="cb-prompt"><CodeSpans text={activity.prompt} /></p>}
 		<Trail activity={activity} reached={at} finished={false} />
 		<p className="cb-faint">{capital(inWords(at + 1))} of {inWords(steps.length)} · <code>{step.code.path}</code></p>

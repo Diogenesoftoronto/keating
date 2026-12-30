@@ -8,9 +8,9 @@ import { capital, inWords, scoreWords, whenOpens } from "./words";
 
 /** How the last try went, without a word on what the learner "is". */
 function lastTime(standing: UnitStanding): string | undefined {
-	const { latest, unit } = standing;
+	const { latest } = standing;
 	if (!latest) return undefined;
-	const score = scoreWords(latest.credits, unit.checkpoint.find((set) => set.id === latest.set));
+	const score = scoreWords(latest.credits);
 	return latest.helped ? `Last time you looked something up on the way, so your ${score} counted as practice.` : `Last time you had ${score}, and it takes ${resultOf(latest).needed}.`;
 }
 
@@ -20,17 +20,17 @@ export function CheckPanel({ standing }: { standing: UnitStanding }) {
 	const { unit, lessons, open, latest, shownAt, recalledAt, misses, next } = standing;
 	const { set, purpose, from } = next;
 	const asked = set.activities.length;
-	const again = record.sittings[unit.id]?.some((sitting) => sitting.set === set.id);
+	const again = record.sittings[unit.id]?.some((sitting) => set.activities.some((one) => Object.hasOwn(sitting.credits, one.id)));
 	const isReady = from <= now;
 	const begin = () => {
 		const at = Date.now();
 		change((current) => withSittingBegun(current, unit, set, purpose, at));
 		go({ check: unit.id });
 	};
-	const rules = "Opening the code or asking Keating in between turns it into practice.";
+	const rules = "Opening or searching the code, or asking Keating in between, turns it into practice.";
 	const opens = `The next one opens ${whenOpens(from, now)}, so that it asks what you know and not what you just saw.`;
 	const [title, text, label] = open
-		? ["You have begun the checkpoint", `${capital(plural(Object.keys(open.credits).length, "answer"))} given, and your place is kept.`, "Go on with it"]
+		? ["You have begun the checkpoint", `${capital(plural(unit.checkpoint.find((one) => one.id === open.set)!.activities.filter((one) => Object.hasOwn(open.credits, one.id)).length, "answer"))} given, and your place is kept.`, "Go on with it"]
 		: recalledAt !== undefined ? ["Shown, and still known later", `You showed this unit ${ago(shownAt!, now)} and again from memory ${ago(recalledAt, now)}.`]
 		: shownAt !== undefined && !isRecalled(unit) ? ["Shown", `You planned a change without help ${ago(shownAt, now)}.`]
 		: shownAt !== undefined ? isReady

@@ -8,7 +8,7 @@ import type { StorySearch } from "./library";
 import { codebaseMap } from "./map";
 import type { CodebaseNavigator } from "./navigate";
 import { attributes, day, quote, quoted } from "./record-markup";
-import { isFromNotes, lookup, people, peopleAround, ROLES, stepName, storyOfPart, unplaced } from "./story";
+import { isFromNotes, lookup, people, peopleAround, rolesOf, stepName, storyOfPart, unplaced } from "./story";
 
 /**
  * Lets the tutor look up what no file says: who makes a repository, how it came
@@ -96,9 +96,10 @@ function teller(story: CodebaseStory, { index }: CodebaseNavigator) {
 		busiest.length && `Most of the work was in ${list(busiest.map(where))}.`, appeared.length && `New: ${appeared.map(where).join(", ")}.`, removed.length && `Removed: ${removed.join(", ")}.`, joined.length && `First came along: ${names(joined)}.`,
 	].filter(Boolean).join(" ");
 
-	const someone = ({ id, name, kind, url, roles, areas, since, latest }: StoryPerson) => `<person${attributes({ id, since: day(since), latest: day(latest), link: url })}>${[
-		quoted(name), KINDS[kind], list(roles.map((role) => ROLES[role])), areas.length && `knows ${list(areas.map(where))}`,
-	].filter(Boolean).join("; ")}</person>`;
+	const earlier = new Set(peopleAround(story).earlier);
+	const someone = (person: StoryPerson) => { const { id, name, kind, url, areas, since, latest } = person; return `<person${attributes({ id, since: day(since), latest: day(latest), link: url })}>${[
+		quoted(name), KINDS[kind], list(rolesOf(story, person)), areas.length && `${earlier.has(person) ? "worked on" : "knows"} ${list(areas.map(where))}`,
+	].filter(Boolean).join("; ")}</person>`; };
 	const moving = direction.parts.map(({ module, trend, text }) => `- ${where(module)}: ${trend}. ${quoted(text)}`);
 	const going = threads.filter((thread) => thread.open);
 
