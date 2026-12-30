@@ -4,7 +4,7 @@ use keating_contracts::document::chart::Point;
 
 /// One stroke of the pen. Every point is measured from the corner of the picture.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum Step {
+pub enum Step {
     Move(Point),
     Line(Point),
     /// The two points that pull at the curve, then its end.
@@ -21,7 +21,7 @@ pub(crate) enum Step {
 }
 
 /// Reads the commands. What comes after a mistake is left out, as in a browser.
-pub(crate) fn outline(commands: &str) -> Vec<Step> {
+pub fn outline(commands: &str) -> Vec<Step> {
     let mut reader = Reader { rest: commands };
     let mut steps = Vec::new();
     let (mut now, mut start) = (Point::default(), Point::default());

@@ -7,8 +7,8 @@ mod art;
 mod desk;
 mod fitted;
 mod hold;
-mod outline;
-mod pen;
+pub mod outline;
+pub mod pen;
 mod sort_board;
 mod state_machine;
 
