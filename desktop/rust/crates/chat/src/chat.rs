@@ -20,18 +20,18 @@ use keating_contracts::{
 };
 use keating_frame::{
     ActiveKeating as _, Draft, Exercise, ExerciseEvent, Keating, Lesson, LessonEvent, Lessons, Reply, Row, Subject,
-    browse, models, plans::Proposal, sentence,
+    browse, models, offline, plans::Proposal, sentence,
 };
 use keating_kit::{
     ActiveLook as _, Entry, Glyph, button, choice, hint, icon_button, item, loading, loading_block, menu, named, rem,
     segmented, warning,
 };
-use keating_tutor::trouble::Kind;
+use keating_tutor::{offline::ID as OFFLINE, trouble::Kind};
 
 use crate::{
     Welcome,
     composer::{Composer, ComposerEvent},
-    connect::{Connect, ConnectedNow},
+    connect::{Connect, ConnectEvent},
     plan_change::PlanChange,
     transcript, welcome,
 };
@@ -406,7 +406,10 @@ impl Chat {
         let Some(lesson) = lesson else {
             // Nobody can answer yet. The words must not be lost while the learner looks for a key.
             self.give_back(&[message], window, cx);
-            self.connect(None, window, cx);
+            // The card may be at work, with a sign-in or a download.
+            if self.connect.is_none() {
+                self.connect(None, window, cx);
+            }
             return;
         };
         if self.lesson.is_none() {
@@ -427,20 +430,29 @@ impl Chat {
         }
     }
 
-    /// Asks the learner who should answer. `wanted` is the provider whose key is missing, when there is one.
+    /// Asks the learner who should answer. `wanted` is the model that cannot answer yet, when there is one.
     pub(crate) fn connect(
         &mut self,
-        wanted: Option<&str>,
+        wanted: Option<Model>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Entity<Connect> {
         let connect = cx.new(|cx| Connect::new(wanted, window, cx));
-        cx.subscribe_in(&connect, window, |chat, _, _: &ConnectedNow, window, cx| {
+        cx.subscribe_in(&connect, window, |chat, _, event: &ConnectEvent, window, cx| {
             chat.connect = None;
             chat.focus(window, cx);
-            // The question that could not be answered is still there.
-            if chat.is_not_let_in(cx) {
-                chat.retry(cx);
+            if let ConnectEvent::Connected(model) = event {
+                // With a new key for the same provider the lesson stays with its own model.
+                let is_new = |now: &Model| {
+                    now.provider() != model.provider() || (model.provider() == OFFLINE && now.id() != model.id())
+                };
+                if let Some((_, thinking)) = chat.model(cx).filter(|(now, _)| is_new(now)) {
+                    chat.choose(model.clone(), thinking, cx);
+                }
+                // The question that could not be answered is still there.
+                if chat.is_not_let_in(cx) {
+                    chat.retry(cx);
+                }
             }
             cx.notify();
         })
@@ -456,15 +468,16 @@ impl Chat {
         connect.update(cx, |connect, cx| connect.sign_in(cx));
     }
 
-    /// The name of who answers here, as keys are saved under it.
-    pub(crate) fn provider(&self, cx: &App) -> Option<String> {
-        self.model(cx).map(|(model, _)| model.provider().to_owned())
+    /// Asks for what the model of this lesson needs before it can answer.
+    pub(crate) fn connect_wanted(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let wanted = self.model(cx).map(|(model, _)| model);
+        self.connect(wanted, window, cx);
     }
 
-    /// Whether the last question failed because there was no key or no sign-in for it.
+    /// Whether the last question failed because there was no key, no sign-in or no download for it.
     fn is_not_let_in(&self, cx: &App) -> bool {
         let trouble = self.lesson.as_ref().and_then(|lesson| lesson.read(cx).trouble());
-        trouble.is_some_and(|trouble| matches!(trouble.kind, Kind::Auth | Kind::SignIn))
+        trouble.is_some_and(|trouble| matches!(trouble.kind, Kind::Auth | Kind::SignIn | Kind::Download))
     }
 
     /// Who answers here: the model of the lesson, or the one a new lesson would begin with.
@@ -667,15 +680,26 @@ impl Chat {
     pub fn model_menu(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
         let (now, thinking) = self.model(cx)?;
         let mut entries = Vec::new();
-        for (index, (provider, models)) in models::offered(cx).into_iter().enumerate() {
-            if index > 0 {
+        let mut last = None;
+        for (provider, models) in models::offered(cx) {
+            // Each tutor for this computer is a group of its own.
+            let id = models[0].provider().to_owned();
+            if last.as_ref().is_some_and(|last| *last != id) {
                 entries.push(Entry::Line);
             }
+            last = Some(id);
             entries.extend(models.into_iter().map(|model| {
                 let is_now = (model.provider(), model.id()) == (now.provider(), now.id());
                 let (view, name) = (cx.weak_entity(), model.name().to_owned());
-                let choose = item(name, move |_, cx| {
-                    view.update(cx, |chat, cx| chat.choose(model.clone(), thinking, cx)).ok();
+                let choose = item(name, move |window, cx| {
+                    view.update(cx, |chat, cx| {
+                        if offline::is_missing(&model, cx) {
+                            chat.connect(Some(model.clone()), window, cx);
+                        } else {
+                            chat.choose(model.clone(), thinking, cx);
+                        }
+                    })
+                    .ok();
                 });
                 choose.description(provider.clone()).chosen(is_now).into()
             }));
@@ -759,7 +783,7 @@ impl Chat {
 
 /// Whether everybody who can answer has been found.
 fn is_known(cx: &App) -> bool {
-    cx.keating().connected.as_ref().is_some_and(|connected| !connected.is_asking)
+    offline::is_known(cx) && cx.keating().connected.as_ref().is_some_and(|connected| !connected.is_asking)
 }
 
 /// What the exercise knows, in the form in which its view takes it. Nothing while it is still being read.
@@ -778,9 +802,12 @@ impl Render for Chat {
         // The trouble with the last question has its own way out.
         let has_nobody = is_known(cx) && models::chosen(cx).is_none() && !self.is_not_let_in(cx);
         if has_nobody && self.connect.is_none() {
-            self.connect(None, window, cx);
+            // The tutor of this lesson may only have to be downloaded.
+            let wanted = self.model(cx).map(|(model, _)| model).filter(|model| offline::is_missing(model, cx));
+            self.connect(wanted, window, cx);
         } else if self.has_nobody && !has_nobody && !self.connect.as_ref().is_some_and(|it| it.read(cx).is_waiting()) {
             self.connect = None;
+            self.focus(window, cx);
         }
         self.has_nobody = has_nobody;
         let (is_busy, model) = (self.is_busy(cx), self.model(cx));

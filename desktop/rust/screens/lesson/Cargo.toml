@@ -21,7 +21,7 @@ keating-frame.workspace = true
 keating-kit.workspace = true
 
 [dev-dependencies]
-keating-core.workspace = true
+keating-core = { workspace = true, features = ["fake"] }
 keating-screen-lesson = { path = ".", features = ["driver"] }
 keating-store.workspace = true
 keating-tutor.workspace = true

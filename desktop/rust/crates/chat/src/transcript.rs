@@ -401,12 +401,16 @@ fn tool_line(tool: &ToolUse, cx: &App) -> AnyElement {
 pub(crate) fn trouble(trouble: &Trouble, cx: &mut Context<Chat>) -> AnyElement {
     let of = cx.colours();
     let way_out = match trouble.kind {
-        Kind::Auth => Some(button("another-key", "Use another key").glyph(Glyph::Key).on_click(cx.listener(
-            |chat, _, window, cx| {
-                let provider = chat.provider(cx);
-                chat.connect(provider.as_deref(), window, cx);
-            },
-        ))),
+        Kind::Auth => Some(
+            button("another-key", "Use another key")
+                .glyph(Glyph::Key)
+                .on_click(cx.listener(|chat, _, window, cx| chat.connect_wanted(window, cx))),
+        ),
+        Kind::Download => Some(
+            button("get-tutor", "Download it")
+                .glyph(Glyph::Down)
+                .on_click(cx.listener(|chat, _, window, cx| chat.connect_wanted(window, cx))),
+        ),
         Kind::SignIn => Some(
             button("sign-in-again", "Sign in / Sign up")
                 .glyph(Glyph::Signin)

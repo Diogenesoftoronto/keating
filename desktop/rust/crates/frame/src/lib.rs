@@ -31,6 +31,7 @@ pub mod keys;
 mod lesson;
 mod look;
 pub mod models;
+pub mod offline;
 pub mod pictures;
 pub mod place;
 pub mod plans;
