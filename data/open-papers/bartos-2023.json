@@ -1,5 +1,7 @@
 {
   "key": "arxiv:2310.04153",
+  "writer": { "name": "Claude", "is": "model", "on": "2026-12-29" },
+  "readers": [],
   "field": "Statistics",
   "level": 2,
   "summary": "A coin toss is the usual example of pure chance. Yet a physical model of how people flip coins says that the side facing up before the toss should have a slight edge. An edge that small is hard to tell from luck, so 48 people flipped coins 350,757 times and wrote down how each one started and landed.",

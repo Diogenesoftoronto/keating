@@ -1,4 +1,4 @@
-import type { PaperQuestion, PaperQuestionKind } from "../../../../shared/papers/index.js";
+import { sayWho, type IndexedPaper, type PaperQuestion, type PaperQuestionKind } from "../../../../shared/papers/index.js";
 import { dueQuestions, type PaperProgress } from "./progress";
 
 /** What each kind of question is called, and what it asks of the learner. */
@@ -16,10 +16,10 @@ export const QUESTION_KINDS: Record<PaperQuestionKind, { name: string; does: str
 const ORDER: readonly PaperQuestionKind[] = ["passage", "place", "figure", "claims", "limits", "argument", "order"];
 export const ROUND_SIZE = 6;
 
-/** Who a question comes from, said with every question. */
-export function originOf(question: PaperQuestion, made: readonly PaperQuestion[], prepared: boolean): string {
+/** Who a question comes from, said with every question. `card` is what the index says about the paper, when the questions are from there. */
+export function originOf(question: PaperQuestion, made: readonly PaperQuestion[], card: Pick<IndexedPaper, "writer" | "readers"> | undefined): string {
 	if (made.some((one) => one.id === question.id)) return "Written by Keating while you talked. Its passage was checked against the paper.";
-	return prepared ? "Written by an AI model from the text of this paper. A script checked that its passages are really there." : "Made from how the paper is built, not from what it means.";
+	return card ? `${sayWho(card)} A script checked that the passages it quotes are really there.` : "Made from how the paper is built, not from what it means.";
 }
 
 /** The next round: what is due again first, then what was never asked. */

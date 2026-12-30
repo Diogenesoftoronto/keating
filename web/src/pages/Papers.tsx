@@ -43,6 +43,7 @@ function Entry({ entry, position, progress }: { entry: IndexedPaper; position: n
 		<div className="pp-entry-size">
 			<span>{LEVELS[entry.level]}</span>
 			<span>{plural(entry.pages, "page")}, {readingMinutes(entry.words)} min · {plural(entry.questions, "question")}</span>
+			{entry.readers.length > 0 && <span>Compared with the paper by {entry.readers.length === 1 ? "a person" : `${entry.readers.length} people`}</span>}
 			<a href={entry.licence.url} target="_blank" rel="noreferrer">{entry.licence.name}</a>
 			{entry.code.flatMap((address) => codeLink(address) ?? []).slice(0, 1).map((code) => <a key={code.to} href={code.to}>Its code</a>)}
 			{started && <b>{said(summary) || "You made a guess"}</b>}
@@ -73,8 +74,11 @@ function TakeIt({ index }: { index: OpenPaperIndex }) {
 		} catch { setFailed(true); }
 		setDone(undefined);
 	};
+	const byModel = index.papers.filter((paper) => paper.writer.is === "model").length;
+	const compared = index.papers.filter((paper) => paper.readers.length > 0).length;
 	return <section className="pp-take" aria-labelledby="pp-take"><h2 id="pp-take">The index is yours too</h2>
 		<p>{index.about}</p>
+		<p>{byModel ? `An AI model wrote ${byModel === index.papers.length ? "all" : `${byModel} of the`} ${plural(index.papers.length, "card")}. ` : ""}{compared ? `A person has compared ${compared} of them with the paper.` : "No person has compared any of them with its paper yet."} If you know one of these papers, the guide says how you can.</p>
 		<p>Its text is under <a href={index.licence.url} target="_blank" rel="noreferrer">{index.licence.name}</a>. The papers keep their own licences, each checked at its source.</p>
 		<div className="pp-actions"><Button glyph="down" busy={done !== undefined} onClick={() => void take()}>{done === undefined ? "Download the whole index" : `Gathering ${done} of ${index.papers.length}`}</Button><ButtonLink href={HOW_TO_ADD} target="_blank" rel="noreferrer" variant="ghost" glyph="plus">How to add a paper</ButtonLink></div>
 		{failed && <p role="alert">The index could not be gathered. Try again when you are connected.</p>}

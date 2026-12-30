@@ -1,5 +1,7 @@
 {
   "key": "arxiv:2410.03017",
+  "writer": { "name": "Claude", "is": "model", "on": "2026-12-29" },
+  "readers": [],
   "field": "Education",
   "level": 2,
   "summary": "Coaching by experts can help new tutors, but it costs money and time. A language model can offer help in the middle of a lesson, yet it may not teach as an experienced teacher would. Stanford researchers built Tutor CoPilot, which suggests replies to maths tutors as they chat with pupils, and tested it in a randomized trial inside a school district's tutoring programme.",

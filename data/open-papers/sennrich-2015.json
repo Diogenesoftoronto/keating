@@ -1,5 +1,7 @@
 {
   "key": "arxiv:1508.07909",
+  "writer": { "name": "Claude", "is": "model", "on": "2026-12-29" },
+  "readers": [],
   "field": "Machine learning",
   "level": 2,
   "summary": "A neural translation system works with a fixed list of words, but people keep using new ones: names, compounds and other built-up forms. A common repair was to look such words up in a dictionary. This paper asks whether the network can instead treat any word as a string of smaller pieces, and proposes a way to choose the pieces that is borrowed from data compression.",

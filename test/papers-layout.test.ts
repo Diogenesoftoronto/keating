@@ -314,6 +314,42 @@ describe("pictures", () => {
     // What the journal prints above the text is no part of it.
     expect(box.y).toBeGreaterThan(75);
   });
+
+  /** Lines of one paragraph that keep to `narrow` for a while and are as wide as the column before and after. */
+  const around = (x: number, y: number, narrow: { x: number; width: number }) => {
+    const top = set(prose(64, 4), x, y, 400);
+    const beside = set(prose(65, 7), narrow.x, top.next, narrow.width);
+    const below = set(prose(66, 5), x, beside.next, 400);
+    return { runs: [...top.runs, ...beside.runs, ...below.runs], from: top.next, to: beside.next };
+  };
+
+  test.each([["right", { x: 60, width: 220 }, 300], ["left", { x: 250, width: 210 }, 60]] as const)("text that goes round a figure on its %s is read as one text, and the figure is shown", (_, narrow, side) => {
+    const { runs, from, to } = around(60, 100, narrow);
+    const caption = set("Figure 1. What two groups kept after an hour of rest.", side, from + 70, 160, { size: 8 }).runs;
+    const drawn = [run("rested", side + 10, from + 20, 7, "sans"), run("read", side + 90, from + 40, 7, "sans")];
+    // On paper the two stand level, so a file may give them line by line.
+    const mixed = [...runs, ...drawn, ...caption].sort((a, b) => a.y - b.y || a.x - b.x);
+    const { blocks } = readLayout([page(1, mixed), page(2, set(prose(67, 20), 60, 100, 400).runs)])[0]!;
+    expect(blocks.filter((block) => block.kind === "paragraph").map((block) => block.text)).toEqual([prose(64, 4), prose(65, 7), prose(66, 5)]);
+    expect(blocks.find((block) => block.kind === "caption")!.text).toBe("Figure 1. What two groups kept after an hour of rest.");
+    const { box } = blocks.find((block) => block.kind === "figure")!;
+    expect(box.x + box.width > narrow.x + 6 && box.x < narrow.x + narrow.width - 6).toBe(false);
+    expect(box.y).toBeGreaterThan(from - 20);
+    expect(box.y + box.height).toBeLessThan(to);
+  });
+
+  test("a box at the foot of both columns comes after the text above it, not in the middle", () => {
+    const [left, right] = [60, 320];
+    const small = (seed: number, x: number) => set(prose(seed, 4), x, 520, 230, { size: 8 }).runs;
+    const text = (seed: number, x: number) => set(prose(seed, 8), x, 80, 230).runs;
+    const runs = [...text(73, left), run("How to rest", left, 500, 8, "bold"), ...small(74, left), ...text(75, right), ...small(76, right)];
+    const { blocks } = readLayout([page(1, runs), page(2, [...text(77, left), ...text(78, right)])])[0]!;
+    const order = [prose(73, 8), "How to rest", prose(74, 4), prose(76, 4)].map((words) => blocks.findIndex((block) => block.text.includes(words)));
+    const second = blocks.findIndex((block) => block.text.includes(prose(75, 8)));
+    expect(order.every((at) => at >= 0) && second >= 0).toBe(true);
+    expect(second).toBe(order[0]! + 1);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+  });
 });
 
 describe("the parts of a paper", () => {

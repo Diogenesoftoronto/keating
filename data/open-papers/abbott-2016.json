@@ -1,5 +1,7 @@
 {
   "key": "arxiv:1602.03837",
+  "writer": { "name": "Claude", "is": "model", "on": "2026-12-29" },
+  "readers": [],
   "field": "Physics",
   "level": 2,
   "summary": "Einstein’s theory says that masses in motion can send out ripples that stretch space, but by the time such a ripple reaches Earth the stretch is extremely small. This paper reports a signal that two detectors in the United States recorded on 14 September 2015. The authors ask what made it, and how to tell it from noise when no detector can be shielded from gravitational waves.",

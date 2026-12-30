@@ -1,5 +1,7 @@
 {
   "key": "doi:10.7554/elife.00471",
+  "writer": { "name": "Claude", "is": "model", "on": "2026-12-29" },
+  "readers": [],
   "field": "Molecular biology",
   "level": 3,
   "summary": "To change a chosen place in a genome, researchers first cut the DNA there, and earlier cutting tools needed a new protein to be engineered for each place. Bacteria have a defence in which one protein, Cas9, is led to its target by a piece of RNA. This paper asks whether that bacterial system can be made to work inside human cells, which nobody then knew.",

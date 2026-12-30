@@ -1,7 +1,7 @@
 {
 	"version": 1,
 	"title": "Open papers worth learning from",
-	"about": "Each paper here may be read, copied and shared by anyone. For each we say what it asks, what to know first and what you can explain afterwards, and we ask questions that its own words settle. An AI model wrote the descriptions and questions from the text of each paper, and a script found every passage they quote again on its page. No person has gone through them yet. The papers stay with their sources; the index holds only what was written about them.",
+	"about": "Each paper here may be read, copied and shared by anyone. For each we say what it asks, what to know first and what you can explain afterwards, and we ask questions that its own words settle. Each paper says who wrote these descriptions and questions, and which people have compared them with the paper. A script found every passage they quote again on its page. The papers stay with their sources; the index holds only what was written about them.",
 	"licence": {
 		"id": "cc-by-4.0",
 		"name": "CC BY 4.0",
@@ -154,7 +154,13 @@
 				"Why dual coding is a different idea from learning styles"
 			],
 			"code": [],
-			"questions": 10
+			"questions": 10,
+			"writer": {
+				"name": "Claude",
+				"is": "model",
+				"on": "2026-12-29"
+			},
+			"readers": []
 		},
 		{
 			"slug": "murre-2015",
@@ -199,7 +205,13 @@
 				"Why a bump after one day is no proof that sleep helps memory"
 			],
 			"code": [],
-			"questions": 10
+			"questions": 10,
+			"writer": {
+				"name": "Claude",
+				"is": "model",
+				"on": "2026-12-29"
+			},
+			"readers": []
 		},
 		{
 			"slug": "karpicke-2016",
@@ -245,7 +257,13 @@
 				"How a skill can raise test scores without changing what a method adds"
 			],
 			"code": [],
-			"questions": 9
+			"questions": 9,
+			"writer": {
+				"name": "Claude",
+				"is": "model",
+				"on": "2026-12-29"
+			},
+			"readers": []
 		},
 		{
 			"slug": "settles-2016",
@@ -290,7 +308,13 @@
 			"code": [
 				"https://github.com/duolingo/halflife-regression"
 			],
-			"questions": 10
+			"questions": 10,
+			"writer": {
+				"name": "Claude",
+				"is": "model",
+				"on": "2026-12-29"
+			},
+			"readers": []
 		},
 		{
 			"slug": "newton-2017",
@@ -335,7 +359,13 @@
 				"What an answer given at the end of a survey can and cannot show"
 			],
 			"code": [],
-			"questions": 10
+			"questions": 10,
+			"writer": {
+				"name": "Claude",
+				"is": "model",
+				"on": "2026-12-29"
+			},
+			"readers": []
 		},
 		{
 			"slug": "grinschgl-2021",
@@ -382,7 +412,13 @@
 				"What forcing one way of working can show that free choice cannot"
 			],
 			"code": [],
-			"questions": 10
+			"questions": 10,
+			"writer": {
+				"name": "Claude",
+				"is": "model",
+				"on": "2026-12-29"
+			},
+			"readers": []
 		},
 		{
 			"slug": "wang-2024",
@@ -431,7 +467,13 @@
 				"https://github.com/anatrindaderibeiro/tutorcopilot_analysis",
 				"https://github.com/rosewang2008/tutor-copilot"
 			],
-			"questions": 10
+			"questions": 10,
+			"writer": {
+				"name": "Claude",
+				"is": "model",
+				"on": "2026-12-29"
+			},
+			"readers": []
 		},
 		{
 			"slug": "becker-2025",
@@ -476,7 +518,13 @@
 				"Which settings the result can and cannot be carried over to"
 			],
 			"code": [],
-			"questions": 10
+			"questions": 10,
+			"writer": {
+				"name": "Claude",
+				"is": "model",
+				"on": "2026-12-29"
+			},
+			"readers": []
 		},
 		{
 			"slug": "carey-2020",
@@ -522,7 +570,13 @@
 				"How to carry what you read into your own work"
 			],
 			"code": [],
-			"questions": 10
+			"questions": 10,
+			"writer": {
+				"name": "Claude",
+				"is": "model",
+				"on": "2026-12-29"
+			},
+			"readers": []
 		},
 		{
 			"slug": "ioannidis-2005",
@@ -567,7 +621,13 @@
 				"What researchers and readers can do about it"
 			],
 			"code": [],
-			"questions": 9
+			"questions": 9,
+			"writer": {
+				"name": "Claude",
+				"is": "model",
+				"on": "2026-12-29"
+			},
+			"readers": []
 		},
 		{
 			"slug": "head-2015",
@@ -616,7 +676,13 @@
 				"What counting p-values from many papers cannot tell you"
 			],
 			"code": [],
-			"questions": 10
+			"questions": 10,
+			"writer": {
+				"name": "Claude",
+				"is": "model",
+				"on": "2026-12-29"
+			},
+			"readers": []
 		},
 		{
 			"slug": "jonas-2017",
@@ -662,7 +728,13 @@
 				"How far a test on a chip says anything about the brain"
 			],
 			"code": [],
-			"questions": 10
+			"questions": 10,
+			"writer": {
+				"name": "Claude",
+				"is": "model",
+				"on": "2026-12-29"
+			},
+			"readers": []
 		},
 		{
 			"slug": "sender-2016",
@@ -708,7 +780,13 @@
 				"Where these estimates could still be wrong"
 			],
 			"code": [],
-			"questions": 10
+			"questions": 10,
+			"writer": {
+				"name": "Claude",
+				"is": "model",
+				"on": "2026-12-29"
+			},
+			"readers": []
 		},
 		{
 			"slug": "mora-2011",
@@ -757,7 +835,13 @@
 				"Why the answer depends on what is meant by a species"
 			],
 			"code": [],
-			"questions": 10
+			"questions": 10,
+			"writer": {
+				"name": "Claude",
+				"is": "model",
+				"on": "2026-12-29"
+			},
+			"readers": []
 		},
 		{
 			"slug": "shattock-2024",
@@ -824,7 +908,13 @@
 			"code": [
 				"https://github.com/WorldHealthOrganization/epi50-vaccine-impact"
 			],
-			"questions": 10
+			"questions": 10,
+			"writer": {
+				"name": "Claude",
+				"is": "model",
+				"on": "2026-12-29"
+			},
+			"readers": []
 		},
 		{
 			"slug": "prior-2008",
@@ -871,7 +961,13 @@
 				"What passing would and would not say about an animal’s mind"
 			],
 			"code": [],
-			"questions": 10
+			"questions": 10,
+			"writer": {
+				"name": "Claude",
+				"is": "model",
+				"on": "2026-12-29"
+			},
+			"readers": []
 		},
 		{
 			"slug": "kohda-2019",
@@ -922,7 +1018,13 @@
 				"How the authors read their own observations, and why"
 			],
 			"code": [],
-			"questions": 10
+			"questions": 10,
+			"writer": {
+				"name": "Claude",
+				"is": "model",
+				"on": "2026-12-29"
+			},
+			"readers": []
 		},
 		{
 			"slug": "ashton-2014",
@@ -978,7 +1080,13 @@
 				"Where the evidence stops"
 			],
 			"code": [],
-			"questions": 10
+			"questions": 10,
+			"writer": {
+				"name": "Claude",
+				"is": "model",
+				"on": "2026-12-29"
+			},
+			"readers": []
 		},
 		{
 			"slug": "abbott-2016",
@@ -1023,7 +1131,13 @@
 				"How one recorded signal can be used to test a theory"
 			],
 			"code": [],
-			"questions": 10
+			"questions": 10,
+			"writer": {
+				"name": "Claude",
+				"is": "model",
+				"on": "2026-12-29"
+			},
+			"readers": []
 		},
 		{
 			"slug": "kaptchuk-2010",
@@ -1077,7 +1191,13 @@
 				"What a small trial of three weeks can and cannot settle"
 			],
 			"code": [],
-			"questions": 10
+			"questions": 10,
+			"writer": {
+				"name": "Claude",
+				"is": "model",
+				"on": "2026-12-29"
+			},
+			"readers": []
 		},
 		{
 			"slug": "recovery-2021",
@@ -1122,7 +1242,13 @@
 				"Why some patients were kept out of the comparison, and what that means for them"
 			],
 			"code": [],
-			"questions": 10
+			"questions": 10,
+			"writer": {
+				"name": "Claude",
+				"is": "model",
+				"on": "2026-12-29"
+			},
+			"readers": []
 		},
 		{
 			"slug": "bartos-2023",
@@ -1215,7 +1341,13 @@
 				"What could have misled this experiment, and what the authors did about it"
 			],
 			"code": [],
-			"questions": 10
+			"questions": 10,
+			"writer": {
+				"name": "Claude",
+				"is": "model",
+				"on": "2026-12-29"
+			},
+			"readers": []
 		},
 		{
 			"slug": "dingemanse-2013",
@@ -1262,7 +1394,13 @@
 				"What kinds of explanation there are when unrelated languages sound alike"
 			],
 			"code": [],
-			"questions": 10
+			"questions": 10,
+			"writer": {
+				"name": "Claude",
+				"is": "model",
+				"on": "2026-12-29"
+			},
+			"readers": []
 		},
 		{
 			"slug": "hallmann-2017",
@@ -1318,7 +1456,13 @@
 				"What such a test can settle, and what it leaves open"
 			],
 			"code": [],
-			"questions": 10
+			"questions": 10,
+			"writer": {
+				"name": "Claude",
+				"is": "model",
+				"on": "2026-12-29"
+			},
+			"readers": []
 		},
 		{
 			"slug": "sennrich-2015",
@@ -1364,7 +1508,13 @@
 			"code": [
 				"https://github.com/rsennrich/subword-nmt"
 			],
-			"questions": 10
+			"questions": 10,
+			"writer": {
+				"name": "Claude",
+				"is": "model",
+				"on": "2026-12-29"
+			},
+			"readers": []
 		},
 		{
 			"slug": "wei-2022",
@@ -1414,7 +1564,13 @@
 				"What a better score does and does not show about whether a model reasons"
 			],
 			"code": [],
-			"questions": 10
+			"questions": 10,
+			"writer": {
+				"name": "Claude",
+				"is": "model",
+				"on": "2026-12-29"
+			},
+			"readers": []
 		},
 		{
 			"slug": "wilson-2017",
@@ -1463,7 +1619,13 @@
 				"Why advice that suits large software teams may not suit a newcomer"
 			],
 			"code": [],
-			"questions": 10
+			"questions": 10,
+			"writer": {
+				"name": "Claude",
+				"is": "model",
+				"on": "2026-12-29"
+			},
+			"readers": []
 		},
 		{
 			"slug": "harris-2020",
@@ -1533,7 +1695,13 @@
 				"What it means for another kind of array to work with NumPy’s functions"
 			],
 			"code": [],
-			"questions": 10
+			"questions": 10,
+			"writer": {
+				"name": "Claude",
+				"is": "model",
+				"on": "2026-12-29"
+			},
+			"readers": []
 		},
 		{
 			"slug": "jinek-2013",
@@ -1583,7 +1751,13 @@
 				"Why a tool aimed by RNA is easier to aim anew than one built from protein"
 			],
 			"code": [],
-			"questions": 10
+			"questions": 10,
+			"writer": {
+				"name": "Claude",
+				"is": "model",
+				"on": "2026-12-29"
+			},
+			"readers": []
 		}
 	]
 }

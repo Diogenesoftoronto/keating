@@ -1,5 +1,7 @@
 {
   "key": "doi:10.1371/journal.pone.0078273",
+  "writer": { "name": "Claude", "is": "model", "on": "2026-12-29" },
+  "readers": [],
   "field": "Linguistics",
   "level": 2,
   "summary": "Words for the same thing usually sound nothing alike across languages: a dog is chien in French and inu in Japanese. Yet the little “Huh?” that asks someone to say something again looked surprisingly similar in published accounts of many languages. Written sources say little about how such words really sound, so the authors studied it in recordings of everyday talk in ten languages, and asked whether it is a word at all and why it sounds as it does.",

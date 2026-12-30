@@ -1,5 +1,7 @@
 {
   "key": "doi:10.1371/journal.pone.0015591",
+  "writer": { "name": "Claude", "is": "model", "on": "2026-12-29" },
+  "readers": [],
   "field": "Medicine",
   "level": 1,
   "summary": "People given a dummy pill often report feeling better, and it is widely believed that this works only if they think the pill may be real. That would leave a doctor to choose between the effect and honesty. Testing it is awkward, because a person who is told the truth cannot be kept from knowing it. This trial gave people with irritable bowel syndrome either pills openly called placebo or no pills, for three weeks.",

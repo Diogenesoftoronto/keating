@@ -331,7 +331,10 @@ function readWraps(lines: readonly Line[], columns: readonly Column[], body: Sty
       if (!onRight && (middle > column.left + 0.4 * width || !own.some((line) => line !== caption && near(line.x, caption.x, 0.3 * line.size) && line.y > caption.y && line.y - caption.y < 1.5 * line.size))) continue;
       // The text keeps to its side between one line that fills the column and the next.
       const full = text.filter((line) => atLeft(line) && line.right > (onRight ? caption.x : caption.right + 4 * body.size)).map((line) => line.y);
-      const [from, to] = [Math.max(-Infinity, ...full.filter((y) => y < caption.y)), Math.min(Infinity, ...full.filter((y) => y > caption.y))];
+      const last = Math.max(-Infinity, ...full.filter((y) => y < caption.y));
+      // The paragraph above such a figure may end in a short line. That one is still text.
+      const tail = onRight ? undefined : text.find((line) => atLeft(line) && line.y > last && line.y - last < 1.5 * body.size && line.y < caption.y - 1.5 * body.size);
+      const [from, to] = [tail?.y ?? last, Math.min(Infinity, ...full.filter((y) => y > caption.y))];
       const between = (line: Line) => line.y > from && line.y < to;
       const beside = text.filter((line) => between(line) && (onRight ? atLeft(line) : line.x > caption.right && line.right > column.left + 0.8 * width));
       if (beside.length < 4) continue;
@@ -427,7 +430,10 @@ function readPanel(drafts: readonly Draft[], body: Style): ReadonlySet<Draft> | 
   const text = placed.filter((draft) => !own(draft) && isBody(draft, body) && words(draft).length > 60);
   const onTop = text.length > 0 && Math.min(...text.map(top)) > last - 2;
   if (!onTop && !(text.length > 0 && Math.max(...text.map(foot)) < first + 2)) return undefined;
-  const panel = placed.filter((draft) => onTop ? foot(draft) <= last : top(draft) >= first);
+  const lowest = Math.max(...text.map(foot));
+  // The title of a box at the foot stands above it, too short to be told by its type.
+  const begins = Math.min(first, ...placed.filter((draft) => foot(draft) <= first + 2 && first - foot(draft) < 2 * body.size && top(draft) > lowest + body.size).map(top));
+  const panel = placed.filter((draft) => onTop ? foot(draft) <= last : top(draft) >= begins);
   return new Set(panel.map((draft) => draft.column)).size > 1 && panel.reduce((sum, draft) => sum + words(draft).length, 0) > 400 ? new Set(panel) : undefined;
 }
 

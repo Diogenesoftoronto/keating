@@ -1,5 +1,7 @@
 {
   "key": "doi:10.1371/journal.pone.0120644",
+  "writer": { "name": "Claude", "is": "model", "on": "2026-12-29" },
+  "readers": [],
   "field": "Psychology of learning",
   "level": 1,
   "summary": "In 1880 Hermann Ebbinghaus learned lists of nonsense syllables, waited, and timed how long it took to learn them again. His forgetting curve is in every textbook, yet it comes from one man's memory. Here a student repeats the experiment, with some 70 hours of learning spread over 75 days and gaps from twenty minutes to a month, to see whether the curve comes back.",

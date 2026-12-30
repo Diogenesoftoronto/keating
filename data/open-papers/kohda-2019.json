@@ -1,5 +1,7 @@
 {
   "key": "doi:10.1371/journal.pbio.3000021",
+  "writer": { "name": "Claude", "is": "model", "on": "2026-12-29" },
+  "readers": [],
   "field": "Animal cognition",
   "level": 2,
   "summary": "Passing the mirror and mark test is often read as a sign of self-awareness, and it was designed for animals with hands and faces like ours. The authors put a small fish, the cleaner wrasse, which lives by picking parasites off other fish, through a version of the test. Then they ask what the outcome means for the test itself.",

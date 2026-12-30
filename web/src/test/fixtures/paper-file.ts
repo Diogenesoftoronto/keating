@@ -107,7 +107,7 @@ export const BREAKS_PAGES = typeset({ title: BREAKS.title, authors: BREAKS.autho
 
 /** What somebody who read it would write about it for the open index. */
 export const BREAKS_CARD: PaperCard = {
-	key: "arxiv:2601.00001", field: "Psychology of learning", level: 1, summary: "People forget parts of a route soon after they learn it. This study asks whether what you do in the first ten minutes matters.",
+	key: "arxiv:2601.00001", writer: { name: "Claude", is: "model", on: "2026-12-29" }, readers: [], field: "Psychology of learning", level: 1, summary: "People forget parts of a route soon after they learn it. This study asks whether what you do in the first ten minutes matters.",
 	before: ["What a control group is for"], after: ["Why the story had to be easy", "Why the judges did not know who had rested", "What a test after one hour cannot show"],
 	about: { who: "Two people who study how visitors learn a village.", why: "Rest had helped people to keep lists of words, and nobody had tried a map." },
 	sections: { Method: "Says who did what in the ten minutes, and how the drawings were counted." },

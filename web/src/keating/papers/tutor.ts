@@ -66,11 +66,12 @@ export function paperPrompt(host: Pick<PaperTutorHost, "paper">, stance: PaperSt
 	const { title, authors, year, venue } = paper.meta;
 	const pages = paper.pages.map(pageForTutor).join("\n\n");
 	const whole = pages.length <= WHOLE;
+	const scanned = !paper.pages.some((page) => page.blocks.some((block) => isWritten(block) && block.kind !== "note"));
 	return `## This conversation is about one paper
 
 The learner has a paper open beside this chat: "${title.replace(/\s+/g, " ").slice(0, 300)}"${authors.length ? `, by ${authorLine(authors)}` : ""}${year ? `, ${year}` : ""}${venue ? `, ${venue}` : ""}. Help them understand it well enough to explain it, question it and use it.
 
-### Say only what the paper shows
+${scanned ? "### You cannot read this file\nIt holds pictures of its pages and no text. The learner can see them; you cannot. Say so as soon as they ask what it says, and never fill the gap from memory. Work with what they type or read out to you.\n\n" : ""}### Say only what the paper shows
 - Every claim about this paper rests on its text${whole ? ", which is given below" : ". It is too long to give here, so read the pages with read_pages or find them with search_paper before you describe them"}. You may know the paper from elsewhere: the copy on screen decides.
 - Cite the page right after each claim, as [p. 4]. Only pages 1 to ${paper.pages.length} exist. Each citation becomes a link that opens the page.
 - The learner sees formulas as the page prints them. You see their letters, often out of order and without fraction lines. Say so when you had to rebuild one, and ask them to compare it with the page.

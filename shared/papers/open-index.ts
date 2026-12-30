@@ -13,6 +13,11 @@ export const INDEX_VERSION = 1;
 /** Who a paper is for: 1 is a good first paper, 2 helps from some background, 3 is written for people of the field. */
 export type PaperLevel = 1 | 2 | 3;
 
+/** Who wrote what is said about a paper, and the day. */
+export interface CardWriter { name: string; is: "model" | "person"; on: string }
+/** A person who read the card with the paper beside them, and the day. */
+export interface CardReader { name: string; on: string }
+
 export interface IndexedPaper {
   /** Name of the paper's folder. */
   slug: string;
@@ -44,6 +49,9 @@ export interface IndexedPaper {
   code: string[];
   /** How many questions `questions.json` holds. */
   questions: number;
+  writer: CardWriter;
+  /** Empty until a person has read the card against the paper. A program that looks up quotes is no reader. */
+  readers: CardReader[];
 }
 
 export interface PaperGroup {
@@ -95,11 +103,15 @@ const isKey: Check = (value) => {
 const page = integer(1, 2000);
 const licence = { id: text(40), name: text(60), url: isWebAddress };
 
+export const isWriter: Check = shape({ name: text(80), is: oneOf(["model", "person"]), on: isDay });
+export const isReaders: Check = list(shape({ name: text(80), on: isDay }), 20);
+
 const indexed = shape({
   slug: isSlug, key: isKey, also: list(isKey, 6), title: text(400), authors: list(text(200), 1200, 1), year: integer(1500, 2200), venue: text(300), field: text(80), summary: words(900),
   licence: shape({ ...licence, readAt: isWebAddress, checked: isDay }), source: isWebAddress,
   pdf: shape({ url: isWebAddress, bytes: integer(1000), sha256: (value) => typeof value === "string" && /^[0-9a-f]{64}$/.test(value) }),
   pages: page, words: integer(100), level: oneOf([1, 2, 3]), before: list(words(200), 6), after: list(words(300), 6, 1), code: list(isWebAddress, 4), questions: integer(0, 100),
+  writer: isWriter, readers: isReaders,
 });
 const index = shape({
   version: isVersion, title: text(120), about: words(600), licence: shape(licence), checked: isDay,
@@ -169,4 +181,12 @@ export function validateQuestions(value: unknown): value is PaperQuestions {
   const { questions } = value as PaperQuestions;
   return unique(questions.map((entry) => entry.id)) && questions.every((entry) => entry.id === entry.question.id && answerResolves(entry.question)
     && (entry.kind === "passage" || entry.kind === "place") === (entry.section !== undefined));
+}
+
+/** Who wrote a card and who has gone through it, in the words that stand beside everything it says. */
+export function sayWho({ writer, readers }: Pick<IndexedPaper, "writer" | "readers">): string {
+  const wrote = writer.is === "model" ? `An AI model, ${writer.name}, wrote this card from the text of the paper.` : `${writer.name} wrote this card.`;
+  const names = readers.map((reader) => reader.name);
+  const read = names.length ? `${names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0]} compared it with the paper${names.length > 1 ? ", most recently" : ""} on ${readers.map((reader) => reader.on).sort().at(-1)}.` : writer.is === "model" ? "No person has read it with the paper beside them yet." : "Nobody else has read it with the paper beside them yet.";
+  return `${wrote} ${read}`;
 }
