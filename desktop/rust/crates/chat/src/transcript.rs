@@ -340,6 +340,7 @@ fn thoughts(
                 .small()
                 .glyph(Glyph::Bulb)
                 .after(if is_open { Glyph::Chevu } else { Glyph::Chev })
+                .expanded(is_open)
                 .on_click(cx.listener(move |chat, _, _, cx| {
                     if !chat.open_thoughts.remove(&key) {
                         chat.open_thoughts.insert(key);
