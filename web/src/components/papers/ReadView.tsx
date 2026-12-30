@@ -93,8 +93,11 @@ export function ReadView({ side, onSide, zoom, onZoom, at, onAt, place, going, c
 	const scrollTo = useCallback((page: number, block: number | undefined, from: number) => {
 		const box = scroller.current!;
 		const inText = side === "text";
-		const node = document.getElementById(inText && block !== undefined ? blockId(page, block) : pageId(page));
+		const paragraph = inText && block !== undefined ? document.getElementById(blockId(page, block)) : null;
+		const node = paragraph ?? document.getElementById(pageId(page));
 		if (!node) return;
+		// A place kept from before the text was laid out anew may name a paragraph that is gone. Its page is still there.
+		if (inText && block !== undefined && !paragraph) from = 8;
 		const down = !inText && block !== undefined ? node.getBoundingClientRect().height * depthOf(pages[page - 1]!, block) : 0;
 		box.scrollTop += node.getBoundingClientRect().top + down - box.getBoundingClientRect().top - from;
 		ours.current = box.scrollTop;

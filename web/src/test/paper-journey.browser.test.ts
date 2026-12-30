@@ -104,6 +104,29 @@ test.concurrent("someone who is not signed in pastes a link, guesses, reads, ans
 	await back.close();
 });
 
+test.concurrent("a place whose paragraph is gone since the text was laid out anew opens at its page", async () => {
+	const opened = await visit("/papers/arxiv/2601.00001?view=read");
+	await readTo(opened, "2 Method");
+	await opened.pass(60_000);
+	const away = await opened.later("/away", MONDAY + HOUR);
+	await away.page.evaluate(() => new Promise<void>((resolve, reject) => {
+		const request = indexedDB.open("keating-papers");
+		request.onsuccess = () => {
+			const rows = request.result.transaction("progress", "readwrite").objectStore("progress");
+			rows.getAll().onsuccess = ({ target }) => {
+				const [row] = (target as IDBRequest<object[]>).result;
+				rows.put({ ...row, place: { section: "3-what-came-of-it", page: 3, block: 400 } }).onsuccess = () => { request.result.close(); resolve(); };
+			};
+		};
+		request.onerror = () => reject(request.error);
+	}));
+	const back = await away.later("/papers/arxiv/2601.00001?view=read", MONDAY + 26 * HOUR);
+	await back.page.locator(".pp-place", { hasText: "p. 3 of 3" }).waitFor();
+	await back.page.getByRole("region", { name: "Where you stopped" }).getByText("You stopped in References, p. 3.").waitFor();
+	expect(back.problems).toEqual([]);
+	await back.close();
+});
+
 test.concurrent("the whole paper in their own words stays on the device of someone who is not signed in", async () => {
 	const opened = await visit("/papers/arxiv/2601.00001?view=check");
 	const { page } = opened;
@@ -124,9 +147,10 @@ test.concurrent("with a key of one's own the tutor starts beside the text, and n
 	const opened = await visit("/papers/arxiv/2601.00001", { key: true });
 	await opened.page.getByRole("heading", { level: 1, name: BREAKS.title }).waitFor();
 	expect(opened.asked).not.toContain("/tutor");
+	const starts = opened.page.waitForRequest("**/tutor");
 	await press(opened, "Read it");
 	await opened.page.getByText("The tutor").waitFor();
-	expect(opened.asked).toContain("/tutor");
+	await starts;
 	await opened.close();
 });
 

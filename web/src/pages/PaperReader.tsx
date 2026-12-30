@@ -57,7 +57,9 @@ function Workspace({ paper, opened, state, search, go }: { paper: OpenPaper; ope
 	/** They have been in the text before, so they go back to it. */
 	const begun = Object.keys(opened.read).length > 0 || (opened.place !== undefined && (opened.place.page > 1 || opened.place.block > 3));
 	const view: PaperView = search.view ?? (search.page || own || begun ? "read" : "about");
-	const start = opened.place && Math.max(0, paper.sections.findIndex((section) => section.id === opened.place!.section));
+	const kept = opened.place && paper.sections.findIndex((section) => section.id === opened.place!.section);
+	// The text may have been laid out anew since, and its sections named otherwise.
+	const start = opened.place && (kept! < 0 ? sectionAt(paper.sections, opened.place.page, opened.place.block) : kept);
 	const [side, setSide] = useState<Side>(paper.scanned ? "page" : "text");
 	const [zoom, setZoom] = useState(1);
 	const [at, setAt] = useState<At>({ page: opened.place?.page ?? 1, section: start ?? 0 });
