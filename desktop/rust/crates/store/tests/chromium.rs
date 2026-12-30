@@ -1,6 +1,7 @@
-//! Reads a profile that Electron 44 wrote (Chromium 152), packed in
-//! `tests/files/profile.pack`. It was started twice. The first part of the
-//! database `tables` lies in a table, and what came later in the log.
+//! Reads a profile that Electron wrote. It was started twice. The first part of
+//! the database `tables` lies in a table, and what came later in the log.
+
+mod profile;
 
 use std::{
     fs,
@@ -18,24 +19,11 @@ use keating_store::chromium::{
 };
 use serde_json::{Value, json};
 
-/// The profile, unpacked for this run: after its length each file has its path and its content.
+/// The profile, unpacked for this run.
 fn profile() -> &'static Path {
     static FOLDER: LazyLock<PathBuf> = LazyLock::new(|| {
         let folder = tempfile::tempdir().unwrap().keep();
-        let pack = fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/files/profile.pack")).unwrap();
-        let pack = snap::raw::Decoder::new().decompress_vec(&pack).unwrap();
-        let mut rest = pack.as_slice();
-        let mut part = || {
-            let (length, after) = rest.split_first_chunk::<4>()?;
-            let (part, after) = after.split_at(u32::from_le_bytes(*length) as usize);
-            rest = after;
-            Some(part.to_vec())
-        };
-        while let Some(path) = part() {
-            let path = folder.join(String::from_utf8(path).unwrap());
-            fs::create_dir_all(path.parent().unwrap()).unwrap();
-            fs::write(path, part().unwrap()).unwrap();
-        }
+        profile::unpack("profile.pack", "", &folder);
         folder
     });
     &FOLDER

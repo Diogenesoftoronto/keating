@@ -4314,6 +4314,7 @@ dependencies = [
 name = "keating-store"
 version = "0.0.0"
 dependencies = [
+ "base64 0.23.1",
  "getrandom 0.4.4",
  "keating-cases",
  "keating-contracts",

@@ -5,6 +5,7 @@
 //! (`writer`), and what a screen shows is in memory. Provider keys and sign-ins
 //! are not in the store: `keating_core::credentials` keeps them.
 
+mod checkpoint;
 pub mod chromium;
 #[cfg(feature = "fake")]
 pub mod fake;
@@ -211,6 +212,7 @@ impl Inner {
         let importer = Importer {
             profile: self.data.path().to_owned(),
             writer: self.writer.clone(),
+            sessions: self.sessions.clone(),
             learning: self.learning.clone(),
             settings: self.settings.clone(),
         };
