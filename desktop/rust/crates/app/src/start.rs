@@ -77,7 +77,8 @@ fn open() -> Result<()> {
     };
     let runtime = Runtime::new().map_err(Failure::hidden)?;
     let guard = runtime.enter();
-    let plan = Plan::new(&Resources::new(resources()), data.clone(), environment::own());
+    let resources = Resources::new(resources());
+    let plan = Plan::new(&resources, data.clone(), environment::own());
     let keyring = KeyringChoice::System(SystemKeyring::new(APP, data.path().to_owned()));
     let store = Store::open(plan, keyring);
     drop(guard);
@@ -89,6 +90,7 @@ fn open() -> Result<()> {
     app.run(move |cx| {
         keating_kit::init(Choices::default(), cx);
         keating_frame::init(store, answers, SCREENS, handle, cx);
+        keating_screen_papers::init(&resources, &data, cx);
         cx.on_action(|_: &Quit, cx| cx.quit());
         cx.on_action(|_: &CloseWindow, cx| {
             if let Some(window) = cx.active_window() {
