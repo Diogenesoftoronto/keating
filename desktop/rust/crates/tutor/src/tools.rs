@@ -10,15 +10,14 @@ use std::{
     sync::{Arc, LazyLock},
 };
 
-use keating_core::failure::{Result, told};
+use keating_core::failure::Result;
 use keating_store::Store;
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use crate::{
-    answers::Boxed,
     ask::ToolText,
-    tool::{Call, Outcome, Risk, Tool},
+    tool::{self, Call, Risk, Tool},
 };
 
 mod grading;
@@ -41,44 +40,14 @@ static RECORDED: LazyLock<HashMap<String, Recorded>> = LazyLock::new(|| {
     file.tools.into_iter().map(|tool| (tool.text.name.clone(), tool)).collect()
 });
 
-/// A tool made of its recorded words and a function that answers with a text.
-struct Written<T, R> {
-    recorded: &'static Recorded,
-    /// What it works with.
-    on: T,
-    run: fn(T, Call) -> R,
-}
-
-fn written<T, R>(name: &str, on: &T, run: fn(T, Call) -> R) -> Arc<dyn Tool>
+/// The tool with this name in the web app, done by a Rust function.
+fn recorded<T, R>(name: &str, on: &T, run: fn(T, Call) -> R) -> Arc<dyn Tool>
 where
     T: Clone + Send + Sync + 'static,
     R: Future<Output = Result<String>> + Send + 'static,
 {
-    Arc::new(Written { recorded: &RECORDED[name], on: on.clone(), run })
-}
-
-impl<T, R> Tool for Written<T, R>
-where
-    T: Clone + Send + Sync + 'static,
-    R: Future<Output = Result<String>> + Send + 'static,
-{
-    fn text(&self) -> &ToolText {
-        &self.recorded.text
-    }
-
-    fn risk(&self) -> Risk {
-        self.recorded.risk
-    }
-
-    fn run(self: Arc<Self>, call: Call) -> Boxed<'static, Result<Outcome>> {
-        Box::pin(async move {
-            let text = (self.run)(self.on.clone(), call).await?;
-            if text.trim().is_empty() {
-                return Err(told("Tool returned an empty result."));
-            }
-            Ok(Outcome::text(&text).with_details(json!({ "tool": self.recorded.text.name })))
-        })
-    }
+    let Recorded { text, risk } = &RECORDED[name];
+    tool::from_function(text.clone(), *risk, on.clone(), run)
 }
 
 /// Data that a tool hands to a screen inside its text, as the web app marks it: a JSON text in a JSON text.
@@ -89,12 +58,12 @@ fn marked(name: &str, data: &Value) -> String {
 /// The tools of a plain lesson. They write into the learner's records.
 pub fn of_a_lesson(store: &Store) -> Vec<Arc<dyn Tool>> {
     vec![
-        written("feedback", store, grading::feedback),
-        written("grade_quiz", store, grading::grade_quiz),
-        written("grade_question_checks", store, grading::grade_question_checks),
-        written("remember_learner_profile", store, learner::remember),
-        written("set_learner_goal", store, learner::set_goal),
-        written("update_goal_step", store, learner::update_goal_step),
+        recorded("feedback", store, grading::feedback),
+        recorded("grade_quiz", store, grading::grade_quiz),
+        recorded("grade_question_checks", store, grading::grade_question_checks),
+        recorded("remember_learner_profile", store, learner::remember),
+        recorded("set_learner_goal", store, learner::set_goal),
+        recorded("update_goal_step", store, learner::update_goal_step),
     ]
 }
 
@@ -103,6 +72,7 @@ mod tests {
     use keating_cases::{gives, hold};
     use keating_store::fake::Memory;
     use regex::Regex;
+    use serde_json::json;
 
     use super::*;
     use crate::{arguments, tool::Trust};

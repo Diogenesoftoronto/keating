@@ -63,11 +63,27 @@ impl Learner {
 }
 
 /// What the tutor can do here besides talking.
-#[derive(Debug, Clone, Default)]
+#[derive(Clone, Default)]
 pub struct Surroundings {
     pub can_speak: bool,
     /// The folder that its tools can look into and change.
     pub workspace: Option<String>,
+    /// What the conversation is about, when a screen shows it.
+    pub beside: Option<Arc<dyn Beside>>,
+}
+
+/// Something that a conversation stands beside, such as a paper or a repository.
+pub trait Beside: Send + Sync {
+    /// Its part of the system prompt, asked for at each message of the learner.
+    /// Words of strangers in it must be marked as quoted, with nothing in them
+    /// that looks like the end of the quotation.
+    fn prompt(&self) -> String;
+
+    /// The tools that read it.
+    fn tools(&self) -> Vec<Arc<dyn Tool>>;
+
+    /// The names of the general tools that stay useful beside it. Without a list all of them stay.
+    fn keeps(&self) -> Option<&'static [&'static str]>;
 }
 
 /// The system prompt.
@@ -86,6 +102,7 @@ pub fn system(learner: &Learner, here: &Surroundings) -> String {
     sections.push(LESSON_LANGUAGE.trim_end().to_owned());
     sections.extend(learner.records.as_ref().map(Records::for_prompt));
     sections.extend(here.workspace.as_deref().map(about_workspace));
+    sections.extend(here.beside.as_ref().map(|subject| subject.prompt()));
     sections.join("\n\n")
 }
 
@@ -149,7 +166,14 @@ impl Desk for LessonDesk {
                 }
             }
             let learner = Learner { records: records.clone(), ..Learner::told(self.store.settings()) };
-            Ok(Brief { system: system(&learner, &self.here), tools: self.tools.clone() })
+            let mut tools = self.tools.clone();
+            if let Some(subject) = &self.here.beside {
+                if let Some(names) = subject.keeps() {
+                    tools.retain(|tool| names.contains(&&*tool.text().name));
+                }
+                tools.splice(0..0, subject.tools());
+            }
+            Ok(Brief { system: system(&learner, &self.here), tools })
         })
     }
 }
@@ -161,6 +185,10 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::{
+        ask::ToolText,
+        tool::{self, Risk},
+    };
 
     #[test]
     fn the_tutor_is_told_what_the_web_app_tells_it() {
@@ -184,8 +212,11 @@ mod tests {
                     profile: parts["profile"].clone(),
                     records: parts.get("records").map(|_| records),
                 };
-                let workspace = parts["workspace"].as_str().map(str::to_owned);
-                let here = Surroundings { can_speak: parts["speech"] == true, workspace };
+                let here = Surroundings {
+                    can_speak: parts["speech"] == true,
+                    workspace: parts["workspace"].as_str().map(str::to_owned),
+                    beside: parts["beside"].as_str().map(|text| Arc::new(Paper(text.to_owned(), None)) as _),
+                };
                 let long = [
                     ("{persona}", PERSONA),
                     ("{protocol}", trim(PROTOCOL)),
@@ -197,6 +228,37 @@ mod tests {
             }
             _ => panic!("{call} is not written in Rust"),
         });
+    }
+
+    /// Its part of the prompt, and the general tools that stay.
+    struct Paper(String, Option<&'static [&'static str]>);
+
+    impl Beside for Paper {
+        fn prompt(&self) -> String {
+            self.0.clone()
+        }
+
+        fn tools(&self) -> Vec<Arc<dyn Tool>> {
+            let text = ToolText { name: "read_pages".into(), description: String::new(), parameters: json!({}) };
+            vec![tool::from_function(text, Risk::Informational, (), |(), _| async { Ok("A page.".to_owned()) })]
+        }
+
+        fn keeps(&self) -> Option<&'static [&'static str]> {
+            self.1
+        }
+    }
+
+    #[tokio::test]
+    async fn beside_a_paper_its_own_tools_come_first_and_only_useful_ones_stay() {
+        let folder = tempfile::tempdir().unwrap();
+        let store = keating_store::fake::open(folder.path());
+        let names = async |keeps| {
+            let here = Surroundings { beside: Some(Arc::new(Paper(String::new(), keeps))), ..Surroundings::default() };
+            let tools = desk(store.clone(), "lesson", here).brief().await.unwrap().tools;
+            tools.iter().map(|tool| tool.text().name.clone()).collect::<Vec<_>>()
+        };
+        assert_eq!(names(Some(&["feedback", "unknown"])).await, ["read_pages", "feedback"]);
+        assert_eq!(names(None).await.len(), 1 + tools::of_a_lesson(&store).len());
     }
 
     /// What the tutor is told now.
