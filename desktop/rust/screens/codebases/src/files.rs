@@ -3,8 +3,8 @@
 use std::{collections::HashMap, rc::Rc, time::Duration};
 
 use gpui::{
-    AnyElement, Context, Entity, IntoElement, Pixels, Point, Render, Role, SharedString, Task, Window, div, prelude::*,
-    px, relative,
+    AnyElement, App, Context, Entity, IntoElement, Pixels, Point, Render, Role, SharedString, Task, Window, div,
+    prelude::*, px, relative,
 };
 use keating_frame::{browse, sentence};
 use keating_kit::{
@@ -20,7 +20,7 @@ use crate::{
     data::{FileText, Note, RowKind, Spot, Tree, TreeRow},
     dress::{Reading as _, scrolls, title, way},
     inline::spans,
-    panes::panes,
+    panes::{page, panes},
     study::Go,
     tree::{FileTree, TreeEvent},
 };
@@ -47,10 +47,15 @@ enum Shown {
     },
 }
 
-pub(crate) struct FilesPage {
+/// What stands in the head of a file in place of its path.
+pub type Lead = Rc<dyn Fn(&mut Window, &mut App) -> AnyElement>;
+
+/// The files, or on the map only the one that is open, with its note.
+pub struct FilesPage {
     study: Entity<Study>,
     go: Go,
-    tree: Entity<FileTree>,
+    tree: Option<Entity<FileTree>>,
+    lead: Option<Lead>,
     shown: Shown,
     /// Where the study was when this page last followed it.
     here: Option<Address>,
@@ -64,7 +69,23 @@ pub(crate) struct FilesPage {
     _noting: Option<Task<()>>,
 }
 
+/// The links of a page on the map. What leads to code opens it there.
+pub fn goes_on_map(study: &Entity<Study>) -> Go {
+    let (study, go) = (study.downgrade(), Study::goes(study));
+    std::sync::Arc::new(move |address, window, cx| match Address::read(address) {
+        Some(Address::Code(spot)) => {
+            study.update(cx, |study, cx| study.go(Address::Map(spot), cx)).ok();
+        }
+        _ => go(address, window, cx),
+    })
+}
+
 impl FilesPage {
+    /// Files as the deepest level of the map: it follows `map:` addresses, and so do the links in it.
+    pub fn on_map(study: &Entity<Study>, lead: Lead, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        Self::with(study, None, Some(lead), window, cx)
+    }
+
     pub(crate) fn new(study: &Entity<Study>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let tree = cx.new(|cx| FileTree::new(study, window, cx));
         cx.subscribe(&tree, |page, _, event: &TreeEvent, cx| {
@@ -74,6 +95,16 @@ impl FilesPage {
             page.study.update(cx, |study, cx| study.go(Address::Code(spot), cx));
         })
         .detach();
+        Self::with(study, Some(tree), None, window, cx)
+    }
+
+    fn with(
+        study: &Entity<Study>,
+        tree: Option<Entity<FileTree>>,
+        lead: Option<Lead>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         cx.observe_in(study, window, |page, _, window, cx| page.follow(window, cx)).detach();
         cx.subscribe_in(study, window, |page, _, event: &StudyEvent, window, cx| match event {
             StudyEvent::Moved => {
@@ -87,8 +118,9 @@ impl FilesPage {
         .detach();
         let mut page = Self {
             study: study.clone(),
-            go: Study::goes(study),
+            go: if lead.is_some() { goes_on_map(study) } else { Study::goes(study) },
             tree,
+            lead,
             shown: Shown::Nothing,
             here: None,
             places: HashMap::new(),
@@ -111,8 +143,12 @@ impl FilesPage {
             return;
         }
         match &here {
+            Address::Map(spot) if self.lead.is_some() => self.open(spot.clone(), window, cx),
+            _ if self.lead.is_some() => return,
             Address::Code(spot) => self.open(spot.clone(), window, cx),
-            Address::Part(path) => self.open_folder(path.clone(), window, cx),
+            Address::Part(path) if crate::workspace::view_of(&here).path == "files" => {
+                self.open_folder(path.clone(), window, cx);
+            }
             Address::View(_) if matches!(self.shown, Shown::Nothing) => {}
             // Back on this page: what was open is still there.
             Address::View(_) => {}
@@ -122,6 +158,12 @@ impl FilesPage {
         self.here = Some(here);
         self.tell(cx);
         cx.notify();
+    }
+
+    fn show_in_tree(&self, path: &str, cx: &mut Context<Self>) {
+        if let Some(tree) = &self.tree {
+            tree.update(cx, |tree, cx| tree.show(Some(path), cx));
+        }
     }
 
     fn pane(&self) -> Option<&Entity<CodePane>> {
@@ -163,7 +205,7 @@ impl FilesPage {
         }
         self.leave(cx);
         self.shown = Shown::Loading(spot.path.clone());
-        self.tree.update(cx, |tree, cx| tree.show(Some(&spot.path), cx));
+        self.show_in_tree(&spot.path, cx);
         let asking = self.study.read(cx).ask::<FileText>("code.file", json!({ "path": spot.path }), cx);
         self._opening = Some(cx.spawn_in(window, async move |this, cx| {
             let answer = asking.await;
@@ -192,7 +234,7 @@ impl FilesPage {
     fn show(&mut self, file: Rc<FileText>, lines: Option<Lines>, window: &mut Window, cx: &mut Context<Self>) {
         let place = self.places.get(&file.path).copied();
         let pane = cx.new(|cx| {
-            let mut pane = CodePane::new(&self.study, file, cx);
+            let mut pane = CodePane::new(&self.study, file, cx).following(self.go.clone());
             match (lines, place) {
                 (Some(lines), _) => pane.reveal(lines, window, cx),
                 (None, Some(place)) => pane.return_to(place),
@@ -214,7 +256,7 @@ impl FilesPage {
     fn open_folder(&mut self, path: String, window: &mut Window, cx: &mut Context<Self>) {
         self.leave(cx);
         self.shown = Shown::Loading(path.clone());
-        self.tree.update(cx, |tree, cx| tree.show(Some(&path), cx));
+        self.show_in_tree(&path, cx);
         let open = [path.clone()];
         let asking = self.study.read(cx).ask::<Tree>("code.tree", json!({ "open": open, "path": path }), cx);
         self._opening = Some(cx.spawn_in(window, async move |this, cx| {
@@ -244,7 +286,9 @@ impl FilesPage {
     fn looking(&self, cx: &Context<Self>) -> Option<Lines> {
         let picked = self.pane().and_then(|pane| pane.read(cx).picked());
         picked.or(match &self.here {
-            Some(Address::Code(spot)) => spot.start_line.map(|from| Lines::new(from, spot.end_line.unwrap_or(from))),
+            Some(Address::Code(spot) | Address::Map(spot)) => {
+                spot.start_line.map(|from| Lines::new(from, spot.end_line.unwrap_or(from)))
+            }
             _ => None,
         })
     }
@@ -298,9 +342,12 @@ impl FilesPage {
 
     /// Tells the tutor what is in front of the learner.
     fn tell(&self, cx: &mut Context<Self>) {
-        if !matches!(self.study.read(cx).here(), Address::Code(_) | Address::Part(_)) && self.here.is_none() {
+        if !matches!(self.study.read(cx).here(), Address::Code(_) | Address::Part(_) | Address::Map(_))
+            && self.here.is_none()
+        {
             return;
         }
+        let view = if self.lead.is_some() { "map" } else { "files" };
         let place = |path: &str, lines: Option<Lines>| match lines {
             Some(lines) => json!({ "path": path, "startLine": lines.from, "endLine": lines.to }),
             None => json!({ "path": path }),
@@ -310,16 +357,20 @@ impl FilesPage {
                 let pane = pane.read(cx);
                 let path = &pane.file().path;
                 let picked = pane.picked().map(|lines| place(path, Some(lines)));
-                json!({ "view": "files", "shown": place(path, self.looking(cx)), "picked": picked })
+                json!({ "view": view, "shown": place(path, self.looking(cx)), "picked": picked })
             }
-            Shown::Unread(file, _) => json!({ "view": "files", "shown": place(&file.path, self.looking(cx)) }),
-            Shown::Folder(path, _) => json!({ "view": "files", "part": path }),
-            _ => json!({ "view": "files" }),
+            Shown::Unread(file, _) => json!({ "view": view, "shown": place(&file.path, self.looking(cx)) }),
+            Shown::Folder(path, _) => {
+                let name = path.rsplit('/').next().unwrap_or(path);
+                let part = json!({ "kind": "folder", "name": name, "path": path, "purpose": "" });
+                json!({ "view": view, "part": part })
+            }
+            _ => json!({ "view": view }),
         };
         self.study.update(cx, |study, _| study.see(sight));
     }
 
-    fn head(&self, file: &Rc<FileText>, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn head(&self, file: &Rc<FileText>, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let of = cx.colours();
         let count = file.count;
         let size = format!("{} {}", crate::timeline::number(count as f32), if count == 1 { "line" } else { "lines" });
@@ -341,8 +392,9 @@ impl FilesPage {
             .border_b_1()
             .border_color(of.line_soft)
             .bg(of.paper)
-            .child(
-                div()
+            .child(match &self.lead {
+                Some(lead) => div().flex_1().min_w_0().child(lead(window, cx)),
+                None => div()
                     .flex_1()
                     .min_w_0()
                     .flex()
@@ -358,7 +410,7 @@ impl FilesPage {
                             .child(file.within.clone()),
                     )
                     .child(div().flex_none().font_weight(dress::SEMIBOLD).child(file.name.clone())),
-            )
+            })
             .child(words(size).flex_none().mono(0.5048, cx).text_color(of.ink_faint))
             .children(origin)
     }
@@ -538,7 +590,7 @@ impl FilesPage {
             .into_any_element()
     }
 
-    fn main(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn main(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let of = cx.colours();
         match &self.shown {
             Shown::Nothing => empty("Pick a file").glyph(Glyph::Folder).into_any_element(),
@@ -559,7 +611,7 @@ impl FilesPage {
                 div()
                     .size_full()
                     .bg(of.card)
-                    .child(self.head(file, cx))
+                    .child(self.head(file, window, cx))
                     .child(self.unread(spot, words, cx))
                     .into_any_element()
             }
@@ -571,7 +623,7 @@ impl FilesPage {
                     .flex()
                     .flex_col()
                     .bg(of.card)
-                    .child(self.head(&file, cx))
+                    .child(self.head(&file, window, cx))
                     .child(div().flex_1().min_h(px(0.0)).child(pane.clone()))
                     .children(self.picked(pane, cx))
                     .into_any_element()
@@ -582,15 +634,25 @@ impl FilesPage {
 
 impl Render for FilesPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let main = self.main(cx);
+        let main = self.main(window, cx);
         // In a wide window the conversation takes its place.
         let has_room = !(self.study.read(cx).is_asking() && crate::panes::is_wide(window));
         let margin = if has_room { self.margin(window, cx) } else { None };
+        let Some(tree) = self.tree.clone() else {
+            // On the map the way back out stands in the head of the file, so it must be there before there is one.
+            let is_open = matches!(self.shown, Shown::File(_) | Shown::Unread(..));
+            let lead = self.lead.clone().filter(|_| !is_open).map(|lead| {
+                let row = div().flex_none().px(rem(0.48)).py(rem(0.34)).border_b_1();
+                row.border_color(cx.colours().line_soft).child(lead(window, cx))
+            });
+            let main = div().size_full().flex().flex_col().children(lead).child(div().flex_1().min_h_0().child(main));
+            return page("Map", main).margin(margin);
+        };
         let on_side = cx.listener(|page: &mut Self, is_open: &bool, _, cx| {
             page.is_side_open = *is_open;
             cx.notify();
         });
         let open_side = move |is_open, window: &mut Window, cx: &mut gpui::App| on_side(&is_open, window, cx);
-        panes("Files", self.tree.clone(), main, self.is_side_open, open_side).margin(margin)
+        panes("Files", tree, main, self.is_side_open, open_side).margin(margin)
     }
 }

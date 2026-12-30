@@ -12,7 +12,7 @@ use keating_kit::{
 };
 
 use crate::{
-    Address, Study, StudyEvent, VIEWS, View,
+    Address, Study, StudyEvent, View,
     ask::{AskEvent, AskPane},
     finder::{Finder, FinderEvent},
     panes::{is_wide, share},
@@ -71,11 +71,12 @@ pub(crate) fn forget(key: &str, cx: &mut App) {
 
 /// The view that shows an address.
 pub(crate) fn view_of(address: &Address) -> &'static View {
-    let is_it = |view: &&View| match address {
+    let is_it = |view: &View| match address {
         Address::View(path) => view.path == path,
         address => view.shows.contains(&address.scheme()),
     };
-    VIEWS.iter().find(is_it).unwrap_or(&VIEWS[0])
+    let views = crate::views();
+    views.iter().copied().find(|view| is_it(view)).unwrap_or(views[0])
 }
 
 impl Workspace {
@@ -238,7 +239,7 @@ impl Workspace {
 
     fn row(&self, current: &'static View, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let study = self.study.read(cx);
-        let choices = VIEWS.iter().map(|view| {
+        let choices = crate::views().into_iter().map(|view| {
             let choice = choice(view.path, view.name).glyph(view.glyph);
             match (view.count)(study) {
                 Some(count) => choice.count(count),

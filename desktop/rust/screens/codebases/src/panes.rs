@@ -18,7 +18,7 @@ type OnSide = Box<dyn Fn(bool, &mut Window, &mut App)>;
 #[derive(IntoElement)]
 pub struct Panes {
     label: SharedString,
-    side: AnyElement,
+    side: Option<AnyElement>,
     main: AnyElement,
     margin: Option<AnyElement>,
     is_open: bool,
@@ -34,11 +34,23 @@ pub fn panes(
 ) -> Panes {
     Panes {
         label: label.into(),
-        side: side.into_any_element(),
+        side: Some(side.into_any_element()),
         main: main.into_any_element(),
         margin: None,
         is_open,
         on_side: Box::new(on_side),
+    }
+}
+
+/// A page that has no list beside it.
+pub fn page(label: impl Into<SharedString>, main: impl IntoElement) -> Panes {
+    Panes {
+        label: label.into(),
+        side: None,
+        main: main.into_any_element(),
+        margin: None,
+        is_open: false,
+        on_side: Box::new(|_, _, _| ()),
     }
 }
 
@@ -72,19 +84,23 @@ impl RenderOnce for Panes {
         let is_wide = is_wide(window);
         let mut page = div().size_full().relative().flex();
         let mut over = None;
-        if is_wide {
-            let side = named("side", Role::Complementary, self.label.clone()).size_full().child(self.side);
-            page = page
-                .child(div().flex_none().w(side_width(window)).h_full().border_r_1().border_color(of.line).child(side));
-        } else if self.is_open {
-            let close = on_side.clone();
-            over = Some(
-                sheet("side-sheet", self.label.clone(), move |window, cx| close(false, window, cx))
-                    .width(20.0)
-                    .child(div().h(window.viewport_size().height * 0.7).child(self.side)),
-            );
+        let has_side = self.side.is_some();
+        if let Some(side) = self.side.filter(|_| is_wide || self.is_open) {
+            if is_wide {
+                let side = named("side", Role::Complementary, self.label.clone()).size_full().child(side);
+                page = page.child(
+                    div().flex_none().w(side_width(window)).h_full().border_r_1().border_color(of.line).child(side),
+                );
+            } else {
+                let close = on_side.clone();
+                over = Some(
+                    sheet("side-sheet", self.label.clone(), move |window, cx| close(false, window, cx))
+                        .width(20.0)
+                        .child(div().h(window.viewport_size().height * 0.7).child(side)),
+                );
+            }
         }
-        let open = (!is_wide).then(|| {
+        let open = (!is_wide && has_side).then(|| {
             let open = button("open-side", self.label.clone()).small().glyph(Glyph::Menu);
             div()
                 .flex_none()

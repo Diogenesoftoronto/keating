@@ -12,7 +12,7 @@ use keating_kit::{ActiveLook as _, Dress as _, Glyph, button, dress, icon, named
 use serde_json::json;
 
 use crate::{
-    Address, Study, VIEWS,
+    Address, Study,
     blocks::LineOf,
     data::{FileText, NameInfo, StopAt},
     dress::{Reading as _, way},
@@ -180,6 +180,11 @@ impl CodePane {
             scroll: UniformListScrollHandle::new(),
             _naming: None,
         }
+    }
+
+    /// Its links are followed in another way than those of the files.
+    pub fn following(self, go: Go) -> Self {
+        Self { go, ..self }
     }
 
     pub fn file(&self) -> &Rc<FileText> {
@@ -607,7 +612,7 @@ impl CodePane {
 
 /// Whether there is a view that shows the steps of the course.
 fn leads_to_stops() -> bool {
-    VIEWS.iter().any(|view| view.shows.contains(&Address::Stop(String::new()).scheme()))
+    crate::views().iter().any(|view| view.shows.contains(&Address::Stop(String::new()).scheme()))
 }
 
 /// The room for the numbers of so many lines.

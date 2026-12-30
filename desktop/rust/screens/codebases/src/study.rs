@@ -71,7 +71,7 @@ impl Study {
         let progress = progress.unwrap_or_else(|| about.empty_progress.clone());
         let here = match &about.at {
             Some(spot) => Address::Code(spot.clone()),
-            None => Address::View(crate::VIEWS[0].path.to_owned()),
+            None => Address::View(crate::views()[0].path.to_owned()),
         };
         let mut study = Self {
             reader,
@@ -83,7 +83,7 @@ impl Study {
             remark: None,
             is_reading_story: false,
             is_asking: false,
-            sight: json!({ "view": crate::VIEWS[0].path }),
+            sight: json!({ "view": crate::views()[0].path }),
             _updating: None,
             _story: None,
         };
@@ -200,6 +200,12 @@ impl Study {
                 cx.notify();
             }
         }
+    }
+
+    /// The place has a better name: what was asked for as a part is a file. It is no step of its own on the way back.
+    pub fn settle(&mut self, address: Address, cx: &mut Context<Self>) {
+        self.here = address;
+        cx.notify();
     }
 
     /// Goes back to where the learner was before. False when this was the first place.

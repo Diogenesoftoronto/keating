@@ -54,7 +54,7 @@ impl Reader {
             return reader.clone();
         }
         let plan = cx.keating().store.codebases().reader().clone();
-        let views = crate::VIEWS.iter().map(|view| view.path).collect();
+        let views = crate::views().into_iter().map(|view| view.path).collect();
         let reader = Self(Arc::new(Inner {
             plan,
             views,

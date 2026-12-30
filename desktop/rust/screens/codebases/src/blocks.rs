@@ -6,7 +6,7 @@ use gpui::{
     prelude::*, px, relative,
 };
 use keating_kit::tip::Tip as _;
-use keating_kit::{ActiveLook as _, Dress as _, Glyph, button, dress, exact_prose, icon, named, rem};
+use keating_kit::{ActiveLook as _, Dress as _, Glyph, button, dress, exact_prose, icon, meter, named, rem};
 
 use crate::{
     data::{Action, ActionKind, Block, Declared, Fact, Line, Tone},
@@ -187,6 +187,27 @@ fn block(one: &Block, page: &Page, window: &mut Window, cx: &mut App) -> AnyElem
                     .into_any_element()
             }
         }
+        Block::Meter { label, value, max } => {
+            let of = cx.colours();
+            let says = format!("{label}: {value} of {max}");
+            div()
+                .flex()
+                .flex_col()
+                .gap(rem(0.2))
+                .max_w(rem(20.0))
+                .child(
+                    div()
+                        .flex()
+                        .justify_between()
+                        .ui(0.5529, cx)
+                        .line_height(relative(1.45))
+                        .text_color(of.ink_soft)
+                        .child(label.clone())
+                        .child(div().mono(0.5288, cx).child(format!("{value} of {max}"))),
+                )
+                .child(div().flex().child(meter(says, *value, *max, of.green_deep, cx)))
+                .into_any_element()
+        }
         Block::Table { head, rows } => table(head, rows, page, cx),
     }
 }
@@ -235,11 +256,25 @@ fn follow(id: SharedString, name: impl Into<SharedString>, address: String, page
 
 /// Draws a line of Markdown in the text style of its place, which is only known when it is drawn.
 #[derive(IntoElement)]
-pub(crate) struct LineOf(pub String);
+pub struct LineOf(pub String);
 
 impl RenderOnce for LineOf {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         line(&self.0, window, cx)
+    }
+}
+
+/// The same in at most so many rows, with an ellipsis for the rest.
+#[derive(IntoElement)]
+pub struct RowsOf {
+    pub markdown: String,
+    pub rows: usize,
+    pub width: Pixels,
+}
+
+impl RenderOnce for RowsOf {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        crate::inline::cut(&self.markdown, self.rows, self.width, window, cx)
     }
 }
 
@@ -292,9 +327,16 @@ fn links(rows: &[Line], page: &Page, cx: &App) -> AnyElement {
             .line_height(relative(1.45))
             .child(div().min_w_0().child(LineOf(line.md.clone())))
             .children(line.note.clone().map(|note| div().text_size(rem(0.5048)).text_color(of.ink_faint).child(note)))
+            .children(
+                line.says
+                    .clone()
+                    .map(|says| div().w_full().text_size(rem(0.5288)).text_color(of.ink_faint).child(LineOf(says))),
+            )
     };
     let row = |(index, line): (usize, &Line)| {
-        let name = [Some(plain(&line.md)), line.note.clone()].into_iter().flatten().collect::<Vec<_>>().join(", ");
+        let says = line.says.as_deref().map(plain);
+        let name =
+            [Some(plain(&line.md)), line.note.clone(), says].into_iter().flatten().collect::<Vec<_>>().join(", ");
         let id = SharedString::from(format!("link {} {index}", page.id));
         match line.go.clone() {
             Some(address) => {
@@ -403,7 +445,7 @@ fn table(head: &[String], rows: &[Vec<String>], page: &Page, cx: &App) -> AnyEle
 /* Streams: how much was changed when, as an outline that runs wide where it was much. */
 
 /// The grey of a stream that nobody has asked about.
-pub(crate) fn quiet(cx: &App) -> gpui::Hsla {
+pub fn quiet(cx: &App) -> gpui::Hsla {
     let of = cx.colours();
     if cx.look().choices.high_contrast { of.ink } else { of.paper.blend(of.ink_faint.opacity(0.84)) }
 }
@@ -426,7 +468,7 @@ fn edge(path: &mut PathBuilder, points: &[(Pixels, Pixels)], middle: Pixels, sid
 }
 
 /// Draws the outline over the whole of its element. `from` is the first step in which there was something.
-pub(crate) fn stream(counts: Vec<f32>, from: usize, most: f32, colour: gpui::Hsla) -> gpui::Canvas<()> {
+pub fn stream(counts: Vec<f32>, from: usize, most: f32, colour: gpui::Hsla) -> gpui::Canvas<()> {
     canvas(
         |_, _, _| (),
         move |bounds, (), window, _| {

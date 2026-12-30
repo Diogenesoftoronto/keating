@@ -202,6 +202,8 @@ pub enum ActionKind {
 pub struct Line {
     pub md: String,
     pub note: Option<String>,
+    /// A sentence below it.
+    pub says: Option<String>,
     pub go: Option<String>,
 }
 
@@ -270,6 +272,12 @@ pub enum Block {
         go: String,
         counts: Vec<f32>,
         md: String,
+    },
+    /// How much of something is done.
+    Meter {
+        label: String,
+        value: f32,
+        max: f32,
     },
     Table {
         head: Vec<String>,
