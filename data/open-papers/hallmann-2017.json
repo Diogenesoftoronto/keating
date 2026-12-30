@@ -1,5 +1,7 @@
 {
   "key": "doi:10.1371/journal.pone.0185809",
+  "writer": { "name": "Claude", "is": "model", "on": "2026-12-29" },
+  "readers": [],
   "field": "Ecology",
   "level": 2,
   "summary": "Reports of fewer butterflies and bees mostly follow particular kinds of insect, and say little about how much insect life there is altogether. This study weighs what was caught in traps in 63 protected areas in Germany between 1989 and 2016. The difficulty is that most places were sampled in only one year, while a catch also depends on the season, the weather and the surroundings.",
