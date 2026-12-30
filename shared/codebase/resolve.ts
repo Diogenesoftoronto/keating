@@ -259,7 +259,10 @@ export function createResolver(input: ResolverInput): Resolver {
       const built = specifier.startsWith("/") ? null : joinPath(directoryOf(from), specifier);
       const owner = built === null ? undefined : ancestors(directoryOf(built)).map((dir) => npmByDir.get(dir)).find((manifest) => manifest !== undefined);
       const tail = owner ? built!.slice(owner.dir ? owner.dir.length + 1 : 0) : "";
-      const source = /^(?:\.?dist|build|out)\//.test(tail) ? declaredFile(owner!, tail) : null;
+      // So is `../lib` in a test, where that is what the package gives to those who install it.
+      const isOffered = () => owner!.kind === "npm" && [...mapped(owner!.exports, "."), ...owner!.entries.filter((entry) => entry.kind === "exports").map((entry) => entry.target)]
+        .some((target) => { const path = joinPath("", target); return path !== null && [path, path.replace(/\.[cm]?js$/, ""), path.replace(/\/index\.[cm]?js$/, "")].includes(tail); });
+      const source = !tail ? null : /^(?:\.?dist|build|out)\//.test(tail) ? declaredFile(owner!, tail) : isOffered() ? packageFile(owner!) : null;
       return source ? one(source) : { matches: [], missing: true };
     }
     const home = ancestors(directoryOf(from)).map((dir) => npmByDir.get(dir)).find((manifest) => manifest !== undefined);

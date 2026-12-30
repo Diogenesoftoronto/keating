@@ -50,6 +50,15 @@ test("TypeScript: aliases, workspaces, barrels and members of a namespace import
   expect(uses("packages/kit/src/knife.ts", "cut")).toBe(2);
 });
 
+test("the folder that a package builds stands for its source, where the package says that this is what it offers", () => {
+  const files = { "src/index.js": "export default function read() {}", "test/read.js": "const read = require('../lib');\nread();", "test/other.js": "require('../out-of-nowhere');" };
+  const { edges, unresolved, covers } = link({ ...files, "package.json": `{ "name": "flags", "main": "lib/index.js", "module": "lib/index.mjs" }` });
+  expect(edges).toEqual(["test/read.js -> src/index.js: read"]);
+  expect(unresolved).toEqual(["test/other.js: ../out-of-nowhere"]);
+  expect(covers["test/read.js"]).toEqual(["src/index.js"]);
+  expect(link({ ...files, "package.json": `{ "name": "flags", "main": "index.js" }` }).unresolved).toContain("test/read.js: ../lib");
+});
+
 test("CommonJS: whole modules, members and what a file exports", () => {
   const { edges } = link({
     "lib/app.js": `var app = exports = module.exports = {};\napp.use = function use() {};`,

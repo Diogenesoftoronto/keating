@@ -5,12 +5,14 @@
  * involved; everything a learner is asked can be looked up in the code.
  */
 import {
-  arrange, askableChain, bearing, callOrder, cards, code, count, explain, explainChain, explainPlan, explainTest, folder, impact, isMaker, listed, longestChain, matchFiles, matchNames, matchParts, missingCall, nameOf, quoted, reading,
-  readingOfExample, readingOfReadme, readingOfStop, readingOfTest, testUses, trace, whereIs, whoCalls, wireFiles, wireModules, type Maker,
+  arrange, askableChain, bearing, callOrder, cards, code, count, explain, explainChain, explainPlan, folder, impact, isMaker, listed, longestChain, matchFiles, matchNames, matchParts, missingCall, nameOf, quoted, reading,
+  readingOfExample, readingOfReadme, readingOfStop, trace, whereIs, whoCalls, wireFiles, wireModules, type Maker,
 } from "./course-activities.js";
 import { givesAway, isChecked, minutesFor, overlaps, restsOn, shows, type LineRange } from "./course-check.js";
 import { CourseCode, isFunction, same, wordOf, type Site } from "./course-code.js";
+import { FEWEST_FILES } from "./course-change.js";
 import { withReasons, withUnits } from "./course-story.js";
+import { expectations, explainTest, readingOfTest, testUses } from "./course-tests.js";
 import { tryIt } from "./course-try.js";
 import {
   COURSE_SCHEMA_VERSION, SMALLEST_SET, type ChangeActivity, type CheckedActivity, type CheckpointSet, type CodeActivity, type CodebaseCourse, type CourseUnit, type CourseUnitKind, type PlacedUnit,
@@ -48,6 +50,8 @@ export interface BuildCourseOptions {
 /** Which units set questions aside first, in a repository with few to go round. */
 const FIRST: CourseUnitKind[] = ["orientation", "path", "change", "part", "tests"];
 const MAX_PARTS = 4;
+/** With fewer files than this nobody needs a way around them: the first unit is about what the code does. */
+const FEW_FILES = 4;
 const LESSON_MINUTES = 10;
 const SET_SIZE = 5;
 /** Code that is run beside the program, not by it. */
@@ -88,6 +92,8 @@ interface Recipe {
   /** A function names the lesson after what ended up in it. */
   title: string | ((activities: readonly CodeActivity[]) => string);
   brief?: string;
+  /** Kept with little or nothing to do in it, because the rest of the course is about what it has the learner read. */
+  isGround?: true;
   /** Each step adds the first activity that fits; one with none is passed over. It is given what the lesson holds so far. */
   steps: Array<(done: readonly CodeActivity[]) => Candidates>;
 }
@@ -111,12 +117,15 @@ interface Draft {
   scenes?: Array<{ brief: string; activities: Array<CheckedActivity | null> }>;
 }
 
+/** The first of every list, then the second of each. */
+const inTurn = <Item>(lists: readonly (readonly Item[])[]): Item[] => Array.from({ length: Math.max(0, ...lists.map((list) => list.length)) }, (_, at) => lists.flatMap((list) => list.slice(at, at + 1))).flat();
+
 const isWork = (activity: CodeActivity) => activity.kind !== "read" && activity.kind !== "cards";
 /** Whether someone who has not seen this code can work the answer out. A file whose name points elsewhere is a lesson, not a test. */
 const isFair = (activity: CheckedActivity) => !(activity.kind === "question" && activity.id.startsWith("where-") && activity.question.difficulty !== "easy");
 const totalMinutes = (activities: readonly CodeActivity[]) => activities.reduce((sum, one) => sum + minutesFor(one), 0);
 /** How an activity looks: the maker's name in its id, or the kind of a bank question. */
-const format = (activity: CodeActivity) => activity.kind === "question" ? /^(?:where|callers|missing|order|names|folders|files|tested)(?=-)/.exec(activity.id)?.[0] ?? activity.question.kind : activity.id.startsWith("covers") ? "covers" : activity.kind;
+const format = (activity: CodeActivity) => activity.kind === "question" ? /^(?:where|callers|missing|order|names|folders|files|tested|expects)(?=-)/.exec(activity.id)?.[0] ?? activity.question.kind : activity.id.startsWith("covers") ? "covers" : activity.kind;
 /** What kind of thing a learner has to work out, whoever wrote the question. */
 const skill = (activity: CodeActivity) => activity.kind === "question" ? activity.question.kind : activity.id.startsWith("covers") ? "covers" : activity.kind;
 
@@ -358,8 +367,8 @@ class Planner {
     for (const recipe of draft.lessons) {
       const activities = this.#fill(recipe, draft.id);
       const before = lessons.at(-1);
-      if (before && (thin(activities) || thin(before.activities)) && goesOn(before.activities, activities)) before.activities.push(...activities);
-      else if (thin(activities) && (before || !activities.some(isWork))) this.#release(activities);
+      if (before && !recipe.isGround && (thin(activities) || thin(before.activities)) && goesOn(before.activities, activities)) before.activities.push(...activities);
+      else if (!recipe.isGround && thin(activities) && (before || !activities.some(isWork))) this.#release(activities);
       else lessons.push({ recipe, activities });
     }
     if (!lessons.length) { this.#release(sets.flatMap((set) => set.activities)); return null; }
@@ -407,8 +416,11 @@ class Planner {
     const about = stop.kind === "tests" ? /`([^`]+)`/.exec(stop.title)?.[1]?.split(/[.#]|::/).pop() : undefined;
     const file = this.#code.file(stop.path);
     const code = about === undefined || file === undefined ? null : this.#code.lines(file)?.slice(stop.startLine - 1, stop.endLine).join("\n");
-    if (code && !wordOf(about!).test(code)) return null;
-    const name = file === undefined ? undefined : this.#code.namelessOf(file);
+    // A test calls an export without a name by the one it gave it.
+    const given = about === "default" ? [...this.#code.taken(file!)].filter(([, site]) => this.#code.isNameless(site)).map(([local]) => local) : [];
+    const meant = code ? [...given, about!].find((name) => wordOf(name).test(code)) : undefined;
+    if (code && !meant) return null;
+    const name = file === undefined ? undefined : given.length ? meant : this.#code.namelessOf(file);
     const called = (words: string) => name ? words.replace(/`default(?=[`.])/g, `\`${name}`) : words;
     return readingOfStop({ ...stop, title: called(stop.title), why: called(stop.why), symbols: stop.symbols.map((symbol) => name && symbol === "default" ? name : symbol) });
   }
@@ -433,7 +445,7 @@ class Planner {
   #orientation(parts: readonly Part[]): Draft | null {
     const { repo, modules } = this.#index;
     const mains = modules.map((_, at) => at).filter((at) => this.#isMain(at)).sort((a, b) => this.#moduleWeight(b) - this.#moduleWeight(a) || a - b);
-    if (this.#sources.length < 4) return null;
+    if (this.#sources.length < FEW_FILES) return this.#small();
     const maker = this.#maker;
     /** A few of the best declarations of every part, in turn, so the questions cover the whole repository. */
     const groups = mains.map((at) => this.#sites(this.#sources.filter((file) => this.#index.files[file]!.module === at).slice(0, 5), ({ symbol }) => symbol.kind !== "constant" && symbol.kind !== "variable").slice(0, 12));
@@ -461,6 +473,37 @@ class Planner {
             () => [cards(maker, across.filter(({ symbol }) => !symbol.parent && (symbol.uses ?? 0) > 1).sort((a, b) => b.symbol.uses! - a.symbol.uses!), "Names you will meet everywhere")],
           ],
         },
+      ],
+    };
+  }
+
+  /** The first unit of a project that is a file or two: what it is for, and what its code makes of what it is given. */
+  #small(): Draft | null {
+    if (!this.#sources.length) return null;
+    const { files, modules, repo } = this.#index;
+    const maker = this.#maker;
+    const tests = files.flatMap((file, at) => file.category === "test" && file.code > 5 ? [at] : []).sort((a, b) => files[b]!.code - files[a]!.code || a - b).slice(0, 30);
+    const sites = this.#sites(this.#sources);
+    const functions = sites.filter(({ symbol }) => isFunction(symbol));
+    const pool = this.#poolFor(this.#sources, [], { expects: () => inTurn(tests.map((file) => expectations(maker, file))) });
+    /** What others call comes first, then what does the most. */
+    const leading = [...functions].sort((a, b) => Number(b.symbol.exported) - Number(a.symbol.exported) || this.#code.work(b) - this.#code.work(a));
+    const about = subjectOf(repo);
+    const example = readingOfExample(maker);
+    return {
+      kind: "orientation", id: "orientation", title: `What ${about} does`, outcome: `say what ${about} is for, and tell what its code does with what it is given`,
+      modules: [...new Set(this.#sources.map((file) => this.#modulePath(file)))].filter((path) => modules.some((module) => module.path === path)), pool,
+      asks: [["expects", "bug", "next", "read", "arrange", "names", "callers", "find", "shape"], ["bug", "expects", "read", "arrange", "callers", "next"], ["expects", "read", "bug", "next"]],
+      lessons: [
+        { title: (done) => done.some((one) => one.id === example?.id) ? `How ${about} is used` : `A first look at ${about}`, isGround: true, steps: [() => [...this.#stops("orientation"), readingOfReadme(maker)], () => [example], () => pool("expects"), () => this.#stops("layout"), () => pool("names")] },
+        {
+          title: titled("How it works"), isGround: true,
+          steps: [
+            () => [...this.#stops("entry", "spine", "module"), ...leading.map((site) => reading(maker, site))], () => pool("arrange"), () => pool("bug"),
+            (done) => [...this.#stops("entry", "spine", "module"), ...[...this.#beyond(done, functions), ...leading].map((site) => reading(maker, site))], () => pool("next"), () => pool("read"), (done) => this.#dwelt(done, leading).map((site) => explain(maker, site)),
+          ],
+        },
+        { title: titled("What comes out?"), steps: [() => this.#stops("tests"), () => pool("expects"), () => pool("try"), () => pool("trace"), () => pool("callers")] },
       ],
     };
   }
@@ -614,6 +657,7 @@ class Planner {
     const pool = poolOf({
       covers: () => sites.map((site) => impact(maker, site, "test")),
       uses: () => richest.map((file) => testUses(maker, file)),
+      expects: () => inTurn(richest.map((file) => expectations(maker, file))),
       asked: () => this.#questions(tests, "read", "locate", "structure", "trace", "bug-hunt"),
     });
     const shown = sites.flatMap((site) => readingOfTest(maker, site) ?? []);
@@ -621,18 +665,18 @@ class Planner {
     return {
       kind: "tests", id: "tests", title: "How it is tested", outcome: "find the tests that watch over a piece of code, and say what would make them fail",
       modules: [...new Set(tests.map((file) => this.#modulePath(file)))].slice(0, 20), pool,
-      asks: [["covers", "uses", "asked"], ["uses", "covers", "asked"], ["asked", "covers", "uses"]],
+      asks: [["covers", "uses", "expects", "asked"], ["uses", "expects", "covers", "asked"], ["expects", "asked", "covers", "uses"]],
       lessons: [{
         title: "Which tests would tell you?",
         steps: [
           () => pool("covers"), () => stops, () => pool("uses"), () => shown.map((one) => one.read),
-          (done) => shown.filter(({ read }) => done.some((one) => one.id === read.id)).map((one) => explainTest(maker, one)), () => pool("asked"),
+          (done) => shown.filter(({ read }) => done.some((one) => one.id === read.id)).map((one) => explainTest(maker, one)), () => pool("expects"), () => pool("asked"),
         ],
       }],
     };
   }
 
-  /** The last unit is transfer: a change that really happened, then one of the learner's own. */
+  /** The last unit is transfer: a change that really happened, then one of the learner's own. Among fewer files than a question about the first needs, there is only the second. */
   #change(): Draft | null {
     const maker = this.#maker;
     const near = this.#sources.slice(0, SCOPE_FILES * 2);
@@ -655,11 +699,12 @@ class Planner {
     const target = practised?.site ?? sites.find((site) => !scenes.some((scene) => same(scene.site, site)));
     const pool = this.#poolFor(near);
     const change: ChangeActivity = { id: `change-${shortHash(this.#index.repo.name).slice(0, 12)}`, kind: "change", change: null };
+    const isAskable = this.#index.files.filter(({ category }) => category === "source" || category === "test").length >= FEWEST_FILES;
     return {
-      kind: "change", id: "change", title: "Make a change", outcome: "read what a real change did, plan one of your own, and name everything it touches", modules: [], pool, scenes, keep: practised?.activities.filter((one) => one !== null) ?? [],
+      kind: "change", id: "change", title: "Make a change", outcome: `${isAskable ? "read what a real change did, " : ""}plan ${isAskable ? "one" : "a change"} of your own, and name everything it touches`, modules: [], pool, scenes, keep: practised?.activities.filter((one) => one !== null) ?? [],
       asks: [["bug", "impact", "next", "arrange", "find", "read"], ["bug", "callers", "impact", "arrange", "find"], ["impact", "bug", "next", "find"]],
       lessons: [
-        { title: "What one real change did", steps: [() => [change], () => this.#stops("change")] },
+        ...(isAskable ? [{ title: "What one real change did", steps: [() => [change], () => this.#stops("change")] }] : []),
         practised
           ? { title: `Plan a change to ${code(nameOf(practised.site))}`, brief: practised.brief, steps: [...practised.activities.map((one) => () => [one]), () => [explainPlan(maker, practised.site)]] }
           : { title: target ? `Plan a change to ${code(nameOf(target))}` : "Plan a change", steps: [() => target ? [impact(maker, target)] : [], () => target ? [impact(maker, target, "test")] : [], () => target ? [explainPlan(maker, target)] : []] },

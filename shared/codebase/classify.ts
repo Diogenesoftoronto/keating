@@ -110,7 +110,7 @@ const TEST_SEGMENTS = new Set([
   "testdata", "test-data", "testutil", "testutils", "snapshots", "golden", "cypress", "playwright", "integration-tests",
 ]);
 
-const TEST_FILE = /[._-](?:test|tests|spec|e2e|stories|bench)\.[a-z0-9]+$|(?:^|\/)(?:test_[^/]+\.py|conftest\.py|[^/]+_test\.(?:go|py|rb|rs|c|cc|cpp|dart|exs)|[^/]+_spec\.rb|[^/]+(?:Test|Tests|TestCase|IT|Spec)\.(?:java|kt|kts|cs|php|swift|scala|groovy))$/;
+const TEST_FILE = /[._-](?:test|tests|spec|e2e|stories|bench)\.[a-z0-9]+$|^(?:packages\/[^/]+\/)?tests?(?:-[^/]+)?\.[cm]?[jt]sx?$|(?:^|\/)(?:test_[^/]+\.py|conftest\.py|[^/]+_test\.[cm]?[jt]sx?|[^/]+_test\.(?:go|py|rb|rs|c|cc|cpp|dart|exs)|[^/]+_spec\.rb|[^/]+(?:Test|Tests|TestCase|IT|Spec)\.(?:java|kt|kts|cs|php|swift|scala|groovy))$/;
 
 const EXAMPLE_SEGMENTS = new Set([
   "example", "examples", "sample", "samples", "demo", "demos", "playground", "playgrounds", "sandbox", "tutorial", "tutorials",

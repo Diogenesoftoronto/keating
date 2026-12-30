@@ -37,6 +37,8 @@ function isNamed(title: string, path: string): boolean {
 const MOST_TOUCHED = 4;
 const MOST_LINES = 160;
 const FEWEST_OTHERS = 2;
+/** Files with code, tests included, that a repository must have for any of its changes to be a question. */
+export const FEWEST_FILES = 1 + FEWEST_OTHERS;
 const CHOICES = 7;
 
 /** What has to be known of a change to ask about it. */

@@ -271,7 +271,7 @@ test("only what a lesson reads is marked as part of the course", async () => {
 	expect(await about(other.path).getByRole("heading", { name: "In the course" }).count()).toBe(0);
 	const closed = files.locator('[aria-expanded="false"]');
 	while (await closed.count()) await closed.first().click();
-	const marked = await files.locator('[role="treeitem"]:has([aria-label="in the course"])').evaluateAll((rows) => rows.map((row) => (row as HTMLElement).title));
+	const marked = await files.locator('[role="treeitem"]:has([aria-label="in the course"])').evaluateAll((rows: HTMLElement[]) => rows.map((row) => row.title));
 	expect(marked.sort()).toEqual(inCourse.sort());
 
 	await at.keyboard.press("/");

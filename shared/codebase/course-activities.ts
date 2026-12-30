@@ -23,14 +23,14 @@ const MAX_TRACE_LINES = 28;
 const MAX_ARRANGED_LINES = 32;
 const LETTERS = "abcdefgh";
 
-const idOf = (kind: string, ...parts: Array<string | number>) => `${kind}-${shortHash(parts.join("\0")).slice(0, 12)}`;
-const chance = ({ seed }: Maker, id: string) => seededRandom(`${seed}\0${id}`);
+export const idOf = (kind: string, ...parts: Array<string | number>) => `${kind}-${shortHash(parts.join("\0")).slice(0, 12)}`;
+export const chance = ({ seed }: Maker, id: string) => seededRandom(`${seed}\0${id}`);
 export const code = (text: string) => `\`${text.replace(/`/g, "")}\``;
 export const quoted = (text: string) => `“${text.replace(/[“”]/g, '"')}”`;
 export const nameOf = ({ symbol }: Site) => symbol.parent ? `${symbol.parent}.${symbol.name}` : symbol.name;
 const keyOf = (maker: Maker, site: Site) => `${maker.code.files[site.file]!.path}\0${nameOf(site)}`;
-const pathOf = ({ code: { files } }: Maker, file: number) => files[file]!.path;
-const moduleOf = ({ code: { index } }: Maker, file: number) => index.modules[index.files[file]!.module]!.path;
+export const pathOf = ({ code: { files } }: Maker, file: number) => files[file]!.path;
+export const moduleOf = ({ code: { index } }: Maker, file: number) => index.modules[index.files[file]!.module]!.path;
 
 /** Words in a row: "a", "a and b", "a, b and c". */
 export function listed(items: readonly string[]): string {
@@ -468,14 +468,14 @@ export function wireFiles(maker: Maker, seeds: readonly number[], among: Readonl
 }
 
 type Payload = CodebaseQuestion["question"];
-function question(maker: Maker, id: string, about: Pick<CodebaseQuestion, "kind" | "difficulty" | "module"> & Partial<Pick<CodebaseQuestion, "code">>, payload: Omit<Payload, "id">, citations: Array<Citation | null>): QuestionActivity | null {
+export function question(maker: Maker, id: string, about: Pick<CodebaseQuestion, "kind" | "difficulty" | "module"> & Partial<Pick<CodebaseQuestion, "code">>, payload: Omit<Payload, "id">, citations: Array<Citation | null>): QuestionActivity | null {
   if (citations.some((citation) => !citation)) return null;
   return { id, kind: "question", question: { id, ...about, question: { id, ...payload } as Payload, citations: citations as Citation[], stopId: null } };
 }
 
 function options(labels: readonly string[]): Array<{ id: string; label: string }> { return labels.map((label, at) => ({ id: LETTERS[at]!, label })); }
 /** Names or paths to choose from. */
-const codeOptions = (names: readonly string[]) => options(names.map(code));
+export const codeOptions = (names: readonly string[]) => options(names.map(code));
 
 /** What a declaration's comment says of it, with its own name taken out. Null when there is none, or it gives the name away. */
 export function description({ symbol }: Site): string | null {
@@ -745,77 +745,6 @@ export function readingOfExample(maker: Maker): ReadActivity | null {
   return null;
 }
 
-/** A test that puts a declaration to use, from its first line to its last. */
-export interface TestBlock {
-  site: Site;
-  file: number;
-  from: number;
-  to: number;
-  read: ReadActivity;
-}
-
-const ASSERTION = /\b(?:expect|assert\w*|should|require|check|verify)\b\s*[.(!]|\bassert\b|\bt\.(?:Error|Fatal|Fail)\w*\(|\braises\(/;
-
-export function readingOfTest(maker: Maker, site: Site): TestBlock | null {
-  const { code: reader } = maker;
-  const { name } = site.symbol;
-  for (const { file } of reader.users(site).filter((use) => reader.files[use.file]!.category === "test").slice(0, 4)) {
-    const source = reader.source(file);
-    if (!source) continue;
-    const spans = [
-      ...reader.functions(file).map(({ symbol }) => [symbol.line, symbol.endLine] as const),
-      // In JavaScript a test is a call, not a declaration.
-      ...[...source.code.matchAll(/(?<![\w$.])(?:it|test)(?:\.\w+)*\s*\(/g)].map((match) => { const open = match.index + match[0].length - 1; return [lineAt(source.lineStarts, match.index), lineAt(source.lineStarts, Math.max(open, source.partner[open]!))] as const; }),
-    ].filter(([from, to]) => to - from >= 3 && to - from < 40).sort((a, b) => a[0] - b[0]);
-    for (const [from, to] of spans) {
-      const inside = source.code.slice(source.lineStarts[from - 1]!, source.lineStarts[to] ?? source.code.length);
-      const citation = wordOf(name).test(inside) && ASSERTION.test(inside) ? reader.cite(file, from, to) : null;
-      if (citation) return { site, file, from, to, read: { id: idOf("read", pathOf(maker, file), name), kind: "read", stopId: null, title: `A test of ${code(name)}`, why: "Look for three things: what it sets up, what it calls, and what it insists on.", symbols: [name], citation } };
-    }
-  }
-  return null;
-}
-
-/** What a test is there to catch. */
-export function explainTest(maker: Maker, { site, file, from, to }: TestBlock): ExplainActivity | null {
-  const { code: reader } = maker;
-  const source = reader.source(file);
-  const lines = reader.lines(file);
-  if (!source || !lines) return null;
-  const masked = source.code.split("\n");
-  const { name } = site.symbol;
-  const point = (at: number, text: string) => { const citation = reader.cite(file, at, at); return citation ? [{ text: `${text} ${code(lines[at - 1]!.trim().slice(0, 160))}`, citation }] : []; };
-  const numbers = Array.from({ length: to - from + 1 }, (_, at) => from + at);
-  const calls = numbers.filter((at) => wordOf(name).test(masked[at - 1]!)).slice(0, 1);
-  const insists = numbers.filter((at) => ASSERTION.test(masked[at - 1]!) && !calls.includes(at)).slice(0, 3);
-  const points = [...calls.flatMap((at) => point(at, `It puts ${code(name)} to use:`)), ...insists.flatMap((at) => point(at, "It insists on this:"))];
-  return points.length < 2 ? null : { id: idOf("explain", pathOf(maker, file), name), kind: "explain", points, prompt: `Think back to that test. What would have to go wrong in ${code(name)} for it to fail?` };
-}
-
-/** Which of these does a test use? */
-export function testUses(maker: Maker, file: number): QuestionActivity | null {
-  const { code: reader } = maker;
-  const test = reader.files[file]!;
-  const used = [...reader.taken(file).values()].filter((site) => reader.files[site.file]!.category === "source" && (isFunction(site.symbol) || site.symbol.kind === "class" || site.symbol.kind === "struct"));
-  const right = [...new Map(used.map((site) => [site.symbol.name, site])).values()].filter(({ symbol }) => symbol.name.length > 2);
-  if (!right.length) return null;
-  const targets = new Set(right.map((site) => site.file));
-  const names = new Set(right.map(({ symbol }) => symbol.name));
-  const wrong = [...targets].flatMap((target) => reader.symbols(target).filter((symbol) => symbol.exported && !symbol.parent && (isFunction(symbol) || symbol.kind === "class" || symbol.kind === "struct") && symbol.name.length > 2 && !names.has(symbol.name) && !reader.mentions(file, symbol.name)).map((symbol) => symbol.name));
-  const id = idOf("tested", test.path);
-  const random = chance(maker, id);
-  const asked = shuffled(right, random).slice(0, 3);
-  const labels = shuffled([...asked.map(({ symbol }) => symbol.name), ...shuffled([...new Set(wrong)], random).slice(0, 5 - asked.length)], random);
-  if (labels.length < asked.length + 2) return null;
-  const choices = codeOptions(labels);
-  const lines = asked.map(({ symbol }) => reader.useLine(file, symbol.name));
-  if (lines.includes(null)) return null;
-  return question(maker, id, { kind: "structure", difficulty: "medium", module: moduleOf(maker, file) }, {
-    kind: "multi_select", level: "comprehension", choices, correctAnswers: choices.filter((_, at) => names.has(labels[at]!)).map((choice) => choice.id),
-    prompt: `The tests in ${code(test.path)} use some of these directly. Which ones?`, explanation: `${listed(asked.map(({ symbol }, at) => `${code(symbol.name)} on line ${lines[at]}`))}.`,
-  }, lines.map((line) => reader.cite(file, line!, line!)));
-}
-
 /** A plan for a change of the learner's own, held against what the graph says it reaches. */
 export function explainPlan(maker: Maker, site: Site): ExplainActivity | null {
   const { code: reader } = maker;
@@ -853,8 +782,11 @@ export function explain(maker: Maker, site: Site): ExplainActivity | null {
   if (end !== undefined) add(`When it stops early: ${code((reader.lines(site.file)![end - 1] ?? "").trim().slice(0, 100))}`, reader.cite(site.file, end, end));
   const users = site.symbol.parent ? [] : reader.users(site).filter(({ file }) => reader.files[file]!.category === "source");
   if (users.length) add(`Who relies on it: ${listed(users.slice(0, 3).map(({ file }) => code(pathOf(maker, file))))}${users.length > 3 ? `, and ${users.length - 3} more` : ""}.`, reader.cite(users[0]!.file, users[0]!.line, users[0]!.line));
+  // Nobody else may use it. Then somebody in the same file does.
+  const beside = users.length ? undefined : reader.functions(site.file).filter((one) => !same(one, site)).flatMap((caller) => reader.calls(caller).filter(({ target }) => same(target, site)).map(({ line }) => ({ caller, line })))[0];
+  if (beside) add(`Who relies on it: ${code(nameOf(beside.caller))} calls it on line ${beside.line}.`, reader.cite(site.file, beside.line, beside.line));
   if (points.length < 2) return null;
-  const asked = ["what is it for", ...(chosen.length ? ["what does it rely on"] : []), ...(end !== undefined ? ["when does it give up"] : []), ...(users.length ? ["who relies on it"] : [])];
+  const asked = ["what is it for", ...(chosen.length ? ["what does it rely on"] : []), ...(end !== undefined ? ["when does it give up"] : []), ...(users.length || beside ? ["who relies on it"] : [])];
   return { id: idOf("explain", keyOf(maker, site)), kind: "explain", points, prompt: `Explain ${code(nameOf(site))} to someone who has never opened this repository: ${listed(asked)}?` };
 }
 

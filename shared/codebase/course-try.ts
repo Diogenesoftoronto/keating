@@ -254,7 +254,7 @@ export function tryIt(maker: Maker, site: Site): TryActivity | null {
     .filter(({ operator }) => { if (seen.has(operator)) return false; seen.add(operator); return true; }).slice(0, 4)
     .map(({ from, to, text, operator }) => ({ operator, source: named(made.source.slice(0, from) + text + made.source.slice(to)) }));
   return {
-    id, kind: "try", symbol: unnamed ? `the function ${path} exports` : symbol.name, language, entrypoint, citation, broken,
+    id, kind: "try", symbol: symbol.name, language, entrypoint, citation, broken,
     helpers: made.helpers, source: named(made.source),
     cases: spread(inputs, 6).map((args, at) => ({ id: `case-${at + 1}`, args })),
     prompt: unnamed ? `This is what \`${path}\` exports, and it runs on its own.` : `\`${symbol.name}\` runs on its own, so you can try it here.`,
