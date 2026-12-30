@@ -34,6 +34,7 @@ url = "2"
 
 [dev-dependencies]
 keating-cases.workspace = true
+keating-core = { workspace = true, features = ["fake"] }
 keating-store = { workspace = true, features = ["fake"] }
 tempfile.workspace = true
 

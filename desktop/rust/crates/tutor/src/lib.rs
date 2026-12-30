@@ -21,6 +21,7 @@ pub mod models;
 mod names;
 pub mod network;
 pub mod notorganic;
+pub mod offline;
 pub mod plans;
 mod profile;
 pub mod prompt;

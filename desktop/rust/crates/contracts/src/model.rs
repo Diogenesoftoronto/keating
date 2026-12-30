@@ -89,9 +89,10 @@ impl Model {
         self.get("reasoning") == true
     }
 
-    /// Whether it takes `text`, `image` or `audio`.
+    /// Whether it takes `text`, `image` or `audio`. Pi's own list, the first one, never tells of recordings.
     pub fn takes(&self, input: &str) -> bool {
-        self.get("input").as_array().is_some_and(|inputs| inputs.iter().any(|known| known == input))
+        let lists = ["input", "inputModalities"].map(|field| self.get(field).as_array());
+        lists.into_iter().flatten().flatten().any(|known| known == input)
     }
 
     /// How many tokens fit into a conversation. Zero when nobody said.

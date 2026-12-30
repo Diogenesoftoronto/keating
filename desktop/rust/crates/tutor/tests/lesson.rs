@@ -67,6 +67,7 @@ impl Tool for TestTool {
 fn brief() -> Brief {
     Brief {
         system: "You are Keating.".to_owned(),
+        short: "You are small.".to_owned(),
         tools: ["quiz", "refuse", "secret", "panic", "forever", "shell", "web"].map(tool).to_vec(),
     }
 }
