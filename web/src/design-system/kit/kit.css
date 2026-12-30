@@ -129,7 +129,17 @@ textarea.k-input { resize: vertical; }
 .k-sheet.k-bottom { inset: auto 0 0; width: 100%; max-width: none; border-radius: 0.6731rem 0.6731rem 0 0; }
 :is(.k-button,.k-icon,.k-chip,.k-input,.k-panel,.k-find input,.k-menu :is(a,button),.k-prose a,.k-seg button,.k-tabs button):focus-visible { outline: 2px solid var(--green-deep); outline-offset: 2px; }
 :is(.k-seg,.k-tabs,.k-menu) :is(a,button):focus-visible { outline-offset: -0.1442rem; }
-@media (max-width: 47.5rem) { .k-mark { display: none; } }
+@media (max-width: 47.5rem) {
+  .k-mark { display: none; }
+  /* A header with more beside its title than fits. That gets a row of its own, and the menu stays at the end of the first. */
+  .k-top.k-rows { flex-wrap: wrap; height: auto; min-height: 2.2115rem; padding-block: 0.0962rem 0.2885rem; }
+  .k-rows > .k-title { flex: 1; }
+  .k-rows > .k-actions { display: contents; }
+  .k-rows > .k-actions > :last-child { order: 1; }
+  .k-rows::after { content: ""; order: 1; flex-basis: 100%; }
+  .k-rows > .k-actions > :not(:last-child) { order: 2; }
+  .k-rows > .k-actions > .k-find { flex: 1; }
+}
 @media (max-width: 32rem) {
   .k-actions [data-collapse] { font-size: 0; gap: 0; }
   .k-actions [data-collapse] > span:not(:has(svg)) { position: absolute; clip-path: inset(50%); }

@@ -268,6 +268,12 @@
 .cw-library-footer a {
   text-decoration: underline;
 }
+.cw-library-footer > span {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.38rem;
+}
 .cw-empty {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
   align-items: center;
