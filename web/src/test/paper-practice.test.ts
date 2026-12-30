@@ -57,7 +57,7 @@ test("a key leads back to an address, whatever its id is made of", () => {
 });
 
 test("the shelf lists each paper once, the last one first, whether or not its file is still here", () => {
-	const kept = (key: string, openedAt: number, keys = [key]): ShelvedPaper => ({ key, keys, ref: refOfKey(key)!, meta: { title: `Paper ${key}`, authors: ["Ada Example", "Ben Sample", "Cleo Trial"], keys }, file: "f", bytes: 1, openedAt }) as ShelvedPaper;
+	const kept = (key: string, openedAt: number, keys = [key]): ShelvedPaper => ({ key, keys, ref: refOfKey(key)!, meta: { title: `Paper ${key}`, authors: ["Ada Example", "Ben Sample", "Cleo Trial"], keys }, file: "f", pages: 4, savedAt: openedAt, openedAt });
 	const shelf = shelve([kept("arxiv:1", NOW), kept("doi:10.1/a", NOW - DAY, ["doi:10.1/a", "pmc:PMC2"])], [
 		withRead(record("pmc:PMC2", [], { studiedAt: NOW + DAY }), "1-intro", NOW + DAY),
 		record("doi:10.1/gone", ["file:abc"], { studiedAt: NOW - 2 * DAY }),

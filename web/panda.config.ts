@@ -4906,7 +4906,7 @@ export default defineConfig({
         maxHeight: "460px"
       }
     },
-    "@media (min-width: 1344px)": {
+    "@media (min-width: 1280px)": {
       ".nav-desktop": {
         display: "flex !important",
         alignItems: "center",
