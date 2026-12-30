@@ -5,6 +5,7 @@ import type { UnitStanding } from "../../../keating/codebase/course-progress";
 import { CodeSpans, withoutCodeSpans } from "../../lesson/CodeSpans";
 import { useDesk } from "../desk";
 import { plural } from "../labels";
+import { HOW_IT_DECIDES } from "./check-words";
 import { useNext } from "./NextStep";
 import { useArrival } from "./Step";
 import { useStudy } from "./study";
@@ -58,13 +59,7 @@ export function CourseOverview() {
 		<NextCard />
 		<section><h3>The units</h3><ol className="cc-units">{standing.units.map((one, at) => <UnitRow key={one.unit.id} standing={one} position={at + 1} />)}</ol></section>
 		<section className="cc-how"><h3>How this course decides</h3>
-			<ul>
-				<li>Reading and watching are for you. They are never counted as knowing.</li>
-				<li>A unit is shown when you answer most of its checkpoint without help. Its questions are new to you, and some are about code the lessons did not open.</li>
-				<li>Twelve hours later or more, the unit is asked again. That is how you find out what stayed.</li>
-				<li>You may open the code, the map or Keating while a question waits. The answer then counts as answered with help.</li>
-				<li>If you know a part already, take its checkpoint first and skip its lessons.</li>
-			</ul></section>
+			<ul>{HOW_IT_DECIDES.map((rule) => <li key={rule}>{rule}</li>)}</ul></section>
 		<AlsoWorthReading />
 	</article>;
 }
