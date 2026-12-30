@@ -1,7 +1,7 @@
 import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { buildCodebaseIndex, buildTour, createMemorySource, galleryRepo, RepoSourceError, type ForgeKind, type LocatedRepo, type RepoRef, type RepoSourceErrorDetail } from "../../../shared/codebase/index";
+import { buildCodebaseIndex, buildTour, CODEBASE_ANALYSER_VERSION, createMemorySource, galleryRepo, RepoSourceError, type ForgeKind, type LocatedRepo, type RepoRef, type RepoSourceErrorDetail } from "../../../shared/codebase/index";
 import { recorded, replay } from "../../../test/fixtures/codebase/replay";
 import { changeExample, codePath, codeSplat, isSameRepository, linkName, parseCodePath, progressKey, repositoryKey, repositoryName, repositorySplat, savedSplat, sourceUrl } from "../keating/codebase/address";
 import { readCourseChange } from "../keating/codebase/course-change";
@@ -204,6 +204,16 @@ describe("the gallery", () => {
 		for (const link of ["tangled.org/bomb.sh/args/tree/dev", "tangled.org/acme.org/serve"]) await expect(openCodebase(linked(link), options)).rejects.toThrow("read again");
 	});
 
+	test("a copy of it that an older Keating prepared makes room for the newer one, and still opens without the gallery", async () => {
+		const options = await site();
+		const old = saved(GITHUB, { origin: "gallery" });
+		await saveCodebase({ ...old, documents: { ...old.documents, index: { ...old.documents.index, analyser: CODEBASE_ANALYSER_VERSION - 1 } } });
+		expect((await openCodebase(linked("acme/serve"), offline)).documents.index.analyser).toBe(CODEBASE_ANALYSER_VERSION - 1);
+		resetCatalogue();
+		expect((await openCodebase(linked("acme/serve"), options)).documents.index.analyser).toBe(CODEBASE_ANALYSER_VERSION);
+		expect((await openCodebase(linked("acme/serve"), offline)).documents.index.analyser).toBe(CODEBASE_ANALYSER_VERSION);
+	});
+
 	test("its own links lead to what it lists", () => {
 		expect(Object.values(names).map(([, name]) => repositorySplat(galleryRepo({ ...name, reason: "", teaches: [], license: "MIT" })))).toEqual(["acme/serve", "tangled.org/bomb.sh/args", RID]);
 	});
@@ -226,6 +236,13 @@ describe("reading a repository again", () => {
 		const { worker } = indexer({ codebase: built({ ...RADICLE, sha: newer, host: "oak.radicle.garden" }), walkthrough });
 		const codebase = await updateCodebase(saved(RADICLE), { worker });
 		expect(codebase).toMatchObject({ key: RID, repo: { sha: newer, host: "oak.radicle.garden" }, documents: { updates: [{ to: newer }] } });
+	});
+
+	test("the same commit, read again by a newer Keating, is no change to tell", async () => {
+		const walkthrough = { schemaVersion: 1, repo: { owner: null, name: "rad-ci", sha: SHA }, from: SHA, to: SHA, title: "What changed in rad-ci", summary: "", steps: [], affected: { modules: [], stops: [], questions: [] } };
+		const { worker } = indexer({ codebase: built(RADICLE, { description: "Read again." }), walkthrough });
+		const codebase = await updateCodebase(saved(RADICLE), { worker });
+		expect(codebase).toMatchObject({ description: "Read again.", documents: { updates: [] } });
 	});
 
 	test("a change is asked for with what the copy on this device knows", async () => {
