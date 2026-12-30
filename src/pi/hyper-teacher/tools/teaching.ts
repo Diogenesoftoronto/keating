@@ -169,6 +169,12 @@ export const teachingTools = [
           return new AnswerFormComponent(theme, formQuestions, done);
         });
         const rawAnswers: Record<string, string> = customAnswers ?? {};
+        // Turning away is not an answer, so it must not be scored as a wrong one.
+        const closedQuiz = () => {
+          const given = Object.keys(rawAnswers).length;
+          return { content: [{ type: "text" as const, text: `The learner closed the quiz after ${given} of ${quiz.questions.length} answers. Nothing was scored or recorded. Go on without it unless they ask.` }], details: { topic, closedAfter: given } };
+        };
+        if (customAnswers && Object.keys(customAnswers).length === 0) return closedQuiz();
 
         // Pi RPC exposes custom() for API compatibility but resolves it to undefined.
         // Fall back to the standard dialog methods that RPC hosts can transport.
@@ -178,7 +184,8 @@ export const teachingTools = [
             const answer = q.options && q.options.length > 0
               ? await ctx.ui.select(prompt, q.options)
               : await ctx.ui.input(prompt, "Type your answer");
-            rawAnswers[q.id] = answer ?? "";
+            if (answer === undefined) return closedQuiz();
+            rawAnswers[q.id] = answer;
           }
         }
 
