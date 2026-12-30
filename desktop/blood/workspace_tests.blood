@@ -176,6 +176,12 @@ priv fn run_groups(names: [str]) needs { std.sys.Fs, std.sys.Env, std.sys.Random
     expect_none(problems)
 }
 
+test "the app's own processes get the few names they need, and the store the library it needs" {
+    let parent: Vec<(str, str)> = [("PATH", "/usr/bin"), ("ANTHROPIC_API_KEY", "a"), ("LD_LIBRARY_PATH", "/tmp"), ("LANG", "de_DE.UTF-8")]
+    assert child_environment(parent) == ["PATH=/usr/bin", "LANG=de_DE.UTF-8"]
+    assert host_environment(parent) == ["PATH=/usr/bin", "LANG=de_DE.UTF-8", "LD_LIBRARY_PATH=$$ORIGIN/system/lib"]
+}
+
 test "the workspace's files" {
     provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.Random.Live, std.sys.Clock.Live, std.sys.SystemProcess, std.sys.ProcSys, std.tasks.PoolTasks, NoWindow } {
         run_groups(["files", "bytes", "names in the order a person expects", "links", "requests that make no sense"])?

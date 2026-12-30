@@ -17,6 +17,13 @@ cp "$kit"/KeatingBroadside-Regular.ttf "$kit"/JetBrainsMono-* "$kit"/SpaceMono-R
 math=${SUM_FONT:-$(fc-match -f '%{file}' 'Noto Sans Math')}
 case $math in *NotoSansMath-Regular.ttf) cp "$math" "$folder/resources/fonts/" ;; *) echo "stage.sh: install the font Noto Sans Math, or name its file in SUM_FONT" >&2; exit 1 ;; esac
 cp -r "$host" "$folder/resources/host"
+# The store needs the library libatomic, and many desktops come without it.
+"$node" --input-type=module -e '
+import { pathToFileURL } from "node:url";
+const [script, destination] = process.argv.slice(1);
+const { stageLinuxLibraries } = await import(pathToFileURL(script));
+await stageLinuxLibraries({ platform: "linux", arch: process.arch, destination });
+' "$here/../scripts/stage-linux-libraries.mjs" "$folder/resources/system"
 bun build "$here/reader/reader.ts" --target=node --format=esm --outfile="$folder/resources/reader/reader.js" >/dev/null
 cp -L "$node" "$folder/resources/node"
 cp "$here/../contract/models.json" "$folder/resources/models.json"

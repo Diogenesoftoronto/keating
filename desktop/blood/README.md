@@ -108,10 +108,10 @@ Some browsers may not read the files of other programs, so the app hands them a 
 
 ## Build it
 
-It needs Linux on x86-64 with clang 19 or newer, `llvm-ar`, `pkg-config`, and the development files of GTK 4 (4.16 or newer), fontconfig, libsecret and libcurl. On Fedora:
+It needs Linux on x86-64 with clang 19 or newer, `llvm-ar`, `pkg-config`, libatomic, and the development files of GTK 4 (4.16 or newer), fontconfig, libsecret and libcurl. On Fedora:
 
 ```
-sudo dnf install clang llvm pkgconf-pkg-config gtk4-devel fontconfig-devel libsecret-devel libcurl-devel google-noto-sans-math-fonts
+sudo dnf install clang llvm pkgconf-pkg-config libatomic gtk4-devel fontconfig-devel libsecret-devel libcurl-devel google-noto-sans-math-fonts
 ```
 
 Then Blood itself, the version that `package.blood` names. Its archive is on the [releases page](https://github.com/anomalyco/blood/releases/tag/v0.0.26); unpack it anywhere and put its `bin` folder on the `PATH`.
@@ -147,7 +147,7 @@ The unit tests hold the app to `desktop/contract`: the cases that every desktop 
 scripts/package.sh ../dist/host <folder of Node 24 from nodejs.org>/bin/node
 ```
 
-This makes `out/keating-blood-<version>-linux-x86_64.tar.xz`, one folder that runs from wherever it is unpacked. The system has to bring GTK 4.16, libsecret, libcurl, fontconfig and glibc 2.38 or newer: Fedora 41, Ubuntu 24.10, Debian 13 and later.
+This makes `out/keating-blood-<version>-linux-x86_64.tar.xz`, one folder that runs from wherever it is unpacked. The system has to bring GTK 4.16, libsecret, libcurl, fontconfig and glibc 2.38 or newer: Fedora 41, Ubuntu 24.10, Debian 13 and later. The shared store also needs libatomic, which many desktops come without, so the package brings it. The app tests hide the one of the system.
 
 ## Beside the other apps
 

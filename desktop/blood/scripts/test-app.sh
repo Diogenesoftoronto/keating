@@ -2,6 +2,7 @@
 # Runs the tests that need the finished app: test-app.sh <host> <node> [test file...]
 # <host> and <node> are what scripts/stage.sh takes. Every file gets a screen nobody sees, an empty home and
 # no network but an address of its own for this computer, so they can run at the same time.
+# The store needs the library libatomic. Many desktops have none, so it is hidden here, and the app has to bring it.
 # Needs unshare, ip, Xvfb, xdotool, import, dbus-run-session, gdbus, gnome-keyring-daemon, secret-tool, and Python with
 # the introspection data of AT-SPI.
 # PHOTOS=<folder> keeps photographs. APP=<folder> tests the app in that folder, for example an unpacked package.
@@ -17,7 +18,7 @@ export APP_FOLDER="$(realpath "${APP:-$here/out/test/app}")" ASK_TO_CLOSE="$here
 running=
 for file in "$@"; do
 	log="$here/out/test/$(basename "$file").log"
-	"$here/scripts/alone.sh" "$here/scripts/screen.sh" "$node" --test --test-reporter=spec "$file" >"$log" 2>&1 &
+	WITHOUT=libatomic.so.1 "$here/scripts/alone.sh" "$here/scripts/screen.sh" "$node" --test --test-reporter=spec "$file" >"$log" 2>&1 &
 	running="$running $!:$log"
 done
 failed=0
