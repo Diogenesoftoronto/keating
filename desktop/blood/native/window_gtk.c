@@ -1,4 +1,5 @@
 // window.h for Linux, on GTK 4.
+#include "code_gtk.h"
 #include "window.h"
 #include <fontconfig/fontconfig.h>
 #include <glib-unix.h>
@@ -97,6 +98,33 @@ static void kw_box_class_init(KwBoxClass *class) {
 static void kw_box_init(KwBox *self) {}
 
 static GtkWidget *new_box(GtkLayoutManager *layout) { return g_object_new(kw_box_get_type(), "layout-manager", layout, NULL); }
+
+// ---- What everything stands in ----
+
+// Letters reach a little over the place that GTK reckons for them, so specks stay behind when words go. An unseen
+// colour that is another one after every change makes GTK draw the whole window again.
+
+typedef struct { KwBox parent; } KwRoot;
+typedef struct { KwBoxClass parent; } KwRootClass;
+G_DEFINE_TYPE(KwRoot, kw_root, kw_box_get_type())
+static gboolean stale, turn;
+
+static void draw_all(void) {
+	stale = TRUE;
+	Part *root = part_of(0);
+	if (root) gtk_widget_queue_draw(root->widget);
+}
+
+static void kw_root_snapshot(GtkWidget *widget, GtkSnapshot *snapshot) {
+	if (stale) turn = !turn;
+	stale = FALSE;
+	gtk_snapshot_append_color(snapshot, &(GdkRGBA){ turn, turn, turn, 0 }, &GRAPHENE_RECT_INIT(0, 0, gtk_widget_get_width(widget), gtk_widget_get_height(widget)));
+	GTK_WIDGET_CLASS(kw_root_parent_class)->snapshot(widget, snapshot);
+}
+
+static void kw_root_class_init(KwRootClass *class) { GTK_WIDGET_CLASS(class)->snapshot = kw_root_snapshot; }
+
+static void kw_root_init(KwRoot *self) {}
 
 static GtkSizeRequestMode height_for_width(GtkLayoutManager *layout, GtkWidget *widget) { return GTK_SIZE_REQUEST_HEIGHT_FOR_WIDTH; }
 
@@ -244,8 +272,12 @@ typedef struct { GtkWidget parent; Part *part; } KwDrawing;
 typedef struct { GtkWidgetClass parent; } KwDrawingClass;
 G_DEFINE_TYPE(KwDrawing, kw_drawing, GTK_TYPE_WIDGET)
 
+// A part that was given a width does not get wider for its words: they break into lines.
 static void best_size(GtkWidget *child, int *width, int *height) {
-	gtk_widget_measure(child, GTK_ORIENTATION_HORIZONTAL, -1, NULL, width, NULL, NULL);
+	int least, own;
+	gtk_widget_get_size_request(child, &own, NULL);
+	gtk_widget_measure(child, GTK_ORIENTATION_HORIZONTAL, -1, &least, width, NULL, NULL);
+	if (own > 0) *width = least;
 	gtk_widget_measure(child, GTK_ORIENTATION_VERTICAL, *width, NULL, height, NULL, NULL);
 }
 
@@ -468,6 +500,22 @@ static gboolean on_enter(GtkEventControllerKey *from, guint key, guint code, Gdk
 	return TRUE;
 }
 
+static void on_picked(int first, int last, gpointer data) {
+	g_autofree char *lines = g_strdup_printf("%d %d", first, last);
+	tell(KW_PICKED, ((Part *)data)->id, 0, lines);
+}
+
+static void on_chosen(GObject *from, GAsyncResult *result, gpointer data) {
+	g_autoptr(GFile) folder = gtk_file_dialog_select_folder_finish(GTK_FILE_DIALOG(from), result, NULL);
+	g_autofree char *path = folder ? g_file_get_path(folder) : NULL;
+	tell(KW_CHOSE, 0, 0, path ? path : "");
+}
+
+void kw_choose(void) {
+	g_autoptr(GtkFileDialog) dialog = gtk_file_dialog_new();
+	gtk_file_dialog_select_folder(dialog, window, NULL, on_chosen, NULL);
+}
+
 static void on_moved(GtkRange *range, gpointer data) { tell(KW_MOVED, ((Part *)data)->id, gtk_range_get_value(range), NULL); }
 
 static gboolean on_key(GtkEventControllerKey *from, guint key, guint code, GdkModifierType state, gpointer data) {
@@ -576,7 +624,7 @@ int32_t kw_open(const uint8_t *id, size_t id_len, const uint8_t *title, size_t t
 	gtk_window_set_icon_name(window, name);
 	gtk_window_set_default_size(window, width, height);
 	Part *root = g_new0(Part, 1);
-	root->widget = root->inside = new_box(gtk_bin_layout_new());
+	root->widget = root->inside = g_object_new(kw_root_get_type(), "layout-manager", gtk_bin_layout_new(), NULL);
 	gtk_window_set_child(window, root->widget);
 	keep_part(root);
 	GtkEventController *listener = gtk_event_controller_key_new();
@@ -659,6 +707,7 @@ void kw_colours(const uint8_t *text, size_t len, int32_t dark) {
 	while (g_hash_table_iter_next(&each, NULL, (gpointer *)&part)) {
 		if (part->kind == KW_TEXT && part->marks) write_words(part);
 		if (part->kind == KW_CANVAS || part->kind == KW_PICTURE) gtk_widget_queue_draw(part->inside);
+		if (part->kind == KW_CODE) code_dress(part->widget);
 	}
 }
 
@@ -714,6 +763,7 @@ int32_t kw_next(int32_t timeout_ms, uint32_t *part, double *number, uint64_t *le
 		g_main_context_iteration(NULL, TRUE);
 	}
 	if (timer && !passed) g_source_remove(timer);
+	if (kind != KW_NOTHING) draw_all();
 	return kind;
 }
 
@@ -848,6 +898,11 @@ static GtkWidget *new_widget(Part *part) {
 	case KW_CANVAS:
 	case KW_PICTURE: return new_drawing(part);
 	case KW_BUSY: return new_busy();
+	case KW_CODE: {
+		GtkWidget *code = code_new(colour, on_picked, part);
+		part->inside = code_text(code);
+		return code;
+	}
 	default: return new_box(gtk_box_layout_new(GTK_ORIENTATION_VERTICAL));
 	}
 }
@@ -856,6 +911,7 @@ static GtkWidget *new_widget(Part *part) {
 static const char *own_name(Part *part) {
 	if (part->kind == KW_EDITOR) return "editor";
 	if (part->kind == KW_BUSY) return "busy";
+	if (part->kind == KW_CODE) return "program";
 	return NULL;
 }
 
@@ -933,7 +989,7 @@ static void set_words(Part *part, const char *text) {
 		gtk_text_buffer_set_text(buffer, text, -1);
 		gtk_widget_set_visible(part->hint, !*text);
 		g_signal_handlers_unblock_by_func(buffer, on_editor, part);
-	}
+	} else if (part->kind == KW_CODE) code_write(part->widget, text);
 }
 
 static void set_hint(Part *part, const char *text) {
@@ -943,7 +999,7 @@ static void set_hint(Part *part, const char *text) {
 }
 
 static void set_name(Part *part, const char *text) {
-	GtkWidget *named = part->kind == KW_EDITOR ? part->inside : part->widget;
+	GtkWidget *named = part->kind == KW_EDITOR || part->kind == KW_CODE ? part->inside : part->widget;
 	if (part->kind <= KW_MIDDLE && !gtk_widget_get_realized(named)) g_object_set(named, "accessible-role", GTK_ACCESSIBLE_ROLE_GROUP, NULL);
 	gtk_accessible_update_property(GTK_ACCESSIBLE(named), GTK_ACCESSIBLE_PROPERTY_LABEL, text, -1);
 }
@@ -958,6 +1014,7 @@ void kw_say(uint32_t id, int32_t what, const uint8_t *bytes, size_t len) {
 		g_free(part->marks);
 		part->marks = g_strdup(text);
 		if (part->kind == KW_TEXT) write_words(part);
+		if (part->kind == KW_CODE) code_mark(part->widget, text);
 		break;
 	case KW_LOOK: set_look(part, text); break;
 	case KW_NAME: set_name(part, text); break;
@@ -986,6 +1043,7 @@ static void set_chosen(Part *part, gboolean on) {
 }
 
 static void set_range(Part *part) {
+	if (part->kind == KW_CODE) code_light(part->widget, part->least, part->most);
 	if (part->kind != KW_SLIDER || part->step <= 0) return;
 	g_signal_handlers_block_by_func(part->inside, on_moved, part);
 	gtk_range_set_range(GTK_RANGE(part->inside), part->least, MAX(part->most, part->least + part->step));
@@ -1086,6 +1144,10 @@ static gboolean on_seen(GtkWidget *widget, GdkFrameClock *clock, gpointer frames
 void kw_show(uint32_t id) {
 	Part *part = part_of(id);
 	if (!part) return;
+	if (part->kind == KW_CODE) {
+		code_light(part->widget, part->least, part->most);
+		return;
+	}
 	part->at_end = TRUE;
 	int *frames = g_new(int, 1);
 	*frames = 1;

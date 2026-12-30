@@ -1,6 +1,6 @@
 #!/bin/sh
 # Puts the app together in one folder, from which it runs wherever that folder is.
-# stage.sh <folder> <host> <node>
+# stage.sh <folder> <host> <node>    needs Bun
 #   <host>   made by desktop/scripts/stage-host.mjs
 #   <node>   a Node 24 program
 # Run scripts/build.sh first.
@@ -17,6 +17,7 @@ cp "$kit"/Keating*.ttf "$kit"/JetBrainsMono-* "$kit"/SpaceMono-Regular.ttf "$kit
 math=${SUM_FONT:-$(fc-match -f '%{file}' 'Noto Sans Math')}
 case $math in *NotoSansMath-Regular.ttf) cp "$math" "$folder/resources/fonts/" ;; *) echo "stage.sh: install the font Noto Sans Math, or name its file in SUM_FONT" >&2; exit 1 ;; esac
 cp -r "$host" "$folder/resources/host"
+bun build "$here/reader/reader.ts" --target=node --format=esm --outfile="$folder/resources/reader/reader.js" >/dev/null
 cp -L "$node" "$folder/resources/node"
 # The tutor is the same person in every Keating app, so who it is comes from the web app's own source.
 "$node" -e '

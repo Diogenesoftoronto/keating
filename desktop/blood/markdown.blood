@@ -285,12 +285,10 @@ priv fn tone_letter(tone: syntax.Tone) -> str {
     }
 }
 
-/// A piece of a program. `info` names its language.
-pub fn code_block(source: str, info: str) -> Part {
-    let code = source.trim_end()
-    let language = std.text.join([word.clone() for word in info.split_whitespace()][..std.num.min(info.split_whitespace().len(), 1)].to_vec(), "")
+/// The colours of a program's words. `info` names its language.
+pub fn code_marks(code: str, info: str) -> str {
     let marks = Marks.new()
-    let lexer = syntax.start(language)
+    let lexer = syntax.start(info)
     let start: u64 = 0
     for line in code.split("\n") {
         let spans: Vec<syntax.Span> = []
@@ -298,7 +296,15 @@ pub fn code_block(source: str, info: str) -> Part {
         for span in spans { marks.add(start + span.start, span.end - span.start, tone_letter(span.tone), "") }
         start += line.len() + 1
     }
-    let words = Part { kind: .Text, words: code.clone(), marks: marks.finish(), selects: true }
+    marks.finish()
+}
+
+/// A piece of a program. The first word of `info` names its language.
+pub fn code_block(source: str, info: str) -> Part {
+    let code = source.trim_end()
+    let named = info.split_whitespace()
+    let language: str = if named.is_empty() { "" } else { named[0].clone() }
+    let words = Part { kind: .Text, words: code.clone(), marks: code_marks(code, language), selects: true }
     let copy = icon_button(.Copy, "Copy this code", "round quiet", .Copy { text: code })
     copy.across = .End
     copy.down = .Start

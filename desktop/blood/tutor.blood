@@ -266,6 +266,9 @@ pub fn message_text(message: std.json.Value) -> str {
     std.text.join([text_at(part, "text") for part in parts_of(message) if text_at(part, "type") == "text"], "\n")
 }
 
+/// The words of a learner's message for a model, which is told what is only quoted in it.
+priv fn learner_words(message: std.json.Value) -> str { quotes_for_model(message_text(message)) }
+
 /// Calls of the last reply that nothing has answered, which a model would not accept.
 priv fn unanswered(mut waiting: Vec<str>) -> Vec<str> { std.mem.take(mut waiting) }
 
@@ -327,7 +330,7 @@ priv fn anthropic_body(model: Model, brief: Brief, messages: Vec<std.json.Value>
                 for part in parts_of(message) {
                     if text_at(part, "type") == "image" {
                         mine.push("{\"type\":\"image\",\"source\":{\"type\":\"base64\",\"media_type\":${json_text(text_at(part, "mimeType"))},\"data\":${json_text(text_at(part, "data"))}}}")
-                    } else if !text_at(part, "text").trim().is_empty() { mine.push("{\"type\":\"text\",\"text\":${json_text(text_at(part, "text"))}}") }
+                    } else if !text_at(part, "text").trim().is_empty() { mine.push("{\"type\":\"text\",\"text\":${json_text(quotes_for_model(text_at(part, "text")))}}") }
                 }
             },
             _ => {},
@@ -384,8 +387,8 @@ priv fn openai_body(model: Model, brief: Brief, messages: Vec<std.json.Value>) -
             },
             "user" => {
                 let pictures = [part.clone() for part in parts_of(message) if text_at(part, "type") == "image"]
-                if pictures.is_empty() { turns.push("{\"role\":\"user\",\"content\":${json_text(message_text(message))}}") } else {
-                    let parts: Vec<str> = ["{\"type\":\"text\",\"text\":${json_text(message_text(message))}}"]
+                if pictures.is_empty() { turns.push("{\"role\":\"user\",\"content\":${json_text(learner_words(message))}}") } else {
+                    let parts: Vec<str> = ["{\"type\":\"text\",\"text\":${json_text(learner_words(message))}}"]
                     for one in pictures { parts.push("{\"type\":\"image_url\",\"image_url\":{\"url\":${json_text("data:${text_at(one, "mimeType")};base64,${text_at(one, "data")}")}}}") }
                     turns.push("{\"role\":\"user\",\"content\":${json_list(parts)}}")
                 }

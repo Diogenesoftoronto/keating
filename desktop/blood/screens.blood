@@ -10,7 +10,7 @@ pub fn App.screen(a: App, painter: Painter) -> Part {
     if !a.broken.is_empty() {
         return Part { kind: .Middle, widest: 420, grows: .Both, parts: [Part { down: .Centre, ..column("gap8", [heading("Keating", "title", 1), text(a.broken, "reading soft")]) }] }
     }
-    Part { kind: .Row, parts: [a.sidebar(), if a.page == .Settings { a.settings() } else { a.lesson_page(painter) }] }
+    Part { kind: .Row, parts: [a.sidebar(), match a.page { .Settings => a.settings(), .Code => a.code_page(painter), .Lesson => a.lesson_page(painter) }] }
 }
 
 priv fn App.sidebar(a: App) -> Part {
@@ -37,7 +37,7 @@ priv fn App.sidebar(a: App) -> Part {
                 Part { grows: .Wide, down: .Centre, ..label("Keating", "wordmark") },
                 icon_button(.Gear, "Settings", "round quiet", if a.page == .Settings { .CloseSettings } else { .OpenSettings }),
             ]),
-            labelled_button(.Plus, "New lesson", "plain", .NewLesson),
+            column("gap6", [labelled_button(.Plus, "New lesson", "plain", .NewLesson), Part { chosen: a.page == .Code, ..labelled_button(.Code, "Read code", "plain", .Code { wish: .Show }) }]),
             Part { key: "lessons", kind: .Scroll, grows: .High, name: "Lessons", parts: [list] },
         ],
     }
@@ -62,18 +62,6 @@ priv fn App.lesson_page(a: App, painter: Painter) -> Part {
         middle,
         a.composer(),
     ]).growing()
-}
-
-priv fn Part.with_key(move p: Part, key: str) -> Part {
-    let whole = move p
-    whole.key = key.clone()
-    whole
-}
-
-priv fn Part.growing(move p: Part) -> Part {
-    let whole = move p
-    whole.grows = .Both
-    whole
 }
 
 /// Says who is teaching, and leads to where that is chosen.
@@ -151,12 +139,43 @@ priv fn App.thread(a: App, lesson: Lesson, painter: Painter) -> Part {
 }
 
 priv fn App.learner_part(a: App, message: Message) -> Option<Part> {
-    let .Some(done) = message.done else { return .Some(Part { across: .End, ..text(message.text, "learner reading") }) }
+    let .Some(done) = message.done else { return .Some(said_part(message.text)) }
     // The card itself shows what was answered. This says that it was sent. A quiz's summary is written for the tutor.
     let words: str = if !done.result.is_empty() { "You handed in the quiz." } else if done.summary.is_empty() { done.title.clone() } else { done.summary.clone() }
     let parts: Vec<Part> = [text(words, "small soft")]
     if !a.draws(done.document) { for (label_, value) in done.items { parts.push(text("$label_: $value", "small")) } }
     .Some(Part { across: .End, ..column("learner gap4", parts) })
+}
+
+/// What learners wrote themselves, with the files and the passages that went along.
+priv fn said_part(message: str) -> Part {
+    let parts: Vec<Part> = []
+    let rest = without_anchors(message)
+    if read_quoted(message) is .Some(turn) {
+        for quote in turn.quotes {
+            parts.push(column("gap4", [label("From ${quote.from}", "small soft"), text(quote.exact, "quote")]))
+            if !quote.comment.is_empty() { parts.push(text(quote.comment, "reading")) }
+        }
+        rest = turn.question.clone()
+    }
+    for piece in message_pieces(rest) {
+        match piece {
+            .Words { text: words } => if !words.is_empty() { parts.push(text(words, "reading")) },
+            .File { file } => parts.push(attached_part(file)),
+        }
+    }
+    Part { across: .End, ..column("learner gap6", parts) }
+}
+
+/// A file that a learner sent. Lines of a program lead back to where they are from.
+priv fn attached_part(file: AttachedFile) -> Part {
+    if file.media == SOURCE_TYPE {
+        let place = read_place(file.name)
+        return Part { across: .Start, ..labelled_button(.Code, place.words(), "line", going_to(place)) }
+    }
+    let parts: Vec<Part> = [row("gap6", [icon(.Doc, 15), label(file.name, "small strong"), Part { down: .Centre, ..label(file.detail, "hint") }])]
+    if !file.warning.is_empty() { parts.push(text(file.warning, "note warning small")) }
+    column("gap4", parts)
 }
 
 /// Whether a card of the open lesson is one that this app draws.
@@ -238,12 +257,6 @@ priv fn plan_card(title: str, overview: str, steps: Vec<PlanStep>) -> Part {
         parts.push(row("gap8", [Part { width: (28 + step.depth * 16).to_u32(), down: .Start, across: .End, ..label(number, "hint") }, column("gap2", words).growing_wide()]).with_key(step.id))
     }
     column("card gap12", parts)
-}
-
-priv fn Part.growing_wide(move p: Part) -> Part {
-    let whole = move p
-    whole.grows = .Wide
-    whole
 }
 
 /// The answer a card shows: what was sent, or else what the learner has written so far.
@@ -370,14 +383,6 @@ priv fn question_part(q: Question, key: str, answer: Answer, done: bool, mark: O
         if !q.explanation.is_empty() && found != .Waiting { parts.push(inline_text(q.explanation, "small soft")) }
     } else if !q.hint.is_empty() && !done { parts.push(inline_text(q.hint, "small soft")) }
     column("gap8", parts)
-}
-
-/// Words on a button cannot be marked: a click there is for the button.
-priv fn Part.unmarkable(move p: Part) -> Part {
-    let whole = move p
-    whole.selects = false
-    whole.grows = .Wide
-    whole
 }
 
 // ---- Settings ----

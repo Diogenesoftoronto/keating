@@ -13,6 +13,7 @@ layer NoWindow: Window {
     fn colours(colours: Colours) {}
     fn focus(part: u32) {}
     fn reveal(part: u32) {}
+    fn choose() {}
     fn copy(text: str) {}
     fn announce(text: str) {}
     fn full_screen(on: bool) {}

@@ -70,6 +70,13 @@ scale slider { min-width: 16px; min-height: 16px; margin: -6px; border: 1.5px so
 .foot { padding: 0 24px 18px; }
 .page { padding: 36px 32px; }
 
+.desk { padding: 24px 16px; }
+.file { padding: 12px 14px 4px; }
+.side { border-left: 1px solid var(--line); background: var(--paperDeep); }
+.beside { padding: 14px 10px; }
+.visit { padding: 10px 14px 12px; border: 1.5px solid var(--strongLine); border-radius: 4px; background: var(--card); box-shadow: 3px 3px 0 var(--shadow); }
+.above { padding: 0 4px 0 10px; }
+
 /* Buttons */
 .primary, .accent, .plain, .line, .quiet, .chip { font-family: "JetBrains Mono", monospace; font-size: 11.5px; font-weight: 500; }
 .primary, .accent, .plain, .line { min-height: 28px; padding: 0 10px; border: 1px solid var(--ink); border-radius: 4px; }
@@ -80,7 +87,7 @@ scale slider { min-width: 16px; min-height: 16px; margin: -6px; border: 1.5px so
 .primary:hover, .accent:hover { box-shadow: 2px 2px 0 var(--accentDim); }
 .accent:hover { box-shadow: 2px 2px 0 var(--strongLine); }
 .primary:active, .accent:active { box-shadow: 0 0 0 transparent; }
-.plain:hover, .line:hover { background: var(--accentSurface); }
+.plain:hover, .line:hover, .plain.chosen { background: var(--accentSurface); }
 .quiet { min-height: 28px; padding: 0 8px; border-radius: 4px; color: var(--inkSoft); }
 .quiet:hover { background: var(--accentSurface); color: var(--ink); }
 .danger { color: var(--destructive); }
@@ -91,6 +98,8 @@ scale slider { min-width: 16px; min-height: 16px; margin: -6px; border: 1.5px so
 .row { min-height: 30px; padding: 3px 8px; border-radius: 4px; }
 .row:hover { background: alpha(var(--accentSurface), .6); }
 .row.chosen { background: var(--accentSurface); }
+.box { padding: 8px 10px; border: 1.5px solid var(--strongLine); border-radius: 4px; background: var(--card); }
+.box:hover { background: var(--accentSurface); box-shadow: 3px 3px 0 var(--shadow); }
 .lit { color: inherit; }
 button:hover .lit, .chosen .lit { color: var(--accentDim); }
 .primary .lit, .send .lit, .stop .lit { color: inherit; }
@@ -113,6 +122,9 @@ entry:focus-within, .editor:focus-within { box-shadow: 0 0 0 2px var(--accentDim
 .note.warning { border-color: var(--amber); background: var(--amberWash); }
 .note.failed { border-color: var(--destructive); background: var(--redWash); }
 .code { padding: 10px 14px; border: 1px solid var(--line); border-radius: 4px; background: var(--codeGround); font-family: "JetBrains Mono", monospace; font-size: 13px; line-height: 1.12; }
+.program { border: 1px solid var(--line); border-radius: 4px; background: var(--codeGround); }
+.program:focus-within { border-color: var(--accentDim); }
+.program textview { padding: 8px 0; font-family: "JetBrains Mono", monospace; font-size: 12.5px; line-height: 1.12; }
 .quote { padding: 2px 14px; border-left: 2px solid var(--primary); color: var(--inkSoft); font-style: italic; }
 .table { border: 1px solid var(--line); border-radius: 4px; background: var(--card); }
 .cell { padding: 6px 12px; border-top: 1px solid var(--line); }

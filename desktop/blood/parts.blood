@@ -5,7 +5,7 @@ namespace keating
 /// `native/window.h` says how each behaves.
 @derive(Copy, Eq, Show)
 pub enum Kind {
-    Column, Row, Wrap, Pile, Table, Middle, Scroll, Sideways, Text, Button, Radio, Check, Field, Secret, Editor, Slider, Icon, Canvas, Busy, Picture,
+    Column, Row, Wrap, Pile, Table, Middle, Scroll, Sideways, Text, Button, Radio, Check, Field, Secret, Editor, Slider, Icon, Canvas, Busy, Picture, Code,
     /// Whatever is shown under this key stays as it is.
     Kept,
 }
@@ -105,6 +105,7 @@ pub fn Kind.code(k: Kind) -> i32 {
         .Canvas => 18,
         .Busy => 19,
         .Picture => 20,
+        .Code => 21,
     }
 }
 
@@ -368,6 +369,33 @@ priv fn layer(shapes: str, look: str, size: u32) -> Part { Part { kind: .Icon, s
 /// A small button that is one of several choices.
 pub fn chip(words: str, chosen: bool, move wish: Wish) -> Part {
     Part { kind: .Radio, look: "chip", chosen, name: words.clone(), wish, parts: [Part { kind: .Text, words: words.clone(), lines: 1, down: .Centre }] }
+}
+
+pub fn Part.with_key(move p: Part, key: str) -> Part {
+    let whole = move p
+    whole.key = key.clone()
+    whole
+}
+
+/// Takes all the space that is left.
+pub fn Part.growing(move p: Part) -> Part {
+    let whole = move p
+    whole.grows = .Both
+    whole
+}
+
+pub fn Part.growing_wide(move p: Part) -> Part {
+    let whole = move p
+    whole.grows = .Wide
+    whole
+}
+
+/// Words on a button cannot be marked: a click there is for the button.
+pub fn Part.unmarkable(move p: Part) -> Part {
+    let whole = move p
+    whole.selects = false
+    whole.grows = .Wide
+    whole
 }
 
 /// Empty space that takes the width that is left.

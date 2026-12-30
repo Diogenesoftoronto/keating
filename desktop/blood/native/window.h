@@ -49,6 +49,8 @@ enum {
 	KW_KEY = 7,      // text: one of the keys named in kw_keys
 	KW_THEME = 8,    // number: 1 when the person's desktop is dark now, 0 when it is light
 	KW_CLOSE = 9,    // the person or the system wants the program to end. The window stays until kw_hide.
+	KW_PICKED = 10,  // text: the first and the last line that are marked in a program, "0 0" when none is
+	KW_CHOSE = 11,   // text: the folder that the person chose after kw_choose, empty when they did not
 };
 
 // Waits at most `timeout_ms` for an event, or for as long as it takes when that is negative. `part` is
@@ -80,6 +82,7 @@ enum {
 	KW_CANVAS = 18,  // KW_SHAPES is a list, drawn behind the parts, which stand at KW_X and KW_Y
 	KW_BUSY = 19,    // something goes on
 	KW_PICTURE = 20, // like a canvas, without parts. A screen reader takes it for one thing, with KW_NAME.
+	KW_CODE = 21,    // a program to read, with numbered lines. KW_LEAST and KW_MOST are the first and the last line that is lit, 0 for none.
 };
 
 // The root is part 0. It is there from the start and holds one part.
@@ -138,5 +141,8 @@ enum { KW_ALL = 0, KW_START = 1, KW_CENTRE = 2, KW_END = 3 };
 void kw_set(uint32_t part, int32_t what, double number);
 
 void kw_focus(uint32_t part);
+// Lets the person choose a folder. KW_CHOSE tells which.
+void kw_choose(void);
 // Scrolls so that the part can be seen. A scroll itself goes to its end, and stays there when it is one that stays.
+// A program goes to the lines that are lit.
 void kw_show(uint32_t part);
