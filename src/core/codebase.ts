@@ -5,7 +5,7 @@ import { join, relative, resolve } from "node:path";
 
 import {
   buildChangeQuestions, buildChangeWalkthrough, buildCodebaseIndex, buildCourse, buildQuestions, buildStory, buildStoryQuestions, buildStoryUnits, buildTour, changeName, CODEBASE_ANALYSER_VERSION, courseLessons, createHistoryReader, createRepoSource, findCourseChange, FORGES, forgeLink, isCommitName,
-  isForge, isStoryOf, parseRepoRef, plainText, QUESTION_DIFFICULTIES, repoAddress, RepoSourceError, searchCodebase, studyTime, titleOf, titleOfSubject, validateCodebaseIndex, validateCodebaseStory, withChange,
+  isForge, isStoryOf, parseRepoRef, plainText, QUESTION_DIFFICULTIES, repoAddress, RepoSourceError, searchCodebase, sourceBefore, studyTime, titleOf, titleOfSubject, validateCodebaseIndex, validateCodebaseStory, withChange,
   type BuiltIndex, type ChangeFacts, type ChangeSource, type ChangeWalkthrough, type CodebaseCourse, type CodebaseIndex, type CodebaseStory, type CodebaseTour, type FetchLike, type IndexProgress, type QuestionBank, type QuestionKind, type RepoChange, type RepoChangeRequest, type RepoDescription, type RepoRef,
   type RepoSource, type SearchResult, type SkipReason, type StoryChange,
 } from "../../shared/codebase/index.js";
@@ -143,6 +143,8 @@ interface Held {
   index: CodebaseIndex;
   files: Array<[path: string, text: string]>;
   blobs: Array<[path: string, blob: string]>;
+  /** Not in copies that an earlier Keating kept. */
+  entries?: BuiltIndex["entries"];
 }
 
 const HOUR = 3_600_000;
@@ -177,17 +179,20 @@ interface ReadOptions {
   isNew?: boolean;
   /** Another commit of the same repository, whose files need not be read again. */
   beside?: BuiltIndex;
+  /** The change that leads from `ref` to `beside`: with it, little or nothing is asked for the older side. */
+  change?: RepoChange;
 }
 
-async function read(cwd: string, place: Place, { ref = null, isNew = false, beside }: ReadOptions, { progress, now }: CodebaseTools): Promise<BuiltIndex> {
+async function read(cwd: string, place: Place, { ref = null, isNew = false, beside, change }: ReadOptions, { progress, now }: CodebaseTools): Promise<BuiltIndex> {
   const path = heldPath(cwd, place, ref);
   const found = await readHeld(path);
   // What an older Keating made of the same commit says other things. Its files are still the files.
   const held = found?.index.analyser === CODEBASE_ANALYSER_VERSION ? found : null;
-  const built = (one: Held): BuiltIndex => ({ index: one.index, repository: one.repository, files: new Map(one.files), blobs: new Map(one.blobs) });
+  const built = (one: Held): BuiltIndex => ({ index: one.index, repository: one.repository, files: new Map(one.files), blobs: new Map(one.blobs), entries: one.entries ?? [] });
   // A commit never changes, and a forge need not be asked twice in an hour.
   if (held && place.link && (/^[0-9a-f]{40}$/.test(ref ?? "") ? held.index.repo.sha === ref : !isNew && now() - held.at < HOUR)) return built(held);
-  const source = place.open(ref);
+  const asked = place.open(ref);
+  const source = beside && change ? sourceBefore(change, beside, asked) : asked;
   progress(PHASES.resolving);
   try {
     if (held && (await source.describe()).sha === held.index.repo.sha) {
@@ -199,7 +204,8 @@ async function read(cwd: string, place: Place, { ref = null, isNew = false, besi
       known, onProgress: ({ phase, filesDone, filesTotal }) => progress(filesTotal ? `${PHASES[phase]}, ${filesDone} of ${filesTotal}` : PHASES[phase]),
     });
     if (!result.index.files.length) throw new Error(`There is nothing in ${place.name} that Keating can read.`);
-    await hold(path, { at: now(), index: result.index, repository: result.repository, files: [...result.files], blobs: [...result.blobs] });
+    // What was made from the newer side is as quickly made again, and it does not know its date.
+    if (source === asked) await hold(path, { at: now(), index: result.index, repository: result.repository, files: [...result.files], blobs: [...result.blobs], entries: result.entries });
     return result;
   } finally { progress(null); }
 }
@@ -344,9 +350,9 @@ async function createdAt(source: RepoSource, name: string): Promise<RepoDescript
 
 async function compare(cwd: string, place: Place, [first, second]: readonly string[], tools: CodebaseTools): Promise<Compared> {
   const { folder, link } = place;
-  const pair = async (from: string | null, to: string | null, title: string, why: ChangeReason | null = null): Promise<Compared> => {
+  const pair = async (from: string | null, to: string | null, title: string, { why = null, change }: { why?: ChangeReason | null; change?: RepoChange } = {}): Promise<Compared> => {
     const newer = await read(cwd, place, { ref: to, isNew: true }, tools);
-    const older = from === null ? undefined : await read(cwd, place, { ref: from, isNew: true, beside: newer }, tools);
+    const older = from === null ? undefined : await read(cwd, place, { ref: from, isNew: true, beside: newer, change }, tools);
     return { older, newer, title, why };
   };
   if (second !== undefined) return pair(first!, second, `What changed from ${first} to ${second}`);
@@ -354,12 +360,12 @@ async function compare(cwd: string, place: Place, [first, second]: readonly stri
     if (first === undefined) return pair("HEAD", null, "What is not committed yet");
     const { commit, parent } = await findCommit(folder, first);
     const why = await whyCommitted(folder, commit);
-    return pair(parent, commit, `Commit ${shortId(commit)}${why.title && `: ${why.title}`}`, why);
+    return pair(parent, commit, `Commit ${shortId(commit)}${why.title && `: ${why.title}`}`, { why });
   }
   tools.progress("Asking for the change");
   const change = await changeOn(place.open(first !== undefined && !isCommitName(first) && !/^#?\d+$/.test(first) ? first : link!.ref), link!, first).finally(() => tools.progress(null));
   const name = changeName(link!.forge, change);
-  const compared = await pair(change.from, change.to, `${name[0]!.toUpperCase()}${name.slice(1)}: ${titleOf(change)}`);
+  const compared = await pair(change.from, change.to, `${name[0]!.toUpperCase()}${name.slice(1)}: ${titleOf(change)}`, { change });
   // The code comes first, in case the forge has only a few answers left.
   tools.progress("Looking up why it was made");
   return { ...compared, why: await whyProposed(change, compared.newer.index.repo, { fetch: tools.fetch, token: tools.token }).finally(() => tools.progress(null)) };

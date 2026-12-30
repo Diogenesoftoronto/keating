@@ -20,6 +20,7 @@ export { createSources, type SourceOptions, type Sources } from "./story/sources
 export { buildStoryUnits } from "./story/units.js";
 export { isStoryOf, validateCodebaseStory } from "./story/validate.js";
 export { analyseFile, type FileOutline } from "./analyse/index.js";
+export { sourceBefore } from "./before.js";
 export { buildCodebaseIndex, type BuildIndexOptions, type BuiltIndex } from "./build.js";
 export { buildChangeQuestions, type BuildChangeQuestionsOptions } from "./change-questions.js";
 export { buildChangeWalkthrough, type BuildChangeOptions, type ChangeSide } from "./changes.js";

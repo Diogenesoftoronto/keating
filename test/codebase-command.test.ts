@@ -397,6 +397,19 @@ describe("a change", () => {
     expect(page).toContain(`/blob/${hub.idOf(1)}/src/search/words.ts#L`);
   });
 
+  test("on a forge is read once, and its older side made from it", async () => {
+    const hub = madeGitHub("acme/jotter", { ...jotter(), pulls: { 12: { title: "List every note", from: 0, to: 1 } } });
+    const [quick, whole] = [desk({ fetch: hub.fetch }), desk({ fetch: hub.fetch })];
+    const told = await quick.data<Told>("diff", "acme/jotter", "12");
+    const asked = hub.since();
+    expect(asked.files.sort()).toEqual([...new Set(asked.files)].sort());
+    expect(asked.files.filter((path) => !Object.hasOwn(NOTES_NEXT, path))).toEqual([]);
+    // The same two commits, each read by itself.
+    const read = await whole.data<Told>("diff", "acme/jotter", hub.idOf(0), hub.idOf(1));
+    expect(told.walkthrough).toEqual(read.walkthrough);
+    expect(told.questions).toEqual(read.questions);
+  });
+
   test("in a folder is what is not committed yet, one commit, or all between two", async () => {
     const { folder, ids } = shelf("changed");
     const { data, run, fault } = desk();

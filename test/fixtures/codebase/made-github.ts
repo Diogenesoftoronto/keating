@@ -49,7 +49,7 @@ export function madeGitHub(name: string, hub: MadeHub) {
     return { sha: idOf(at), html_url: `https://github.com/${name}/commit/${idOf(at)}`, commit: { message, author: person, committer: person }, parents: at ? [{ sha: idOf(at - 1) }] : [], files: changed(at ? hub.commits[at - 1]!.files : {}, hub.commits[at]!.files) };
   };
   const find = (ref: string) => ref === "HEAD" || ref === "main" ? hub.commits.length - 1 : hub.refs?.[ref] ?? hub.commits.findIndex((_, at) => idOf(at).startsWith(ref));
-  const reply = (status: number, body: unknown, headers: Record<string, string> = {}) => new Response(typeof body === "string" ? body : JSON.stringify(body), { status, headers });
+  const reply = (status: number, body: unknown, headers: Record<string, string> = {}) => new Response(typeof body === "string" ? body : JSON.stringify(body), { status, headers: { ...(typeof body === "string" ? {} : { "content-type": "application/json; charset=utf-8" }), ...headers } });
   const missing = () => reply(404, { message: "Not Found" });
 
   /** A series of commits as git writes it for a mailbox, oldest first. */

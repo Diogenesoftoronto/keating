@@ -539,6 +539,22 @@ test("a pasted link to Tangled becomes a course too, from one download of its fi
 	await opened.close();
 });
 
+test("a link to a commit shows the lines before and after it, from one reading of the files", async () => {
+	const hub = onGitHub();
+	const opened = await site.visit({ path: `/code/acme/jotter/commit/${hub.idOf(1)}`, at: MONDAY, forge: hub.fetch });
+	await opened.page.getByRole("heading", { name: "Let the number of matches count for more", level: 1 }).waitFor({ timeout: 60_000 });
+	await learnerOn(opened).press("Walk through it");
+	await opened.page.getByText("hits * 5").first().waitFor();
+	await opened.page.getByText("hits * 10").first().waitFor();
+	const { questions, files } = hub.since();
+	// The commit, whose repository it is and what files there are; then the pull request it came with.
+	expect(files.sort()).toEqual([...new Set(files)].sort());
+	expect(files).toContain("src/search/rank.ts");
+	expect(questions).toBe(4);
+	expect(opened.problems).toEqual([]);
+	await opened.close();
+});
+
 test("a change that the course names is asked about without its forge, and its lines come once that answers", async () => {
 	const { course: made } = kept.codebase.documents;
 	const change = courseChange(kept.codebase.documents.index, { from: null, to: CHANGE.sha, title: "Rank newer notes first", files: [{ path: "src/search/rank.ts", additions: 1, deletions: 1 }] })!;
