@@ -3,6 +3,7 @@
 use keating_cases::{gives, hold};
 use keating_contracts::{
     learning::{
+        anki,
         cards::{self, Card, Deck, Outcome, Schedule},
         goals,
         merge::{self, Merged},
@@ -260,4 +261,15 @@ fn every_grade_can_be_taken_back() {
     }
     assert!(round.last().is_none());
     assert_eq!(round.cards(), cards);
+}
+
+#[test]
+fn decks_from_anki_and_for_anki() {
+    hold("anki", |call, args, _| match call {
+        "ankiHtmlToText" => gives(anki::html_to_text(&args.get::<String>(0))),
+        "parseAnkiText" => Ok(json!(anki::parse_text(&args.get::<String>(0), &args.get::<String>(1), args.get(2))?)),
+        "buildAnkiTsv" => gives(anki::to_text(&args.get::<Vec<Deck>>(0))),
+        "mergeAnkiDeck" => gives(anki::merge(args.get(0), args.get(1))),
+        _ => panic!("{call} is not written in Rust"),
+    });
 }

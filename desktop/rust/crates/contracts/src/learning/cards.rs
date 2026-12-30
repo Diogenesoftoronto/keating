@@ -136,7 +136,7 @@ pub struct Card {
     #[serde(deserialize_with = "whole")]
     pub updated_at: i64,
     #[serde(flatten)]
-    rest: Map<String, Value>,
+    pub(super) rest: Map<String, Value>,
 }
 
 impl Card {
@@ -179,7 +179,7 @@ pub struct Deck {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session_id: Option<String>,
     #[serde(flatten)]
-    rest: Map<String, Value>,
+    pub(super) rest: Map<String, Value>,
 }
 
 /// How far the cards of a deck are.

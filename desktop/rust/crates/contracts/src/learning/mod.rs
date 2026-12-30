@@ -5,6 +5,7 @@
 //! Records stay the JSON they were read from. A field that this version does
 //! not know is saved again as it was.
 
+pub mod anki;
 pub mod cards;
 pub mod deeds;
 pub mod goals;
