@@ -240,7 +240,7 @@ async fn stay(
             }
         }
         let Ok(line) = serde_json::from_slice::<Line>(&line) else {
-            eprintln!("keating: the host said something that is not part of the protocol");
+            crate::note!("the host said something that is not part of the protocol");
             continue;
         };
         if let Some(event) = &line.event {

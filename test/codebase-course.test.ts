@@ -474,6 +474,19 @@ impl Store {
     expect([...hops.map((hop) => hop.site.symbol.name), end.symbol.name]).toEqual(["run", "store", "write"]);
   });
 
+  test("a C header has nothing to explain in what it only announces", async () => {
+    const { maker } = await reader({
+      "tally.h": "#ifndef TALLY_H\n#define TALLY_H\n\nstruct tally {\n  int total;\n  int rows;\n};\n\nstruct shelf;\n\nint (tally_sum) (struct tally *all, int rows);\nvoid tally_clear(struct tally *all,\n                 int rows);\n\nstatic inline int tally_rows(const struct tally *all) {\n  return all->rows;\n}\n\n#endif\n",
+      "tally.c": "#include \"tally.h\"\n\nint tally_sum(struct tally *all, int rows) {\n  all->total += rows;\n  return all->total;\n}\n\nvoid tally_clear(struct tally *all, int rows) {\n  all->rows = rows;\n}\n",
+    });
+    const at = (path: string) => maker.code.files.findIndex((file) => file.path === path);
+    const names = (sites: ReadonlyArray<{ symbol: { name: string } }>) => sites.map(({ symbol }) => symbol.name);
+    expect(maker.code.files[at("tally.h")]!.symbols.map(({ name }) => name)).toEqual(expect.arrayContaining(["tally_sum", "tally_clear", "tally_rows"]));
+    expect(names(maker.code.functions(at("tally.h")))).toEqual(["tally_rows"]);
+    expect(names(maker.code.telling(at("tally.h")))).toEqual(["tally_rows", "tally"]);
+    expect(names(maker.code.telling(at("tally.c")))).toEqual(["tally_sum", "tally_clear"]);
+  });
+
   test("the example of a README is the one that uses the project, not the one that installs it", async () => {
     const example = async (...blocks: string[]) => {
       const { maker } = await reader({ "README.md": `# Sample\n\nSample folds text.\n\n${blocks.join("\n\n")}\n`, "package.json": `{ "name": "sample" }\n`, "src/index.ts": "export const fold = (text: string) => text;\n" });

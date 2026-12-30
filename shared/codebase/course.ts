@@ -242,7 +242,7 @@ class Planner {
   /** How good a declaration is to teach with. */
   #merit({ file, symbol }: Site): number {
     const lines = symbol.endLine - symbol.line + 1;
-    return (symbol.exported ? 0.3 : 0) + (symbol.doc ? 0.4 : 0) + (symbol.exported && !symbol.parent && this.#code.isShownOff(symbol.name) ? 0.6 : 0) + Math.min(1, (symbol.uses ?? 0) / 6) + (lines >= 5 && lines <= 45 ? 0.6 : lines > 120 ? -0.4 : 0) + Math.min(1, this.#index.files[file]!.rank * this.#index.files.length / 3_000_000);
+    return (symbol.exported ? 0.3 : 0) + (symbol.doc ? 0.4 : 0) + (symbol.exported && !symbol.parent && this.#code.isShownOff(symbol.name) ? 0.6 : 0) + Math.min(1, (symbol.uses ?? 0) / 6) + (lines >= 5 && lines <= 45 ? 0.6 : lines > 120 ? -0.4 : 0) - (this.#code.isOnlyAnnounced({ file, symbol }) ? 1.5 : 0) + Math.min(1, this.#index.files[file]!.rank * this.#index.files.length / 3_000_000);
   }
 
   /** Declarations of some files, the best to teach with first. */
@@ -606,7 +606,7 @@ class Planner {
     const weight = (module: number) => this.#moduleWeight(module) * (toured.has(modules[module]!.path) ? 1.5 : 1);
     const big = modules.map((_, at) => at).filter((at) => inside(at).reduce((sum, file) => sum + files[file]!.code, 0) >= 60).sort((a, b) => weight(b) - weight(a) || a - b);
     if (big.length >= Math.min(3, wanted) && (big.length > 1 || wanted === 1)) return inwards(big.slice(0, wanted).map((at) => ({ label: folder(modules[at]!.path), module: modules[at]!.path, files: inside(at) })));
-    const rich = this.#sources.filter((file) => files[file]!.code >= 40 && this.#code.functions(file).length >= 3);
+    const rich = this.#sources.filter((file) => files[file]!.code >= 40 && this.#code.telling(file).length >= 3);
     return inwards((rich.length ? rich : this.#sources.slice(0, 1)).slice(0, wanted).map((file) => ({ label: spokenName(files[file]!.path), module: this.#modulePath(file), files: [file] })));
   }
 

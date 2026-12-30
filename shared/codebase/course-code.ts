@@ -67,6 +67,8 @@ export const SCRIPTS = new Set(["typescript", "javascript", "vue", "svelte", "as
 /** Files called the same in every folder: the folder says which one is meant. */
 const EVERYWHERE = /^(?:index|main|mod|init|default)$/;
 const TOP_FOLDERS = /^(?:|src|lib|dist|source|app)$/;
+/** A header of C or C++. */
+const IS_HEADER = /\.(?:h|hh|hpp|hxx)$/i;
 /** Calls that belong to the language or to a test, whoever else has a function of that name. */
 const BUILT_IN = /^(?:print\w*|open|require|import|len|str|int|list|dict|set|map|filter|range|super|assert\w*|describe|it|test|expect|log|eval|exec|run|main|new|if|for|while|switch|function|func|fn|def)$/;
 /** Functions looked through to tell how much work one sets off, and how many calls deep. */
@@ -227,9 +229,9 @@ export class CourseCode {
     return { path, startLine, language, text: lines.slice(startLine - 1, endLine).join("\n") };
   }
 
-  /** Functions and methods of a file, in order. */
+  /** Functions and methods that a file holds, in order. What a header only announces is written elsewhere. */
   functions(file: number): Site[] {
-    return this.symbols(file).filter(isFunction).map((symbol) => ({ file, symbol }));
+    return this.symbols(file).filter(isFunction).map((symbol) => ({ file, symbol })).filter((site) => !this.isOnlyAnnounced(site));
   }
 
   /** The innermost function a line belongs to. */
@@ -245,6 +247,17 @@ export class CourseCode {
     const from = source?.lineStarts[symbol.line - 1];
     if (!source || from === undefined) return null;
     return { code: source.code.slice(from, source.lineStarts[symbol.endLine] ?? source.code.length), from };
+  }
+
+  /** Whether a header only says that there is such a function. Its body, and all there is to explain, stands elsewhere. */
+  isOnlyAnnounced(site: Site): boolean {
+    return IS_HEADER.test(this.files[site.file]!.path) && isFunction(site.symbol) && !this.masked(site)?.code.includes("{");
+  }
+
+  /** Declarations of a file with something inside to explain: its functions, and in a header the shapes of data too. */
+  telling(file: number): Site[] {
+    const isShape = ({ kind, line, endLine }: IndexedSymbol) => IS_HEADER.test(this.files[file]!.path) && (kind === "struct" || kind === "class") && endLine > line;
+    return [...this.functions(file), ...this.symbols(file).filter(isShape).map((symbol) => ({ file, symbol }))];
   }
 
   /** What a file calls the nameless exports it takes: `const parse = require("./parse")`. */

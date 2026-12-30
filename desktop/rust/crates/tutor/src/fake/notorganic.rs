@@ -198,6 +198,12 @@ impl Door {
                         let models = ["infer-image", "inkling-2-small", "gpt-6-luna"].map(|id| json!({ "id": id }));
                         give(json!({ "object": "list", "data": models }))
                     }
+                    "/v1/web/search" if has_limits => {
+                        let title = format!("About {}", text("query"));
+                        let page =
+                            json!({ "url": "https://example.com/found", "title": title, "snippet": "The moon." });
+                        give(json!({ "results": [page] }))
+                    }
                     "/v1/account" => {
                         give(json!({ "account": { "id": "learner-1", "profile": { "displayName": LEARNER } } }))
                     }

@@ -1,13 +1,17 @@
 //! One answer of the tutor, as a screen draws it: text, activities, thoughts and
 //! the tools it used, also while it is still arriving.
 
-use std::sync::Arc;
+use std::{borrow::Cow, rc::Rc};
 
-use gpui::{AppContext as _, Context, Entity, SharedString, base::TextViewState};
+use gpui::{AppContext as _, Context, Entity, SharedString, WeakEntity, base::TextViewState};
 use keating_contracts::{
-    document::Document,
     message::{Message, Part as Piece, StopReason},
-    openui::{self, Activity, Scope, State, shown::Source},
+    openui::{
+        self, Activity, Header, Problem, Scope, State,
+        shown::Source,
+        tags::{self, Tag},
+    },
+    page::Page,
     review_notice::Notice,
     time,
 };
@@ -15,10 +19,22 @@ use keating_kit::{prose_state, set_prose};
 use keating_tutor::answer::Change;
 use serde_json::Value;
 
+use crate::{Citations, Exercise, Lesson};
+
+/// Where an answer stands.
+pub(crate) struct Standing {
+    pub lesson: WeakEntity<Lesson>,
+    /// The name of the lesson.
+    pub session: String,
+    /// The place of the answer among the messages.
+    pub index: usize,
+    pub citations: Option<Rc<dyn Citations>>,
+}
+
 /// What the learner sees of an answer, from top to bottom.
 pub enum Shown {
     Prose(Entity<TextViewState>),
-    Activity(Arc<Document>),
+    Activity(Entity<Exercise>),
     /// An activity that is still being written.
     Arriving,
     /// An activity that cannot be shown.
@@ -26,6 +42,8 @@ pub enum Shown {
     /// What the tutor thought before it answered. Closed until the learner opens it.
     Thoughts(Entity<TextViewState>),
     Tool(ToolUse),
+    /// The tutor wrote it in HTML, for the learner's browser.
+    Page(Rc<Page>),
 }
 
 /// The tutor uses one of its tools.
@@ -36,10 +54,18 @@ pub struct ToolUse {
     pub arguments: Value,
     /// What came back. Nothing while the tool is at work.
     pub result: Option<Message>,
+    /// The page that the tutor made with it.
+    pub page: Option<Rc<Page>>,
 }
+
+/// These tools bring a page of the tutor. What others bring can come from strangers, who may not speak for the tutor.
+const PAGE_TOOLS: [&str; 2] = ["interactive_page", "animate"];
 
 pub struct Reply {
     message: Message,
+    /// The lesson that it is a part of.
+    lesson: WeakEntity<Lesson>,
+    citations: Option<Rc<dyn Citations>>,
     scope: Scope,
     is_arriving: bool,
     /// For each piece of the message what is shown of it.
@@ -49,16 +75,23 @@ pub struct Reply {
 }
 
 impl Reply {
-    /// An answer of a saved lesson, or one that begins. `index` is its place among the messages.
-    pub fn new(message: Message, session: &str, index: usize, is_arriving: bool, cx: &mut Context<Self>) -> Self {
+    /// An answer of a saved lesson, or one that begins.
+    pub(crate) fn new(message: Message, stands: Standing, is_arriving: bool, cx: &mut Context<Self>) -> Self {
+        let Standing { lesson, session, index, citations } = stands;
         let scope = Scope::reply(session, index, message.timestamp());
-        let mut reply = Self { message, scope, is_arriving, pieces: Vec::new(), readers: Vec::new() };
+        let mut reply =
+            Self { message, lesson, citations, scope, is_arriving, pieces: Vec::new(), readers: Vec::new() };
         reply.read_all(cx);
         reply
     }
 
     pub fn message(&self) -> &Message {
         &self.message
+    }
+
+    /// Its name as the source of a quote.
+    pub fn name(&self) -> &str {
+        self.message.get("id").as_str().filter(|id| !id.is_empty()).unwrap_or(&self.scope.message)
     }
 
     pub fn is_arriving(&self) -> bool {
@@ -72,6 +105,19 @@ impl Reply {
 
     pub fn shown(&self) -> impl Iterator<Item = &Shown> {
         self.pieces.iter().flatten()
+    }
+
+    pub(crate) fn exercises(&self) -> impl Iterator<Item = &Entity<Exercise>> {
+        self.shown().filter_map(|shown| if let Shown::Activity(exercise) = shown { Some(exercise) } else { None })
+    }
+
+    /// The activities that could not be shown, with the reason for the tutor.
+    pub(crate) fn failed(&self) -> impl Iterator<Item = (&Header, &Problem)> {
+        let parts = self.readers.iter().flatten().flat_map(openui::Reply::parts);
+        parts.filter_map(|part| match part {
+            openui::Part::Activity(Activity { header, state: State::Failed(problem), .. }) => Some((header, problem)),
+            _ => None,
+        })
     }
 
     /// Whether there is anything to read yet.
@@ -159,6 +205,13 @@ impl Reply {
         });
         let Some(tool) = call else { return false };
         tool.result = Some(result.clone());
+        if PAGE_TOOLS.contains(&&*tool.name) {
+            let page = result.texts().flat_map(tags::split).find_map(|part| match part {
+                tags::Part::Tag(tag) => Page::of_tag(&tag),
+                tags::Part::Text(_) => None,
+            });
+            tool.page = page.map(Rc::new);
+        }
         cx.notify();
         true
     }
@@ -202,6 +255,7 @@ impl Reply {
                     name: call.name.to_owned().into(),
                     arguments: call.arguments.clone(),
                     result: None,
+                    page: None,
                 };
                 (None, vec![Shown::Tool(tool)])
             }
@@ -217,25 +271,44 @@ impl Reply {
     fn show(&mut self, at: usize, cx: &mut Context<Self>) {
         let (Some(Some(reader)), Some(piece)) = (self.readers.get(at), self.pieces.get_mut(at)) else { return };
         let mut before = std::mem::take(piece).into_iter();
+        let written_at = self.message.timestamp();
         let show = |part: &openui::Part| {
+            let page = match part {
+                // Most cards of older versions name saved work. The screen for that work shows them, and nothing is here.
+                openui::Part::Tag { kind, payload } => Some(Page::of_tag(&Tag { kind: *kind, payload })?),
+                _ => None,
+            };
             let old = before.next();
             Some(match part {
-                openui::Part::Text(text) => match old {
-                    Some(Shown::Prose(state)) => {
-                        state.update(cx, |state, cx| set_prose(state, text, cx));
-                        Shown::Prose(state)
+                openui::Part::Text(text) => {
+                    let cited = self.citations.as_ref().map(|citations| citations.link(text, written_at));
+                    let text = cited.unwrap_or(Cow::Borrowed(text));
+                    match old {
+                        Some(Shown::Prose(state)) => {
+                            state.update(cx, |state, cx| set_prose(state, &text, cx));
+                            Shown::Prose(state)
+                        }
+                        _ => Shown::Prose(cx.new(|cx| prose_state(&text, cx))),
                     }
-                    _ => Shown::Prose(cx.new(|cx| prose_state(text, cx))),
-                },
-                openui::Part::Activity(Activity { state: State::Ready(document), .. }) => {
-                    Shown::Activity(document.clone())
                 }
+                openui::Part::Activity(activity @ Activity { state: State::Ready(_), .. }) => match old {
+                    Some(Shown::Activity(exercise)) if is_same(exercise.read(cx).activity(), activity) => {
+                        Shown::Activity(exercise)
+                    }
+                    _ => {
+                        let (session, lesson) = (&self.scope.session, self.lesson.clone());
+                        Shown::Activity(cx.new(|cx| Exercise::new(activity.clone(), session, lesson, cx)))
+                    }
+                },
                 openui::Part::Activity(Activity { state: State::Arriving, .. }) => Shown::Arriving,
                 openui::Part::Activity(Activity { state: State::Failed(_), .. }) => Shown::Failed,
-                // Cards of older versions name saved work; the screen for that work shows them.
-                openui::Part::Tag { .. } => return None,
+                openui::Part::Tag { .. } => Shown::Page(page?.into()),
             })
         };
         *piece = reader.parts().iter().filter_map(show).collect();
     }
+}
+
+fn is_same(one: &Activity, other: &Activity) -> bool {
+    one.header == other.header && one.source == other.source
 }

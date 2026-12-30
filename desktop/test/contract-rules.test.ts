@@ -13,6 +13,7 @@ describe("rules that are written in TypeScript and in Rust", () => {
         if (!Bun.deepEquals(found, expected, true)) problems.push({ call: item.call, args: item.args, found, expected });
       }
       expect(problems).toEqual([]);
-    });
+      // On a busy computer it can take seconds before the web app's own code is read.
+    }, 60_000);
   }
 });

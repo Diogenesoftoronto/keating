@@ -195,8 +195,10 @@ export function findEntryPoints({ files, graph, reaches, resolver, manifests, re
     const calls = files.filter(({ category, isExample, analysis }) => (category === "test" || isExample) && analysis.masked).slice(0, MOST_CALLERS).map(({ analysis }) => new Set(analysis.masked.match(/[A-Za-z_]\w{2,}/g)));
     const callers = (name: string) => calls.filter((words) => words.has(name)).length;
     const offered = new Set(files[first!]!.analysis.facts.symbols.filter(({ kind }) => kind === "function" || kind === "class").map((symbol) => symbol.name));
+    // What stands before the name of a body is its class or its namespace. A header declares the functions of a namespace by their bare names.
+    const types = new Set(files.flatMap(({ analysis }) => analysis.facts.symbols.filter(({ kind }) => kind === "class" || kind === "struct").map((symbol) => symbol.name)));
     const bodies = files.map(({ path: other, category, analysis }, at) => {
-      const own = category === "source" && !BESIDE.test(other) && /\.(?:c|cc|cpp|cxx|m|mm)$/i.test(other) ? analysis.facts.symbols.filter((symbol) => symbol.kind !== "class" && (symbol.parent ? offered.has(symbol.parent) : offered.has(symbol.name))) : [];
+      const own = category === "source" && !BESIDE.test(other) && /\.(?:c|cc|cpp|cxx|m|mm)$/i.test(other) ? analysis.facts.symbols.filter((symbol) => symbol.kind !== "class" && symbol.exported && offered.has(symbol.parent && types.has(symbol.parent) ? symbol.parent : symbol.name)) : [];
       const called = own.map((symbol) => ({ symbol, by: callers(symbol.name) })).sort((a, b) => b.by - a.by || a.symbol.line - b.symbol.line);
       // One line that says "not here" is no body, and a system without a feature has a file full of them.
       const written = called.filter(({ symbol: { line, endLine } }) => endLine - line > 5);

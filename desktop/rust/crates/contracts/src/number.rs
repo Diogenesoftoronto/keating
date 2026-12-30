@@ -73,6 +73,9 @@ const MORE: usize = 30;
 /// `number.toFixed(digits)`: a half goes away from zero, and the exact value
 /// decides what a half is. Unlike in JavaScript, a zero has no sign.
 pub fn fixed(number: f64, digits: usize) -> String {
+    if !number.is_finite() {
+        return text(number);
+    }
     signed(number, without_more(&format!("{:.*}", digits + MORE, number.abs())))
 }
 
@@ -95,6 +98,9 @@ pub fn shown(number: f64, digits: usize) -> String {
 
 /// `number.toExponential(digits)`: `1.25e+9`.
 pub fn exponential(number: f64, digits: usize) -> String {
+    if !number.is_finite() {
+        return text(number);
+    }
     let exact = format!("{:.*e}", digits + MORE, number.abs());
     let (exact, exponent) = exact.split_once('e').unwrap_or((&exact, "0"));
     let (mut written, mut exponent) = (without_more(exact), exponent.parse::<i32>().unwrap_or(0));
@@ -134,6 +140,14 @@ fn grouped(written: &str) -> String {
         grouped.push(digit);
     }
     format!("{sign}{grouped}{rest}")
+}
+
+/// How many digits stand behind the point of a number, when it is written in full.
+pub fn decimals(number: f64) -> usize {
+    let written = text(number);
+    let (digits, exponent) = written.split_once('e').unwrap_or((&written, "0"));
+    let behind = digits.split_once('.').map_or(0, |(_, behind)| behind.len() as i32);
+    usize::try_from(behind - exponent.parse::<i32>().unwrap_or(0)).unwrap_or(0)
 }
 
 /// Writes a number as `JSON.stringify` does: a whole one without a decimal point.
@@ -194,6 +208,7 @@ mod tests {
             (-0.001, 2, "0.00"),
             (0.0, 2, "0.00"),
             (1e21, 1, "1000000000000000000000.0"),
+            (f64::INFINITY, 2, "Infinity"),
         ] {
             assert_eq!(fixed(number, digits), written, "{number}");
         }
@@ -203,6 +218,7 @@ mod tests {
             (-1.234e-7, "-1.23e-7"),
             (1.5e300, "1.50e+300"),
             (1e-5, "1.00e-5"),
+            (f64::NEG_INFINITY, "-Infinity"),
         ] {
             assert_eq!(exponential(number, 2), written);
         }
@@ -217,6 +233,11 @@ mod tests {
         ] {
             assert_eq!(shown(number, digits), written, "{number}");
         }
+    }
+
+    #[test]
+    fn counts_the_digits_behind_the_point() {
+        assert_eq!([5.0, -0.25, 1e21, 2.5e-7, 0.001].map(decimals), [0, 2, 0, 8, 3]);
     }
 
     #[test]
