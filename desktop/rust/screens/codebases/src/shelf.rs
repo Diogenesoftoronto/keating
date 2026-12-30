@@ -23,13 +23,14 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::{
-    data::{Begun, Ready, Shelf},
+    data::{Begun, Ready, Record, Shelf},
     dress::{Reading as _, forge, scrolls},
     reader::Reader,
 };
 
 /// Under this width the columns of an entry stand below each other.
 const NARROW: f32 = 760.0;
+const GONE: &str = "The code is not on this device.";
 const NO_DIALOG: &str =
     "Keating could not open a dialog for folders here. Write the path of the folder into the field.";
 
@@ -42,9 +43,17 @@ pub(crate) struct ShelfPage {
     problem: Option<SharedString>,
     /// The main language that the learner wants to read.
     language: Option<String>,
-    removing: Option<Begun>,
+    removing: Option<Removing>,
     _asking: Option<Task<()>>,
     _checking: Option<Task<()>>,
+}
+
+/// What is about to be removed.
+struct Removing {
+    key: String,
+    name: String,
+    /// Its code is on this computer.
+    is_here: bool,
 }
 
 impl ShelfPage {
@@ -150,12 +159,20 @@ impl ShelfPage {
         }));
     }
 
-    fn remove(&mut self, cx: &mut Context<Self>) {
-        let Some(Begun { key, .. }) = self.removing.take() else { return };
+    /// Removes the code, and with `all` what the learner did with it as well.
+    fn remove(&mut self, all: bool, cx: &mut Context<Self>) {
+        let Some(Removing { key, .. }) = self.removing.take() else { return };
         crate::workspace::forget(&key, cx);
-        let removing = self.reader.ask::<Value>("code.forget", json!({ "key": key }), cx);
+        let removing = self.reader.ask::<Value>("code.forget", json!({ "key": key, "all": all }), cx);
+        let store = cx.keating().store.clone();
         self._asking = Some(cx.spawn(async move |this, cx| {
-            let _ = removing.await;
+            // The page shows what is there afterwards, which is the repository itself when it could not be removed.
+            if let Err(cause) = removing.await {
+                keating_core::note!("a copy of a codebase was not removed: {cause}");
+            } else if all {
+                // When it cannot be saved the window says so, on every screen.
+                drop(store.codebases().remove(&key).await);
+            }
             this.update(cx, |page, cx| page.look(cx)).ok();
         }));
         cx.notify();
@@ -216,25 +233,60 @@ impl ShelfPage {
             )
     }
 
-    fn begun(&self, begun: &[Begun], window: &Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    /// The bin in the corner of a card. It asks before anything goes.
+    fn bin(
+        id: (&'static str, usize),
+        says: String,
+        (key, name, is_here): (&str, &str, bool),
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let (key, name) = (key.to_owned(), name.to_owned());
+        div().absolute().top(rem(0.3)).right(rem(0.3)).occlude().child(
+            icon_button(id, Glyph::Trash, says).small().on_click(cx.listener(move |page, _, _, cx| {
+                page.removing = Some(Removing { key: key.clone(), name: name.clone(), is_here });
+                cx.notify();
+            })),
+        )
+    }
+
+    /// What was done with a repository whose code is not here. Opening it brings the code back, where that is certain.
+    fn record(index: usize, one: &Record, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let of = cx.colours();
-        let row = |(index, one): (usize, &Begun)| {
+        let name = || div().w_full().pr(rem(1.2)).code(0.625, cx).font_weight(dress::SEMIBOLD).text_left();
+        let fact = |colour| div().ui(0.5529, cx).text_color(colour);
+        // A button puts what it holds in its middle, one below the other without a gap.
+        let inside = div().flex().flex_col().size_full().gap(rem(0.24)).children([
+            name().child(one.name.clone()),
+            fact(of.ink_soft).child(one.says.clone()),
+            fact(of.ink_faint).child(GONE),
+        ]);
+        let says = format!("{}. {}. {GONE}", one.name, one.says);
+        let id = ("record", index);
+        let place = (!one.link.is_empty()).then(|| Place::new(crate::SCREEN.path, one.link.clone()));
+        let what = match place {
+            Some(place) => carded(base::Button::new(id), cx)
+                .accessibility_label(says)
+                .cursor_pointer()
+                .hover(|style| style.border_color(of.ink))
+                .focus_visible(|style| style.focus_line(cx))
+                .on_click(move |_, window, cx| go(place.clone(), window, cx))
+                .child(inside)
+                .into_any_element(),
+            None => carded(named(id, Role::Group, says), cx).child(inside).into_any_element(),
+        };
+        let bin = format!("Forget what you did with {}", one.name);
+        div().relative().child(what).child(Self::bin(("forget", index), bin, (&one.key, &one.name, false), cx))
+    }
+
+    fn begun(&self, shelf: &Shelf, window: &Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let of = cx.colours();
+        let mut row = |(index, one): (usize, &Begun)| {
             let place = Place::new(crate::SCREEN.path, one.link.clone());
-            let removing = one.clone();
             div()
                 .relative()
                 .child(
-                    base::Button::new(("begun", index))
+                    carded(base::Button::new(("begun", index)), cx)
                         .accessibility_label(format!("{}. {}. {}", one.name, one.says, one.opened))
-                        .flex()
-                        .flex_col()
-                        .items_start()
-                        .size_full()
-                        .gap(rem(0.24))
-                        .px(rem(0.62))
-                        .py(rem(0.53))
-                        .framed(of.line)
-                        .bg(of.card)
                         .cursor_pointer()
                         .hover(|style| style.border_color(of.ink))
                         .focus_visible(|style| style.focus_line(cx))
@@ -261,21 +313,20 @@ impl ShelfPage {
                         .child(div().ui(0.5529, cx).text_color(of.ink_soft).child(one.says.clone()))
                         .child(forge(&one.forge, &format!(" · {}", one.opened), cx)),
                 )
-                .child(
-                    div().absolute().top(rem(0.3)).right(rem(0.3)).occlude().child(
-                        icon_button(("remove", index), Glyph::Trash, format!("Remove {} from this device", one.name))
-                            .small()
-                            .on_click(cx.listener(move |page, _, _, cx| {
-                                page.removing = Some(removing.clone());
-                                cx.notify();
-                            })),
-                    ),
-                )
+                .child(Self::bin(
+                    ("remove", index),
+                    format!("Remove {} from this device", one.name),
+                    (&one.key, &one.short, true),
+                    cx,
+                ))
         };
+        let mut cards: Vec<_> = shelf.begun.iter().enumerate().map(|one| row(one).into_any_element()).collect();
+        cards.extend(shelf.records.iter().enumerate().map(|(at, one)| Self::record(at, one, cx).into_any_element()));
         let columns = columns(window, 14.5);
-        div().pb(rem(2.0)).child(section("Carry on", cx)).child(
-            div().grid().grid_cols(columns).gap(rem(0.6)).mt(rem(0.6)).children(begun.iter().enumerate().map(row)),
-        )
+        div()
+            .pb(rem(2.0))
+            .child(section("Carry on", cx))
+            .child(div().grid().grid_cols(columns).gap(rem(0.6)).mt(rem(0.6)).children(cards))
     }
 
     fn list(&self, ready: &[Ready], window: &Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -331,6 +382,20 @@ impl ShelfPage {
             )
             .children(shown.enumerate().map(|(index, ready)| entry(ready, index, is_narrow, cx)))
     }
+}
+
+/// The box of a card on the shelf.
+fn carded<T: Styled>(this: T, cx: &App) -> T {
+    let of = cx.colours();
+    this.flex()
+        .flex_col()
+        .items_start()
+        .size_full()
+        .gap(rem(0.24))
+        .px(rem(0.62))
+        .py(rem(0.53))
+        .framed(of.line)
+        .bg(of.card)
 }
 
 /// So many columns of this width fit beside each other.
@@ -441,8 +506,8 @@ impl Render for ShelfPage {
             .child(words(about).max_w(rem(27.0)).reading(0.7692, cx).line_height(relative(1.6)).text_color(of.ink_soft))
             .child(self.field(window, cx));
         let shelf = self.shelf.clone();
-        let begun = shelf.as_ref().filter(|shelf| !shelf.begun.is_empty());
-        let begun = begun.map(|shelf| self.begun(&shelf.begun, window, cx).into_any_element());
+        let begun = shelf.as_ref().filter(|shelf| !(shelf.begun.is_empty() && shelf.records.is_empty()));
+        let begun = begun.map(|shelf| self.begun(shelf, window, cx).into_any_element());
         let missing = "The reading list could not be loaded. Opening a repository by its link still works.";
         let list = match (&shelf, &self.trouble) {
             (_, Some(trouble)) => div()
@@ -463,15 +528,31 @@ impl Render for ShelfPage {
                 None => words(missing).text_color(of.ink_soft).into_any_element(),
             },
         };
-        let removing = self.removing.as_ref().map(|one| {
-            let view = cx.weak_entity();
-            let title = format!("Remove {} from this device?", one.short);
-            let what = "Your copy of the code goes. What you read and answered stays, and comes back if you open it \
-                        again.";
-            confirm("remove-codebase", title, what, "Remove it", move |is_sure, _, cx| {
+        let removing = self.removing.as_ref().map(|Removing { name, is_here, .. }| {
+            let (view, is_here) = (cx.weak_entity(), *is_here);
+            let (title, what, verb) = if is_here {
+                (
+                    format!("Remove {name} from this device?"),
+                    "Removing the code leaves what you read and answered, and it comes back when you open the \
+                     repository again. What you did can go as well, for good. Conversations about it stay in your \
+                     chats.",
+                    "Remove the code",
+                )
+            } else {
+                (
+                    format!("Forget what you did with {name}?"),
+                    "What you read and answered goes for good. Conversations about it stay in your chats.",
+                    "Forget it",
+                )
+            };
+            let both = is_here.then(|| {
+                let all = button("remove-both", "Remove both");
+                div().flex().child(all.on_click(cx.listener(|page, _, _, cx| page.remove(true, cx))))
+            });
+            confirm("remove-codebase", title, what, verb, move |is_sure, _, cx| {
                 view.update(cx, |page, cx| {
                     if is_sure {
-                        page.remove(cx);
+                        page.remove(!is_here, cx);
                     } else {
                         page.removing = None;
                         cx.notify();
@@ -479,6 +560,7 @@ impl Render for ShelfPage {
                 })
                 .ok();
             })
+            .children(both)
         });
         div()
             .size_full()

@@ -130,6 +130,8 @@ describe("the reader of codebases", () => {
 	test("reads a folder, keeps a copy, and says why its code is there from what git keeps", async () => {
 		const folder = await garden();
 		await begin();
+		// What was done elsewhere can be forgotten before anything was opened here.
+		expect(await app.request("code.forget", { key: "ada/garden", all: true })).toEqual({});
 		const about = await app.request("code.open", { folder, job: "a" });
 		expect(about).toMatchObject({ key: `folder:${folder}`, files: 4, folder, forge: { name: "On this computer" }, isChanged: false });
 		expect(app.events.filter(({ event }) => event === "code.progress")[0].payload).toMatchObject({ job: "a", stage: { name: "garden", steps: [{ doing: "Finding the files" }, {}, {}, {}] } });
@@ -161,6 +163,11 @@ describe("the reader of codebases", () => {
 		expect((await app.request("code.file", { key, path: "src/beds.ts" })).lines.length).toBe(4);
 		await app.request("code.forget", { key });
 		expect((await app.request("code.shelf")).begun).toEqual([]);
+		// What was done with it is still there, and so is what was done elsewhere.
+		const kept = (of: string, studiedAt: number, questions = {}) => ({ version: 1, key: of, studiedAt, stops: {}, questions });
+		const answer = { right: true, attempts: 1, answeredAt: 1, srs: { dueAt: 1, intervalDays: 1, ease: 2.5, repetitions: 1, lapses: 0 } };
+		const { records } = await app.request("code.shelf", { progress: [kept(key, 1), kept("ada/garden", 2, { a: answer })] });
+		expect(records).toEqual([{ key: "ada/garden", name: "ada/garden", link: "ada/garden", says: "1 answer" }, { key, name: folder, link: key, says: "Begun" }]);
 		await app.close();
 		expect((await readdir(join(place, "shelf"), { recursive: true })).filter((name) => name.endsWith(".jsonl") || name.endsWith("documents.json"))).toEqual([]);
 	});

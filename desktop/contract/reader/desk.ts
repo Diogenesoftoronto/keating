@@ -101,7 +101,8 @@ export interface StoryKeeper {
 	stop(): void;
 }
 
-const ownFolder = (key: string) => (key.startsWith(FOLDER) ? key.slice(FOLDER.length) : undefined);
+/** Where a folder on this computer lies, by the key of what was done with it. */
+export const ownFolder = (key: string) => (key.startsWith(FOLDER) ? key.slice(FOLDER.length) : undefined);
 
 /** Settles once a reading of the web app's kind stands still. */
 function keeperOf(codebase: Kept): StoryKeeper {

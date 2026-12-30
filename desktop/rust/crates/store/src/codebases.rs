@@ -84,4 +84,9 @@ impl Codebases {
             Err(failure) => Saving::settled(Err(failure)),
         }
     }
+
+    /// Removes a record, because the learner wants it gone.
+    pub fn remove(&self, key: &str) -> Saving {
+        self.writer.write(vec![Change::remove(PROGRESS, key)])
+    }
 }

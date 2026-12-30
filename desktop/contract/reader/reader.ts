@@ -131,7 +131,8 @@ const lasting: Record<string, Method> = {
 		return {};
 	},
 	shelf: ({ progress }) => shelf(Array.isArray(progress) ? progress.flatMap((one) => record(one) ?? []) : []),
-	async forget({ key }) { forget(text(key, "The codebase")); await deleteCodebase(text(key, "The codebase"), { progress: false }); return {}; },
+	/** Removes the copy of the code. With `all`, what the learner asked for beside it goes too; their record is with the app. */
+	async forget({ key, all }) { forget(text(key, "The codebase")); await deleteCodebase(text(key, "The codebase"), { progress: all === true }); return {}; },
 	link: ({ link }) => destination(text(link, "The link")),
 	open: ({ link, folder: directory }, work) => orFailure(async () => about(await (directory === undefined ? open(text(link, "The link"), work) : openFolder(text(directory, "The folder"), work)))),
 	update: ({ key, progress }, work) => orFailure(async () => {

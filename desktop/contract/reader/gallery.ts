@@ -3,11 +3,11 @@ import { readFile } from "node:fs/promises";
 import { join, normalize } from "node:path";
 import { galleryRepo, type GalleryCatalogue } from "../../../shared/codebase/index.js";
 import { ago, languageName, plural } from "../../../web/src/components/codebase/labels.js";
-import { repositoryKey, repositoryName, repositorySplat } from "../../../web/src/keating/codebase/address.js";
+import { repositoryKey, repositoryName, repositorySplat, splatOfKey } from "../../../web/src/keating/codebase/address.js";
 import { isBegun, unitsShown } from "../../../web/src/keating/codebase/course-progress.js";
 import { loadCatalogue } from "../../../web/src/keating/codebase/library.js";
 import type { CodebaseProgress } from "../../../web/src/keating/codebase/progress.js";
-import { forgeMark, linkOf, listCodebases } from "./desk.js";
+import { forgeMark, linkOf, listCodebases, ownFolder } from "./desk.js";
 
 /** The web app fetches the prepared repositories from its own server. Here they lie in a folder of the app. */
 export function serveGallery(folder: string | undefined) {
@@ -29,12 +29,20 @@ function done(progress: CodebaseProgress | undefined, now: number, units?: reado
 export async function shelf(records: readonly CodebaseProgress[], now = Date.now()) {
 	const progress = new Map(records.map((record) => [record.key, record]));
 	const begun = await listCodebases();
+	const here = new Set(begun.map(({ key }) => key));
 	const catalogue: GalleryCatalogue | null = await loadCatalogue().catch(() => null);
 	return {
 		begun: begun.map((entry) => {
 			const { shown, due } = done(progress.get(entry.key), now, entry.units);
 			const units = entry.units?.length ?? 0;
 			return { key: entry.key, link: linkOf(entry), name: repositoryName(entry.repo), short: entry.repo.name, within: entry.folder ?? entry.repo.subpath ?? "", forge: forgeMark(entry.repo), read: shown, stops: units, says: [units ? `${shown} of ${plural(units, "unit")} shown` : plural(entry.files, "file"), ...(due > 0 ? [plural(due, "question due", "questions due")] : [])].join(" · "), opened: `Opened ${ago(entry.openedAt, now)}` };
+		}),
+		// What they did with a repository whose code is not here: it was removed, or the record came from another computer.
+		records: [...progress.values()].filter(({ key }) => !here.has(key)).sort((a, b) => b.studiedAt - a.studiedAt).map((record) => {
+			const { key } = record;
+			const { shown, answered } = done(record, now);
+			const says = [...(shown > 0 ? [`${plural(shown, "unit")} shown`] : []), ...(answered > 0 ? [plural(answered, "answer")] : [])];
+			return { key, name: ownFolder(key) ?? key, link: ownFolder(key) === undefined ? splatOfKey(key) ?? "" : key, says: says.join(" · ") || "Begun" };
 		}),
 		ready: catalogue && catalogue.repositories.map((entry) => {
 			const { shown, begun: started, answered, right } = done(progress.get(repositoryKey(entry)), now);

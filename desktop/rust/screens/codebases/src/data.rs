@@ -71,6 +71,7 @@ pub struct Forge {
 #[serde(default)]
 pub struct Shelf {
     pub begun: Vec<Begun>,
+    pub records: Vec<Record>,
     /// Nothing when the list cannot be read.
     pub ready: Option<Vec<Ready>>,
 }
@@ -89,6 +90,17 @@ pub struct Begun {
     pub stops: f32,
     pub says: String,
     pub opened: String,
+}
+
+/// What the learner did with a repository whose code is not here.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Record {
+    pub key: String,
+    pub name: String,
+    /// Empty when nothing is certain to open it.
+    pub link: String,
+    pub says: String,
 }
 
 /// A repository that comes with the app.

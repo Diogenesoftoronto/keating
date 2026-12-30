@@ -156,10 +156,11 @@ export async function listCodebases(): Promise<ShelfEntry[]> {
 }
 
 export const deleteCodebase: typeof Store.deleteCodebase = (key, options = {}) => inTurn(async () => {
-	(await shelf()).delete(key);
+	const wasHere = (await shelf()).delete(key);
 	await clear(key, options.progress);
 	if (options.progress) progress.delete(key);
-	await saveShelf();
+	// What was done elsewhere can be forgotten before anything was opened here, when there is no folder yet.
+	if (wasHere) await saveShelf();
 });
 
 /** Keeps the story of a repository that is on the shelf: it has to go when the repository goes. */
