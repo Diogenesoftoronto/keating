@@ -54,11 +54,6 @@ mod unix {
         pub fn kill(&self) {
             let _ = kill_process_group(self.0, Signal::KILL);
         }
-
-        /// Asks the program to end by itself.
-        pub fn terminate(&self) {
-            let _ = kill_process_group(self.0, Signal::TERM);
-        }
     }
 }
 
@@ -117,11 +112,6 @@ mod windows {
         pub fn kill(&self) {
             // SAFETY: the handle is open as long as `self` lives.
             unsafe { TerminateJobObject(self.0.as_raw_handle(), 1) };
-        }
-
-        /// Windows has no signal to ask a program without a window to end.
-        pub fn terminate(&self) {
-            self.kill();
         }
     }
 }

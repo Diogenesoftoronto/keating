@@ -4,12 +4,15 @@ use std::{ffi::OsString, fmt, path::Path, process::Stdio, time::Duration};
 
 use tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWriteExt},
-    process::Command,
+    process::{Child, Command},
     time::timeout,
 };
 use tokio_util::sync::CancellationToken;
 
-use crate::{environment::Environment, tree};
+use crate::{
+    environment::Environment,
+    tree::{self, Tree},
+};
 
 /// How much of its complaints is kept for the log.
 const MAX_COMPLAINT_BYTES: usize = 4_096;
@@ -47,7 +50,34 @@ impl fmt::Display for Stopped {
     }
 }
 
+/// Ends, with everything it started, when nobody holds it any more.
+pub struct Running {
+    pub child: Child,
+    tree: Tree,
+}
+
+impl Running {
+    pub fn start(command: &mut Command) -> std::io::Result<Self> {
+        tree::spawn(command).map(|(child, tree)| Self { child, tree })
+    }
+
+    pub async fn end(&mut self) {
+        self.tree.kill();
+        let _ = self.child.wait().await;
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        // Once its end was noticed, the system can give its number to another program.
+        if self.child.id().is_some() {
+            self.tree.kill();
+        }
+    }
+}
+
 impl Program<'_> {
+    /// Dropping the future ends the program.
     pub async fn run(self, cancel: &CancellationToken) -> Result<String, Stopped> {
         let failed = |error: std::io::Error| Stopped::Failed(error.to_string());
         let mut command = Command::new(self.path);
@@ -58,7 +88,8 @@ impl Program<'_> {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        let (mut child, tree) = tree::spawn(&mut command).map_err(failed)?;
+        let mut running = Running::start(&mut command).map_err(failed)?;
+        let child = &mut running.child;
         let (Some(mut stdin), Some(stdout), Some(stderr)) =
             (child.stdin.take(), child.stdout.take(), child.stderr.take())
         else {
@@ -81,8 +112,7 @@ impl Program<'_> {
                 outcome = timeout(self.limit, work) => outcome.unwrap_or(Err(Stopped::Limit)),
             }
         };
-        tree.kill();
-        let _ = child.wait().await;
+        running.end().await;
         let (output, complaints, status) = outcome?;
         if status.success() { Ok(output) } else { Err(Stopped::Code(status.code(), complaints)) }
     }

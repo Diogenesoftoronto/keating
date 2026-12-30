@@ -3,6 +3,7 @@
 use keating_cases::{gives, hold, tries};
 use keating_contracts::{
     attachment_text::{self, Segment},
+    chat_home::Home,
     learner_response,
     message::Message,
     model::Model,
@@ -14,6 +15,7 @@ use keating_contracts::{
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
+use url::form_urlencoded::Serializer;
 
 fn read<T: serde::de::DeserializeOwned>(value: &Value) -> T {
     serde_json::from_value(value.clone()).unwrap()
@@ -128,6 +130,23 @@ fn record(session: &Session) -> Value {
     json!({ "data": session, "metadata": session.summary() })
 }
 
+fn home(saved: &Value) -> Option<Home> {
+    Home::new(saved["name"].as_str().unwrap_or_default(), saved["page"].as_str()?)
+}
+
+#[test]
+fn the_page_on_which_a_conversation_stands() {
+    hold("chat-home", |_, args, _| {
+        let session = args.get::<Session>(0);
+        let address = |home: Home| {
+            let query = Serializer::new(String::new()).append_pair("chat", session.id()).finish();
+            format!("{}?{query}", home.page())
+        };
+        assert_eq!(session.home(), session.summary().home());
+        gives(session.home().map(address))
+    });
+}
+
 #[test]
 fn a_conversation_that_branches_off() {
     hold("session-fork", |_, args, _| {
@@ -156,10 +175,10 @@ fn what_is_saved_of_a_conversation() {
         let model: Model = snapshot.get("model").map_or_else(|| Model::new(Default::default()), read);
         let text = |field: &str| snapshot[field].as_str().unwrap_or_default();
         let level = Deserialize::deserialize(&snapshot["thinkingLevel"]).unwrap_or_default();
-        let mut session = existing.unwrap_or_else(|| {
-            let session = Session::new(text("sessionId"), text("createdAt"), &model, level);
-            snapshot["documentId"].as_str().map_or(session.clone(), |paper| session.about(paper))
-        });
+        let mut session = existing.unwrap_or_else(|| Session::new(text("sessionId"), text("createdAt"), &model, level));
+        if let Some(document_id) = snapshot["documentId"].as_str() {
+            session = session.about(document_id, home(&snapshot["home"]).as_ref());
+        }
         session.update(messages, &model, level, text("now"));
         let title = json!({
             "title": session.title(),
@@ -190,7 +209,11 @@ fn the_list_of_conversations() {
     hold("session-restore", |_, args, _| {
         let sessions = args.get::<Vec<SessionSummary>>(0);
         let document = args.get::<Option<String>>(1);
-        gives(session_list::latest(&sessions, document.as_deref()).map(SessionSummary::id))
+        let opened = match args.get::<Option<String>>(2) {
+            Some(chosen) => session_list::chosen_or_latest(&sessions, document.as_deref(), &chosen),
+            None => session_list::latest(&sessions, document.as_deref()),
+        };
+        gives(opened.map(SessionSummary::id))
     });
     hold("session-tree", |_, args, _| {
         fn nest(rows: &mut std::iter::Peekable<std::vec::IntoIter<session_list::Row>>, depth: usize) -> Value {

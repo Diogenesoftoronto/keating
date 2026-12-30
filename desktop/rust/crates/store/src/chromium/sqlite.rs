@@ -1,5 +1,7 @@
 //! Just enough of SQLite to read the rows of a table out of a file that nobody writes to.
 
+use std::cell::Cell as Changing;
+
 use super::bytes::{Bytes, utf16};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -40,6 +42,8 @@ pub struct Database<'a> {
     /// What of a page SQLite uses itself.
     usable: usize,
     letters: fn(&[u8]) -> String,
+    /// How many bytes of pages and rows can still come. In a damaged file many ways can lead to the same page.
+    budget: Changing<usize>,
 }
 
 struct Table {
@@ -65,12 +69,13 @@ impl<'a> Database<'a> {
             3 => |bytes| utf16(bytes, u16::from_be_bytes),
             _ => |bytes| String::from_utf8_lossy(bytes).into_owned(),
         };
-        Some(Self { file, page_size, usable, letters })
+        Some(Self { file, page_size, usable, letters, budget: Changing::default() })
     }
 
     /// Goes through the rows of a table. Nothing when there is no such table or the file is damaged.
     pub fn each(&self, table: &str, mut take: impl FnMut(Row)) -> Option<()> {
         let table = self.table(table)?;
+        self.budget.set(2 * self.file.len());
         self.walk(table.root, 0, &mut |number, mut cells| {
             if let Some(cell) = table.number.and_then(|at| cells.get_mut(at)) {
                 *cell = Cell::Integer(number);
@@ -81,6 +86,7 @@ impl<'a> Database<'a> {
 
     fn table(&self, name: &str) -> Option<Table> {
         let mut found = None;
+        self.budget.set(2 * self.file.len());
         self.walk(1, 0, &mut |_, cells| {
             let text = |at: usize| cells.get(at).and_then(Cell::text).unwrap_or_default();
             if text(0) == "table" && text(1) == name {
@@ -96,8 +102,14 @@ impl<'a> Database<'a> {
         self.file.get(at..at.checked_add(self.page_size)?)
     }
 
+    fn spend(&self, bytes: usize) -> Option<()> {
+        self.budget.set(self.budget.get().checked_sub(bytes)?);
+        Some(())
+    }
+
     fn walk(&self, number: usize, depth: usize, take: &mut impl FnMut(i64, Vec<Cell>)) -> Option<()> {
         let page = self.page(number)?;
+        self.spend(page.len())?;
         // The file has a header of its own in front of the first page.
         let start = if number == 1 { 100 } else { 0 };
         let mut header = Bytes(page.get(start..)?);
@@ -126,9 +138,7 @@ impl<'a> Database<'a> {
 
     /// The content of a row. What does not fit into its page goes on in others.
     fn payload(&self, mut cell: Bytes, length: usize) -> Option<Vec<u8>> {
-        if length > self.file.len() {
-            return None;
-        }
+        self.spend(length)?;
         let most = self.usable - 35;
         if length <= most {
             return cell.take(length).map(<[u8]>::to_vec);

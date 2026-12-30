@@ -11,9 +11,10 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+html-escape = "0.3.1"
 num-bigint = { version = "0.4", default-features = false, features = ["std"] }
 num-integer = { version = "0.1", default-features = false }
-regex = { version = "1", default-features = false, features = ["std", "unicode-gencat", "unicode-perl", "unicode-script"] }
+regex = { version = "1", default-features = false, features = ["std", "unicode-case", "unicode-gencat", "unicode-perl", "unicode-script"] }
 serde.workspace = true
 serde_json.workspace = true
 unicode-normalization = "0.1"

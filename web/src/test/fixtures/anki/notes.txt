@@ -1,0 +1,27 @@
+#separator:tab
+#html:true
+#guid column:1
+#notetype column:2
+#deck column:3
+#tags column:10
+w*:Ou%Qm1r	Basic	Before the exam	Plain question	Plain answer					
+"jKeKa#z{.U"	Basic	Languages::Español	<b>¿Qué&nbsp;tal?</b><br>second line	How are you? &lt;informal&gt; &amp; more<div>a</div><div><br></div><div>b</div>					es saludos::a
+AxIr|,s:CP	Basic (and reversed card)	Languages::Español	perro	dog					es
+L@n1*wIp{x	Basic (optional reversed card)	Languages::Español	gato	cat	y				
+unKU75YqAa	Basic (optional reversed card)	Languages::Español	pez	fish					
+`dXjBpAeF	Basic (type in the answer)	Languages::Español	pájaro	bird					
+D()?g<`h}o	Vocabulary	Languages::Español	vaca	cow	La vaca come hierba.	[sound:perro.mp3]	It gives milk.	17	es
+Ea0Y7&+qhv	Vocabulary	Languages::Español	oveja	sheep		[sound:perro.mp3]		18	es
+v9z_x/1]UI	Cloze	Biology	The {{c1::mitochondria::organelle}} makes {{c2::ATP}}.	Extra words					bio
+Lu9@do%;mO	Cloze	Biology	{{c1::The {{c2::left}} ventricle}} pumps blood, the {{c2::right}} one too.						
+M5wT{Uq7X`	Basic	Biology	"<img src=""heart.png"" alt=""a heart""> What is this?"	[sound:beat.mp3]A heart					
+tG8?$B(j(k	Basic	Biology	Only a front						
+"k+:#jEg2>W"	Image Occlusion	Biology	{{c1::image-occlusion:rect:left=.1:top=.1:width=.2:height=.2:oi=1}}<br>	"<img src=""heart.png"">"	The parts of the heart	The left ventricle has the thickest wall.			
+"cbX7VS+?#o"	Basic	Biology	Seen before	Yes					
+o:^&9?H$e*	Basic	Biology	Overdue	Yes					
+zLMtg!8%BF	Basic	Biology	Learned a minute ago	Yes					
+iML0QG8=-~	Basic	Biology	Learned yesterday	Yes					
+k>[J5l@>Qi	Basic	Biology	Suspended	Yes					
+zLBg~pfl)-	Basic	Biology	Suspended before it was learned	Yes					
+k3oiHc@Lvj	Basic	Biology	Buried	Yes					
+p^|>-i9I![	Basic	Before the exam	Crammed	Yes					

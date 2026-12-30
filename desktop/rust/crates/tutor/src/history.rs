@@ -16,6 +16,7 @@ const EARLIEST: i64 = 1_577_836_800_000; // 2020-01-01
 const MINUTE: i64 = 60_000;
 /// A shorter pause means nothing for the lesson.
 const NOTABLE_PAUSE: i64 = 30 * MINUTE;
+const TIME_NOTE: &str = "[Keating time note: ";
 
 /// The conversation without what is only for the learner's eyes, and with a note
 /// where time has passed. Earlier messages come out the same every time, so that
@@ -137,7 +138,11 @@ pub fn time_note(sent: i64, before: Option<i64>, zone: &TimeZone) -> Option<Stri
         Some(pause) => format!("{} after the previous message", in_words(pause)),
         None => "first message in this conversation".to_owned(),
     };
-    Some(format!("[Keating time note: sent {when}; {since}.]"))
+    Some(format!("{TIME_NOTE}sent {when}; {since}.]"))
+}
+
+pub(crate) fn is_time_note(text: &str) -> bool {
+    text.starts_with(TIME_NOTE)
 }
 
 fn in_words(pause: i64) -> String {

@@ -5,16 +5,36 @@
 //! Records stay the JSON they were read from. A field that this version does
 //! not know is saved again as it was.
 
+pub mod anki;
 pub mod cards;
+pub mod deeds;
+pub mod forget;
 pub mod goals;
+pub mod homework;
+pub mod materials;
 pub mod merge;
+pub mod plans;
 pub mod profile;
+pub mod queue;
+pub mod round;
 pub mod state;
 pub mod words;
 
 use std::collections::HashMap;
 
 use serde_json::Value;
+
+/// The kinds of records, under the names that their stores have in the web app.
+pub const GOALS: &str = "goals";
+pub const LESSON_PLANS: &str = "lesson-plans";
+pub const QUIZ_RESULTS: &str = "quiz-results";
+pub const QUESTION_CHECKS: &str = "question-checks";
+pub const DECKS: &str = "decks";
+pub const CARD_REVIEWS: &str = "card-reviews";
+pub const FEEDBACK: &str = "feedback";
+pub const LEARNER_STATE: &str = "learner-state";
+/// Which deeds have left their records already.
+pub const META: &str = "_meta";
 
 fn text<'a>(record: &'a Value, field: &str) -> &'a str {
     record[field].as_str().unwrap_or_default()

@@ -3,7 +3,6 @@
 //! only the redirect passes through here, and none of it is logged or shown.
 
 use std::{
-    io,
     net::Ipv4Addr,
     sync::{
         Arc, Mutex, PoisonError,
@@ -13,27 +12,22 @@ use std::{
 };
 
 use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
-    net::{TcpListener, TcpStream},
-    sync::Semaphore,
+    net::TcpListener,
     task::JoinHandle,
     time::{Instant, timeout},
 };
 use url::Url;
 
-use crate::failure::{Result, told};
+use crate::{
+    failure::{Result, told},
+    loopback::{self, Request},
+};
 
 /// How long a sign-in may take.
 const ATTEMPT_LIMIT: Duration = Duration::from_secs(10 * 60);
 const MAX_PREPARING: usize = 4;
-const MAX_CONNECTIONS: usize = 32;
-const MAX_HEAD_BYTES: usize = 8 * 1024;
-const MAX_HEADERS: usize = 64;
 const MAX_TARGET_BYTES: usize = 4 * 1024;
 const MAX_QUERY_BYTES: usize = 2 * 1024;
-/// A browser sends its request at once. An open connection without one is closed.
-const HEAD_LIMIT: Duration = Duration::from_secs(2);
-const LINGER_LIMIT: Duration = Duration::from_secs(1);
 
 /// Who the learner signs in with. Each has registered one exact address.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -235,86 +229,17 @@ pub async fn serve(
     deliver: impl Fn(String) -> bool + Send + Sync + 'static,
 ) {
     let Ok(address) = listener.local_addr() else { return };
-    let sign_in = Arc::new(SignIn {
+    let sign_in = SignIn {
         origin: format!("http://{address}"),
         provider,
         attempt: Mutex::new(Attempt::new(state, Instant::now())),
         deliver: Box::new(deliver),
-    });
-    let places = Arc::new(Semaphore::new(MAX_CONNECTIONS));
-    let _ = timeout(ATTEMPT_LIMIT, async {
-        loop {
-            match listener.accept().await {
-                Ok((connection, _)) => {
-                    let Ok(place) = places.clone().try_acquire_owned() else { continue };
-                    let sign_in = sign_in.clone();
-                    tokio::spawn(async move {
-                        let _ = converse(connection, &sign_in).await;
-                        drop(place);
-                    });
-                }
-                // Too many open files, for example. Trying again at once would only keep the computer busy.
-                Err(_) => tokio::time::sleep(Duration::from_millis(100)).await,
-            }
-        }
-    })
-    .await;
-}
-
-/// One request and one answer.
-async fn converse(mut connection: TcpStream, sign_in: &SignIn) -> io::Result<()> {
-    let mut head = Vec::with_capacity(1024);
-    let answer = loop {
-        let mut part = [0; 1024];
-        let room = part.len().min(MAX_HEAD_BYTES - head.len());
-        let count = timeout(HEAD_LIMIT, connection.read(&mut part[..room])).await??;
-        if count == 0 {
-            return Ok(());
-        }
-        head.extend_from_slice(&part[..count]);
-        match read_head(&head) {
-            Head::Unfinished => {}
-            Head::Broken => break Answer::refuse(400),
-            Head::Whole(request) => break sign_in.answer(&request),
-        }
     };
-    connection.write_all(answer.to_string().as_bytes()).await?;
-    connection.shutdown().await?;
-    // Closing while the browser still sends would throw the answer away.
-    let mut rest = [0; 1024];
-    let _ = timeout(LINGER_LIMIT, async { while matches!(connection.read(&mut rest).await, Ok(1..)) {} }).await;
-    Ok(())
-}
-
-#[derive(Debug, PartialEq, Eq)]
-enum Head {
-    Unfinished,
-    Broken,
-    Whole(Request),
-}
-
-#[derive(Debug, PartialEq, Eq)]
-struct Request {
-    method: String,
-    target: String,
-    has_body: bool,
-}
-
-fn read_head(bytes: &[u8]) -> Head {
-    let mut headers = [httparse::EMPTY_HEADER; MAX_HEADERS];
-    let mut request = httparse::Request::new(&mut headers);
-    match request.parse(bytes) {
-        Ok(httparse::Status::Partial) if bytes.len() < MAX_HEAD_BYTES => Head::Unfinished,
-        Ok(httparse::Status::Complete(_)) => Head::Whole(Request {
-            method: request.method.unwrap_or_default().to_owned(),
-            target: request.path.unwrap_or_default().to_owned(),
-            has_body: request.headers.iter().any(|header| {
-                header.name.eq_ignore_ascii_case("transfer-encoding")
-                    || (header.name.eq_ignore_ascii_case("content-length") && header.value != b"0")
-            }),
-        }),
-        _ => Head::Broken,
-    }
+    let answer = move |request: Option<Request>| {
+        let answer = request.map_or_else(|| Answer::refuse(400), |request| sign_in.answer(&request));
+        answer.to_string().into_bytes()
+    };
+    let _ = timeout(ATTEMPT_LIMIT, loopback::serve(listener, answer)).await;
 }
 
 impl SignIn {
@@ -389,7 +314,11 @@ impl std::fmt::Display for Answer {
 
 #[cfg(test)]
 mod tests {
-    use tokio::sync::mpsc;
+    use tokio::{
+        io::{AsyncReadExt, AsyncWriteExt},
+        net::TcpStream,
+        sync::mpsc,
+    };
 
     use super::*;
 

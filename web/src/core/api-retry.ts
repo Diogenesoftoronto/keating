@@ -43,7 +43,9 @@ const MODEL_ERROR_PATTERN = /\b(model.*(?:not found|does not exist|unavailable|d
 const SAFETY_ERROR_PATTERN = /\b(content[_ -]?(?:filter|policy)|safety (?:filter|policy)|blocked for safety|model refused|request was refused|moderation)\b/i;
 const TIMEOUT_ERROR_PATTERN = /\b(timeout|timed out|etimedout|deadline exceeded|gateway timeout)\b/i;
 const NETWORK_ERROR_PATTERN = /\b(network error|failed to fetch|fetch failed|econnreset|econnrefused|enotfound|socket hang up|connection (?:reset|refused|closed)|dns error|offline)\b/i;
-const RATE_LIMIT_ERROR_PATTERN = /\b(rate[_ -]?limit|too many requests|resource[_ -]?exhausted|throttl|requests per (?:minute|day)|tokens per minute)\b/i;
+// "Throttled", "throttling" and names such as "ThrottlingException".
+const THROTTLED_ERROR_PATTERN = /throttl/i;
+const RATE_LIMIT_ERROR_PATTERN = /\b(rate[_ -]?limit|too many requests|resource[_ -]?exhausted|requests per (?:minute|day)|tokens per minute)\b/i;
 const SERVER_ERROR_PATTERN = /\b(overload|overloaded|service unavailable|temporarily unavailable|upstream error|bad gateway|server error|try again later)\b/i;
 
 let nextStartAt = 0;
@@ -229,7 +231,9 @@ export function classifyLlmError(error: unknown): LlmErrorDetails {
       recovery: "Re-enter the provider credentials. Keating can then retry the same turn without losing your prompt.",
     };
   }
-  if (CONTEXT_ERROR_PATTERN.test(message)) {
+  // Amazon says "too many tokens" to those who ask too often.
+  const throttled = THROTTLED_ERROR_PATTERN.test(message);
+  if (CONTEXT_ERROR_PATTERN.test(message) && !throttled) {
     return {
       category: "context-length", statusCode, retryAfterMs, automaticRetry: false,
       title: "Conversation is too large for this model",
@@ -261,7 +265,7 @@ export function classifyLlmError(error: unknown): LlmErrorDetails {
       recovery: "Choose a model available to this account, or update the provider account permissions.",
     };
   }
-  if (RATE_LIMIT_ERROR_PATTERN.test(message) || statusCode === 429) {
+  if (throttled || RATE_LIMIT_ERROR_PATTERN.test(message) || statusCode === 429) {
     return {
       category: "rate-limit", statusCode, retryAfterMs, automaticRetry: true,
       title: "Provider is rate limiting requests",

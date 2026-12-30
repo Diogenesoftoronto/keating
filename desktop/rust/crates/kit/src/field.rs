@@ -12,7 +12,7 @@ use gpui::{
 };
 
 use crate::{
-    ActiveLook as _,
+    ActiveLook as _, AloudExt as _,
     dress::{Dress as _, SEMIBOLD},
     glyph::{Glyph, icon},
     look::rem,
@@ -144,9 +144,9 @@ impl RenderOnce for Field {
             .children(label)
             .child(frame)
             .children(self.hint.map(|note| hint(note, cx)))
-            .children(
-                self.problem
-                    .map(|problem| hint(problem, cx).role(gpui::Role::Alert).text_color(of.red).font_weight(SEMIBOLD)),
-            )
+            .children(self.problem.map(|problem| {
+                let problem = hint(problem, cx).role(gpui::Role::Alert).text_color(of.red);
+                problem.font_weight(SEMIBOLD).aloud_at_once()
+            }))
     }
 }

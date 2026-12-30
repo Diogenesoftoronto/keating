@@ -19,6 +19,7 @@ use keating_core::{
     failure::{Failure, Result, told},
     oauth::{self, Provider},
 };
+use keating_store::Store;
 use reqwest::{
     Client, Method, RequestBuilder,
     header::{AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderValue},
@@ -44,6 +45,7 @@ mod device;
 mod refusal;
 #[cfg(all(test, feature = "fake"))]
 mod tests;
+mod web;
 
 use device::DeviceKey;
 pub(crate) use device::{hash, new_id};
@@ -65,6 +67,8 @@ const LESSON: &str = "/chat";
 const MARGIN: i64 = 15_000;
 const REQUEST_LIMIT: Duration = Duration::from_secs(30);
 const REVOKE_LIMIT: Duration = Duration::from_secs(5);
+/// More than any answer about the account needs, and any that a search gives.
+const MOST_BYTES: usize = 1 << 20;
 /// How long the list of models is not asked for again.
 const FRESH: Duration = Duration::from_secs(60);
 const MOST_NAME_LETTERS: usize = 80;
@@ -104,6 +108,21 @@ pub trait Safe: Send + Sync {
     fn read<'a>(&'a self, name: &'a str) -> Boxed<'a, Result<Option<String>>>;
     fn write<'a>(&'a self, name: &'a str, secret: String) -> Boxed<'a, Result<()>>;
     fn remove<'a>(&'a self, name: &'a str) -> Boxed<'a, Result<()>>;
+}
+
+/// Together with the learner's keys, in the encrypted file of the app.
+impl Safe for Store {
+    fn read<'a>(&'a self, name: &'a str) -> Boxed<'a, Result<Option<String>>> {
+        Box::pin(self.keys().get(name))
+    }
+
+    fn write<'a>(&'a self, name: &'a str, secret: String) -> Boxed<'a, Result<()>> {
+        Box::pin(async move { self.keys().set(name, &secret).await })
+    }
+
+    fn remove<'a>(&'a self, name: &'a str) -> Boxed<'a, Result<()>> {
+        Box::pin(self.keys().remove(name))
+    }
 }
 
 /// Where Not Organic is. The default is the real one.
@@ -168,6 +187,11 @@ impl Session {
         self.access_until > clock::now() + MARGIN
     }
 
+    /// Whether the learner gave this permission.
+    fn may(&self, scope: &str) -> bool {
+        self.scope.split_whitespace().any(|granted| granted == scope)
+    }
+
     fn can_renew(&self) -> bool {
         self.refresh.is_some() && self.refresh_until > clock::now() + MARGIN
     }
@@ -224,7 +248,11 @@ impl Attempt {
         let mut address = Url::parse(page).map_err(Failure::hidden)?;
         let redirect = self.redirect();
         let mut scope: Vec<&str> = FACTS.scope.split_whitespace().collect();
-        scope.extend(FACTS.lesson_scopes.iter().map(String::as_str).filter(|one| !FACTS.scope.contains(one)));
+        for one in &FACTS.lesson_scopes {
+            if !scope.contains(&one.as_str()) {
+                scope.push(one);
+            }
+        }
         let (prompt, return_to) = match &self.invite {
             Some(_) => {
                 let back = Url::parse_with_params(&redirect, [("returnTo", LESSON)]).map_err(Failure::hidden)?;
@@ -301,6 +329,16 @@ impl Obstacle {
             Self::NotRenewed => NOT_RENEWED.to_owned(),
             Self::Refused(refusal) => refusal.error().unwrap_or_else(|| NOT_RENEWED.to_owned()),
             Self::Fault(failure) => failure.for_learner("Keating could not use your sign-in. Try again.").into_owned(),
+        }
+    }
+
+    /// The same for somebody who reads it as it is.
+    fn told(self) -> Failure {
+        match self {
+            Self::SignedOut => told(SIGNED_OUT),
+            Self::NotRenewed => told(NOT_RENEWED),
+            Self::Refused(refusal) => refusal.told(NOT_RENEWED),
+            Self::Fault(failure) => failure,
         }
     }
 }
@@ -403,9 +441,9 @@ impl Account {
         if tokens["email_verified"] != true {
             return Err(or(NOT_VERIFIED));
         }
-        let may = |scope: &str| session.scope.split_whitespace().any(|granted| granted == scope);
         // An invite is for whole lessons.
-        if !may(TO_ANSWER) || (attempt.invite.is_some() && !FACTS.lesson_scopes.iter().all(|scope| may(scope))) {
+        let may_learn = || FACTS.lesson_scopes.iter().all(|scope| session.may(scope));
+        if !session.may(TO_ANSWER) || (attempt.invite.is_some() && !may_learn()) {
             return Err(or(NOT_ALLOWED));
         }
         Ok(session)
@@ -501,19 +539,38 @@ impl Account {
         }
     }
 
-    /// Asks something about the account.
+    /// Reads something about the account.
     async fn get(&self, path: &str) -> Option<Value> {
         let session = self.session().await.ok()?;
-        let url = self.url(path);
+        let answered = self.ask(&session, Method::GET, path, None).await.ok()??;
+        answered.is_good().then(|| answered.json())
+    }
+
+    /// Asks for something that is not an answer to the learner. Nothing when Not Organic cannot be reached.
+    async fn ask(
+        &self,
+        session: &Session,
+        method: Method,
+        path: &str,
+        body: Option<&Value>,
+    ) -> Result<Option<Answered>> {
         let mut headers = HeaderMap::new();
-        session.sign(&mut headers, &Method::GET, &url).ok()?;
-        let used = headers.get(AUTHORIZATION).cloned()?;
-        let answered = self.send(self.0.client.get(url).headers(headers)).await.ok()?;
+        session.sign(&mut headers, &method, &self.url(path))?;
+        let used = headers[AUTHORIZATION].clone();
+        let request = match body {
+            // This may cost something.
+            Some(body) => {
+                let id = format!("keating_{}", new_id());
+                let request = self.post(path, body).header("idempotency-key", id);
+                request.header("x-notorganic-max-cost-microusd", FACTS.most_cost_microusd)
+            }
+            None => self.0.client.request(method, self.url(path)),
+        };
+        let Ok(answered) = self.send(request.headers(headers)).await else { return Ok(None) };
         if !answered.is_good() {
             self.heed(&answered.refusal(), &used).await;
-            return None;
         }
-        Some(answered.json())
+        Ok(Some(answered))
     }
 
     /// A session with access for now, renewed when there is need.
@@ -598,7 +655,11 @@ impl Account {
     async fn send(&self, request: RequestBuilder) -> reqwest::Result<Answered> {
         let mut response = request.send().await?;
         let support = support_id(response.headers());
-        Ok(Answered { status: response.status().as_u16(), support, page: network::page(&mut response).await })
+        Ok(Answered {
+            status: response.status().as_u16(),
+            support,
+            page: network::page(&mut response, MOST_BYTES).await,
+        })
     }
 }
 

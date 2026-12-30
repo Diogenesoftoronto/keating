@@ -12,6 +12,7 @@ import { readHostedFailure } from "../../../web/src/notorganic-provider/gateway-
 import { createNotOrganicInferenceFetch } from "../../../web/src/notorganic-provider/inference-fetch.js";
 import { createNotOrganicModelListing, NOTORGANIC_CHAT_MODELS } from "../../../web/src/notorganic-provider/index.js";
 import { NotOrganicPublicClient, publicClientConfig, publicClientMaxCostMicrousd } from "../../../web/src/notorganic-provider/public-client.js";
+import { searchNotOrganicWeb } from "../../../web/src/notorganic-provider/web.js";
 import { contractDirectory } from "./contract.js";
 
 /** What the provider answers. Nothing: it cannot be reached. */
@@ -154,6 +155,13 @@ export const asked = (session: Record<string, unknown>, reply?: Reply) => visit(
   let read: unknown = text;
   try { read = JSON.parse(text); } catch { /* It is no JSON. */ }
   return { sent, status: response.status, body: read, isSignedIn: saved() !== null };
+});
+
+/** What a search asks, what the tutor reads then, and whether the session is still there. Nobody signs in for it. */
+export const searched = (session: Record<string, unknown> | null, query: string, reply?: Reply) => visit(session, reply, async ({ client, sent, saved }) => {
+  const search = searchNotOrganicWeb(client, query, undefined, publicClientMaxCostMicrousd(env), async () => false);
+  const answer = await search.then((text) => ({ text }), (failure: unknown) => ({ error: sentence(failure) }));
+  return { sent, ...answer, isSignedIn: saved() !== null };
 });
 
 /** The models that are offered with this session and this answer of the provider. */

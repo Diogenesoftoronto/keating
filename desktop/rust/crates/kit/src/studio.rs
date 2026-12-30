@@ -19,8 +19,8 @@ use std::{
 };
 
 use gpui::{
-    AnyWindowHandle, App, Bounds, Entity, HeadlessAppContext, MouseButton, Pixels, Render, Size, Task, Window,
-    WindowBounds, WindowOptions,
+    AnyWindowHandle, App, Bounds, Entity, HeadlessAppContext, InputEvent as _, MouseButton, Pixels, Render,
+    ScrollDelta, ScrollEvent, Size, Task, Window, WindowBounds, WindowOptions, point, px,
     test::{ElementSnapshot, TestEventExt as _, TestQueryExt as _, TestWindowExt as _},
 };
 
@@ -83,6 +83,15 @@ impl Studio {
         result
     }
 
+    /// Closes the window, with everything that is only shown there.
+    pub fn close<V>(&mut self, stage: Stage<V>) {
+        let Stage { window, view } = stage;
+        // The window is the last to have the view, as in the app. Else the view stays until something else happens.
+        drop(view);
+        self.cx.update_window(window, |_, window, _| window.remove_window()).expect("the window is open");
+        self.cx.run_until_parked();
+    }
+
     /// Whether something with this name is on the page, as a screen reader would find it.
     pub fn has<V>(&mut self, stage: &Stage<V>, name: &str) -> bool {
         self.act(stage, |window, _| !window.find_all_by_label(name).is_empty())
@@ -105,6 +114,16 @@ impl Studio {
             window.pointer_move(place, None, cx);
             window.pointer_down(place, MouseButton::Left, cx);
             window.pointer_up(place, MouseButton::Left, cx);
+        });
+    }
+
+    /// Turns the wheel over the last thing with this name: down by so much, or up when it is less than nothing.
+    #[track_caller]
+    pub fn scroll<V>(&mut self, stage: &Stage<V>, name: &str, down: Pixels) {
+        self.act(stage, |window, cx| {
+            let position = window.find_all_by_label(name).last().expect("it is on the page").bounds().center();
+            let delta = ScrollDelta::Pixels(point(px(0.0), -down));
+            window.dispatch_event(ScrollEvent { position, delta, ..Default::default() }.to_platform_input(), cx);
         });
     }
 

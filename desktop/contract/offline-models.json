@@ -94,5 +94,71 @@
   "julia": {
     "id": "SupersonicLabs/Julia-1-ONNX@82a2fadf8fccfccdc5fd4e1009ba8f1a265eb7a8/keating-scorer-v1/ort-1.29.0-cpu/tokenizers-0.1.3-metaspace-split-strict-v1/context2048-head512/threads4",
     "about": "Runs in the host process; its files are listed in shared/julia/manifest.ts."
-  }
+  },
+  "models": [
+    {
+      "id": "mlboydaisuke/MiniCPM5-2B-LiteRT",
+      "name": "MiniCPM5 2B (Offline)",
+      "provider": "desktop-offline",
+      "api": "openai-completions",
+      "baseUrl": "",
+      "input": [
+        "text"
+      ],
+      "reasoning": false,
+      "contextWindow": 4096,
+      "maxTokens": 1024,
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      }
+    },
+    {
+      "id": "litert-community/gemma-4-E4B-it-litert-lm",
+      "name": "Gemma 4 E4B (Offline)",
+      "provider": "desktop-offline",
+      "api": "openai-completions",
+      "baseUrl": "",
+      "input": [
+        "text",
+        "image"
+      ],
+      "reasoning": false,
+      "contextWindow": 4096,
+      "maxTokens": 1024,
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "inputModalities": [
+        "text",
+        "image",
+        "audio"
+      ]
+    },
+    {
+      "id": "prism-ml/Ternary-Bonsai-2-27B-gguf",
+      "name": "Bonsai 2 27B (Offline)",
+      "provider": "desktop-offline",
+      "api": "openai-completions",
+      "baseUrl": "",
+      "input": [
+        "text",
+        "image"
+      ],
+      "reasoning": false,
+      "contextWindow": 4096,
+      "maxTokens": 512,
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      }
+    }
+  ]
 }
