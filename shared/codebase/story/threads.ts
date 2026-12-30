@@ -253,13 +253,16 @@ function titleOf(members: readonly Change[], kind: StoryReasonKind | null, recen
 
 const WORK_ON = (kind: StoryReasonKind | null) => kind ? WORK[kind] : "Work on @";
 
+/** What is longer is no name that a title could hold. */
+const MOST_OF_A_NAME = 60;
+
 /** The name of a thing that most of the titles speak of: "Tangled and Radicle", "Metadata API", "Windows". */
 function nameIn(members: readonly Change[]): string | null {
   const titles = members.map(({ title }) => title.replace(/`[^`]*`/g, "`"));
   // Where every word of a title has a capital letter, a capital letter says nothing.
   if (titles.filter((title) => (title.match(/\s[A-Z]/g)?.length ?? 0) > title.split(/\s+/).length * 0.5).length > titles.length / 2) return null;
   const names = new Set(titles.flatMap((title) => [...title.matchAll(/(?<![\w'’.-])[A-Z][\w+#]*(?:\s+(?:(?:and|of|for)\s+)?[A-Z][\w+#]*){0,3}/g)].filter(({ index, 0: name }) => index > 0 || (/\s/.test(name) && title[name.length] === ":")).map(([name]) => name)));
-  const known = [...names].filter((name) => name.length >= 3).map((name) => ({ name, count: titles.filter((title) => title.includes(name)).length })).filter(({ count }) => count >= 3 && count >= members.length * 0.6);
+  const known = [...names].filter((name) => name.length >= 3 && name.length <= MOST_OF_A_NAME).map((name) => ({ name, count: titles.filter((title) => title.includes(name)).length })).filter(({ count }) => count >= 3 && count >= members.length * 0.6);
   return known.sort((a, b) => b.name.length - a.name.length || b.count - a.count || compareText(a.name, b.name))[0]?.name ?? null;
 }
 

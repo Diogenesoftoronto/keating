@@ -302,6 +302,15 @@ describe("a repository of which only a part was read", () => {
     expect(validateCodebaseStory(told)).toBe(true);
   });
 
+  test("a word far too long for a title gives no name to a run of work", () => {
+    const word = `Q${"abc".repeat(90)}`;
+    const landed = (at: number, day: string): HistoryCommit => ({ sha: String(at).repeat(40), message: `Fix the ${word} in part ${at}`, author: "Ada Writer", handle: null, coAuthors: [], date: `2025-${day}T10:00:00.000Z`, parents: at > 1 ? 1 : 0, files: [{ path: "src/queue/store.ts", additions: 9, deletions: 1 }] });
+    const told = buildStory(built.index, built.files, { ...history(), releases: [], commits: [landed(4, "05-04"), landed(3, "05-03"), landed(2, "05-02"), landed(1, "05-01")] });
+    expect(told.threads.length).toBeGreaterThan(0);
+    for (const { title } of told.threads) expect(title.length).toBeLessThan(80);
+    expect(validateCodebaseStory(told)).toBe(true);
+  });
+
   test("knows one name in two spellings, and two names that look alike", () => {
     const named = (...names: string[]) => buildStory(built.index, built.files, { ...history(), discussions: [], releases: [], commits: names.map((author, at) => ({ sha: String(at + 1).repeat(40), message: `Change ${at}`, author, handle: null, coAuthors: [], date: `2025-05-0${9 - at}T10:00:00.000Z`, parents: at === names.length - 1 ? 0 : 1 })) }).people.map(({ name }) => name).sort();
     expect(named("Lukas Pühringer", "Lukas Puehringer", "Michał Górny", "Michal Gorny", "José García", "Jose Garcia")).toEqual(["José García", "Lukas Pühringer", "Michał Górny"]);
