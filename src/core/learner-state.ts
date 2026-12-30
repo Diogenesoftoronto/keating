@@ -147,7 +147,7 @@ function coverQuizzedTopic(state: LearnerState, quiz: QuizResultRecord): void {
  * the learner has not taken back is still a reason to return to the topic.
  */
 export function feedbackOnlyTopics(
-  state: LearnerState
+  state: Pick<LearnerState, "coveredTopics" | "feedback">
 ): Array<Omit<LearnerState["coveredTopics"][number], "masteryEstimate"> & { masteryEstimate: null; confused: boolean }> {
   const covered = new Set(state.coveredTopics.map((topic) => topic.slug));
   const topics = new Map<string, ReturnType<typeof feedbackOnlyTopics>[number]>();
@@ -163,18 +163,37 @@ export function feedbackOnlyTopics(
   return [...topics.values()];
 }
 
+/** `evidence` is what the learner wrote that shows it. One seen again after it was put right is open again. */
 export function recordMisconception(
   state: LearnerState,
   topic: string,
-  misconception: string
+  misconception: string,
+  evidence?: string
 ): LearnerState {
+  const noted = evidence === undefined ? {} : { evidence, notedAt: new Date().toISOString() };
   const existing = state.identifiedMisconceptions.find(
     m => m.topic === topic && m.misconception === misconception
   );
-  if (!existing) {
-    state.identifiedMisconceptions.push({ topic, misconception, addressed: false });
+  if (existing) {
+    if (evidence === undefined) return state;
+    Object.assign(existing, noted, { addressed: false });
+    delete existing.addressedAt;
+    delete existing.addressedEvidence;
+    // The newest are what a later session is told of first.
+    state.identifiedMisconceptions.splice(state.identifiedMisconceptions.indexOf(existing), 1);
+    state.identifiedMisconceptions.push(existing);
+  } else {
+    state.identifiedMisconceptions.push({ topic, misconception, addressed: false, ...noted });
   }
   return state;
+}
+
+/** The learner has given a right account of it, in the words of `evidence`. False when nothing like it was noted. */
+export function addressMisconception(state: LearnerState, topic: string, misconception: string, evidence: string): boolean {
+  const existing = state.identifiedMisconceptions.find((saved) => saved.topic === topic && saved.misconception === misconception);
+  if (!existing) return false;
+  Object.assign(existing, { addressed: true, addressedAt: new Date().toISOString(), addressedEvidence: evidence });
+  return true;
 }
 
 export function recordFeedback(
@@ -215,21 +234,26 @@ export function recordQuizResult(
   return state;
 }
 
-export function recordSessionStart(state: LearnerState): LearnerState {
+export function recordSessionStart(state: LearnerState, sessionId?: string): LearnerState {
   if (!state.sessions) state.sessions = [];
   state.sessions.push({
+    ...(sessionId ? { sessionId } : {}),
     startedAt: new Date().toISOString(),
     topicsCovered: []
   });
   return state;
 }
 
+/** Another terminal may have started a visit since, so a chat that has an id closes its own. */
 export function recordSessionEnd(
   state: LearnerState,
-  topicsCovered: string[]
+  topicsCovered: string[],
+  sessionId?: string
 ): LearnerState {
   if (!state.sessions) state.sessions = [];
-  const current = state.sessions[state.sessions.length - 1];
+  const current = sessionId === undefined
+    ? state.sessions[state.sessions.length - 1]
+    : state.sessions.filter((session) => session.sessionId === sessionId).at(-1);
   if (current && !current.endedAt) {
     current.endedAt = new Date().toISOString();
     current.topicsCovered = topicsCovered;

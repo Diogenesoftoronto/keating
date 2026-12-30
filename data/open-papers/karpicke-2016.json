@@ -1,5 +1,7 @@
 {
   "key": "doi:10.3389/fpsyg.2016.00350",
+  "writer": { "name": "Claude", "is": "model", "on": "2026-12-29" },
+  "readers": [],
   "licence": { "url": "https://creativecommons.org/licenses/by/4.0/", "readAt": "https://www.frontiersin.org/journals/psychology/articles/10.3389/fpsyg.2016.00350/full" },
   "field": "Psychology of learning",
   "level": 1,
@@ -19,7 +21,7 @@
     "why": "Nearly all research on retrieval practice had used college students. Around fourth grade, children start reading in order to learn and are expected to study on their own. The few experiments with children often could not tell a gain from remembering apart from a gain from seeing the words again."
   },
   "sections": {
-    "Opening": "Sets out what a fair test of retrieval practice with children has to include, and why reading skill and speed of thought might matter.",
+    "Introduction": "Sets out what a fair test of retrieval practice with children has to include, and why reading skill and speed of thought might matter.",
     "Experiments 1–3": "Describes the children, the word lists, the three steps of each experiment and the two tests of individual differences.",
     "Results and discussion": "Reports how practice went and how the final tests came out, then asks whether reading skill or speed changes the picture.",
     "General discussion": "Asks what the findings mean for classrooms and for two theories of why retrieval helps, and what the study cannot settle."

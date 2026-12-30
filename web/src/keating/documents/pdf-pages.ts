@@ -1,5 +1,6 @@
 import { readText } from "../../../../shared/papers/pdf-text.js";
 import type { Box, PageText } from "../../../../shared/papers/types.js";
+import { PdfDecoders } from "./pdf-decoders";
 
 /** Shared PDF rendering. The paper reader can also ask for a selectable layer, one area of a page, and the text with its place. */
 export interface PdfPages {
@@ -20,7 +21,7 @@ export async function openPdfPages(bytes: Uint8Array): Promise<TextPdfPages> {
 	const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
 	pdfjs.GlobalWorkerOptions.workerSrc ||= new URL("pdfjs-dist/legacy/build/pdf.worker.mjs", import.meta.url).toString();
 	// pdf.js takes ownership of the buffer it is given, so hand it a copy.
-	const task = pdfjs.getDocument({ data: bytes.slice() });
+	const task = pdfjs.getDocument({ data: bytes.slice(), BinaryDataFactory: PdfDecoders });
 	const pdf = await task.promise;
 	return {
 		pageCount: pdf.numPages,

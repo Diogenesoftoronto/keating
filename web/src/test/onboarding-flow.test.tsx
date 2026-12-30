@@ -40,6 +40,7 @@ beforeAll(async () => {
           "../lib/model-catalog": 'export const modelKey = model => model.id',
           "../keating/onboarding-anki-import": 'export const describeAnkiImport=()=>"", importAnkiForOnboarding=async()=>({proposals:[]})',
           "../hooks/keating-storage": 'export const getInitPromise=async()=>{}, keatingStorage={}',
+          "./store": 'export const peekBotLook=async()=>{}',
           "../keating/profile-intake": `
             export const INTAKE_PROMPTS = ${JSON.stringify(INTAKE_PROMPTS)}; export const verbatimIntakeFields = () => ({});
             export async function extractIntakeProposals() {
@@ -51,6 +52,7 @@ beforeAll(async () => {
         build.onResolve({filter:/^\.\.\/(notorganic-provider|lib\/model-catalog|hooks\/keating-storage|keating\/profile-intake|keating\/onboarding-anki-import)$/}, args =>
           args.importer.endsWith("ChatOnboarding.tsx") || args.importer.endsWith("AnkiInterestImport.tsx") || args.importer.endsWith("ProfileIntakeChat.tsx")
             ? {path:args.path, namespace:"onboarding-adapter"} : undefined);
+        build.onResolve({filter:/^\.\/store$/}, args => args.importer.endsWith("bot-look.ts") ? {path:args.path, namespace:"onboarding-adapter"} : undefined);
         build.onLoad({filter:/.*/,namespace:"onboarding-adapter"}, args => ({contents:doubles[args.path],loader:"js"}));
       },
     }],

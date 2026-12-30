@@ -104,6 +104,7 @@ pub fn of_a_workspace(workspace: &Arc<Workspace>) -> Vec<Arc<dyn Tool>> {
 #[cfg(test)]
 mod tests {
     use keating_cases::{Answer, gives, hold};
+    use keating_contracts::message::Message;
     use keating_store::fake::Memory;
     use regex::Regex;
     use serde_json::{Map, json};
@@ -111,21 +112,22 @@ mod tests {
     use super::*;
     use crate::{answers::Boxed, arguments, clock, plans, tool::Trust};
 
-    fn call(tool: &Arc<dyn Tool>, arguments: &Value) -> Call {
+    fn call(tool: &Arc<dyn Tool>, arguments: &Value, said: &[Message]) -> Call {
         Call {
             id: "call".into(),
             arguments: arguments::check(tool.text(), arguments).unwrap(),
             session: "lesson".into(),
+            said: said.to_vec(),
             trust: Trust::default(),
             stop: Default::default(),
         }
     }
 
     /// What a tool of a lesson says, and beside it the data for a card.
-    async fn answer(store: &Store, name: &str, arguments: &Value) -> Value {
+    async fn answer(store: &Store, name: &str, arguments: &Value, said: &[Message]) -> Value {
         let tools = of_a_lesson(store);
         let tool = tools.iter().find(|tool| tool.text().name == name).unwrap().clone();
-        let call = call(&tool, arguments);
+        let call = call(&tool, arguments, said);
         match tool.run(call).await {
             Ok(outcome) => read(outcome.content[0]["text"].as_str().unwrap()),
             Err(failure) => json!({ "error": failure.to_string() }),
@@ -177,8 +179,9 @@ mod tests {
             }
             run(&memory, now.unwrap(), async |store| {
                 let mut answers = Vec::new();
+                let said = args.get::<Option<Vec<Message>>>(3).unwrap_or_default();
                 for (name, arguments) in args.get::<Vec<(String, Value)>>(1) {
-                    answers.push(answer(&store, &name, &arguments).await);
+                    answers.push(answer(&store, &name, &arguments, &said).await);
                 }
                 let mut saved = Map::new();
                 for kind in args.get::<Vec<String>>(2) {
@@ -214,7 +217,7 @@ mod tests {
                         answers.push(json!(status));
                         continue;
                     }
-                    let answer = answer(&store, "revise_study_plan", &step).await;
+                    let answer = answer(&store, "revise_study_plan", &step, &[]).await;
                     proposals.extend(answer["keating-plan-revision"]["id"].as_str().map(str::to_owned));
                     answers.push(answer);
                 }
@@ -250,7 +253,7 @@ mod tests {
             (" ", Err("A web search query is required.")),
             ("sun", Err("Nothing is known.")),
         ] {
-            let call = call(&tool, &json!({ "query": query }));
+            let call = call(&tool, &json!({ "query": query }), &[]);
             let trust = call.trust.clone();
             let outcome = tool.clone().run(call).await;
             assert_eq!(trust.allows(Risk::CodeExecution).is_ok(), found.is_err());

@@ -365,7 +365,10 @@ impl Lesson {
                 match checked.and_then(|()| arguments::check(tool.text(), &arguments).map_err(told)) {
                     Ok(arguments) => {
                         let (session, trust) = (self.session.clone(), trust.clone());
-                        run(tool.clone(), Call { id, arguments, session, trust, stop: stop.child_token() }).await
+                        let is_theirs = |message: &&Message| message.role() == Role::User;
+                        let said = self.lock().messages.iter().filter(is_theirs).cloned().collect();
+                        let stop = stop.child_token();
+                        run(tool.clone(), Call { id, arguments, session, said, trust, stop }).await
                     }
                     Err(failure) => Err(failure),
                 }

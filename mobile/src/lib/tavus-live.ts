@@ -152,7 +152,7 @@ export function buildMobileTavusContext(input: {
   if (profile) {
     sections.push([
       "## Learner evidence",
-      profile.strengths.length ? `Strengths:\n${bullets(profile.strengths)}` : "",
+      profile.strengths.length ? `Answered well so far. This is no proof that the learner still knows it or can use it elsewhere:\n${bullets(profile.strengths)}` : "",
       profile.weaknesses.length ? `Needs review:\n${bullets(profile.weaknesses)}` : "",
       profile.topicsExplored.length ? `Topics explored:\n${bullets(profile.topicsExplored)}` : "",
       `Recorded learning sessions: ${profile.sessionsCount}`,

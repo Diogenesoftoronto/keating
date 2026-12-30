@@ -27,6 +27,8 @@ const LARGEST_TEXT = 20 * 1024 * 1024;
 const AT_ONCE = 64;
 /** Folders that hold no work of the project itself. Keating's own is written by these very commands. */
 const NEVER = new Set([".git", "node_modules", ".keating"]);
+/** Keating's settings, which it puts into any folder it is started in. They belong to a project only once somebody commits them. */
+const SETTINGS = "keating.config.json";
 
 /** Opens a folder. Inside a git repository its commit, remote and ignore rules are used; elsewhere the files alone. Nothing is read until the first method call. */
 export function createLocalSource(directory: string, { ref = null }: LocalSourceOptions = {}): RepoSource {
@@ -232,7 +234,7 @@ const isOurs = (path: string) => path.split("/").some((part) => NEVER.has(part))
 /** Paths that differ from the commit, new ones included. */
 async function changedFiles({ run, prefix }: GitRepository): Promise<string[]> {
   const output = await run(["status", "--porcelain", "-z", "--untracked-files=all", "--no-renames", ...(prefix ? ["--", prefix] : [])]);
-  return output.split("\0").filter(Boolean).map((entry) => entry.slice(3)).filter((path) => !isOurs(path));
+  return output.split("\0").filter(Boolean).filter((entry) => !(entry.startsWith("??") && basename(entry.slice(3)) === SETTINGS)).map((entry) => entry.slice(3)).filter((path) => !isOurs(path));
 }
 
 async function fingerprint(path: string): Promise<string> {
@@ -245,7 +247,7 @@ async function fingerprint(path: string): Promise<string> {
 
 /** What git knows of, and new files that it does not ignore. */
 async function listTracked({ run, prefix }: GitRepository, top: string): Promise<RepoFileEntry[]> {
-  const output = await run(["ls-files", "-z", "--cached", "--others", "--exclude-standard", ...(prefix ? ["--", prefix] : [])]);
+  const output = await run(["ls-files", "-z", "--cached", "--others", "--exclude-standard", `--exclude=${SETTINGS}`, ...(prefix ? ["--", prefix] : [])]);
   // A file in conflict is listed once for each side, and another repository inside this one with a slash.
   const paths = [...new Set(output.split("\0"))].filter((path) => path && !path.endsWith("/") && !isOurs(path));
   if (paths.length > MOST_FILES) throw tooMany(top);
@@ -278,7 +280,7 @@ async function walk(top: string): Promise<RepoFileEntry[]> {
     const files: string[] = [];
     for (const entry of entries) {
       const path = folder ? `${folder}/${entry.name}` : entry.name;
-      if (NEVER.has(entry.name) || isIgnored(ignores, path, entry.isDirectory())) continue;
+      if (NEVER.has(entry.name) || entry.name === SETTINGS || isIgnored(ignores, path, entry.isDirectory())) continue;
       if (entry.isDirectory()) inner.push(path);
       else if (entry.isFile()) files.push(path);
       else if (entry.isSymbolicLink()) found.push({ path, size: 0, link: true });

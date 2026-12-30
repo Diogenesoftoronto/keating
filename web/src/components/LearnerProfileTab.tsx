@@ -41,7 +41,8 @@ import {
 } from "./profile/ProfileFieldGroups";
 import type { SettingsSection } from "./SettingsSectionNav";
 import { keatingStorage } from "../hooks/keating-storage";
-import type { KeatingStorage } from "../keating/storage";
+import { computeGoalProgress, type LearnerGoal } from "../keating/goals";
+import type { KeatingStorage, LearnerProfileBelief } from "../keating/storage";
 
 export const LEARNER_PROFILE_SECTIONS: SettingsSection[] = [
 	{ id: "profile-identity", label: "About you" },
@@ -59,6 +60,12 @@ export interface LearnerProfileStore {
 	save: (context: string) => void;
 	reset: () => void | Promise<void>;
 	subscribe: (listener: (context: string) => void) => () => void;
+	/** What the tutor noted about the learner in chats, the latest first. */
+	tutorNotes?: () => Promise<LearnerProfileBelief[]>;
+	forgetTutorNote?: (id: string) => Promise<void>;
+	/** Goals made with the tutor in chats, the latest first. */
+	tutorGoals?: () => Promise<LearnerGoal[]>;
+	forgetTutorGoal?: (id: string) => Promise<void>;
 }
 
 export interface DeclaredProfileStore {
@@ -71,7 +78,10 @@ export interface DeclaredProfileStore {
 }
 
 export function createLearnerProfileStore(
-	storage: Pick<KeatingStorage, "forgetLearnerProfileBeliefs">,
+	storage: Pick<
+		KeatingStorage,
+		"deleteGoal" | "forgetLearnerProfileBelief" | "forgetLearnerProfileBeliefs" | "getGoals" | "getLearnerState"
+	>,
 ): LearnerProfileStore {
 	return {
 		load: loadLearnerContext,
@@ -82,7 +92,127 @@ export function createLearnerProfileStore(
 			return storage.forgetLearnerProfileBeliefs();
 		},
 		subscribe: subscribeLearnerContext,
+		tutorNotes: async () =>
+			[...(await storage.getLearnerState()).profileBeliefs].sort(
+				(a, b) => b.updatedAt - a.updatedAt,
+			),
+		forgetTutorNote: (id) => storage.forgetLearnerProfileBelief(id),
+		tutorGoals: () => storage.getGoals(),
+		forgetTutorGoal: (id) => storage.deleteGoal(id),
 	};
+}
+
+interface ToldActions {
+	onForget: (id: string) => void;
+	onRetry?: () => void;
+}
+
+/**
+ * What the tutor is told about the learner beside the fields above, with a way to remove each.
+ * Null when it could not be read: that is not the same as having none.
+ */
+function Told<T extends { id: string; updatedAt: number }>({
+	id,
+	title,
+	items,
+	name,
+	about,
+	remove,
+	onForget,
+	onRetry,
+}: ToldActions & {
+	id: string;
+	title: string;
+	items: T[] | null;
+	name: (item: T) => string;
+	about: (item: T) => string;
+	remove: string;
+}) {
+	const [all, setAll] = useState(false);
+	if (!items)
+		return (
+			<section aria-label={title}>
+				<h5 id={id} tabIndex={-1}>{title}</h5>
+				<p role="alert">They could not be read. There may be some.</p>
+				{onRetry && (
+					<Button size="sm" onClick={onRetry}>
+						Try again
+					</Button>
+				)}
+			</section>
+		);
+	if (!items.length) return null;
+	return (
+		<section aria-label={title}>
+			<h5 id={id} tabIndex={-1}>{title}</h5>
+			<p className="pf-help">Keating is told these too.</p>
+			<ul className="pf-notes">
+				{(all ? items : items.slice(0, 8)).map((item) => (
+					<li key={item.id}>
+						<b>{name(item)}</b>
+						<span>{about(item)}</span>
+						<small>{new Date(item.updatedAt).toLocaleDateString()}</small>
+						<Button
+							variant="ghost"
+							size="sm"
+							aria-label={`${remove}: ${name(item)}`}
+							onClick={() => onForget(item.id)}
+						>
+							Remove
+						</Button>
+					</li>
+				))}
+			</ul>
+			{items.length > 8 && (
+				<Button variant="ghost" size="sm" onClick={() => setAll(!all)}>
+					{all ? "Show the latest" : `Show all ${items.length}`}
+				</Button>
+			)}
+		</section>
+	);
+}
+
+/** Notes about the learner, each with the words it was taken from. */
+export function TutorNotes({
+	notes,
+	...actions
+}: ToldActions & { notes: LearnerProfileBelief[] | null }) {
+	return (
+		<Told
+			id="pf-notes"
+			title="Notes from your chats"
+			items={notes}
+			name={(note) => note.value}
+			about={(note) =>
+				note.quotedFrom
+					? `You wrote: “${note.evidence}”`
+					: "The tutor noted this before notes had to quote you. It may be wrong."
+			}
+			remove="Remove the note"
+			{...actions}
+		/>
+	);
+}
+
+/** Goals the learner set with the tutor, each with how far it is. */
+export function TutorGoals({
+	goals,
+	...actions
+}: ToldActions & { goals: LearnerGoal[] | null }) {
+	return (
+		<Told
+			id="pf-goals"
+			title="Goals from your chats"
+			items={goals}
+			name={(goal) => goal.title}
+			about={(goal) => {
+				const { done, total } = computeGoalProgress(goal);
+				return `${done} of ${total} ${total === 1 ? "step" : "steps"} done`;
+			}}
+			remove="Remove the goal"
+			{...actions}
+		/>
+	);
 }
 
 const browserLearnerProfileStore = createLearnerProfileStore(keatingStorage);
@@ -190,6 +320,21 @@ export function LearnerProfileTab({
 	const [summaryOpen, setSummaryOpen] = useState(false);
 	const [confirming, setConfirming] = useState(false);
 	const [notice, setNotice] = useState("");
+	const [told, setTold] = useState<{
+		notes: LearnerProfileBelief[] | null;
+		goals: LearnerGoal[] | null;
+	}>({ notes: [], goals: [] });
+	const readTold = useCallback(async () => {
+		// What cannot be read must not close the rest of the profile.
+		const [notes, goals] = await Promise.all([
+			store.tutorNotes?.().catch(() => null) ?? [],
+			store.tutorGoals?.().catch(() => null) ?? [],
+		]);
+		setTold({ notes, goals });
+	}, [store]);
+	useEffect(() => {
+		void readTold();
+	}, [readTold]);
 	useEffect(
 		() =>
 			profileStore.subscribe((next) =>
@@ -237,8 +382,26 @@ export function LearnerProfileTab({
 			outcome = "Not everything could be cleared. Try again.";
 		}
 		setStored({ ...profileStore.load(), notes: store.load() });
+		await readTold();
 		setNotice(outcome);
-	}, [profileStore, store]);
+	}, [profileStore, readTold, store]);
+	const forget = async (
+		what: string,
+		id: string,
+		remove: () => Promise<void>,
+	) => {
+		try {
+			await remove();
+			setNotice(`${what} removed`);
+		} catch {
+			setNotice(`The ${what.toLowerCase()} could not be removed. Try again.`);
+		}
+		await readTold();
+		// The button that had the focus is gone with its line.
+		requestAnimationFrame(() =>
+			(document.getElementById(id) ?? document.getElementById("pf-told"))?.focus(),
+		);
+	};
 	useSectionStatus("profile", { count, save });
 	const answered = new Set(answeredDeclaredProfileFields(draft));
 	if (draft.examplesFirst === false) answered.add("examplesFirst");
@@ -387,7 +550,7 @@ export function LearnerProfileTab({
 				open={summaryOpen}
 				onToggle={(e) => setSummaryOpen(e.currentTarget.open)}
 			>
-				<summary>What Keating is told</summary>
+				<summary id="pf-told">What Keating is told</summary>
 				{reading ? (
 					<Prose>
 						<p>{reading}</p>
@@ -402,6 +565,20 @@ export function LearnerProfileTab({
 							"Nothing filled in yet"}
 					</pre>
 				</details>
+				<TutorGoals
+					goals={told.goals}
+					onForget={(id) =>
+						void forget("Goal", "pf-goals", () => store.forgetTutorGoal!(id))
+					}
+					onRetry={() => void readTold()}
+				/>
+				<TutorNotes
+					notes={told.notes}
+					onForget={(id) =>
+						void forget("Note", "pf-notes", () => store.forgetTutorNote!(id))
+					}
+					onRetry={() => void readTold()}
+				/>
 				<p className="pf-privacy" data-glyph-host>
 					<KeatingGlyph name="lock" size={13} /> Saved in this browser. Keating
 					includes it in requests to your tutor model so it can tailor lessons.

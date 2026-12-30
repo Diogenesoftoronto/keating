@@ -1,40 +1,19 @@
-/** What learners answer: the string a quiz records it as, and the words it is read back in. */
-import type { UiAnswer, UiQuestion, UiQuestionGroupResponse, UiRowAnswer } from "../learner-contracts.js";
+/** The words a learner's answer is read back in. How a quiz records it, and what it is worth, is the shared contract's. */
+import { quizResponseForAnswer, type UiAnswer, type UiQuestion } from "../learner-contracts.js";
 
-/** An answer as a quiz records it, in one string. The web and mobile apps write the same one. */
-export function answerForQuizResponse(response: UiQuestionGroupResponse): string {
+/** The parts of an answer a quiz recorded as one string, or the string itself where they would have to be guessed. */
+function recordedParts(question: UiQuestion, recorded: string): UiAnswer {
+  const response = quizResponseForAnswer(question, recorded);
   switch (response.type) {
     case "text": return response.answer;
-    case "choice": return response.optionIds.join(",") || (response.text ?? "");
-    case "blanks": return response.answers.join(",");
-    case "order": return response.items.join(",");
-    case "rows": return response.rows.map(({ item, optionId, reason }) => `${item}:${optionId}${reason ? ` (${reason})` : ""}`).join("; ");
+    case "choice": return response.optionIds.length ? response.optionIds : response.text ?? recorded;
+    case "blanks": {
+      const commas = (texts: readonly string[]) => texts.join(",").split(",").length;
+      return response.answers.length === commas([recorded]) || commas(question.correctAnswers ?? []) === commas([recorded]) ? response.answers : recorded;
+    }
+    case "order": return response.items.length === question.items?.length && response.items.every((item) => question.items!.includes(item)) ? response.items : recorded;
+    case "rows": return response.rows.every((row) => row.optionId) ? response.rows : recorded;
   }
-}
-
-function recordedRows(items: readonly string[], recorded: string): UiRowAnswer[] | undefined {
-  const rows: UiRowAnswer[] = [];
-  let rest = recorded;
-  for (const [index, item] of items.entries()) {
-    const next = items[index + 1];
-    const end = next === undefined ? rest.length : rest.indexOf(`; ${next}:`);
-    if (end < 0 || !rest.startsWith(`${item}:`)) return undefined;
-    const [, optionId, reason] = /^(\S+)(?: \(([^]*)\))?$/.exec(rest.slice(item.length + 1, end)) ?? [];
-    if (optionId === undefined) return undefined;
-    rows.push({ item, optionId, ...(reason ? { reason } : {}) });
-    rest = rest.slice(end + 2);
-  }
-  return rows;
-}
-
-/** The parts of a recorded answer, or the string itself where it has none or they cannot be told apart. */
-function recordedParts({ blanks = [], choices, items = [], kind }: UiQuestion, recorded: string): UiAnswer {
-  if (kind === "classification" || kind === "matching") return recordedRows(items, recorded) ?? recorded;
-  const parts = recorded.split(",");
-  const known = choices?.length
-    ? parts.every((id) => choices.some((choice) => choice.id === id))
-    : parts.length === (kind === "ordering" ? items.length : blanks.length);
-  return known ? parts : recorded;
 }
 
 /** An answer in the words of its question, as Markdown: a list where it has several parts, numbered where their order counts. */

@@ -213,8 +213,8 @@ mod tests {
         async fn call(&self, name: &str, arguments: Value) -> Result<Outcome> {
             let tools = of_a_workspace(&self.workspace);
             let tool = tools.iter().find(|tool| tool.text().name == name).unwrap().clone();
-            let (id, session) = Default::default();
-            Tool::run(tool, Call { id, arguments, session, trust: Default::default(), stop: self.stop.clone() }).await
+            let (id, session, said, trust) = Default::default();
+            Tool::run(tool, Call { id, arguments, session, said, trust, stop: self.stop.clone() }).await
         }
 
         async fn says(&self, name: &str, arguments: Value) -> String {

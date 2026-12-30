@@ -17,48 +17,13 @@ function q(overrides: Partial<QuizQuestion>): QuizQuestion {
 	} as QuizQuestion;
 }
 
-describe("questionCredit characterization", () => {
-	test("blank answers earn nothing", () => {
-		expect(questionCredit(q({}), "   ")).toBe(0);
-	});
-	test("choice-like types are all or nothing, case/space-insensitive", () => {
-		expect(questionCredit(q({}), " b ")).toBe(1);
-		expect(questionCredit(q({}), "A")).toBe(0);
-		expect(questionCredit(q({ type: "true_false", correctAnswer: "True" }), "true")).toBe(1);
-		expect(questionCredit(q({ type: "dropdown" }), "B")).toBe(1);
-	});
-	test("multi_select rewards correct picks and penalizes wrong ones", () => {
-		const m = q({ type: "multi_select", correctAnswers: ["A", "B"], options: ["A", "B", "C", "D"] });
-		expect(questionCredit(m, "A,B")).toBe(1);
-		expect(questionCredit(m, "A")).toBe(0.5);
-		expect(questionCredit(m, "A,C")).toBe(0.25);
-		expect(questionCredit(m, "C,D")).toBe(0);
-	});
-	test("slider is full credit within tolerance and decays linearly beyond it", () => {
-		const s = q({ type: "slider", correctAnswer: "50", min: 0, max: 100, step: 1 });
-		expect(questionCredit(s, "54")).toBe(1);
-		expect(questionCredit(s, "80")).toBeCloseTo(0.7);
-		expect(questionCredit(s, "abc")).toBe(0);
-	});
-	test("multi-blank fill_in scores per blank", () => {
-		const f = q({ type: "fill_in", blanks: [{}, {}], correctAnswers: ["x", "y"], correctAnswer: "x" });
-		expect(questionCredit(f, "x | y")).toBe(1);
-		expect(questionCredit(f, "X|nope")).toBe(0.5);
-	});
-	test("open-ended uses the most generous overlap signal", () => {
-		const o = q({ type: "short_answer", correctAnswer: "friction slows the fluid" });
-		expect(questionCredit(o, "Friction slows the fluid")).toBe(1);
-		expect(questionCredit(o, "friction")).toBeCloseTo(1 / 3);
-		expect(questionCredit(o, "totally unrelated words")).toBeLessThan(0.5);
-	});
-	test("property: credit is always within [0, 1]", () => {
+describe("questionCredit", () => {
+	test("property: an answer is right, wrong or for the teacher to decide", () => {
 		const types: QuizQuestion["type"][] = ["multiple_choice", "multi_select", "short_answer", "slider", "true_false", "dropdown", "fill_in", "transfer"];
 		fc.assert(
 			fc.property(fc.constantFrom(...types), fc.string({ maxLength: 20 }), fc.string({ maxLength: 20 }), (type, correct, answer) => {
 				const question = q({ type, correctAnswer: correct, correctAnswers: [correct, "z"], options: [correct, "z"] });
-				const credit = questionCredit(question, answer);
-				expect(credit).toBeGreaterThanOrEqual(0);
-				expect(credit).toBeLessThanOrEqual(1);
+				expect([0, 1, undefined]).toContain(questionCredit(question, answer));
 			}),
 		);
 	});
@@ -67,17 +32,19 @@ describe("questionCredit characterization", () => {
 describe("quiz score summary", () => {
 	const mc = (id: string, correct = "B") => q({ id, correctAnswer: correct });
 
-	test("counts correct answers and sums partial credit over scorable questions", () => {
-		const scorable = [mc("a"), mc("b"), q({ id: "c", type: "multi_select", correctAnswers: ["A", "B"], options: ["A", "B", "C", "D"] })];
-		const summary = summarizeQuizScores(scorable, { a: "B", b: "A", c: "A" });
+	test("counts right answers, and keeps apart what only the teacher can grade", () => {
+		const questions = [mc("a"), mc("b"), q({ id: "c", type: "multi_select", correctAnswers: ["A", "B"], options: ["A", "B", "C", "D"] }),
+			q({ id: "d", type: "short_answer", options: undefined }), mc("e", "not an option")];
+		const summary = summarizeQuizScores(questions, { a: "B", b: "A", c: "A", d: "B", e: "A" });
 		expect(summary.rawScore).toBe(1);
-		expect(summary.partialCredits).toEqual({ a: 1, b: 0, c: 0.5 });
-		expect(summary.partialCreditPoints).toBe(1.5);
+		expect(summary.partialCredits).toEqual({ a: 1, b: 0, c: 0 });
+		expect(summary.pendingIds).toEqual(["d", "e"]);
+		expect(summary.partialCreditPoints).toBe(1);
 		expect(summary.percent).toBe(33);
 	});
 
 	test("nothing scorable yields zeros", () => {
-		expect(summarizeQuizScores([], {})).toEqual({ partialCredits: {}, rawScore: 0, partialCreditPoints: 0, percent: 0 });
+		expect(summarizeQuizScores([], {})).toEqual({ partialCredits: {}, pendingIds: [], rawScore: 0, partialCreditPoints: 0, percent: 0 });
 	});
 
 	test("countAnswered ignores blank answers", () => {
@@ -96,7 +63,7 @@ describe("quiz score summary", () => {
 		});
 	});
 
-	test("property: partial-credit totals stay within [0, scorable count] and raw score within [0, count]", () => {
+	test("property: credit totals stay within [0, scorable count] and raw score within [0, count]", () => {
 		const types: QuizQuestion["type"][] = ["multiple_choice", "multi_select", "true_false", "dropdown", "slider"];
 		const questionArb = fc.record({
 			type: fc.constantFrom(...types),

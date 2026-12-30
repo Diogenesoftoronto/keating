@@ -1,5 +1,7 @@
 {
   "key": "doi:10.1371/journal.pmed.0020124",
+  "writer": { "name": "Claude", "is": "model", "on": "2026-12-29" },
+  "readers": [],
   "field": "Research methods",
   "level": 2,
   "summary": "Studies report a new link, and later studies often fail to find it again. How can that happen so much, when each result passed a statistical test? John Ioannidis builds a simple model of the chance that a claimed finding is true, and works through what raises and lowers it. This is an essay with calculations, not a new experiment.",
@@ -152,7 +154,7 @@
       "kind": "claims",
       "ask": "Match each claim with the reason the essay gives for it.",
       "pairs": [
-        ["Fields with small studies have fewer true findings", "A small sample often misses links that are really there"],
+        ["Where studies are small, a finding is less likely to be true", "A small sample often misses links that are really there"],
         ["Screening huge numbers of links does badly", "Very few of the things tested can be real"],
         ["Free choice of methods lowers trust", "A negative result can be turned into a positive one"],
         ["Strong interests in a field lower trust", "They push results and reports in a favoured direction"]

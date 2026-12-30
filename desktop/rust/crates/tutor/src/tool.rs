@@ -5,7 +5,7 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
-use keating_contracts::message::Part;
+use keating_contracts::message::{Message, Part};
 use keating_core::failure::{Result, told};
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
@@ -111,6 +111,8 @@ pub struct Call {
     pub arguments: Value,
     /// The id of the conversation.
     pub session: String,
+    /// What the learner wrote in it until now.
+    pub said: Vec<Message>,
     pub trust: Trust,
     /// The learner has stopped the tutor. What a tool does on a thread of its own must end then.
     pub stop: CancellationToken,

@@ -77,7 +77,9 @@ export function AppMenu(props: Native<"div">) {
     }}><ThemeToggle variant="menu" onToggled={close}/></div>
   </>}/>;
 }
-export function AppBar({ back, title, isHeading, subtitle, start, children, menu = true, className, ...props }: Omit<Native<"header">,"title"> & {
+export function AppBar({ isSection, back = isSection ? { label: "Chat", to: "/chat" } : undefined, title, isHeading, subtitle, start = isSection ? <img className="k-mark" src="/brand/logo-lockup-compact.avif" alt="Keating"/> : undefined, children, menu = true, className, ...props }: Omit<Native<"header">,"title"> & {
+  /** The first page of a part of Keating: the way back is the chat, and Keating's mark stands before the title. */
+  isSection?: boolean;
   back?: { label: string; to?: string; onClick?(): void }; title: ReactNode; subtitle?: ReactNode; start?: ReactNode; menu?: boolean;
   /** The title is the heading of the page, which has no other of the first level. */
   isHeading?: boolean;

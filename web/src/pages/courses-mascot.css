@@ -16,11 +16,6 @@
   flex: 1 1 12rem;
 }
 
-.courses-wordmark {
-  width: 1.875rem;
-  height: 1.058rem;
-  object-fit: contain;
-}
 .cw-library .cw-course {
   display: flex;
   flex-direction: column;

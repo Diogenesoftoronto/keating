@@ -40,7 +40,7 @@ export interface OpenPaper {
 	entry?: IndexedPaper;
 	outline?: PaperOutline;
 	questions: PaperQuestion[];
-	/** Whether somebody read the paper to write its questions. Otherwise they come from how it is built. */
+	/** Whether its questions were written for it, by whoever `entry` names. Otherwise they come from how it is built. */
 	prepared: boolean;
 	file: Blob;
 	pdf: TextPdfPages;
@@ -259,8 +259,4 @@ export async function openProgress(paper: Pick<OpenPaper, "key" | "keys" | "ref"
 	// The old record goes only once the new one is safely stored.
 	if (old) await saveProgress(complete).then(() => forgetLegacy(storage!)).catch(() => undefined);
 	return complete;
-}
-
-export async function keepProgress(progress: PaperProgress): Promise<void> {
-	try { await saveProgress(progress); } catch { /* Reading goes on; it is remembered for this visit. */ }
 }

@@ -20,7 +20,6 @@ export interface ReaderPanel {
     failed: boolean;
     busy: boolean;
     send: (text: string) => Promise<void>;
-    retry?: () => void | Promise<void>;
   }) => ReactNode;
 }
 export const ReaderContext = createContext<ReaderPanel | undefined>(undefined);

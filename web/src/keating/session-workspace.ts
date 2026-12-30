@@ -129,6 +129,7 @@ export function materialRevision(material: WorkspaceMaterial): number {
 /* Per-session workspace preferences (open + selected material). */
 
 const PREFS_PREFIX = "keating:session-workspace:v1:";
+export const sessionWorkspaceKey = (sessionId: string) => `${PREFS_PREFIX}${sessionId}`;
 
 export interface SessionWorkspacePrefs {
 	open: boolean;
@@ -147,7 +148,7 @@ export function loadSessionWorkspacePrefs(sessionId: string, storage: Readable |
 	const fallback = { open: false, selectedKey: null };
 	if (!sessionId || !storage) return fallback;
 	try {
-		const parsed: unknown = JSON.parse(storage.getItem(`${PREFS_PREFIX}${sessionId}`) ?? "null");
+		const parsed: unknown = JSON.parse(storage.getItem(sessionWorkspaceKey(sessionId)) ?? "null");
 		if (!parsed || typeof parsed !== "object") return fallback;
 		const raw = parsed as Partial<SessionWorkspacePrefs>;
 		return { open: raw.open === true, selectedKey: typeof raw.selectedKey === "string" ? raw.selectedKey : null };
@@ -160,7 +161,7 @@ export function loadSessionWorkspacePrefs(sessionId: string, storage: Readable |
 export function saveSessionWorkspacePrefs(sessionId: string, prefs: SessionWorkspacePrefs, storage: Pick<StorageLike, "setItem"> | null = browserStorage()): boolean {
 	if (!sessionId || !storage) return false;
 	try {
-		storage.setItem(`${PREFS_PREFIX}${sessionId}`, JSON.stringify(prefs));
+		storage.setItem(sessionWorkspaceKey(sessionId), JSON.stringify(prefs));
 		return true;
 	} catch {
 		return false;

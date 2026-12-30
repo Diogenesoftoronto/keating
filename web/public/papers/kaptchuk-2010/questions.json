@@ -336,7 +336,7 @@
 				"choiceLabel": "Evidence",
 				"uniqueMatches": true,
 				"items": [
-					"The pill takers knew there was no drug in the pills",
+					"In general the pill takers understood that the pills held no drug",
 					"Which of the two providers a patient saw made no clear difference",
 					"Disappointment in the other group is unlikely to explain the gap",
 					"The gain is large enough to matter to a patient",
@@ -353,7 +353,7 @@
 					},
 					{
 						"id": "c",
-						"label": "Asked what was inside, most who answered named sugar, the like, or nothing"
+						"label": "Asked what was inside, most who answered wrote sugar, flour or nothing"
 					},
 					{
 						"id": "d",
@@ -371,7 +371,7 @@
 					"d",
 					"a"
 				],
-				"correctAnswer": "The pill takers knew there was no drug in the pills:c; Which of the two providers a patient saw made no clear difference:e; Disappointment in the other group is unlikely to explain the gap:b; The gain is large enough to matter to a patient:d; The open placebo may compare well with a drug in use:a"
+				"correctAnswer": "In general the pill takers understood that the pills held no drug:c; Which of the two providers a patient saw made no clear difference:e; Disappointment in the other group is unlikely to explain the gap:b; The gain is large enough to matter to a patient:d; The open placebo may compare well with a drug in use:a"
 			},
 			"passages": [
 				{

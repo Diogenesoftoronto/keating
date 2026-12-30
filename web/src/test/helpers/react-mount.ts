@@ -2,6 +2,7 @@
 import { createRequire } from "node:module";
 import { createElement, type ReactNode } from "react";
 import * as ReactWeb from "react";
+import { untilReactIsIdle } from "./react-idle";
 
 type HostNode = { type: string; props: Record<string, unknown>; children: HostNode[]; text?: string };
 type HostContainer = { children: HostNode[] };
@@ -70,6 +71,7 @@ const hostConfig = {
 };
 
 const reconciler = createReconciler(hostConfig);
+export const settle = untilReactIsIdle(reconcilerRequire.resolve("react-reconciler"));
 
 export function createReactMountHarness() {
   const container: HostContainer = { children: [] };
@@ -78,11 +80,11 @@ export function createReactMountHarness() {
   return {
     render(children: ReactNode) {
       reconciler.updateContainer(children, root, null);
-      return new Promise<void>(resolve => setTimeout(resolve, 20));
+      return settle();
     },
     unmount() {
       reconciler.updateContainer(null, root, null);
-      return new Promise<void>(resolve => setTimeout(resolve, 20));
+      return settle();
     },
   };
 }

@@ -15,7 +15,7 @@ import {
   type LearnerQuizResult,
 } from "@keating/learner-contracts";
 import type { LearnerGoal as InteractiveGoal, QuestionForm, Quiz } from "./interactive-tags";
-import { isOpenEnded, questionCredit, scoreQuiz } from "./quiz-grading";
+import { questionCredit, scoreQuiz } from "./quiz-grading";
 
 /** Fields deliberately absent from the v2 portable goal schema. */
 export const PORTABLE_GOAL_PROJECTION_OMISSIONS = ["step.kind", "step.order", "step.description"] as const;
@@ -96,9 +96,8 @@ export function portableGoalFromInteractive(
 }
 
 /**
- * Persists local objective grading as a weighted estimate.  Open-ended answer
- * credits are retained for progress UX but remain explicitly pending teacher
- * grading, never promoted to an automatic verdict.
+ * Keeps what could be graded on the device.  Answers only the teacher can judge
+ * are pending and carry no credit.
  */
 export function portableQuizResultFromInteractive(
   quiz: Quiz,
@@ -115,12 +114,15 @@ export function portableQuizResultFromInteractive(
     id: interactiveRecordId("quiz", sourceKey, 0),
     topic: quiz.topic,
     createdAt: nowIso,
-    score: score.weighted,
+    score: score.correct,
     totalQuestions: quiz.questions.length,
     answers: Object.fromEntries(quiz.questions.map((question, index) => [canonicalIds[index], answers[question.id] ?? ""])),
-    partialCredits: Object.fromEntries(quiz.questions.map((question, index) => [canonicalIds[index], questionCredit(question, answers[question.id] ?? "")])),
+    partialCredits: Object.fromEntries(quiz.questions.flatMap((question, index) => {
+      const credit = questionCredit(question, answers[question.id] ?? "");
+      return credit === undefined ? [] : [[canonicalIds[index], credit]];
+    })),
     pendingGradeQuestionIds: quiz.questions
-      .flatMap((question, index) => isOpenEnded(question) ? [canonicalIds[index]] : []),
+      .flatMap((question, index) => questionCredit(question, answers[question.id] ?? "") === undefined ? [canonicalIds[index]] : []),
     ...(sessionId === undefined ? {} : { sessionId }),
   };
   return requireValid(record, validateLearnerQuizResult, "quiz result");

@@ -13,6 +13,7 @@ import {
   previewTuiArtifact,
   trashTuiArtifact,
 } from "../src/tui/library.js";
+import { rateLessonCards } from "../src/tui/review-schedule.js";
 import { loadTuiReviewDashboard, rateTuiReviewCard, topicsWithoutCards } from "../src/tui/review.js";
 import { tuiRuntimeSettings, tuiSettingsMarkdown } from "../src/tui/settings.js";
 import { OPEN_TUI_TOOL_POLICY } from "../src/runtime/tool-policy.js";
@@ -88,6 +89,51 @@ describe("OpenTUI Review", () => {
     expect(topicsWithoutCards(dashboard).map((topic) => topic.slug)).toEqual(["entropy"]);
   });
 
+  test("cards rated in a lesson come back in the review, and a card that is in a deck keeps its one schedule", async () => {
+    const cwd = await temporaryProject("tui-review-lesson");
+    await flashcardsTopicArtifact(cwd, "derivative");
+    const now = "2026-08-11T12:00:00.000Z";
+    const inDeck = (await loadTuiReviewDashboard(cwd, now)).cards[0]!;
+    const lessonOnly = { id: "c1", front: "What pulls\nthe tide?", back: "The Moon" };
+    const due = await rateLessonCards(cwd, "Tides", [{ card: lessonOnly, rating: 2 }, { card: { id: "c2", front: inDeck.front, back: inDeck.back }, rating: 0 }], "lesson:1", now);
+    expect([...due]).toEqual([["c1", "2026-08-12T12:00:00.000Z"], ["c2", "2026-08-11T12:10:00.000Z"]]);
+    // The same rating, handed in again after an interruption, counts once.
+    expect(await rateLessonCards(cwd, "Tides", [{ card: lessonOnly, rating: 2 }], "lesson:1", now)).toEqual(new Map([["c1", "2026-08-12T12:00:00.000Z"]]));
+
+    const later = "2026-08-12T13:00:00.000Z";
+    const { cards, dueCards } = await loadTuiReviewDashboard(cwd, later);
+    expect(cards.filter((card) => card.front === inDeck.front)).toHaveLength(1);
+    const card = dueCards.find((candidate) => candidate.front === lessonOnly.front)!;
+    expect(card).toMatchObject({ topic: "Tides", back: "The Moon", srs: { repetitions: 1 } });
+    // In the second lesson, and in the review, it goes on from there.
+    expect((await rateTuiReviewCard(cwd, card, 2, later)).appliedIntervalDays).toBe(6);
+    await rateLessonCards(cwd, "Tides", [{ card: lessonOnly, rating: 0 }], "lesson:2", later);
+    expect((await loadTuiReviewDashboard(cwd, later)).cards.find((candidate) => candidate.key === card.key)!.srs).toMatchObject({ lapses: 1, repetitions: 0 });
+  });
+
+  test("a card rated in a lesson and saved in a deck later stands in the review once, where the lesson left it", async () => {
+    const cwd = await temporaryProject("tui-review-later-deck");
+    const now = "2026-08-11T12:00:00.000Z";
+    await flashcardsTopicArtifact(cwd, "derivative");
+    const inDeck = (await loadTuiReviewDashboard(cwd, now)).cards[0]!;
+    await rm(join(cwd, ".keating"), { recursive: true });
+
+    await rateLessonCards(cwd, "Calculus", [{ card: { id: "c1", front: inDeck.front, back: inDeck.back }, rating: 2 }], "lesson:1", now);
+    await flashcardsTopicArtifact(cwd, "derivative");
+    const twins = async (at: string) => (await loadTuiReviewDashboard(cwd, at)).cards.filter((card) => card.front === inDeck.front);
+    expect(await twins(now)).toMatchObject([{ key: inDeck.key, srs: { repetitions: 1, dueAt: "2026-08-12T12:00:00.000Z" } }]);
+    const later = "2026-08-12T13:00:00.000Z";
+    await rateLessonCards(cwd, "Calculus", [{ card: { id: "c1", front: inDeck.front, back: inDeck.back }, rating: 2 }], "lesson:2", later);
+    expect(await twins(later)).toMatchObject([{ key: inDeck.key, srs: { repetitions: 2, intervalDays: 6 } }]);
+  });
+
+  test("two terminals that save a rating at once both keep it", async () => {
+    const cwd = await temporaryProject("tui-review-two");
+    const card = (id: number) => ({ id: `c${id}`, front: `Front ${id}`, back: `Back ${id}` });
+    await Promise.all(Array.from({ length: 12 }, (_, id) => rateLessonCards(cwd, "Tides", [{ card: card(id), rating: 2 }], `lesson:${id}`)));
+    expect((await loadTuiReviewDashboard(cwd)).cards).toHaveLength(12);
+  });
+
   test("surfaces a corrupt schedule without overwriting it", async () => {
     const cwd = await temporaryProject("tui-review-corrupt");
     await mkdir(stateDir(cwd), { recursive: true });
@@ -126,6 +172,7 @@ describe("OpenTUI Settings", () => {
     expect(tuiRuntimeSettings({ model: { provider: "openai", id: "gpt-x" } }, 0, []).model).toBe("model unavailable");
     const markdown = tuiSettingsMarkdown(settings);
     expect(markdown).toContain("Agent tools: **read, grep, find, ls**");
+    expect(markdown).toContain("note_misconception");
     expect(markdown).toContain("command execution: **unavailable**");
     expect(markdown).toContain("source mutation: **unavailable**");
     expect(markdown).toContain("runs no commands and changes no code here");

@@ -175,18 +175,14 @@ keating doctor
 
 `keating setup` asks for a provider, a model, a thinking level and a runtime, with the arrow keys and Enter. It offers Not Organic, OpenRouter, Zyphra, Inception, Google, OpenAI, Anthropic, MiniMax, or a provider you type in. It does not ask for a key: set one as above, or run `keating login`. In a script, `keating setup --yes` writes the defaults.
 
-## Your name and portrait
+## Your name
 
-The terminal app shows a name and a portrait beside your messages. Type `/setup` in `keating tui` to choose them, or use the command line:
+The side panel of the terminal app shows a name. Type `/setup` in `keating tui` to choose it, or use the command line:
 
 ```bash
-keating profile --name="Ada Lovelace" --image=./portrait.png
-keating profile --name="Ada Lovelace" --initials=AL
-keating profile --learner      # Keating's own learner portrait
+keating profile --name="Ada Lovelace"
 keating profile                # what is set now
 ```
-
-An image is a local PNG, JPEG, GIF, BMP or TIFF of at most 5 MiB. It is read from your disk and not uploaded.
 
 `--profile=ada` is something else. It selects a learner with a history of its own. See [learner profiles](learner-profiles.md).
 

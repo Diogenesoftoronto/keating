@@ -185,6 +185,16 @@ export function recessPlainText(markdown: string): string {
     .trim();
 }
 
+/* ------------------------------------------------------------------- citations */
+
+/** Where a tutor says something comes from: a page of a paper, lines of a file, or a numbered note after a sentence. */
+const CITED = /```[\s\S]*?```|`[^`\n]+`|\$\$[\s\S]+?\$\$|\s*\[(?:pp?\.\s*\d+(?:\s*[-–,]\s*(?:pp?\.\s*)?\d+)*|[^\]\s]+\.\w+:\d+(?:-\d+)?|\^[^\]\s]+)\](?![(:])|(?<![-=:,(+*/]|\b(?:is|are|was|be|equals|gives?|gets?|returns?|prints?|leaves|becomes|yields))\s+\[\d{1,2}\](?=[.,;:!?]|\s*$)|(?<=[.!?])\s?\[\d{1,2}\](?=\s|$)/gm;
+
+/** The words without their citations. A game asks what was taught, never what page it was on. Code and formulas keep their brackets, and so does a list that a sentence arrives at. */
+export function withoutCitations(text: string): string {
+  return text.replace(CITED, (found) => /^[`$]/.test(found) ? found : "");
+}
+
 /* --------------------------------------------------------------- masking spans */
 
 type SpanKind = "fence" | "dmath" | "math" | "code" | "bold" | "italic";
@@ -237,6 +247,24 @@ interface Sentence {
 }
 /** A Markdown list in one tutor turn, items still masked. */
 interface ListBlock { doc: Doc; turn: number; ordered: boolean; items: string[]; intro?: string }
+/** A stop that ends no sentence: "e.g. a cut", "Dr. Fischer". Before a number, so do "Fig." and "p.". */
+const SHORTENED = /(?:^|[\s(“"])(?:e\.g|i\.e|cf|vs|approx|ca|Dr|Mr|Mrs|Ms|Prof|St|al)\.$/i;
+
+const NUMBERED = /(?:^|[\s(“"])(?:pp?|Figs?|Eqs?|Sec|Ch|No|Vol|Ref)\.$/i;
+
+/** A line cut into its sentences. */
+function sentencesIn(line: string): string[] {
+  const out: string[] = [];
+  let from = 0;
+  for (const gap of line.matchAll(/(?<=[.!?…][)"”’]?)\s+(?=\S)/gu)) {
+    const before = line.slice(from, gap.index), after = line.slice(gap.index + gap[0].length);
+    if (SHORTENED.test(before) || NUMBERED.test(before) && /^\d/.test(after) || /\betc\.$/.test(before) && /^\p{Ll}/u.test(after)) continue;
+    out.push(before);
+    from = gap.index + gap[0].length;
+  }
+  return [...out, line.slice(from)];
+}
+
 interface DisplayMath { span: Span; doc: Doc; turn: number; lead?: string; sentence?: Sentence }
 
 const FILLER_START = /^(?:yes|yep|yeah|exactly|correct|right|great|nice|good|perfect|well done|that['’]s (?:right|it|correct)|spot on|next time|try|now try|let['’]s|over to you|so)\b/i;
@@ -275,7 +303,7 @@ function splitTurn(text: string, turn: number, firstId: number) {
         display.push({ span: onlySpan, doc, turn, lead: lead ? restore(doc, lead.masked) : undefined, sentence: lead });
         continue;
       }
-      for (const piece of line.split(/(?<=[.!?…][)"”’]?)\s+(?=\S)/u)) {
+      for (const piece of sentencesIn(line)) {
         const masked = piece.trim();
         if (!masked) continue;
         const found = placeholders(doc, masked);
@@ -347,11 +375,13 @@ interface Term {
   kin: Set<string>;
 }
 
-/** Phrase-broken token stream: maths and code break phrases, emphasis contributes its words. */
+/** Phrase-broken token stream: maths, code and an italic phrase break it, other emphasis contributes its words. */
 function tokensOf(doc: Doc): { tokens: string[]; surface: string[] } {
   const flat = doc.masked.replace(PH, (_, char: string) => {
     const span = doc.spans[phIndex(char)];
-    return span && (span.kind === "bold" || span.kind === "italic") ? ` ${recessPlainText(span.inner)} ` : " | ";
+    if (!span || (span.kind !== "bold" && span.kind !== "italic")) return " | ";
+    const words = recessPlainText(span.inner), edge = span.kind === "italic" && /\s/.test(words.trim()) ? "|" : ""; // "at night *buenas noches*" is no "night buenas"
+    return ` ${edge} ${words} ${edge} `;
   });
   const tokens: string[] = [], surface: string[] = [];
   for (const phrase of flat.split(/[^\p{L}\p{M}\p{N}'’\- ]+/u)) {
@@ -686,6 +716,8 @@ function clozeQuestions(sentences: readonly Sentence[], terms: readonly Term[]):
       const starts = !sentence.masked.slice(0, hit.start).replace(PH, "x").trim();
       const context = fitClauses(sentence.doc, masked, hit.start, MAX_Q - 12);
       if (!context) continue;
+      // "From the ____." has an answer only for someone who remembers the question before it.
+      if ((recessPlainText(context.replace(BLANK, " ")).match(WORD) ?? []).filter(word => !isStop(word)).length < 2) continue;
       const distractors = distractorsFor(term, terms, recessPlainText(context), 3);
       if (distractors.length < 2) continue;
       const q = `Fill in: “${context}”`;
@@ -1592,7 +1624,8 @@ export function analyzeRecessLesson(lesson: HabitLesson): RecessLessonAnalysis |
   return analysis && structuredClone(analysis);
 }
 
-function computeAnalysis(lesson: HabitLesson): RecessLessonAnalysis | null {
+function computeAnalysis(told: HabitLesson): RecessLessonAnalysis | null {
+  const lesson = told.map(turn => turn.role === "tutor" ? { ...turn, text: withoutCitations(turn.text) } : turn);
   const latestTutor = lesson.findLastIndex(turn => turn.role === "tutor" && turn.text.trim());
   if (latestTutor < 0) return null;
   const completed = lesson.slice(0, latestTutor + 1);

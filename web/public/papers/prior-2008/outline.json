@@ -16,6 +16,11 @@
 			"says": "Describes the mirror and mark test and which animals had been tried, then says why magpies and how the tests were built."
 		},
 		{
+			"title": "Author Summary",
+			"page": 2,
+			"says": "Puts the question and the study in a few plain sentences."
+		},
+		{
 			"title": "Results and Discussion",
 			"page": 2,
 			"says": "Follows the birds from their first look at a mirror to the tests with marks, and argues what this means."

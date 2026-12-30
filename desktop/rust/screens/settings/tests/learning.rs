@@ -3,6 +3,7 @@
 use gpui::{Window, px, size, test::TestQueryExt as _};
 use keating_contracts::{
     learning::{state::Belief, words::Signal},
+    message::Message,
     profile::Profile,
     pursuit::Status,
 };
@@ -187,8 +188,9 @@ fn a_learner_reads_what_keating_remembers_and_has_it_forgotten() {
             ("learning-preference", "Likes to see an example first", true, "can you always start with an example"),
             ("interest", "Sailing", false, "it is like tacking against the wind"),
         ] {
-            let belief = Belief { category, value, is_explicit, evidence, confidence: None };
-            learning.remember(belief).await.unwrap();
+            let conversation = &[Message::typed(evidence, 1)];
+            let belief = Belief { category, value, is_explicit, evidence, confidence: None, conversation };
+            learning.remember(belief, Some("lesson")).await.unwrap();
         }
     });
     theatre.studio.act(&stage, |_, cx| {

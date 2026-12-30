@@ -153,6 +153,7 @@
 .mp-text { position: relative; min-width: 0; overflow-wrap: anywhere; }
 .mp-lead { display: block; margin-bottom: 2px; font: 500 var(--arc-xs)/1.45 var(--font-ui); color: var(--ink-soft); }
 .mp-note { grid-column: -2 / -1; font: 400 var(--arc-s)/1.4 var(--font-margin); color: var(--arc-red); }
+.mp-line:disabled .mp-key { visibility: hidden; }
 .mp-line[data-mark="struck"] .mp-key { border-color: var(--arc-green); color: var(--arc-green); }
 .mp-line[data-mark="stet"] .mp-text { text-decoration: underline dotted 2px var(--arc-red); text-underline-offset: 4px; }
 .mp-line[data-mark="plain"] { color: var(--ink-soft); }

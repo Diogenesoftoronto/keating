@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { authorLine, licenceMeaning, readingMinutes, sectionBlocks } from "../../../../shared/papers/index.js";
+import { authorLine, licenceMeaning, readingMinutes, sayWho, sectionBlocks } from "../../../../shared/papers/index.js";
 import { parseRepoRef } from "../../../../shared/codebase/index.js";
 import { KeatingGlyph } from "../../design-system/glyphs";
 import { Button, Eyebrow, Note } from "../../design-system/kit";
@@ -62,7 +62,7 @@ export function AboutView() {
 				{meta.licence ? <p><a href={meta.licence.url} target="_blank" rel="noreferrer">{meta.licence.name}</a>: {licenceMeaning(meta.licence)}{entry && ` Checked on ${entry.licence.checked}.`}</p> : <p>Its licence is not known here. Keating keeps this copy on your device only.</p>}
 				{code.map((one) => <p key={one.to}>Its code: <a href={one.to}>{one.name}</a></p>)}
 			</section>
-			{paper.prepared ? null : <p className="pp-faint">Nobody has prepared this paper, so its questions come from how it is built.</p>}
+			{paper.prepared && entry ? <section><h3>Who wrote this page</h3><p>{sayWho(entry)}</p></section> : !paper.scanned && <p className="pp-faint">Nobody has prepared this paper, so its questions come from how it is built.</p>}
 		</aside>
 	</div>;
 }

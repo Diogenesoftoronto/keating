@@ -111,6 +111,12 @@ describe("the boxes", () => {
     expect(plate.around.map((node) => node.name).sort()).toEqual(["assets", "package.json"]);
   });
 
+  test("a folder of settings for a tool is not drawn among the code, even where these are scripts", () => {
+    const plate = atlasPlate(buildAtlas(indexOf({ ".tool/start.ts": {}, ".tool/hooks.ts": {}, "src/a.ts": {}, "src/b.ts": {}, "lib/a.ts": {}, "lib/b.ts": {} })), "");
+    expect(plate.rows.flat().map((node) => node.name).sort()).toEqual(["lib", "src"]);
+    expect(plate.around.map((node) => node.name)).toEqual([".tool"]);
+  });
+
   test("a folder around a single file is that file", () => {
     const atlas = buildAtlas(indexOf({ "src/config/env/load.ts": {}, "src/server.ts": {}, "src/cli/main.ts": {}, "src/cli/args.ts": {} }, {
       modules: [{ path: "src/config", name: "config", kind: "source", purpose: "Reads the settings.", purposeSource: "doc-comment", files: 1, lines: 40, languages: [], dependsOn: [], layer: 0, keyFiles: [] }],
@@ -299,6 +305,25 @@ describe("the caption", () => {
     expect(plateCaption(atlasPlate(buildAtlas(index), ""))).toBe("The program starts in `main.ts`, which also holds most of the code.");
     index.entryPoints = [];
     expect(plateCaption(atlasPlate(buildAtlas(index), ""))).toBe("Most of the code is in `main.ts`.");
+  });
+
+  test("a library starts nowhere: others use it, in C through its header", () => {
+    const index = indexOf({ "kit.c": { lines: 900, uses: { "kit.h": [] } }, "kit.h": { lines: 90 }, "extra.c": { uses: { "kit.h": [] } } });
+    const way = (path: string, name: string) => ({ file: index.files.findIndex((file) => file.path === path), kind: "exports" as const, name, reason: "" });
+    index.entryPoints = [way("kit.h", "kit.h"), way("kit.c", "kit.h")];
+    expect(plateCaption(atlasPlate(buildAtlas(index), ""))).toBe("Most of the code is in `kit.c`. Other programs use it through `kit.h`.");
+    index.entryPoints = [way("kit.c", "kit")];
+    expect(plateCaption(atlasPlate(buildAtlas(index), ""))).toBe("Other programs use it through `kit.c`, which also holds most of the code.");
+  });
+
+  test("a script beside a program is not where the program starts", () => {
+    const index = indexOf({ "scripts/release.ts": {}, "scripts/notes.ts": {}, "src/main.ts": { uses: { "src/a.ts": ["a"] } }, "src/a.ts": {}, "docs/build.ts": {}, "docs/more.ts": {} });
+    const way = (path: string) => ({ file: index.files.findIndex((file) => file.path === path), kind: "main-function" as const, name: path, reason: "" });
+    index.entryPoints = [way("scripts/release.ts"), way("src/main.ts")];
+    expect(atlasPlate(buildAtlas(index), "").doors.map(({ path }) => path)).toEqual(["src/main.ts"]);
+    expect(atlasPlate(buildAtlas(index), "scripts").doors.map(({ path }) => path)).toEqual(["scripts/release.ts"]);
+    index.entryPoints = [way("scripts/release.ts")];
+    expect(atlasPlate(buildAtlas(index), "").doors.map(({ path }) => path)).toEqual(["scripts/release.ts"]);
   });
 
   test("says so when the parts are separate, and says nothing about one box", () => {

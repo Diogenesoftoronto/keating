@@ -19,6 +19,7 @@ import type { tuiSessionTreeRows } from "../session-browser.js";
 import { sidePanelWidth } from "../page.js";
 import { EMPTY_HEADER_STATE, type TranscriptEntry, type TuiHeaderState } from "../view-model.js";
 import type { TuiDebugEvent } from "../debug.js";
+import type { Study } from "./flows/codebase.js";
 import type { TuiEditorMode } from "../editor-mode.js";
 import {
   initialTuiInteractionState,
@@ -60,6 +61,10 @@ export interface HostState {
   firstRunHasProvider: boolean | undefined;
   /** What automatic retry was last set to from here; Pi does not report it. */
   autoRetry: boolean | null;
+  /** The codebase being studied, whether or not its page is up; null when there is none. */
+  study: Study | null;
+  /** The page about a codebase is up, in the place of the home screen or the conversation. */
+  studying: boolean;
   /** Days with something to show for them, as `dayKey` strings; null until the disk has been read. */
   studied: Set<string> | null;
   tuiProfile: TuiProfile;
@@ -99,6 +104,8 @@ export function createHostState(init: HostStateInit): HostState {
     activeUiControls: [],
     firstRunHasProvider: undefined,
     autoRetry: null,
+    study: null,
+    studying: false,
     studied: null,
     tuiProfile: init.tuiProfile,
     sidebar: null,

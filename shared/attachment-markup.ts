@@ -16,6 +16,25 @@ export function textOutsideAttachments(text: string): { start: number; end: numb
   return ranges.filter(({ start, end }) => text.slice(start, end).trim());
 }
 
+/** The model text for one attached file; the web app's `attachmentMarkdown` reads it back for display. */
+export function attachmentText(name: string, type: string, body: string, encoding?: "xml"): string {
+  // A PDF already contains escaped page data. Keep ordinary text literal
+  // unless its name or content could be read as part of the file envelope.
+  const escapeBody = !encoding && /<\/attachment>|<attachment name="/i.test(body);
+  const escapeAttributes = /["<>&]/.test(name + type);
+  const format = encoding ?? (escapeBody ? "xml" : escapeAttributes ? "attributes" : undefined);
+  const attributes = format ? `name="${escapeAttachmentMarkup(name)}" type="${escapeAttachmentMarkup(type)}" encoding="${format}"`
+    : `name="${name}" type="${type}"`;
+  const fileText = escapeBody ? escapeAttachmentMarkup(body) : body;
+  return `<attachment ${attributes}>\n${fileText}\n</attachment>`;
+}
+
+const markupEntities = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" } as const;
+
+export function escapeAttachmentMarkup(text: string): string {
+  return text.replace(/[&<>"]/g, character => markupEntities[character as keyof typeof markupEntities]);
+}
+
 export function decodeAttachmentMarkup(text: string): string {
   return text.replace(/&(amp|lt|gt|quot);/g, entity => {
     switch (entity) {

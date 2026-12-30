@@ -27,7 +27,7 @@ async function mountSidebar(options: Parameters<typeof createFlowHarness>[0] = {
 describe("side panel wiring", () => {
   test("navigation exposes the documented leader hints", () => {
     expect(SIDEBAR_NAVIGATION.map((item) => [item.id, item.hint])).toEqual([
-      ["commands", ":p"], ["new-session", ":n"], ["model", ":m"], ["library", ":l"], ["courses", ":o"], ["review", undefined], ["setup", undefined],
+      ["commands", ":p"], ["new-session", ":n"], ["model", ":m"], ["library", ":l"], ["courses", ":o"], ["codebase", ":g"], ["review", undefined], ["setup", undefined],
     ]);
   });
 
@@ -85,7 +85,7 @@ describe("composer hints", () => {
     expect(composerHint("/mod", [])).toBe("tab /model · /models");
     expect(composerHint("/model", [])).toBe("↵ run /model · /models");
     // Before a letter is typed they come in the palette's order.
-    expect(composerHint("/", [])).toBe("/new-session · /sessions · /review · /courses · /library · ^P commands");
+    expect(composerHint("/", [])).toBe("/new-session · /sessions · /review · /courses · /codebase · ^P commands");
     expect(composerHint("/zzzz", [])).toBe("No command by that name; Pi gets it as you typed it · ^P commands");
     expect(composerHint("!ls", [])).toContain("Shell mode");
     expect(composerHint("see @", [])).toBe("@ names a project file · tab browse files · ↵ ask");

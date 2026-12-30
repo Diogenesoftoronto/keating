@@ -10,7 +10,7 @@ import {
 } from "../../keating/learner-response";
 import type { Quiz } from "../../keating/core";
 import type { AnsweredQuestion } from "../QuestionRenderer";
-import { isOpenEnded, type QuizResult } from "../QuizRenderer";
+import { questionCredit, type QuizResult } from "../QuizRenderer";
 import { formatQuizDuration, isQuickQuizAnswer } from "../quiz/game";
 import { quizSubmissionId, type SubmissionIdentity } from "./learner-delivery";
 
@@ -50,7 +50,7 @@ export function quizSubmittedDetail(quiz: Quiz, result: QuizResult): QuizSubmiss
       correctAnswer: q.correctAnswer,
       type: q.type,
       timeLimit: q.timeLimit,
-      openEnded: isOpenEnded(q),
+      openEnded: questionCredit(q, result.answers[q.id] ?? "") === undefined,
     })),
     answers: result.answers,
     score: result.score,
@@ -63,9 +63,8 @@ export function quizSubmittedDetail(quiz: Quiz, result: QuizResult): QuizSubmiss
   };
 }
 
-// Open-ended answers (short answer / transfer / free-text fill-in) have no
-// single correct string, so they're not auto-scored — the model judges them
-// by meaning via grade_quiz. detail.score counts objective questions only.
+// Answers without one right wording are not auto-scored: the model judges them
+// by meaning via grade_quiz. detail.score counts the graded questions only.
 function isOpenEndedQuestion(question: { type?: string; openEnded?: boolean }): boolean {
   return (
     question.openEnded ??
@@ -99,11 +98,6 @@ export function quizSubmissionText(
   ];
   if (detail.examTimedOut) lines.push("The exam time budget expired.");
   const timedOutIds = new Set(detail.timedOutQuestionIds ?? []);
-  if (typeof detail.partialCreditPoints === "number") {
-    lines.push(
-      `Partial-credit points: ${detail.partialCreditPoints.toFixed(2)}/${objectiveTotal}.`,
-    );
-  }
   if (detail.questions && detail.answers && detail.timing) {
     const perQ = detail.timing.perQuestionMs;
     let hasOpenEnded = false;
@@ -116,15 +110,9 @@ export function quizSubmissionText(
           `- [open-ended id=${q.id}] ${q.question} → my answer: "${mine || "(blank)"}" (reference: "${q.correctAnswer}")`,
         );
       } else {
-        const correct =
-          mine.toLowerCase() === q.correctAnswer.trim().toLowerCase();
-        const pc = detail.partialCredits?.[q.id];
         parts.push(
-          `- ${q.question} → my answer: "${mine || "(blank)"}" ${correct ? "✓" : "✗"}`,
+          `- ${q.question} → my answer: "${mine || "(blank)"}" ${detail.partialCredits?.[q.id] === 1 ? "✓" : "✗"}`,
         );
-        if (typeof pc === "number" && !correct) {
-          parts.push(`(partial credit: ${Math.round(pc * 100)}%)`);
-        }
       }
       if (typeof perQ[q.id] === "number") parts.push(`(${formatQuizDuration(perQ[q.id])})`);
       if (timedOutIds.has(q.id)) parts.push("[timed out]");

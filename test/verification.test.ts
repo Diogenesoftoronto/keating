@@ -1,7 +1,7 @@
 import { test, expect } from "bun:test";
 import * as fc from "fast-check";
 
-import { topicContentHash, extractClaims, buildVerificationChecklist, buildPendingVerificationResult } from "../src/core/verification.js";
+import { topicContentHash, extractClaims, buildVerificationChecklist, buildPendingVerificationResult, checkedClaim } from "../src/core/verification.js";
 import { arbTopicDefinition } from "./helpers.js";
 
 // ─── topicContentHash properties ────────────────────────────────────────────
@@ -75,4 +75,12 @@ test("ALWAYS: buildPendingVerificationResult has unconfirmed claims", () => {
     expect(result.contentHash).toBe(topicContentHash(topic));
     expect(result.topic).toBe(topic.slug);
   }));
+});
+
+test("a reply without a verdict or a confidence confirms nothing and adds no confidence", () => {
+  expect(checkedClaim("Tides follow the moon.", { status: "confirmed", reasoning: "Textbook", correction: null, confidence: 0.9 }))
+    .toEqual({ claim: { claim: "Tides follow the moon.", status: "confirmed", source: "Textbook", correction: undefined }, confidence: 0.9 });
+  for (const reply of [{}, { status: "CONFIRMED?", confidence: "high" }, { confidence: Number.NaN }, null as unknown as Record<string, unknown>]) {
+    expect(checkedClaim("Tides follow the moon.", reply)).toMatchObject({ claim: { status: "unconfirmed" }, confidence: 0 });
+  }
 });

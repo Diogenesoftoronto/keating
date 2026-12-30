@@ -149,6 +149,17 @@ export function updateGoalStep(
   });
 }
 
+/** Removes a goal, which the tutor would otherwise be told about for good. Answers given on the way to it stay. */
+export function removeGoal(data: PortableLearnerData, goalId: string, nowIso: string): PortableLearnerData {
+  requireValidSource(data);
+  return requireValidResult({
+    ...data,
+    generatedAt: nowIso,
+    goals: data.goals.filter((goal) => goal.id !== goalId),
+    studyPriorities: data.studyPriorities.filter(({ targetType, targetId }) => targetType !== "goal" || targetId !== goalId),
+  });
+}
+
 /** Atomically prepares the exact deck replacement and immutable review event for a repository transaction. */
 export function recordCardReview(
   data: PortableLearnerData,

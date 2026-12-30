@@ -5,7 +5,8 @@ import {
 	type UiDocument,
 } from "@keating/learner-contracts";
 import type { StorageLike } from "../event-store";
-import { loadSharedUiActionState, sharedUiActionStateKey } from "../openui/shared-actions";
+import { readLessonEntry } from "../lesson-shelf";
+import { loadSharedUiActionState, sharedUiActionStateKey, unpackSharedUiActionState } from "../openui/shared-actions";
 import { indexTranscriptDocuments, type TranscriptDocument } from "../openui/transcript-documents";
 import type { OpenUiPresentationRecord } from "../storage";
 import {
@@ -79,9 +80,9 @@ function indexTranscript(sessionId: string, messages: readonly unknown[], wanted
 /** A learner-advanced journal copy, when one exists, without the presented snapshot. */
 export function journalOnly(storage: Pick<StorageLike, "getItem"> | null, documentId: string): { document: UiDocument; receipts: UiActionReceipt[] } | null {
 	try {
-		const raw = storage?.getItem(sharedUiActionStateKey(documentId));
+		const raw = readLessonEntry(storage, sharedUiActionStateKey(documentId));
 		if (!raw) return null;
-		const parsed = JSON.parse(raw) as { document?: unknown; journal?: unknown };
+		const parsed = unpackSharedUiActionState(raw) as { document?: unknown; journal?: unknown };
 		if (!validateUiDocument(parsed.document) || !validateUiActionJournal(parsed.journal)) return null;
 		if (parsed.document.id !== documentId) return null;
 		return { document: parsed.document, receipts: parsed.journal.receipts };

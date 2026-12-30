@@ -38,6 +38,8 @@ async function saveKey(page: Page, context: BrowserContext) {
 		];
 		await route.fulfill({contentType: "text/event-stream", body: events.map(e => "event: " + e.type + "\ndata: " + JSON.stringify(e) + "\n\n").join("")});
 	});
+	// The list of models is asked for through the app's own server, which would pass the question on.
+	await context.route("**/api/chat-proxy/v1/models", route => route.fulfill({json: {data: [{id: model}]}}));
 	await page.goto(providers);
 	await page.getByRole("button", {name: /^(Manage|Fix) openai$/i}).click();
 	await page.getByLabel("openai API Key", {exact: true}).fill(dummy);

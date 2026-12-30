@@ -118,7 +118,7 @@
 			"section": 2,
 			"question": {
 				"id": "control",
-				"prompt": "Suppose the lane for the zinc finger pair had shown no cut either. What could then be said about Cas9?",
+				"prompt": "Suppose neither the lane for Cas9 nor the lane for the zinc finger pair had shown a cut. What could then be said about Cas9?",
 				"explanation": "The zinc finger pair was known to cut near there, so it checks that the test can show a cut. Without that check, an empty lane could mean either no cutting or a failed test.",
 				"level": "comprehension",
 				"kind": "multiple_choice",

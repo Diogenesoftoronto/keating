@@ -1,9 +1,10 @@
 /** Lines cut out of a file are coloured as the file would colour them, however little of it they show. */
 import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { CodeDiff, CodeExcerpt } from "../components/codebase/code-text";
+import { CodeDiff, CodeExcerpt, GapExcerpt } from "../components/codebase/code-text";
 import { FilesProvider } from "../components/codebase/desk";
 import type { CodeTexts } from "../keating/codebase/library";
+import { filledIn } from "../keating/codebase/text";
 
 const PATH = "src/session.py";
 const FILE = `class Session:
@@ -55,4 +56,19 @@ test("both sides of a change stand in the place of the change", () => {
 	const diff = <CodeDiff before={before} after={after} path={PATH} language="python" label="Before and after" />;
 	expect(kinds(diff).flat()).toContain("keyword");
 	expect(kinds(diff, FILE)).toEqual([["string"], ["string"], ["string"], ["string"]]);
+});
+
+test("the gap in a question holds what the file says once the answer is out, and not before", () => {
+	const code = { path: PATH, language: "python", startLine: 8, text: cut(8, 10).replace("return self.pool.clear()", "______") };
+	const drawn = (isTold: boolean, held?: string) => renderToStaticMarkup(<FilesProvider value={files(held)}><GapExcerpt code={code} isTold={isTold} label="Code" /></FilesProvider>).replace(/<[^>]*>/g, "");
+	expect(drawn(false, FILE)).toContain("______");
+	expect(drawn(false, FILE)).not.toContain("clear");
+	expect(drawn(true, FILE)).toContain("return self.pool.clear() (cited)");
+	expect(drawn(true, FILE)).not.toContain("______");
+	// Until the file is there, or when it reads otherwise, the gap stays.
+	expect(drawn(true)).toContain("______");
+	expect(drawn(true, `# moved\n${FILE}`)).toContain("______");
+	expect(filledIn(code, FILE)).toEqual({ text: cut(8, 10), lines: [10] });
+	expect(filledIn({ text: cut(8, 10), startLine: 8 }, FILE)).toBeUndefined();
+	expect(filledIn({ ...code, startLine: 40 }, FILE)).toBeUndefined();
 });

@@ -151,8 +151,9 @@ describe("what a reaction says about a topic", () => {
 		await storage.recordFeedback("Knots", "thumbs-up");
 		const timeline = (await createKeatingTools(storage)).find((tool) => tool.name === "timeline")!;
 		const text = (await timeline.execute("call", {})).content.map((part) => part.type === "text" ? part.text : "").join("");
-		expect(text).toContain("**Topics tracked:** 1");
-		expect(text).toMatch(/\*\*Knots\*\*[^\n]*\| 35% \|/);
+		expect(text).toContain("**Topics with a record:** 1");
+		// A thumbs-up for a reply does not raise the share of right answers.
+		expect(text).toMatch(/\*\*Knots\*\*[^\n]*\| 20% \| 1 graded \|/);
 	});
 });
 

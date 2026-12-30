@@ -26,18 +26,18 @@ export function StackBar({data,label,size="md",selected,onSelect}: {data: readon
 type Range = readonly [number, number];
 export function IntervalPlot({data, label, domain=[0,100], band}: {data: readonly (Datum & {range?: Range})[]; label?: string; domain?: Range; band?: Range}) {
   const tip = useChartTooltip();
-  const rows = data.map(d => [d.label,d.value,...(d.range ?? ["Too few signals","—"])]);
+  const rows = data.map(d => [d.label,d.value,...(d.range ?? ["Too few records","—"])]);
   const bandLabel = band && "Leader range "+band.join(" to ");
-  const descriptions = data.map(d => d.label+" "+d.value+", "+(d.range ? "range "+d.range.join(" to ") : "Too few signals"));
+  const descriptions = data.map(d => d.label+" "+d.value+", "+(d.range ? "range "+d.range.join(" to ") : "Too few records"));
   const name = [...descriptions, bandLabel].filter(Boolean).join(", ") || "No data";
   if (band && data.length) rows.push(["Leader range","—",...band]);
   return <Plot rows={rows} columns={["Model","Outcome","Low","High"]} label={label ?? name} count={data.length+data.filter(d=>d.range).length*2+(band ? 2 : 0)}>
     <div className="kc-row"><span/><div className="kc-axis-labels">{[domain[0],(domain[0]+domain[1])/2,domain[1]].map((v,i)=><span key={i}>{v}</span>)}</div><span/></div>
-    {data.map(d => <div key={d.label} className="kc-row" {...tip.bind([d.label,d.value,d.range?.join(" to ") ?? "Too few signals"].join(", "))}><Label text={d.label}/>
+    {data.map(d => <div key={d.label} className="kc-row" {...tip.bind([d.label,d.value,d.range?.join(" to ") ?? "Too few records"].join(", "))}><Label text={d.label}/>
       <div className="kc-axis">{band && <i className="kc-band" style={interval(...band,...domain)}/>}
         {d.range && <i className="kc-range" data-kc-enter="grow" style={interval(...d.range,...domain)}/>}
         <i className="kc-point" data-sparse={!d.range} data-kc-enter="point" style={{left:percent(d.value,...domain)+"%"}}/></div><b>{d.value}{!d.range && " *"}</b></div>)}
-    {bandLabel && <small>{bandLabel}</small>}{data.some(d => !d.range) && <small>* Too few signals for a range</small>}{tip.tooltip}</Plot>;
+    {bandLabel && <small>{bandLabel}</small>}{data.some(d => !d.range) && <small>* Too few records for a range</small>}{tip.tooltip}</Plot>;
 }
 
 type Lane = {label: string; bands: readonly {label: string; start: number; end: number; waiting?: boolean}[]};

@@ -74,7 +74,7 @@ describe("interactive learning record projections", () => {
     expect(goal).toEqual(before);
   });
 
-  test("keeps objective partial credit and leaves open-ended answers pending", () => {
+  test("keeps what could be graded and gives a written answer no credit before it is read", () => {
     const answers = {
       "<untrusted-objective-id>": "Eigenvector",
       "model-open-id": "It becomes a scalar multiple of itself.",
@@ -82,13 +82,13 @@ describe("interactive learning record projections", () => {
     const portable = portableQuizResultFromInteractive(quiz, answers, "message-42-card-2", NOW, SESSION);
     expect(validateLearnerQuizResult(portable)).toBe(true);
     expect(portable.sessionId).toBe(SESSION);
-    expect(portable.score).toBeGreaterThan(1);
+    expect(portable.score).toBe(1);
     expect(Object.values(portable.answers)).toEqual(Object.values(answers));
     expect(Object.keys(portable.answers)).toEqual([
       interactiveRecordId("quiz-question", "message-42-card-2", 0),
       interactiveRecordId("quiz-question", "message-42-card-2", 1),
     ]);
-    expect(portable.partialCredits?.[interactiveRecordId("quiz-question", "message-42-card-2", 0)]).toBe(1);
+    expect(portable.partialCredits).toEqual({ [interactiveRecordId("quiz-question", "message-42-card-2", 0)]: 1 });
     expect(portable.pendingGradeQuestionIds).toEqual([interactiveRecordId("quiz-question", "message-42-card-2", 1)]);
   });
 

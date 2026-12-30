@@ -9,7 +9,8 @@ export type TuiLeaderAction =
   | "abort"
   | "retry"
   | "actions"
-  | "search";
+  | "search"
+  | "codebase";
 
 const LEADER_ACTIONS: Readonly<Record<string, TuiLeaderAction>> = {
   p: "palette",
@@ -23,9 +24,10 @@ const LEADER_ACTIONS: Readonly<Record<string, TuiLeaderAction>> = {
   r: "retry",
   u: "actions",
   f: "search",
+  g: "codebase",
 };
 
-export const TUI_LEADER_HINT = ":m models · :p commands · :s sessions · :l library · :o courses · :t thinking · :n new · :x stop";
+export const TUI_LEADER_HINT = ":m models · :p commands · :s sessions · :l library · :o courses · :g codebase · :t thinking · :n new · :x stop";
 
 export function tuiLeaderAction(keyName: string): TuiLeaderAction | undefined {
   return LEADER_ACTIONS[keyName.toLowerCase()];

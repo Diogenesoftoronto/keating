@@ -88,6 +88,7 @@ export function createToolOptions(
         thinkingLevel: refs.agentRef.current?.context.thinkingLevel,
       }, { ...options, basePrompt: composeKeatingSystemPrompt(loadPersona()) });
     },
+    getConversation: () => refs.agentRef.current?.context.messages ?? [],
     getSessionSamples: async () => {
       const metadata = await sessions.getAllMetadata();
       const loaded = await Promise.all(

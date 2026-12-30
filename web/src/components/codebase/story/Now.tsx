@@ -42,7 +42,7 @@ export function Now() {
 		{direction.parts.length > 0 && <ul className="cs-moving" aria-label="Parts that stand out">{direction.parts.map(({ module: path, trend, text }) => {
 			const counts = module.get(path);
 			return <li key={path}>
-				<button type="button" className="cb-link cs-path" onClick={() => openModule(path)}>{path}</button>
+				<button type="button" className="cb-link cs-path" onClick={() => openModule(path)}>{path === "." ? "The top folder" : path}</button>
 				{counts?.some(Boolean) ? <svg viewBox={`0 0 ${counts.length} 24`} preserveAspectRatio="none" aria-hidden="true"><path d={streamPath({ counts, from: counts.findIndex(Boolean) }, Math.max(...counts), 24)} /></svg> : <span />}
 				<p><b data-trend={trend}>{TRENDS[trend]}.</b> <CodeProse text={text} /></p>
 			</li>;

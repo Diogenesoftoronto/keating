@@ -5,6 +5,8 @@ import { CHAT_SYNC_JOURNAL_KEY, type ChatSyncJournal } from "./chat-sync-journal
 import { chatSyncCanonical, emptyChatSyncState, mergeChatSyncStates, parseChatSyncState, updateChatSyncState, type ChatSyncState } from "./chat-sync-state";
 
 export const CHAT_SYNC_IMPORTED_EVENT = "keating:chat-sync-imported";
+/** One entry of the settings store for each account that chats were synced with. */
+export const CHAT_SYNC_STATE_PREFIX = "keating:chat-sync:state:";
 
 /** Uses the same transaction as chat writes: a download cannot overwrite a save in flight. */
 export class BrowserChatSyncLocalStore {
@@ -16,7 +18,7 @@ export class BrowserChatSyncLocalStore {
 		private readonly isCurrent: () => boolean = () => true,
 		/** Every chat a download changed, and which of those it deleted. */
 		private readonly imported: (ids: string[], deleted: string[]) => void = () => {},
-	) { this.checkpointKey = `keating:chat-sync:state:${account}`; }
+	) { this.checkpointKey = `${CHAT_SYNC_STATE_PREFIX}${account}`; }
 
 	private check(): void { if (!this.isCurrent()) throw new Error("Chat sync account changed."); }
 

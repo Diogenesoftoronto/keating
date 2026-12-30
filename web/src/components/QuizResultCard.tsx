@@ -23,38 +23,21 @@ interface QuizResultCardProps {
 type QuestionStatus =
   | { kind: "objective"; correct: boolean }
   | { kind: "open-graded"; verdict: QuizGradeVerdict; note?: string }
-  | { kind: "open-pending"; hint: "close" | "some" | "review" };
+  | { kind: "open-pending" };
 
 const shared = { mutedText: "lesson-muted" };
 const cx = (...names: (string | undefined | false)[]) => names.filter(Boolean).join(" ");
 const iconTone = {correct:"lesson-ok",wrong:"lesson-bad",partial:"lesson-partly",pending:"lesson-muted"};
-
-function objectiveCorrect(q: QuizQuestion, answer: string): boolean {
-  if (q.type === "multi_select" && q.correctAnswers) {
-    const selected = new Set(answer.split(",").map((s) => s.trim()).filter(Boolean));
-    return q.correctAnswers.every((c) => selected.has(c)) && selected.size === q.correctAnswers.length;
-  }
-  if (q.type === "fill_in" && q.blanks && q.blanks.length > 0) {
-    const userAnswers = answer.split("|").map((s) => s.trim());
-    const correctAnswers = q.correctAnswers ?? [q.correctAnswer];
-    return userAnswers.every((a, i) => a.toLowerCase() === correctAnswers[i]?.trim().toLowerCase());
-  }
-  return answer.toLowerCase() === q.correctAnswer.toLowerCase();
-}
 
 function questionStatus(
   q: QuizQuestion,
   answer: string,
   grades: { questionId: string; verdict: QuizGradeVerdict; note?: string }[],
 ): QuestionStatus {
-  if (isOpenEnded(q)) {
-    const grade = grades.find((g) => g.questionId === q.id);
-    if (grade) return { kind: "open-graded", verdict: grade.verdict, note: grade.note };
-    const credit = questionCredit(q, answer);
-    const hint = credit >= 0.6 ? "close" : credit > 0 ? "some" : "review";
-    return { kind: "open-pending", hint };
-  }
-  return { kind: "objective", correct: objectiveCorrect(q, answer) };
+  const credit = questionCredit(q, answer);
+  if (credit !== undefined) return { kind: "objective", correct: credit === 1 };
+  const grade = grades.find((g) => g.questionId === q.id);
+  return grade ? { kind: "open-graded", verdict: grade.verdict, note: grade.note } : { kind: "open-pending" };
 }
 
 /**
@@ -162,15 +145,6 @@ export function QuizResultCard({ data, onReview }: QuizResultCardProps) {
                   ? iconTone.partial
                   : iconTone.wrong;
 
-            const hintLabel =
-              status.kind === "open-pending"
-                ? status.hint === "close"
-                  ? "looks close"
-                  : status.hint === "some"
-                    ? "some overlap"
-                    : "needs review"
-                : "";
-
             return (
               <div key={q.id} className="lesson-result-row">
                 <button
@@ -210,7 +184,7 @@ export function QuizResultCard({ data, onReview }: QuizResultCardProps) {
                     </p>
                     {status.kind === "open-pending" && (
                       <p className="lesson-hint">
-                        Your teacher is judging this answer in chat. Heuristic hint: {hintLabel} (not a grade).
+                        Your teacher reads this answer in the chat. It has no grade yet.
                       </p>
                     )}
                     {status.kind === "open-graded" && status.note && (

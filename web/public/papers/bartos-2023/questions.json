@@ -215,7 +215,7 @@
 					},
 					{
 						"id": "d",
-						"label": "Some of the spread came from how much each had practised"
+						"label": "Some of the spread came from how many flips each had made"
 					}
 				],
 				"correctAnswer": "d"
@@ -329,7 +329,7 @@
 				"uniqueMatches": true,
 				"items": [
 					"Heads and tails come out even",
-					"The edge fades with practice",
+					"The edge shrinks as the flips go on",
 					"The starting side has an edge",
 					"The outcomes were not miscoded to suit the theory",
 					"The edge depends on who is flipping"
@@ -363,7 +363,7 @@
 					"e",
 					"d"
 				],
-				"correctAnswer": "Heads and tails come out even:c; The edge fades with practice:a; The starting side has an edge:b; The outcomes were not miscoded to suit the theory:e; The edge depends on who is flipping:d"
+				"correctAnswer": "Heads and tails come out even:c; The edge shrinks as the flips go on:a; The starting side has an edge:b; The outcomes were not miscoded to suit the theory:e; The edge depends on who is flipping:d"
 			},
 			"passages": [
 				{

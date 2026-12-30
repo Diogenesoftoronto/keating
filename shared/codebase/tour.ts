@@ -7,7 +7,7 @@
 import { clip } from "./analyse/source-text.js";
 import { readCode } from "./analyse/index.js";
 import { describingParagraphs } from "./analyse/markdown.js";
-import { baseName, directoryOf, PROGRAMMING_LANGUAGES, unreadLanguage } from "./classify.js";
+import { baseName, directoryOf, isHelperPath, PROGRAMMING_LANGUAGES, spokenName, unreadLanguage } from "./classify.js";
 import { carriedFrom, distancesFrom } from "./graph.js";
 import { compareText, shortHash } from "./hash.js";
 import { lineAt } from "./lex.js";
@@ -910,10 +910,15 @@ class Guide {
     }
     if (chosen.length < count) {
       const files = main.filter((file) => !this.hasSeenFile(file)).sort((a, b) => importance(b) - importance(a) || a - b);
+      const rows = new Map<string, Set<number>>();
+      const rowsOf = (file: number) => [...this.bases(file)].map((base) => { const key = `${directoryOf(index.files[file]!.path)} ${base}`; return rows.get(key) ?? rows.set(key, new Set()).get(key)!; });
+      for (const { file } of [...this.seen, ...chosen]) for (const row of rowsOf(file)) row.add(file);
       for (const file of files.slice(0, 24)) {
         if (chosen.length >= count) break;
         const best = this.emblem(file);
-        if (!best || best.value < 8) continue;
+        // After two files of a folder that are built on the same type, a third shows little that is new.
+        if (!best || best.value < 8 || rowsOf(file).some((row) => row.size >= 2)) continue;
+        for (const row of rowsOf(file)) row.add(file);
         chosen.push(this.draft("module", file, best.symbol, this.stopTitle(file, best.symbol), [project.file(file).summary ?? "", this.about(file, best.symbol)].filter((text, at, all) => all.indexOf(text) === at)));
       }
     }
@@ -973,7 +978,7 @@ class Guide {
       const isAlone = (name: string) => index.modules.filter((module) => module.name === name).length === 1;
       const places = [...modules].map((at) => index.modules[at]!).filter(({ path }) => path !== ".").map(({ name, path }) => path.length > 30 && isAlone(name) ? name : path);
       const reach = modules.size > 1 && places.length ? `Code in ${places.length > 4 ? `${places.slice(0, 3).map(tick).join(", ")} and ${places.length - 3} more places` : sentenceList(places.map(tick))} depends on this file, so its names turn up everywhere.` : "";
-      const title = `${tick(baseName(project.file(file).path))}: shared by ${users.length} files`;
+      const title = `${tick(spokenName(project.file(file).path))}: shared by ${users.length} files`;
       if (values) { chosen.push(this.visit({ kind: "cross-cutting", file, startLine: values.startLine, endLine: values.endLine, title, opening: [project.file(file).summary ?? "", `It holds ${sentenceList(values.names.slice(0, 4).map(tick))}${values.names.length > 4 ? " among others" : ""}.`, reach].filter(Boolean), closing: [] })); continue; }
       const draft = this.draft("cross-cutting", file, best!.symbol, title, [this.about(file, best!.symbol), reach]);
       draft.closing = draft.closing.filter((text) => !/other files use it/.test(text));
@@ -1061,7 +1066,7 @@ class Guide {
   /** Where one would add to the project, and what a change to its most used function touches. */
   changeStops(count: number): Draft[] {
     const chosen: Draft[] = [];
-    const registry = count > 0 ? this.registry() : null;
+    const registry = count > 0 ? this.registry() ?? this.row() : null;
     if (registry) chosen.push(this.visit(registry));
     const impact = chosen.length < Math.min(count, 2) ? this.impact() : null;
     if (impact) chosen.push(this.visit(impact));
@@ -1082,7 +1087,8 @@ class Guide {
         if (group) group.push(to); else groups.set(key, [to]);
       }
       return [...groups].flatMap(([key, all]) => {
-        const near = [...new Set(all)].filter((to) => new Set(project.users(to).filter(({ from }) => isIn.has(from) && directoryOf(index.files[from]!.path) !== directoryOf(index.files[to]!.path) || from === file).map(({ from }) => from)).size <= 2);
+        // Nobody adds an interface beside three others: it says what the files of a row have to keep to.
+        const near = [...new Set(all)].filter((to) => this.principal(to)?.kind !== "interface" && new Set(project.users(to).filter(({ from }) => isIn.has(from) && directoryOf(index.files[from]!.path) !== directoryOf(index.files[to]!.path) || from === file).map(({ from }) => from)).size <= 2);
         if (near.length < 3 || !project.lines(file).length) return [];
         const family = this.family(near);
         const directory = key.slice(0, key.lastIndexOf(" "));
@@ -1103,14 +1109,14 @@ class Guide {
     const range = holder && spanOf(holder) <= MAX_EXCERPT_LINES ? project.range(best.file, holder) : place;
     const usual = best.members.filter((member) => !/^(?:unknown|default|base|abstract|common|index|mod|util|utils|helpers?|types?)$/i.test(stemOf(index.files[member]!.path)) && index.files[member]!.code >= 8);
     const shortest = usual.sort((a, b) => index.files[a]!.code - index.files[b]!.code || a - b)[0] ?? best.members[0]!;
-    const siblings = best.members.slice(0, 3).map((member) => tick(baseName(index.files[member]!.path)));
+    const siblings = best.members.slice(0, 3).map((member) => tick(spokenName(index.files[member]!.path)));
     const folder = best.directory || ".";
     return {
       kind: "change", file: best.file, ...range, ...(holder ? { lead: holder } : {}), title: `Where you would add to ${best.directory ? tick(best.directory) : "the project"}`,
       opening: [
         `${best.members.length > 3 ? `${siblings.join(", ")} and ${best.members.length - 3} more files` : sentenceList(siblings)} in ${best.directory ? tick(folder) : "the top level"} are built alike: ${best.common}.`,
         `To add another, write a file beside them and name it here, as these lines do for ${sentenceList(shown.slice(0, 2).map(tick))}.`,
-        `${tick(baseName(index.files[shortest]!.path))} is the shortest one to learn from.`,
+        `${tick(spokenName(index.files[shortest]!.path))} is the shortest one to learn from.`,
       ],
       closing: [],
     };
@@ -1123,13 +1129,8 @@ class Guide {
     for (const file of files) {
       const features = new Set<string>();
       const lead = this.principal(file);
-      const language = project.file(file).language ?? "";
+      for (const base of this.bases(file)) features.add(`base ${base}`);
       for (const symbol of project.symbols(file)) {
-        if (symbol.kind === "class" || symbol.kind === "struct") {
-          const head = project.code(file, symbol.line, Math.min(symbol.endLine, symbol.line + 3)).split("{")[0]!;
-          for (const [name] of head.slice(head.indexOf(symbol.name) + symbol.name.length).matchAll(/(?<![\w$.])[A-Z]\w+/g)) if (name !== symbol.name && !/^(?:Object|Exception|Error|Override|T|String|Self|Any|ABC|Generic|Serializable|Sendable)$/.test(name)) features.add(`base ${name}`);
-        }
-        if (language === "rust") for (const [, name] of project.code(file, symbol.line, symbol.line).matchAll(/\bimpl(?:<[^>]*>)?\s+([A-Z]\w+)\s+for\b/g)) features.add(`base ${name}`);
         if (isCallable(symbol) && symbol.parent && !PLAIN_NAMES.test(symbol.name) && !COMMON_METHODS.test(symbol.name) && symbol.name !== symbol.parent) features.add(`method ${symbol.name}`);
       }
       const words = lead?.name.match(/[A-Z]+(?![a-z])|[A-Z]?[a-z]+/g) ?? [];
@@ -1148,6 +1149,63 @@ class Guide {
     return { members: first[1], common: kind === "base" ? `each builds on ${tick(word(first[0]))}` : kind === "method" ? `each has ${sentenceList(methods.slice(0, 3))}` : kind === "ending" ? `each name ends in ${tick(word(first[0]))}` : `each name starts with ${tick(word(first[0]))}` };
   }
 
+  /** The names of what the classes in a file are built on. */
+  private bases(file: number): Set<string> {
+    const { project } = this;
+    const { language } = project.file(file);
+    const found = new Set<string>();
+    for (const symbol of project.symbols(file)) {
+      if (symbol.kind === "class" || symbol.kind === "struct") {
+        const head = project.code(file, symbol.line, Math.min(symbol.endLine, symbol.line + 3)).split("{")[0]!;
+        for (const [name] of head.slice(head.indexOf(symbol.name) + symbol.name.length).matchAll(/(?<![\w$.])[A-Z]\w+/g)) if (name !== symbol.name && !/^(?:Object|Exception|Error|Override|T|String|Self|Any|ABC|Generic|Serializable|Sendable)$/.test(name)) found.add(name);
+      }
+      if (language === "rust") for (const [, name] of project.code(file, symbol.line, symbol.line).matchAll(/\bimpl(?:<[^>]*>)?\s+([A-Z]\w+)\s+for\b/g)) found.add(name!);
+    }
+    return found;
+  }
+
+  /** A row of files in one folder that are built on the same type, where no file names them all: a new one only has to be written beside them. */
+  private row(): Draft | null {
+    const { project } = this;
+    const { index } = project;
+    const rows = new Map<string, { directory: string; base: string; members: number[] }>();
+    for (const file of this.main) {
+      const { path } = index.files[file]!;
+      if (isHelperPath(path) || !project.lines(file).length) continue;
+      for (const base of this.bases(file)) {
+        const directory = directoryOf(path);
+        const key = `${directory} ${base}`;
+        const row = rows.get(key);
+        if (row) row.members.push(file); else rows.set(key, { directory, base, members: [file] });
+      }
+    }
+    const isType = ({ kind, parent }: IndexedSymbol) => !parent && /^(?:class|struct|interface|trait)$/.test(kind);
+    for (const { directory, base, members } of [...rows.values()].filter((row) => row.members.length >= 4).sort((a, b) => b.members.length - a.members.length || compareText(a.directory, b.directory) || compareText(a.base, b.base))) {
+      const home = index.files.findIndex(({ symbols }) => symbols.some((symbol) => symbol.name === base && isType(symbol)));
+      if (home < 0) continue;
+      const [shortest] = members.flatMap((file) => {
+        const lead = this.principal(file);
+        if (!lead || !isType(lead) || index.files[file]!.code < 8) return [];
+        const { startLine, endLine } = this.linesOf(file, lead);
+        return lead.name === base || this.isSeen(file, startLine, endLine) ? [] : [{ file, lead, startLine, endLine }];
+      }).sort((a, b) => index.files[a.file]!.code - index.files[b.file]!.code || a.file - b.file);
+      if (!shortest) continue;
+      const others = members.filter((file) => file !== shortest.file).slice(0, 2).map((file) => tick(spokenName(index.files[file]!.path)));
+      const line = index.files[home]!.symbols.find((symbol) => symbol.name === base && isType(symbol))!.line;
+      const { file, lead, startLine, endLine } = shortest;
+      return {
+        kind: "change", file, startLine, endLine, lead, title: `Where you would add to ${directory ? tick(directory) : "the project"}`,
+        opening: [
+          `${tick(spokenName(index.files[file]!.path))}, ${others.join(", ")} and ${members.length - 3 > 1 ? `${members.length - 3} more files` : "another file"} in ${directory ? tick(directory) : "the top level"} are built alike: each builds on ${tick(base)}.`,
+          `What they share is on line ${line} of ${tick(index.files[home]!.path)}.`,
+          "To add another, write a file beside them. This is the shortest one to learn from.",
+        ],
+        closing: [],
+      };
+    }
+    return null;
+  }
+
   /** The declaration a file is mainly there for. */
   private principal(file: number): IndexedSymbol | undefined {
     const plain = (text: string) => text.toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -1160,7 +1218,8 @@ class Guide {
   private impact(): Draft | null {
     const { project } = this;
     const { index } = project;
-    const [best] = this.main.flatMap((file) => project.lines(file).length ? project.symbols(file).filter((symbol) => isCallable(symbol) && !symbol.parent && spanOf(symbol) >= 3 && spanOf(symbol) <= 80).map((symbol) => ({ file, symbol, uses: project.uses(file, symbol) })) : [])
+    const own = this.main.filter((file) => !isHelperPath(index.files[file]!.path));
+    const [best] = (own.length ? own : this.main).flatMap((file) => project.lines(file).length ? project.symbols(file).filter((symbol) => isCallable(symbol) && !symbol.parent && spanOf(symbol) >= 3 && spanOf(symbol) <= 80).map((symbol) => ({ file, symbol, uses: project.uses(file, symbol) })) : [])
       .map((one) => ({ ...one, callers: one.uses >= 2 ? [] : this.callersOf(one.file, one.symbol) }))
       .filter(({ uses, callers }) => uses >= 2 || callers.length >= 3)
       .map((one) => ({ ...one, value: Math.min(12, one.uses || one.callers.length / 4) * Math.min(1, spanOf(one.symbol) / 8) }))

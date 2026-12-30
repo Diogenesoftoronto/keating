@@ -13,7 +13,8 @@ const components: Components = {
 	a: ({ children }) => <>{children}</>,
 	img: ({ alt }) => <>{alt}</>,
 	p: line, h1: line, h2: line, h3: line, h4: line, h5: line, h6: line,
-	code: ({ children }) => <InlineCode>{children}</InlineCode>,
+	// A card has room for most names, and those read best in one piece.
+	code: ({ children }) => <InlineCode from={16}>{children}</InlineCode>,
 };
 
 /** Plain text as Markdown: every mark in it stands for itself, and only its maths is typeset. */

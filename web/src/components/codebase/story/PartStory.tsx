@@ -42,5 +42,5 @@ export function StandingOut() {
 	const { openModule } = useDesk();
 	const { story: { direction: { parts } } } = useStory();
 	if (!parts.length) return null;
-	return <section><h4>What stands out</h4><ul className="cb-links">{parts.map(({ module, text }) => <li key={module}><button type="button" onClick={() => openModule(module)}><span>{module}</span><small><CodeSpans text={text} /></small></button></li>)}</ul></section>;
+	return <section><h4>What stands out</h4><ul className="cb-links">{parts.map(({ module, text }) => <li key={module}><button type="button" onClick={() => openModule(module)}><span>{module === "." ? "The top folder" : module}</span><small><CodeSpans text={text} /></small></button></li>)}</ul></section>;
 }

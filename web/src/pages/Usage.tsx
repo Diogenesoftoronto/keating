@@ -7,14 +7,15 @@ import { motion } from "motion/react";
 import { DURATION, EASE, useMotionAllowed } from "../design-system/motion";
 import { useSeo } from "../hooks/useSeo";
 import { getInitPromise, keatingStorage, sessions } from "../hooks/keating-storage";
+import { loadTeachingRuns } from "../keating/teaching-runs";
 import type { SessionMetadata } from "../types/session";
 import { UsageCharts } from "../components/UsageCharts";
 import { downloadTextFile } from "../lib/browser-download";
 import {
 	buildKeatingPortableDataBundle,
+	describeKeatingPortableImport,
 	importKeatingPortableDataBundle,
-	parseKeatingPortableDataBundle,
-	type KeatingPortableImportResult,
+	readKeatingPortableDataFile,
 } from "../keating/portable-data";
 import { css, cx } from "../../styled-system/css";
 import { Stat, Meter } from "../design-system/charts";
@@ -119,28 +120,13 @@ function PortableDataPanel() {
 		}
 	};
 
-	const summarizeImport = (imported: KeatingPortableImportResult) => {
-		const artifactCount =
-			imported.lessonPlans +
-			imported.lessonMaps +
-			imported.animations +
-			imported.verifications +
-			imported.benchmarks +
-			imported.evolutions +
-			imported.promptEvolutions +
-			imported.improvements +
-			imported.quizResults;
-		return `Imported ${formatNumber(imported.sessions)} sessions, ${formatNumber(imported.feedback)} feedback records, ${formatNumber(artifactCount)} artifacts, ${formatNumber(imported.goals)} goals, and ${formatNumber(imported.sandboxCommitsImported)} sandbox commits.`;
-	};
-
 	const handlePortableImport = async (file: File | null) => {
 		if (!file) return;
 		setBusy("import");
 		setError("");
 		setResult("");
 		try {
-			const text = await file.text();
-			const bundle = parseKeatingPortableDataBundle(JSON.parse(text));
+			const bundle = await readKeatingPortableDataFile(file);
 			const imported = await importKeatingPortableDataBundle(bundle);
 			metadataPromise = null;
 			posthog?.capture("portable_data_imported", {
@@ -149,7 +135,7 @@ function PortableDataPanel() {
 				feedback_count: imported.feedback,
 				sandbox_commit_count: imported.sandboxCommitsImported,
 			});
-			setResult(summarizeImport(imported));
+			setResult(describeKeatingPortableImport(imported));
 		} catch (err) {
 			posthog?.capture("portable_data_imported", {
 				success: false,
@@ -179,10 +165,12 @@ function PortableDataPanel() {
 	);
 }
 
+const times = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
+
 function useArtifactMetrics() {
 	const [metrics, setMetrics] = useState<{
 		plans: number; maps: number; animations: number;
-		benchmarks: number; evolutions: number; promptEvolutions: number; improvements: number;
+		benchmarks: number; evolutions: number; experiments: number | null; promptEvolutions: number | null; improvements: number;
 	} | "failed" | null>(null);
 
 	useEffect(() => {
@@ -193,11 +181,11 @@ function useArtifactMetrics() {
 			keatingStorage.getAnimations(),
 			keatingStorage.getBenchmarks(),
 			keatingStorage.getEvolutions(),
-			keatingStorage.getPromptEvolutions(),
+			loadTeachingRuns(keatingStorage).catch(() => null),
 			keatingStorage.getImprovementAttempts(),
-		]).then(([plans, maps, animations, benchmarks, evolutions, promptEvolutions, improvements]) => {
+		]).then(([plans, maps, animations, benchmarks, evolutions, runs, improvements]) => {
 			if (!cancelled) {
-				setMetrics({ plans: plans.length, maps: maps.length, animations: animations.length, benchmarks: benchmarks.length, evolutions: evolutions.length, promptEvolutions: promptEvolutions.length, improvements: improvements.length });
+				setMetrics({ plans: plans.length, maps: maps.length, animations: animations.length, benchmarks: benchmarks.length, evolutions: evolutions.length, experiments: runs && runs.filter((run) => run.kind === "experiment").length, promptEvolutions: runs && runs.filter((run) => run.kind === "prompt").length, improvements: improvements.length });
 			}
 		}).catch(() => { if (!cancelled) setMetrics("failed"); });
 		return () => { cancelled = true; };
@@ -248,7 +236,7 @@ function UsageContent() {
   const pendingCounts = artifactMetrics === "failed" ? "Artifact counts could not be read." : <Loading size="inline" label="Loading artifact counts…"/>;
   const openSession = (sessionId: string) => navigate({ to: "/chat", search: { session: sessionId } });
   const metrics = [
-    {label:"Learning sessions", value:formatNumber(totals.sessions), detail:totals.sessions ? `${totals.activeDays} active ${totals.activeDays === 1 ? "day" : "days"}` : "No sessions yet", comparison:change(totals.sessions, previous?.sessions)},
+    {label:"Sessions", value:formatNumber(totals.sessions), detail:totals.sessions ? `${totals.activeDays} active ${totals.activeDays === 1 ? "day" : "days"}` : "No sessions yet", comparison:change(totals.sessions, previous?.sessions)},
     {label:"Turns", value:formatNumber(totals.messages), detail:`${dailyMessages.toFixed(1)} messages per active day`, comparison:change(totals.messages, previous?.messages)},
     {label:"Estimated spend", value:formatCost(totals.cost), detail:"From the usage each provider reported", comparison:change(totals.cost, previous?.cost)},
   ];
@@ -309,7 +297,8 @@ function UsageContent() {
         </Card>}
         costs={<div className="lr-row lr-costs">{models}<HostedCreditsPanel/></div>}
         materials={counts ? `${counts.plans+counts.maps+counts.animations} teaching materials · ${counts.plans} plans · ${counts.maps} maps · ${counts.animations} animations` : pendingCounts}
-        runs={counts ? `${counts.benchmarks+counts.evolutions+counts.promptEvolutions+counts.improvements} evaluation and improvement runs · ${counts.benchmarks} benchmarks · ${counts.evolutions} evolutions · ${counts.promptEvolutions} prompt evolutions · ${counts.improvements} improvement attempts` : pendingCounts}
+        runs={counts ? [counts.experiments === null ? "" : times(counts.experiments, "teaching experiment", "teaching experiments"), counts.promptEvolutions === null ? "" : times(counts.promptEvolutions, "prompt proposal", "prompt proposals"), times(counts.benchmarks, "summary of saved answers", "summaries of saved answers"),
+          counts.evolutions+counts.improvements ? times(counts.evolutions+counts.improvements, "older run", "older runs") : ""].filter(Boolean).join(" · ") : pendingCounts}
       />
       <PortableDataPanel/>
     </Dashboard>

@@ -94,13 +94,25 @@ separate empty wiki while keeping previous snapshots archived.
 
 The implementation is deliberately bounded: 128 patterns, 16 patches per pass,
 12,000 characters per page, 2 MB per snapshot, and 180,000 characters per model
-inspection. A run that reaches a limit fails, and its report names the limit,
-rather than silently dropping evidence. A page keeps every evidence reference it
-was given. The index grows with each experiment, so the inspection limit is the
-first one a long-running wiki meets. There is no automatic
-archive compaction, page deletion/merging, account-wide wiki synchronization, or
-claim to reproduce WikiSkill's published benchmark gains. Long-running curation
-will need an explicit archival policy before these limits are reached.
+inspection. A maintainer that exceeds the limit on patches or page length fails
+the run, and the report names the limit.
+
+The wiki itself grows with every experiment and stays usable:
+
+- The index names the 24 newest experiments one by one. Older ones are listed 40
+  at a time in `wiki/history/<page>.json`. Pages refined longest ago are named
+  without their summary when all summaries take more than 48,000 characters, and
+  an opened page shows the 60 newest of its evidence references with the number
+  of earlier ones.
+- When a model reads more than fits in one request, what it read first is set
+  aside and named, and can be read again.
+- Before a run, a wiki with less room left than one experiment may need lets its
+  oldest experiments go, and above 112 pages those that nobody refined for
+  longest. It never drops the last experiment a page rests on. `earlier` counts
+  what left and names the snapshot that still holds it.
+
+There is no merging of pages, no account-wide wiki synchronization, and no claim
+to reproduce WikiSkill's published benchmark gains.
 
 ## Case packs and holdout renewal
 

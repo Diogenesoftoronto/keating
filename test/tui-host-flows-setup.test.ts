@@ -17,12 +17,10 @@ describe("showSetupWizard", () => {
     expect(harness.calls.client).toEqual([]);
   });
 
-  test("walks name, portrait, thinking and runtime defaults, saving the profile and applying settings", async () => {
+  test("walks name, thinking and runtime defaults, saving the profile and applying settings", async () => {
     harness = await createFlowHarness();
     harness.script(
       "Ada Lovelace", // display name
-      choose("initials"), // portrait style
-      "AL", // initials
       choose("Continue with local interface tour"), // no provider connected
       choose("high"), // thinking
       choose("Recommended"), // runtime defaults
@@ -31,15 +29,13 @@ describe("showSetupWizard", () => {
 
     expect(harness.dialogs.map((call) => call.title)).toEqual([
       "Set your learner name\nShown in the side panel. Change it later with /setup.",
-      "Choose your profile image\nKept with your name. Change it later with /setup.",
-      "Initials · one or two characters",
       "Connect a model\nNothing can answer without one. Connect it later with /login.",
       "Thinking effort",
       "Runtime behavior",
     ]);
     // Escape leaves a list, so none of them has a row for it.
-    expect(harness.dialogs[3]!.kind === "select" && harness.dialogs[3]!.options).toEqual(["Connect a provider in OpenTUI", "Continue with local interface tour"]);
-    const thinking = harness.dialogs[4]!;
+    expect(harness.dialogs[1]!.kind === "select" && harness.dialogs[1]!.options).toEqual(["Connect a provider in OpenTUI", "Continue with local interface tour"]);
+    const thinking = harness.dialogs[2]!;
     expect(thinking.kind === "select" && thinking.options).toEqual(["off", "minimal", "low", "medium", "high", "xhigh"]);
 
     const called = harness.calls.client.map(([name]) => name);
@@ -49,28 +45,26 @@ describe("showSetupWizard", () => {
       expect(called).toContain(setter);
     }
     expect(harness.state.tuiProfile.displayName).toBe("Ada Lovelace");
-    expect(harness.state.tuiProfile.avatar).toEqual({ kind: "initials", initials: "AL" });
     const saved = JSON.parse(await readFile(tuiProfilePath(harness.cwd), "utf8"));
-    expect(saved).toMatchObject({ displayName: "Ada Lovelace", avatar: { kind: "initials", initials: "AL" } });
+    expect(saved).toEqual({ schemaVersion: 1, displayName: "Ada Lovelace" });
     // One line says so, and a first visit ends on the home screen.
     expect(harness.entries().at(-1)).toMatchObject({ kind: "notice", title: "Set up for Ada Lovelace", body: "/login connects a model" });
     expect(harness.status()).toBe("Set up for Ada Lovelace · /login connects a model");
     expect(harness.parts.home.visible).toBe(true);
   });
 
-  test("keeps the current name and image when the learner cancels those steps", async () => {
+  test("keeps the current name when the learner cancels that step", async () => {
     harness = await createFlowHarness();
-    harness.script(undefined, choose("Keep current"), choose("Continue with local"), undefined, undefined);
+    harness.script(undefined, choose("Continue with local"), undefined, undefined);
     await showSetupWizard(harness.ctx, { confirm: false });
     expect(harness.state.tuiProfile.displayName).toBe("Learner");
-    expect(harness.state.tuiProfile.avatar).toEqual({ kind: "learner" });
     expect(harness.calls.client.map(([name]) => name)).not.toContain("setThinkingLevel");
   });
 
   test("a runtime failure pauses setup safely and returns focus to the composer", async () => {
     harness = await createFlowHarness({ client: { getAvailableModels: async () => { throw new Error("rpc down"); } } });
     harness.state.interaction = { ...harness.state.interaction, focusArea: "transcript" };
-    harness.script(undefined, choose("Keep current"));
+    harness.script(undefined);
     await showSetupWizard(harness.ctx, { confirm: false });
     expect(harness.entryTitles()).toContain("Setup paused safely");
     // Refocusing repaints the idle hints over the pause message, as the host always did.
@@ -131,7 +125,7 @@ describe("onboarding", () => {
 
   test("completing the tour continues into setup without the confirm step", async () => {
     harness = await createFlowHarness();
-    harness.script(undefined, choose("Keep current"), choose("Continue with local"), undefined, undefined);
+    harness.script(undefined, choose("Continue with local"), undefined, undefined);
     await beginOnboarding(harness.ctx);
     await finishOnboarding(harness.ctx, "completed");
     expect(harness.dialogs[0]!.title).toContain("Set your learner name");
