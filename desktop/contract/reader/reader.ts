@@ -16,7 +16,7 @@ import { bankWithStory } from "../../../web/src/keating/codebase/course-story.js
 import { dueQuestions, withAnswer, withFilmWatched, withStopRead, type CodebaseProgress } from "../../../web/src/keating/codebase/progress.js";
 import type { TutorStance } from "../../../web/src/keating/codebase/tutor.js";
 import { readLines } from "../host/lines.js";
-import { about, failureOf, forget, known, open, openFolder, Trouble, update, type Study, type Work } from "./desk.js";
+import { about, destination, failureOf, forget, known, open, openFolder, Trouble, update, type Study, type Work } from "./desk.js";
 import * as files from "./files.js";
 import type { ReadFolder } from "./folder.js";
 import { serveGallery, shelf } from "./gallery.js";
@@ -129,6 +129,7 @@ const lasting: Record<string, Method> = {
 	},
 	shelf: ({ progress }) => shelf(Array.isArray(progress) ? progress.flatMap((one) => record(one) ?? []) : []),
 	async forget({ key }) { forget(text(key, "The codebase")); await deleteCodebase(text(key, "The codebase"), { progress: false }); return {}; },
+	link: ({ link }) => destination(text(link, "The link")),
 	open: ({ link, folder: directory }, work) => orFailure(async () => about(await (directory === undefined ? open(text(link, "The link"), work) : openFolder(text(directory, "The folder"), work)))),
 	update: ({ key, progress }, work) => orFailure(async () => {
 		const { study, ...rest } = await update(await known(key), record(progress), work);

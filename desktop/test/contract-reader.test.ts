@@ -220,6 +220,9 @@ describe("the reader of codebases", () => {
 	test("says in the web app's words why a repository did not open", async () => {
 		await begin();
 		const open = async (link: string) => (await app.request("code.open", { link })).failure;
+		expect(await app.request("code.link", { link: "not a link at all" })).toHaveProperty("problem");
+		expect(await app.request("code.link", { link: " github.com/ada/tiny " })).toEqual({ link: "github.com/ada/tiny" });
+		expect(await app.request("code.link", { link: "/work/../work/tiny" })).toEqual({ link: "folder:/work/tiny" });
 		expect(await open("not a link at all")).toMatchObject({ title: "That is no link to a repository", retry: false });
 		expect(await open("github.com/ada/engine")).toMatchObject({ title: "GitHub could not be reached", message: "Check your connection and try again. Repositories you have opened before work offline.", retry: true });
 		await answers("limited");

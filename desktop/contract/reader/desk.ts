@@ -162,8 +162,8 @@ function study(codebase: Kept, ref: RepoRef | null): Study {
 	const isSame = before && before.codebase.repo.sha === repo.sha && before.codebase.documents.index.analyser === index.analyser;
 	if (before && !isSame) before.story.stop();
 	const navigator = isSame ? before.navigator : createNavigator(index);
-	const linked = ref ? linkedFile(ref, (path) => navigator.file(path) !== undefined) : undefined;
-	const missing = ref?.file && !linked && ref.file !== repo.subpath ? linkedPath(ref, codebase.ref) : undefined;
+	const target = ref ? linkedFile(ref, (path) => navigator.file(path) !== undefined) : undefined;
+	const missing = ref?.file && !target && ref.file !== repo.subpath ? linkedPath(ref, codebase.ref) : undefined;
 	let made: Promise<CodebaseCourse> | undefined;
 	const next: Study = {
 		...(isSame ? before : {
@@ -174,7 +174,7 @@ function study(codebase: Kept, ref: RepoRef | null): Study {
 		ref, progressKey: ref ? progressKey(ref, repo) : key,
 	};
 	delete next.at;
-	if (linked) next.at = { path: linked, ...(ref?.lines ? { startLine: ref.lines.start, endLine: ref.lines.end } : {}) };
+	if (target) next.at = { path: target, ...(ref?.lines ? { startLine: ref.lines.start, endLine: ref.lines.end } : {}) };
 	else if (missing) next.at = { path: missing, isMissing: true };
 	held.delete(key);
 	held.set(key, next);
@@ -229,11 +229,22 @@ export async function openFolder(asked: string, { signal, tell }: Work): Promise
 	}
 }
 
+const linked = (link: string) => parseRepoRef(link.trim().replace(/^(?:https?:\/\/)?(?:www\.)?keating\.help\/code\//i, "").replace(/[?](?:view|path|lines|stop|chat)=.*$/, ""));
+
+/** Whether what a learner wrote leads to a repository or to a folder, before anything is opened. */
+export function destination(written: string): { link: string } | { problem: string } {
+	const link = written.trim();
+	if (ownFolder(link) !== undefined) return { link };
+	if (/^(?:~?[\\/]|~$|[a-z]:[\\/])/i.test(link)) return { link: FOLDER + resolve(link.replace(/^~(?=[\\/]|$)/, homedir())) };
+	const parsed = linked(link);
+	return parsed.ok ? { link } : { problem: parsed.message };
+}
+
 /** Opens what a learner pasted, or what the shelf calls a codebase. */
 export async function open(link: string, work: Work): Promise<Study> {
 	const directory = ownFolder(link);
 	if (directory !== undefined) return openFolder(directory, work);
-	const parsed = parseRepoRef(link.trim().replace(/^(?:https?:\/\/)?(?:www\.)?keating\.help\/code\//i, "").replace(/[?](?:view|path|lines|stop|chat)=.*$/, ""));
+	const parsed = linked(link);
 	if (!parsed.ok) throw new Trouble({ title: "That is no link to a repository", message: parsed.message, retry: false });
 	const { ref } = parsed;
 	const name = linkName(ref);

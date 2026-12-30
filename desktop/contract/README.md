@@ -175,6 +175,7 @@ It speaks like the host: `host.ready` first, JSON lines, `close`, and it ends wh
 | --- | --- | --- |
 | `code.begin` | `directory` for copies, `ready` with the repositories that ship with the app (`web/public/codebases`), `views` that the shell has | send it first; without `directory` nothing is kept |
 | `code.shelf` | `progress`, the learner's records | `begun` and `ready`, for the first page; `ready` is null when the list is missing |
+| `code.link` | `link`, what a learner wrote or pasted | `link` to open, or the `problem` with it |
 | `code.open` | `link` or `folder`, `job` | what the codebase is, with its `key`; or `failure` |
 | `code.update` | `key`, `progress`, `job` | `about`, `hasMoved`, and the record as it is after that |
 | `code.forget` | `key` | the copy is gone, the learner's record stays |
