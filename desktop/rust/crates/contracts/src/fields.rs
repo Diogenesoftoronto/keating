@@ -2,7 +2,11 @@
 //! limits, or there is no record at all. The checks are those of
 //! `packages/learner-contracts/src/validation.ts`; limits count UTF-16 units.
 
-use std::{cell::Cell, collections::HashSet, hash::Hash};
+use std::{
+    cell::Cell,
+    collections::{HashMap, HashSet},
+    hash::Hash,
+};
 
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
@@ -16,12 +20,21 @@ pub(crate) struct Fields<'a> {
 
 /// Reads a record whose fields are all asked for, each of them once.
 pub(crate) fn record<'a, T>(value: &'a Value, read: impl FnOnce(&Fields<'a>) -> Option<T>) -> Option<T> {
-    let fields = Fields { fields: value.as_object()?, found: Cell::new(0) };
+    let fields = Fields::of(value.as_object()?);
     let record = read(&fields)?;
     (fields.found.get() == fields.fields.len()).then_some(record)
 }
 
+/// Reads a record that may have other fields too.
+pub(crate) fn open<'a, T>(value: &'a Value, read: impl FnOnce(&Fields<'a>) -> Option<T>) -> Option<T> {
+    read(&Fields::of(value.as_object()?))
+}
+
 impl<'a> Fields<'a> {
+    pub fn of(fields: &'a Map<String, Value>) -> Self {
+        Self { fields, found: Cell::new(0) }
+    }
+
     /// The field as it is, or nothing when it is missing.
     pub fn raw(&self, name: &str) -> Option<&'a Value> {
         let value = self.fields.get(name)?;
@@ -101,6 +114,11 @@ pub(crate) fn list<T>(limit: usize, read: impl Fn(&Value) -> Option<T>) -> impl 
 pub(crate) fn some<T>(limit: usize, read: impl Fn(&Value) -> Option<T>) -> impl Fn(&Value) -> Option<Vec<T>> {
     let list = list(limit, read);
     move |value| list(value).filter(|items| !items.is_empty())
+}
+
+/// A record that has the same under every name.
+pub(crate) fn by_name<T>(read: impl Fn(&Value) -> Option<T>) -> impl Fn(&Value) -> Option<HashMap<String, T>> {
+    move |value| value.as_object()?.iter().map(|(name, value)| Some((name.clone(), read(value)?))).collect()
 }
 
 /// Whether no item is there twice.
