@@ -56,10 +56,10 @@ const levels = (atlas: Atlas, position: number | undefined) => (position === und
  * questions about the files inside it. A question counts for every box that
  * holds one of the lines that prove its answer.
  */
-export function mapProgress(atlas: Atlas, tour: CodebaseTour, bank: QuestionBank, progress: CodebaseProgress, now: number): ReadonlyMap<string, ModuleProgress> {
+export function mapProgress(atlas: Atlas, { stops }: Pick<CodebaseTour, "stops">, bank: QuestionBank, progress: CodebaseProgress, now: number): ReadonlyMap<string, ModuleProgress> {
 	const at = positions(atlas);
 	const result = new Map<string, ModuleProgress>([...atlas.nodes.keys()].map((id) => [id, emptyRecord()]));
-	for (const stop of tour.stops) for (const id of levels(atlas, at.get(stop.path))) {
+	for (const stop of stops) for (const id of levels(atlas, at.get(stop.path))) {
 		const entry = result.get(id)!;
 		entry.stops += 1;
 		if (progress.stops[stop.id] && !progress.changed.includes(stop.id)) entry.stopsRead += 1;
@@ -87,16 +87,16 @@ export function questionsIn(atlas: Atlas, node: AtlasNode, bank: QuestionBank): 
 
 export interface Station {
 	stop: TourStop;
-	/** Its place in the whole tour, from 1. */
+	/** Its place among all the stops given, from 1. */
 	number: number;
 	/** The box on this level that holds the stop's code. */
 	box: string;
 }
 
-/** The tour's stops inside one box, in order, each at the part that holds its code. */
-export function stationsOn(atlas: Atlas, id: string, tour: CodebaseTour): Station[] {
+/** The stops inside one box, in order, each at the part that holds its code. */
+export function stationsOn(atlas: Atlas, id: string, { stops }: Pick<CodebaseTour, "stops">): Station[] {
 	const at = positions(atlas);
-	return tour.stops.flatMap((stop, position) => {
+	return stops.flatMap((stop, position) => {
 		const chain = levels(atlas, at.get(stop.path));
 		const depth = chain.indexOf(id);
 		return depth >= 0 && chain[depth + 1] !== undefined ? [{ stop, number: position + 1, box: chain[depth + 1]! }] : [];

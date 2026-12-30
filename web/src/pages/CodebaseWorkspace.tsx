@@ -1,6 +1,6 @@
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { useLocation, useNavigate, useParams, useSearch } from "@tanstack/react-router";
-import { isForge, lessonOfStop, type ChangeWalkthrough, type RepoRef, type StoryChange } from "../../../shared/codebase/index.js";
+import { isForge, lessonOfStop, stopsTaught, type ChangeWalkthrough, type RepoRef, type StoryChange } from "../../../shared/codebase/index.js";
 import { AskPanel } from "../components/codebase/AskPanel";
 import { MapPanes } from "../components/codebase/atlas/MapPanes";
 import { ChangeFilm } from "../components/codebase/ChangeFilm";
@@ -42,7 +42,7 @@ import { createNavigator } from "../keating/codebase/navigate";
 import { bankWithStory, courseWithStory } from "../keating/codebase/course-story";
 import { composeRound, practiceBank } from "../keating/codebase/practice";
 import { dueQuestions, withAnswer, withFilmWatched, withStopRead } from "../keating/codebase/progress";
-import type { SavedCodebase } from "../keating/codebase/store";
+import { touchCodebase, type SavedCodebase } from "../keating/codebase/store";
 import { lazyChunk } from "../lib/lazy-chunk";
 import { ChangePage } from "./CodebaseChange";
 import "../components/codebase/codebase.css";
@@ -110,14 +110,17 @@ function Workspace({ codebase, link, search, state }: { codebase: SavedCodebase;
 	const history = useStoryOf(codebase, view === "overview");
 	const { story } = history;
 	const askedFilms = useAskedFilms(codebase.key);
-	// Practice and the arcade have to know which questions the checkpoints of the course keep for themselves, and there is a film for each of its units.
-	const made = useCourse(codebase, link, view === "course" || view === "practice" || view === "films" || playing);
+	// Practice and the arcade have to know which questions the checkpoints of the course keep for themselves, there is a film for each of its units, and the files and the map mark what it reads.
+	const made = useCourse(codebase, link, (view !== "overview" && view !== "changes") || playing || finding);
 	// A story that is kept with the copy is found in a moment, and an address can lead to one of its units.
 	const taught = made.status === "ready" && history.status !== "looking" ? made.course : undefined;
 	const everyQuestion = useMemo(() => bankWithStory(questions, index, story), [questions, index, story]);
 	const guide = useFileText(taught && texts, story?.takingPart.guide ?? undefined);
 	const guideText = guide.status === "ready" ? guide.text : undefined;
 	const course = useMemo(() => taught && courseWithStory(taught, index, story, everyQuestion, guideText), [taught, index, story, everyQuestion, guideText]);
+	// The page that lists the repositories says how many units each course has, without opening it.
+	const units = course?.units.map(({ id }) => id).join(" ");
+	useEffect(() => { if (units) void touchCodebase(codebase.key, { units: units.split(" ") }).catch(() => undefined); }, [units, codebase.key, codebase.repo.sha]);
 	const study = useCourseStudy({ course, progress: progress!, change, search, isOpen: view === "course", go });
 	const place = study?.place;
 	/** The step of the lesson on screen, while it is one for reading. */
@@ -160,8 +163,9 @@ function Workspace({ codebase, link, search, state }: { codebase: SavedCodebase;
 	const isAsked = useRef(false);
 	const review = useCallback((next: StoryChange) => void navigate({ to: "/code/$", params: { _splat: codeSplat({ ...wholeRepository(link), ...("pull" in next ? next : { ref: next.commit }) }) } }), [navigate, link]);
 
+	const read = useMemo(() => ({ stops: taught ? stopsTaught(taught, tour) : [] }), [taught, tour]);
 	const desk = useMemo((): CodebaseDesk => ({
-		repo: codebase.repo, navigator, texts: texts!, tour, questions: bank, progress: progress!, story, readStory: history.ask, inside, now, help,
+		repo: codebase.repo, navigator, texts: texts!, tour, taught: read, questions: bank, progress: progress!, story, readStory: history.ask, inside, now, help,
 		open(location) {
 			setRequest((count) => count + 1);
 			const where: CodebaseSearch = { path: location.path, ...(location.startLine ? { lines: linesParam({ startLine: location.startLine, endLine: location.endLine ?? location.startLine }) } : {}) };
@@ -189,7 +193,7 @@ function Workspace({ codebase, link, search, state }: { codebase: SavedCodebase;
 		ask: (asked) => setAsking((current) => ({ open: true, request: asked, count: current.count + 1 })),
 		markRead: (id) => change((current) => withStopRead(current, id, Date.now())),
 		answered: (question, credit, helped) => change((current) => withAnswer(current, question, credit, Date.now(), helped)),
-	}), [codebase, index, navigator, texts, tour, bank, progress, story, history.ask, now, help, view, here, search.module, search.film, narrow, go, start, review, change, askedFilms.films, askedFilms.keep]);
+	}), [codebase, index, navigator, texts, tour, read, bank, progress, story, history.ask, now, help, view, here, search.module, search.film, narrow, go, start, review, change, askedFilms.films, askedFilms.keep]);
 
 	// Where the tabs do not all fit, the chosen one is brought into sight.
 	useLayoutEffect(() => {
@@ -270,7 +274,7 @@ function Workspace({ codebase, link, search, state }: { codebase: SavedCodebase;
 		<Tabs ref={tabs} className="cb-tabs" label="Ways to learn this code" value={view} onChange={(next) => go(next === "course" ? lastHere.current : { view: next as CodebaseView, ...(next === "practice" && view !== "map" && search.module ? { module: search.module } : {}) })}
 			items={VIEWS.map((entry) => ({ ...entry, count: entry.id === "practice" && due ? `${due} due` : entry.id === "course" && study?.standing.shown ? `${study.standing.shown}/${study.standing.units.length}` : undefined }))} />
 		{!isKept && <Unkept />}
-		{!askedFilms.isKept && <p role="alert" className="cb-unkept"><b>Your film is not saved.</b> This browser has no room left for it. You can watch it until you close this page.</p>}
+		{view !== "films" && askedFilms.loose.size > 0 && <p role="alert" className="cb-unkept"><b>{askedFilms.loose.size === 1 ? "A film you asked for is not saved." : `${askedFilms.loose.size} films you asked for are not saved.`}</b> This browser has no room left, or does not let Keating store anything. You can watch {askedFilms.loose.size === 1 ? "it" : "them"} under Films until you close this page.</p>}
 		<div ref={setWork} className="cb-work" data-asking={asking.open || undefined} data-arcade-host="">
 			{view === "map" ? <MapPanes at={part!.id} hideMargin={hideMargin} file={partFile && { reader: (lead) => reader(partFile.path, lines, lines ? [{ ...lines, tone: "cited" }] : [], lead), note: <FileNote key={partFile.path} file={partFile} line={lines?.startLine} looking={picked ?? lines} /> }} />
 				: view === "overview" ? <OverviewPanes codebase={codebase} study={study} due={due} history={history} at={search.stop} settle={(at) => go({ view, stop: at }, true)} />

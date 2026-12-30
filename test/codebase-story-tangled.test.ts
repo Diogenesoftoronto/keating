@@ -1,7 +1,7 @@
 /** The past of a Tangled repository, read from recorded replies about a small extension for GNOME, and from made-up ones for what it does not have. Never touches the network. */
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
-import { buildStory, type RepositoryHistory } from "../shared/codebase/index.js";
+import { buildStory, withTalk, type RepositoryHistory } from "../shared/codebase/index.js";
 import { RepoSourceError } from "../shared/codebase/source.js";
 import { createTangledHistoryReader, cutIntoSeries } from "../shared/codebase/story/tangled.js";
 import { index } from "./fixtures/codebase/story-repository.js";
@@ -35,6 +35,26 @@ describe("the past of a Tangled repository", () => {
     expect([history.commits.length, history.discussions.length, history.releases.length]).toEqual([89, 57, 2]);
     expect(history.commits.at(-1)).toMatchObject({ parents: 0, date: "2026-10-28T16:15:15Z", author: "permadeath.com", coAuthors: ["Claude"], url: `${PAGE}/commit/${history.commits.at(-1)!.sha}` });
     expect(history).not.toHaveProperty("beginnings");
+  });
+
+  test("is not asked for what whoever has a clone knows already, and both make the story of one repository", async () => {
+    const { fetch, asked } = replay(KEPT);
+    const talked = await createTangledHistoryReader({ id: ID, name: NAME, sha: SHA, onlyTalk: true }, { fetch, now: () => NOW }).read();
+    expect(Object.keys(counted(asked)).filter((one) => /formatPatch|getArchive/.test(one))).toEqual([]);
+    expect(talked).toMatchObject({ discussions: history.discussions, keepers: history.keepers, gaps: [] });
+    // Git knows the commits and their files, and none of the accounts.
+    const { accounts: _pages, keepers: _keepers, ...own } = history;
+    const clone: RepositoryHistory = { ...own, commits: history.commits.map((one) => ({ ...one, handle: null })), discussions: [] };
+    const [owner, name] = NAME.split("/") as [string, string];
+    const whole = withTalk(clone, talked, { kind: "tangled", owner, name });
+    expect(whole.commits).toEqual(history.commits);
+    const { index: folder, files } = await index();
+    const [one, other] = [whole, { ...history, home: whole.home! }].map((past) => buildStory(folder, files, past));
+    expect(one).toEqual(other!);
+    // A number in a commit there can be one of another forge, which the folder does not know by itself.
+    const { home, ...stray }: RepositoryHistory = { ...whole, commits: whole.commits.map((made, at) => at === 5 ? { ...made, message: "Keep the menu open (#49)\n\nIt closed by itself, because its section was made anew each time.", files: [{ path: "src/server.ts", additions: 300, deletions: 20 }] } : made), discussions: whole.discussions.filter(({ number }) => number === 49).map(({ mergeCommit: _became, ...one }) => one) };
+    const isTold = (past: RepositoryHistory) => JSON.stringify(buildStory(folder, files, past).moments).includes("pull-49");
+    expect([isTold(stray), isTold({ ...stray, home: home! })]).toEqual([true, false]);
   });
 
   test("everyone goes by their handle, with a page, and programs are told apart by theirs", () => {

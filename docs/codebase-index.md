@@ -144,7 +144,7 @@ A module is a folder of files that belong together. A folder with very little in
 | Field of `entryPoints[]` | Meaning |
 | --- | --- |
 | `file`, `line` | The file, and the line of the function when there is one |
-| `kind` | `bin` for a command that a manifest declares, `main-function`, `script` for a file that a manifest runs, `convention` for a file that a framework calls, `exports` for what the users of a library import |
+| `kind` | `bin` for a command that a manifest declares, `main-function` for a file that starts a program by itself or that Electron starts, `script` for a file that a manifest runs, `convention` for a file that a framework calls, `exports` for what the users of a library import |
 | `name` | The command, the package, the script or the convention |
 | `reason` | The evidence in a sentence: "package.json declares the `keating` command" |
 
@@ -191,12 +191,14 @@ The code, its comments and its README were written by strangers. All of it is da
 
 ## Tours
 
-A tour has at most 10 stops for a tiny project and 20 for a large one. `maxStops` asks for another number, at most 64.
+A tour has at most 10 stops for a tiny project and 20 for a large one. `maxStops` asks for another number, at most 64. One or two more come on top when `maxStops` is left out and the calls do not lead to a function in which a tenth or more of all the project's branches are: nobody should finish a tour of an interpreter without having seen `eval`.
+
+In a program of three files or fewer, what `main` calls itself comes before what is called further in. A library begins with what its README shows, and then shows what it is put together to: a class that is made of the others and that nothing in the project uses is there for its users.
 
 | Kind of stop | What it shows |
 | --- | --- |
 | `orientation` | The lines of the README that say what the project is for |
-| `layout` | The manifest: what the project is called and how it is built |
+| `layout` | The manifest: what the project is called and how it is built. It leads to the code that it names, and in a Rust crate to the file where Cargo looks by itself |
 | `entry` | Where a program starts. A repository with several large programs has one for each, up to three. |
 | `spine` | The next function on the way that most of the work goes, along real calls |
 | `module` | A place in another part of the project, and what the rest takes from there |
@@ -251,6 +253,8 @@ The items of an `ordering` question never hold a comma, because its answer is se
 
 Two indexes of one repository say what a change did. Both sides are `{ index, files }`, and the older one is `undefined` for the first commit of all.
 
+A change from a forge has the lines that went and came with it, so only its newer side is read. `sourceBefore(change, newer, older)` gives a source for the commit before it, with every patch undone. It asks `older` only for a file whose patch is missing or does not fit, and hands back `older` itself when the forge left files out. The index of that source is the one that reading the older commit gives, but for `repo.committedAt`, which no change says.
+
 `diffIndexes` lists the files, symbols, edges, entry points and packages that came, went, moved or changed. When one of the two ran out of room, it lists only what is certain.
 
 `buildChangeWalkthrough` makes at most 20 steps of that, the one with most consequences first. A step has a `kind` (`entry-point`, `signature`, `added`, `removed`, `moved`, `modified` or `dependency`), a `title`, what changed (`what`), why it matters (`why`), and the lines in both commits (`before`, `after`, `excerpts`). `affected` names the modules, and the stops and questions made before the change whose lines are not the same any more. They need another look.
@@ -289,20 +293,19 @@ When a change makes another index, tour or question of an unchanged repository, 
 ## What does not work
 
 - **There is no compiler behind it.** A call is shown only when it is certain whose function it is, so some are missing. Tours and questions about a project that is written mostly in these ways are thinner than they could be. The next table says which calls are followed.
-- **One commit needs two indexes.** The older commit is read as well, and on GitHub that is another set of requests. Undoing the patch would do.
+- **The older side of a change that a forge shows only in part** is read in full, like the newer one. GitHub lists 300 files of a change at most.
 - **Code that a tool wrote and does not say so** is taken for the work of people.
 - **Old encodings.** Text is read as UTF-8. In a folder on this computer, a file with a few accents of the older Western encoding is read as that. From a forge, and in any other encoding, some letters are wrong.
 - **Notebooks** (`.ipynb`) are not read.
-- **Large functions of a small project** are not always in the tour. It follows one path, and what is beside it has to be important to get a stop.
 - **A line longer than 140 characters** that was changed is mentioned in a change, but not quoted.
 
 | A method that is called on | Is followed in | And not in |
 | --- | --- | --- |
 | the object itself, or a class or module by its name | every language that has them | |
-| a variable made from a class, or a parameter with a type | all of them but Ruby | Ruby |
-| a field, written `this.store` or `self.store` | TypeScript, Python, Go, Rust, Java, C#, Swift | PHP, Ruby |
-| a field, written without `this` | | Java, Kotlin, C#, Swift, C++ |
-| a parameter whose type is an interface or a trait | Java, Kotlin, C#, PHP, Swift, and `<T: Trait>` in Rust. A tour goes on from there to a class that keeps the promise. | TypeScript, Go, and `dyn` and `impl` in Rust |
+| a variable made from a class, or a parameter with a type | all of them. In Ruby, which writes no types, a variable that every line sets to a new object of one class. | a parameter in Ruby |
+| a field, written `this.store`, `self.store`, `$this->store` or `@store` | TypeScript, Python, Go, Rust, Java, C#, Swift; PHP, where the field is declared with one type; Ruby, as for a variable | a field in Ruby that comes in from outside, and one in PHP without a type |
+| a field, written without `this` | Java, Kotlin, C#, Swift and C++, unless the method gives that name to something of its own | a field that a class inherits |
+| a value whose type is an interface or a trait | TypeScript, Java, Go, Kotlin, C#, PHP, Swift, and in Rust `<T: Trait>`, `dyn`, `impl` and the same in a `Box`, `Rc` or `Arc`. A tour goes on from there to a class that keeps the promise. | an interface in TypeScript that is written out where it is used, `{ read(): string }` |
 
 ## Tests
 

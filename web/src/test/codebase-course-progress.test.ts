@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, test } from "bun:test";
 import fc from "fast-check";
 import { overlaps, restsOn, shows, type CodebaseCourse, type CourseUnit } from "../../../shared/codebase/index.js";
 import {
-	askedNow, courseStanding, emptyCourse, evidenceNow, lessonsToRevisit, NO_HELP, reservedQuestions, resultOf, sittingEvidence, unitStanding, withActivity, withFinish, withPlace, withSittingAnswer, withSittingBegun, withSittingEnded, withSittingHelped,
+	askedNow, courseStanding, emptyCourse, evidenceNow, lessonsToRevisit, NO_HELP, reservedQuestions, resultOf, sittingEvidence, unitsShown, unitStanding, withActivity, withFinish, withPlace, withSittingAnswer, withSittingBegun, withSittingEnded, withSittingHelped,
 	type CourseRecord,
 } from "../keating/codebase/course-progress";
 import { jotter } from "./fixtures/jotter";
@@ -170,6 +170,19 @@ describe("a checkpoint", () => {
 });
 
 describe("the whole course", () => {
+	test("has as many units shown as its checkpoints were passed, whatever was read", () => {
+		const ids = course.units.map((unit) => unit.id);
+		const read = study(emptyCourse(START), first, START);
+		expect([unitsShown(undefined, ids), unitsShown(read, ids)]).toEqual([0, 0]);
+		const missed = sit(read, first, 0, START);
+		expect(unitsShown(missed, ids)).toBe(0);
+		const passed = sit(missed, first, 1, START + HOUR);
+		expect(unitsShown(passed, ids)).toBe(1);
+		expect(unitsShown(sit(passed, last, 1, START + HOUR), ids)).toBe(2);
+		// A unit that the course no longer has does not count towards the ones it has now.
+		expect(unitsShown(passed, ids.slice(1))).toBe(0);
+	});
+
 	/** Follows the next step it is given, for as long as there is one. */
 	function follow(credit: number, days: number): { record: CourseRecord; isFinished: boolean } {
 		let record = emptyCourse(START);

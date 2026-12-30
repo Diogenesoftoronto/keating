@@ -1,6 +1,6 @@
 /** A tour, a set of questions and a change as Markdown, to read anywhere. Text that came from a repository is never taken for Markdown. */
 import {
-  languageOfPath, plainText,
+  asShown, languageOfPath, plainText,
   type ChangeWalkthrough, type Citation, type CodebaseIndex, type CodebaseQuestion, type CodebaseTour, type QuestionBank, type QuestionCode, type QuestionQuote,
 } from "../../shared/codebase/index.js";
 import { nameWords, type ChangeReason } from "./codebase-why.js";
@@ -52,8 +52,8 @@ const address = (url: string) => url.replace(/[\s()<>\\]/g, (one) => `%${one.cha
 export const linked = (words: string, url: string | null) => url && /^https?:\/\//.test(url) ? `[${prose(words).replace(/\\([[\]])/g, (_, one: string) => asNumbers(one, /./))}](${address(url)})` : prose(words);
 
 /** What somebody wrote, with where it stands when that is known. */
-export function quoted({ text, title, url = null, date = null }: Pick<QuestionQuote, "text"> & Partial<QuestionQuote>): string {
-  const said = `> “${prose(text.replace(/\s+/g, " ").trim())}”`;
+export function quoted({ title, url = null, date = null, ...words }: Pick<QuestionQuote, "text"> & Partial<QuestionQuote>): string {
+  const said = `> “${prose(asShown(words).replace(/\s+/g, " ").trim())}”`;
   return title === undefined ? said : `${said}\n>\n> ${linked(title, url)}${date ? `, ${dayOf(date)}` : ""}`;
 }
 

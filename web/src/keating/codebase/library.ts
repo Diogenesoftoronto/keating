@@ -108,7 +108,7 @@ function shelved({ index, tour, questions, course, blobs, description, defaultBr
 	return {
 		key: repositoryKey(index.repo), repo: { ...index.repo, ...(host ? { host } : {}) }, ref, defaultBranch, description, origin,
 		languages: index.stats.languages.map((share) => share.language), files: index.stats.analysedFiles, lines: index.stats.lines,
-		stops: tour.stops.length, questions: questions.questions.length, savedAt: now, openedAt: now, checkedAt: now,
+		...(course ? { units: course.units.map(({ id }) => id) } : {}), questions: questions.questions.length, savedAt: now, openedAt: now, checkedAt: now,
 		documents: { index, tour, questions, ...(course ? { course } : {}), updates, blobs },
 	};
 }

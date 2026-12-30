@@ -51,7 +51,7 @@
   .cw-ask > .cb-link, .cw-links a { display: inline-flex; align-items: center; min-height: 44px; }
   .cw-since > summary, .cw-words > summary { padding-block: .72rem; }
   /* Lines of text stay as close as they are, but a finger gets the space around them. */
-  .cw p > .cb-link, .cw .cb-words figcaption a { display: inline-block; padding-block: .67rem; margin-block: -.67rem; }
+  .cw p > .cb-link { display: inline-block; padding-block: .67rem; margin-block: -.67rem; }
 }
-html[data-dyslexia-font=true] :is(.cw .cb-words blockquote, .cw-review .cw-silence, .cw-review .cw-guess) { font-family: "Atkinson Hyperlegible", sans-serif; }
+html[data-dyslexia-font=true] :is(.cw-review .cw-silence, .cw-review .cw-guess) { font-family: "Atkinson Hyperlegible", sans-serif; }
 @media print { .cw-ask, .cw-lead { display: none; } }

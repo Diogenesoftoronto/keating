@@ -20,6 +20,8 @@ import { MAX_READ, plainLine, webAddress } from "./text.js";
 const PAGE = 100;
 /** Questions a whole story takes at most, besides its searches. */
 const COST = 10;
+/** And when it is asked only for what people said. */
+const TALK_COST = 5;
 /** A history of up to this many pages is read whole. */
 const WHOLE_PAGES = 3;
 /** GitHub's count of who committed when lists every week of a hundred people, also the empty ones. */
@@ -37,6 +39,8 @@ export interface GitHubHistoryTarget {
   sha?: string | null;
   /** The folder the index is limited to. Only the commits that changed it are listed then. */
   subpath?: string;
+  /** Ask for what people said, and of the commits only for the accounts behind the latest. */
+  onlyTalk?: boolean;
 }
 
 export interface GitHubHistoryOptions extends GitHubAskOptions {
@@ -44,7 +48,7 @@ export interface GitHubHistoryOptions extends GitHubAskOptions {
   now?: () => number;
 }
 
-export function createGitHubHistoryReader({ owner, repo, sha = null, subpath = "" }: GitHubHistoryTarget, { now = Date.now, ...options }: GitHubHistoryOptions = {}): HistoryReader {
+export function createGitHubHistoryReader({ owner, repo, sha = null, subpath = "", onlyTalk = false }: GitHubHistoryTarget, { now = Date.now, ...options }: GitHubHistoryOptions = {}): HistoryReader {
   const ask = createGitHubAsk(options);
   const repository = `repos/${owner}/${repo}`;
   const at = sha ? `&sha=${encodeURIComponent(sha)}` : "";
@@ -68,7 +72,7 @@ export function createGitHubHistoryReader({ owner, repo, sha = null, subpath = "
 
   return {
     name: "GitHub",
-    cost: COST,
+    cost: onlyTalk ? TALK_COST : COST,
     async allowance(signal) {
       const reply = await ask("rate_limit", signal);
       const { core } = isObject(reply?.value) && isObject(reply.value.resources) ? reply.value.resources : {};
@@ -96,15 +100,15 @@ export function createGitHubHistoryReader({ owner, repo, sha = null, subpath = "
 
       const oldest = commits.at(-1);
       const [more, last, releases, discussed, wanted, merged, firstIssues, counted] = await Promise.all([
-        isWhole ? attempt("the older commits", Promise.all(Array.from({ length: pages - 1 }, (_, position) => page(position + 2))), null) : [],
+        onlyTalk ? null : isWhole ? attempt("the older commits", Promise.all(Array.from({ length: pages - 1 }, (_, position) => page(position + 2))), null) : [],
         // GitHub counts nobody's work by folder, and without that count the first commits cannot be joined to the latest.
-        isWhole || subpath ? [] : attempt("the first commits", page(pages), []),
+        isWhole || subpath || onlyTalk ? [] : attempt("the first commits", page(pages), []),
         attempt("the releases", ask(`${repository}/releases?per_page=50`, signal).then(releasesIn), []),
         attempt("the most discussed issues", ask(`${repository}/issues?state=all&sort=comments&direction=desc&per_page=60`, signal).then((reply) => Array.isArray(reply?.value) ? reply.value.flatMap((item) => gitHubDiscussion(item) ?? []) : []), []),
         attempt("the most wanted issues", search("is:issue is:open", "sort=reactions-%2B1&order=desc&per_page=30", signal), []),
-        attempt("the merged pull requests", search(`is:pr is:merged${isWhole || !oldest ? "" : ` merged:>=${oldest.date.slice(0, 10)}`}`, `sort=${isWhole ? "comments" : "updated"}&order=desc&per_page=${PAGE}`, signal), []),
+        attempt("the merged pull requests", search(`is:pr is:merged${isWhole || onlyTalk || !oldest ? "" : ` merged:>=${oldest.date.slice(0, 10)}`}`, `sort=${isWhole || onlyTalk ? "comments" : "updated"}&order=desc&per_page=${PAGE}`, signal), []),
         attempt("the issues to begin with", search("is:issue is:open label:\"good first issue\",\"good-first-issue\",\"help wanted\",\"first-timers-only\"", "sort=created&order=desc&per_page=12", signal), []),
-        isWhole || subpath ? [] : attempt(SPREAD, spread(signal), []),
+        isWhole || subpath || onlyTalk ? [] : attempt(SPREAD, spread(signal), []),
       ]);
       const complete = isWhole && more !== null;
       if (more) for (const commit of more.flat()) commits.push(commit);
@@ -116,7 +120,7 @@ export function createGitHubHistoryReader({ owner, repo, sha = null, subpath = "
       const talked = mostTelling(discussions, LEAST_REPLIES).slice(0, DISCUSSED);
       const [files, began, ...replies] = await Promise.all([
         // Between two commits to a folder lie all the others, and a comparison would bring those as well.
-        base && head && base !== head && !subpath ? attempt("which files the commits changed", ask(`${repository}/compare/${base}...${head}`, signal, { patch: true }).then((reply) => typeof reply?.value === "string" ? readPatches(reply.value) : null), null) : null,
+        base && head && base !== head && !subpath && !onlyTalk ? attempt("which files the commits changed", ask(`${repository}/compare/${base}...${head}`, signal, { patch: true }).then((reply) => typeof reply?.value === "string" ? readPatches(reply.value) : null), null) : null,
         // A comparison leaves out what it starts from, and the first commit is where everything began.
         root ? attempt("what the first commit held", ask(`${repository}/commits/${root.sha}`, signal).then((reply) => filesIn(reply?.value)), null) : null,
         ...talked.map((one) => attempt("what was said about the most discussed changes", ask(`${repository}/issues/${one.number}/comments?per_page=60`, signal).then(repliesIn), [])),
@@ -133,7 +137,7 @@ export function createGitHubHistoryReader({ owner, repo, sha = null, subpath = "
       return {
         commits, complete, ...(subpath ? { folder: subpath } : {}), discussions, releases, sessions: [], readAt: new Date(now()).toISOString(), accounts: "https://github.com/",
         ...(beginnings ? { beginnings } : {}), ...(activity?.length ? { activity } : {}),
-        gaps: gapsOf({ latest: commits.length, first: last.length, total: isWhole ? commits.length : (pages - 1) * PAGE + last.length, complete, isFolder: subpath !== "", hasFiles: files !== null || commits.length < 2, activity: activity === null ? "late" : activity.length ? "read" : "missed", discussions: discussions.length, missed }),
+        gaps: gapsOf({ onlyTalk, latest: commits.length, first: last.length, total: isWhole ? commits.length : (pages - 1) * PAGE + last.length, complete, isFolder: subpath !== "", hasFiles: files !== null || commits.length < 2, activity: activity === null ? "late" : activity.length ? "read" : "missed", discussions: discussions.length, missed }),
       };
     },
     async readPath(path, signal) {
@@ -146,6 +150,8 @@ export function createGitHubHistoryReader({ owner, repo, sha = null, subpath = "
 }
 
 interface Reach {
+  /** Nobody was asked for the commits, so nothing is missing of them. */
+  onlyTalk: boolean;
   latest: number;
   first: number;
   total: number;
@@ -159,18 +165,18 @@ interface Reach {
   missed: ReadonlyArray<{ what: string; isLimit: boolean }>;
 }
 
-function gapsOf({ latest, first, total, complete, isFolder, hasFiles, activity, discussions, missed }: Reach): string[] {
+function gapsOf({ onlyTalk, latest, first, total, complete, isFolder, hasFiles, activity, discussions, missed }: Reach): string[] {
   const number = (count: number) => count.toLocaleString("en-GB");
   const gaps: string[] = [];
-  if (!complete) {
+  if (!complete && !onlyTalk) {
     // Only the last page says how many commits it holds.
     const all = total > latest ? ` of ${first ? "" : "more than "}${number(total)}` : "";
     if (activity !== "read") gaps.push(`Only the latest ${number(latest)}${all} commits${isFolder ? " to this folder" : ""} were read, so the beginnings are missing.`);
     else gaps.push(`Only the latest ${number(latest)}${first ? ` and the first ${number(first)}` : ""}${all} commits were read. What came ${first ? "between" : "before"} is told from releases, discussions and the changelog.`, `How much was done in the years ${first ? "between" : "before"} is GitHub's own count. It leaves out merges, and everyone but the hundred accounts with the most commits.`);
     if (activity === "late") gaps.push("GitHub was still counting how the work was spread over the years. It is usually ready a minute later.");
   }
-  if (isFolder) gaps.push("GitHub lists what changed this folder under the name it has now. What its files went through before they were moved here is missing.");
-  if (!hasFiles) gaps.push(NO_FILES);
+  if (isFolder && !onlyTalk) gaps.push("GitHub lists what changed this folder under the name it has now. What its files went through before they were moved here is missing.");
+  if (!hasFiles && !onlyTalk) gaps.push(NO_FILES);
   if (discussions >= 60) gaps.push("Of the issues and pull requests, only the most discussed, the most wanted and the latest were read.");
   const list = (some: ReadonlyArray<{ what: string }>) => { const names = [...new Set(some.map(({ what }) => what))]; return names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`; };
   const [limited, failed] = [missed.filter(({ isLimit }) => isLimit), missed.filter(({ isLimit }) => !isLimit)];

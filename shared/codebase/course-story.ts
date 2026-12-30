@@ -10,6 +10,9 @@ import type { CodeActivity, CodebaseCourse, CourseLesson, CourseReason, CourseUn
 import type { CodebaseStory, StoryQuote, StoryReason } from "./story-types.js";
 import type { QuestionQuote } from "./types.js";
 
+/** What a course can promise whose units are all about the story. Before any is in, that is nothing. */
+const storyPromise = (units: readonly CourseUnit[]) => units.length && units.every(({ kind }) => kind === "story") ? `When you finish, you can ${units.map(({ outcome }) => outcome).join(". You can also ")}. ` : "";
+
 /**
  * Put units made elsewhere in their places. One that is not well formed, or
  * that uses an id the course already has, is left out: `courseProblems` says
@@ -25,7 +28,8 @@ export function withUnits(course: CodebaseCourse, placed: readonly PlacedUnit[])
   const last = units.at(-1)?.kind === "change" ? units.length - 1 : units.length;
   const first = Math.min(1, last);
   units = [...units.slice(0, first), ...at("after-first"), ...units.slice(first, last), ...at("before-last"), ...units.slice(last)];
-  return { ...course, units };
+  // Where there is too little code to ask about, the course says so, and first what it can do all the same.
+  return { ...course, promise: storyPromise(units) + course.promise.slice(storyPromise(course.units).length), units };
 }
 
 /** How much a lesson dwells on each file: the code it is about counts in full, a line it mentions a little. */
@@ -73,7 +77,7 @@ function reasonsOf(story: CodebaseStory): Recorded[] {
       return {
         // The story says what "it" did, under a title of its own.
         text: `${monthOf(date)}: “${title}”. ${text}`, basis,
-        quotes: said.slice(0, 4).map(({ text: words, source: id }): QuestionQuote => { const source = sources.get(id)!; return { text: words, title: source.title, url: source.url, date: source.date }; }),
+        quotes: said.slice(0, 4).map(({ source, ...words }): QuestionQuote => { const { title: name, url, date: written } = sources.get(source)!; return { ...words, title: name, url, date: written }; }),
       };
     }
     return undefined;

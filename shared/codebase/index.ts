@@ -12,6 +12,7 @@ export { createGitLogParser, GIT_LOG_ARGUMENTS, GIT_TAG_ARGUMENTS, parseGitLog, 
 export { createGitHubHistoryReader, type GitHubHistoryOptions, type GitHubHistoryTarget } from "./story/github.js";
 export { storyDocuments } from "./story/documents.js";
 export type { Allowance, HistoryReader } from "./story/history.js";
+export { withTalk } from "./story/talk.js";
 export { numbersIn, readMessage, type ReadMessage } from "./story/messages.js";
 export { createHistoryReader } from "./story/reader.js";
 export { reasonsBehind, type Behind, type Note, type Reasoning } from "./story/reasons.js";
@@ -20,6 +21,7 @@ export { createSources, type SourceOptions, type Sources } from "./story/sources
 export { buildStoryUnits } from "./story/units.js";
 export { isStoryOf, validateCodebaseStory } from "./story/validate.js";
 export { analyseFile, type FileOutline } from "./analyse/index.js";
+export { sourceBefore } from "./before.js";
 export { buildCodebaseIndex, type BuildIndexOptions, type BuiltIndex } from "./build.js";
 export { buildChangeQuestions, type BuildChangeQuestionsOptions } from "./change-questions.js";
 export { buildChangeWalkthrough, type BuildChangeOptions, type ChangeSide } from "./changes.js";
@@ -57,7 +59,8 @@ export { buildQuestions, type BuildQuestionsOptions } from "./questions.js";
 export { searchCodebase, searchSteps, type SearchOptions } from "./search.js";
 export { buildTour, notTakenApart, type BuildTourOptions } from "./tour.js";
 export { validateChangeWalkthrough, validateCodebaseIndex, validateCodebaseTour, validateQuestionBank } from "./validate.js";
-export { asShown, authorsWords, headingOf, isSilent, isTold, saysMore, shortNumber, silenceOf, tellApart, tellOnce, titleOf, whatWasSaid, whyChange, whyReview, type CutQuote, type Evidence, type Said, type SaidOptions, type ToldChange, type WhyChange } from "./why/changes.js";
+export { asShown } from "./story/text.js";
+export { authorsWords, headingOf, isSilent, isTold, saysMore, shortNumber, silenceOf, tellApart, tellOnce, titleOf, whatWasSaid, whyChange, whyReview, type Evidence, type Said, type SaidOptions, type ToldChange, type WhyChange } from "./why/changes.js";
 export { declaredAt, type Declared } from "./why/declaration.js";
 export { traceLines, type LineRange, type LineTrace, type TracedChange, type TraceOptions } from "./why/lines.js";
 export { createWhyReader, readEvidence, type Discussion, type FileCommits, type WhyCommit, type WhyReader, type WhyReaderOptions } from "./why/reader.js";

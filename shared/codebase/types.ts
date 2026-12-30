@@ -13,7 +13,7 @@ export const CODEBASE_SCHEMA_VERSION = 1 as const;
  * Bumped whenever a change can alter what is made of unchanged input: the index, and also the tour and the questions.
  * Copies of an older version are made again when a learner looks for something newer, and the gallery when it is built.
  */
-export const CODEBASE_ANALYSER_VERSION = 2 as const;
+export const CODEBASE_ANALYSER_VERSION = 3 as const;
 
 export const FILE_CATEGORIES = ["source", "test", "config", "docs", "build", "generated", "vendored", "binary", "lockfile", "asset"] as const;
 export type FileCategory = typeof FILE_CATEGORIES[number];
@@ -378,8 +378,14 @@ export interface QuestionCode {
   text: string;
 }
 
+/** Whether the sentence that words were taken from began before them, or goes on after them. */
+export interface CutEnds {
+  isCutBefore?: true;
+  isCutAfter?: true;
+}
+
 /** Words from the record of a repository that settle a question. */
-export interface QuestionQuote {
+export interface QuestionQuote extends CutEnds {
   /** At most 400 characters. */
   text: string;
   /** Title of the commit, issue, pull request, release or document they come from. */

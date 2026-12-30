@@ -11,6 +11,7 @@ import 14 module example.com/demo/internal/codec { * as codec }
 23-23 + variable ErrMissing | var ErrMissing = fmt.Errorf("missing: %s", `func inRaw() {`)
 26-29 + struct Store | type Store[K comparable, V any] struct // Store is a map with a lock.
 33-33 + interface Getter // Getter reads a value.
+33-33 + method Getter.Get | Get(ctx context.Context, key string) (string, error)
 34-34 - type reader | reader = Getter
 38-42 + function New | func New[K comparable, V any](size int) *Store[K, V] // New makes a store.
 44-49 + method Store.Get | func (s *Store[K, V]) Get(ctx context.Context, key K) (value V, err error)

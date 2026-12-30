@@ -133,7 +133,8 @@ export function gather(index: CodebaseIndex, files: FileTexts, history: Reposito
   const early = roots.length && weeks.length ? latest(timesOf(beginnings)) : -Infinity;
   const clock = storyClock(new Date(from).toISOString(), new Date(to).toISOString());
   const timeOf = (commit: HistoryCommit) => { const time = Date.parse(commit.date); return Number.isNaN(time) ? from : Math.min(to, Math.max(from, time)); };
-  const read = commits.map(({ message }) => readMessage(message, homeOf(index.repo)));
+  const home = homeOf(history.home ?? index.repo);
+  const read = commits.map(({ message }) => readMessage(message, home));
   const material: Material = {
     index, files, history, commits, read, clock, from, to, seam, timeOf,
     activity: weeks.length ? activity : [],
@@ -154,10 +155,10 @@ export function gather(index: CodebaseIndex, files: FileTexts, history: Reposito
 }
 
 /** A pull request as a change of which only the page is known. */
-export function changeOfPage(discussion: HistoryDiscussion, { people, index }: Pick<Material, "people" | "index">): Change {
+export function changeOfPage(discussion: HistoryDiscussion, { people, index, history }: Pick<Material, "people" | "index" | "history">): Change {
   const { number, closedAt, openedAt, labels, body, author } = discussion;
   const said = readMessage(discussion.title);
-  const { closes, mentions } = numbersIn(body, homeOf(index.repo));
+  const { closes, mentions } = numbersIn(body, homeOf(history.home ?? index.repo));
   const maker = people.find(null, author);
   return {
     commit: null, pull: String(number), discussion, title: said.title, time: Date.parse(closedAt ?? openedAt), kind: kindFromLabels(labels) ?? said.kind, isBreaking: said.isBreaking, isRoutine: said.isRoutine,
@@ -197,7 +198,8 @@ function readChanges(material: Material): Change[] {
   const position = new Map(commits.map(({ sha }, at) => [sha, at]));
   const became = new Map(history.discussions.flatMap(({ kind, number, mergeCommit }) => kind === "pull" && mergeCommit ? [[mergeCommit, String(number)] as const] : []));
   // A number in a message on Tangled or Radicle is often one of another forge, where the repository came from. There, only the forge's own word counts.
-  const isNumbered = index.repo.kind !== "tangled" && index.repo.kind !== "radicle";
+  const { kind: forge } = history.home ?? index.repo;
+  const isNumbered = forge !== "tangled" && forge !== "radicle";
   /** The pull request that a commit came from. */
   const pullOf = (at: number): string | null => became.get(commits[at]!.sha) ?? (isNumbered ? read[at]!.pull : null);
   const isRequest = (at: number) => pullOf(at) !== null && commits[at]!.parents > 1;
@@ -243,7 +245,7 @@ function readChanges(material: Material): Change[] {
       if (read[member]!.isBreaking) change.isBreaking = true;
     }
     // A forge that puts a request's commits on the main line as they are leaves its description out of their messages.
-    const said = [message, ...members.slice(1).map((member) => read[member]!), ...(request && became.has(commit.sha) ? [numbersIn(`${request.title}\n${request.body}`, homeOf(index.repo))] : [])];
+    const said = [message, ...members.slice(1).map((member) => read[member]!), ...(request && became.has(commit.sha) ? [numbersIn(`${request.title}\n${request.body}`, homeOf(history.home ?? index.repo))] : [])];
     /** Nothing refers to what was only written later, so such a number is one of another forge. */
     const isKnown = (number: string) => number !== pull && !(Date.parse(issues.get(number)?.openedAt ?? "") > change.time + DAY);
     change.closes = [...new Set(said.flatMap(({ closes }) => closes))].filter(isKnown);

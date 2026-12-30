@@ -1,7 +1,7 @@
 /** The past of a Radicle repository, read from recorded replies about radicle-job. Never touches the network. */
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
-import { buildStory, type RepositoryHistory } from "../shared/codebase/index.js";
+import { buildStory, withTalk, type RepositoryHistory } from "../shared/codebase/index.js";
 import { RADICLE_SEEDS } from "../shared/codebase/radicle-seeds.js";
 import { RepoSourceError } from "../shared/codebase/source.js";
 import { accountsByName, releaseDate, tagNotes } from "../shared/codebase/story/history.js";
@@ -36,6 +36,22 @@ describe("the past of a Radicle repository", () => {
     expect([history.commits.length, history.discussions.length, history.releases.length]).toEqual([63, 46, 8]);
     expect(history.commits.at(-1)).toMatchObject({ sha: "d5685cb7557203878fc9f5ba8e71e2b617ba1d2d", parents: 0, date: "2025-03-26T14:52:20Z", message: "radicle-job\n\nThe genesis of the `Job` collaborative object", url: `https://radicle.network/nodes/${OAK}/${RID}/commits/d5685cb7557203878fc9f5ba8e71e2b617ba1d2d` });
     expect(history).not.toHaveProperty("beginnings");
+  });
+
+  test("makes one story with a clone, which knows the files that no seed tells", async () => {
+    const { fetch } = replay(KEPT);
+    const talked = await createRadicleHistoryReader({ id: RID, sha: SHA, onlyTalk: true }, { fetch, now: () => NOW }).read();
+    expect(talked.gaps).toEqual([]);
+    expect(history.gaps.length).toBeGreaterThan(0);
+    const files = [{ path: "src/server.ts", additions: 9, deletions: 2 }];
+    const clone: RepositoryHistory = { commits: history.commits.map(({ appliedBy: _by, ...one }) => ({ ...one, handle: null, ...(one.parents < 2 ? { files } : {}) })), complete: true, discussions: [], releases: history.releases, sessions: [], readAt: history.readAt, gaps: [] };
+    const whole = withTalk(clone, talked, { kind: "radicle", owner: null, name: "radicle-job" });
+    expect(whole.commits.map(({ files: _files, ...one }) => one)).toEqual(history.commits);
+    const built = await index();
+    const { coverage, moments, people } = buildStory(built.index, built.files, whole);
+    expect(coverage).toMatchObject({ commits: 63, gaps: [], issues: history.discussions.filter(({ kind }) => kind === "issue").length });
+    expect(moments.some(({ paths }) => paths.includes("src/server.ts"))).toBe(true);
+    expect(people.filter(({ name, handle }) => name === "Lars Wirzenius" || handle === "liw")).toHaveLength(1);
   });
 
   test("a commit's author is known by the account that sent it, and nobody by the work of others", () => {

@@ -57,11 +57,13 @@ Every reason says which of three kinds it is:
 
 - **Stated.** Whoever made the change wrote it down.
 - **Linked.** The change points at a problem that somebody wrote down, such as the issue it closes.
-- **Inferred.** Nobody said. Keating says what the change itself suggests, such as "This looks like a fix: it changes four lines in two files", and marks it as its guess.
+- **Inferred.** Nobody said. Keating says what the change itself suggests, such as "This looks like a fix: it adds three lines and removes one in two files", and marks it as its guess.
+
+A decision record says by itself what there was to solve and what was decided, so a project that keeps such records can be asked about even when its commits say nothing more than their titles.
 
 Keating looks for the words in this order: what was asked for in a recorded session, the pull request, the commit message, the issue it settles, a decision record, the changelog. It prefers the sentence that carries the reason ("because", "so that", "to avoid", "previously") over the one that says what was changed.
 
-Words are quoted as they were written, cut only at the ends, and each quote names its writer, its date and the place it is from. A sentence of Keating's own, such as "Something new in `src/flask`: 34 lines in two files", can be checked against the change.
+Words are quoted as they were written, cut only at the ends, with "…" where the sentence goes on, and each quote names its writer, its date and the place it is from. A sentence of Keating's own, such as "Something new in `src/flask`: 34 lines in two files", can be checked against the change.
 
 The rules miss some reasons and take a few sentences for reasons that are none. To know how often, an AI model read 101 changes in flask, ripgrep, python-tuf, express and Keating, and noted for each which words say why, or that none do. The rules agree with it on 88.
 
@@ -118,9 +120,14 @@ It writes two files to `.keating/outputs/codebases/<repository>/`:
 | `--ref=NAME` | Tells the story up to this branch, tag or commit |
 | `--out=DIR` | Writes there instead |
 | `--seed=TEXT` | Another word gives other questions |
+| `--with-issues` | For a folder: asks the forge that its remote names what people said about it |
 | `--json` | Prints the data and writes nothing |
 
-**A folder on this computer** is read with `git` alone, and nobody is asked for anything. That is the most complete record there is of the commits: every one of them, and every file they changed. It has no issues and pull requests, because git does not keep them. Requests that Entire recorded are used when their records are on this computer, so look at `story.md` before you share one about a repository of your own.
+**A folder on this computer** is read with `git` alone, and nobody is asked for anything. That is the most complete record there is of the commits: every one of them, and every file they changed. It has no issues and pull requests, because git does not keep them.
+
+With `--with-issues` they are asked for as well, and both make one story: the commits and their files from the folder, also those that were never pushed, and the issues, pull requests, replies and release notes from the forge. The forge learns which repository you ask about and nothing that is in your folder. On GitHub this takes up to five questions and two to find the repository, once an hour at most. `keating codebase course` uses the story afterwards without asking again.
+
+Requests that Entire recorded are used when their records are on this computer, so look at `story.md` before you share one about a repository of your own.
 
 **A repository on a forge** is asked for once an hour at most. On GitHub that takes up to ten of the sixty questions that it answers a visitor in an hour. If fewer are left, Keating says until when to wait.
 
@@ -128,7 +135,7 @@ It writes two files to `.keating/outputs/codebases/<repository>/`:
 
 | From | Commits | What people said |
 | --- | --- | --- |
-| A folder | All of them. Of more than 50,000, the latest 50,000 and the first 100 | Only what is in the commits |
+| A folder | All of them. Of more than 50,000, the latest 50,000 and the first 100 | Only what is in the commits. With `--with-issues`, what its forge has as well |
 | GitHub | All of up to 300. Otherwise the latest 100 and the first, at most 100. What lies between is told from releases, pull requests and the changelog | The most discussed, the most wanted and the latest issues and pull requests, and the replies to two of them |
 | Tangled, Radicle | See [Codebases on GitHub, Tangled and Radicle](codebase-forges.md#the-past-of-a-repository) | |
 
@@ -136,7 +143,7 @@ A clone that was made with `--depth` has only its latest commits, and one that w
 
 ## What does not work
 
-- **Small projects have few turning points.** One with a few dozen commits gets at most eight, and often too few reasons for questions or a unit.
+- **Small projects have few turning points.** One with a few dozen commits gets at most eight, or up to sixteen when that many of its changes say why they were made. Where nobody wrote a reason down, there are too few for questions or a unit, and Keating does not make any up.
 - **One person can appear as two,** when a file gives their name in another way than their commits do. Keating knows that Pühringer is also Puehringer, but python-tuf's "Kairo de Araujo" and "Kairo Araujo" stay two. On Radicle, "liw" stands beside "Lars Wirzenius" when no patch ties the two together.
 - **Reasons in other words, and in other languages.** Keating knows the usual ways of giving a reason in English. That is why it says that it found no reason, and not that there is none.
 - **Long messages that an AI agent wrote** often list many details, and a detail can be taken for the reason.

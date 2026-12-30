@@ -131,6 +131,11 @@ export function validateCodebaseIndex(value: unknown): value is CodebaseIndex {
 }
 
 export const reference = shape({ owner: nullable(name), name, sha: isCommitId });
+/** Where a quote was cut is only ever said when it was. */
+export const cutEnds: Record<string, Check> = { isCutBefore: oneOf([true]), isCutAfter: oneOf([true]) };
+/** Words someone wrote, and where. */
+export const quote = shape({ text: words(400), title: text(300), url: nullable(isWebAddress), date: nullable(isTimestamp) }, cutEnds);
+
 export const citation = shape({ path: isPath, startLine: line, endLine: line, sha: isCommitId, excerptHash: isHash });
 
 /** The excerpt shown with a citation must be the cited lines, or the first of them when there are too many to show. */
@@ -178,7 +183,7 @@ const bank = shape({
     id: isId, kind: oneOf(QUESTION_KINDS), difficulty: oneOf(QUESTION_DIFFICULTIES), question: payload, citations: list(citation, 12), stopId: nullable(isId), module: isDirectory,
   }, {
     stepId: isId,
-    quotes: list(shape({ text: words(400), title: text(300), url: nullable(isWebAddress), date: nullable(isTimestamp) }), 4, 1),
+    quotes: list(quote, 4, 1),
     code: shape({ path: isPath, startLine: line, language: nullable(isLanguage), text: verbatim(MAX_EXCERPT_TEXT) }),
     mutation: shape({ operator: oneOf(MUTATION_OPERATORS), line, original: verbatim(2000), mutated: verbatim(2000) }),
   }), 5000),

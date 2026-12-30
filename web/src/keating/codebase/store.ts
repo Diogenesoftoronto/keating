@@ -51,7 +51,8 @@ export interface ShelfEntry {
 	languages: string[];
 	files: number;
 	lines: number;
-	stops: number;
+	/** Ids of the units its course has, in order, those of the story too once that is known. Absent until there is a course. */
+	units?: string[];
 	questions: number;
 	savedAt: number;
 	openedAt: number;
@@ -149,7 +150,7 @@ export async function loadCodebase(key: string): Promise<SavedCodebase | undefin
 }
 
 /** Updates the light row alone, for example when a repository is opened again. */
-export async function touchCodebase(key: string, change: Partial<Pick<ShelfEntry, "openedAt" | "checkedAt">>): Promise<void> {
+export async function touchCodebase(key: string, change: Partial<Pick<ShelfEntry, "openedAt" | "checkedAt" | "units">>): Promise<void> {
 	const db = await open();
 	const transaction = db.transaction(SHELF, "readwrite");
 	const done = finished(transaction);

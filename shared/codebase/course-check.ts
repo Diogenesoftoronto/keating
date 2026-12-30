@@ -11,8 +11,8 @@ import { shortHash } from "./hash.js";
 import { splitLines } from "./lex.js";
 import { isSafeRepoPath } from "./source.js";
 import { STORY_BASES, STORY_ROLES } from "./story-types.js";
-import { MUTATION_OPERATORS, type Citation, type CodebaseIndex, type FileTexts, type QuestionCode } from "./types.js";
-import { citation, integer, isCommitId, isTimestamp, isWebAddress, list, nullable, oneOf, prose, shape, text, validateQuestionBank, words, type Check } from "./validate.js";
+import { MUTATION_OPERATORS, type Citation, type CodebaseIndex, type CodebaseTour, type FileTexts, type QuestionCode, type TourStop } from "./types.js";
+import { citation, integer, isCommitId, isTimestamp, isWebAddress, list, nullable, oneOf, prose, quote, shape, text, validateQuestionBank, words, type Check } from "./validate.js";
 
 export interface LineRange {
   path: string;
@@ -106,7 +106,7 @@ function answers(activity: CodeActivity): string[][] {
       if (!right || !/^[\w$./@-]{3,}$/.test(right)) return [];
       // A file on its own says nothing: what gives it away is seeing it together with the name that was asked for.
       const wanted = activity.question.kind === "locate" ? spans(explanation ?? "").find((name) => name !== right) : undefined;
-      return [[right, ...(wanted ? [wanted.split(".").at(-1)!] : [])]];
+      return [[right, ...(wanted ? [wanted.split(/::|[.#]/).at(-1)!] : [])]];
     }
     case "trace": return activity.steps.map((step) => [bare(step.choices.find((choice) => choice.id === step.answer)?.label ?? "")]);
     case "impact": return activity.candidates.flatMap(({ path, use }) => use ? [[path]] : []);
@@ -197,6 +197,13 @@ export function lessonOfStop(course: CodebaseCourse, stopId: string): { unit: Co
   return null;
 }
 
+/** The stops that a lesson reads, in the order of the course. The tour has more of them than the lessons have room for. */
+export function stopsTaught(course: CodebaseCourse, tour: Pick<CodebaseTour, "stops">): TourStop[] {
+  const stops = new Map(tour.stops.map((stop) => [stop.id, stop]));
+  const read = new Set(courseLessons(course).flatMap(({ lesson }) => lesson.activities.flatMap((activity) => activity.kind === "read" ? activity.stopId ?? [] : [])));
+  return [...read].flatMap((id) => stops.get(id) ?? []);
+}
+
 /** Credit from 0 to 1 for picking some of a set: what was found, less what was picked wrongly. */
 export function pickCredit(picked: ReadonlySet<string>, right: ReadonlySet<string>): number {
   let found = 0;
@@ -235,7 +242,6 @@ const isValue: Check = (value) => {
   try { return JSON.stringify(value).length <= 2000; } catch { return false; }
 };
 const excerpt = shape({ path: isSafeRepoPath, startLine: line, language: nullable(isLanguage), text: code });
-const quote = shape({ text: words(400), title: text(300), url: nullable(isWebAddress), date: nullable(isTimestamp) });
 const person = shape({
   id: text(200), name: text(200), handle: nullable(text(200)), url: nullable(isWebAddress), kind: oneOf(["person", "agent", "bot"]), roles: list(oneOf(STORY_ROLES), 6), areas: list(isDirectory, 4),
   since: nullable(isTimestamp), latest: nullable(isTimestamp),

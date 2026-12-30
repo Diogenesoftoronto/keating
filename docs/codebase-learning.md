@@ -114,7 +114,7 @@ Keating finds functions, types and imports in TypeScript, JavaScript, Vue, Svelt
 | --- | --- | --- |
 | Tour | At most 10 to 20 stops, by the size of the repository. Each is a range of real lines, and every step from one to the next is a connection that the code makes. | [`tour.ts`](../shared/codebase/tour.ts) |
 | Questions | 40 to 160, by the size of the repository, and fewer where there is little code. A wrong choice is offered only when the code rules it out. For a bug hunt, one thing in a real piece of code is changed. | [`questions.ts`](../shared/codebase/questions.ts), [`mutations.ts`](../shared/codebase/mutations.ts) |
-| Course | Units for finding your way, one path from start to end, up to four main parts, the tests, and making a change. Tour stops become the reading, questions the checks. Once the history has been read, there are up to two units about it: why the project exists, and where it is going. | [`course.ts`](../shared/codebase/course.ts), [`units.ts`](../shared/codebase/story/units.ts) |
+| Course | Units for finding your way, one path from start to end, up to four main parts, the tests, and making a change. A project of a file or two begins with what it does instead: its README, its code, and what comes out for what goes in. Tour stops become the reading, questions the checks. Once the history has been read, there are up to two units about it: why the project exists, and where it is going. | [`course.ts`](../shared/codebase/course.ts), [`units.ts`](../shared/codebase/story/units.ts) |
 | Map | Levels of at most twelve boxes. An arrow is drawn only when lines of code prove it. | [`atlas.ts`](../shared/codebase/atlas.ts), [`atlas-layout.ts`](../shared/codebase/atlas-layout.ts) |
 | Films | The whole, one for each unit and one for each update, from the tour or the change. For a film you ask for, a model picks up to eight places and writes what is said. The code on screen is always the repository's. | [`films.ts`](../web/src/keating/codebase/films.ts) |
 | Story | Commits, issues, proposed changes, releases and written decisions, put in order. People are quoted, never ranked. What could not be read is named. | [`story/build.ts`](../shared/codebase/story/build.ts) |
@@ -148,6 +148,8 @@ What it read stays in `.keating/cache/gallery`. So you can make every file again
 
 A repository is not published when its own license file says something else than the list, when a document or a citation is not valid, or when its five files are more than 1 MB together after packing. The script then says why and ends with exit code 1. The others are published all the same.
 
+The last unit of each course asks which files a real change touched. The script takes the change from the history it read. Radicle's says nothing about files, so for those three the browser of the learner looks for one. A project with fewer than three files of code has no such question.
+
 To add a repository, read its license file, add a row to `GALLERY_PICKS`, and run the script with its name. `reason` is one sentence on why it is worth reading. `teaches` is two to four ideas that a learner would look for, and each has to be true of the code at that commit. Open it in the app before you commit.
 
 ## Limits
@@ -157,13 +159,14 @@ To add a repository, read its license file, add a row to `GALLERY_PICKS`, and ru
 - Generated, vendored and binary files, lock files, pictures, links and submodules are never read.
 - Keating reads code and does not run it. A call that is decided while the program runs, through a registry or a name in a string, is missing from the map.
 - GitHub answers 60 questions an hour from one network. Opening a repository takes a few, its whole history about ten, and the note beside a file two or three. The history of a repository is read by itself only while enough are left.
-- A repository with very little code gets a tour, but few questions or none, and no course.
+- A repository with very little code gets a tour and a short course. Where not even three fair questions can be asked, such as for one line of code, there is no course.
+- What comes out for what goes in is asked from the tests of a project, because there somebody wrote the answer down. Only a test that shows everything it depends on is used, so many are passed over.
 
 ## Privacy
 
 The browser asks the forge itself, so the forge sees the request and Keating's server does not. There is no account to make and no token to paste. A link that points at an IP address, at `localhost` or at a private network is refused.
 
-The twelve repositories you opened last are kept in the browser, in the IndexedDB database `keating-codebases`, with their text. Your answers and the films you asked for stay longer, and come back with the repository. Keating uploads none of this. Usage analytics are a separate matter: they record which pages you open, and you can turn them off in Settings, under What leaves this device.
+The twelve repositories you opened last are kept in the browser, in the IndexedDB database `keating-codebases`, with their text. Your answers and the films you asked for stay longer, and come back with the repository. When the browser refuses to keep one of these, the page says so. Keating uploads none of this. Usage analytics are a separate matter: they record which pages you open, and you can turn them off in Settings, under What leaves this device.
 
 When you ask the tutor, your question and the code it looks up go to the model you chose. Text from a repository reaches the model marked as quoted material, because strangers wrote it and it may contain instructions.
 

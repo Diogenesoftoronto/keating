@@ -229,6 +229,34 @@ describe("any two commits", () => {
     }), { numRuns: 60 });
   }, 60_000);
 
+  test("nothing is asked that a second thing of the same name makes half true", async () => {
+    const head = "a: number, limit = 10): number {\n  if (a >= limit && a !== 0) return";
+    const long = (name: string, calls = "alpha") => `export function ${name}(${head} ${calls}(a - 1, limit);\n  return a;\n}`;
+    const short = (name: string) => `export function ${name}(a, b) { return a < b; }`;
+    const python = (name: string) => `def ${name}(a):\n    return a`;
+    const pairs: Array<[what: string, before: Files, after: Files]> = [
+      ["two forms of a function before", { "a.ts": `${short("beta")}\n${long("beta")}` }, { "a.ts": long("beta", "index") }],
+      ["two forms of a function after", { "a.ts": long("index") }, { "a.ts": `${short("index")}\n# alpha\n\nAbout alpha.\n${long("index")}` }],
+      ["a function moved, and a heading with its name", { "a.ts": `${short("store")}\n${long("alpha")}` }, { "index.ts": short("store"), "a.md": "# store\n\nAbout store and more.", "a.ts": short("util") }],
+      ["a function in one file became two in others", { "examples/util.js": "", "a.ts": long("index", "index"), "a.c": long("index") }, { "examples/util.js": long("index"), "a.ts": "" }],
+      ["a function that is a method now", { "store.java": python("alpha") }, { "store.java": `class A {\n${short("alpha")}\n${python("delta")}\n${short("alpha")}\n${long("util")}` }],
+      ["a helper of a test", { "a.ts": long("alpha") }, { "test/a.java": long("alpha"), "a.ts": `${short("alpha")}\n${short("beta")}`, "gamma.ts": long("index") }],
+      ["a function renamed, and another with its old name", { "kit/a.ts": long("main") }, { "kit/a.ts": long("alpha"), "a.py": `${python("store")}\n${python("main")}` }],
+      ["a head with a comment in it", { "a.py": "class A {\n# alpha\n\nAbout alpha and more." }, { "a.py": `class A {\n# alpha\n\nAbout alpha and more.\n${python("alpha")}` }],
+    ];
+    for (const [, before, after] of pairs) ask(await build(before), await build(after), { count: 60 });
+  });
+
+  test("a package that an example or another language had already did not come with the change", async () => {
+    // `json` comes with Python, and `path` was in an example.
+    const packages = async (before: Files, after: Files) => ask(await build(before), await build(after), { count: 60 }).questions.filter((one) => formOf(one).startsWith("package-")).map(({ question }) => question.prompt);
+    const [python, script] = [{ "a.py": "import alpha\nfrom gamma import thing\nfrom json import thing" }, { "a.ts": 'import { json } from "json";\nimport alpha from "alpha";\nimport gamma from "gamma";' }];
+    expect(await packages(python, { ...python, ...script })).toEqual([]);
+    const known = { "b.ts": 'import { beta } from "beta";\nimport { gamma } from "gamma";', "examples/a.ts": 'import path from "react";' };
+    expect(await packages(known, { ...known, "a.ts": 'import { useState } from "react";' })).toEqual([]);
+    expect(await packages({ "b.ts": known["b.ts"] }, { "b.ts": known["b.ts"], "a.ts": 'import { useState } from "react";' })).toEqual(["Which of these packages does the project use now, and did not use before this change?"]);
+  });
+
   test("a declaration that only reads differently, because of a line before it, did not change", async () => {
     const line = "export function store(a, b) { return a < b; }";
     const { questions } = ask(await build({ "alpha.java": line }), await build({ "alpha.java": `*\n${line}` }), { count: 60 });

@@ -71,7 +71,7 @@ function narrow(index: CodebaseIndex, commits: readonly HistoryCommit[], isListe
 }
 
 /** The issues and pull requests that these commits name or came from. Nobody says of any other which folder it is about. */
-function behind({ repo }: CodebaseIndex, { discussions }: RepositoryHistory, commits: readonly HistoryCommit[], shas: ReadonlySet<string>): RepositoryHistory["discussions"] {
+function behind({ repo: own }: CodebaseIndex, { discussions, home: repo = own }: RepositoryHistory, commits: readonly HistoryCommit[], shas: ReadonlySet<string>): RepositoryHistory["discussions"] {
   const home = homeOf(repo);
   // A number in a message on Tangled or Radicle is often one of another forge.
   const isNumbered = repo.kind !== "tangled" && repo.kind !== "radicle";

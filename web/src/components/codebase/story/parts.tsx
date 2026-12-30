@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { CodebaseStory, StoryPerson, StoryQuote, StoryReason } from "../../../../../shared/codebase/index.js";
+import { asShown, type CodebaseStory, type StoryPerson, type StoryQuote, type StoryReason } from "../../../../../shared/codebase/index.js";
 import { lookup, type StoryLookup } from "../../../keating/codebase/story";
 import { CodeProse } from "../CodeProse";
 import { useDesk } from "../desk";
@@ -36,14 +36,15 @@ export function Parts({ paths }: { paths: readonly string[] }) {
 
 /** Words out of the record. A document in the repository opens beside its lines; anything else opens where it was written. */
 export function Quote({ quote }: { quote: StoryQuote }) {
+	const { source: id, ...words } = quote;
 	const { source, person } = useStory();
 	const { open, now } = useDesk();
-	const from = source(quote.source);
+	const from = source(id);
 	if (!from) return null;
 	const { citation } = from;
 	// The heading of a README is the name of the project, which is no help under words about it.
 	const title = citation && /(?:^|\/)readme[^/]*$/i.test(citation.path) ? "README" : from.title;
-	return <WrittenWords text={quote.text} title={title} url={from.url} date={from.date} by={from.by ? person(from.by)?.name : undefined} now={now} open={citation && (() => open(citation))} />;
+	return <WrittenWords {...words} title={title} url={from.url} date={from.date} by={from.by ? person(from.by)?.name : undefined} now={now} open={citation && (() => open(citation))} />;
 }
 
 /**
@@ -52,7 +53,7 @@ export function Quote({ quote }: { quote: StoryQuote }) {
  */
 export function Because({ reason, full = false }: { reason: StoryReason; full?: boolean }) {
 	const [said] = reason.quotes;
-	if (!full && said) return <p className="cs-because cs-said"><q><Written text={said.text} /></q></p>;
+	if (!full && said) return <p className="cs-because cs-said"><q><Written text={asShown(said)} /></q></p>;
 	return <div className="cs-because">
 		<p><CodeProse text={reason.text} /> {reason.basis === "inferred" && <em className="cs-guess" title="Keating found no reason in what was written. This is what the change itself suggests.">Keating’s guess</em>}</p>
 		{full && reason.quotes.map((quote) => <Quote key={quote.text} quote={quote} />)}

@@ -4,8 +4,8 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, w
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  checkCitation, CODEBASE_ANALYSER_VERSION, GALLERY_PICKS, galleryFolder, isGalleryCatalogue, isStoryOf, STORY_SCHEMA_VERSION, validateCodebaseCourse, validateCodebaseIndex, validateCodebaseStory, validateCodebaseTour, validateQuestionBank,
-  type CodebaseIndex, type CodebaseStory, type CodebaseTour, type FetchLike, type GalleryCatalogue, type GalleryPick, type QuestionBank,
+  checkCitation, CODEBASE_ANALYSER_VERSION, courseLessons, GALLERY_PICKS, galleryFolder, isGalleryCatalogue, isStoryOf, STORY_SCHEMA_VERSION, validateCodebaseCourse, validateCodebaseIndex, validateCodebaseStory, validateCodebaseTour, validateQuestionBank,
+  type CodebaseCourse, type CodebaseIndex, type CodebaseStory, type CodebaseTour, type FetchLike, type GalleryCatalogue, type GalleryPick, type QuestionBank,
 } from "../shared/codebase/index.js";
 import { buildGallery } from "../scripts/build-codebase-gallery.js";
 import { madeGitHub, type MadeHub } from "./fixtures/codebase/made-github.js";
@@ -53,7 +53,7 @@ describe("building the gallery", () => {
       const [index, tour, questions, course] = ["index", "tour", "questions", "course"].map((name) => read(`${folder}/${name}.json`));
       expect([validateCodebaseIndex(index), validateCodebaseTour(tour), validateQuestionBank(questions), validateCodebaseCourse(course)]).toEqual([true, true, true, true]);
       expect(new Set([index, tour, questions, course].map((document) => (document as CodebaseIndex).repo.sha))).toEqual(new Set([entry.sha]));
-      expect(entry).toMatchObject({ stops: (tour as CodebaseTour).stops.length, questions: (questions as QuestionBank).questions.length, files: (index as CodebaseIndex).stats.analysedFiles });
+      expect(entry).toMatchObject({ questions: (questions as QuestionBank).questions.length, files: (index as CodebaseIndex).stats.analysedFiles });
     }
     expect(list().repositories[0]).toMatchObject({ ...JOTTER, description: "Short notes, found again by word", sha: hub.idOf(0), committedAt: "2026-11-01T10:00:00Z", defaultBranch: "main" });
     expect(read<CodebaseStory>("acme/jotter/story.json")).toMatchObject({ schemaVersion: STORY_SCHEMA_VERSION, repo: { sha: hub.idOf(0) }, readAt: "2026-12-29T10:00:00.000Z" });
@@ -157,6 +157,26 @@ describe("building the gallery", () => {
     expect(read<CodebaseStory>("acme/jotter/story.json").repo.sha).toBe(hub.idOf(1));
   });
 
+  test("asks in the last unit about a small change that its history holds", async () => {
+    const rank = "src/search/rank.ts";
+    const before = { ...NOTES, [rank]: NOTES[rank]!.replace("hits * 10", "hits * 5") };
+    const { build, read, root, hub } = gallery(jotter({ givesPatches: true, commits: [
+      { message: "Keep notes", on: "2026-11-01T10:00:00Z", files: before },
+      { message: "Let the number of matches count for more", on: "2026-11-02T10:00:00Z", files: NOTES },
+      { message: "docs: say how to install it", on: "2026-11-03T10:00:00Z", files: { ...NOTES, "docs/install.md": "# Install\n" } },
+    ] }));
+    const asked = () => courseLessons(read<CodebaseCourse>("acme/jotter/course.json")).flatMap(({ lesson }) => lesson.activities).flatMap((one) => one.kind === "change" ? [one.change] : []);
+    const { said } = await build();
+    expect(said[0]).toContain(`asks about ${hub.idOf(1).slice(0, 7)}`);
+    expect(asked()).toMatchObject([{ from: hub.idOf(0), to: hub.idOf(1), title: "Let the number of matches count for more" }]);
+    expect(asked()[0]!.files.filter(({ touched }) => touched).map(({ path }) => path)).toEqual([rank]);
+    // It stays when the course is made again and the history is not at hand.
+    const first = asked();
+    rmSync(join(root, "cache"), { recursive: true });
+    await build();
+    expect(asked()).toEqual(first);
+  });
+
   test("publishes nothing whose licence is another than the list says, and goes on with the rest", async () => {
     const state = jotter();
     const { build, root, list, hub } = gallery(state);
@@ -200,7 +220,7 @@ describe("the gallery that is published", () => {
     expect({ made: index.analyser, sha: index.repo.sha, name: index.repo.name, owner: index.repo.owner, license: index.license?.spdx }).toEqual({ made: CODEBASE_ANALYSER_VERSION, sha: entry.sha, name: entry.name, owner: entry.owner, license: entry.license });
     const places = [...tour.stops, ...questions.questions.flatMap(({ citations }) => citations)].map(({ path, startLine, endLine }) => checkCitation(index, { path, startLine, endLine }));
     expect(places.filter(({ ok }) => !ok)).toEqual([]);
-    expect([tour.stops.length, questions.questions.length]).toEqual([entry.stops, entry.questions]);
+    expect(questions.questions.length).toBe(entry.questions);
     // Who made it and why can be read on every forge.
     const story = read<CodebaseStory>(`${folder}/story.json`);
     expect([validateCodebaseStory(story), isStoryOf(index, story), story.repo.sha]).toEqual([true, true, entry.sha]);

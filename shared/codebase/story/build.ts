@@ -3,7 +3,7 @@
  * the same index, files and history always give the same document, with no
  * network and no model, and it works on whatever was read, down to one commit.
  */
-import { STORY_SCHEMA_VERSION, type CodebaseStory, type RepositoryHistory } from "../story-types.js";
+import { STORY_SCHEMA_VERSION, type CodebaseStory, type RepositoryHistory, type StoryReason } from "../story-types.js";
 import type { CodebaseIndex, FileTexts } from "../types.js";
 import { compareText } from "../hash.js";
 import { gather, type Material } from "./changes.js";
@@ -30,7 +30,7 @@ export function buildStory(index: CodebaseIndex, files: FileTexts, history: Repo
   const material = gather(index, files, pastOfFolder(index, history));
   const { people } = material;
   const sources = createSources({ personOf: (name, handle) => people.find(name, handle)?.id ?? null, cite: { index, files } });
-  const changelogs = readChangelogs(files, homeOf(index.repo));
+  const changelogs = readChangelogs(files, homeOf(history.home ?? index.repo));
   const decisions = readDecisions(files);
 
   const releases = findReleases(material, changelogs);
@@ -52,20 +52,26 @@ export function buildStory(index: CodebaseIndex, files: FileTexts, history: Repo
   const byId = new Map([...people.all].map((one) => [one.id, one]));
   for (const { by } of kept) { const one = by ? byId.get(by) : undefined; if (one) named.add(one); }
 
+  /* Only here is everything that was quoted at hand, and all of what it was quoted from. */
+  const { marked } = sources;
+  const explained = <T extends { reasons: StoryReason[] }>(one: T): T => ({ ...one, reasons: one.reasons.map((reason) => ({ ...reason, quotes: reason.quotes.map(marked) })) });
+
   return {
     schemaVersion: STORY_SCHEMA_VERSION,
     repo: { owner: index.repo.owner, name: index.repo.name, sha: index.repo.sha },
     ...(index.repo.subpath ? { folder: index.repo.subpath } : {}),
     readAt: new Date(history.readAt).toISOString(),
     coverage: coverageOf(material, unsaid(index, purpose.length > 0, takingPart.guide !== null)),
-    purpose,
+    purpose: purpose.map(marked),
     people: [...named].sort((a, b) => a.first - b.first || compareText(a.id, b.id)).map((one) => roles.describe(one, keepers.has(one))),
     sources: kept,
-    eras, moments,
-    threads,
-    pulse, direction,
+    eras,
+    moments: moments.map((moment) => ({ ...explained(moment), problem: moment.problem && marked(moment.problem), turnedDown: moment.turnedDown.map(marked) })),
+    threads: threads.map(explained),
+    pulse,
+    direction: { ...direction, planned: direction.planned.map(marked) },
     foundations: readFoundations(index, files),
-    takingPart,
+    takingPart: { ...takingPart, decisions: takingPart.decisions && marked(takingPart.decisions) },
   };
 }
 

@@ -33,8 +33,8 @@ export interface GalleryEntry extends GalleryPick {
   files: number;
   lines: number;
   modules: number;
-  /** Tour stops and questions in the published snapshot. */
-  stops: number;
+  /** Units of its course, those that its story brings among them, and questions about its code. */
+  units: number;
   questions: number;
 }
 
@@ -115,7 +115,7 @@ const catalogue = shape({
     owner: nullable(text(300)), name: text(255),
     description: text(500), reason: text(300), teaches: list(text(60), 4, 2), license: (value) => typeof value === "string" && value.length <= 64 && /^[A-Za-z0-9.+-]+(?: OR [A-Za-z0-9.+-]+)*$/.test(value),
     sha: isCommitId, committedAt: nullable(isTimestamp), defaultBranch: text(255), languages: list(languageShare, 4),
-    files: integer(), lines: integer(), modules: integer(), stops: integer(), questions: integer(),
+    files: integer(), lines: integer(), modules: integer(), units: integer(), questions: integer(),
   }, { kind: oneOf(["tangled", "radicle"]), id: text(100) }), 200),
 });
 
