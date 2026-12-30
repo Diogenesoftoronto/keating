@@ -8,6 +8,7 @@
 pub mod anki;
 pub mod cards;
 pub mod deeds;
+pub mod forget;
 pub mod goals;
 pub mod homework;
 pub mod merge;

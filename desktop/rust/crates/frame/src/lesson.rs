@@ -412,7 +412,7 @@ impl Lesson {
             let saved = store.learning().save_remarks(session.messages(), session.id(), title).await;
             if let Err(failure) = saved {
                 // Every save reads all messages again.
-                eprintln!("keating: the remarks in a lesson were not saved: {failure}");
+                keating_core::note!("the remarks in a lesson were not saved: {failure}");
             }
         });
     }
@@ -494,7 +494,7 @@ impl Lesson {
         let (store, session) = (cx.keating().store.clone(), self.id().to_owned());
         async move {
             if let Err(failure) = store.learning().end_visit(Some(&session)).await {
-                eprintln!("keating: the end of a visit was not saved: {failure}");
+                keating_core::note!("the end of a visit was not saved: {failure}");
             }
         }
     }
@@ -583,7 +583,7 @@ impl Lessons {
                 session = about(session, subject);
             }
             Ok(Some(cx.update(|cx| {
-                let model = session.model().and_then(|saved| crate::models::of_lesson(&saved, &servers));
+                let model = session.model().and_then(|saved| crate::models::of_lesson(&saved, &servers, cx));
                 let model = model.or_else(|| crate::models::chosen(cx).map(|(model, _)| model));
                 let thinking = session.thinking_level();
                 // Without anybody to ask it can still be read. `find_models` gives it a model later.

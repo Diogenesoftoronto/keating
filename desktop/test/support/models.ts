@@ -2,6 +2,7 @@
  * The providers and models that the web app offers before it has asked anybody
  * for news: `desktop/contract/models.json`. The Rust app reads that file.
  */
+import { readFileSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { MODEL_FAMILIES } from "../../../packages/runtime-config/src/index.js";
 import { contractDirectory } from "./contract.js";
@@ -66,6 +67,15 @@ export function writeProviders(providers: ProviderEntry[]): string {
     `    ${JSON.stringify(head).slice(0, -1)}, "models": [\n${models.map((model) => `      ${JSON.stringify(model)}`).join(",\n")}\n    ]}`;
   const about = "The providers and models that the web app offers, in the order of its picker. Written by desktop/scripts/record-models.ts.";
   return `{\n  "about": ${JSON.stringify(about)},\n  "providers": [\n${providers.map(entry).join(",\n")}\n  ]\n}\n`;
+}
+
+export const offlineModelsPath = `${contractDirectory}offline-models.json`;
+
+/** The list of the models that run on this computer, with what the web app knows of each. The rest stays. */
+export async function writeOfflineModels(): Promise<string> {
+  const { DESKTOP_OFFLINE_MODELS } = await load("src/lib/desktop-offline.ts");
+  const list = JSON.parse(readFileSync(offlineModelsPath, "utf8"));
+  return `${JSON.stringify({ ...list, models: DESKTOP_OFFLINE_MODELS }, null, 2)}\n`;
 }
 
 export const serversPath = `${contractDirectory}servers.json`;

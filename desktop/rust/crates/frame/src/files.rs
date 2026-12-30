@@ -55,7 +55,7 @@ pub fn choose_new_file(name: &str, cx: &mut App) -> Task<Result<Option<PathBuf>>
 }
 
 fn no_window(cause: impl std::fmt::Display, way_out: &str) -> Failure {
-    eprintln!("keating: the system showed no window for files: {cause}");
+    keating_core::note!("the system showed no window for files: {cause}");
     told(format!("The system could not open its window for files. {way_out}"))
 }
 

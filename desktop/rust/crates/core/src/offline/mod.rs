@@ -1,16 +1,12 @@
-//! The tutors and judges that run on this computer. Only one works at a time:
-//! two large models together would not fit into the memory of most computers.
+//! The tutors that run on this computer. Only one works at a time: two large models together would not fit into the
+//! memory of most computers.
 
-use std::{
-    path::PathBuf,
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
-};
+use std::{collections::BTreeMap, path::PathBuf, sync::Arc, time::Duration};
 
+use futures_util::future::join_all;
+use reqwest::Client;
 use serde::Serialize;
-use serde_json::{Map, Value, json};
+use tokio::{sync::Mutex, time::timeout};
 
 use crate::{
     environment::{self, Environment},
@@ -20,25 +16,36 @@ use crate::{
 mod activity;
 mod bonsai;
 pub mod catalogue;
+mod computer;
 mod download;
+#[cfg(all(feature = "fake", unix))]
+pub mod fake;
+mod files;
 mod litert;
-mod memory;
 mod program;
 pub mod request;
 
 use bonsai::Bonsai;
-use catalogue::CATALOGUE;
-use litert::LiteRt;
+use catalogue::{CATALOGUE, Catalogue};
+use litert::{LiteRt, Runner};
 use request::{LabelRequest, TutorRequest};
 
 /// What a learner reads when the real cause belongs in the log.
 pub const FAILED: &str = "The offline tutor could not complete the request.";
+pub const MISSING: &str = "This tutor is not on your computer yet. Download it first.";
+pub const DAMAGED: &str = "The downloaded tutor is damaged. Download it again.";
 const ANSWER_CANCELLED: &str = "Offline generation cancelled.";
+const TOO_LONG: &str = "Offline tutor exceeded its time or response limit.";
+/// So long the app waits for the tutors when it closes.
+const GOODBYE_LIMIT: Duration = Duration::from_secs(5);
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+/// Gets the next piece of an answer.
+pub type Hear<'a> = &'a mut (dyn FnMut(&str) + Send);
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OfflineStatus {
-    /// The model could run on this computer.
+    /// The tutor could run on this computer.
     pub available: bool,
     pub installed: bool,
     pub downloading: bool,
@@ -47,14 +54,9 @@ pub struct OfflineStatus {
     pub generating: bool,
     pub downloaded_bytes: u64,
     pub total_bytes: u64,
+    /// Why the tutor cannot be used, for the learner.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
-}
-
-/// Julia, the judge that runs in the host process.
-pub trait Julia: Send + Sync {
-    /// `operation` is the part after `julia.` in the contract.
-    fn call(&self, operation: &'static str, params: Value) -> impl Future<Output = Result<Value>> + Send;
 }
 
 pub struct Settings {
@@ -63,176 +65,133 @@ pub struct Settings {
     /// The program `keating-offline`.
     pub runner: PathBuf,
     /// The first tutor, in an edition that brings it along.
-    pub bundled: Option<PathBuf>,
+    pub bundled: PathBuf,
     /// The app's own environment. The tutors get only the listed part.
     pub environment: Environment,
 }
 
-pub struct OfflineModels<J> {
-    mini: Arc<LiteRt>,
-    gemma: Arc<LiteRt>,
+/// The offline tutors, by their ids in the catalogue. All clones are the same tutors.
+#[derive(Clone)]
+pub struct Offline(Arc<Tutors>);
+
+struct Tutors {
+    lite_rt: BTreeMap<String, Arc<LiteRt>>,
+    bonsai_id: String,
     bonsai: Arc<Bonsai>,
-    julia: J,
-    busy: AtomicBool,
+    /// Held by the one that works. Whoever comes meanwhile waits in line.
+    turn: Mutex<()>,
 }
 
-enum Model<'a> {
+enum Tutor<'a> {
     LiteRt(&'a Arc<LiteRt>),
     Bonsai(&'a Arc<Bonsai>),
-    Julia,
 }
 
-/// Holds the computer for one model.
-struct Turn<'a>(&'a AtomicBool);
-
-impl Drop for Turn<'_> {
-    fn drop(&mut self) {
-        self.0.store(false, Ordering::SeqCst);
+impl Offline {
+    pub fn new(settings: Settings) -> Result<Self> {
+        Ok(Self::with(&CATALOGUE, settings, download::client()?, download::local_client()?, computer::memory()))
     }
-}
 
-impl<J: Julia> OfflineModels<J> {
-    pub fn new(settings: Settings, julia: J) -> Result<Self> {
+    fn with(catalogue: &Catalogue, settings: Settings, client: Client, local: Client, memory: u64) -> Self {
         let environment = environment::inherited(&settings.environment);
-        let (client, local) = (download::client()?, download::local_client()?);
-        let lite_rt = |id: &str, bundled| {
-            LiteRt::new(litert::Settings {
-                model: CATALOGUE.lite_rt[id].clone(),
-                folder: settings.folder.clone(),
-                runner: settings.runner.clone(),
-                bundled,
-                environment: environment.clone(),
-                client: client.clone(),
-            })
-        };
-        Ok(Self {
-            mini: lite_rt(&CATALOGUE.tutors[0], settings.bundled.clone()),
-            gemma: lite_rt(&CATALOGUE.tutors[1], None),
-            bonsai: Bonsai::new(bonsai::Settings {
-                files: CATALOGUE.bonsai.clone(),
+        let runner = Arc::new(Runner::new(settings.runner, environment.clone(), catalogue.runner.identity.clone()));
+        let lite_rt = catalogue.lite_rt.iter().map(|(id, model)| {
+            let bundled = (*id == catalogue.tutors[0]).then(|| settings.bundled.clone());
+            let tutor = LiteRt::new(model.clone(), &settings.folder, bundled, runner.clone(), client.clone());
+            (id.clone(), Arc::new(tutor))
+        });
+        Self(Arc::new(Tutors {
+            lite_rt: lite_rt.collect(),
+            bonsai_id: catalogue.bonsai.id.clone(),
+            bonsai: Arc::new(Bonsai::new(bonsai::Settings {
+                files: catalogue.bonsai.clone(),
                 folder: settings.folder.join("bonsai-2-27b"),
-                environment: environment.clone(),
-                client: client.clone(),
+                environment,
+                client,
                 local,
-                memory: memory::total(),
-            }),
-            julia,
-            busy: AtomicBool::new(false),
-        })
+                memory,
+            })),
+            turn: Mutex::default(),
+        }))
     }
 
-    /// Does what `desktop/contract` lists under `keatingOffline`.
-    pub async fn call(&self, method: &str, params: &Map<String, Value>) -> Result<Value> {
-        let done = |outcome: Result<()>| outcome.map(|()| Value::Null);
-        let request = || params.get("request").unwrap_or(&Value::Null);
-        // Like the first version of the app, which had one model and no names.
-        let model = || self.model(params.get("modelId").and_then(Value::as_str));
-        match method {
-            "status" => match model()? {
-                Model::LiteRt(model) => Ok(json!(model.status().await?)),
-                Model::Bonsai(model) => Ok(json!(model.status().await?)),
-                Model::Julia => self.julia.call("status", json!({})).await,
-            },
-            "download" => match model()? {
-                Model::LiteRt(model) => done(model.download().await),
-                Model::Bonsai(model) => done(model.download().await),
-                Model::Julia => self.julia.call("download", json!({})).await,
-            },
-            "cancelDownload" => {
-                match model()? {
-                    Model::LiteRt(model) => model.cancel_download().await,
-                    Model::Bonsai(model) => model.cancel_download().await,
-                    Model::Julia => drop(self.julia.call("cancelDownload", json!({})).await?),
-                }
-                Ok(Value::Null)
-            }
-            "remove" => match model()? {
-                Model::LiteRt(model) => done(model.remove().await),
-                Model::Bonsai(model) => done(model.remove().await),
-                Model::Julia => self.julia.call("remove", json!({})).await,
-            },
-            "generate" => self.generate(request()).await.map(Value::from),
-            "cancelGeneration" => {
-                tokio::join!(self.mini.cancel_answer(), self.gemma.cancel_answer(), self.bonsai.cancel_answer());
-                Ok(Value::Null)
-            }
-            "scoreLabels" => self.score(request()).await,
-            "cancelScoring" => {
-                let id = params.get("requestId").and_then(Value::as_str).unwrap_or_default();
-                let (julia, ()) = tokio::join!(
-                    self.julia.call("cancelScoring", json!({ "requestId": id })),
-                    self.mini.cancel_scoring(id)
-                );
-                julia.map(|_| Value::Null)
-            }
-            "unloadJudgement" => self.julia.call("unload", json!({})).await,
-            _ => Err(told("Unknown offline tutor operation.")),
+    fn tutor(&self, id: &str) -> Result<Tutor<'_>> {
+        let bonsai = (id == self.0.bonsai_id).then_some(Tutor::Bonsai(&self.0.bonsai));
+        let tutor = self.0.lite_rt.get(id).map(Tutor::LiteRt).or(bonsai);
+        tutor.ok_or_else(|| told("Unknown offline model."))
+    }
+
+    /// What is known at a glance: a file counts by its size until its tutor is used.
+    pub async fn status(&self, id: &str) -> Result<OfflineStatus> {
+        match self.tutor(id)? {
+            Tutor::LiteRt(tutor) => tutor.status().await,
+            Tutor::Bonsai(tutor) => tutor.status().await,
         }
     }
 
-    fn model(&self, id: Option<&str>) -> Result<Model<'_>> {
-        match id.unwrap_or(&CATALOGUE.tutors[0]) {
-            id if id == CATALOGUE.tutors[0] => Ok(Model::LiteRt(&self.mini)),
-            id if id == CATALOGUE.tutors[1] => Ok(Model::LiteRt(&self.gemma)),
-            id if id == CATALOGUE.bonsai.id => Ok(Model::Bonsai(&self.bonsai)),
-            id if id == CATALOGUE.julia.id => Ok(Model::Julia),
-            _ => Err(told("Unknown offline model.")),
+    /// Returns when everything is here. The download goes on when nobody waits for it, and goes on from where it was
+    /// after a pause.
+    pub async fn download(&self, id: &str) -> Result<()> {
+        match self.tutor(id)? {
+            Tutor::LiteRt(tutor) => tutor.download().await,
+            Tutor::Bonsai(tutor) => tutor.download().await,
         }
     }
 
-    fn take_turn(&self) -> Option<Turn<'_>> {
-        (!self.busy.swap(true, Ordering::SeqCst)).then(|| Turn(&self.busy))
+    pub async fn pause(&self, id: &str) -> Result<()> {
+        match self.tutor(id)? {
+            Tutor::LiteRt(tutor) => tutor.activity.cancel_download().await,
+            Tutor::Bonsai(tutor) => tutor.activity.cancel_download().await,
+        }
+        Ok(())
     }
 
-    async fn generate(&self, request: &Value) -> Result<String> {
-        let mut fields = request.as_object().cloned().ok_or_else(|| told("Invalid offline tutor request."))?;
-        let model = fields.shift_remove("modelId");
-        let model = match &model {
-            None => self.model(None)?,
-            Some(Value::String(id)) => self.model(Some(id))?,
-            Some(_) => return Err(told("Unknown offline model.")),
-        };
-        let _turn = self.take_turn().ok_or_else(|| told("Offline tutor is busy."))?;
-        let request = TutorRequest::read(&Value::Object(fields));
-        match model {
-            Model::Julia => Err(told("Julia answers typed decisions; choose a tutor model for chat.")),
-            Model::LiteRt(model) => {
-                let request = request?;
-                self.bonsai.unload().await;
-                self.unload_julia().await;
-                model.answer(&request).await
+    pub async fn remove(&self, id: &str) -> Result<()> {
+        match self.tutor(id)? {
+            Tutor::LiteRt(tutor) => tutor.remove().await,
+            Tutor::Bonsai(tutor) => tutor.remove().await,
+        }
+    }
+
+    /// Dropping the future stops the answer.
+    pub async fn answer(&self, id: &str, request: &TutorRequest, hear: Hear<'_>) -> Result<String> {
+        let tutor = self.tutor(id)?;
+        let _turn = self.0.turn.lock().await;
+        match tutor {
+            Tutor::LiteRt(tutor) => {
+                self.0.bonsai.unload().await;
+                tutor.answer(request, hear).await
             }
-            Model::Bonsai(model) => {
-                let request = request?;
-                self.unload_julia().await;
-                model.answer(&request).await
-            }
+            Tutor::Bonsai(tutor) => tutor.answer(request, hear).await,
         }
     }
 
-    /// A tutor can answer without the host process, so a failure there does not stop it.
-    async fn unload_julia(&self) {
-        if let Err(problem) = self.julia.call("unload", json!({})).await {
-            eprintln!("keating: Julia could not be unloaded: {problem}");
-        }
+    /// The judge's opinion. Whatever goes wrong means that it has none, and so does a tutor that is at work: nobody
+    /// should wait for a judge.
+    pub async fn score(&self, request: &LabelRequest) -> Option<Vec<f64>> {
+        let judge = self.0.lite_rt.get(&request.model)?;
+        let _turn = self.0.turn.try_lock().ok()?;
+        self.0.bonsai.unload().await;
+        judge.score(request).await
     }
 
-    /// Null means that the judge has no opinion.
-    async fn score(&self, request: &Value) -> Result<Value> {
-        let Some(_turn) = self.take_turn() else { return Ok(Value::Null) };
-        if request.get("modelId").and_then(Value::as_str) == Some(&CATALOGUE.julia.id) {
-            self.bonsai.unload().await;
-            return self.julia.call("scoreLabels", json!({ "request": request })).await;
-        }
-        let request = LabelRequest::read(request)?;
-        self.bonsai.unload().await;
-        self.unload_julia().await;
-        let scores = self.mini.score(&request).await;
-        Ok(scores.map_or(Value::Null, |scores| json!({ "modelId": request.model, "negativeLogLikelihoods": scores })))
-    }
-
-    /// Ends every download and every program. Julia ends with the host process.
+    /// Ends every download and every program for good.
     pub async fn stop(&self) {
-        tokio::join!(self.mini.stop(), self.gemma.stop(), self.bonsai.stop());
+        let lite_rt = join_all(self.0.lite_rt.values().map(|tutor| tutor.activity.close()));
+        let ending = async { tokio::join!(lite_rt, self.0.bonsai.stop()) };
+        if timeout(GOODBYE_LIMIT, ending).await.is_err() {
+            crate::note!("the offline tutors did not end in time.");
+        }
     }
+}
+
+/// For the learner: "1.55 GB", "620 MB".
+pub fn size_in_words(bytes: u64) -> String {
+    let (size, unit) = match bytes as f64 {
+        bytes if bytes >= 1e9 => (bytes / 1e9, "GB"),
+        bytes if bytes >= 1e6 => (bytes / 1e6, "MB"),
+        bytes => (bytes / 1e3, "KB"),
+    };
+    let decimals = if size >= 100.0 { 0 } else { 2 };
+    format!("{size:.decimals$} {unit}")
 }

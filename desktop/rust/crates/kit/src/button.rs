@@ -31,6 +31,7 @@ enum Kind {
 pub struct Button {
     id: ElementId,
     label: SharedString,
+    name: Option<SharedString>,
     kind: Kind,
     glyph: Option<Glyph>,
     after: Option<Glyph>,
@@ -38,6 +39,8 @@ pub struct Button {
     is_wide: bool,
     is_disabled: bool,
     is_open: bool,
+    /// Whether what it shows is open. Nothing for a button that shows nothing.
+    expanded: Option<bool>,
     focus: Option<FocusHandle>,
     on_click: Option<OnClick>,
 }
@@ -46,6 +49,7 @@ pub fn button(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Butto
     Button {
         id: id.into(),
         label: label.into(),
+        name: None,
         kind: Kind::Outline,
         glyph: None,
         after: None,
@@ -53,6 +57,7 @@ pub fn button(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Butto
         is_wide: false,
         is_disabled: false,
         is_open: false,
+        expanded: None,
         focus: None,
         on_click: None,
     }
@@ -83,6 +88,12 @@ impl Button {
         self
     }
 
+    /// What a screen reader says, when the words alone do not tell which of several such buttons this is.
+    pub fn named(mut self, name: impl Into<SharedString>) -> Self {
+        self.name = Some(name.into());
+        self
+    }
+
     pub fn small(mut self) -> Self {
         self.is_small = true;
         self
@@ -102,6 +113,13 @@ impl Button {
     /// An icon behind the words, such as the arrow of a menu.
     pub fn after(mut self, glyph: Glyph) -> Self {
         self.after = Some(glyph);
+        self
+    }
+
+    /// Shows and hides something that stands below it. An arrow says which.
+    pub fn expanded(mut self, is_open: bool) -> Self {
+        self.expanded = Some(is_open);
+        self.glyph = Some(if is_open { Glyph::Chev } else { Glyph::Chevr });
         self
     }
 
@@ -149,7 +167,7 @@ impl RenderOnce for Button {
         let picture = |glyph| icon(glyph).inverse(self.kind == Kind::Primary);
         let hover = if self.is_open { of.wash } else { fill };
         base::Button::new(self.id)
-            .accessibility_label(self.label.clone())
+            .accessibility_label(self.name.unwrap_or_else(|| self.label.clone()))
             .disabled(self.is_disabled)
             .styles(|styles| styles.disabled(|style| style.opacity(0.45)))
             .group(HOST)
@@ -168,6 +186,7 @@ impl RenderOnce for Button {
             .when_some(lift, |this, lift| this.hover(|style| style.lifted(lift)).active(|style| style.shadow_none()))
             .focus_visible(|style| style.focus_line(cx))
             .when_some(self.focus, |this, focus| this.track_focus(&focus))
+            .when_some(self.expanded, |this, is_open| this.aria_expanded(is_open))
             .when_some(self.on_click, |this, act| this.on_click(act))
             .children(self.glyph.map(picture))
             .child(self.label)

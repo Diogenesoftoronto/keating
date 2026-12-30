@@ -75,6 +75,15 @@ pub fn go_back(window: &mut Window, cx: &mut App) {
     }
 }
 
+/// Says what the screen shows now, when it went on by itself. The way back then leads there.
+pub fn stay(detail: impl Into<SharedString>, cx: &mut App) {
+    if let Some(shell) = cx.keating().shell.upgrade() {
+        let detail = detail.into();
+        // The caller may be drawn by the shell just now.
+        cx.defer(move |cx| shell.update(cx, |shell, _| shell.stay(detail)));
+    }
+}
+
 /// Leaves a page that the learner is done with: back to where they came from, or to this place when they came from
 /// nowhere.
 pub fn leave(otherwise: Place, window: &mut Window, cx: &mut App) {

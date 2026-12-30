@@ -19,9 +19,9 @@ use tokio_util::sync::CancellationToken;
 use crate::{
     answer::Change,
     answers::{Answers, Boxed, Live, Step},
-    arguments, clock, history, network,
+    arguments, clock, history, network, offline,
     tool::{Call, Outcome, Tool, Trust},
-    trouble::Trouble,
+    trouble::{Kind, Trouble},
 };
 
 /// How often a tutor may use tools and think again before it must have answered.
@@ -36,6 +36,8 @@ const STOPPED: &str = "Response stopped";
 pub struct Brief {
     /// The system prompt.
     pub system: String,
+    /// The one for a small model on this computer. It can neither read so much nor use tools.
+    pub short: String,
     pub tools: Vec<Arc<dyn Tool>>,
 }
 
@@ -258,6 +260,10 @@ impl Lesson {
             if !state.take_waiting() {
                 state.stop = None;
                 let trouble = state.messages.last().and_then(Trouble::of_answer);
+                if let Some(trouble) = trouble.as_ref().filter(|trouble| trouble.kind != Kind::Aborted) {
+                    let status = trouble.status.map(|status| format!(", status {status}")).unwrap_or_default();
+                    keating_core::note!("an answer broke off: {} ({}{status})", trouble.title, state.model.provider());
+                }
                 state.tell(Event::Resting(trouble));
                 return;
             }
@@ -306,11 +312,13 @@ impl Lesson {
             let draft = Message::answer(&state.model, clock::now());
             state.draft = Some(draft.clone());
             state.tell(Event::Answering(draft));
+            let is_small = state.model.provider() == offline::ID;
+            let (system, tools) = if is_small { (&brief.short, &[][..]) } else { (&brief.system, &brief.tools[..]) };
             Step {
                 model: state.model.clone(),
-                system: brief.system.clone(),
+                system: system.clone(),
                 messages: history::for_model(&state.messages, &TimeZone::system()),
-                tools: brief.tools.iter().map(|tool| tool.text().clone()).collect(),
+                tools: tools.iter().map(|tool| tool.text().clone()).collect(),
                 thinking: state.thinking,
                 max_tokens: None,
                 temperature: None,

@@ -15,7 +15,7 @@ use reqwest::{Client, Method, StatusCode};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::{network::Key, notorganic, provider, search::Hosted};
+use crate::{network::Key, notorganic, offline, provider, search::Hosted};
 
 mod news;
 
@@ -119,8 +119,10 @@ pub fn provider(id: &str) -> Option<Arc<Provider>> {
 
 /// The models of a provider. The one for a new learner comes first.
 pub fn of(provider: &str) -> Arc<[Model]> {
-    if provider == notorganic::ID {
-        return notorganic::all_models().into();
+    match provider {
+        notorganic::ID => return notorganic::all_models().into(),
+        offline::ID => return offline::models(),
+        _ => {}
     }
     self::provider(provider).map(|provider| provider.models.clone()).unwrap_or_default()
 }
@@ -154,6 +156,12 @@ pub struct KeyCheck {
     pub sentence: &'static str,
 }
 
+impl KeyCheck {
+    pub fn unknown(sentence: &'static str) -> Self {
+        Self { is_accepted: None, sentence }
+    }
+}
+
 const KEY_LIMIT: Duration = Duration::from_secs(20);
 const SERVER_LIMIT: Duration = Duration::from_secs(20);
 
@@ -164,7 +172,7 @@ fn client(limit: Duration) -> Result<Client> {
 
 /// Tries a key for the provider of this model, with the cheapest question there is: which models it has.
 pub async fn check_key(model: &Model, key: &Key) -> KeyCheck {
-    let unknown = |sentence| KeyCheck { is_accepted: None, sentence };
+    let unknown = KeyCheck::unknown;
     let (Some(probe), Ok(client)) = (probe(model, key), client(KEY_LIMIT)) else {
         return unknown("This provider can't be checked automatically; send a message to try it.");
     };

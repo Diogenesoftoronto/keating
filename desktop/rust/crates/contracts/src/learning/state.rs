@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 
 use serde_json::{Map, Value, json};
 
-use super::{list, number, once, profile, sort_by_time, text};
+use super::{forget, list, number, once, profile, sort_by_time, text};
 use crate::{
     text::{cut, is_blank, trim},
     topic,
@@ -174,7 +174,7 @@ pub fn prioritize(state: &mut Value, kind: &str, target: &str, priority: &str, n
     state["studyPriorities"] = kept.into();
 }
 
-fn belief_key(belief: &Value) -> String {
+pub(super) fn belief_key(belief: &Value) -> String {
     format!("{}:{}", text(belief, "category"), text(belief, "value").to_lowercase())
 }
 
@@ -290,5 +290,6 @@ pub fn merge(ours: &Value, theirs: &Value) -> Value {
     if last > 0.0 {
         merged["lastSessionAt"] = crate::json::number(last);
     }
+    forget::join(&mut merged, &theirs);
     merged
 }

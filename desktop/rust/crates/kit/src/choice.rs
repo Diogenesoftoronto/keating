@@ -4,13 +4,16 @@ use std::rc::Rc;
 
 use gpui::{
     AnyElement, App, Axis, ElementId, Hsla, IntoElement, RenderOnce, SharedString, Window, base, div, prelude::*, px,
+    relative,
 };
 
 use crate::{
     ActiveLook as _,
+    button::button,
     dress::{BOLD, Dress as _, MEDIUM, SEMIBOLD},
     glyph::{Glyph, HOST, icon},
     look::rem,
+    menu::{Entry, item, menu},
     words::{hint, named},
 };
 
@@ -147,6 +150,7 @@ pub struct Segmented<T: Clone + PartialEq + 'static> {
     value: T,
     is_wide: bool,
     is_small: bool,
+    wraps: bool,
     on_change: OnChange<T>,
 }
 
@@ -164,6 +168,7 @@ pub fn segmented<T: Clone + PartialEq + 'static>(
         value,
         is_wide: false,
         is_small: false,
+        wraps: false,
         on_change: Rc::new(on_change),
     }
 }
@@ -177,6 +182,12 @@ impl<T: Clone + PartialEq + 'static> Segmented<T> {
 
     pub fn small(mut self) -> Self {
         self.is_small = true;
+        self
+    }
+
+    /// For alternatives of several words: as wide as its place, on as many lines as they need.
+    pub fn wrapping(mut self) -> Self {
+        (self.is_wide, self.wraps) = (true, true);
         self
     }
 }
@@ -200,8 +211,12 @@ impl<T: Clone + PartialEq + 'static> RenderOnce for Segmented<T> {
                 .gap(rem(0.2404))
                 .px(rem(if self.is_small { 0.2885 } else { 0.4327 }))
                 .py(rem(if self.is_small { 0.1442 } else { 0.2404 }))
-                .when(self.is_wide, |this| this.flex_1())
-                .when(index > 0, |this| this.border_l_1().border_color(of.line))
+                .when(self.is_wide && !self.wraps, |this| this.flex_1())
+                // A line around each, half of it under the frame, whatever ends up below what.
+                .when(self.wraps, |this| {
+                    this.flex_auto().min_w_0().border_1().border_color(of.line).mr(px(-1.0)).mb(px(-1.0)).text_center()
+                })
+                .when(index > 0 && !self.wraps, |this| this.border_l_1().border_color(of.line))
                 .cursor_pointer()
                 .text_color(if is_chosen { of.paper } else { of.ink_soft })
                 .when(is_chosen, |this| this.bg(of.ink).font_weight(BOLD))
@@ -225,10 +240,71 @@ impl<T: Clone + PartialEq + 'static> RenderOnce for Segmented<T> {
                     .overflow_hidden()
                     .framed(of.ink)
                     .mono(0.5048, cx)
-                    .whitespace_nowrap()
+                    .when(self.wraps, |this| this.flex_wrap().line_height(relative(1.3)))
+                    .when(!self.wraps, |this| this.whitespace_nowrap())
                     .children(parts),
             )
             .children(note.map(|note| hint(note, cx)))
+    }
+}
+
+/// One of several alternatives, in a menu. For a few short ones a [`segmented`] row shows them all at once.
+/// The hint of an alternative stands below it in the menu.
+#[derive(IntoElement)]
+pub struct Select<T: Clone + PartialEq + 'static> {
+    id: SharedString,
+    label: SharedString,
+    choices: Vec<Choice<T>>,
+    value: T,
+    is_disabled: bool,
+    on_change: OnChange<T>,
+}
+
+pub fn select<T: Clone + PartialEq + 'static>(
+    id: impl Into<SharedString>,
+    label: impl Into<SharedString>,
+    choices: impl IntoIterator<Item = Choice<T>>,
+    value: T,
+    on_change: impl Fn(T, &mut Window, &mut App) + 'static,
+) -> Select<T> {
+    Select {
+        id: id.into(),
+        label: label.into(),
+        choices: choices.into_iter().collect(),
+        value,
+        is_disabled: false,
+        on_change: Rc::new(on_change),
+    }
+}
+
+impl<T: Clone + PartialEq + 'static> Select<T> {
+    pub fn disabled(mut self, is_disabled: bool) -> Self {
+        self.is_disabled = is_disabled;
+        self
+    }
+}
+
+impl<T: Clone + PartialEq + 'static> RenderOnce for Select<T> {
+    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        let chosen = self.choices.iter().find(|choice| choice.value == self.value);
+        let words = chosen.map_or_else(|| "Choose".into(), |choice| choice.label.clone());
+        let trigger = button(ElementId::Name(format!("{} button", self.id).into()), words.clone())
+            .line()
+            .named(format!("{}: {words}", self.label))
+            .after(Glyph::Chev)
+            .disabled(self.is_disabled);
+        let entries = self.choices.into_iter().map(|choice| {
+            let (is_chosen, value, act) = (choice.value == self.value, choice.value, self.on_change.clone());
+            let mut entry = item(choice.label, move |window, cx| act(value.clone(), window, cx)).chosen(is_chosen);
+            if let Some(hint) = choice.hint {
+                entry = entry.description(hint);
+            }
+            if let Some(glyph) = choice.glyph {
+                entry = entry.glyph(glyph);
+            }
+            Entry::from(entry)
+        });
+        menu(self.id, self.label, trigger, entries.collect::<Vec<_>>())
     }
 }
 

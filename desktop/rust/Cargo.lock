@@ -4322,6 +4322,7 @@ dependencies = [
  "keating-kit",
  "keating-screen-lesson",
  "keating-screen-review",
+ "keating-screen-settings",
  "keating-store",
  "tempfile",
  "tokio",
@@ -4379,8 +4380,10 @@ dependencies = [
  "getrandom 0.4.4",
  "httparse",
  "keating-cases",
+ "keating-core",
  "libc",
  "pbkdf2",
+ "regex",
  "reqwest 0.13.6",
  "rustix",
  "secret-service",
@@ -4470,6 +4473,25 @@ dependencies = [
  "serde_json",
  "tempfile",
  "zip",
+]
+
+[[package]]
+name = "keating-screen-settings"
+version = "0.0.0"
+dependencies = [
+ "gpui-kit",
+ "keating-contracts",
+ "keating-core",
+ "keating-frame",
+ "keating-kit",
+ "keating-screen-lesson",
+ "keating-screen-settings",
+ "keating-store",
+ "keating-tutor",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "url",
 ]
 
 [[package]]
