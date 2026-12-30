@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 4.3.1
+
+### Codebase lessons and offline tutors
+
+- Learn a repository from its source, review changes and practise with quizzes in the browser or terminal. The [4.3.0 notes](#430) cover the new courses, papers, games and companion.
+- The release checks now run offline Pi sessions without inherited Node build flags. Linux desktop packaging includes the Vulkan loader needed to test the offline tutor.
+
 ## 4.3.0
 
 ### Learn a codebase
