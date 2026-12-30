@@ -102,6 +102,15 @@ impl Behind {
         self.exercise.as_ref()?.read(cx).work()
     }
 
+    /// The tutor can have changed the activity since the lesson read it. What the learner does next must come after
+    /// that.
+    pub fn catch_up(&self, revision: u64, cx: &mut Context<Self>) {
+        let is_old = self.work(cx).is_some_and(|work| work.document.revision < revision);
+        if let Some(exercise) = self.exercise.as_ref().filter(|_| is_old) {
+            exercise.update(cx, |exercise, cx| exercise.open(cx));
+        }
+    }
+
     pub fn act(&mut self, node: String, deed: Deed, sentence: String, cx: &mut Context<Self>) {
         self.trouble = None;
         if let Some(exercise) = &self.exercise {

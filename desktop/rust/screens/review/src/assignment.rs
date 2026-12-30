@@ -189,13 +189,19 @@ impl AssignmentView {
             submission: self.submission(entry, cx),
             notes: notes.collect(),
             attachments: self.files.read(cx).list().to_vec(),
-            ..TaskDraft::default()
+            saved_at: keating_contracts::time::format(now).unwrap_or_default(),
         };
         // A draft that the disk refuses is kept in memory and tried again, and the window says so.
         let task = &entry.task;
-        drop(cx.keating().store.tasks().keep(&entry.work.document.id, &task.id, task.round, draft));
+        drop(cx.keating().store.tasks().keep(&entry.work.document.id, &task.id, task.round, draft.clone()));
         (self.is_changed, self.saved_at) = (false, Some(now));
-        self.desk.update(cx, |desk, cx| desk.read_again(cx));
+        self.desk.update(cx, |desk, cx| {
+            // The learner can come back before it is read again.
+            if let Some(entry) = desk.homework.iter_mut().find(|entry| entry.key == self.key) {
+                entry.draft = Some(draft).filter(|draft| !draft.is_blank());
+            }
+            desk.read_again(cx);
+        });
     }
 
     fn act(&mut self, deed: Deed, sentence: String, cx: &mut Context<Self>) {

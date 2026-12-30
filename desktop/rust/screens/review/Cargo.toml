@@ -17,6 +17,7 @@ driver = ["keating-frame/driver"]
 base64 = "0.23.1"
 gpui.workspace = true
 jiff = "1"
+keating-activities.workspace = true
 keating-contracts.workspace = true
 keating-core.workspace = true
 keating-frame.workspace = true

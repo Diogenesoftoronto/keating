@@ -4454,6 +4454,7 @@ dependencies = [
  "base64 0.23.1",
  "gpui-kit",
  "jiff 1.1.1",
+ "keating-activities",
  "keating-contracts",
  "keating-core",
  "keating-frame",
@@ -4465,6 +4466,7 @@ dependencies = [
  "ruzstd",
  "serde",
  "serde_json",
+ "tempfile",
  "zip",
 ]
 

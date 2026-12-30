@@ -16,8 +16,10 @@ mod dues;
 mod editor;
 mod edits;
 mod facts;
+mod goals;
 mod package;
 mod parts;
+mod plan;
 mod round;
 mod screen;
 mod talk;
@@ -54,3 +56,9 @@ pub const ASSIGNMENT: &str = "assignment";
 
 /// A check that a lesson left open, with its id behind it.
 pub const CHECK: &str = "check";
+
+/// What the learner works towards, and their study plans.
+pub const GOALS: &str = "goals";
+
+/// One study plan, with the name of its document behind it.
+pub const PLAN: &str = "plan";

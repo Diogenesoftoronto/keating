@@ -38,6 +38,11 @@ pub fn day_and_time(moment: i64) -> String {
     shown.map(|moment| moment.strftime("%A %-d %B at %H:%M").to_string()).unwrap_or_default()
 }
 
+/// A date that the tutor wrote: `2026-12-01` as `Tuesday 1 December 2026`, everything else as it is.
+pub fn date_in_words(date: &str) -> String {
+    date.parse::<Date>().map_or_else(|_| date.to_owned(), |date| date.strftime("%A %-d %B %Y").to_string())
+}
+
 pub fn time_of_day(moment: i64) -> String {
     let shown = shown(moment, &TimeZone::system());
     shown.map(|moment| moment.strftime("%H:%M").to_string()).unwrap_or_default()
@@ -46,6 +51,12 @@ pub fn time_of_day(moment: i64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_the_date_of_a_goal() {
+        assert_eq!(date_in_words("2026-12-01"), "Tuesday 1 December 2026");
+        assert_eq!(date_in_words("the end of term"), "the end of term");
+    }
 
     #[test]
     fn says_when_work_is_wanted() {

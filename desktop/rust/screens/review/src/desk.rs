@@ -4,10 +4,11 @@
 use std::{collections::HashMap, time::Duration};
 
 use gpui::{App, AppContext as _, Context, Entity, Global, ScrollHandle, SharedString, Task, WeakEntity};
-use keating_contracts::learning::{cards::Deck, homework::Assignment, queue::Queue};
+use keating_contracts::learning::{cards::Deck, homework::Assignment, plans::Plan, queue::Queue};
 use keating_core::failure::Result;
 use keating_frame::{ActiveKeating as _, local, sentence, work};
 use keating_store::learning::VERIFICATIONS;
+use keating_tutor::plans::{self, Proposal};
 use serde_json::Value;
 
 /// So often the page looks at the clock: a card can become due while the learner looks at it.
@@ -30,6 +31,12 @@ pub struct Desk {
     pub checks: Vec<Value>,
     /// The work that lessons gave the learner. What needs them first comes first.
     pub homework: Vec<Assignment>,
+    /// What the learner works towards. Those that are reached come last.
+    pub goals: Vec<Value>,
+    /// The study plans of the lessons, the one that changed last first.
+    pub plans: Vec<Plan>,
+    /// Changes to a plan that wait for the learner.
+    pub proposals: Vec<Proposal>,
     pub is_read: bool,
     /// Why nothing could be read.
     pub failure: Option<SharedString>,
@@ -53,6 +60,9 @@ struct Read {
     checks: Vec<Value>,
     learner: Value,
     homework: Vec<Assignment>,
+    goals: Vec<Value>,
+    plans: Vec<Plan>,
+    proposals: Vec<Proposal>,
 }
 
 struct Shared(Entity<Desk>);
@@ -105,6 +115,9 @@ impl Desk {
                         checks: learning.all(VERIFICATIONS).await?,
                         learner: learning.learner_state().await?,
                         homework: store.homework(local).await?,
+                        goals: learning.goals().await?,
+                        plans: store.plans(local).await?,
+                        proposals: plans::waiting(&store),
                         now: learning.now(),
                     })
                 }
@@ -132,10 +145,12 @@ impl Desk {
     }
 
     fn take(&mut self, read: Read) {
-        let Read { now, decks, mut checks, learner, homework } = read;
+        let Read { now, decks, mut checks, learner, homework, mut goals, plans, proposals } = read;
+        goals.sort_by_key(|goal| goal["status"] == "completed");
         self.queue = Queue::new(&decks, &checks, &learner, now);
         checks.retain(|check| check["completed"] != true);
         (self.now, self.decks, self.checks, self.homework) = (now, decks, checks, homework);
+        (self.goals, self.plans, self.proposals) = (goals, plans, proposals);
         (self.is_read, self.failure) = (true, None);
     }
 

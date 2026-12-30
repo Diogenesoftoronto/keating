@@ -16,6 +16,7 @@ use keating_frame::{
     files::Chosen,
     stage::{Line, Play, Theatre, last_answer},
 };
+use keating_kit::{Choices, TextScale};
 use keating_tutor::answers::Step;
 use serde_json::{Value, json};
 
@@ -174,6 +175,7 @@ fn a_task_is_done_step_by_step_handed_in_and_answered() {
     theatre.studio.photograph_both(&stage, "review-31-assignment");
 
     // What is written stays when the learner looks at something else, also in the moment before it is saved.
+    theatre.studio.click(&stage, "Your submission");
     theatre.studio.write(&stage, " The Moon had moved on.");
     theatre.studio.click(&stage, "Back to what is coming up");
     sees(&mut theatre, &stage, "Assignment. Watch the water.");
@@ -200,6 +202,7 @@ fn a_task_is_done_step_by_step_handed_in_and_answered() {
     theatre.studio.click(&stage, "Save a copy of harbour.png");
     sees(&mut theatre, &stage, "harbour.png is saved as");
     assert_eq!(std::fs::read(copy).unwrap().len(), 40_000);
+    theatre.studio.click(&stage, "Dismiss");
     let lesson = theatre.memory.get("sessions", "tides").unwrap();
     let told = lesson["messages"].to_string();
     assert!(told.contains("Submit assignment: Watch the water") && told.contains("The Moon had moved on."), "{told}");
@@ -247,4 +250,17 @@ fn an_open_check_is_answered_in_the_lesson_it_came_from() {
     assert!(told.contains("My answer: The water there is pulled less than the Earth."), "{told}");
     // Its lesson was told. Whether it is done is for the learner to say.
     assert_eq!(theatre.memory.get("keating-db/verifications", "why").unwrap()["completed"], false);
+}
+
+#[test]
+fn an_assignment_fits_a_narrow_window_and_large_letters() {
+    let mut theatre = homework();
+    let stage = theatre.open(Place::at("review"), size(px(760.0), px(900.0)));
+    sees(&mut theatre, &stage, "Assignment. Watch the water.");
+    theatre.studio.photograph(&stage, "review-narrow-assignments");
+    theatre.studio.choose(&stage, Choices { text_scale: TextScale::Larger, ..Choices::default() });
+    tab_to(&mut theatre, &stage, "Start");
+    theatre.studio.press(&stage, "enter");
+    sees(&mut theatre, &stage, "Steps: 0 of 2 done");
+    theatre.studio.photograph(&stage, "review-large-assignment");
 }

@@ -7,7 +7,7 @@ use keating_kit::{
     tabs as kit_tabs, warning,
 };
 
-use crate::{DECKS, desk::Desk, screen::show, transfer};
+use crate::{DECKS, GOALS, desk::Desk, screen::show, transfer};
 
 /// `1 card`, `1,200 cards`.
 pub fn count(count: usize, thing: &str) -> String {
@@ -139,11 +139,14 @@ pub fn until(then: i64, now: i64) -> String {
 
 /// The way between the parts of this screen, and whatever stands beside it. A file that is dropped on it is imported.
 pub fn tabs(chosen: &'static str, desk: &Entity<Desk>, cx: &App) -> impl IntoElement + use<> {
-    let decks = choice(DECKS, "Decks").count(desk.read(cx).decks.len());
+    let read = desk.read(cx);
+    let decks = choice(DECKS, "Decks").count(read.decks.len());
+    let open = read.goals.iter().filter(|goal| goal["status"] != "completed").count();
+    let goals = choice(GOALS, "Goals and plans").count(open + read.plans.len());
     div().flex_none().bg(cx.colours().paper).child(kit_tabs(
         "review parts",
         "Parts of Coming up",
-        [choice("", "What is due"), decks],
+        [choice("", "What is due"), decks, goals],
         chosen,
         |place, window, cx| {
             show(place, window, cx);

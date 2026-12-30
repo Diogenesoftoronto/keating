@@ -1,6 +1,7 @@
 //! The screen as a learner uses it, with a store in memory and without a window.
 
 mod decks;
+mod goals;
 mod homework;
 mod round;
 
