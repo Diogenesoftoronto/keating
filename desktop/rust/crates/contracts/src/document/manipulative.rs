@@ -10,6 +10,7 @@ use crate::{
     fields::{Fields, any_text, are_distinct, id, list, number, one_of, record, some, text, whole, within},
     json,
     number::{self, round},
+    scale::Scale,
 };
 
 const MAX_TICKS: u64 = 40;
@@ -93,6 +94,73 @@ pub enum Symbol {
     Bug,
 }
 
+impl Symbol {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Dot => "dot",
+            Self::Square => "square",
+            Self::Star => "star",
+            Self::Apple => "apple",
+            Self::Ball => "ball",
+            Self::Fish => "fish",
+            Self::Flower => "flower",
+            Self::Car => "car",
+            Self::Heart => "heart",
+            Self::Bug => "ladybug",
+        }
+    }
+
+    fn counted(self, count: u64) -> String {
+        let end = if count == 1 || self == Self::Fish { "" } else { "s" };
+        format!("{count} {}{end}", self.name())
+    }
+}
+
+/// A column of blocks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Column {
+    Hundreds,
+    Tens,
+    Ones,
+}
+
+impl Column {
+    pub const ALL: [Self; 3] = [Self::Hundreds, Self::Tens, Self::Ones];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Hundreds => "Hundreds",
+            Self::Tens => "Tens",
+            Self::Ones => "Ones",
+        }
+    }
+
+    /// What one of its blocks is called.
+    pub fn block(self) -> &'static str {
+        match self {
+            Self::Hundreds => "hundred",
+            Self::Tens => "ten",
+            Self::Ones => "one",
+        }
+    }
+}
+
+/// Spaces, parts or objects that belong together, such as the parts of a bar.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Group {
+    /// What it is and how much of it is marked, for somebody who cannot see it.
+    pub name: String,
+    pub cells: Vec<Cell>,
+}
+
+/// Something that a learner fills, shades or counts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Cell {
+    pub name: String,
+    /// As the how many-th of its group it was marked, from one on.
+    pub count: Option<usize>,
+}
+
 /// What the learner made. Places are counted from zero.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
@@ -143,10 +211,31 @@ impl NumberLine {
         value.is_finite() && (self.min - 1e-9..=self.max + 1e-9).contains(&value) && (steps - round(steps)).abs() < 1e-6
     }
 
+    /// Its places, for whatever moves along it.
+    pub fn scale(&self) -> Scale {
+        Scale { min: self.min, max: self.max, step: Some(self.step) }
+    }
+
     /// The tick nearest to a point.
     pub fn nearest(&self, value: f64) -> f64 {
         let value = if value.is_finite() { value.clamp(self.min, self.max) } else { self.min };
         tidy(self.min + round((value - self.min) / self.step) * self.step)
+    }
+
+    /// What the tutor drew, for somebody who cannot see it.
+    pub fn in_words(&self) -> String {
+        let named = |label: &Option<String>| label.clone().filter(|label| !label.is_empty());
+        let start =
+            format!("Number line from {} to {}, counting by {}.", shown(self.min), shown(self.max), shown(self.step));
+        let marks = self.marks.iter().map(|mark| {
+            let label = named(&mark.label).map(|label| format!(" ({label})")).unwrap_or_default();
+            format!("Marked {}{label}.", shown(mark.value))
+        });
+        let jumps = self.jumps.iter().map(|jump| {
+            let label = named(&jump.label).map(|label| format!(", {label}")).unwrap_or_default();
+            format!("A hop from {} to {}{label}.", shown(jump.from), shown(jump.to))
+        });
+        [start].into_iter().chain(marks).chain(jumps).collect::<Vec<_>>().join(" ")
     }
 
     fn read(fields: &Fields) -> Option<Self> {
@@ -177,6 +266,11 @@ impl NumberLine {
 /// Takes away the noise of binary fractions, so that lines in tenths compare exactly.
 pub(crate) fn tidy(value: f64) -> f64 {
     round(value * 1e6) / 1e6
+}
+
+/// A place on a number line, as it stands there.
+pub fn shown(value: f64) -> String {
+    number::text(tidy(value))
 }
 
 impl Manipulative {
@@ -214,7 +308,7 @@ impl Manipulative {
         let counted = |count: &u64, word: &str| format!("{count} {word}{}", if *count == 1 { "" } else { "s" });
         match (state, &self.model) {
             (State::NumberLine { value }, _) => {
-                format!("Put the point at {} on the number line.", number::text(tidy(*value)))
+                format!("Put the point at {} on the number line.", shown(*value))
             }
             (State::TenFrame { cells }, model) => {
                 let size = if let Model::TenFrame { frames, .. } = model { frames * 10 } else { 10 };
@@ -226,7 +320,7 @@ impl Manipulative {
                 counted(hundreds, "hundred"),
                 counted(tens, "ten"),
                 counted(ones, "one"),
-                hundreds * 100 + tens * 10 + ones
+                state.total()
             ),
             (State::FractionBars { shaded }, model) => {
                 let bars = if let Model::FractionBars { bars } = model { &bars[..] } else { &[] };
@@ -242,7 +336,7 @@ impl Manipulative {
                 let total = if let Model::Array { rows, columns, .. } = model { rows * columns } else { count };
                 format!("Counted {count} of the {total} objects.")
             }
-            (State::Clock { hour, minute }, _) => format!("Set the clock to {hour}:{minute:02}."),
+            (State::Clock { .. }, _) => format!("Set the clock to {}.", self.in_short(state)),
         }
     }
 
@@ -251,13 +345,55 @@ impl Manipulative {
         match state {
             State::NumberLine { value } => number::text(*value),
             State::TenFrame { cells: places } | State::Array { marked: places } => places.len().to_string(),
-            State::PlaceValue { hundreds, tens, ones } => (hundreds * 100 + tens * 10 + ones).to_string(),
+            State::PlaceValue { .. } => state.total().to_string(),
             State::FractionBars { shaded } => {
                 let bars = if let Model::FractionBars { bars } = &self.model { &bars[..] } else { &[] };
                 let bar = |(place, cells): (usize, &Vec<u64>)| fraction(cells, bars.get(place));
                 shaded.iter().enumerate().map(bar).collect::<Vec<_>>().join(", ")
             }
             State::Clock { hour, minute } => format!("{hour}:{minute:02}"),
+        }
+    }
+}
+
+impl Manipulative {
+    /// What can be filled, shaded or counted, from the left to the right and row by row.
+    pub fn groups(&self, state: &State) -> Vec<Group> {
+        let group = |name: String, count: u64, marked: &[u64], cell: &dyn Fn(u64, Option<usize>) -> String| {
+            let cells = (0..count).map(|place| {
+                let count = marked.iter().position(|other| *other == place).map(|index| index + 1);
+                Cell { name: cell(place, count), count }
+            });
+            Group { name, cells: cells.collect() }
+        };
+        match (&self.model, state) {
+            (Model::TenFrame { frames, .. }, State::TenFrame { cells }) => {
+                let title = if *frames == 2 { "Two ten frames" } else { "Ten frame" };
+                let name = format!("{title}: {} of {} filled", cells.len(), frames * 10);
+                vec![group(name, frames * 10, cells, &|place, count| {
+                    format!("Space {}{}", place + 1, if count.is_some() { ", filled" } else { "" })
+                })]
+            }
+            (Model::FractionBars { bars }, State::FractionBars { shaded }) => {
+                let bars = bars.iter().zip(shaded).enumerate();
+                let bars = bars.map(|(index, (bar, shaded))| {
+                    let title = bar.label.clone().unwrap_or_else(|| format!("Bar {}", index + 1));
+                    let name = format!("{title}: {} of {} parts shaded", shaded.len(), bar.parts);
+                    group(name, bar.parts, shaded, &|part, _| format!("{title}, part {} of {}", part + 1, bar.parts))
+                });
+                bars.collect()
+            }
+            (Model::Array { rows, columns, symbol }, State::Array { marked }) => {
+                let symbol = symbol.unwrap_or(Symbol::Dot);
+                let noun = symbol.name();
+                let name =
+                    format!("{rows} {} of {}", if *rows == 1 { "row" } else { "rows" }, symbol.counted(*columns));
+                vec![group(name, rows * columns, marked, &|place, count| {
+                    let counted = count.map(|count| format!(", counted as {count}")).unwrap_or_default();
+                    format!("Row {}, {noun} {}{counted}", place / columns + 1, place % columns + 1)
+                })]
+            }
+            _ => vec![],
         }
     }
 }
@@ -289,6 +425,70 @@ impl State {
             })
         })?;
         state.is_valid().then_some(state)
+    }
+
+    /// Fills a space, shades a part or counts an object. One that is marked already is taken back, and the others keep
+    /// their order.
+    pub fn press(&mut self, group: usize, place: u64) {
+        let marked = match self {
+            Self::TenFrame { cells: places } | Self::Array { marked: places } => places,
+            Self::FractionBars { shaded } if group < shaded.len() => &mut shaded[group],
+            _ => return,
+        };
+        match marked.iter().position(|other| *other == place) {
+            Some(index) => {
+                marked.remove(index);
+            }
+            None => marked.push(place),
+        }
+    }
+
+    /// How many blocks stand in each column.
+    pub fn blocks(&self) -> [(Column, u64); 3] {
+        let counts =
+            if let Self::PlaceValue { hundreds, tens, ones } = self { [*hundreds, *tens, *ones] } else { [0; 3] };
+        [0, 1, 2].map(|place| (Column::ALL[place], counts[place]))
+    }
+
+    /// Puts blocks into a column or takes them away, as far as they fit and are there.
+    pub fn build(&mut self, column: Column, blocks: i64) {
+        if let Self::PlaceValue { hundreds, tens, ones } = self {
+            let count = match column {
+                Column::Hundreds => hundreds,
+                Column::Tens => tens,
+                Column::Ones => ones,
+            };
+            *count = count.saturating_add_signed(blocks).min(MAX_IN_COLUMN);
+        }
+    }
+
+    /// The number that the blocks make.
+    pub fn total(&self) -> u64 {
+        let [(_, hundreds), (_, tens), (_, ones)] = self.blocks();
+        hundreds * 100 + tens * 10 + ones
+    }
+
+    /// Moves the hands of a clock. They go round and round.
+    pub fn turn(&mut self, minutes: i64) {
+        if let Self::Clock { hour, minute } = self {
+            let time = (*hour * 60 + *minute) as i64 + minutes;
+            let time = time.rem_euclid(720) as u64;
+            (*hour, *minute) = (if time < 60 { 12 } else { time / 60 }, time % 60);
+        }
+    }
+
+    /// Whether both look the same. In which order the learner marked something does not show in the end.
+    pub fn is_same(&self, other: &Self) -> bool {
+        let sorted = |state: &Self| {
+            let mut state = state.clone();
+            match &mut state {
+                Self::TenFrame { cells: places } | Self::Array { marked: places } => places.sort_unstable(),
+                Self::FractionBars { shaded } => shaded.iter_mut().for_each(|places| places.sort_unstable()),
+                _ => {}
+            }
+            state
+        };
+        sorted(self) == sorted(other)
     }
 
     fn is_valid(&self) -> bool {

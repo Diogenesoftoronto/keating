@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Keating (Rust)
+GenericName=Tutor
+Comment=Learn through conversation, practice, and feedback
+Exec=keating-rust
+Icon=help.keating.desktop.native
+Terminal=false
+Categories=Education;
+StartupWMClass=help.keating.desktop.native
+StartupNotify=true

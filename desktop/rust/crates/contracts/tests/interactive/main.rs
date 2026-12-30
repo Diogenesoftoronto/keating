@@ -5,6 +5,7 @@
 #[path = "../changes/mod.rs"]
 mod changes;
 mod equation;
+mod manipulatives;
 mod sort_board;
 mod state_machine;
 

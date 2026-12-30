@@ -26,6 +26,7 @@ mod goal;
 mod group;
 mod handoff;
 mod interactive;
+mod manipulative;
 mod map;
 mod memory;
 mod notes;
@@ -40,7 +41,9 @@ mod quiz;
 mod resource;
 mod result;
 mod ruler;
+mod share;
 mod simulation;
+mod slide;
 mod spans;
 mod table;
 mod task;
@@ -63,6 +66,7 @@ pub use frame::{Frame, frame};
 use goal::GoalView;
 use group::GroupView;
 use handoff::HandoffView;
+use manipulative::ManipulativeView;
 use map::MapView;
 use notes::NotesView;
 pub use page::{PageCard, page_card};
@@ -201,6 +205,7 @@ impl Part {
             }
             Node::ConceptMap(map) => Self::looked_at(cx.new(|cx| MapView::new(map.clone(), cx))),
             Node::Interactive(activity) => interactive::part(activity, known, cx),
+            Node::Manipulative(model) => Self::live(cx.new(|cx| ManipulativeView::new(model.clone(), known, cx)), cx),
             Node::Simulation(model) => Self::live(cx.new(|cx| SimulationView::new(model.clone(), known, cx)), cx),
             _ => ResourceView::new(node, known).map_or(Self::Still, |view| Self::live(cx.new(|_| view), cx)),
         }

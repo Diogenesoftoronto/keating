@@ -3,6 +3,7 @@
 
 #[path = "../bench/mod.rs"]
 mod bench;
+mod manipulative;
 mod simulation;
 mod sort_board;
 mod state_machine;
@@ -44,6 +45,12 @@ impl Bench {
     #[track_caller]
     fn standing(&mut self, name: &str) -> String {
         self.look(name, |thing| thing.description().unwrap_or_default().to_owned())
+    }
+
+    /// Where a slider stands.
+    #[track_caller]
+    fn value(&mut self, name: &str) -> String {
+        self.look(name, |slider| slider.value().unwrap_or_default().to_owned())
     }
 
     #[track_caller]

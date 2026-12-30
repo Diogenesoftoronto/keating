@@ -15,10 +15,17 @@ app; it does not exchange or store the account token. The app completes the
 exchange and returns to the originating chat or pricing page. Account access
 is short-lived and requires reconnecting after expiry or an app restart.
 
-The packaged renderer uses a different ephemeral loopback port. The gateway
-must explicitly enable `CORS_ALLOW_LOOPBACK=true` for these HTTP loopback
-origins. This permits CORS, not account access: PKCE, DPoP and capability checks
+The packaged renderer has a loopback port of its own. The app picks one at its
+first start and returns to it afterwards, because the page's stored data belongs
+to its address. The gateway must explicitly enable `CORS_ALLOW_LOOPBACK=true`
+for these HTTP loopback origins. This permits CORS, not account access: PKCE, DPoP and capability checks
 still apply. No cookie credentials or wildcard CORS origin are enabled.
+
+The desktop app in `desktop/rust` signs in through the same receiver, but has no
+page and needs no CORS. It keeps its session, with the refresh token and the DPoP
+key, in the credential storage described below, so it stays signed in after a
+restart. It has a session of its own: signing in or out there does not change the
+one of the Electron app.
 
 ## Model subscriptions
 
@@ -41,6 +48,10 @@ Automatic browser return would require a callback registered with the provider
 for Keating. Changing the shared client's redirect URL is not sufficient.
 Claude's own [authentication documentation](https://code.claude.com/docs/en/authentication)
 describes the local callback and manual-code fallback.
+
+The desktop app in `desktop/rust` does not offer these sign-ins. A model provider
+is used there with an API key. Subscriptions that were connected in the Electron
+app stay stored for it.
 
 ## Credential storage
 
