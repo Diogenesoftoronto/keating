@@ -58,13 +58,7 @@ fn any_chart(dice: &mut Dice) -> Chart {
     });
     let items: Vec<_> = items.collect();
     let arrows = (0..dice.roll(30)).map(|_| {
-        let mut end = || {
-            if count > 0 && dice.roll(8) == 0 {
-                End::Group(dice.roll(count))
-            } else {
-                End::Item(dice.roll(items.len()))
-            }
-        };
+        let mut end = || if count > 0 && dice.roll(8) == 0 { End::Group(dice.roll(count)) } else { End::Item(dice.roll(items.len())) };
         let (from, to) = (end(), end());
         let label = (dice.roll(3) == 0).then(|| words(dice));
         Arrow {
@@ -111,10 +105,7 @@ fn covers(one: Area, two: Area) -> bool {
 }
 
 fn contains(one: Area, two: Area) -> bool {
-    one.x <= two.x
-        && one.y <= two.y
-        && two.x + two.width <= one.x + one.width
-        && two.y + two.height <= one.y + one.height
+    one.x <= two.x && one.y <= two.y && two.x + two.width <= one.x + one.width && two.y + two.height <= one.y + one.height
 }
 
 fn has(area: Area, point: Point) -> bool {
@@ -161,13 +152,9 @@ fn faults(chart: &Chart, layout: &Layout) -> Vec<String> {
         };
         for (group, (frame, title)) in layout.groups.iter().enumerate().filter(|(group, _)| End::Group(*group) != end) {
             let is_member = is_in(chart, end, group);
-            fault(is_member && !contains(*frame, inner(area, slack)), &|| {
-                format!("{end:?} is not in the frame {group}")
-            });
+            fault(is_member && !contains(*frame, inner(area, slack)), &|| format!("{end:?} is not in the frame {group}"));
             let holds = matches!(end, End::Group(place) if is_in(chart, End::Group(group), place));
-            fault(!is_member && !holds && covers(*frame, inner(area, slack)), &|| {
-                format!("{end:?} covers the frame {group}")
-            });
+            fault(!is_member && !holds && covers(*frame, inner(area, slack)), &|| format!("{end:?} covers the frame {group}"));
             fault(!contains(*frame, inner(*title, slack)), &|| format!("title {group} is not in its frame"));
         }
     }
@@ -186,9 +173,7 @@ fn faults(chart: &Chart, layout: &Layout) -> Vec<String> {
             for (group, (frame, title)) in layout.groups.iter().enumerate() {
                 fault(has(inner(*title, slack), *point), &|| format!("arrow {at} crosses the title {group}"));
                 let is_foreign = ![arrow.from, arrow.to].iter().any(|end| is_in(chart, *end, group));
-                fault(is_foreign && has(inner(*frame, slack), *point), &|| {
-                    format!("arrow {at} crosses the frame {group}")
-                });
+                fault(is_foreign && has(inner(*frame, slack), *point), &|| format!("arrow {at} crosses the frame {group}"));
             }
         }
         for (end, point, heading) in
@@ -198,18 +183,14 @@ fn faults(chart: &Chart, layout: &Layout) -> Vec<String> {
                 End::Item(place) => layout.items[place],
                 End::Group(place) => layout.groups[place].0,
             };
-            fault(!has(inner(area, -slack), point), &|| {
-                format!("arrow {at} misses {end:?}: {point:?} is not at {area:?}")
-            });
+            fault(!has(inner(area, -slack), point), &|| format!("arrow {at} misses {end:?}: {point:?} is not at {area:?}"));
             // The next step in the direction of the tip goes into the thing, or out of the frame it starts in.
             let length = heading.x.hypot(heading.y);
             fault((length - 1.0).abs() > 0.01, &|| format!("arrow {at} has no heading at {end:?}"));
         }
         let is_through = route.label.is_none_or(|label| points.iter().any(|point| has(inner(label, -14.0), *point)));
         fault(!is_through, &|| format!("arrow {at} is not at its label"));
-        fault(arrow.label.is_some() != route.label.is_some() && arrow.line != Line::Hidden, &|| {
-            format!("arrow {at} lost its label")
-        });
+        fault(arrow.label.is_some() != route.label.is_some() && arrow.line != Line::Hidden, &|| format!("arrow {at} lost its label"));
     }
     faults.dedup();
     faults
@@ -342,8 +323,7 @@ fn a_plan_shows_what_has_to_come_first() {
         related_plans: vec![],
         resource: None,
     };
-    let items =
-        vec![item("a", &[], vec![item("b", &["a"], vec![])]), item("c", &["a", "b"], vec![]), item("d", &[], vec![])];
+    let items = vec![item("a", &[], vec![item("b", &["a"], vec![])]), item("c", &["a", "b"], vec![]), item("d", &[], vec![])];
     let map = plan(items).dependencies().unwrap();
     assert_eq!(map.sentences(), ["Do a to Do b", "Do a to Do c", "Do b to Do c"]);
     assert_eq!((map.direction, map.items.len()), (Direction::Right, 3), "without what stands alone");
