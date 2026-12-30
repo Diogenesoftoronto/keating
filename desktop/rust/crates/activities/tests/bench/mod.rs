@@ -1,4 +1,5 @@
 //! One activity on a table, without a lesson around it. Whatever the learner does is kept at once, or refused.
+#![allow(dead_code, reason = "each file of tests uses a part of the bench")]
 
 use std::sync::Arc;
 

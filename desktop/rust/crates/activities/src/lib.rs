@@ -21,6 +21,7 @@ mod frame;
 mod goal;
 mod group;
 mod handoff;
+mod map;
 mod notes;
 mod parts;
 mod plan;
@@ -44,6 +45,7 @@ pub use frame::{Frame, frame};
 use goal::GoalView;
 use group::GroupView;
 use handoff::HandoffView;
+use map::MapView;
 use notes::NotesView;
 use plan::PlanView;
 pub use question::QuestionView;
@@ -166,8 +168,14 @@ impl Part {
             }
             Node::Notes(notes) => Self::live(cx.new(|cx| NotesView::new(notes.clone(), known, window, cx)), cx),
             Node::Handoff(handoff) => Self::live(cx.new(|_| HandoffView::new(handoff.clone(), known)), cx),
+            Node::ConceptMap(map) => Self::looked_at(cx.new(|cx| MapView::new(map.clone(), cx))),
             _ => Self::Still,
         }
+    }
+
+    /// A view that has buttons of its own, in which the learner leaves nothing that is kept.
+    fn looked_at(view: impl Into<AnyView>) -> Self {
+        Self::Live { view: view.into(), show: Box::new(|_, _| {}) }
     }
 
     fn live<V: Working>(view: Entity<V>, cx: &mut Context<Activity>) -> Self {

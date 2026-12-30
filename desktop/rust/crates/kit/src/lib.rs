@@ -2,6 +2,7 @@
 
 pub mod assets;
 pub mod button;
+pub mod chart;
 pub mod choice;
 pub mod dress;
 pub mod field;
@@ -24,6 +25,7 @@ pub mod words;
 
 pub use assets::Assets;
 pub use button::{button, icon_button};
+pub use chart::ChartView;
 pub use choice::{checkbox, chip, choice, door, doors, segmented, switch, tabs};
 pub use dress::{Dress, page};
 pub use field::{search_field, text_area, text_field};

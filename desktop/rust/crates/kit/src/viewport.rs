@@ -1,12 +1,13 @@
 //! A stage for a drawing that can be larger than its place on the page. The learner drags it, scrolls it, and
-//! makes it larger or smaller.
+//! makes it larger or smaller, also with the keyboard: arrows, plus, minus, and zero for the size it had first.
 //!
 //! A view keeps an `Entity<Viewport>`. It puts [`Viewport::tools`] where its buttons belong and draws
 //! [`Viewport::stage`] with the drawing in the size that it is told.
 
 use gpui::{
-    AnyElement, App, Bounds, Context, CursorStyle, Div, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    Pixels, Point, Role, ScrollHandle, SharedString, Size, canvas, div, point, prelude::*, px, size,
+    AnyElement, App, Bounds, Context, CursorStyle, Div, FocusHandle, KeyDownEvent, MouseButton, MouseDownEvent,
+    MouseMoveEvent, MouseUpEvent, Pixels, Point, Role, ScrollHandle, SharedString, Size, canvas, div, point,
+    prelude::*, px, size,
 };
 
 use crate::{
@@ -22,29 +23,47 @@ use crate::{
 const SMALLEST: f32 = 0.5;
 const LARGEST: f32 = 3.0;
 const STEP: f32 = 0.25;
+/// A drawing that is too wide for its place is made smaller, down to this. More than that nobody can read.
+const LEGIBLE: f32 = 0.7;
 
 pub struct Viewport {
-    /// Nothing until the learner chose one. Then the drawing is as wide as its place, if that is not too small to read.
+    /// Nothing until the learner chose one.
     zoom: Option<f32>,
+    /// Whether a small drawing is enlarged until it fills its place.
+    is_filled: bool,
     /// The size of the place, once it is on the page.
     place: Size<Pixels>,
     scroll: ScrollHandle,
     /// Where the pointer took hold, and where the drawing was then.
     grip: Option<(Point<Pixels>, Point<Pixels>)>,
-}
-
-impl Default for Viewport {
-    fn default() -> Self {
-        Self { zoom: None, place: Size::default(), scroll: ScrollHandle::new(), grip: None }
-    }
+    focus: FocusHandle,
 }
 
 impl Viewport {
+    pub fn new(cx: &mut Context<Self>) -> Self {
+        Self {
+            zoom: None,
+            is_filled: false,
+            place: Size::default(),
+            scroll: ScrollHandle::new(),
+            grip: None,
+            focus: cx.focus_handle(),
+        }
+    }
+
+    /// For a place that is there for this drawing alone. A small one is enlarged until it fills the place.
+    pub fn filled(cx: &mut Context<Self>) -> Self {
+        Self { is_filled: true, ..Self::new(cx) }
+    }
+
     /// How large a drawing of this size is drawn.
     pub fn zoom(&self, drawing: Size<Pixels>) -> f32 {
         let fitting = || {
-            let is_too_wide = self.place.width > px(0.0) && drawing.width > self.place.width;
-            if is_too_wide { (self.place.width / drawing.width).max(0.7) } else { 1.0 }
+            if self.place.width <= px(0.0) || drawing.width <= px(0.0) {
+                return 1.0;
+            }
+            let (width, height) = (self.place.width / drawing.width, self.place.height / drawing.height);
+            if self.is_filled { width.min(height).clamp(LEGIBLE, 2.0) } else { width.clamp(LEGIBLE, 1.0) }
         };
         self.zoom.unwrap_or_else(fitting)
     }
@@ -70,6 +89,29 @@ impl Viewport {
         let within = |offset: Pixels, furthest: Pixels| offset.min(px(0.0)).max(-furthest);
         self.scroll.set_offset(point(within(offset.x, furthest.x), within(offset.y, furthest.y)));
         cx.notify();
+    }
+
+    fn press(&mut self, event: &KeyDownEvent, drawing: Size<Pixels>, cx: &mut Context<Self>) {
+        let held = event.keystroke.modifiers;
+        if held.control || held.alt || held.platform {
+            return;
+        }
+        let (step, zoom) = (px(60.0), self.zoom(drawing));
+        match event.keystroke.key.as_str() {
+            "left" => self.pan(point(step, px(0.0)), cx),
+            "right" => self.pan(point(-step, px(0.0)), cx),
+            "up" => self.pan(point(px(0.0), step), cx),
+            "down" => self.pan(point(px(0.0), -step), cx),
+            "+" | "=" => self.set_zoom(zoom + STEP, drawing, cx),
+            "-" => self.set_zoom(zoom - STEP, drawing, cx),
+            "0" => {
+                self.zoom = None;
+                self.scroll.set_offset(Point::default());
+                cx.notify();
+            }
+            _ => return,
+        }
+        cx.stop_propagation();
     }
 
     /// The buttons that move the drawing and change its size. `drawing` is its size at 100 %.
@@ -148,10 +190,16 @@ impl Viewport {
         let let_go = |stage: &mut Self, _: &MouseUpEvent, _: &mut gpui::Window, cx: &mut Context<Self>| {
             stage.let_go(cx);
         };
+        let press = cx.listener(move |stage: &mut Self, event: &KeyDownEvent, _, cx| stage.press(event, drawing, cx));
+        let of = cx.colours();
         named(SharedString::from(format!("{name} stage")), Role::Image, label)
             .relative()
             .overflow_hidden()
-            .bg(cx.colours().paper)
+            .bg(of.paper)
+            .track_focus(&self.focus)
+            .tab_index(0)
+            .on_key_down(press)
+            .focus_visible(|style| style.inner_focus_line(of.green_deep))
             .child(pattern::grid(cx))
             .child(canvas(measure, |_, (), _, _| {}).absolute().inset_0().size_full())
             .child(
@@ -169,8 +217,9 @@ impl Viewport {
                         div()
                             .flex()
                             .min_w_full()
+                            .min_h_full()
                             .w(width)
-                            .child(div().relative().flex_none().mx_auto().w(width).h(height).child(draw(zoom))),
+                            .child(div().relative().flex_none().m_auto().w(width).h(height).child(draw(zoom))),
                     ),
             )
     }

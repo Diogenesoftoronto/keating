@@ -1,5 +1,5 @@
-//! Text that the tutor writes: Markdown with code, tables and lists, which can be
-//! selected and copied, and may still be arriving.
+//! Text that the tutor writes: Markdown with code, tables, lists, formulas and maps,
+//! which can be selected and copied, and may still be arriving.
 //!
 //! A text shows only the pictures that stand in it. To load one from the network
 //! would tell a stranger's server when the learner reads it, and its address could
@@ -15,7 +15,7 @@ use gpui::{
 };
 
 use crate::{
-    ActiveLook as _,
+    ActiveLook as _, chart,
     dress::SEMIBOLD,
     look::rem,
     maths::{self, with_dollars},
@@ -82,6 +82,7 @@ fn dress(view: TextView, cx: &App) -> TextView {
         .image_source(picture)
         .plugin(maths::Inline)
         .plugin(maths::Block)
+        .plugin(chart::Fence)
         .font_family(look.fonts.ui.clone())
         .text_size(rem(0.7212))
         .line_height(relative(1.62))

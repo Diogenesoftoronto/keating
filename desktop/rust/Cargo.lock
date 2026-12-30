@@ -4392,6 +4392,7 @@ version = "0.0.0"
 dependencies = [
  "gpui-kit",
  "keating-cases",
+ "keating-contracts",
  "ratex-katex-fonts",
  "ratex-layout",
  "ratex-parser",
