@@ -42,4 +42,4 @@ mod welcome;
 
 pub use chat::{Chat, ChatEvent, Way, Ways};
 pub use connect::{Connect, ConnectEvent};
-pub use welcome::{Starter, Welcome};
+pub use welcome::{Starter, Welcome, starters_about};
