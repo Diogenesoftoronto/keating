@@ -372,6 +372,55 @@ describe("reading code for a course", () => {
     expect(called(maker, site("src/run.ts", "shadowed"))).toEqual([]);
   });
 
+  test("a method is called the way its own language writes it", async () => {
+    const store = `/// Keeps rows in the order they came.
+pub struct Store { rows: Vec<u32>, most: usize }
+
+impl Store {
+    /// Takes one row in and forgets the oldest one when there is no room.
+    pub fn keep(&mut self, row: u32) -> usize {
+        let place = self.place_for(row);
+        if self.rows.len() >= self.most {
+            self.drop_oldest();
+        }
+        self.rows.insert(place, row);
+        self.rows.len()
+    }
+
+    /// Finds where a row belongs.
+    fn place_for(&self, row: u32) -> usize {
+        let mut at = 0;
+        while at < self.rows.len() && self.rows[at] < row {
+            at += 1;
+        }
+        self.checked(at)
+    }
+
+    /// Makes sure that a place is inside the store.
+    fn checked(&self, at: usize) -> usize {
+        let last = self.rows.len();
+        if at > last {
+            return last;
+        }
+        at
+    }
+
+    /// Lets go of the row that came first.
+    fn drop_oldest(&mut self) {
+        let first = 0;
+        if self.rows.is_empty() {
+            return;
+        }
+        self.rows.remove(first);
+    }
+}
+`;
+    const { maker, site } = await reader({ "Cargo.toml": `[package]\nname = "rows"\nversion = "0.1.0"\n`, "src/lib.rs": store });
+    const { prompt } = whoCalls(maker, site("src/lib.rs", "drop_oldest"), [0, 1])!.question.question;
+    expect(prompt).toStartWith("One of these functions calls `Store::drop_oldest`.");
+    expect(reading(maker, site("src/lib.rs", "place_for"))!.title).toStartWith("`Store::place_for`");
+  });
+
   test("private methods, Go receivers and Ruby's bare calls are followed", async () => {
     const { maker, site } = await reader({
       "src/app.ts": `export class App {\n  fetch(path: string) {\n    return this.#dispatch(path);\n  }\n\n  #dispatch(path: string) {\n    return path;\n  }\n}\n`,

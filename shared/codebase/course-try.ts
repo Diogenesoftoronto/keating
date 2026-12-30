@@ -6,7 +6,7 @@
  * in the reader's sandbox.
  */
 import type { UiCodeValue } from "../../packages/learner-contracts/src/ui.js";
-import { nameOf, type Maker } from "./course-activities.js";
+import { keyOf, type Maker } from "./course-activities.js";
 import { everyWord, isFunction, type Site } from "./course-code.js";
 import type { TryActivity } from "./course-types.js";
 import { shortHash } from "./hash.js";
@@ -246,7 +246,7 @@ export function tryIt(maker: Maker, site: Site): TryActivity | null {
   const entrypoint = unnamed ? "solve" : symbol.name;
   const named = (text: string) => unnamed ? text.replace(/^(function)\s*(?=\()/, "$1 solve").replace(/^(?=\(|[\w$]+\s*=>)/, "const solve = ") : text;
   if (unnamed && !/^(?:function\b|\(|[\w$]+\s*=>)/.test(made.source)) return null;
-  const id = `try-${shortHash(`${path}\0${nameOf(site)}`).slice(0, 12)}`;
+  const id = `try-${shortHash(keyOf(maker, site)).slice(0, 12)}`;
   const stripped = view.code.replace(/^export\s+(?:default\s+)?/, "").slice(0, made.source.length);
   const seen = new Set<string>();
   // One change of each sort at most, spread over the function, so the reader can pick one that shows.

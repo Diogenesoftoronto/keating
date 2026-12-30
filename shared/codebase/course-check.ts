@@ -106,7 +106,7 @@ function answers(activity: CodeActivity): string[][] {
       if (!right || !/^[\w$./@-]{3,}$/.test(right)) return [];
       // A file on its own says nothing: what gives it away is seeing it together with the name that was asked for.
       const wanted = activity.question.kind === "locate" ? spans(explanation ?? "").find((name) => name !== right) : undefined;
-      return [[right, ...(wanted ? [wanted.split(".").at(-1)!] : [])]];
+      return [[right, ...(wanted ? [wanted.split(/::|[.#]/).at(-1)!] : [])]];
     }
     case "trace": return activity.steps.map((step) => [bare(step.choices.find((choice) => choice.id === step.answer)?.label ?? "")]);
     case "impact": return activity.candidates.flatMap(({ path, use }) => use ? [[path]] : []);

@@ -574,7 +574,7 @@ class Planner {
       lessons: [
         { title: traced(followed), steps: [() => [followed], () => read, () => [explainChain(maker, start, followed)]] },
         {
-          title: titled(`Inside ${code(nameOf(longest[0]!))}`),
+          title: titled(`Inside ${code(nameOf(maker, longest[0]!))}`),
           steps: [
             () => pool("arrange"), (done) => [...stops, ...[...longest, ...this.#beyond(done, more)].map((site) => reading(maker, site))], () => pool("bug"),
             (done) => this.#following(done, [...way, ...more]).map((site) => impact(maker, site)), (done) => this.#dwelt(done, [...way, ...more]).map((site) => explain(maker, site)),
@@ -692,7 +692,7 @@ class Planner {
       const activities = [whereIs(maker, site), reached, impact(maker, site, "test"), whoCalls(maker, site, [])];
       if (activities.filter(Boolean).length < SMALLEST_SET || possible.some((scene) => scene.site.file === site.file)) continue;
       const users = this.#code.users(site).filter(({ file }) => this.#index.files[file]!.category === "source").length;
-      possible.push({ site, activities, brief: `${site.symbol.kind === "function" ? `You want ${nameOf(site)} to take one more argument, and everything that calls it has to pass it.` : `You want to give ${nameOf(site)} a clearer name, and nothing may still use the old one.`}${users > 1 ? ` ${count(users, "file").replace(/^./, (first) => first.toUpperCase())} of the program use it.` : ""}` });
+      possible.push({ site, activities, brief: `${site.symbol.kind === "function" ? `You want ${nameOf(maker, site)} to take one more argument, and everything that calls it has to pass it.` : `You want to give ${nameOf(maker, site)} a clearer name, and nothing may still use the old one.`}${users > 1 ? ` ${count(users, "file").replace(/^./, (first) => first.toUpperCase())} of the program use it.` : ""}` });
     }
     // Every fourth one, which leaves enough of the best for the units before.
     const scenes = possible.filter((_, at) => at % 4 === Math.min(1, possible.length - 1));
@@ -708,8 +708,8 @@ class Planner {
       lessons: [
         ...(isAskable ? [{ title: "What one real change did", steps: [() => [change], () => this.#stops("change")] }] : []),
         practised
-          ? { title: `Plan a change to ${code(nameOf(practised.site))}`, brief: practised.brief, steps: [...practised.activities.map((one) => () => [one]), () => [explainPlan(maker, practised.site)]] }
-          : { title: target ? `Plan a change to ${code(nameOf(target))}` : "Plan a change", steps: [() => target ? [impact(maker, target)] : [], () => target ? [impact(maker, target, "test")] : [], () => target ? [explainPlan(maker, target)] : []] },
+          ? { title: `Plan a change to ${code(nameOf(maker, practised.site))}`, brief: practised.brief, steps: [...practised.activities.map((one) => () => [one]), () => [explainPlan(maker, practised.site)]] }
+          : { title: target ? `Plan a change to ${code(nameOf(maker, target))}` : "Plan a change", steps: [() => target ? [impact(maker, target)] : [], () => target ? [impact(maker, target, "test")] : [], () => target ? [explainPlan(maker, target)] : []] },
         { title: titled("Make it work again"), steps: [() => pool("try"), () => pool("bug"), () => this.#stops("change")] },
       ],
     };
