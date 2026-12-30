@@ -13,37 +13,13 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use tokio::sync::watch;
 
 use crate::{
+    activities::is_of_activity,
     now_millis,
     writer::{Change, Saving, Writer},
 };
 
 /// Read at the start and kept in memory.
-pub const SETTINGS: &str = "local-storage";
-/// Read when the activity, the lesson or the page is opened that it belongs to.
-pub const ACTIVITIES: &str = "local-storage/activities";
-
-/// How the names of texts begin that belong to a single activity, lesson or page.
-const OF_ACTIVITIES: [&str; 13] = [
-    "keating:openui-",
-    "keating:plan-revision-history:",
-    "keating:exam:",
-    "keating:session-workspace:",
-    "keating:training-",
-    "keating.interactive-page.v1:",
-    "keating.activity-learning.v1:",
-    "keating.activity-research.v1:",
-    "keating_shared_session:",
-    "keating-metaharness:",
-    // Names made by `JSON.stringify`, for drafts and handed-in work.
-    "[\"",
-    "keating:quote-draft:",
-    "keating:public-profile-draft:",
-];
-
-/// The store in which a text of the page's local storage lies.
-pub fn place(name: &str) -> &'static str {
-    if OF_ACTIVITIES.iter().any(|start| name.starts_with(start)) { ACTIVITIES } else { SETTINGS }
-}
+pub(crate) const SETTINGS: &str = "local-storage";
 
 /// A text of the page's local storage.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -105,6 +81,7 @@ impl Settings {
     }
 
     fn put(&self, name: &str, text: Option<String>) -> Saving {
+        debug_assert!(!is_of_activity(name), "{name} belongs to an activity");
         let entries = &mut *self.change();
         // Every write makes the store larger for ever, so what is there already is not written again.
         if entries.get(name).map_or(text.is_none(), |known| known.text == text) {

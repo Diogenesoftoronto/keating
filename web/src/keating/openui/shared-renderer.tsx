@@ -47,6 +47,7 @@ import { MarkdownBlock } from "../../components/MarkdownBlock";
 import { parseQuestionTemplate } from "../../components/question-template";
 import { QuizGradesContext } from "../../components/quiz-grades-context";
 import { applyReview, formatInterval, initialSrsState } from "../srs";
+import { answeredMessage } from "./chat-answer";
 import { objectiveCredit, type QuizGrade, type QuizOutcome, quizOutcome, quizResultId, summarizeQuiz } from "./quiz-progress";
 import type { SharedUiActionIntent } from "./shared-actions";
 import { planFrameRepeats } from "./plan-frame-copy";
@@ -142,10 +143,6 @@ export function questionResponseHasWork(question: UiQuestion, response: UiQuesti
 	if (response.type === "order") return response.items.join("\u0000") !== (question.items ?? []).join("\u0000");
 	return response.rows.some((row) => row.optionId !== "" || (row.reason ?? "").trim() !== "");
 }
-
-/** What the tutor is told. The recorded answer is the choice; what was written beside it would otherwise reach nobody. */
-export const answeredMessage = (question: UiQuestion, besideChoice: string): string =>
-	`Answered: ${question.prompt}${question.allowText && besideChoice.trim() ? `\nIn my own words: ${besideChoice.trim()}` : ""}`;
 
 export function Question({ node, receipt, disabled, onAction, groupResponse, hideSubmit = false, completed: completedOverride = false, onResponseChange, onHint, checked = false, onAdvance }: { node: UiQuestion; receipt?: UiActionReceipt; disabled: boolean; onAction?: (event: SharedUiActionEvent) => boolean; groupResponse?: UiQuestionGroupResponse; hideSubmit?: boolean; completed?: boolean; onResponseChange?: (response: UiQuestionGroupResponse, ready: boolean) => void; onHint?: () => void; checked?: boolean; onAdvance?: () => void }) {
 	const savedAction = receipt?.action;
@@ -512,7 +509,8 @@ function Quiz({ documentId, documentRevision, node, receipt, disabled, onAction 
 			setSkipped((current) => current.includes(response.questionId) ? current.filter((id) => id !== response.questionId) : current);
 		}
 	};
-	const answers = node.questions.flatMap((question) => responses[question.id] ? [{ questionId: question.id, answer: answerForQuizResponse(responses[question.id]!) }] : []);
+	// A question reports its empty answer as soon as it is shown. One that was skipped has none.
+	const answers = node.questions.flatMap((question) => responses[question.id] && !skipped.includes(question.id) ? [{ questionId: question.id, answer: answerForQuizResponse(responses[question.id]!) }] : []);
 	const answerText = Object.fromEntries(answers.map((answer) => [answer.questionId, answer.answer]));
 	const resolved = node.questions.filter((question) => ready[question.id] || skipped.includes(question.id)).length;
 	const canSubmit = resolved === node.questions.length;

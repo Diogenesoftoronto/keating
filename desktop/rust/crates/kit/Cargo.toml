@@ -16,6 +16,8 @@ driver = ["gpui/driver"]
 
 [dependencies]
 gpui.workspace = true
+image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
+keating-contracts.workspace = true
 ratex-katex-fonts = "0.1.16"
 ratex-layout = "0.1.16"
 ratex-parser = "0.1.16"

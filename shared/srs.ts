@@ -44,6 +44,8 @@ export function initialSrsState(now: number = Date.now()): CardSrsState {
 export const MS_PER_DAY = 86_400_000;
 /** Intra-day re-show window when the learner rates Again. */
 export const AGAIN_INTERVAL_MS = 10 * 60 * 1000;
+/** A due date that no review can reach, for a card that is suspended in Anki. It has its place in the deck, and nothing asks for it. */
+export const NEVER_DUE = Date.UTC(3000, 0, 1);
 /** Minimum ease factor (SM-2 floors at 1.3). */
 export const MIN_EASE = 1.3;
 

@@ -3,6 +3,7 @@ import { modelWithoutCredentials } from "../../../shared/account-sync/chat-sync-
 import { chatSubject } from "./chat-home";
 import { readmitChats } from "./flue/persistence";
 import { sessionModelMetadata, sessionPreview, sessionSearchText, sessionUsage } from "../hooks/session-metadata";
+import { modelsForImportedChats } from "../lib/model-catalog";
 import type { KeatingStorageImportResult, KeatingStoragePortableData } from "./storage";
 import { exportLearning, importLearning, type PortableLearning } from "./portable-learning";
 import type { KeatingSandboxPortableBundle } from "./sandbox-export";
@@ -138,6 +139,7 @@ export async function buildKeatingPortableDataBundle(options: { includeSandbox?:
 export async function importKeatingPortableDataBundle(bundle: KeatingPortableDataBundle): Promise<KeatingPortableImportResult> {
 	const parsed = parseKeatingPortableDataBundle(bundle);
 	await getInitPromise();
+	const modelFor = await modelsForImportedChats();
 	const undo: (() => Promise<void>)[] = [];
 	let storageResult: KeatingStorageImportResult;
 	let sandboxResult: Awaited<ReturnType<typeof importSandboxPortableBundle>> | undefined;
@@ -145,7 +147,11 @@ export async function importKeatingPortableDataBundle(bundle: KeatingPortableDat
 	let studied = 0;
 	const olderSandboxLeftOut = (parsed.sandbox?.schemaVersion as number | undefined) === 1;
 	try {
-		chats = (parsed.sessions ?? []).map((session) => ({ data: session.data, metadata: metadataForSession(session.data, session.metadata) }));
+		chats = (parsed.sessions ?? []).map((session) => ({
+			data: { ...session.data, model: modelFor(session.data.model) },
+			// The list goes on naming the model that wrote the chat.
+			metadata: metadataForSession(session.data, session.metadata),
+		}));
 		undo.push(await sessions.saveAll(chats));
 		const records = await keatingStorage.importRecords(parsed.storage ?? {});
 		undo.push(records.undo);

@@ -71,7 +71,7 @@ impl Keyring for SystemKeyring {
             }
             Err(cause) => {
                 if may_ask {
-                    eprintln!("keating: sign-ins stay in memory, because there is no keyring: {cause}");
+                    crate::note!("sign-ins stay in memory, because there is no keyring: {cause}");
                 }
                 *state = State::Closed;
                 None

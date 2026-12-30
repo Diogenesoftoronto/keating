@@ -204,6 +204,8 @@ export function counted(node: UiManipulativeNode, state: UiManipulativeState) {
 }
 export const recounted = (node: UiManipulativeNode, saved: unknown) => loadManipulativeState(shelf({ [manipulativeStateKey("lesson", node.id)]: saved }), "lesson", node);
 
+export { answeredMessage } from "../../../web/src/keating/openui/chat-answer.js";
+
 /** What a card would hand in for an answer that is typed into the chat. */
 export function typed(whole: UiDocument, nodeId: string, sentence: string) {
   const item = chatAnswerItem(whole, nodeId);

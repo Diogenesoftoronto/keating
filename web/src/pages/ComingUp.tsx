@@ -17,7 +17,7 @@ import { getInitPromise, keatingStorage } from "../hooks/keating-storage";
 import { useSeo } from "../hooks/useSeo";
 import { buildAnkiPackage, buildAnkiTsv, mergeAnkiDeck, parseAnkiPackage, parseAnkiText } from "../keating/anki-package";
 import { buildComingUpQueue, type ComingUpItem, type ComingUpQueue } from "../keating/coming-up";
-import { formatDueIn } from "../keating/srs";
+import { formatDueIn, NEVER_DUE } from "../keating/srs";
 import { LEARNING_EVIDENCE_CHANGED_EVENT, QUESTION_JUDGEMENT_CHANGED_EVENT, type FlashcardDeck, type LearnerState, type StudyPriority, type Verification } from "../keating/storage";
 import { downloadFile, downloadTextFile } from "../lib/browser-download";
 import { estimateStudyDeck, loadStudySnapshot, type StudyEstimateReceipt, type StudyEstimateResult } from "../keating/judgement/study-estimates";
@@ -63,7 +63,7 @@ export function DueReviewSummary({queue,deckCount,openChecks,onStart}: {
 
 function itemDueLabel(item: ComingUpItem, now: number): string {
 	if (item.dueCount > 0) return `${formatNumber(item.dueCount)} due · ${item.nextDueAt ? formatDueIn(item.nextDueAt, now) : "now"}`;
-	if (item.nextDueAt) return `Next ${formatDueIn(item.nextDueAt, now)}`;
+	if (item.nextDueAt && item.nextDueAt < NEVER_DUE) return `Next ${formatDueIn(item.nextDueAt, now)}`;
 	return "No scheduled cards";
 }
 

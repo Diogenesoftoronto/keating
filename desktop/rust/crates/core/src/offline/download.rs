@@ -89,10 +89,6 @@ pub async fn hash(path: &Path, cancel: &CancellationToken) -> Result<String> {
     work.await.map_err(Failure::hidden)?
 }
 
-pub async fn is_verified(path: &Path, asset: &Asset, cancel: &CancellationToken) -> Result<bool> {
-    Ok(size(path).await? == asset.bytes && hash(path, cancel).await? == asset.sha256)
-}
-
 /// Downloads `asset` to `path`.
 pub async fn fetch(client: &Client, asset: &Asset, path: &Path, cancel: &CancellationToken) -> Result<()> {
     let partial = partial(path);
@@ -107,7 +103,7 @@ pub async fn fetch(client: &Client, asset: &Asset, path: &Path, cancel: &Cancell
     if have != asset.bytes {
         return Err(told(INTERRUPTED));
     }
-    if !is_verified(&partial, asset, cancel).await? {
+    if hash(&partial, cancel).await? != asset.sha256 {
         remove_file(&partial).await?;
         return Err(told("The downloaded file is not the expected one. Download again to get a verified copy."));
     }

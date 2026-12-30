@@ -5,7 +5,7 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
-use keating_contracts::message::Part;
+use keating_contracts::message::{Message, Part};
 use keating_core::failure::{Result, told};
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
@@ -24,8 +24,53 @@ pub trait Tool: Send + Sync {
     fn run(self: Arc<Self>, call: Call) -> Boxed<'static, Result<Outcome>>;
 }
 
+/// A tool made of its words and a function, which mostly answers with a text. `on` is what the function works with.
+pub fn from_function<T, R, O>(text: ToolText, risk: Risk, on: T, run: fn(T, Call) -> R) -> Arc<dyn Tool>
+where
+    T: Clone + Send + Sync + 'static,
+    R: Future<Output = Result<O>> + Send + 'static,
+    O: Into<Outcome>,
+{
+    Arc::new(Function { text, risk, on, run })
+}
+
+struct Function<T, R> {
+    text: ToolText,
+    risk: Risk,
+    on: T,
+    run: fn(T, Call) -> R,
+}
+
+impl<T, R, O> Tool for Function<T, R>
+where
+    T: Clone + Send + Sync + 'static,
+    R: Future<Output = Result<O>> + Send + 'static,
+    O: Into<Outcome>,
+{
+    fn text(&self) -> &ToolText {
+        &self.text
+    }
+
+    fn risk(&self) -> Risk {
+        self.risk
+    }
+
+    fn run(self: Arc<Self>, call: Call) -> Boxed<'static, Result<Outcome>> {
+        Box::pin(async move {
+            let mut outcome: Outcome = (self.run)(self.on.clone(), call).await?.into();
+            let is_blank = |piece: &Value| piece["text"].as_str().is_some_and(|text| text.trim().is_empty());
+            if outcome.content.iter().all(is_blank) {
+                return Err(told("Tool returned an empty result."));
+            }
+            outcome.details["tool"] = self.text.name.as_str().into();
+            Ok(outcome)
+        })
+    }
+}
+
 /// What a tool could do at worst.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Risk {
     /// It only tells or shows something.
     Informational,
@@ -33,6 +78,7 @@ pub enum Risk {
     SensitiveRead,
     StateChange,
     /// Something outside of this computer happens.
+    #[serde(rename = "external-side-effect")]
     SideEffect,
     CodeExecution,
     Destructive,
@@ -65,6 +111,8 @@ pub struct Call {
     pub arguments: Value,
     /// The id of the conversation.
     pub session: String,
+    /// What the learner wrote in it until now.
+    pub said: Vec<Message>,
     pub trust: Trust,
     /// The learner has stopped the tutor. What a tool does on a thread of its own must end then.
     pub stop: CancellationToken,
@@ -97,5 +145,11 @@ impl Outcome {
 
     pub fn with_details(self, details: Value) -> Self {
         Self { details, ..self }
+    }
+}
+
+impl From<String> for Outcome {
+    fn from(text: String) -> Self {
+        Self::text(&text)
     }
 }

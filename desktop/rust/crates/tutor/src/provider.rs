@@ -8,19 +8,22 @@ use keating_contracts::{
     text,
 };
 use keating_core::failure::{Result, told};
-use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderName, HeaderValue, USER_AGENT};
+use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, HOST, HeaderMap, HeaderName, HeaderValue, USER_AGENT};
 use serde_json::Value;
 
 use crate::{
     answer::{Answer, Change},
     ask::Ask,
-    json, sse,
+    json,
+    sse::{self, Decode},
 };
 
 mod anthropic;
+mod bedrock;
 mod completions;
 mod google;
 mod history;
+mod mistral;
 mod responses;
 
 /// What goes over the network. The key is in the headers, marked so that no
@@ -39,6 +42,10 @@ trait Protocol: Sync {
     }
 
     fn request(&self, ask: &Ask, key: Option<&str>) -> Result<Request>;
+
+    fn decoder(&self) -> Box<dyn Decode> {
+        Box::new(sse::Decoder::default())
+    }
 
     fn reader(&self, ask: &Ask) -> Box<dyn Read>;
 }
@@ -64,9 +71,13 @@ fn protocol(model: &Model) -> Result<&'static dyn Protocol> {
         "anthropic-messages" => &anthropic::Messages,
         "google-generative-ai" => &google::Gemini,
         "openai-responses" => &responses::Responses,
-        _ => return Err(told("Keating cannot speak with this model's provider yet. Choose another model.")),
+        "mistral-conversations" => &mistral::Conversations,
+        "bedrock-converse-stream" => &bedrock::Converse,
+        _ => return Err(told(CANNOT_SPEAK)),
     })
 }
+
+pub(crate) const CANNOT_SPEAK: &str = "Keating cannot speak with this model's provider yet. Choose another model.";
 
 /// Makes the request that asks a model.
 pub fn request(ask: &Ask, key: Option<&str>) -> Result<Request> {
@@ -111,14 +122,14 @@ pub fn can_hear(model: &Model, mime_type: &str) -> bool {
 /// An answer on its way from the bytes of a response to a message.
 pub struct Incoming {
     answer: Answer,
-    decoder: sse::Decoder,
+    decoder: Box<dyn Decode>,
     reader: Box<dyn Read>,
 }
 
 impl Incoming {
     pub fn new(ask: &Ask, now: i64) -> Result<Self> {
-        let reader = protocol(ask.model)?.reader(ask);
-        Ok(Self { answer: Answer::new(ask.model, now), decoder: sse::Decoder::default(), reader })
+        let protocol = protocol(ask.model)?;
+        Ok(Self { answer: Answer::new(ask.model, now), decoder: protocol.decoder(), reader: protocol.reader(ask) })
     }
 
     /// Takes bytes that may be cut anywhere. An error is the text for the failed answer.
@@ -153,7 +164,7 @@ impl Incoming {
     }
 }
 
-/// The headers of every request, and those that the model's entry asks for.
+/// The headers of every request, and those that the model's entry asks for. Only its address says who gets the request.
 fn headers(model: &Model, own: &[(&'static str, &str)]) -> HeaderMap {
     let mut headers = HeaderMap::new();
     headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
@@ -162,7 +173,9 @@ fn headers(model: &Model, own: &[(&'static str, &str)]) -> HeaderMap {
     let of_model = model.get("headers").as_object().into_iter().flatten();
     let of_model = of_model.filter_map(|(name, value)| Some((name.as_str(), value.as_str()?)));
     for (name, value) in own.iter().copied().chain(of_model) {
-        if let (Ok(name), Ok(value)) = (HeaderName::try_from(name), HeaderValue::try_from(value)) {
+        if let (Ok(name), Ok(value)) = (HeaderName::try_from(name), HeaderValue::try_from(value))
+            && name != HOST
+        {
             headers.insert(name, value);
         }
     }
@@ -191,6 +204,13 @@ const BROKEN_KEY: &str = "Authentication error: the key for this provider holds 
 /// The provider's own address with the path of a request.
 fn url(model: &Model, path: &str) -> String {
     format!("{}/{path}", model.base_url().trim_end_matches('/'))
+}
+
+/// A model's id as one step of a path, whatever letters it has.
+fn in_path(id: &str) -> String {
+    let is_plain = |byte: u8| byte.is_ascii_alphanumeric() || b"-_.~".contains(&byte);
+    let step = |byte| if is_plain(byte) { char::from(byte).to_string() } else { format!("%{byte:02X}") };
+    id.bytes().map(step).collect()
 }
 
 /// What a provider said when it refused, in the form of the OpenAI and
@@ -248,6 +268,11 @@ fn cut(text: &str) -> String {
 fn plain_id(id: &str, most: usize) -> String {
     let plain = |letter: char| if letter.is_ascii_alphanumeric() || "_-".contains(letter) { letter } else { '_' };
     id.chars().map(plain).take(most).collect()
+}
+
+/// For an answer that ended for a reason that is no good one.
+fn stopped(answer: &Answer) -> String {
+    format!("Provider stopped with: {}", answer.message().get("rawStopReason").as_str().unwrap_or("?"))
 }
 
 /// Reads one event as JSON.

@@ -4,6 +4,8 @@
 
 use std::{borrow::Cow, cmp::Ordering};
 
+use unicode_normalization::UnicodeNormalization as _;
+
 use crate::number;
 
 /// `text.length`.
@@ -44,11 +46,15 @@ pub fn collapse(text: &str) -> String {
     words(text).collect::<Vec<_>>().join(" ")
 }
 
-/// The short name that Keating makes out of a text in many places: FNV-1a over
-/// its UTF-16 units, written in base 36.
-pub fn hash(text: &str) -> String {
+/// A number that Keating makes out of a text in many places: FNV-1a over its UTF-16 units.
+pub fn mixed(text: &str) -> u32 {
     let mix = |hash: u32, unit: u16| (hash ^ u32::from(unit)).wrapping_mul(16_777_619);
-    number::base36(text.encode_utf16().fold(2_166_136_261, mix))
+    text.encode_utf16().fold(2_166_136_261, mix)
+}
+
+/// The same as a short name, in base 36.
+pub fn hash(text: &str) -> String {
+    number::base36(mixed(text))
 }
 
 /// How many letters have to be added, taken away or changed to make one text out of the other, in UTF-16 units.
@@ -70,6 +76,30 @@ pub fn distance(left: &str, right: &str) -> usize {
 /// The order in which JavaScript sorts texts.
 pub fn compare(left: &str, right: &str) -> Ordering {
     left.encode_utf16().cmp(right.encode_utf16())
+}
+
+/// The order in which a learner looks for names, as `localeCompare` has it: signs, digits, then letters. An accent
+/// counts only between names that are the same without it, and a capital only after that. Within a script the letters
+/// have the order of Unicode.
+pub fn compare_names(left: &str, right: &str) -> Ordering {
+    const SIGNS: &str = " _-,;:!?.'\"()[]{}@*/\\&#%`^+<=>|~$";
+    let is_accent = |letter: char| matches!(letter, '\u{300}'..='\u{36f}' | '\u{3099}' | '\u{309a}');
+    let place = |letter: char| match (SIGNS.find(letter), letter) {
+        (Some(place), _) => (0, place),
+        (_, letter) if letter.is_alphabetic() => (3, 0),
+        (_, letter) if letter.is_numeric() => (2, 0),
+        // An emoji, and every sign that is not in ASCII.
+        _ => (1, 0),
+    };
+    let letters = |text: &str| -> Vec<_> {
+        let letters = text.nfd().filter(|letter| !is_accent(*letter)).flat_map(char::to_lowercase);
+        letters.map(|letter| (place(letter), letter)).collect()
+    };
+    let accents =
+        |text: &str| -> String { text.nfd().map(|letter| if is_accent(letter) { letter } else { '\0' }).collect() };
+    let order = letters(left).cmp(&letters(right)).then_with(|| accents(left).cmp(&accents(right)));
+    // The same name in other letters: a small one comes before the capital.
+    order.then_with(|| right.cmp(left))
 }
 
 /// Replaces halves of surrogate pairs in a JSON text by U+FFFD, as Node does
@@ -130,9 +160,14 @@ mod tests {
 
     #[test]
     fn counts_the_letters_between_two_texts() {
-        for (left, right, count) in
-            [("", "", 0), ("", "abc", 3), ("abc", "", 3), ("kitten", "sitting", 3), ("flaw", "lawn", 2), ("a😀", "a", 2)]
-        {
+        for (left, right, count) in [
+            ("", "", 0),
+            ("", "abc", 3),
+            ("abc", "", 3),
+            ("kitten", "sitting", 3),
+            ("flaw", "lawn", 2),
+            ("a😀", "a", 2),
+        ] {
             assert_eq!(distance(left, right), count, "{left} {right}");
         }
     }

@@ -6,7 +6,7 @@
 //! HTML comment with the anchors at its end. Whatever does not fit together
 //! exactly is ordinary text, and the comment is never shown.
 
-use std::{borrow::Cow, fmt::Write, ops::Range};
+use std::{borrow::Cow, cmp::Reverse, fmt::Write, ops::Range};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -21,6 +21,8 @@ pub const MAX_CONTEXT_UNITS: usize = 48;
 pub const MAX_LABEL_UNITS: usize = 80;
 pub const MAX_COMMENT_UNITS: usize = 2_000;
 pub const MAX_QUOTES: usize = 5;
+/// How much of a passage a chip shows.
+pub const PREVIEW_UNITS: usize = 140;
 const MAX_SOURCE_ID_UNITS: usize = 200;
 const MAX_MESSAGE_UNITS: usize = 64_000;
 const MAX_OFFSET: u64 = 10_000_000;
@@ -89,11 +91,6 @@ impl Source {
     }
 
     fn read(value: &Value) -> Option<Self> {
-        let kind = SourceKind::deserialize(&value["kind"]).ok()?;
-        let id = trim(value["id"].as_str()?);
-        if id.is_empty() || length(id) > MAX_SOURCE_ID_UNITS || id.contains(|letter| letter < ' ') {
-            return None;
-        }
         let revision = match &value["revision"] {
             Value::Null => None,
             Value::String(text) if text.is_empty() => None,
@@ -102,10 +99,21 @@ impl Source {
         };
         let label = match &value["label"] {
             Value::Null => None,
-            Value::String(label) => Some(cut(&collapse(label), MAX_LABEL_UNITS).to_owned()),
+            Value::String(label) => Some(label.clone()),
             _ => return None,
         };
-        Some(Self { kind, id: id.to_owned(), revision, label: label.filter(|label| !label.is_empty()) })
+        let kind = SourceKind::deserialize(&value["kind"]).ok()?;
+        Self { kind, id: value["id"].as_str()?.to_owned(), revision, label }.within_limits()
+    }
+
+    /// The source as it is saved. Nothing when its name is empty, too long or not a name.
+    fn within_limits(self) -> Option<Self> {
+        let id = trim(&self.id);
+        if id.is_empty() || length(id) > MAX_SOURCE_ID_UNITS || id.contains(|letter| letter < ' ') {
+            return None;
+        }
+        let label = self.label.map(|label| cut(&collapse(&label), MAX_LABEL_UNITS).to_owned());
+        Some(Self { id: id.to_owned(), label: label.filter(|label| !label.is_empty()), ..self })
     }
 }
 
@@ -116,6 +124,24 @@ fn safe_integer(value: &Value) -> Option<u64> {
         value.as_f64().filter(|number| number.fract() == 0.0 && *number >= 0.0).map(|number| number as u64)
     });
     number.filter(|number| *number <= MAX_SAFE)
+}
+
+/// How much two texts have in common from where they begin, in UTF-16 units.
+fn common(one: impl Iterator<Item = char>, two: impl Iterator<Item = char>) -> usize {
+    one.zip(two).take_while(|(one, two)| one == two).map(|(letter, _)| letter.len_utf16()).sum()
+}
+
+/// Every run of white space as one space, also at the ends.
+fn spaced(text: &str) -> String {
+    let mut spaced = String::with_capacity(text.len());
+    for letter in text.chars() {
+        if !is_space(letter) {
+            spaced.push(letter);
+        } else if !spaced.ends_with(' ') {
+            spaced.push(' ');
+        }
+    }
+    spaced
 }
 
 /// A comment as it is saved: no spaces around it, no control characters, at
@@ -140,7 +166,120 @@ pub fn clean_comment(comment: &str) -> String {
     cut(trim(&cleaned), MAX_COMMENT_UNITS).trim_end_matches(is_space).to_owned()
 }
 
+/// A new quote, and whether its passage was too long and has been cut.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Passage {
+    pub quote: Quote,
+    pub is_cut: bool,
+}
+
 impl Quote {
+    pub fn new(source: Source, exact: impl Into<String>) -> Self {
+        Self { source, exact: exact.into(), comment: None, prefix: None, suffix: None, place: None }
+    }
+
+    /// Quotes what a learner marked in the text of a source: `marked` counts its bytes. What stands around it
+    /// comes along, so that the passage can be found again when the text has changed.
+    pub fn marked(source: Source, text: &str, marked: Range<usize>) -> Option<Passage> {
+        let (before, exact, after) = (text.get(..marked.start)?, text.get(marked.clone())?, text.get(marked.end..)?);
+        let mut prefix = collapse(before);
+        if !prefix.is_empty() && (before.ends_with(is_space) || exact.starts_with(is_space)) {
+            prefix.push(' ');
+        }
+        let mut suffix = collapse(after);
+        if !suffix.is_empty() && (exact.ends_with(is_space) || after.starts_with(is_space)) {
+            suffix.insert(0, ' ');
+        }
+        let start = length(&prefix) as u64;
+        let place = Place { start, end: start + length(&collapse(exact)) as u64 };
+        let quote = Self::new(source, exact);
+        Self { prefix: Some(prefix), suffix: Some(suffix), place: Some(place), ..quote }.within_limits()
+    }
+
+    /// Brings a quote within what may be saved. Nothing when it has no words or its source has no proper name.
+    pub fn within_limits(self) -> Option<Passage> {
+        let source = self.source.within_limits()?;
+        let passage = collapse(&self.exact);
+        let is_cut = length(&passage) > MAX_QUOTE_UNITS;
+        let exact = cut(&passage, MAX_QUOTE_UNITS).trim_end_matches(is_space).to_owned();
+        if exact.is_empty() {
+            return None;
+        }
+        // A space next to the passage stays: it tells "cat" from the middle of "concatenate".
+        let prefix = self.prefix.map(|prefix| {
+            let prefix = spaced(&prefix);
+            let prefix = prefix.strip_prefix(' ').unwrap_or(&prefix);
+            let mut units = 0;
+            let first = prefix.char_indices().rev().take_while(|(_, letter)| {
+                units += letter.len_utf16();
+                units <= MAX_CONTEXT_UNITS
+            });
+            prefix[first.last().map_or(prefix.len(), |(at, _)| at)..].to_owned()
+        });
+        let suffix = self.suffix.filter(|_| !is_cut).map(|suffix| {
+            let suffix = spaced(&suffix);
+            cut(suffix.strip_suffix(' ').unwrap_or(&suffix), MAX_CONTEXT_UNITS).to_owned()
+        });
+        let place = self.place.filter(|place| place.start < place.end && place.end <= MAX_OFFSET);
+        let place = place
+            .map(|place| Place { end: if is_cut { place.start + length(&exact) as u64 } else { place.end }, ..place });
+        let some = |text: Option<String>| text.filter(|text| !text.is_empty());
+        let comment = some(self.comment.map(|comment| clean_comment(&comment)));
+        let quote = Self { source, exact, comment, prefix: some(prefix), suffix: some(suffix), place };
+        Some(Passage { quote, is_cut })
+    }
+
+    /// Finds the passage in the text that its source has now, as a range of bytes. When it stands there more
+    /// than once, what is around it decides, then the nearest place. Nothing when it is gone or cannot be told
+    /// from another one, because a guess could point the learner to the wrong words.
+    pub fn find(&self, text: &str) -> Option<Range<usize>> {
+        let exact = collapse(&self.exact);
+        // The text with one space between words, and where each of its letters stands in the real one.
+        let mut plain = String::with_capacity(text.len());
+        let mut places = Vec::with_capacity(text.len());
+        for (at, letter) in text.char_indices() {
+            if !is_space(letter) {
+                let is_apart = text[..at].ends_with(is_space) && !plain.is_empty();
+                if is_apart {
+                    plain.push(' ');
+                    places.push(at);
+                }
+                plain.push(letter);
+                places.extend(std::iter::repeat_n(at, letter.len_utf8()));
+            }
+        }
+        let (prefix, suffix) = (self.prefix.as_deref().unwrap_or_default(), self.suffix.as_deref().unwrap_or_default());
+        let mut found = vec![];
+        let (mut from, mut units) = (0, 0);
+        while let Some(start) = plain[from..].find(&exact).map(|at| from + at).filter(|_| !exact.is_empty()) {
+            let (before, after) = (&plain[..start], &plain[start + exact.len()..]);
+            units += length(&plain[from..start]);
+            let context = common(before.chars().rev().chain([' ']), prefix.chars().rev())
+                + common(after.chars().chain([' ']), suffix.chars());
+            let distance = self.place.map_or(0, |place| (units as u64).abs_diff(place.start));
+            found.push(((Reverse(context), distance), start));
+            let first = exact.chars().next()?;
+            from = start + first.len_utf8();
+            units += first.len_utf16();
+        }
+        found.sort();
+        if found.get(1).is_some_and(|(second, _)| *second == found[0].0) {
+            return None;
+        }
+        let start = found.first()?.1;
+        let last = places[start + exact.len() - 1];
+        Some(places[start]..last + text[last..].chars().next()?.len_utf8())
+    }
+
+    /// The passage on one line, short enough for a chip.
+    pub fn preview(&self, units: usize) -> String {
+        let passage = collapse(&self.exact);
+        if length(&passage) <= units {
+            return passage;
+        }
+        format!("{}…", cut(&passage, units.saturating_sub(1)).trim_end_matches(is_space))
+    }
+
     /// The quote as a learner reads it in the saved message.
     fn markdown(&self) -> String {
         let mut text = format!("From {}:\n> {}", self.source.label(), collapse(&self.exact));

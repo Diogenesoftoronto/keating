@@ -10,6 +10,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::settings::Entry;
 
+/// The file in the data folder.
+pub const START: &str = "desktop-start.json";
 const VERSION: u32 = 1;
 
 #[derive(Debug, Default, Deserialize, Serialize)]
@@ -23,7 +25,7 @@ pub struct Start {
 }
 
 fn file(data: &DataFolder) -> PathBuf {
-    data.path().join("desktop-start.json")
+    data.path().join(START)
 }
 
 impl Start {

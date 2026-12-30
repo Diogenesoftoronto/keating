@@ -80,6 +80,12 @@ impl Memory {
         self.contents().entries.get(&(store.to_owned(), key.to_owned())).cloned()
     }
 
+    /// Everything under this name.
+    pub fn all(&self, store: &str) -> Vec<Value> {
+        let contents = self.contents();
+        contents.entries.iter().filter(|((name, _), _)| name == store).map(|(_, value)| value.clone()).collect()
+    }
+
     pub fn set(&self, store: &str, key: &str, value: Value) {
         let contents = &mut *self.contents();
         contents.entries.insert((store.to_owned(), key.to_owned()), value);

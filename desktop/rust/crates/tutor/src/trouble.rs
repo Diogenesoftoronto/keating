@@ -8,7 +8,7 @@ use keating_contracts::message::{Message, StopReason};
 use regex::Regex;
 use serde::Serialize;
 
-use crate::notorganic;
+use crate::{notorganic, offline};
 
 /// Marks an answer whose error is a sentence of Keating's and not a provider's text.
 pub const OWN_WORDS: &str = "__keatingOwnWords";
@@ -21,6 +21,8 @@ pub enum Kind {
     Auth,
     Billing,
     ContextLength,
+    /// The tutor runs on this computer, and has to be downloaded first.
+    Download,
     InvalidRequest,
     ModelUnavailable,
     Network,
@@ -64,16 +66,16 @@ macro_rules! words {
 words! {
     ABORTED = "abort(?:ed)?|cancelled|canceled";
     BILLING = "insufficient[_ -]?(?:quota|funds|credits?|balance)|billing|payment required|credit balance|add (?:funds|credits?)|purchase credits?|spending limit";
-    AUTH = "authentication[_ -]?error|invalid[_ .-]?api[_ .-]?key|api[_ .-]?key.*(?:invalid|expired)|unauthorized|invalid[_ -]?token|token.*expired|login.*fail|credentials?.*(?:invalid|expired)";
-    CONTEXT = "context[_ -]?(?:length|window)|maximum context|prompt is too long|too many (?:input )?tokens|token limit|reduce the length|request too large";
-    MODEL = "model.*(?:not found|does not exist|unavailable|disabled|deprecated|not supported)|unknown model|no endpoints found";
-    SAFETY = "content[_ -]?(?:filter|policy)|safety (?:filter|policy)|blocked for safety|model refused|request was refused|moderation";
-    PERMISSION = "forbidden|permission denied|not authorized";
-    RATE_LIMIT = "rate[_ -]?limit|too many requests|resource[_ -]?exhausted|throttl|requests per (?:minute|day)|tokens per minute";
+    AUTH = "authentication[_ -]?error|invalid[_ .-]?api[_ .-]?key|api[_ .-]?key.*(?:invalid|expired)|authentication failed|security token|unauthorized|invalid[_ -]?token|token.*expired|login.*fail|credentials?.*(?:invalid|expired)";
+    CONTEXT = "context[_ -]?(?:length|window)|maximum context|(?:prompt|input) is too long|too many (?:input )?tokens|token limit|reduce the length|request too large";
+    MODEL = "resourcenotfoundexception|model.*(?:not found|does not exist|unavailable|disabled|deprecated|not supported)|unknown model|no endpoints found";
+    SAFETY = "content[_ -]?(?:filter(?:ed)?|policy)|guardrail[_ ]intervened|safety (?:filter|policy)|blocked for safety|model refused|request was refused|moderation";
+    PERMISSION = "accessdeniedexception|forbidden|permission denied|not authorized";
+    RATE_LIMIT = "rate[_ -]?limit|too many requests|resource[_ -]?exhausted|requests per (?:minute|day)|tokens per minute";
     TIMEOUT = "timeout|timed out|etimedout|deadline exceeded|gateway timeout";
     NETWORK = "network error|failed to fetch|fetch failed|econnreset|econnrefused|enotfound|socket hang up|connection (?:reset|refused|closed)|dns error|offline";
-    SERVER = "overload|overloaded|service unavailable|temporarily unavailable|upstream error|bad gateway|server error|try again later";
-    INVALID = "bad request|invalid argument|invalid request|unprocessable";
+    SERVER = "model(?: stream error|errorexception)|overload|overloaded|service unavailable|temporarily unavailable|upstream error|bad gateway|server error|try again later";
+    INVALID = "validation error|bad request|invalid argument|invalid request|unprocessable";
     STATUS = r"(?:status|http|code|exit)?\s*[:=]?\s*([0-9]{3})";
 }
 
@@ -98,7 +100,8 @@ impl Trouble {
             StopReason::Aborted => Some(Self::of("aborted")),
             StopReason::Error => {
                 let error = message.error().unwrap_or("Assistant response failed");
-                let own = notorganic::trouble(message.model().0, error);
+                let provider = message.model().0;
+                let own = notorganic::trouble(provider, error).or_else(|| offline::trouble(provider, error));
                 Some(own.unwrap_or_else(|| {
                     let trouble = Self::of(error);
                     if message.get(OWN_WORDS) == true { trouble.told(error) } else { trouble }
@@ -168,7 +171,9 @@ impl Trouble {
                 "Re-enter the provider credentials. Keating can then retry the same turn without losing your prompt.",
             );
         }
-        if says(&CONTEXT) {
+        // Amazon says "too many tokens" to those who ask too often.
+        let throttled = lower.contains("throttl");
+        if says(&CONTEXT) && !throttled {
             return trouble(
                 Kind::ContextLength,
                 false,
@@ -205,7 +210,7 @@ impl Trouble {
                 "Choose a model available to this account, or update the provider account permissions.",
             );
         }
-        if says(&RATE_LIMIT) || is(&[429]) {
+        if throttled || says(&RATE_LIMIT) || is(&[429]) {
             let limited = trouble(
                 Kind::RateLimit,
                 true,

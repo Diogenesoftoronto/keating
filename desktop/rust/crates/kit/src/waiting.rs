@@ -9,7 +9,7 @@ use gpui::{
 use smallvec::SmallVec;
 
 use crate::{
-    ActiveLook as _,
+    ActiveLook as _, AloudExt as _,
     dress::{Dress as _, SEMIBOLD},
     glyph::{Glyph, icon},
     look::rem,
@@ -45,6 +45,7 @@ pub fn loading(label: impl Into<SharedString>, cx: &App) -> impl IntoElement {
         .font_weight(SEMIBOLD)
         .child(div().flex().gap(px(2.0)).children((0..3).map(dot)))
         .child(SharedString::from(label.to_uppercase()))
+        .aloud()
 }
 
 /// The same in the middle of a part of the page that is still empty.
