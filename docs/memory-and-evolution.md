@@ -102,12 +102,15 @@ The CLI, web and mobile apps read the same records, so a rule that exists twice 
 | Prompt revisions, their scores and the winner | `shared/pedagogy/prompt-proposals.ts` |
 | Experiments, gates and activation | `shared/evolution/` |
 | Web quiz results as evidence | `web/src/keating/quiz-evidence.ts` |
+| What a topic's record is said to show | `topicRecordText` in `web/src/keating/learner-profile.ts`; `src/core/learner-report.ts`; `shared/pedagogy/engagement.ts` |
 
 `src/` must not import from `web/`. A rule both need belongs in `shared/` or `packages/learner-contracts/`.
 
 ## From records to estimates
 
 **Topic profile (web).** It is rebuilt from the records on every read. Mastery is a weighted mean of quiz results (weight 1.2) and graded questions (0.8). Card reviews carry it only when a topic has neither, and they alone give retention. Ratings (0.25) and remarks (0.1) shade a score that exists and never create one. A topic nobody answered or reviewed has no mastery.
+
+These estimates only choose what comes next. What a person or a tutor is told is the topic's `record`: the share right over graded answers alone, how many there were, how many with help, the learner's own card ratings, and the date of the last one. The same holds for `timeline`, `due` and `learner-state`, which name the quizzes behind an average, call the fading estimate a guess, and say what is not on record.
 
 **Topic progress (mobile).** Quiz results and graded questions give mastery, card reviews give retention, and nothing else counts.
 

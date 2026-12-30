@@ -42,7 +42,7 @@ describe("a quiz covers its topic", () => {
     const cwd = await project({ quizResults: [quiz("derivative", 20, 0.2), quiz("derivative", 10, 0.7), quiz("Bayes Rule", 9, 0.1)] });
     const due = await dueTopicsArtifact(cwd);
     expect(due.count).toBe(2);
-    expect(due.markdown).toContain("Answers right then: 40%, from 2 quizzes, ");
+    expect(due.markdown).toContain("Average then: 40%, from 2 quizzes, ");
     const { coveredTopics } = await loadLearnerState(learnerStatePath(cwd));
     expect(coveredTopics).toMatchObject([{ slug: "derivative", sessionCount: 2 }, { slug: "bayes-rule", sessionCount: 1 }]);
     expect(await loadLearnerContext(cwd)).toContain('"coveredTopics":[{"topic":"derivative"');

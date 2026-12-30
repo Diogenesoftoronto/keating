@@ -961,6 +961,7 @@ export class KeatingStorage {
 				createdAt: check.createdAt,
 				weight: check.assisted ? 0.3 : 0.8,
 				note: check.misconception,
+				assisted: check.assisted === true,
 			})),
 			...cardReviews.map((review) => ({
 				topic: review.topic,
@@ -1938,6 +1939,11 @@ export class KeatingStorage {
 	/** The learner asked Keating to forget what it knows about them. Evidence of their work is not a statement about them and stays. */
 	async forgetLearnerProfileBeliefs(): Promise<void> {
 		await this.updateLearnerState((state) => { state.profileBeliefs = []; });
+	}
+
+	/** The learner removed one note the tutor made about them. */
+	async forgetLearnerProfileBelief(id: string): Promise<void> {
+		await this.updateLearnerState((state) => { state.profileBeliefs = state.profileBeliefs.filter((belief) => belief.id !== id); });
 	}
 
 	async recordSessionStart(): Promise<void> {

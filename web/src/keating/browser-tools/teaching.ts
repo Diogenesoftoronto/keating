@@ -22,7 +22,10 @@ function assessedTopics(state: LearnerState): CoveredTopic[] {
 		if (profile.mastery === null) return [];
 		const { slug, domain } = resolveTopic(profile.topic);
 		const visits = state.sessions.filter((visit) => visit.topicsCovered.some((topic) => topicKey(topic) === topicKey(profile.topic)));
-		return [{ slug, domain, lastSeenAt: profile.lastEvidenceAt, masteryEstimate: profile.mastery, sessionCount: Math.max(1, visits.length) }];
+		const { record } = profile;
+		// The average shown is that of the answers alone; a deck without any has only the learner's own ratings.
+		return [{ slug, domain, lastSeenAt: record?.lastAt ?? profile.lastEvidenceAt, masteryEstimate: record?.right ?? profile.mastery, sessionCount: Math.max(1, visits.length),
+			...(record?.lastAt ? { basis: [record.graded ? `${record.graded} graded` : "", record.assisted ? `${record.assisted} with help` : "", record.reviews ? `${record.reviews} card reviews` : ""].filter(Boolean).join(", ") } : {}) }];
 	});
 }
 

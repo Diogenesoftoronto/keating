@@ -191,7 +191,7 @@ export function engagementTimelineToMarkdown(timeline: EngagementTimeline): stri
   lines.push(
     "## Topics",
     "",
-    "| Topic | Last record | Answers right | Rests on | Still known, a guess | Another look |",
+    "| Topic | Last record | Average so far | Rests on | Still known, a guess | Another look |",
     "| --- | --- | ---: | --- | --- | --- |",
   );
   for (const topic of timeline.topics) {
@@ -202,7 +202,7 @@ export function engagementTimelineToMarkdown(timeline: EngagementTimeline): stri
     "",
     "### What these figures are",
     "",
-    "- **Answers right** is an average of recorded answers in which the later ones count more. It does not say whether they were given without help.",
+    "- **Average so far** is the share right over the graded answers, or the learner's own card ratings where nothing was graded. It does not show that they answered alone.",
     `- **Still known** is a guess, not a measurement. It starts at that average and halves about every ${Number(policy.retentionHalfLifeDays.toFixed(1))} days, sooner after a low average and later after a high one. Only answering again shows what is still known.`,
     "- Whether a topic can be used in a new case is not recorded.",
     "",
@@ -227,7 +227,7 @@ export function dueTopicsToMarkdown(topics: readonly TopicEngagement[]): string 
       `- ${URGENCY_WORDS[topic.urgencyLabel]}: last record ${formatDaysAgo(topic.daysSinceLastSeen)}, ${dateText(topic.lastSeenAt)}`,
       ...(topic.masteryEstimate === null
         ? ["- Nothing answered yet; the learner last said this was confusing"]
-        : [`- Answers right then: ${averageText(topic.masteryEstimate)}, from ${basisText(topic)}`, `- Still known: ${keptText(topic.estimatedRetention)}, a guess from that average and the time since`]),
+        : [`- Average then: ${averageText(topic.masteryEstimate)}, from ${basisText(topic)}`, `- Still known: ${keptText(topic.estimatedRetention)}, a guess from that average and the time since`]),
       "",
     );
   }

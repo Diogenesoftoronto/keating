@@ -200,7 +200,7 @@ export function UsageCharts({ range = "all", sessionMetadata, onOpenSession, til
     </div>
     {costs}
     <div className="lr-row lr-health">
-      <ChartPanel title="How sessions are landing">
+      <ChartPanel title="How sessions are landing" subtitle="What you said about replies, and remarks read as reactions. None of it says what you learned.">
         {data ? feedback.length ? <FeedbackMix groups={feedback} onOpenSession={onOpenSession}/> : <EmptyState heading="No feedback recorded yet."/> :
           failed ? <p role="alert">Feedback could not be loaded. {retry}</p> : loading}
       </ChartPanel>
@@ -387,7 +387,7 @@ function FeedbackMix({
 
 	return (
 		<div>
-			<StackBar size="lg" data={["Confident","Confused","Off-track"].map(label => ({label,value:groups.find(g => g.label === label)?.count ?? 0}))} selected={selectedLabel} onSelect={setSelectedLabel}/>
+			<StackBar size="lg" data={["Helped","Confusing","Did not help"].map(label => ({label,value:groups.find(g => g.label === label)?.count ?? 0}))} selected={selectedLabel} onSelect={setSelectedLabel}/>
       {selected && (
 				<div className={styles.selectionCard} aria-live="polite">
 					<div className={styles.selectionTitle}>{selected.label}: {Math.round(selected.count/total*100)}% · {selected.count} signal{selected.count === 1 ? "" : "s"}</div>

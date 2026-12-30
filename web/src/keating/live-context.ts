@@ -1,3 +1,4 @@
+import { topicRecordText } from "./learner-profile";
 import { allCourseLessons, normalizeCourseViewerSnapshot } from "../courses/contracts";
 import { getCourse } from "../courses/client";
 import type { KeatingStorage } from "./storage";
@@ -105,7 +106,8 @@ export async function buildLiveSessionContext(input: {
 		sessionId: input.sessionId,
 		learner: {
 			providedProfile: safeLiveContextText(input.providedProfile, MAX_PROFILE_CHARS) || undefined,
-			strengths: learnerState.strengths.slice(0, 8).map((value) => safeLiveContextText(value, 160)),
+			answeredWell: learnerState.topicProfiles.filter((topic) => topic.status === "strong").slice(0, 8)
+				.map((topic) => safeLiveContextText(`${topic.topic}: ${topicRecordText(topic.record)}`, 240)),
 			needsReview: learnerState.weaknesses.slice(0, 8).map((value) => safeLiveContextText(value, 160)),
 			recentTopics: learnerState.topicsExplored.slice(-10).map((value) => safeLiveContextText(value, 160)),
 			studyPriorities: learnerState.studyPriorities.slice(-8).map((priority) => `${priority.targetType}: ${safeLiveContextText(priority.targetId, 120)} (${priority.priority})`),

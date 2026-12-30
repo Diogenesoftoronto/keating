@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { deriveLearnerProfile } from "../keating/learner-profile";
+import { deriveLearnerProfile, topicRecordText } from "../keating/learner-profile";
 
 describe("derived learner profile", () => {
 	it("prioritizes demonstrated performance over positive sentiment", () => {
@@ -28,6 +28,19 @@ describe("derived learner profile", () => {
 		expect(profile.topics[0]?.retention).toBeCloseTo(0.84);
 		expect(profile.topics[0]?.mastery).toBeCloseTo(0.84);
 		expect(profile.topics[0]?.status).toBe("strong");
+	});
+
+	it("tells what an average rests on, with help named and reactions left out", () => {
+		const at = Date.UTC(2026, 10, 2, 12);
+		const [topic] = deriveLearnerProfile([
+			{ topic: "dns", kind: "diagnostic", score: 1, weight: 0.3, createdAt: at - 2, assisted: true },
+			{ topic: "dns", kind: "quiz", score: 0.5, weight: 1.2, createdAt: at - 1 },
+			{ topic: "dns", kind: "review", score: 0.9, weight: 1, createdAt: at },
+			{ topic: "dns", kind: "feedback", score: 0.15, weight: 0.25, createdAt: at + 86_400_000 },
+		]).topics;
+		expect(topic!.record).toEqual({ right: 0.75, graded: 2, assisted: 1, reviews: 1, lastAt: at });
+		expect(topicRecordText(topic!.record)).toBe(`75% right on average over 2 graded quizzes and answers, 1 of them with help; 1 card review you rated yourself; last on ${new Date(at).toLocaleDateString()}`);
+		expect(topicRecordText(deriveLearnerProfile([{ topic: "dns", kind: "feedback", score: 0.85, weight: 0.25, createdAt: at }]).topics[0]!.record)).toBe("nothing answered yet");
 	});
 
 	it("does not read a reaction to a reply as knowledge of its topic", () => {

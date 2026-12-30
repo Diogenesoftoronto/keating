@@ -41,7 +41,7 @@ import {
 } from "./profile/ProfileFieldGroups";
 import type { SettingsSection } from "./SettingsSectionNav";
 import { keatingStorage } from "../hooks/keating-storage";
-import type { KeatingStorage } from "../keating/storage";
+import type { KeatingStorage, LearnerProfileBelief } from "../keating/storage";
 
 export const LEARNER_PROFILE_SECTIONS: SettingsSection[] = [
 	{ id: "profile-identity", label: "About you" },
@@ -59,6 +59,9 @@ export interface LearnerProfileStore {
 	save: (context: string) => void;
 	reset: () => void | Promise<void>;
 	subscribe: (listener: (context: string) => void) => () => void;
+	/** What the tutor noted about the learner in chats, the latest first. */
+	tutorNotes?: () => Promise<LearnerProfileBelief[]>;
+	forgetTutorNote?: (id: string) => Promise<void>;
 }
 
 export interface DeclaredProfileStore {
@@ -71,7 +74,10 @@ export interface DeclaredProfileStore {
 }
 
 export function createLearnerProfileStore(
-	storage: Pick<KeatingStorage, "forgetLearnerProfileBeliefs">,
+	storage: Pick<
+		KeatingStorage,
+		"forgetLearnerProfileBelief" | "forgetLearnerProfileBeliefs" | "getLearnerState"
+	>,
 ): LearnerProfileStore {
 	return {
 		load: loadLearnerContext,
@@ -82,7 +88,50 @@ export function createLearnerProfileStore(
 			return storage.forgetLearnerProfileBeliefs();
 		},
 		subscribe: subscribeLearnerContext,
+		tutorNotes: async () =>
+			[...(await storage.getLearnerState()).profileBeliefs].sort(
+				(a, b) => b.updatedAt - a.updatedAt,
+			),
+		forgetTutorNote: (id) => storage.forgetLearnerProfileBelief(id),
 	};
+}
+
+/** Notes the tutor is given about the learner, each with the words it was taken from, and a way to remove it. */
+export function TutorNotes({
+	notes,
+	onForget,
+}: {
+	notes: LearnerProfileBelief[];
+	onForget: (id: string) => void;
+}) {
+	if (!notes.length) return null;
+	return (
+		<section aria-label="Notes from your chats">
+			<h5>Notes from your chats</h5>
+			<p className="pf-help">Keating is told these too.</p>
+			<ul className="pf-notes">
+				{notes.map((note) => (
+					<li key={note.id}>
+						<b>{note.value}</b>
+						<span>
+							{note.quotedFrom
+								? `You wrote: “${note.evidence}”`
+								: "The tutor noted this before notes had to quote you. It may be wrong."}
+						</span>
+						<small>{new Date(note.updatedAt).toLocaleDateString()}</small>
+						<Button
+							variant="ghost"
+							size="sm"
+							aria-label={`Remove the note: ${note.value}`}
+							onClick={() => onForget(note.id)}
+						>
+							Remove
+						</Button>
+					</li>
+				))}
+			</ul>
+		</section>
+	);
 }
 
 const browserLearnerProfileStore = createLearnerProfileStore(keatingStorage);
@@ -190,6 +239,14 @@ export function LearnerProfileTab({
 	const [summaryOpen, setSummaryOpen] = useState(false);
 	const [confirming, setConfirming] = useState(false);
 	const [notice, setNotice] = useState("");
+	const [tutorNotes, setTutorNotes] = useState<LearnerProfileBelief[]>([]);
+	const readTutorNotes = useCallback(async () => {
+		// Notes that cannot be read must not close the rest of the profile.
+		setTutorNotes(await (store.tutorNotes?.() ?? Promise.resolve([])).catch(() => []));
+	}, [store]);
+	useEffect(() => {
+		void readTutorNotes();
+	}, [readTutorNotes]);
 	useEffect(
 		() =>
 			profileStore.subscribe((next) =>
@@ -237,8 +294,9 @@ export function LearnerProfileTab({
 			outcome = "Not everything could be cleared. Try again.";
 		}
 		setStored({ ...profileStore.load(), notes: store.load() });
+		await readTutorNotes();
 		setNotice(outcome);
-	}, [profileStore, store]);
+	}, [profileStore, readTutorNotes, store]);
 	useSectionStatus("profile", { count, save });
 	const answered = new Set(answeredDeclaredProfileFields(draft));
 	if (draft.examplesFirst === false) answered.add("examplesFirst");
@@ -402,6 +460,20 @@ export function LearnerProfileTab({
 							"Nothing filled in yet"}
 					</pre>
 				</details>
+				<TutorNotes
+					notes={tutorNotes}
+					onForget={(id) => {
+						void (async () => {
+							try {
+								await store.forgetTutorNote?.(id);
+								setNotice("Note removed");
+							} catch {
+								setNotice("The note could not be removed. Try again.");
+							}
+							await readTutorNotes();
+						})();
+					}}
+				/>
 				<p className="pf-privacy" data-glyph-host>
 					<KeatingGlyph name="lock" size={13} /> Saved in this browser. Keating
 					includes it in requests to your tutor model so it can tailor lessons.
