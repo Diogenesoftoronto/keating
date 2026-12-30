@@ -1,11 +1,13 @@
 import { expect, test } from "bun:test";
 import { openBrowserPage } from "./fixtures/browser-page";
 
-test("a deck, and what was done with a paper, can be deleted for good, and the rest stays", async () => {
+test("a deck, a goal, and what was done with a paper, can be deleted for good, and the rest stays", async () => {
 	const { page, errors, close } = await openBrowserPage("forget-learning", `
 		import { createRoot } from "react-dom/client";
 		import { RouterProvider, createMemoryHistory, createRootRoute, createRouter } from "@tanstack/react-router";
+		import { LearnerProfileTab } from "../components/LearnerProfileTab";
 		import { keatingStorage } from "../hooks/keating-storage";
+		import { buildGoal } from "../keating/goals";
 		import { emptyProgress, withRead } from "../keating/papers/progress";
 		import { listProgress, saveProgress } from "../keating/papers/store";
 		import { initialSrsState } from "../keating/srs";
@@ -18,8 +20,10 @@ test("a deck, and what was done with a paper, can be deleted for good, and the r
 		window.fixture = {
 			async review() { for (const topic of ["Tides", "Moons"]) await keatingStorage.saveDeck(deck(topic)); show(ComingUp); },
 			async papers() { for (const [key, title] of [["arxiv:2401.00001", "One paper"], ["arxiv:2401.00002", "Another paper"]]) await saveProgress(withRead(emptyProgress(key, [], title, 1), "1-a", 5)); show(Papers); },
+			async profile() { for (const title of ["Read a score", "Sail to Skye"]) await keatingStorage.saveGoal(buildGoal({ title, steps: [{ title: "Begin" }, { title: "Go on" }] })); show(LearnerProfileTab); },
 			decks: async () => (await keatingStorage.getDecks()).map((entry) => entry.title),
 			records: async () => (await listProgress()).map((entry) => entry.title),
+			goals: async () => (await keatingStorage.getGoals()).map((entry) => entry.title),
 		};
 	`);
 	try {
@@ -38,6 +42,14 @@ test("a deck, and what was done with a paper, can be deleted for good, and the r
 		await page.getByRole("alertdialog").getByRole("button", { name: "Forget it" }).click();
 		await page.getByRole("button", { name: "Remove One paper from this device" }).waitFor({ state: "detached" });
 		expect(await page.evaluate("window.fixture.records()")).toEqual(["Another paper"]);
+
+		await page.evaluate("window.fixture.profile()");
+		const goals = page.getByRole("region", { name: "Goals from your chats" });
+		await goals.getByText("0 of 2 steps done").first().waitFor();
+		await goals.getByRole("button", { name: "Remove the goal: Sail to Skye" }).click();
+		await goals.getByText("Sail to Skye").waitFor({ state: "detached" });
+		expect(await page.evaluate("window.fixture.goals()")).toEqual(["Read a score"]);
+		await page.waitForFunction('document.activeElement.textContent === "Goals from your chats"');
 		expect(errors).toEqual([]);
 	} finally {
 		await close();
