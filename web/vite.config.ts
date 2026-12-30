@@ -637,6 +637,9 @@ export default defineConfig({
     },
   },
   resolve: {
+    // shared/code-highlight sits outside web/. Hosted builds install the
+    // grammar package here and have no repository-level node_modules.
+    dedupe: ["refractor"],
     alias: {
       "@": resolve(__dirname, "src"),
       // Shared sources live outside web/, so resolve their tokenizer from
