@@ -4441,6 +4441,7 @@ dependencies = [
  "keating-store",
  "rusqlite",
  "ruzstd",
+ "serde",
  "serde_json",
  "zip",
 ]

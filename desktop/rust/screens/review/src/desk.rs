@@ -32,6 +32,8 @@ pub struct Desk {
     /// Why nothing could be read.
     pub failure: Option<SharedString>,
     pub notice: Option<Notice>,
+    /// A file is being read or written.
+    pub is_busy: bool,
     /// After so many seconds a round shows the answer by itself. Zero for never.
     pub reveal_after: u32,
     /// How far down the learner was on each page.
@@ -143,6 +145,20 @@ impl Desk {
     pub fn complain(&mut self, words: impl Into<SharedString>, cx: &mut Context<Self>) {
         self.notice = Some(Notice { words: words.into(), is_problem: true });
         cx.notify();
+    }
+
+    /// Something with a file begins, and nothing else with a file until it is done.
+    pub fn work_on(&mut self, words: &'static str, cx: &mut Context<Self>) {
+        self.is_busy = true;
+        self.say(words, cx);
+    }
+
+    pub fn finish(&mut self, result: Result<String>, general: &'static str, cx: &mut Context<Self>) {
+        self.is_busy = false;
+        match result {
+            Ok(words) => self.say(words, cx),
+            Err(failure) => self.complain(sentence(failure, general), cx),
+        }
     }
 
     /// Where the learner was on a page when they left it.

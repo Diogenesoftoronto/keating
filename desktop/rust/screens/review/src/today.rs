@@ -118,6 +118,7 @@ impl Render for Today {
             Some(waiting) => page.child(waiting),
             None => page.child(self.numbers(cx)).child(self.strip(cx)).child(self.board.clone()),
         };
-        div().size_full().flex().flex_col().child(bar).child(page).children(parts::notice(&self.desk, cx))
+        let whole = div().size_full().flex().flex_col().child(bar).child(parts::tabs("", &self.desk, cx)).child(page);
+        parts::takes_files(whole, &self.desk, cx).children(parts::notice(&self.desk, cx))
     }
 }

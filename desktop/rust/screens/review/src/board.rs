@@ -18,7 +18,7 @@ use keating_kit::{
 };
 
 use crate::{
-    ROUND,
+    DECK, ROUND,
     desk::Desk,
     parts::{self, count},
     screen::show,
@@ -81,7 +81,7 @@ impl Board {
         }
         let (kind, id, title) = (entry.target_type, entry.target_id.clone(), entry.title.clone());
         let store = cx.keating().store.clone();
-        let saving = work(async move { store.learning().prioritize(kind.key(), &id, lane.key()).await }, cx);
+        let saving = work(async move { store.learning().at_once().prioritize(kind.key(), &id, lane.key()).await }, cx);
         cx.spawn(async move |this: WeakEntity<Self>, cx| {
             let saved = saving.await;
             this.update(cx, |board, cx| {
@@ -108,7 +108,7 @@ impl Board {
     fn open(entry: &Item, window: &mut Window, cx: &mut gpui::App) {
         match entry.target_type {
             Target::Deck if entry.due_count > 0 => show(format!("{ROUND}/{}", entry.target_id), window, cx),
-            Target::Deck => {}
+            Target::Deck => show(format!("{DECK}/{}", entry.target_id), window, cx),
             Target::Verification => {}
             Target::Topic => practice(&entry.title, window, cx),
         }
@@ -116,7 +116,7 @@ impl Board {
 
     fn complete(&self, entry: &Item, cx: &mut Context<Self>) {
         let (store, id, title) = (cx.keating().store.clone(), entry.target_id.clone(), entry.title.clone());
-        let saving = work(async move { store.learning().complete_check(&id, true).await }, cx);
+        let saving = work(async move { store.learning().at_once().complete_check(&id, true).await }, cx);
         let desk = self.desk.clone();
         cx.spawn(async move |_, cx| {
             let saved = saving.await;
@@ -208,7 +208,8 @@ impl Board {
         let (kept, pressed) = (entry.clone(), entry.clone());
         let action = match entry.target_type {
             Target::Deck if entry.due_count > 0 => Some(("Review this deck", Glyph::Play)),
-            Target::Deck | Target::Verification => None,
+            Target::Deck => Some(("Look at the cards", Glyph::Layers)),
+            Target::Verification => None,
             Target::Topic => Some(("Practice in chat", Glyph::Message)),
         };
         let actions = div()

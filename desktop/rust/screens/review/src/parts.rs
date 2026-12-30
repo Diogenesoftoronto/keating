@@ -1,15 +1,18 @@
 //! Small pieces that the pages of this screen share.
 
-use gpui::{AnyElement, App, Div, Entity, Role, Stateful, div, prelude::*, relative};
+use gpui::{AnyElement, App, Div, Entity, ExternalPaths, Role, Stateful, div, prelude::*, relative};
+use keating_contracts::learning::anki::thousands;
 use keating_kit::{
-    ActiveLook as _, Dress as _, Glyph, Named, button, icon, icon_button, loading_block, named, rem, warning,
+    ActiveLook as _, Dress as _, Glyph, Named, button, choice, icon, icon_button, loading_block, named, rem,
+    tabs as kit_tabs, warning,
 };
 
-use crate::desk::Desk;
+use crate::{DECKS, desk::Desk, screen::show, transfer};
 
-/// `1 card`, `2 cards`.
+/// `1 card`, `1,200 cards`.
 pub fn count(count: usize, thing: &str) -> String {
-    if count == 1 { format!("1 {thing}") } else { format!("{count} {thing}s") }
+    let ending = if count == 1 { "" } else { "s" };
+    format!("{} {thing}{ending}", thousands(count))
 }
 
 /// The part of a page that scrolls. It opens where the learner left it.
@@ -124,4 +127,44 @@ pub fn until(then: i64, now: i64) -> String {
         _ if days <= 1 => "tomorrow".to_owned(),
         _ => format!("in {days} days"),
     }
+}
+
+/// The way between the parts of this screen, and whatever stands beside it. A file that is dropped on it is imported.
+pub fn tabs(chosen: &'static str, desk: &Entity<Desk>, cx: &App) -> impl IntoElement + use<> {
+    let decks = choice(DECKS, "Decks").count(desk.read(cx).decks.len());
+    div().flex_none().bg(cx.colours().paper).child(kit_tabs(
+        "review parts",
+        "Parts of Coming up",
+        [choice("", "What is due"), decks],
+        chosen,
+        |place, window, cx| {
+            show(place, window, cx);
+        },
+    ))
+}
+
+/// A page on which a file can be dropped to import its decks.
+pub fn takes_files(page: Div, desk: &Entity<Desk>, cx: &App) -> Div {
+    let (desk, wash) = (desk.clone(), cx.colours().wash);
+    page.drag_over::<ExternalPaths>(move |style, _, _, _| style.bg(wash)).on_drop(
+        move |files: &ExternalPaths, _, cx| {
+            if let Some(path) = files.paths().first() {
+                transfer::import(&desk, path.clone(), cx);
+            }
+        },
+    )
+}
+
+/// One name out of several sentences, for a screen reader.
+pub fn sentences<'a>(parts: impl IntoIterator<Item = &'a str>) -> String {
+    let mut name = String::new();
+    for part in parts.into_iter().map(str::trim).filter(|part| !part.is_empty()) {
+        name.push_str(match name.chars().last() {
+            None => "",
+            Some('.' | '?' | '!' | '…' | ':') => " ",
+            Some(_) => ". ",
+        });
+        name.push_str(part);
+    }
+    name
 }

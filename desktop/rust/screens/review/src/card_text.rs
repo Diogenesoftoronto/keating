@@ -91,6 +91,7 @@ pub fn plain(text: &str) -> String {
     }
     line.push_str(rest);
     let line = line.replace("```", " ").replace(['`', '*', '#'], "");
+    let line = line.replace(r"\(", "").replace(r"\)", "").replace(r"\[", " ").replace(r"\]", " ");
     line.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
@@ -112,5 +113,6 @@ mod tests {
             "What is this? A tide End"
         );
         assert_eq!(plain("![broken"), "![broken");
+        assert_eq!(plain(r"It is \(d^3\), so"), "It is d^3, so");
     }
 }

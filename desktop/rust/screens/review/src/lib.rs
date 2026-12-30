@@ -2,12 +2,20 @@
 //! through the cards that are due, and what matters most to the learner.
 
 mod board;
+mod bookmarks;
 mod card_text;
+mod deck;
+mod decks;
 mod desk;
+mod editor;
+mod edits;
+mod facts;
+mod package;
 mod parts;
 mod round;
 mod screen;
 mod today;
+mod transfer;
 
 use gpui::AppContext as _;
 use keating_frame::Screen;
@@ -29,3 +37,7 @@ pub const SCREEN: Screen = Screen {
 
 /// A round through all cards that are due, or with `round/` and the id of a deck, through that deck's.
 pub const ROUND: &str = "round";
+
+/// All decks. With the id of one behind it, `deck/`, the cards of that deck.
+pub const DECKS: &str = "decks";
+pub const DECK: &str = "deck";

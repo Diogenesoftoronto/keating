@@ -23,14 +23,12 @@ use keating_kit::{
 };
 
 use crate::{
-    SCREEN,
+    SCREEN, bookmarks,
     card_text::{Side, card_text, plain},
     desk::Desk,
     parts::{ago, not_read, until},
 };
 
-/// The same setting that the web app has. It holds the ids of the cards.
-const BOOKMARKS: &str = "keating:card-bookmarks";
 const RATINGS: [Rating; 4] = [Rating::Again, Rating::Hard, Rating::Good, Rating::Easy];
 /// Seconds after which the answer can show itself.
 const DELAYS: [u32; 5] = [0, 5, 10, 15, 30];
@@ -72,7 +70,7 @@ impl RoundView {
         desk.update(cx, |desk, _| desk.notice = None);
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
-        let bookmarks = cx.keating().store.settings().get(BOOKMARKS).unwrap_or_default();
+        let bookmarks = bookmarks::all(cx);
         let mut round = Self {
             desk,
             only,
@@ -186,7 +184,7 @@ impl RoundView {
         };
         let (deck, card, store) = (deck.id.clone(), card.id.clone(), cx.keating().store.clone());
         self.is_saving = true;
-        let saving = work(async move { store.learning().review_card(&deck, &card, rating, None).await }, cx);
+        let saving = work(async move { store.learning().at_once().review_card(&deck, &card, rating, None).await }, cx);
         self._saving = Some(cx.spawn(async move |this: WeakEntity<Self>, cx| {
             let saved = saving.await;
             this.update(cx, |round, cx| {
@@ -235,7 +233,7 @@ impl RoundView {
         self.is_saving = true;
         let saving = work(
             async move {
-                let learning = store.learning();
+                let learning = store.learning().at_once();
                 learning.undo_review(&deck, &graded.card, &graded.before, graded.updated_at, &graded.after).await
             },
             cx,
@@ -278,14 +276,7 @@ impl RoundView {
 
     fn bookmark(&mut self, cx: &mut Context<Self>) {
         let Some(id) = self.card().map(|card| card.id.clone()) else { return };
-        match self.bookmarks.iter().position(|known| *known == id) {
-            Some(place) => {
-                self.bookmarks.remove(place);
-            }
-            None => self.bookmarks.push(id),
-        }
-        let saving = cx.keating().store.settings().set(BOOKMARKS, &self.bookmarks);
-        let saving = work(saving, cx);
+        let saving = bookmarks::toggle(&mut self.bookmarks, &id, cx);
         cx.spawn(async move |this: WeakEntity<Self>, cx| {
             if let Err(failure) = saving.await {
                 this.update(cx, |round, cx| {
