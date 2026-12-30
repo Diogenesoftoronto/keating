@@ -3,30 +3,7 @@
 mod common;
 
 use common::*;
-use gpui::{
-    MouseButton, Role, point, px,
-    test::{TestEventExt as _, TestQueryExt as _},
-};
-use keating_frame::{Shell, stage::Theatre};
-use keating_kit::studio::Stage;
-
-/// Presses a word in the code. The letters of the code are all equally wide.
-#[track_caller]
-fn press_word(theatre: &mut Theatre, stage: &Stage<Shell>, line: &str, word: &str) {
-    theatre.studio.act(stage, |window, cx| {
-        let rows = window.find_all_by_role(Role::ListItem);
-        let row = rows.iter().find(|row| row.label().is_some_and(|label| label.starts_with(line))).expect("the line");
-        let label = row.label().unwrap();
-        let text = &label[label.find(": ").unwrap() + 2..];
-        let column = text.find(word).expect("the word is in the line") as f32 + word.len() as f32 / 2.0;
-        let size = f32::from(window.rem_size()) * 1.3;
-        let left = f32::from(row.bounds().left()) + size * (1.6 + 0.34) + column * size * 0.625 * 0.61;
-        let place = point(px(left), row.bounds().center().y);
-        window.pointer_move(place, None, cx);
-        window.pointer_down(place, MouseButton::Left, cx);
-        window.pointer_up(place, MouseButton::Left, cx);
-    });
-}
+use gpui::Role;
 
 #[test]
 fn a_name_leads_to_where_it_is_defined_and_back() {

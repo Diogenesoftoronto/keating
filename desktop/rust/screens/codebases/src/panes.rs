@@ -55,7 +55,7 @@ pub fn is_wide(window: &Window) -> bool {
 }
 
 /// A share of the window, as the web app's columns are.
-fn share(window: &Window, least: f32, part: f32, most: f32) -> Pixels {
+pub(crate) fn share(window: &Window, least: f32, part: f32, most: f32) -> Pixels {
     let size = window.rem_size();
     (window.viewport_size().width * part).clamp(rem(least).to_pixels(size), rem(most).to_pixels(size))
 }

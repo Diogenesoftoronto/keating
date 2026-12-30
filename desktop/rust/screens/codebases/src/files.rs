@@ -583,7 +583,9 @@ impl FilesPage {
 impl Render for FilesPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let main = self.main(cx);
-        let margin = self.margin(window, cx);
+        // In a wide window the conversation takes its place.
+        let has_room = !(self.study.read(cx).is_asking() && crate::panes::is_wide(window));
+        let margin = if has_room { self.margin(window, cx) } else { None };
         let on_side = cx.listener(|page: &mut Self, is_open: &bool, _, cx| {
             page.is_side_open = *is_open;
             cx.notify();

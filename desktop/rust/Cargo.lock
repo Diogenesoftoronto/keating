@@ -4407,11 +4407,13 @@ name = "keating-screen-codebases"
 version = "0.0.0"
 dependencies = [
  "gpui-kit",
+ "keating-chat",
  "keating-contracts",
  "keating-core",
  "keating-frame",
  "keating-kit",
  "keating-screen-codebases",
+ "keating-screen-lesson",
  "keating-store",
  "keating-tutor",
  "serde",

@@ -11,10 +11,11 @@ publish.workspace = true
 workspace = true
 
 [features]
-driver = ["keating-frame/driver"]
+driver = ["keating-chat/driver", "keating-frame/driver"]
 
 [dependencies]
 gpui.workspace = true
+keating-chat.workspace = true
 keating-contracts.workspace = true
 keating-core.workspace = true
 keating-frame.workspace = true
@@ -27,3 +28,4 @@ tokio.workspace = true
 
 [dev-dependencies]
 keating-screen-codebases = { path = ".", features = ["driver"] }
+keating-screen-lesson.workspace = true

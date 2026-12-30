@@ -2,7 +2,7 @@
 
 use gpui::{Context, Entity, Focusable as _, IntoElement, Render, Task, Window, div, prelude::*};
 use keating_core::failure::Result;
-use keating_frame::{Place, everywhere, go, sentence};
+use keating_frame::{Place, everywhere, go, place, sentence};
 use keating_kit::{Glyph, app_bar, button};
 use serde_json::json;
 
@@ -18,6 +18,8 @@ use crate::{
 pub struct Codebases {
     /// What the place names: the link of a codebase. Empty for the first page.
     link: String,
+    /// The conversation about it that is to be opened too.
+    lesson: Option<String>,
     page: Page,
     _opening: Option<Task<()>>,
 }
@@ -30,7 +32,8 @@ enum Page {
 }
 
 impl Codebases {
-    pub(crate) fn new(link: &str, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub(crate) fn new(detail: &str, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let (link, lesson) = place::split(detail);
         let page = match link {
             "" => Page::Shelf(cx.new(|cx| ShelfPage::new(window, cx))),
             link => match workspace::open_one(link, window, cx) {
@@ -38,10 +41,11 @@ impl Codebases {
                 None => Page::Opening(Stage::default()),
             },
         };
-        let mut screen = Self { link: link.to_owned(), page, _opening: None };
+        let lesson = lesson.map(str::to_owned);
+        let mut screen = Self { link: link.to_owned(), lesson, page, _opening: None };
         match &screen.page {
             Page::Opening(_) => screen.open(window, cx),
-            Page::Open(workspace) => window.focus(&workspace.focus_handle(cx), cx),
+            Page::Open(workspace) => screen.go_on(&workspace.clone(), window, cx),
             _ => {}
         }
         // The keys of the workspace work wherever the learner is in it, also when what had the keyboard is gone.
@@ -52,6 +56,13 @@ impl Codebases {
         })
         .detach();
         screen
+    }
+
+    fn go_on(&self, workspace: &Entity<Workspace>, window: &mut Window, cx: &mut Context<Self>) {
+        window.focus(&workspace.focus_handle(cx), cx);
+        if let Some(lesson) = &self.lesson {
+            workspace.update(cx, |workspace, cx| workspace.open_lesson(lesson, window, cx));
+        }
     }
 
     fn open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -108,7 +119,7 @@ impl Codebases {
             (Ok(Outcome::Done(about)), Ok(progress)) => {
                 let study = study(reader, about, progress, cx);
                 let workspace = workspace::keep(&self.link, study, window, cx);
-                window.focus(&workspace.focus_handle(cx), cx);
+                self.go_on(&workspace, window, cx);
                 Page::Open(workspace)
             }
             (Ok(Outcome::Failed(trouble)), _) => Page::Failed(trouble),

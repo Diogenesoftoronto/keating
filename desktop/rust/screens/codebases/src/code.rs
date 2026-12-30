@@ -352,8 +352,9 @@ impl CodePane {
     ) {
         window.focus(&self.keyboard, cx);
         if !is_number {
-            self.pressed = Some((line, false));
-            return;
+            // The arrows go on from here.
+            (self.pressed, self.cursor) = (Some((line, false)), line);
+            return cx.notify();
         }
         let shift = event.modifiers.shift;
         if !shift && self.picked == Some(Lines::new(line, line)) {

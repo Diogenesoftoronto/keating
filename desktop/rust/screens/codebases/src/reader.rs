@@ -115,6 +115,18 @@ impl Reader {
         work(async move { read(&answer.await?) }, cx)
     }
 
+    /// Asks on a thread that is not the window's. What is asked for ends when nobody waits for the answer any more.
+    pub(crate) async fn find<T: DeserializeOwned>(&self, method: &'static str, mut params: Value) -> Result<T> {
+        let _job = self.new_job(&mut params);
+        read(&self.clone().answer(method, params).await?)
+    }
+
+    fn new_job(&self, params: &mut Value) -> Job {
+        let id = format!("job {}", self.0.next.fetch_add(1, Ordering::Relaxed));
+        params["job"] = id.as_str().into();
+        Job { reader: self.clone(), id }
+    }
+
     /// Asks for something that takes a while, may fail in the reader's words, and ends when the task is dropped.
     /// `on_stage` hears how far it is.
     pub fn job<T: DeserializeOwned + Send + 'static>(
@@ -124,11 +136,9 @@ impl Reader {
         mut on_stage: impl FnMut(Stage, &mut AsyncApp) + 'static,
         cx: &App,
     ) -> Task<Result<Outcome<T>>> {
-        let id = format!("job {}", self.0.next.fetch_add(1, Ordering::Relaxed));
-        params["job"] = id.as_str().into();
+        let job = self.new_job(&mut params);
         let (sender, mut stages): (_, UnboundedReceiver<Stage>) = unbounded_channel();
-        lock(&self.0.jobs).insert(id.clone(), sender);
-        let job = Job { reader: self.clone(), id };
+        lock(&self.0.jobs).insert(job.id.clone(), sender);
         let answer = self.clone().answer(method, params);
         let answer = work(
             async move {

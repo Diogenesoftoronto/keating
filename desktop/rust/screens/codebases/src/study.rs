@@ -22,6 +22,9 @@ pub enum StudyEvent {
     Ask(String),
     /// Lines to take into a question.
     Quote(crate::data::Spot),
+    /// The tutor begins a round of practice: what it is `about`, and `only` these questions. It has the tool for it
+    /// when there is a view with the path `practice`.
+    Practise(Value),
     /// The code is another one now. What was asked about it must be asked again.
     Moved,
     /// More is known of how it came to be.
@@ -43,6 +46,8 @@ pub struct Study {
     /// What came of it, or went wrong.
     remark: Option<Remark>,
     is_reading_story: bool,
+    /// The conversation stands beside the page.
+    is_asking: bool,
     /// What the learner looks at, in the words of the tutor's prompt.
     sight: Value,
     _updating: Option<Task<()>>,
@@ -77,6 +82,7 @@ impl Study {
             updating: None,
             remark: None,
             is_reading_story: false,
+            is_asking: false,
             sight: json!({ "view": crate::VIEWS[0].path }),
             _updating: None,
             _story: None,
@@ -114,6 +120,20 @@ impl Study {
 
     pub fn is_reading_story(&self) -> bool {
         self.is_reading_story
+    }
+
+    /// Whether the conversation takes the place of the margin.
+    pub fn is_asking(&self) -> bool {
+        self.is_asking
+    }
+
+    pub(crate) fn set_asking(&mut self, is_asking: bool, cx: &mut Context<Self>) {
+        self.is_asking = is_asking;
+        cx.notify();
+    }
+
+    pub(crate) fn reader(&self) -> &Reader {
+        &self.reader
     }
 
     /// What the tutor is told of the view in front of the learner, as `TutorSight` in the web app's
@@ -159,7 +179,16 @@ impl Study {
             Address::Story => self.look_up_story(true, cx),
             Address::Web(url) => cx.open_url(&url),
             // Only the page on which it stands can do something with it.
-            Address::Why(_) | Address::Missing => {}
+            Address::Why(_) => {}
+            Address::Missing => {
+                let says = "Keating pointed at lines that are not in this commit. Check this claim yourself.";
+                self.say(says.into(), true, cx);
+            }
+            Address::Past(commit) => {
+                let commit = commit.get(..7).unwrap_or(&commit);
+                let says = format!("This was written about commit {commit}. The code has moved on since.");
+                self.say(says.into(), false, cx);
+            }
             address => {
                 if address != self.here {
                     self.before.push(std::mem::replace(&mut self.here, address));
@@ -213,7 +242,7 @@ impl Study {
         cx.notify();
     }
 
-    fn say(&mut self, words: SharedString, is_trouble: bool, cx: &mut Context<Self>) {
+    pub(crate) fn say(&mut self, words: SharedString, is_trouble: bool, cx: &mut Context<Self>) {
         self.remark = Some(Remark { words, is_trouble });
         cx.notify();
     }
