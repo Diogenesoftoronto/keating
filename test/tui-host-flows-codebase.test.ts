@@ -41,8 +41,8 @@ const deskIn = (cwd: string): CodebaseDesk => ({
   commits: (name, most) => latestCommits(cwd, name, most, offline),
 });
 
-let desk: Awaited<ReturnType<typeof open>> | null = null;
-afterEach(async () => { await desk?.x.destroy(); desk = null; });
+let opened: FlowHarness | null = null;
+afterEach(async () => { await opened?.destroy(); opened = null; });
 
 /** An interface in a project with a past, and what a learner can do with its page. */
 async function open(options: HarnessOptions = {}) {
@@ -51,7 +51,7 @@ async function open(options: HarnessOptions = {}) {
     { on: "2026-02-03T10:00:00Z", message: "Keep notes in one file\n\nA folder of small files is hard to search, because each has to be opened.", files: { ".gitignore": ".keating/\n", ...NOTES } },
     { on: "2026-05-02T09:00:00Z", by: "Tomas Reyes", message: "List every note\n\nFind needs a word, and sometimes there is none to look for.", files: NOTES_NEXT },
   ]);
-  const x = await createFlowHarness({ cwd, codebases: deskIn(cwd), ...options });
+  const x = opened = await createFlowHarness({ cwd, codebases: deskIn(cwd), ...options });
   const screen = x.ctx.view.codebase;
   const clock = { now: Date.parse("2026-12-29T10:00:00Z") };
   const until = async (what: string, isSo: () => boolean) => {
@@ -82,9 +82,9 @@ async function open(options: HarnessOptions = {}) {
   const frame = async () => { await x.setup.renderOnce(); return x.setup.captureCharFrame(); };
   const key = createKeypressHandler(x.ctx as never);
   const press = (name: string, more: { ctrl?: boolean; shift?: boolean } = {}) => key({ name, preventDefault() {}, stopPropagation() {}, ...more });
-  return desk = { x, cwd, screen, clock, until, at, choose, back, words, study, start, frame, press };
+  return { x, cwd, screen, clock, until, at, choose, back, words, study, start, frame, press };
 }
-type Open = NonNullable<typeof desk>;
+type Open = Awaited<ReturnType<typeof open>>;
 
 /** Rows to choose for the right answer to something with one, in order. */
 async function answerRight({ choose, screen }: Open, activity: CheckedActivity): Promise<void> {
