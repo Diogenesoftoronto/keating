@@ -4,6 +4,7 @@
 //! Each module is the Rust version of a TypeScript one and is held to the same
 //! recorded cases, in `desktop/contract/rules`.
 
+pub mod activity;
 pub mod attachment_text;
 pub mod document;
 mod fields;
