@@ -212,6 +212,13 @@ const titled = (title: string, blocks: Block[], count?: number): Block[] => bloc
 const neighbours = (title: string, what: string, found: readonly AtlasNeighbour[]): Block[] =>
 	titled(title, folded(found.map(({ node, count }) => ({ md: plain(fullName(node)), note: plural(count, "place"), go: tieTo(what, node.id) })), SHOWN), found.length);
 
+/** The arrows of a level as a list, for whoever cannot point at one. */
+function arrowsOf({ map: { atlas: { nodes } } }: Study, plate: AtlasPlate): Block[] {
+	const pairs = new Map(plate.links.map(({ from, to }) => { const pair = [from, to].sort(); return [pair.join("\n"), pair] as const; }));
+	const rows = [...pairs].map(([pair, ids]): Row => ({ md: ids.map((id) => plain(nodes.get(id)!.name)).join(" and "), go: tieTo("pair", pair) }));
+	return rows.length ? [{ t: "fold", title: plural(rows.length, "arrow"), blocks: [{ t: "links", rows }] }] : [];
+}
+
 /** A sentence about code, in which a name that leads somewhere is a link. */
 function prose({ navigator }: Study, text: string, from: string | undefined): string {
 	return text.split(/(`[^`]+`)/).map((part) => {
@@ -257,6 +264,7 @@ export async function note(study: Study, { id: asked, progress, wait }: Pick<Ask
 			titled("In the course", steps.length ? [{ t: "links", rows: steps }] : [], stops.length),
 			titled("Start with", key.length ? [{ t: "links", rows: key.map(({ path, summary }) => ({ md: plain(path), ...(summary ? { says: spans(summary) } : {}), go: codeAt({ path }) })) }] : []),
 			neighbours("Used by", "usedBy", plate.usedBy), neighbours("Uses", "uses", plate.uses),
+			arrowsOf(study, plate),
 			plate.libraries.length > 0 && titled("From outside", [{ t: "text", tone: "soft", md: plate.libraries.map((library) => code(library.name)).join("  ") }]),
 		),
 		stops: tour.stops.length,
