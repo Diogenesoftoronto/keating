@@ -15,6 +15,7 @@ const SLUG = "breaks-2026";
 const FILE = pdfFile(BREAKS_PAGES);
 /** Long enough to have read any section of these three pages. */
 const READING = 30_000;
+const METHOD = { title: "2 Method", id: "2-method" };
 
 let site: PaperSite;
 let served: PaperVisitOptions["served"];
@@ -33,9 +34,22 @@ afterAll(() => site?.close());
 
 const visit = (path: string, options: Partial<PaperVisitOptions> = {}) => site.visit({ path, at: MONDAY, served, ...options });
 const press = ({ page }: PaperVisit, name: string | RegExp) => page.getByRole("button", { name, exact: typeof name === "string" }).first().click();
+
+// Advancing the page clock fires timers, but IndexedDB writes still run in real time.
+// On timeout the assertion gets the last stored value so it can show what was missing.
+async function saved<T>(load: () => Promise<T>, ready: (value: T) => boolean): Promise<T> {
+	const deadline = performance.now() + 20_000;
+	let value = await load();
+	while (!ready(value) && performance.now() < deadline) {
+		await Bun.sleep(25);
+		value = await load();
+	}
+	return value;
+}
+
 /** Reads to the end of a section, and stays there for as long as its words take. */
-async function readTo(visit: PaperVisit, section: string) {
-	const end = visit.page.getByRole("group", { name: `After ${section}` });
+async function readTo(visit: PaperVisit, section: { title: string; id: string }) {
+	const end = visit.page.getByRole("group", { name: `After ${section.title}` });
 	await end.scrollIntoViewIfNeeded();
 	// The page has seen it as well by then: its own observer is older, so it is called first.
 	await end.evaluate((node: Element) => new Promise<void>((seen) => new IntersectionObserver((entries, observer) => {
@@ -44,6 +58,8 @@ async function readTo(visit: PaperVisit, section: string) {
 		seen();
 	}).observe(node)));
 	await visit.pass(READING);
+	const kept = await saved(() => visit.progress(key), (row) => row?.read[section.id] !== undefined);
+	expect(kept?.read).toHaveProperty(section.id);
 	return end;
 }
 async function paste({ page }: PaperVisit, link: string) {
@@ -68,8 +84,7 @@ test.concurrent("someone who is not signed in pastes a link, guesses, reads, ans
 
 	await press(first, "Read it");
 	await page.getByRole("region", { name: "Paper" }).getByText("Memory for places has mostly been studied").waitFor();
-	const method = await readTo(first, "2 Method");
-	expect((await first.progress(key))?.read).toHaveProperty("2-method");
+	const method = await readTo(first, METHOD);
 	await method.getByRole("button", { name: "Answer a question" }).click();
 	const question = page.getByRole("article", { name: "Settled by a passage" });
 	await question.getByText("What could go wrong?").waitFor();
@@ -85,10 +100,12 @@ test.concurrent("someone who is not signed in pastes a link, guesses, reads, ans
 	expect(await page.evaluate(() => [...CSS.highlights].flatMap(([, marks]) => [...marks].map(String)).join(" "))).toContain("their hopes could not change the count");
 
 	// The text was covered while they answered, so the answer is their own and checks the section.
-	expect((await first.progress(key))?.marks).toEqual({ "2-method": "checked" });
+	const checked = await saved(() => first.progress(key), (row) => row?.marks[METHOD.id] === "checked");
+	expect(checked?.marks).toEqual({ "2-method": "checked" });
 	// Without an account there is no tutor, and the page says what it takes to have one.
 	await page.getByRole("complementary", { name: "Keating" }).getByText("Read freely.").waitFor();
-	expect((await first.answers()).map(({ topic, score, assisted }) => ({ topic, score, assisted }))).toEqual([{ topic: BREAKS.title, score: 1, assisted: undefined }]);
+	const answers = await saved(first.answers, (rows) => rows.length > 0);
+	expect(answers.map(({ topic, score, assisted }) => ({ topic, score, assisted }))).toEqual([{ topic: BREAKS.title, score: 1, assisted: undefined }]);
 	const fetched = ["/papers/index.json", "https://arxiv.org/pdf/2601.00001v1", `/papers/${SLUG}/outline.json`, `/papers/${SLUG}/questions.json`];
 	expect(first.asked).toEqual(fetched);
 
@@ -96,6 +113,8 @@ test.concurrent("someone who is not signed in pastes a link, guesses, reads, ans
 	await page.mouse.wheel(0, 5000);
 	await page.locator(".pp-place", { hasText: "p. 3 of 3" }).waitFor();
 	await first.pass(1000);
+	const stopped = await saved(() => first.progress(key), (row) => row?.place?.page === 3);
+	expect(stopped?.place?.page).toBe(3);
 
 	// The next day the paper is on the shelf, and opens where they stopped, from this device.
 	const back = await first.later("/papers/", MONDAY + 26 * HOUR);
@@ -111,7 +130,7 @@ test.concurrent("someone who is not signed in pastes a link, guesses, reads, ans
 
 test.concurrent("a place whose paragraph is gone since the text was laid out anew opens at its page", async () => {
 	const opened = await visit("/papers/arxiv/2601.00001?view=read");
-	await readTo(opened, "2 Method");
+	await readTo(opened, METHOD);
 	await opened.pass(60_000);
 	const away = await opened.later("/away", MONDAY + HOUR);
 	await away.page.evaluate(() => new Promise<void>((resolve, reject) => {
@@ -149,7 +168,7 @@ test.concurrent("a page whose browser has no room left says so, and keeps what w
 	await notice.waitFor();
 	await page.evaluate(() => (window as unknown as { makeRoom(): void }).makeRoom());
 	await page.getByRole("tab", { name: "Read", exact: false }).click();
-	await readTo(opened, "2 Method");
+	await readTo(opened, METHOD);
 	await notice.waitFor({ state: "detached" });
 	const kept = await opened.progress(key);
 	expect(kept?.retold?.text).toBe("They asked whether rest protects a map.");
@@ -166,8 +185,10 @@ test.concurrent("the whole paper in their own words stays on the device of someo
 	await press(opened, "Ask Keating to compare it with the paper");
 	await page.getByRole("complementary", { name: "Keating" }).getByRole("button", { name: "Sign in with Not Organic" }).waitFor();
 	await opened.pass(60_000);
-	expect((await opened.progress(key))?.retold?.text).toStartWith("They asked whether rest protects a map.");
-	expect((await opened.answers()).map(({ score }) => score)).toEqual([undefined]);
+	const kept = await saved(() => opened.progress(key), (row) => row?.retold !== undefined);
+	expect(kept?.retold?.text).toStartWith("They asked whether rest protects a map.");
+	const answers = await saved(opened.answers, (rows) => rows.length > 0);
+	expect(answers.map(({ score }) => score)).toEqual([undefined]);
 	expect(opened.asked.filter((address) => !address.startsWith("/papers/"))).toEqual(["https://arxiv.org/pdf/2601.00001v1"]);
 	expect(opened.problems).toEqual([]);
 	await opened.close();

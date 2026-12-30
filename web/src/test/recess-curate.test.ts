@@ -1,4 +1,4 @@
-import { beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, test } from "bun:test";
 import type { JudgementAnswer, JudgementBackendKey, JudgementOutcome, JudgementRequest } from "@keating/learner-contracts";
 import type { HabitLesson } from "../keating/habits/lesson";
 import { curateRecessPack, curateRecessQuestions, judgeRecessCandidates, recessCurationRequest, type RecessCandidate } from "../keating/habits/recess-curate";
@@ -43,16 +43,21 @@ function verdicts(request: JudgementRequest) {
   return out;
 }
 
-// This runner has no DOM storage; give mastery a small in-memory one.
-if (typeof globalThis.localStorage === "undefined") {
+// Other suites can leave a partial storage adapter or a throwing getter on the runner.
+let previousStorage: PropertyDescriptor | undefined;
+beforeEach(() => {
+  previousStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
   const data = new Map<string, string>();
   Object.defineProperty(globalThis, "localStorage", { configurable: true, value: {
     getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => { data.set(k, String(v)); },
     removeItem: (k: string) => { data.delete(k); }, clear: () => data.clear(), key: (i: number) => [...data.keys()][i] ?? null,
     get length() { return data.size; },
   } });
-}
-beforeEach(() => localStorage.clear());
+});
+afterEach(() => {
+  if (previousStorage) Object.defineProperty(globalThis, "localStorage", previousStorage);
+  else Reflect.deleteProperty(globalThis, "localStorage");
+});
 
 test("the request asks one soundness Noul and one depth Score per item, with the data warning inside each", () => {
   const request = recessCurationRequest(lesson, pool);
