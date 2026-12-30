@@ -1,6 +1,7 @@
 /** Stretches of time in which the work had one character. */
 import { compareText } from "../hash.js";
 import { sentenceList } from "../modules.js";
+import { isSafeRepoPath, isUnderSubpath } from "../source.js";
 import { stepStart } from "../story-time.js";
 import type { StoryEra, StoryMoment, StoryPulse, StoryReasonKind } from "../story-types.js";
 import type { ModuleInfo, ModuleKind } from "../types.js";
@@ -8,8 +9,9 @@ import { classifyPath } from "../classify.js";
 import type { Change, Material } from "./changes.js";
 import { kindFromLabels, kindOfTitle } from "./messages.js";
 import type { Someone } from "./people.js";
+import { isTop } from "./places.js";
 import type { ReleaseRecord } from "./releases.js";
-import { counted, DAY, MIDWEEK, shareInWords, span, tick, upper } from "./words.js";
+import { counted, DAY, endOfPath, MIDWEEK, shareInWords, span, tick, upper } from "./words.js";
 
 /** One stretch, by steps of the record, end exclusive. */
 export interface Stretch {
@@ -165,9 +167,9 @@ export function nameEras(material: Material, pulse: StoryPulse, stretches: reado
     return {
       at, from, to, isRead, gone: gone[at]!, commits, automatic: own.length && isRead ? 1 - own.filter(byPeople).length / own.length : 0,
       told: isRead ? own.filter(byPeople).map(({ kind }) => kind) : listedIn(at),
-      modules: [...here.modules].filter(([module]) => index.modules[module]!.path !== ".").sort((a, b) => b[1] - a[1] || a[0] - b[0]),
+      modules: [...here.modules].filter(([module]) => !isTop(index, index.modules[module]!.path)).sort((a, b) => b[1] - a[1] || a[0] - b[0]),
       kinds: [...here.kinds].sort((a, b) => b[1] - a[1] || KINDS.indexOf(a[0]) - KINDS.indexOf(b[0])),
-      appeared: [...index.modules.keys()].filter((module) => index.modules[module]!.path !== "." && starts.length > 0 && starts[module]! >= first && starts[module]! < end).sort((a, b) => (here.modules.get(b) ?? 0) - (here.modules.get(a) ?? 0) || a - b),
+      appeared: [...index.modules.keys()].filter((module) => !isTop(index, index.modules[module]!.path) && starts.length > 0 && starts[module]! >= first && starts[module]! < end).sort((a, b) => (here.modules.get(b) ?? 0) - (here.modules.get(a) ?? 0) || a - b),
       known: [...index.modules.keys()].filter((module) => starts.length > 0 && starts[module]! < first && (starts[module]! >= 0 || !history.complete)),
       versions: releases.filter(({ time }) => isIn(at)(time)),
     };
@@ -238,7 +240,7 @@ function sharesOf(kinds: ReadonlyArray<StoryReasonKind | null>): Weights["kinds"
 }
 
 /** The step in which each part was new, -1 where nobody can tell. In a record that begins in the middle, a part is new only when all of its files were made there. */
-function startsOf({ created, history, index, stepOf }: Material, pulse: StoryPulse): number[] {
+export function startsOf({ created, history, index, stepOf }: Material, pulse: StoryPulse): number[] {
   if (history.complete || !pulse.modules.length) return pulse.modules.map((steps) => steps.findIndex((count) => count > 0));
   const starts = index.modules.map(() => Infinity);
   for (const { path, module } of index.files) { const change = created.get(path); starts[module] = change ? Math.min(starts[module]!, stepOf(change.time)) : -1; }
@@ -336,7 +338,7 @@ const FIRST_OF: Readonly<Partial<Record<ModuleKind, string>>> = { test: "the tes
 const major = ({ label, numbers }: ReleaseRecord) => numbers.slice(1).every((part) => part === 0) ? label : String(numbers[0]);
 
 /** A part as it is called on the map, and with only its last two folders when that would be long. */
-const shortPath = (path: string) => path.length <= 32 ? path : path.split("/").slice(-2).join("/");
+const shortPath = (path: string) => endOfPath(path.length <= 32 ? path : path.split("/").slice(-2).join("/"), 40);
 
 function summaryOf({ commits, from, to, isRead, told, automatic, kinds, modules: work, appeared, gone, versions }: Facts, modules: readonly ModuleInfo[]): string {
   const sentences: string[] = [];
@@ -376,8 +378,10 @@ function goneIn({ commits, history, today, index, timeOf }: Material, bounds: Re
   const alive = new Set([...index.files.map(({ path }) => path), ...index.skipped.flatMap(({ paths }) => paths)].flatMap(above));
   const folders = new Map<string, { last: number; files: Set<string>; moved: Set<string>; lines: number; taken: number; commits: number }>();
   commits.forEach((commit, at) => commit.files?.forEach(({ path, additions, deletions }, file) => {
+    // What was moved into the folder that is told about says nothing of the place it is from.
+    if (!isUnderSubpath(path, index.repo.subpath)) return;
     const highest = above(path).find((folder) => folder && !alive.has(folder));
-    if (!highest || classifyPath(path).category !== "source") return;
+    if (!isSafeRepoPath(highest) || classifyPath(path).category !== "source") return;
     // The log is newest first, so the first commit seen is the last that touched it.
     const known = folders.get(highest) ?? { last: timeOf(commit), files: new Set<string>(), moved: new Set<string>(), lines: 0, taken: 0, commits: 0 };
     folders.set(highest, known);

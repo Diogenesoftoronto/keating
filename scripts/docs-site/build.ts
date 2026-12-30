@@ -44,7 +44,7 @@ const root = import.meta.dir;
 const origin = "https://docs.keating.help";
 const app = "https://chat.keating.help/";
 const developerDocs = "https://dev.keating.help";
-const contentFiles = ["getting-started.json", "learning.json"];
+const contentFiles = ["getting-started.json", "codebases.json", "papers.json", "learning.json"];
 const reserved = new Set(["assets", "index", "404", "search", "robots", "sitemap", "favicon"]);
 const escape = (value: string) => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;")
   .replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
@@ -192,7 +192,7 @@ for (const filename of contentFiles) {
 const groups = [...new Set(pages.map(page => page.group))];
 // Group order and article order within each group follow the content files.
 const ordered = groups.flatMap(group => pages.filter(page => page.group === group));
-const homeAnchors = ["find-a-guide", ...groups.map((_, i) => `guide-group-${i + 1}`), "more-help"];
+const homeAnchors = ["begin", "find-a-guide", ...groups.map((_, i) => `guide-group-${i + 1}`), "more-help"];
 const targets = new Map<string, Set<string>>([
   ["/", new Set(["main", ...homeAnchors])],
   ...pages.map(page => [route(page.slug), new Set(["main", ...page.sections.map(section => section.id)])] as const),
@@ -235,7 +235,7 @@ function shell(title: string, description: string, body: string, slug: string, h
 ${notFound ? '<meta name="robots" content="noindex, follow">' : `<link rel="canonical" href="${url}"><meta property="og:url" content="${url}">`}
 <meta property="og:title" content="${escape(title)} · Keating docs"><meta property="og:description" content="${escape(description)}">
 <meta property="og:type" content="website"><meta property="og:site_name" content="Keating docs">
-<meta property="og:image" content="${origin}/assets/keatingbot.png"><meta property="og:image:alt" content="Keatingbot, Keating’s green-screen robot mascot">
+<meta property="og:image" content="${origin}/assets/keatingbot.png"><meta property="og:image:alt" content="Keating Bot, Keating’s green-screen robot mascot">
 <meta name="theme-color" content="#f1ece0"><link rel="icon" href="/assets/keatingbot.png">
 <link rel="preload" href="/assets/space-mono-regular.ttf" as="font" type="font/ttf" crossorigin>
 <link rel="stylesheet" href="/assets/site.css"><script defer src="/assets/site.js"></script>
@@ -244,7 +244,7 @@ ${notFound ? '<meta name="robots" content="noindex, follow">' : `<link rel="cano
 <header class="site-header"><a class="brand" href="/" aria-label="Keating documentation home"><img src="/assets/keatingbot.png" alt="" width="48" height="48"><span>keating<span class="brand-sub">/ docs</span></span></a>
 <nav class="header-links" aria-label="Keating websites"><a class="developer-link" href="${developerDocs}">Developer docs <span aria-hidden="true">↗</span></a><a class="open-app" href="${app}">Open Keating <span aria-hidden="true">↗</span></a></nav></header>
 <div class="layout"><aside class="sidebar"><nav class="desktop-nav" aria-label="Documentation">${navigation(slug, "desktop")}</nav>
-<details class="mobile-nav"><summary>Browse documentation<span aria-hidden="true">＋</span></summary><nav aria-label="Documentation">${navigation(slug, "mobile")}</nav></details></aside>
+<details class="mobile-nav"><summary>Browse documentation<span aria-hidden="true">+</span></summary><nav aria-label="Documentation">${navigation(slug, "mobile")}</nav></details></aside>
 <main id="main" tabindex="-1">
 <search class="search" aria-label="Documentation search"><label for="docs-search">Search the docs</label><div class="search-control"><span aria-hidden="true" class="search-symbol">⌕</span><input id="docs-search" type="search" placeholder="Find a guide or ask a keyword…" autocomplete="off" maxlength="200" aria-controls="search-results" aria-describedby="search-status" disabled><kbd aria-hidden="true">/</kbd></div>
 <p id="search-status" class="search-status" role="status">Search needs JavaScript. Browse the guides below.</p>
@@ -296,13 +296,24 @@ function adjacent(page: Article | undefined, direction: "Previous" | "Next"): st
 }
 const first = ordered.find(page => page.slug === "start-here");
 if (!first) throw Error("The homepage requires a start-here guide");
-const homeHeadings = [{ id: "find-a-guide", heading: "Find a guide" }, ...groups.map((heading, index) => ({ id: `guide-group-${index + 1}`, heading })), { id: "more-help", heading: "Looking for developer docs?" }];
-const home = `<section class="home-intro"><div><p class="eyebrow">The Keating learner’s guide</p><h1>Make room for<br><em>understanding.</em></h1><p class="lead">Get started with Keating, find your way around, and make the most of your next learning session.</p><div class="intro-actions"><a class="button" href="${route(first.slug)}">${escape(first.title)} <span aria-hidden="true">→</span></a><a href="${app}">Open Keating <span aria-hidden="true">↗</span></a></div></div><img class="hero-mascot" src="/assets/keatingbot.png" alt="Keatingbot, a friendly green-screen robot" width="240" height="240"></section>
+/** What a learner can bring, side by side: none of the three is the main one. */
+const ways = [
+  { name: "A question", says: "Ask about something you want to understand. Keating asks back, and you work it out in your own words.", guide: first.slug, place: "chat.keating.help" },
+  { name: "A codebase", says: "Paste a link to a public repository. Keating makes a map, a course and films of it, and asks questions that the code itself settles.", guide: "learn-a-codebase", place: "chat.keating.help/code" },
+  { name: "A paper", says: "Paste a link, a DOI or an arXiv number, or choose a PDF. Guess what it found, read it, and answer questions that its own words settle.", guide: "read-a-paper", place: "chat.keating.help/papers" },
+].map(way => {
+  const page = pages.find(page => page.slug === way.guide);
+  if (!page) throw Error(`The homepage requires a ${way.guide} guide`);
+  return `<li><h3>${way.name}</h3><p>${way.says}</p><a href="${route(page.slug)}">${escape(page.title)} <span aria-hidden="true">→</span></a><a href="https://${way.place}">${way.place} <span aria-hidden="true">↗</span></a></li>`;
+}).join("");
+const homeHeadings = [{ id: "begin", heading: "Three ways to begin" }, { id: "find-a-guide", heading: "Find a guide" }, ...groups.map((heading, index) => ({ id: `guide-group-${index + 1}`, heading })), { id: "more-help", heading: "Looking for developer docs?" }];
+const home = `<section class="home-intro"><div><p class="eyebrow">The Keating learner’s guide</p><h1>Make room for<br><em>understanding.</em></h1><p class="lead">Learn from a question, a codebase or a paper. These guides show you how, and what each part of Keating is for.</p><div class="intro-actions"><a class="button" href="${route(first.slug)}">${escape(first.title)} <span aria-hidden="true">→</span></a><a href="${app}">Open Keating <span aria-hidden="true">↗</span></a></div></div><img class="hero-mascot" src="/assets/keatingbot.png" alt="Keating Bot, a friendly green-screen robot" width="240" height="240"></section>
+<section class="ways" id="begin"><h2>Three ways to begin.</h2><ul>${ways}</ul></section>
 <section class="guide-directory" id="find-a-guide"><div class="directory-title"><h2>Find a guide.</h2><p>Start at the beginning, or go straight to what you need.</p></div>${groups.map((group, index) => `<section class="directory-group" id="guide-group-${index + 1}"><h3>${escape(group)}</h3><ul>${ordered.filter(page => page.group === group).map(page => `<li><a href="${route(page.slug)}"><span><strong>${escape(page.title)}</strong><span class="guide-description">${escape(page.description)}</span></span><span class="guide-arrow" aria-hidden="true">↗</span></a></li>`).join("")}</ul></section>`).join("")}</section>
 <section class="developer-note" id="more-help"><h2>Looking for developer docs?</h2><p>For the CLI, architecture, and building with Keating, visit the developer handbook.</p><a href="${developerDocs}">Read the developer handbook <span aria-hidden="true">↗</span></a></section>`;
 
 const outputs = new Map<string, string>();
-outputs.set("index.html", shell("Your guide to learning with Keating", "Get started with Keating. Guides to your account, learning sessions, and the tools you use along the way.", home, "", homeHeadings));
+outputs.set("index.html", shell("Your guide to learning with Keating", "Guides to learning with Keating: from a question, a codebase or a paper, in the browser, in the terminal and on your phone.", home, "", homeHeadings));
 ordered.forEach((page, index) => {
   const body = `<article><header class="article-header"><p class="breadcrumb"><a href="/">Docs</a><span aria-hidden="true">/</span>${escape(page.group)}</p><h1>${escape(page.title)}</h1><p class="lead">${escape(page.description)}</p></header><details class="inline-contents"><summary>On this page</summary><nav aria-label="Article sections">${toc(page.sections)}</nav></details>${page.sections.map(renderSection).join("")}</article><nav class="adjacent-pages" aria-label="Previous and next guides">${adjacent(ordered[index - 1], "Previous")}${adjacent(ordered[index + 1], "Next")}</nav>`;
   outputs.set(`${page.slug}/index.html`, shell(page.title, page.description, body, page.slug, page.sections));
@@ -372,6 +383,15 @@ try {
       throw Error(`Screenshot dimensions do not match PNG in ${page.slug}: ${shot.src}`);
     }
   }
+  // Every picture has a record of where it is from, so that nobody has to guess what is real in it and how to take it again.
+  const { pictures } = await Bun.file(join(root, "assets/screenshots/captures.json")).json() as { pictures: { file: string; sha256: string }[] };
+  const recorded = new Map(pictures.map(({ file, sha256 }) => [`/assets/screenshots/${file}`, sha256]));
+  const shown = new Set(pages.flatMap(page => page.sections.flatMap(section => (section.screenshots ?? []).map(shot => shot.src))));
+  for (const src of shown) {
+    const found = new Bun.CryptoHasher("sha256").update(await Bun.file(join(stage, src.slice(1))).arrayBuffer()).digest("hex");
+    if (recorded.get(src) !== found) throw Error(`captures.json ${recorded.has(src) ? "describes another file" : "does not say where the picture is from"}: ${src}`);
+  }
+  for (const src of recorded.keys()) if (!shown.has(src)) throw Error(`captures.json has a picture that is on no page: ${src}`);
   for (const [file, html] of outputs) {
     await mkdir(join(stage, file, ".."), { recursive: true });
     await Bun.write(join(stage, file), html);

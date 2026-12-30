@@ -1,24 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate, useParams } from "@tanstack/react-router";
+import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { KeatingGlyph } from "../design-system/glyphs";
 import { KeatingBot } from "../components/KeatingBot";
-import { AppBar, Button, ButtonLink, Card, Chip, EmptyState, Loading, ConfirmDialog, Field, IconButton, Kbd, Menu, Note, Prose, TextArea, TextInput } from "../design-system/kit";
+import { AppBar, Button, ButtonLink, Card, Chip, EmptyState, Loading, ConfirmDialog, Field, IconButton, Menu, Note, TextArea, TextInput } from "../design-system/kit";
 import { Meter, Progress } from "../design-system/charts";
-import { LessonFrame } from "../components/lesson/LessonFrame";
 import { fireCompletionConfetti } from "../components/flashcards/review-feedback";
 import { playCue } from "../keating/sound/cue";
-import { answerCue } from "../keating/sound/cue-ids";
 import { scrollBehavior } from "../lib/motion";
-import { MarkdownBlock } from "../components/MarkdownBlock";
 import { useSeo } from "../hooks/useSeo";
 import { downloadTextFile } from "../lib/browser-download";
-import { browserComplete } from "../keating/self-paced/agent";
+import { codePath, codeSplat, linkName } from "../keating/codebase/address";
+import type { ShelfEntry } from "../keating/codebase/store";
 import {
 	ACTIVITY_LABELS,
 	COURSE_LIMITS,
-	EVIDENCE_LABELS,
 	activityFingerprint,
-	completionCondition,
 	courseProgress,
 	exportCourseMarkdown,
 	summarizeCourse,
@@ -29,65 +25,26 @@ import {
 	type SelfPacedCourse,
 } from "../keating/self-paced/contract";
 import {
-	answerFieldAfterSubmit,
 	editCoursePlan,
-	markAnswer,
 	proposeCourse,
 	raiseCourseBudget,
-	recordRead,
 	setActivitySkipped,
 	startCourse,
-	submitAnswer,
 } from "../keating/self-paced/controller";
 import { cancelQueuedJobs, describeQueue, enqueueCoursePreparation, retryFailedJobs, runCoursePreparation, type PrepJob } from "../keating/self-paced/jobs";
 import { SELF_PACED_CHANGED_EVENT, selfPacedStore } from "../keating/self-paced/store";
+import { courseAddress } from "../components/codebase/course/course-address";
+import { withoutCodeSpans } from "../components/lesson/CodeSpans";
+import { ActivityWork } from "../components/self-paced/ActivityWork";
 import { EvidenceCounts, activityGlyph } from "../components/self-paced/progress";
+import { begunCourses, copyOf, linkedRepository, type BegunCourse } from "../components/self-paced/repositories";
+import { dated, errorText, useNow, when } from "../components/self-paced/words";
+import "../components/codebase/codebase.css";
 import "./self-paced.css";
 
-const store = () => selfPacedStore();
-
-function useNow(intervalMs = 30_000): number {
-	const [now, setNow] = useState(Date.now);
-	useEffect(() => {
-		const timer = window.setInterval(() => setNow(Date.now()), intervalMs);
-		return () => window.clearInterval(timer);
-	}, [intervalMs]);
-	return now;
-}
-
-function when(at: number, now: number): string {
-	const minutes = Math.max(1, Math.round((at - now) / 60_000));
-	if (minutes < 60) return `in about ${minutes} ${minutes === 1 ? "minute" : "minutes"}`;
-	const hours = Math.round(minutes / 60);
-	if (hours < 24) return `in about ${hours} ${hours === 1 ? "hour" : "hours"}`;
-	return `on ${new Date(at).toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" })}`;
-}
-
-/** An answer being written is kept for this tab, so a reload or a slip of the hand does not lose it. */
-const draftKey = (courseId: string, questionId: string) => `keating:self-paced-answer:${courseId}:${questionId}`;
-const verdictCue = (verdict: CourseEvidence["verdict"]) => answerCue(verdict === "met" ? 1 : verdict === "partly" ? 0.5 : 0);
-
-function readAnswerDraft(courseId: string, questionId: string): string {
-	try { return sessionStorage.getItem(draftKey(courseId, questionId)) ?? ""; } catch { return ""; }
-}
-function writeAnswerDraft(courseId: string, questionId: string, value: string): void {
-	try {
-		if (value) sessionStorage.setItem(draftKey(courseId, questionId), value);
-		else sessionStorage.removeItem(draftKey(courseId, questionId));
-	} catch { /* The answer is still on screen. */ }
-}
-/**
- * Whether this tab's stored draft still holds `value`. It may not when the activity was closed and
- * reopened while an answer was being marked: the reopened copy stores what the learner types next.
- * When storage cannot be read, nothing else can have stored newer text.
- */
-function answerDraftHolds(courseId: string, questionId: string, value: string): boolean {
-	try { return (sessionStorage.getItem(draftKey(courseId, questionId)) ?? "") === value; } catch { return true; }
-}
-
-function errorText(error: unknown, fallback: string): string {
-	return error instanceof Error && error.message ? error.message : fallback;
-}
+const store = selfPacedStore;
+/** What talks to a model comes when something is to be prepared, not with the page. */
+const agent = () => import("../keating/self-paced/agent");
 
 /** Reloads whenever any tab changes course data, so two open tabs agree. */
 function useCourseData(courseId: string | undefined) {
@@ -123,7 +80,17 @@ export function SelfPacedIndex() {
 	const [error, setError] = useState("");
 	const [showForm, setShowForm] = useState(false);
 	const [steps, setSteps] = useState<Record<string, ReturnType<typeof summarizeCourse>>>({});
+	const [repositories, setRepositories] = useState<BegunCourse[]>([]);
 	const abort = useRef<AbortController | null>(null);
+	const link = useMemo(() => linkedRepository(url) ?? linkedRepository(title), [url, title]);
+	const [copy, setCopy] = useState<ShelfEntry>();
+	useEffect(() => {
+		let isCurrent = true;
+		setCopy(undefined);
+		// Without a copy to read, the course of the whole repository is what there is.
+		if (link) copyOf(link).then((found) => { if (isCurrent) setCopy(found); }, () => undefined);
+		return () => { isCurrent = false; };
+	}, [link && codePath(link)]);
 
 	const load = useCallback(() => {
 		store().listCourses().then((list) => {
@@ -138,14 +105,18 @@ export function SelfPacedIndex() {
 	useEffect(() => {
 		load();
 		window.addEventListener(SELF_PACED_CHANGED_EVENT, load);
+		// Repositories are kept in a store of their own. If it cannot be read, the courses here still show.
+		begunCourses(Date.now()).then(setRepositories, () => undefined);
 		return () => { window.removeEventListener(SELF_PACED_CHANGED_EVENT, load); abort.current?.abort(); };
 	}, [load]);
+
+	const openRepository = () => void navigate({ to: "/code/$", params: { _splat: codeSplat(link!) }, search: courseAddress({}) });
 
 	const create = async () => {
 		setError("");
 		let source;
 		try {
-			source = validateCourseSource({ kind: url.trim() || excerpt.trim() ? "paper" : "topic", title, url, excerpt });
+			source = validateCourseSource(copy ? (await import("../keating/self-paced/repository")).sourceOf(copy) : { kind: url.trim() || excerpt.trim() ? "paper" : "topic", title, url, excerpt });
 		} catch (problem) {
 			setError(errorText(problem, "Check the source details."));
 			return;
@@ -153,7 +124,8 @@ export function SelfPacedIndex() {
 		setBusy(true);
 		abort.current = new AbortController();
 		try {
-			const course = await proposeCourse(store(), { source, goal, background }, browserComplete(), { signal: abort.current.signal });
+			const { browserComplete, openKept } = await agent();
+			const course = await proposeCourse(store(), { source, goal, background }, browserComplete(), { signal: abort.current.signal, open: openKept });
 			void navigate({ to: "/learn/$courseId", params: { courseId: course.id } });
 		} catch (problem) {
 			if (!abort.current.signal.aborted) setError(errorText(problem, "The plan could not be drafted. Try again."));
@@ -162,37 +134,43 @@ export function SelfPacedIndex() {
 		}
 	};
 
-	const hasCourses = (courses?.length ?? 0) > 0;
+	const hasCourses = (courses?.length ?? 0) + repositories.length > 0;
+	const canDraft = !link || copy !== undefined;
 	return <div className="self-paced-page">
 		<AppBar title="Self-paced courses" />
 		<main className="sp-main">
 			<header className="sp-intro k-halftone k-green">
 				<KeatingBot size={40} state="greeting" label="" />
 				<div><h1>Study one thing at your own pace</h1>
-					<p>Bring a paper or name a topic. Keating drafts a plan you approve.</p></div>
+					<p>Bring a paper or name a topic, and Keating drafts a plan you approve. A link to a repository opens the course of its code.</p></div>
 			</header>
 			{hasCourses && <Button glyph="plus" aria-expanded={showForm} aria-controls="new-course-form" onClick={() => setShowForm(!showForm)}>Start another course</Button>}
 			{courses !== null && (!hasCourses || showForm) && <Card as="section" id="new-course-form" aria-labelledby="new-course-heading">
 				<h2 id="new-course-heading">Start a course</h2>
-				<form onSubmit={(event) => { event.preventDefault(); void create(); }}>
-					<Field label="Paper or topic"><TextInput id="sp-topic" required maxLength={200} autoFocus={hasCourses} value={title} onChange={e => setTitle(e.target.value)} placeholder="For example: Attention Is All You Need" /></Field>
-					<div className="sp-columns">
-						<Field label="Link (optional)"><TextInput type="url" inputMode="url" value={url} onChange={e => setUrl(e.target.value)} placeholder="https://arxiv.org/abs/…" /></Field>
-						<Field label="What you already know (optional)"><TextArea rows={1} maxLength={600} value={background} onChange={e => setBackground(e.target.value)} /></Field>
-					</div>
-					<details><summary>Text to study from (optional)</summary>
-						<Field label="Source text" hint="Keating uses the text you paste. Without it, materials draw on the model’s knowledge. Keating does not open the link.">
+				<form onSubmit={(event) => { event.preventDefault(); if (link && !(copy && goal.trim())) openRepository(); else void create(); }}>
+					<Field label="Paper, topic or repository"><TextInput id="sp-topic" required={!link} maxLength={200} autoFocus={hasCourses} value={title} onChange={e => setTitle(e.target.value)} placeholder="For example: Attention Is All You Need" /></Field>
+					{(!link || url.trim()) && <Field label="Link (optional)"><TextInput type="url" inputMode="url" value={url} onChange={e => setUrl(e.target.value)} placeholder="https://arxiv.org/abs/…" /></Field>}
+					{link && <Card tone="wash" className="sp-repository" role="status">
+						<p><strong>{linkName(link)}</strong> is a repository. Its course takes you through the code unit by unit, with something to do in every lesson and a checkpoint at the end of each unit.</p>
+						<Button type={copy ? "button" : "submit"} variant={goal.trim() && copy ? "line" : "primary"} glyph="code" onClick={copy ? openRepository : undefined}>Open its course</Button>
+						{copy && <small>Or say below what you want to be able to do with this code. Keating then drafts a short course toward that, from the copy on this device.</small>}
+					</Card>}
+					{!link && <details><summary>Text to study from (optional)</summary>
+						<Field label="Source text" hint="Keating uses the text you paste. A long one is kept whole, and each activity is made from the parts it needs. Without a text, materials draw on the model’s knowledge. Keating does not open the link.">
 							<TextArea rows={4} maxLength={COURSE_LIMITS.excerpt} value={excerpt} onChange={e => setExcerpt(e.target.value)} placeholder="Paste the abstract and sections you want to learn." />
 						</Field>
-					</details>
-					<Field label="What do you want to be able to do?"><TextArea rows={2} maxLength={600} value={goal} onChange={e => setGoal(e.target.value)} placeholder="For example: implement one attention head and explain why it is scaled." /></Field>
-					{error && <Note role="alert" tone="warn">{error}</Note>}
-					<div className="sp-footer">
-						<small>Drafting uses your Chat model and up to 2,400 output tokens. Input and output count toward your {COURSE_LIMITS.defaultTokenBudget.toLocaleString()}-token course limit.</small>
-						{busy && <Button variant="ghost" onClick={() => abort.current?.abort()}>Cancel</Button>}
-						<Button type="submit" variant="primary" glyph={busy ? "spin" : "route"} busy={busy} disabled={!title.trim()}>{busy ? "Drafting your plan…" : "Draft a plan"}</Button>
-					</div>
-					{busy && <Loading label="Reading the source and sketching a plan. You will review it before anything else is prepared." />}
+					</details>}
+					{canDraft && <>
+						<Field label="What do you want to be able to do?"><TextArea rows={2} maxLength={600} value={goal} onChange={e => setGoal(e.target.value)} placeholder={link ? "For example: add a middleware and know what else it touches." : "For example: implement one attention head and explain why it is scaled."} /></Field>
+						<Field label="What you already know (optional)"><TextArea rows={1} maxLength={600} value={background} onChange={e => setBackground(e.target.value)} /></Field>
+						{error && <Note role="alert" tone="warn">{error}</Note>}
+						<div className="sp-footer">
+							<small>Drafting uses your Chat model and up to 2,400 output tokens. Input and output count toward your {COURSE_LIMITS.defaultTokenBudget.toLocaleString()}-token course limit.</small>
+							{busy && <Button variant="ghost" onClick={() => abort.current?.abort()}>Cancel</Button>}
+							<Button type="submit" variant={link && !goal.trim() ? "line" : "primary"} glyph={busy ? "spin" : "route"} busy={busy} disabled={link ? !goal.trim() : !title.trim()}>{busy ? "Drafting your plan…" : "Draft a plan"}</Button>
+						</div>
+						{busy && <Loading label="Reading the source and sketching a plan. You will review it before anything else is prepared." />}
+					</>}
 				</form>
 			</Card>}
 			<section aria-labelledby="your-courses-heading">
@@ -200,7 +178,13 @@ export function SelfPacedIndex() {
 				{loadError ? <div className="sp-empty"><KeatingBot size={40} state="thinking" label="" /><p role="alert">{loadError}</p><Button onClick={load}>Try again</Button></div>
 					: courses === null ? <div className="sp-empty"><Loading label="Loading your courses…" /><ButtonLink to="/chat" variant="ghost">Back to Chat</ButtonLink></div>
 					: !hasCourses ? <EmptyState heading="Nothing on the desk yet." glyph="book" actions={<Button variant="ghost" onClick={() => document.getElementById("sp-topic")?.focus()}>Start a course</Button>}>Courses you start are kept on this device.</EmptyState>
-					: <ul className="sp-library">{courses.map(course => {
+					: <ul className="sp-library">
+						{repositories.map(({ key, name, address, units, next }) => <li key={key}>
+							<div><strong>{name}</strong><small>Repository · {next ? `${next.eyebrow}: ${withoutCodeSpans(next.title)}` : "Its course is put together again when you open it"}</small></div>
+							<div>{units && <Progress done={units.shown} total={units.total} label={`Units shown in ${name}`} />}</div>
+							<Link className={`k-button k-sm ${next?.at ? "k-primary" : "k-ghost"}`} data-glyph-surface={next?.at ? "inverse" : undefined} to="/code/$" params={{ _splat: address }} search={next?.at === "practice" ? { view: "practice" } : courseAddress(next?.at ?? {})} aria-label={`${next?.label ?? "Open"}: ${name}`}><span>{next?.at ? "Continue" : "Open"}</span></Link>
+						</li>)}
+						{courses.map(course => {
 						const summary = steps[course.id];
 						const draft = course.status === "draft";
 						const complete = course.status === "completed";
@@ -231,11 +215,8 @@ function PreparationPanel({ course, jobs, materials, onChanged }: { course: Self
 		abort.current = controller;
 		setRunning(true); setNote("");
 		try {
-			const complete = browserComplete();
-			const outcome = await runCoursePreparation({
-				store: store(), courseId: course.id, signal: controller.signal,
-				prepare: async (current, activity, signal) => (await import("../keating/self-paced/agent")).prepareActivityMaterial(current, activity, complete, { signal }),
-			});
+			const { browserComplete, createPrepare, openKept } = await agent();
+			const outcome = await runCoursePreparation({ store: store(), courseId: course.id, signal: controller.signal, prepare: createPrepare(store(), browserComplete(), { open: openKept }) });
 			if (outcome === "busy") setNote("Another Keating tab is preparing this course.");
 		} catch (error) {
 			setNote(errorText(error, "Preparation stopped unexpectedly."));
@@ -267,7 +248,7 @@ function PreparationPanel({ course, jobs, materials, onChanged }: { course: Self
 				: ready >= total ? `All ${total} activities are prepared.`
 				: pending === 0 ? `${ready} of ${total} activities are prepared. Preparation is stopped.`
 				: paused ? `Paused. ${ready} of ${total} activities prepared.`
-				: `Preparing in the background: ${ready} of ${total} ready. You can start on what is ready, or leave this page; it continues whenever Keating is open.`}
+				: `Preparing: ${ready} of ${total} ready. You can start on what is ready. This stops when you leave the page, and goes on when you come back.`}
 		</p>
 		<div><small>Activities ready</small><Meter live={running && !paused && ready < total && !queue.blocked && !queue.overBudget} label="Activities ready" value={ready} max={total} valueText={`${ready} of ${total}`} /></div>
 		<div><small>Token budget</small><Meter tone="ink" label="Tokens used" value={used} max={max} valueText={`${used.toLocaleString()} of ${max.toLocaleString()}`} /></div>
@@ -285,104 +266,6 @@ function PreparationPanel({ course, jobs, materials, onChanged }: { course: Self
 			{running && <Loading size="inline" label="Working…" />}
 		</div>
 	</Card>;
-}
-
-type AfterActivity = { title: string; go: () => void } | { waiting: string } | undefined;
-
-function ActivityWork({ course, item, material, evidence, after, onChanged }: { course: SelfPacedCourse; item: ActivityProgress; material?: ActivityMaterial; evidence: CourseEvidence[]; after?: AfterActivity; onChanged: () => void }) {
-	const { activity } = item;
-	const assessed = activity.kind !== "learn";
-	// Recall and Apply keep the explanation closed until after an answer; opening it makes the answer "with help".
-	const [materialOpen, setMaterialOpen] = useState(!assessed);
-	const [hintOpen, setHintOpen] = useState<Record<string, boolean>>({});
-	const [answers, setAnswers] = useState<Record<string, string>>(() => Object.fromEntries((material?.questions ?? []).map((question) => [question.id, readAnswerDraft(course.id, question.id)])));
-	const currentAnswers = useRef(answers);
-	const setAnswer = (questionId: string, value: string) => {
-		currentAnswers.current = { ...currentAnswers.current, [questionId]: value };
-		setAnswers(currentAnswers.current);
-		writeAnswerDraft(course.id, questionId, value);
-	};
-	// Verdicts that were already here when the activity was opened do not replay their receipt.
-	const settled = useRef<Set<string> | null>(null);
-	const [busy, setBusy] = useState<string | null>(null);
-	const [error, setError] = useState("");
-	const own = evidence.filter((record) => record.activityId === activity.id);
-	settled.current ??= new Set(own.filter((record) => record.verdict).map((record) => record.id));
-	const condition = completionCondition(activity.kind);
-
-	if (!material) return <EmptyState role="status" heading="This activity is not prepared yet.">It appears here as soon as it is ready.</EmptyState>;
-
-	const submit = async (questionId: string) => {
-		const answer = answers[questionId] ?? "";
-		let saved = false;
-		setBusy(questionId); setError("");
-		try {
-			const marked = await submitAnswer(store(), { courseId: course.id, activityId: activity.id, questionId, answer, help: { hintShown: !!hintOpen[questionId], materialVisible: assessed && materialOpen } }, material, browserComplete(), { onSaved: () => { saved = true; } });
-			playCue(verdictCue(marked.verdict));
-		} catch (problem) {
-			setError(errorText(problem, "Your answer could not be marked. It is saved; try marking it again."));
-		} finally {
-			const current = currentAnswers.current[questionId] ?? "";
-			const next = answerFieldAfterSubmit(answer, current, saved);
-			// A copy of this activity closed during marking must not empty text typed in the reopened copy.
-			if (next !== current && answerDraftHolds(course.id, questionId, current)) setAnswer(questionId, next);
-			setBusy(null); onChanged();
-		}
-	};
-	const remark = async (record: CourseEvidence) => {
-		const question = material.questions.find((candidate) => candidate.id === record.questionId);
-		if (!question) return;
-		setBusy(record.id); setError("");
-		try { playCue(verdictCue((await markAnswer(store(), record, question, browserComplete())).verdict)); }
-		catch (problem) { setError(errorText(problem, "Marking failed again. Your answer is still saved.")); }
-		finally { setBusy(null); onChanged(); }
-	};
-
-	return <LessonFrame className="self-paced__work k-reveal" glyph={assessed ? "edit" : "book"} title={activity.title} kind={ACTIVITY_LABELS[activity.kind]}
-		tools={assessed && <Button size="sm" variant="ghost" aria-expanded={materialOpen} onClick={() => setMaterialOpen(!materialOpen)}>{materialOpen ? "Hide the notes" : "Show the notes"}</Button>}>
-		<p className="self-paced__hint">{condition.description}</p>
-		{material.groundedIn === "model-knowledge" && <Note>Prepared from what the model knows about the source, not from text you supplied. Check details against the source.</Note>}
-		{(activity.kind === "learn" || materialOpen) && <Prose className="self-paced__material"><MarkdownBlock content={material.explanation} /></Prose>}
-
-		{activity.kind === "learn" && item.state !== "done" && <div className="self-paced__actions">
-			<Button type="button" variant="primary" onClick={() => void recordRead(store(), course.id, activity.id).then(onChanged).catch((problem) => setError(errorText(problem, "Could not save that. Try again.")))}><KeatingGlyph name="check" size={14} /> Mark as read</Button>
-		</div>}
-
-		{material.questions.map((question, index) => {
-			const attempts = own.filter((record) => record.questionId === question.id);
-			return <section key={question.id} className="self-paced__question" aria-label={`Question ${index + 1}`}>
-				<h4>{activity.kind === "learn" ? "Check yourself (optional)" : `Question ${index + 1}`}</h4>
-				<Prose className="self-paced__prompt"><MarkdownBlock content={question.prompt} /></Prose>
-				{hintOpen[question.id] && <Note><strong>Hint</strong> {question.hint}</Note>}
-				<Field label="Your answer" hint={assessed ? "Answers given with the notes or a hint in view count as “with help”." : undefined}>
-					<TextArea rows={3} maxLength={COURSE_LIMITS.answer} value={answers[question.id] ?? ""} onChange={(event) => setAnswer(question.id, event.target.value)} onKeyDown={(event) => {
-						if ((event.metaKey || event.ctrlKey) && event.key === "Enter" && busy === null && (answers[question.id] ?? "").trim()) { event.preventDefault(); void submit(question.id); }
-					}} />
-				</Field>
-				<footer className="lesson-foot sp-footer">
-					{question.hint && !hintOpen[question.id] && <Button glyph="bulb" variant="ghost" onClick={() => setHintOpen(current => ({ ...current, [question.id]: true }))}>Show a hint</Button>}
-					<small className="self-paced__kbd-hint"><Kbd>Ctrl</Kbd> + <Kbd>Enter</Kbd> also submits</small>
-					<Button variant="primary" busy={busy === question.id} disabled={busy !== null || !(answers[question.id] ?? "").trim()} onClick={() => void submit(question.id)}>{busy === question.id ? "Marking…" : "Submit answer"}</Button>
-				</footer>
-				{attempts.length > 0 && <ol className="self-paced__attempts" aria-label="Your attempts" aria-live="polite">
-					{attempts.map((record) => <li key={record.id}>
-						<p className="self-paced__attempt-head">
-							<span className={`self-paced__verdict self-paced__verdict--${record.verdict ?? "pending"}${record.verdict && !settled.current!.has(record.id) ? " k-receipt" : ""}`}><KeatingGlyph name={record.verdict === "met" ? "check" : record.verdict === "partly" ? "minus" : record.verdict === "not-met" ? "x" : "clock"} size={14} />{record.verdict === "met" ? "Correct" : record.verdict === "partly" ? "Partly" : record.verdict === "not-met" ? "Not quite" : "Not marked"}</span>
-							<span>{EVIDENCE_LABELS[record.kind]}</span>
-							<span>{new Date(record.at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</span>
-						</p>
-						<p className="self-paced__answer">{record.answer}</p>
-						{record.feedback && <p className="self-paced__feedback"><strong>Keating’s feedback (AI):</strong> {record.feedback}</p>}
-						{!record.verdict && <Button type="button" variant="line" disabled={busy !== null} onClick={() => void remark(record)}>{busy === record.id ? <Loading size="inline" label="Marking…" /> : "Mark this answer"}</Button>}
-					</li>)}
-				</ol>}
-			</section>;
-		})}
-		{error && <p className="self-paced__alert" role="alert">{error}</p>}
-		{item.state === "done" && after && ("go" in after
-			? <div className="self-paced__actions k-reveal"><Button type="button" variant="primary" onClick={after.go}>Next: {after.title} <KeatingGlyph name="right" size={14} /></Button></div>
-			: <p className="self-paced__hint k-reveal">{after.waiting}</p>)}
-	</LessonFrame>;
 }
 
 export function SelfPacedCourse() {
@@ -460,7 +343,7 @@ export function SelfPacedCourse() {
 				</Card> : <>
 					<h1 className="k-halftone k-green">{course.title}</h1>
 					<p><strong>You will be able to:</strong> {course.promise}</p>
-					<p className="self-paced__hint">Source: {course.source.url ? <a href={course.source.url} target="_blank" rel="noopener noreferrer">{course.source.title} <KeatingGlyph name="ext" size={12} /><span className="k-sr"> (opens in a new tab)</span></a> : course.source.title}{course.source.excerpt ? " · studying from the text you pasted" : " · no text supplied"}</p>
+					<p className="self-paced__hint">Source: {course.source.url ? <a href={course.source.url} target="_blank" rel="noopener noreferrer">{course.source.title} <KeatingGlyph name="ext" size={12} /><span className="k-sr"> (opens in a new tab)</span></a> : course.source.title}{course.source.repository ? <> · <Link to="/code/$" params={{ _splat: course.source.repository.address }} search={courseAddress({})}>the course of the whole repository</Link></> : course.source.excerpt ? " · studying from the text you pasted" : " · no text supplied"}</p>
 					{course.prerequisites.length > 0 && <details><summary>Before you start ({course.prerequisites.length})</summary><ul>{course.prerequisites.map((item) => <li key={item}>{item}</li>)}</ul></details>}
 				</>}
 			</header>
@@ -527,7 +410,8 @@ export function SelfPacedCourse() {
 								</div>
 							</div>
 							<details className="sp-why"><summary>Why this activity?</summary><p>{activity.purpose}</p><small>From: {activity.source.label}</small></details>
-							{isOpen && <ActivityWork course={course} item={item} material={materials.find((material) => material.activityId === activity.id)} evidence={evidence} onChanged={reload}
+							{isOpen && <ActivityWork course={course} item={item} material={materials.find((material) => material.activityId === activity.id)} evidence={evidence} now={now} onChanged={reload}
+								isChanging={jobs.some((job) => job.activityId === activity.id && job.again && (job.status === "queued" || job.status === "running"))}
 								after={summary.complete ? undefined
 									: summary.next && summary.next.activity.id !== activity.id ? { title: summary.next.activity.title, go: () => { setOpen(summary.next!.activity.id); setFocusId(summary.next!.activity.id); } }
 									: summary.nextAvailableAt ? { waiting: `That is everything for now. Your next activity opens ${when(summary.nextAvailableAt, now)}; recall works best after a gap.` }
@@ -541,7 +425,7 @@ export function SelfPacedCourse() {
 				<summary>Plan changes ({course.changes.length})</summary>
 				<ol className="self-paced__changes">
 					{[...course.changes].reverse().map((change, index) => <li key={`${change.at}-${index}`}>
-						<span className="self-paced__change-by">{change.by === "agent" ? "Keating" : "You"}</span> {change.summary} <span className="self-paced__hint">{new Date(change.at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</span>
+						<span className="self-paced__change-by">{change.by === "agent" ? "Keating" : "You"}</span> {change.summary} <span className="self-paced__hint">{dated(change.at)}</span>
 					</li>)}
 				</ol>
 			</details>

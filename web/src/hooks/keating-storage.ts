@@ -6,6 +6,7 @@ import {
 	SettingsStore,
 	setAppStorage,
 } from "../keating/app-storage";
+import { chatSubject } from "../keating/chat-home";
 import { KeatingStorage } from "../keating/storage";
 import { IndexedDBStorageBackend } from "../lib/cloud-storage-backend";
 import {
@@ -71,7 +72,7 @@ export async function updateSessionTitle(
 	const now = new Date().toISOString();
 	const metadata: SessionMetadata = {
 		id: data.id,
-		...(data.documentId ? { documentId: data.documentId } : {}),
+		...chatSubject(data),
 		title,
 		parentSessionId: data.parentSessionId,
 		forkedAt: data.forkedAt,

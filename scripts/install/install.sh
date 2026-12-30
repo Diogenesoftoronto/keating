@@ -4,7 +4,7 @@ set -eu
 
 VERSION="${1:-latest}"
 INSTALL_BIN_DIR="${KEATING_INSTALL_BIN_DIR:-$HOME/.local/bin}"
-INSTALL_APP_DIR="${KEATING_INSTALL_APP_DIR:-$HOME/.local/sharekeating}"
+INSTALL_APP_DIR="${KEATING_INSTALL_APP_DIR:-$HOME/.local/share/keating}"
 SKIP_PATH_UPDATE="${KEATING_INSTALL_SKIP_PATH_UPDATE:-0}"
 path_action="already"
 path_profile=""
@@ -279,6 +279,13 @@ set -eu
 exec node "$INSTALL_APP_DIR/$bundle_name/bin/keating.js" "\$@"
 EOF
 chmod 0755 "$INSTALL_BIN_DIR/keating"
+
+# This script once lost the slash in the default folder. Copies left there are of no use any more.
+misplaced_dir="$HOME/.local/sharekeating"
+if [ -z "${KEATING_INSTALL_APP_DIR:-}" ] && [ -d "$misplaced_dir" ]; then
+  rm -rf "$misplaced_dir"/keating-*
+  rmdir "$misplaced_dir" 2>/dev/null || true
+fi
 
 add_to_path
 

@@ -6,6 +6,7 @@
 import { SPEAKING, THINKING, waitingActivity } from "../activity.js";
 import type { HostSurface } from "../host-controller.js";
 import type { TuiDialogs } from "./dialogs.js";
+import { chooseSeveral, recallCard } from "./flows/common.js";
 import { countToday, type HostState } from "./state.js";
 import type { HostView } from "./view.js";
 
@@ -16,7 +17,7 @@ export interface HostSurfaceDeps {
 }
 
 /** Hints while a response is on its way; the composer's frame says what it is doing. */
-const BUSY_STATUS = "↵ queues a follow-up · ^X stops · :p commands";
+const BUSY_STATUS = "↵ queues a follow-up · ^X stops · :p commands · PgUp earlier";
 
 export function createHostSurface(deps: HostSurfaceDeps): HostSurface {
   const { state, view, dialogs } = deps;
@@ -31,9 +32,11 @@ export function createHostSurface(deps: HostSurfaceDeps): HostSurface {
       // What the learner sent while the tutor was starting comes after what was saved.
       const sent = state.starting ? [...state.entries] : [];
       state.entries.splice(0, state.entries.length, ...next, ...sent);
+      view.followTranscript();
       view.renderTranscript();
     },
-    appendEntry: view.appendEntry,
+    // With the tutor at work, what is added is its doing. Otherwise it answers to something the learner has just done.
+    appendEntry(entry) { view.appendEntry(entry, state.busy); },
     setStreaming(entry) {
       state.streaming = entry;
       if (entry) state.activity = SPEAKING;
@@ -72,15 +75,20 @@ export function createHostSurface(deps: HostSurfaceDeps): HostSurface {
       const isNew = document !== null && document.id !== state.activeUiDocument?.id;
       state.activeUiDocument = document;
       state.activeUiControls = [...controls];
-      if (isNew && controls.length > 0) state.heldActivity = waitingActivity(document.nodes.map((node) => node.type));
-      else if (!document || controls.length === 0) state.heldActivity = state.heldActivity?.phase === "waiting" ? null : state.heldActivity;
+      const waiting = state.heldActivity?.phase === "waiting";
+      const wanted = document !== null && controls.some(({ aside }) => !aside);
+      // With the cards done, it is the quiz under them that is waited for.
+      if (wanted && (isNew || waiting)) state.heldActivity = waitingActivity(document.nodes.map((node) => node.type));
+      else if (!wanted && waiting) state.heldActivity = null;
       if (!state.busy) view.status.content = view.idleStatus();
       view.renderActivity();
     },
     celebrate: view.celebrate,
-    presentSelect,
+    presentSelect(title, options, message) { return presentSelect(title, options, { message }); },
+    presentChoices(title, options) { return chooseSeveral(dialogs, title, options); },
+    presentCard(title, back) { return recallCard(dialogs, title, back); },
     presentConfirm(title, message) { return presentSelect(title, ["Yes", "No"], { message }).then((value) => value === undefined ? undefined : value === "Yes"); },
-    presentInput(title, placeholder) { return presentTextInput(title, undefined, placeholder); },
-    presentEditor(title, prefill) { return presentTextInput(title, prefill, "Edit response…"); },
+    presentInput(title, placeholder) { return presentTextInput(title, undefined, placeholder, { keepDraft: true }); },
+    presentEditor(title, prefill, message) { return presentTextInput(title, prefill, undefined, { keepDraft: true, breaks: "keep", message }); },
   };
 }

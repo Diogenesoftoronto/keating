@@ -1,0 +1,198 @@
+{
+  "key": "doi:10.3389/fpsyg.2017.00444",
+  "licence": { "url": "https://creativecommons.org/licenses/by/4.0/", "readAt": "https://www.frontiersin.org/journals/psychology/articles/10.3389/fpsyg.2017.00444/full" },
+  "field": "Psychology of learning",
+  "level": 1,
+  "summary": "The idea that people learn best when teaching matches their “learning style” has been tested many times, and no evidence supports it. Surveys still find that many teachers believe it. Two researchers asked academics in UK universities what they believe, what they use, how serious they find the possible harms, and what they would do after being told about the evidence.",
+  "before": [
+    "The difference between liking a way of learning and learning more from it",
+    "How people who choose to answer a survey can differ from everyone it is meant to cover"
+  ],
+  "after": [
+    "What would have to be true for matching teaching to a style to work",
+    "Why a survey may hide its subject and mix its statements",
+    "Why variety in teaching is a different thing from learning styles",
+    "What an answer given at the end of a survey can and cannot show"
+  ],
+  "about": {
+    "who": "Philip Newton and Mahallad Miah were at Swansea University Medical School in Wales. Newton had earlier studied how research papers on higher education write about learning styles.",
+    "why": "Learning styles had been widely called a myth, in journals and in the press, and supporters had answered back. Newton's earlier work found that most research papers about them took their value for granted. The authors wanted to get past the argument and ask what university teachers actually do."
+  },
+  "sections": {
+    "Introduction": "Says what learning styles claim, what the evidence and earlier surveys say, which harms have been proposed and what the authors ask.",
+    "Materials and methods": "Explains how the survey was sent round, who answered, what was asked in which order and how answers were analysed.",
+    "Results": "Sets belief beside use, weighs the proposed harms, asks what people would do next and sorts their written comments.",
+    "Discussion": "Asks how to read the answers, why the idea may persist, what might be a better use of effort and where the study falls short."
+  },
+  "terms": [
+    { "term": "Learning Styles", "meaning": "The idea that learners fall into types, such as visual or auditory, and learn more when taught in the way that fits their type." },
+    { "term": "matching", "meaning": "Fitting the teaching method to a learner's diagnosed style. This is the step that is supposed to raise learning." },
+    { "term": "evidence-based", "meaning": "Supported by research that tested whether it works." },
+    { "term": "convenience sample", "meaning": "People who were easy to reach and chose to answer, not a sample drawn to represent everyone." },
+    { "term": "Likert scale", "meaning": "A row of answers running from strongly disagree to strongly agree." },
+    { "term": "acquiescence bias", "meaning": "The habit of agreeing with statements whatever they say." },
+    { "term": "social desirability bias", "meaning": "Answering in the way one thinks others, here the researchers, would like." },
+    { "term": "backfire effect", "meaning": "When trying to correct a false belief makes some people hold it more firmly or act against the aim of the correction." }
+  ],
+  "figures": {
+    "Figure 1": "The teaching methods people had used in the past year. Note how each was described to them, then find Learning Styles.",
+    "Figure 2": "Four questions about belief and use, side by side. Read the footnotes to see the exact words of each.",
+    "Figure 3": "Compare the harms with one another. Also check which statements on the chart are reasons to keep using styles.",
+    "Figure 4": "Answers before and after the evidence was shown. Compare the exact words of the two statements.",
+    "Table 1": "Two ways of turning rankings into an order of harms. See whether they agree."
+  },
+  "questions": [
+    {
+      "id": "guess",
+      "kind": "predict",
+      "ask": "University teachers were asked whether people learn better in their preferred learning style, and whether they had used learning styles themselves. What do you expect?",
+      "options": [
+        "Far more agreed with the idea than had acted on it",
+        "About as many had acted on it as agreed with it",
+        "More had acted on it than said they agreed with it",
+        "Few agreed with the idea, and fewer had acted on it"
+      ],
+      "why": "58 per cent agreed with the statement, but only 33 per cent had given a learning styles questionnaire or used styles in the past year. Believing and doing were far apart.",
+      "quotes": ["We found that belief in the use of Learning Styles was high (58% of participants), but that actual use of Learning Styles was much lower (33%)"]
+    },
+    {
+      "id": "test-it",
+      "kind": "passage",
+      "ask": "Which study would test the claim of learning styles theory as the introduction puts it?",
+      "options": [
+        "Teach some learners to fit their style and others not, then compare learning",
+        "Give learners a style questionnaire, then count how many fall in each type",
+        "Ask learners which method they like, then ask whether they felt they learned",
+        "Check that each learner gets the same style result again a month later"
+      ],
+      "why": "The claim is about an effect of matching on learning, so matching has to be varied and learning measured. Sorting people or asking what they like tests neither.",
+      "quotes": ["to teach individuals using methods which are matched to their ‘Learning Style’ will result in improved learning"]
+    },
+    {
+      "id": "hidden-title",
+      "kind": "passage",
+      "ask": "The survey was called “Teaching Methods in Higher Education” and its invitation never mentioned learning styles. What was this meant to prevent?",
+      "options": [
+        "Strong views on the topic shaping who chose to take part",
+        "Teachers reading up on the evidence before they answered",
+        "Teachers who had never heard of styles giving up early",
+        "Universities refusing to pass the invitation to their staff"
+      ],
+      "why": "With a topic this disputed, a survey named after it might draw in one side and put off those who already knew the evidence. The answers would then describe a lopsided group.",
+      "quotes": ["were aimed at avoiding biasing and/or polarizing the participant pool"]
+    },
+    {
+      "id": "mixed-in",
+      "kind": "passage",
+      "ask": "Among statements about the harms of learning styles, the authors placed some reasons to go on using them. Why?",
+      "options": [
+        "To stop people agreeing with line after line without weighing each",
+        "To let supporters of the idea feel welcome enough to finish",
+        "To find out which of the harms people had not understood",
+        "To make the survey long enough to ask about each idea twice"
+      ],
+      "why": "If every statement leans the same way, someone who simply agrees looks like someone who is convinced. Statements that lean the other way break the habit.",
+      "quotes": ["These questions were interspersed so as to avoid ‘acquiescence bias’"]
+    },
+    {
+      "id": "flaw",
+      "kind": "passage",
+      "ask": "Which new example shows the kind of objection that participants agreed with most strongly?",
+      "options": [
+        "A bird's song cannot be taught by pictures, whatever a pupil's style",
+        "A pupil called a visual learner gives up on learning an instrument",
+        "A school pays a firm a large fee for a questionnaire about styles",
+        "A teacher spends hours making three versions of the same lesson"
+      ],
+      "why": "The strongest agreement was with the flaw in the idea itself: some things cannot be put into one style. Pigeonholing, profit and wasted effort are harms of using it, and were rated less compelling.",
+      "quotes": [
+        "participants showed stronger agreement with the statement “The theory of Learning Styles is conceptually flawed”",
+        "In addition, some information cannot be presented in a single style"
+      ]
+    },
+    {
+      "id": "politeness",
+      "kind": "passage",
+      "ask": "After reading about the evidence, far fewer said they would use learning styles. What reason do the authors give for reading this with care?",
+      "options": [
+        "Some may have answered as they thought the researchers hoped",
+        "The later question went to a different set of people",
+        "A shift of this size could easily have come about by chance",
+        "Only those who already doubted the idea were shown the evidence"
+      ],
+      "why": "Everyone had just been told that the idea lacks support, and saying one will carry on is then awkward. The shift itself was statistically significant, so chance is not the worry.",
+      "quotes": ["some participants may succumb to some form of social desirability bias, wherein participants respond in the way that they perceive the researchers desire or expect"]
+    },
+    {
+      "id": "variety",
+      "kind": "passage",
+      "ask": "Many wrote that they would still use a range of teaching methods. Why do the authors see a mix-up in offering this as a defence of learning styles?",
+      "options": [
+        "Teaching in varied ways does not require sorting anyone into a style",
+        "Teaching in varied ways has been shown to hold most students back",
+        "Teaching in varied ways is matching to styles under another name",
+        "Teaching in varied ways is possible only once styles are diagnosed"
+      ],
+      "why": "Variety, preferences and reflection can all make sense without the claim that matching a diagnosed style helps. Giving up that claim does not mean teaching everyone in one way.",
+      "quotes": ["there was no suggestion in the survey that to not use Learning Styles was to advocate for all students to be taught the same way"]
+    },
+    {
+      "id": "argument",
+      "kind": "argument",
+      "ask": "Put the argument of the paper in order.",
+      "steps": [
+        "Learning styles lack evidence, yet many teachers say they believe in them",
+        "Believing is not the same as doing, so both have to be asked about",
+        "Fewer used styles than believed in them, but some would go on despite the evidence",
+        "So attacking the myth may not stop those people, and could even harden some",
+        "So effort may be better spent on promoting methods that are shown to work"
+      ],
+      "why": "The distinction between belief and use shapes the survey. The finding that some would carry on is what turns the authors away from debunking and towards promoting other methods.",
+      "quotes": [
+        "We then attempted to go beyond the controversy and ask whether academics actually use Learning Styles",
+        "However, approximately one-third of academics stated that they would continue to use Learning Styles despite being presented with all the evidence.",
+        "Thus it may be better still to focus on the promotion of techniques that are demonstrably effective."
+      ]
+    },
+    {
+      "id": "evidence",
+      "kind": "claims",
+      "ask": "Match each claim with the evidence the paper gives for it.",
+      "pairs": [
+        ["Belief in learning styles may be declining", "Agreement here was lower than in earlier surveys of other groups"],
+        ["People use the methods they think work", "How much each method was used tracked how useful it was rated"],
+        ["Those who would carry on were mostly doing so already", "Nearly all of them had said they try to fit teaching to styles"],
+        ["Actual use may be low", "About a third had given a style questionnaire to students"]
+      ],
+      "why": "That belief may be declining rests on a comparison between surveys, which the authors treat with caution. The others rest on how answers within this survey fit together.",
+      "quotes": [
+        "the actual numbers observed are the lowest of any similar study.",
+        "participants stated use of different teaching methods mapped directly on to their perceived usefulness",
+        "almost all (94.4%) of those who said they would still use Learning Styles at the end of the survey had originally agreed",
+        "33.1% of participants had given their students any sort of Learning Styles Questionnaire"
+      ]
+    },
+    {
+      "id": "limits",
+      "kind": "limits",
+      "ask": "Which of these does the survey show, and which would it take another study to know?",
+      "groups": {
+        "This survey shows it": [
+          "Among those who answered, more believed in styles than used them",
+          "After reading of the evidence, fewer said they would use styles",
+          "Some who read of the evidence still said they meant to use styles"
+        ],
+        "It would take another study": [
+          "UK academics as a whole would answer in these proportions",
+          "What these teachers did in class changed after the survey",
+          "Belief among any one group of teachers has fallen over the years"
+        ]
+      },
+      "why": "The sample was a convenience sample of 114, so it may not stand for all. A stated plan is not observed practice, and earlier surveys asked other people in other countries.",
+      "quotes": [
+        "Although this inevitably results in a convenience sample",
+        "A follow-up, longitudinal study across different populations/contexts would be informative to address whether belief in the use of Learning Styles is truly declining"
+      ]
+    }
+  ]
+}

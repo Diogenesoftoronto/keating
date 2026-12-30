@@ -1,0 +1,137 @@
+/// Sums in words that a line of text can hold: the letters and signs that LaTeX has names for, and small numbers above
+/// and below the line.
+namespace keating
+
+const SUM_SIGNS: [(str, str); 96] = [
+    ("alpha", "α"), ("beta", "β"), ("gamma", "γ"), ("delta", "δ"), ("epsilon", "ε"), ("varepsilon", "ε"), ("zeta", "ζ"), ("eta", "η"), ("theta", "θ"), ("iota", "ι"),
+    ("kappa", "κ"), ("lambda", "λ"), ("mu", "μ"), ("nu", "ν"), ("xi", "ξ"), ("pi", "π"), ("rho", "ρ"), ("sigma", "σ"), ("tau", "τ"), ("phi", "φ"), ("varphi", "φ"), ("chi", "χ"),
+    ("psi", "ψ"), ("omega", "ω"), ("Gamma", "Γ"), ("Delta", "Δ"), ("Theta", "Θ"), ("Lambda", "Λ"), ("Xi", "Ξ"), ("Pi", "Π"), ("Sigma", "Σ"), ("Phi", "Φ"), ("Psi", "Ψ"), ("Omega", "Ω"),
+    ("times", " × "), ("cdot", " · "), ("div", " ÷ "), ("pm", " ± "), ("mp", " ∓ "), ("le", " ≤ "), ("leq", " ≤ "), ("ge", " ≥ "), ("geq", " ≥ "), ("ne", " ≠ "), ("neq", " ≠ "),
+    ("approx", " ≈ "), ("equiv", " ≡ "), ("sim", " ∼ "), ("propto", " ∝ "), ("to", " → "), ("rightarrow", " → "), ("leftarrow", " ← "), ("Rightarrow", " ⇒ "), ("implies", " ⇒ "),
+    ("iff", " ⇔ "), ("leftrightarrow", " ↔ "), ("infty", "∞"), ("partial", "∂"), ("nabla", "∇"), ("sum", "∑"), ("prod", "∏"), ("int", "∫"), ("in", " ∈ "), ("notin", " ∉ "),
+    ("subset", " ⊂ "), ("subseteq", " ⊆ "), ("cup", " ∪ "), ("cap", " ∩ "), ("emptyset", "∅"), ("forall", "∀"), ("exists", "∃"), ("neg", "¬"), ("land", " ∧ "), ("lor", " ∨ "),
+    ("ldots", "…"), ("dots", "…"), ("cdots", "⋯"), ("circ", "∘"), ("degree", "°"), ("prime", "′"), ("angle", "∠"), ("perp", " ⊥ "), ("parallel", " ∥ "), ("odot", " ⊙ "),
+    ("oplus", " ⊕ "), ("otimes", " ⊗ "), ("langle", "⟨"), ("rangle", "⟩"), ("hbar", "ħ"), ("ell", "ℓ"), ("quad", "  "), ("qquad", "   "), ("sin", "sin "), ("cos", "cos "), ("tan", "tan "), ("log", "log "),
+]
+const ABOVE: str = "⁰¹²³⁴⁵⁶⁷⁸⁹"
+const BELOW: str = "₀₁₂₃₄₅₆₇₈₉"
+
+struct SumReader { source: str, at: u64 }
+
+priv fn SumReader.done(r: SumReader) -> bool { r.at >= r.source.len() }
+
+/// The next group in braces, or the next single sign.
+priv fn SumReader.group(mut r: SumReader) -> str {
+    while !r.done() && r.source.byte(r.at) == ' ' { r.at += 1 }
+    if r.done() { return "" }
+    let start = r.at
+    if r.source.byte(r.at) == '{' {
+        let depth: u64 = 0
+        while !r.done() {
+            let byte = r.source.byte(r.at)
+            r.at += 1
+            if byte == '{' { depth += 1 }
+            if byte == '}' {
+                depth -= 1
+                if depth == 0 { return r.source[start + 1..r.at - 1].clone() }
+            }
+        }
+        return r.source[start + 1..].clone()
+    }
+    if r.source.byte(r.at) == '\\' {
+        r.at += 1
+        while !r.done() && std.text.is_ascii_alpha(r.source.byte(r.at)) { r.at += 1 }
+        return r.source[start..r.at].clone()
+    }
+    r.at += std.text.scalar_len(r.source.byte(r.at))
+    r.source[start..std.num.min(r.at, r.source.len())].clone()
+}
+
+/// Digits and a few signs as small ones. `.None` when a letter has no small form.
+priv fn small(words: str, digits: str, others: [(str, str)]) -> Option<str> {
+    let out = ""
+    let all = [std.text.from_scalar(char) for char in digits.chars()]
+    for char in words.chars() {
+        if char >= '0' && char <= '9' {
+            out.push(all[(char - '0').to_u64()])
+            continue
+        }
+        let one = std.text.from_scalar(char)
+        let found = ""
+        for (plain, tiny) in others { if plain == one { found = tiny.clone() } }
+        if found.is_empty() { return .None }
+        out.push(found)
+    }
+    .Some(out)
+}
+
+/// One or two signs need no brackets.
+priv fn in_brackets(words: str) -> str {
+    let count: u64 = 0
+    for _ in words.chars() { count += 1 }
+    if count <= 2 { words.clone() } else { "($words)" }
+}
+
+/// What a sum says, in one line of text.
+pub fn sum_words(source: str) -> str {
+    let reader = SumReader { source: source.clone(), at: 0 }
+    let out = ""
+    while !reader.done() {
+        let byte = reader.source.byte(reader.at)
+        match byte {
+            '\\' => {
+                let start = reader.at + 1
+                let command = reader.group()
+                if command == "\\" {
+                    // A sign after a stroke stands for itself, and two strokes start a line.
+                    let sign: u8 = if reader.done() { ' ' } else { reader.source.byte(reader.at) }
+                    if !reader.done() { reader.at += 1 }
+                    out.push(match sign { '\\' => "\n", ',' | ';' | ':' | ' ' => " ", '!' => "", '{' => "{", '}' => "}", '%' => "%", '$' => "$$", '&' => "&", _ => "" })
+                    continue
+                }
+                let name = reader.source[start..reader.at].clone()
+                match name {
+                    "frac" | "dfrac" | "tfrac" => {
+                        let (over, under) = (sum_words(reader.group()), sum_words(reader.group()))
+                        out.push("${in_brackets(over)}/${in_brackets(under)}")
+                    },
+                    "sqrt" => out.push("√${in_brackets(sum_words(reader.group()))}"),
+                    "text" | "mathrm" | "mathbf" | "mathit" | "operatorname" | "mathbb" | "mathcal" | "textbf" | "boxed" => out.push(sum_words(reader.group())),
+                    "left" | "right" | "displaystyle" | "limits" | "big" | "Big" => {},
+                    "begin" | "end" => { let _ = reader.group() },
+                    "vec" => out.push("${sum_words(reader.group())}\u{20d7}"),
+                    "hat" => out.push("${sum_words(reader.group())}\u{302}"),
+                    "bar" | "overline" => out.push("${sum_words(reader.group())}\u{304}"),
+                    other => {
+                        let found = other.clone()
+                        for (known, sign) in SUM_SIGNS { if known == other { found = sign.clone() } }
+                        out.push(found)
+                    },
+                }
+            },
+            '^' | '_' => {
+                reader.at += 1
+                let words = sum_words(reader.group()).trim()
+                let above = byte == '^'
+                let tiny = if above { small(words, ABOVE, [("+", "⁺"), ("−", "⁻"), ("n", "ⁿ"), ("i", "ⁱ"), ("(", "⁽"), (")", "⁾"), ("∘", "°"), ("′", "′")]) }
+                    else { small(words, BELOW, [("+", "₊"), ("−", "₋"), ("i", "ᵢ"), ("n", "ₙ"), ("j", "ⱼ"), ("(", "₍"), (")", "₎"), ("x", "ₓ"), ("a", "ₐ"), ("e", "ₑ"), ("o", "ₒ")]) }
+                out.push(tiny ?? "${if above { "^" } else { "_" }}${in_brackets(words)}")
+            },
+            // Spaces in a sum mean nothing. Its signs bring their own.
+            '{' | '}' | '&' | ' ' | '\n' => { reader.at += 1 },
+            '-' => {
+                out.push("−")
+                reader.at += 1
+            },
+            '~' => {
+                out.push(" ")
+                reader.at += 1
+            },
+            '=' | '<' | '>' | '+' => {
+                out.push(" ${reader.group()} ")
+            },
+            _ => out.push(reader.group()),
+        }
+    }
+    out
+}

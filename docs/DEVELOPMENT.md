@@ -1,16 +1,31 @@
 # Development
 
-How to work in the Keating repo: the devenv environment and its task runner.
+How to work in the Keating repository: the environment, the tasks, and what each of them does.
+
+New here? [Build your first Keating workspace](https://dev.keating.help/getting-started/) goes through the first steps in order.
 
 ## Environment
 
-All development dependencies (bun, node, typst, similarity, etc.) are managed by **devenv** (`devenv.nix`). Enter the dev environment with:
+**devenv** (`devenv.nix`) supplies the tools: Bun, Typst, uv, the Railway client and others. It works on Linux with an x86-64 processor and on Macs with Apple Silicon. Anywhere else it stops, because one of the tools (`similarity-ts`) is not built for it. There you can install Bun yourself and use the commands of the tasks directly.
 
 ```bash
 devenv shell
+devenv tasks run keating:install
 ```
 
-`devenv shell` also installs repo-local git hooks (see [Git hooks](#git-hooks)) and runs `keating:install` on first entry when dependencies are missing.
+The first command opens the environment and installs the [git hooks](#git-hooks). It does not install the packages. The second one does. Run it again whenever a lockfile has changed.
+
+### Start one thing, not everything
+
+Most work needs one task, such as `keating:web`. `devenv up` starts all of these at once: the web app on port 3000, the desktop app, the phone app in a browser on 8081, a shell and the terminal client, Storybook on 6006, Textbook on 6007, the blog, and the two documentation sites on 4190 and 4191.
+
+**It also uploads your checkout to the public staging site**, with changes you have not committed, when your Railway login can reach the project. A checkout without such changes is then moved to production by itself after eight hours. To keep everything on your computer:
+
+```bash
+devenv --option env.KEATING_STAGING_ENABLED:string false up
+```
+
+[Operations](operations.md) describes staging and releases.
 
 ## Tasks
 
@@ -22,15 +37,20 @@ devenv tasks run keating:test
 devenv tasks run keating:web
 ```
 
-Tasks that accept arguments pass them through to the CLI, e.g. `devenv tasks run keating:bench linear-algebra`.
+A task takes named inputs, never plain arguments:
 
-See the [devenv tasks documentation](https://devenv.sh/tasks/) for how tasks work, running tasks with arguments, dependencies, and the task runner.
+```bash
+devenv tasks run keating:plan --input topic="linear algebra"
+```
+
+For everything else, call the command line itself: `bun src/cli/main.ts bench linear-algebra`. The [devenv documentation](https://devenv.sh/tasks/) explains tasks and their inputs.
 
 ### Install / bootstrap
 
 | Task | Description |
 |------|-------------|
-| `keating:install` | `bun install` for root + web workspaces |
+| `keating:install` | `bun install` for the root (with `packages/*`, `desktop` and `mobile`), for `web/` and for `spikes/flue-host/`, which the web chat is built from |
+| `keating:worktree` | Plan a fresh worktree, or prepare one with everything a build needs (`--input yes=true`) |
 
 ### Version sync
 
@@ -40,14 +60,16 @@ See the [devenv tasks documentation](https://devenv.sh/tasks/) for how tasks wor
 | `keating:bump-version` | Run `bun pm version` and sync manifests, e.g. `devenv tasks run keating:bump-version --input version=minor`. Commits and tags follow release checks. |
 | `keating:sync-version` | Sync version numbers across all manifests and source files |
 | `keating:check-version` | Verify all version strings are in sync (CI-friendly) |
+| `keating:check-env` | Verify that `devenv.nix`, `web/.env.example` and `web/src/notorganic-provider/OPERATIONS.md` name the same Not Organic settings |
 
 ### Build
 
 | Task | Description |
 |------|-------------|
 | `keating:build` | Build root TypeScript project (requires versions in sync) |
-| `keating:generate-nodepod-boot` | Generate NodePod boot files from source tree |
-| `keating:build-all` | Sync versions, build root, generate nodepod boot, build web |
+| `keating:build-app` | Build the command line, the terminal client and the chat app, as npm and the desktop app need them |
+| `keating:generate-nodepod-boot` | Copy the core into the NodePod boot files. Run it after a change to `src/core`, `shared`, `pi/prompts` or `web/src/keating`, and commit what it writes |
+| `keating:build-all` | Sync versions, build the root, check that the NodePod boot files are up to date, build the web app |
 | `keating:study-analysis` | Regenerate the versioned paper analysis JSON and Markdown |
 | `keating:paper` | Regenerate analysis and compile the published paper PDF |
 | `keating:paper-check` | Compile the paper to `/tmp` without replacing the published PDF |
@@ -58,11 +80,17 @@ See the [devenv tasks documentation](https://devenv.sh/tasks/) for how tasks wor
 |------|-------------|
 | `keating:test` | Run the root test suite (`bun test ./test/*.test.ts`) |
 | `keating:test-web` | Run the web test suite |
-| `keating:test-e2e` | Real Pi RPC + tool-loop smoke test (requires `KEATING_E2E=1` and secrets) |
-| `keating:mutate` | Mutation testing with Stryker against `src/core/` |
-| `keating:test-python` | Run the Python suites in `scripts/training` and `scripts/report-site`. Tests needing `torch` or `tinker_cookbook` report as skipped, not errored. |
+| `keating:test-flue-host` | Build and test the host that runs web chats, with a stand-in for the model |
+| `keating:test-flue-nodepod` | The same host inside a real NodePod |
+| `keating:check-atlas` | Check that the catalogue of interactive replies still works |
+| `keating:ops-verify` | Prepare generated files, then run the main suites one after another. `--input only=root,web` picks some |
+| `keating:test-e2e` | A real session through Pi. It calls MiniMax, so it needs `MINIMAX_API_KEY` or the Skate entry `minimax@secrets`, and costs money |
+| `keating:mutate` | Mutation tests with Stryker. `--input target=src/core/map.ts` tests one file thoroughly. Without a target it runs a smaller set over `src/core/` |
+| `keating:test-python` | Run the Python suites in `scripts/training` and `scripts/report-site`. Tests that need `tinker_cookbook`, the Tinker SDK or Transformers are skipped |
 | `keating:test-native-learning` | Native Pi/controller tests, source and training-export contracts, plus the separately pinned CPU observer/probe suites |
 | `keating:research-preflight` | Read-only Tinker and Runpod capability checks using the named Skate entries |
+
+Three files of the root suite call a real provider when they find a key for one in your environment. Unset such keys first if you do not want to pay for a test run. The [testing guide](TESTING.md) says which suites there are and what they prove.
 
 ### Notebooks
 
@@ -121,6 +149,9 @@ Run `rtk python scripts/training/benchmark_sources.py fetch` inside the developm
 shell to populate its original-data cache, or use `verify` to check existing files.
 The catalog distinguishes imported original data, authored adaptations, and
 StudentSim's software documentation; it does not combine their evaluation scores.
+Six more notebooks explain single steps of the training work: `benchmark_suites`,
+`ppo_alignment`, `premature_answer_reward`, `sdpo_advantages`, `study_analysis`
+and `training_pipeline`.
 
 **Notebooks never spend.** Planning notebooks import the real lightweight planning
 and validation functions. The feature/hindsight math notebook uses CPU Torch for
@@ -208,22 +239,35 @@ episode CLI enforces call/turn bounds but is not itself a provider-dollar ledger
 | `keating:mobile-prebuild` | Generate the Android native project from Expo configuration |
 | `keating:mobile-prebuild-clean` | Regenerate the Android native project (clean) |
 | `keating:mobile-apk` | Build a locally installable Android debug APK |
+| `keating:mobile-web` | Start the phone app in a browser on port 8081 |
 | `keating:mobile-check` | Typecheck + test the React Native app |
 | `keating:mobile-export` | Produce a production Android JS bundle locally |
+
+### Desktop (Electron)
+
+| Task | Description |
+|------|-------------|
+| `keating:desktop` | Build and start the desktop app against the development server of the web app |
+| `keating:desktop-check` | Typecheck and test it |
+| `keating:desktop-build` | Build its main process and prepare the web app for it |
+| `keating:desktop-package` | Build the packages people install |
+| `keating:desktop-package-smoke` | Put together an unpacked app to try on your computer |
 
 ### Web
 
 | Task | Description |
 |------|-------------|
-| `keating:web` | Start the Keating web UI dev server (Vite on port 3000) |
+| `keating:web` | Start the web app for development: the pages on port 3000 and the server routes on 4318, or the next free port |
 | `keating:web-build` | Build the Keating web UI for production (vite + nitro) |
 | `keating:web-preview` | Build and preview the Keating web UI production build |
 | `keating:storybook` | Launch the Storybook component explorer |
 
+`KEATING_WEB_DEV_PORT` and `KEATING_WEB_DEV_API_PORT` change the two ports. `bun run dev:client` in `web/` starts the pages alone, so everything that needs a server route fails there.
+
 ### Terminal component workshop
 
-Textbook is the terminal counterpart to Storybook. `devenv up` starts its browser
-workshop at <http://127.0.0.1:6007>, alongside Storybook on port 6006.
+Textbook is the terminal counterpart to Storybook. Its browser workshop runs at
+<http://127.0.0.1:6007>.
 
 | Task | Description |
 |------|-------------|
@@ -235,11 +279,10 @@ The [Textbook guide](../textbook/README.md) covers fixtures, adding stories, and
 documentation visual coverage. Stories live in `textbook/`, use the production
 OpenTUI components, and need no model provider or account credentials.
 
-Run `rtk devenv tasks run keating:docs-screenshots` to recapture all current
-documentation images, update image dimensions and capture dates in the guides,
-and rebuild the documentation site. It reuses the web app on port 3000 or starts
-one temporarily. See the [capture guide](../scripts/docs-site/README.md#screenshot-contract)
-for requirements and fixture boundaries.
+The pictures on docs.keating.help are recorded in
+[`captures.json`](../scripts/docs-site/assets/screenshots/captures.json), with where
+each is from and what in it is made up. The [notes of the site](../scripts/docs-site/README.md#pictures)
+say how to take one again.
 
 ### Product analytics
 
@@ -262,7 +305,8 @@ observer and Nitro relay are inert, and `/api/observability/v1/arize/config`
 reports that Arize is disabled. A configured deployment needs
 `ARIZE_ENABLED=true`, `ARIZE_API_KEY`, and `ARIZE_SPACE_ID`; it may also set
 `ARIZE_PROJECT_NAME`, `ARIZE_OTLP_ENDPOINT`, and the separately default-off
-`ARIZE_EVALUATION_CONTENT_ENABLED=true`. Set `ARIZE_TRUST_PROXY_IP=true` only
+`ARIZE_EVALUATION_CONTENT_ENABLED=true`. `ARIZE_MAX_CONTENT_CHARS` and
+`ARIZE_RATE_LIMIT_PER_MINUTE` set its limits. Set `ARIZE_TRUST_PROXY_IP=true` only
 behind a deployment-controlled proxy that replaces caller forwarding headers.
 Never use a `VITE_` prefix for these values or expose collector headers to the
 browser.
@@ -273,20 +317,35 @@ and in-memory retry behavior without network credentials. A live AX trace and
 evaluator mapping still require a non-sensitive synthetic turn plus operator
 credentials after the production Nitro build is running.
 
-### CLI shortcuts
+### Teaching commands
+
+These run the command line from the source. `bun src/cli/main.ts <command>` does the same and takes arguments. A topic is required where the table shows one.
 
 | Task | Description |
 |------|-------------|
-| `keating:shell` | Launch the hyperteacher shell |
-| `keating:doctor` | Run the hyperteacher doctor |
-| `keating:bench` | Run benchmarks (e.g. `keating:bench linear-algebra`) |
-| `keating:evolve` | Evolve the teaching policy (e.g. `keating:evolve linear-algebra`) |
-| `keating:prompt-evolve` | Evolve a prompt template (default: learn) |
-| `keating:plan` | Generate a lesson plan for a topic |
-| `keating:map` | Generate a lesson map for a topic |
-| `keating:verify` | Generate a fact-checking checklist before teaching |
-| `keating:animate` | Animate a teaching artifact for a topic |
-| `keating:trace` | Trace a teaching session (filter by substring) |
+| `keating:shell`, `keating:tui` | Start a teaching session, in Pi's interface or in Keating's own |
+| `keating:doctor` | Check the installation |
+| `keating:plan`, `keating:map` | Write a lesson plan or a concept map: `--input topic="fractions"` |
+| `keating:verify`, `keating:animate` | Ask the model about the claims of a topic, or for an animated scene: `--input topic="fractions"` |
+| `keating:trace` | List saved work, newest first |
+| `keating:bench` | Describe the saved answers, ratings and remarks, and say what was not measured |
+| `keating:evolve` | Write untested proposals for the teaching policy. The policy stays as it is |
+| `keating:prompt-evolve` | Write revisions of the `learn` prompt beside it |
+| `keating:teaching-bench` | Run the training cases of a case pack. It starts a model |
+| `keating:auto-improve` | Test one proposed skill behind two gates. It starts a model |
+| `keating:learning-check:start`, `:show`, `:list`, `:submit` | Measure what a person learned, with four checks over time |
+
+### Sites and releases
+
+| Task | Description |
+|------|-------------|
+| `keating:dev-site-build`, `keating:docs-site-build` | Build the developer handbook and the user documentation |
+| `keating:blog-site-install`, `keating:blog-site-build` | Install and build the blog |
+| `keating:blog-preview`, `keating:blog-publish` | Prepare a post, or publish it |
+| `keating:release`, `keating:release-status` | Plan and publish a release, and watch it |
+| `keating:staging-deploy`, `keating:staging-status`, `keating:promote-staging` | Staging and its way to production |
+
+The last two rows change what other people see. Read [operations](operations.md) before you use them.
 
 ### Video
 
@@ -297,7 +356,9 @@ credentials after the production Nitro build is running.
 
 ## Git hooks
 
-Repo-local git hooks are configured via devenv and call `devenv tasks run` directly — no separate task runner needed:
+`devenv shell` installs two git hooks for this repository. They run tasks:
 
-- `pre-commit`: `keating:check-version`
-- `pre-push`: `keating:test` + `keating:test-web`
+- before a commit: `keating:check-version`, `keating:check-env` and `keating:check-atlas`
+- before a push: `keating:test` and `keating:test-web`
+
+The root suite can call a real provider when a key for one is in your environment; see [Test](#test).

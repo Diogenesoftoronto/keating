@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { KeatingGlyph } from "../../design-system/glyphs";
-import { Button, IconButton, Loading } from "../../design-system/kit";
+import { Button, EmptyState, IconButton, Loading } from "../../design-system/kit";
 import { linesParam } from "../../keating/codebase/address";
 import type { CodeLocation, Definition } from "../../keating/codebase/navigate";
 import { snapshotId } from "../../keating/codebase/store";
+import { splitSource } from "../../keating/codebase/text";
 import { withoutCodeSpans } from "../lesson/CodeSpans";
 import { placeAgainstAnchor } from "../trajectory/anchor-position";
 import type { CodeRange } from "./code-text";
@@ -13,10 +14,17 @@ import { OpenOnForge } from "./ForgeMark";
 
 const KINDS: Partial<Record<Definition["symbol"]["kind"], string>> = { type: "type alias", trait: "trait", module: "module" };
 
+/** Names offered for one line. More would not fit beside the other actions. */
+const MOST_NAMES = 3;
+
+/** The names on a line of code, each once. What stands in a string or a comment only looks like one. */
+const namesIn = (line: string): string[] => /^\s*(?:\*|\/\*|#|--)/.test(line) ? [] : [...new Set(line.replace(/(["'`])(?:\\.|(?!\1).)*\1/g, " ").replace(/\/\/.*$/, "").match(/[\p{L}_$][\p{L}\p{N}_$]*/gu) ?? [])];
+
 /** What a name refers to, beside the name itself. */
 function NameCard({ at, definition, path, close }: { at: NamedAt; definition: Definition; path: string; close(): void }) {
 	const desk = useDesk();
 	const card = useRef<HTMLDivElement>(null);
+	const [before] = useState(() => document.activeElement as HTMLElement | null);
 	const { symbol } = definition;
 	const uses = useMemo(() => desk.navigator.usesOf(definition.path, symbol.name).filter((use) => use.path !== path || use.line !== at.line), [desk.navigator, definition, symbol.name, path, at.line]);
 	const here = definition.path === path && definition.startLine === at.line;
@@ -34,7 +42,7 @@ function NameCard({ at, definition, path, close }: { at: NamedAt; definition: De
 		return () => document.removeEventListener("pointerdown", outside);
 	}, [close]);
 	const go = (location: { path: string } & Partial<CodeRange>) => { close(); desk.open(location); };
-	return <div ref={card} className="cb-card" role="dialog" aria-label={symbol.name} tabIndex={-1} onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); close(); } }}>
+	return <div ref={card} className="cb-card" role="dialog" aria-label={symbol.name} tabIndex={-1} onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); close(); before?.focus?.({ preventScroll: true }); } }}>
 		<div className="cb-card-head"><b>{symbol.name}</b><span>{KINDS[symbol.kind] ?? symbol.kind}{symbol.parent ? ` of ${symbol.parent}` : ""}</span></div>
 		{symbol.signature && <code className="cb-signature">{symbol.signature}</code>}
 		{symbol.doc && <p>{symbol.doc}</p>}
@@ -45,6 +53,14 @@ function NameCard({ at, definition, path, close }: { at: NamedAt; definition: De
 		</ul></>}
 		<button type="button" className="cb-link" onClick={() => { close(); desk.ask({ lines: { path: definition.path, startLine: definition.startLine, endLine: definition.endLine } }); }}><KeatingGlyph name="message" size={13} /> Ask about it</button>
 	</div>;
+}
+
+/** What a link to a file leads to when this copy of the repository does not hold it. */
+export function MissingFile({ path, lead }: { path: string; lead?: ReactNode }) {
+	const { repo } = useDesk();
+	return <EmptyState glyph="folder" heading="That file is not here" actions={lead}>
+		<code>{path}</code> is not among the files Keating read at commit <code>{repo.sha.slice(0, 7)}</code>. It may have been moved or deleted, or be of a kind that Keating does not read.
+	</EmptyState>;
 }
 
 export interface CodeReaderProps {
@@ -78,6 +94,13 @@ export function CodeReader({ path, focus, request, marks, lead, picked, onPicked
 	const slash = path.lastIndexOf("/") + 1;
 	const lines: CodeLocation | undefined = picked && { path, ...picked };
 	const count = picked ? picked.endLine - picked.startLine + 1 : 0;
+	const stage = useRef<HTMLDivElement>(null);
+	/** The names on the chosen line that lead somewhere, for whoever cannot click them in the code. */
+	const names = useMemo(() => {
+		if (count !== 1 || content.status !== "ready") return [];
+		const line = splitSource(content.text)[picked!.startLine - 1] ?? "";
+		return namesIn(line).flatMap((name) => { const definition = desk.navigator.definition(path, name, picked!.startLine); return definition ? [{ name, definition }] : []; }).slice(0, MOST_NAMES);
+	}, [count, picked, content.status, desk.navigator, path]);
 
 	return <section className="cb-reader" aria-label={path}>
 		<header className="cb-file">
@@ -86,7 +109,7 @@ export function CodeReader({ path, focus, request, marks, lead, picked, onPicked
 			{file && <span className="cb-file-size">{file.lines} lines</span>}
 			<OpenOnForge repo={desk.repo} at={{ path, ...(picked ?? focus) }} />
 		</header>
-		<div className="cb-stage">
+		<div ref={stage} className="cb-stage">
 			{content.status === "ready"
 				? <CodePane key={`${desk.repo.sha}/${path}`} place={`${snapshotId(desk.repo)}/${path}`} path={path} text={content.text} language={file?.language ?? null} marks={marks} notes={notes}
 					reveal={focus && { ...focus, key: request }} picked={picked} onPick={onPicked}
@@ -104,6 +127,10 @@ export function CodeReader({ path, focus, request, marks, lead, picked, onPicked
 				address.search = new URLSearchParams({ view: "files", path, lines: linesParam(lines) }).toString();
 				void navigator.clipboard?.writeText(address.toString()).then(() => setCopied(true));
 			}}>{copied ? "Link copied" : "Copy link"}</Button>
+			{names.map(({ name, definition }) => <Button key={name} size="sm" variant="ghost" aria-haspopup="dialog" aria-label={`What ${name} is`} onClick={() => {
+				const at = stage.current!.querySelector(`[data-line="${lines.startLine}"] code`);
+				if (at) setNamed({ at: { name, line: lines.startLine, rect: at.getBoundingClientRect() }, definition });
+			}}><code>{name}</code></Button>)}
 			<IconButton size="sm" glyph="x" label="Clear the selection" onClick={() => onPicked?.(undefined)} />
 		</div>}
 	</section>;

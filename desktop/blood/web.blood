@@ -1,0 +1,90 @@
+/// Requests to the providers of models. libcurl makes them (`native/net.h`), because Blood's own cryptography says of
+/// itself that nobody has audited it.
+namespace keating
+
+shareable extern service NetApi {
+    fn begin(number: u64, method: [u8], address: [u8], headers: [u8], body: [u8]) -> i32 = "kn_begin"
+    fn next(number: u64, mut value: u64) -> i32 = "kn_next"
+    fn take(number: u64, mut out: [u8]) -> u64 = "kn_take"
+    fn stop(number: u64) -> () = "kn_stop"
+    fn end(number: u64) -> () = "kn_end"
+}
+
+const KN_STATUS: i32 = 1
+const KN_BYTES: i32 = 2
+const KN_END: i32 = 3
+const KN_STOPPED: i32 = 5
+const KN_NO_ADDRESS: u64 = 1
+const KN_NO_ANSWER: u64 = 2
+const KN_NOT_TRUSTED: u64 = 3
+
+/// Why there is no answer.
+@derive(Copy, Eq, Show)
+pub enum NoAnswer { NoAddress, NotReached, NotTrusted, BrokenOff, Stopped }
+
+/// What comes next of an answer.
+pub enum Incoming { Status { code: u64 }, Bytes { bytes: Vec<u8> }, End }
+
+pub struct WebRequest {
+    address: str,
+    /// Lines like `name: value`. They hold the learner's key.
+    headers: Vec<str>,
+    /// Without one it is a question for something that is there.
+    body: Option<str>,
+}
+
+/// The way to the providers. One task makes a request, under a number that no other has, and ends it. Only `stop` may be
+/// called from another one.
+pub shareable service Web {
+    fn begin(number: u64, request: WebRequest) -> () fails { NoAnswer }
+    fn next(number: u64) -> Incoming fails { NoAnswer }
+    fn end(number: u64)
+    fn stop(number: u64)
+}
+
+pub layer Web.System: Web needs { NetApi } {
+    fn begin(number: u64, request: WebRequest) -> () fails { NoAnswer } {
+        let method = if request.body.is_some() { "POST" } else { "" }
+        if NetApi.begin(number, method, request.address, std.text.join(request.headers, "\n"), request.body.clone() ?? "") != 0 { fail NoAnswer.NoAddress }
+    }
+    fn next(number: u64) -> Incoming fails { NoAnswer } {
+        let value: u64 = 0
+        match NetApi.next(number, mut value) {
+            KN_STATUS => .Status { code: value },
+            KN_BYTES => {
+                let bytes = Vec.filled<u8>(value, 0)
+                let _ = NetApi.take(number, mut bytes.view_of_mut())
+                .Bytes { bytes }
+            },
+            KN_END => .End,
+            KN_STOPPED => fail NoAnswer.Stopped,
+            _ => fail match value {
+                KN_NO_ADDRESS => NoAnswer.NoAddress,
+                KN_NO_ANSWER => NoAnswer.NotReached,
+                KN_NOT_TRUSTED => NoAnswer.NotTrusted,
+                _ => NoAnswer.BrokenOff,
+            },
+        }
+    }
+    fn end(number: u64) { NetApi.end(number) }
+    fn stop(number: u64) { NetApi.stop(number) }
+}
+
+/// Reads the whole of a short answer: its status and what it says.
+pub fn fetch(number: u64, request: WebRequest, limit: u64) -> (u64, str) needs { Web } fails { NoAnswer } {
+    Web.begin(number, request)?
+    defer Web.end(number)
+    let status: u64 = 0
+    let bytes: Vec<u8> = []
+    loop {
+        match Web.next(number)? {
+            .Status { code } => { status = code },
+            .Bytes { bytes: more } => {
+                if bytes.len() + more.len() > limit { fail NoAnswer.BrokenOff }
+                bytes.push_bytes(more)
+            },
+            .End => break,
+        }
+    }
+    (status, std.text.from_utf8_lossy(bytes))
+}

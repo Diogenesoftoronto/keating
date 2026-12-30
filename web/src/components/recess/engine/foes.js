@@ -1,3 +1,4 @@
+import { paintPickup, parts } from "./parts.js";
 import { drawRivalActor } from "./rival-art.js";
 
 // Recess characters: how every enemy, the bot and the pickups are drawn.
@@ -520,6 +521,7 @@ export const RecessArt = (function () {
   function drawPickup(c, p, env) {
     const pal = env.pal, T = env.G?.calm ? 0 : env.T;
     c.save(); c.translate(p.x, p.y + (env.G?.calm ? 0 : Math.sin(T * 4 + p.x * .09) * 1.1));
+    if (env.G && paintPickup(c, env.G, p)) { c.restore(); return; }
     if (p.k === "e") {
       // Emergency charge cell: a chunky battery with a bolt, ringed so it reads at a glance.
       const pulse = env.G?.calm ? 0 : Math.sin(T * 5) * 1.5;
@@ -548,6 +550,21 @@ export const RecessArt = (function () {
     else if (p.k === "c") { c.rotate(Math.sin(T * 4) * 0.25); box(c, -9, -6.5, 18, 13, 2.5); c.fillStyle = pal.wash; c.fill(); c.strokeStyle = pal.deep; c.lineWidth = 1.8; c.stroke(); c.beginPath(); c.moveTo(-5, -1.5); c.lineTo(5, -1.5); c.moveTo(-5, 2.5); c.lineTo(2, 2.5); c.stroke(); }
     else { const s = 1 + Math.sin(T * 8) * 0.12; c.scale(s, s); c.beginPath(); c.moveTo(0, 6.5); c.lineTo(-7, -0.5); c.lineTo(-7, -4.5); c.lineTo(-3.5, -7); c.lineTo(0, -4); c.lineTo(3.5, -7); c.lineTo(7, -4.5); c.lineTo(7, -0.5); c.closePath(); c.fillStyle = pal.red; c.fill(); c.strokeStyle = pal.ink; c.lineWidth = 1.4; c.stroke(); }
     c.restore();
+  }
+  // The final painted pose breaks at its seams. Separate the four pieces after
+  // contact, then let gravity pull them down while the hardware tumbles past.
+  function breakPose(c, image, columns, pose, size, age) {
+    const side = image.naturalWidth / columns / 2, half = size / 2;
+    const t = Math.max(0, age - .035), spread = size * (.25 + t * 1.3);
+    for (let i = 0; i < 4; i++) {
+      const x = i % 2, y = i >> 1, sign = x ? 1 : -1;
+      c.save();
+      c.translate(sign * spread, (y ? spread : -spread) - t * 105 + t * t * 285);
+      c.rotate(sign * t * (y ? 5 : -3));
+      c.drawImage(image, (pose % columns * 2 + x) * side, (Math.floor(pose / columns) * 2 + y) * side,
+        side, side, -half / 2, -half / 2, half, half);
+      c.restore();
+    }
   }
   function install(G) {
     const ghosts = [], mood = { glyph: "", until: 0 }; moods.set(G, mood);
@@ -606,7 +623,11 @@ export const RecessArt = (function () {
         const boss = g.role === "wall", seg = g.role === "wormseg";
         c.save(); c.translate(g.x, g.y + (G.calm ? 0 : u * u * 8));
         c.globalAlpha *= Math.min(.85, (1 - u) * 3);
-        if (g.role === "rival" || g.role === "mini") {
+        const machine = g.role === "rival" || g.role === "mini";
+        if (!G.calm && !boss && !seg && g.img?.naturalWidth && parts(G)) {
+          const pose = machine ? 3 : g.role === "kid" && !g.half ? 3 : 7;
+          breakPose(c, g.img, machine ? 2 : 4, pose, g.size, age);
+        } else if (machine) {
           if (!G.calm) { c.rotate(u * .12); c.scale(1 - u * .1, 1 - u * .2); }
           c.translate(-g.e.x, -g.e.y);
           drawRivalActor(c, { ...g.e, bossPose: 3 }, g.img, env.pal);

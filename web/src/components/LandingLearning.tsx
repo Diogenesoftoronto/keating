@@ -4,102 +4,74 @@ import { AppLink as Link } from "./AppLink";
 import { Card, DefinitionList, Prose } from "../design-system/kit";
 import { KeatingGlyph } from "../design-system/glyphs";
 import { KeatingBot } from "./KeatingBot";
+import { LandingCards } from "./LandingCards";
 import { DOCUMENTATION_URL } from "../lib/tutorial-links";
 
-const FOUNDATION = ["Hear what an oscillator does", "Shape a sound with filters"];
-const PROJECT = ["Make it move with envelopes", "Build a patch of your own"];
+const cards = [
+  ["Where does the carbon in a tree’s wood come from?", "From the carbon dioxide in the air."],
+  ["What happens to the oxygen in the water?", "The leaf gives it off into the air."],
+  ["What does the light bring?", "Energy. No atoms."],
+];
+const path = [
+  ["Hear what an oscillator does", "Done · 12 min"], ["Shape a sound with filters", "Try this: change the cutoff. Describe what you hear."],
+  ["Make it move with envelopes", "Next"], ["Build a patch of your own", "Share it with the room"],
+];
 
-function Pair({ id, section, title, detail, children, link }: {
-  id: string; section: string; title: string; detail: string; children: ReactNode; link?: ReactNode;
+function Piece({ id, section, title, detail, children, link }: {
+  id: string; section: string; title: string; detail: string; children: ReactNode; link: ReactNode;
 }) {
-  return <article className="lp-pair" id={id}><div className="lp-say">
-    <h3 data-landing-section={section}>{title}</h3><p>{detail}</p>{link}
-  </div>{children}</article>;
+  return <li id={id}>{children}<h3 data-landing-section={section}>{title}</h3><p>{detail}</p>{link}</li>;
 }
 
 function ReviewExample() {
-  const cards = [
-    ["What does the base case do?", "It returns without making a smaller call."],
-    ["What happens to the outer call?", "It waits for the inner call to return."],
-    ["Which call returns first in sum(2)?", "sum(0), the base case."],
-  ];
-  const [index, setIndex] = useState<number | null>(null);
+  const [index, setIndex] = useState<number>();
   const [revealed, setRevealed] = useState(false);
-  function showCard(next: number | null) {
+  function showCard(next?: number) {
     setIndex(next);
     setRevealed(false);
   }
-  return <Card className="lp-vig" tone="hard"><h4>Review schedule</h4>
-    {index === null ? <>
+  return <Card className="lp-vig" tone="hard"><p className="lp-vig-name">Review schedule</p>
+    {index === undefined ? <>
       <DefinitionList items={[
-        { term: "Today", detail: "Base case and return path · 3 cards" },
-        { term: "Thursday", detail: "The call stack · 2 cards" },
-        { term: "In 6 days", detail: "Recursion on trees · 1 card" },
+        { term: "Today", detail: "What a tree is made of · 3 cards" },
+        { term: "Thursday", detail: "What light does · 2 cards" },
+        { term: "In 6 days", detail: "How roots drink · 1 card" },
       ]}/>
       <button type="button" className="k-button k-primary" onClick={() => showCard(0)}>Review 3 cards</button>
     </> : <div aria-live="polite">
-      <Prose><p>{cards[index][0]}</p>
-        {revealed && <p>{cards[index][1]}</p>}</Prose>
-      {revealed ? <button type="button" onClick={() => showCard(index + 1 < cards.length ? index + 1 : null)}>
+      <Prose><p>{cards[index]![0]}</p>
+        {revealed && <p>{cards[index]![1]}</p>}</Prose>
+      {revealed ? <button type="button" onClick={() => showCard(index + 1 < cards.length ? index + 1 : undefined)}>
         {index + 1 < cards.length ? "Next card" : "Finish review"}
       </button> : <button type="button" onClick={() => setRevealed(true)}>Show answer</button>}
-      <button type="button" onClick={() => showCard(null)}>Back to schedule</button>
+      <button type="button" onClick={() => showCard()}>Back to schedule</button>
     </div>}
   </Card>;
 }
 
-function CourseExample() {
-  const posthog = usePostHog();
-  const [view, setView] = useState<"lessons" | "discussion">("lessons");
-  const [depth, setDepth] = useState<"explore" | "build">("build");
-  const [method, setMethod] = useState<"experiments" | "questions">("experiments");
-  const [swapped, setSwapped] = useState(false);
-  const foundation = swapped ? [...FOUNDATION].reverse() : FOUNDATION;
-  const lessons = depth === "build" ? [...foundation, ...PROJECT] : foundation;
-  const ask = `Help me design a learning plan about how synthesizers make sound. I am a beginner. My goal is to ${depth === "build" ? "build my own patch" : "understand the basics"}. Teach through ${method}. Begin with this lesson: ${foundation[0]}. Ask me what I want to change before we begin.`;
-
-  return <Card className="lp-vig" tone="hard"><h4 data-landing-section="courses">Make your first synth patch</h4>
-    <div className="landing-course__switch" role="group" aria-label="Preview the shared course">{(["lessons", "discussion"] as const).map(value => <button key={value} type="button" aria-pressed={view === value} onClick={() => { setView(value); posthog?.capture("landing_course_preview_changed", { view: value }); }}>{value === "lessons" ? "The learning path" : "The conversation"}</button>)}</div>
-    <div aria-live="polite">{view === "lessons" ? <div className="lp-path">{lessons.map((lesson, i) =>
-      <div key={lesson}><span><b>{lesson}</b><small>{["Done · 12 min", method === "experiments" ? "Try this: change the cutoff. Describe what you hear." : "Why does closing a filter make a sound less bright?", "Next", "Share it with the room"][i]}</small></span></div>)}</div> :
-      <Prose><p><b>Maya</b> “My patch sounds dull. What should I try changing?”</p><p><b>Sam</b> “Try opening the cutoff, then compare it with your original.”</p></Prose>}</div>
-    <details><summary>Shape this plan</summary>              <fieldset><legend>How far do you want to go?</legend><div className="landing-plan__options">
-                <button type="button" aria-pressed={depth === "explore"} onClick={() => { setDepth("explore"); posthog?.capture("landing_plan_changed", { control: "depth", value: "explore" }); }}>Get the big picture</button>
-                <button type="button" aria-pressed={depth === "build"} onClick={() => { setDepth("build"); posthog?.capture("landing_plan_changed", { control: "depth", value: "build" }); }}>Build my own patch</button>
-              </div></fieldset>
-              <fieldset><legend>How would you like to practise?</legend><div className="landing-plan__options">
-                <button type="button" aria-pressed={method === "experiments"} onClick={() => { setMethod("experiments"); posthog?.capture("landing_plan_changed", { control: "method", value: "experiments" }); }}>Try experiments</button>
-                <button type="button" aria-pressed={method === "questions"} onClick={() => { setMethod("questions"); posthog?.capture("landing_plan_changed", { control: "method", value: "questions" }); }}>Work through questions</button>
-              </div></fieldset>
-              <Link to={`/chat?ask=${encodeURIComponent(ask)}`} className="landing-learning__button" onClick={() => posthog?.capture("start_session_clicked", { source: "landing_direction", depth, method })}>Shape this plan with Keating <KeatingGlyph name="right" size={18} /></Link>
-              <button type="button" className="landing-plan__reorder" onClick={() => { setSwapped(value => !value); posthog?.capture("landing_plan_changed", { control: "order", value: swapped ? "original" : "filters_first" }); }}><KeatingGlyph name="rise" size={16} />{swapped ? "Start with oscillators instead" : "Start with filters instead"}</button></details>
-    <footer className="landing-course__actions"><Link to="/chat?courseMode=create" className="landing-learning__button" onClick={() => { posthog?.capture("start_session_clicked", { source: "landing_courses", intent: "create_course" }); posthog?.capture("landing_cta_clicked", { section: "courses", action: "create_course", destination: "chat" }); }}>Build a course <KeatingGlyph name="right" size={18} /></Link><Link to="/courses" className="landing-learning__link" onClick={() => posthog?.capture("landing_cta_clicked", { section: "courses", action: "open_courses", destination: "courses" })}>Open your courses <KeatingGlyph name="right" size={18} /></Link></footer>
-  </Card>;
-}
-
+/** The answer to the story at the top: what was understood today is asked for again. */
 export function LandingLearning() {
   const posthog = usePostHog();
-  return <section className="lp-pairs">
-    <Pair id="short-reviews" section="reviews" title="See what stuck."
-      detail="Save flashcards from a lesson and review them when they’re due.">
-      <ReviewExample/>
-    </Pair>
-    <Pair id="your-continuity" section="continuity" title="Pick up where you left off."
-      detail="Keating can use the goals and practice notes in your learner profile. You can edit them anytime."
-      link={<a href={`${DOCUMENTATION_URL}learning-with-keating/`} className="landing-learning__link" onClick={() => posthog?.capture("landing_cta_clicked", { section: "continuity", action: "setup_guide", destination: "docs" })}>About your learner profile <KeatingGlyph name="ext" size={18} /></a>}>
-      <Card className="lp-vig"><h4>Learner profile</h4><DefinitionList items={[
-        { term: "Working toward", detail: "Explain recursion to someone else" }, { term: "Last practice", detail: "Traced sum(2) by hand" }, { term: "Still shaky", detail: "Why the return steps run backwards" },
-      ]}/><div className="lp-recall"><KeatingBot state="thinking" size={30} label=""/><Prose>“Let’s try the return order with a smaller example.”</Prose></div></Card>
-    </Pair>
-    <Pair id="reply-review" section="reply_review" title="See what Keating checked."
-      detail="Keating reviews drafts before sending and marks best-effort replies as unverified.">
-      <Card className="lp-vig"><h4>Reply review</h4><DefinitionList items={[
-        { term: "Changed", detail: "Removed the answer to the question it had just asked" }, { term: "Source", detail: "Your notes, p. 4" }, { term: "Unverified", detail: "One claim about stack depth limits" },
-      ]}/></Card>
-    </Pair>
-    <Pair id="your-direction" section="direction" title="Learn on your own or together."
-      detail="Shape a plan with Keating, or build a course and invite others.">
-      <div id="learn-together"><CourseExample/></div>
-    </Pair>
+  return <section className="lp-keeps" id="tomorrow" aria-labelledby="landing-keeps-title">
+    <h2 id="landing-keeps-title">Then tomorrow, <em>without the answer.</em></h2>
+    <LandingCards label="What Keating keeps for you">
+      <Piece id="short-reviews" section="reviews" title="See what stuck."
+        detail="Save flashcards from a lesson. Keating brings each one back when it is due."
+        link={<Link to="/coming-up" onClick={() => posthog?.capture("landing_cta_clicked", { section: "reviews", action: "open_reviews", destination: "coming_up" })}>See what is coming up<KeatingGlyph name="right" size={16} /></Link>}>
+        <ReviewExample/>
+      </Piece>
+      <Piece id="your-continuity" section="continuity" title="Keep your place."
+        detail="An answer given with a hint counts for less than one from memory. You can read your learner profile and edit it."
+        link={<a href={`${DOCUMENTATION_URL}learning-with-keating/`} onClick={() => posthog?.capture("landing_cta_clicked", { section: "continuity", action: "setup_guide", destination: "docs" })}>About your learner profile<KeatingGlyph name="ext" size={16} /></a>}>
+        <Card className="lp-vig"><p className="lp-vig-name">Learner profile</p><DefinitionList items={[
+          { term: "Working toward", detail: "Explain photosynthesis to someone else" }, { term: "From memory", detail: "Where a tree’s carbon comes from" }, { term: "With a hint", detail: "Where the oxygen comes from" },
+        ]}/><div className="lp-recall"><KeatingBot state="thinking" size={30} label=""/><Prose>“Let’s follow the oxygen again.”</Prose></div></Card>
+      </Piece>
+      <Piece id="learn-together" section="courses" title="Take a friend along."
+        detail="Build a course with Keating and invite others to read, try and discuss each lesson."
+        link={<div className="lp-keeps-links"><Link to="/chat?courseMode=create" onClick={() => { posthog?.capture("start_session_clicked", { source: "landing_courses", intent: "create_course" }); posthog?.capture("landing_cta_clicked", { section: "courses", action: "create_course", destination: "chat" }); }}>Build a course<KeatingGlyph name="right" size={16} /></Link><Link to="/courses" onClick={() => posthog?.capture("landing_cta_clicked", { section: "courses", action: "open_courses", destination: "courses" })}>Open your courses<KeatingGlyph name="right" size={16} /></Link></div>}>
+        <Card className="lp-vig"><p className="lp-vig-name">Make your first synth patch</p><ol className="lp-path">{path.map(([lesson, note]) => <li key={lesson}><span><b>{lesson}</b><small>{note}</small></span></li>)}</ol></Card>
+      </Piece>
+    </LandingCards>
   </section>;
 }

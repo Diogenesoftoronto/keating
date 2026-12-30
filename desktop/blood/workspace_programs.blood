@@ -1,0 +1,336 @@
+/// Programs that a tutor runs for the learner, in the workspace and with the learner's own rights.
+namespace keating
+
+const MAX_RUNNING: u64 = 8
+/// Programs whose output can still be asked for. The oldest that has ended makes room.
+const MAX_KEPT: u64 = 64
+const MAX_OUTPUT: u64 = 1024 * 1024
+const MAX_ARGUMENT: u64 = 65536
+const MAX_ARGUMENTS: u64 = 256
+const MAX_VARIABLES: u64 = 64
+const MAX_VARIABLE: u64 = 8192
+const MAX_TIMEOUT_MS: f64 = 1_800_000.0
+const USUAL_TIMEOUT_MS: f64 = 120_000.0
+/// Input that a program has not taken yet.
+const MAX_INPUT: u64 = 65536
+/// How long a wish of the tutor, or output, may wait while a program runs.
+const LOOK_NS: u64 = 20_000_000
+/// Enough of a program's output for one look. Whoever writes without end must not keep us from stopping it.
+const READS_A_LOOK: u64 = 32
+const INHERITED: [str; 16] = [
+    "PATH", "HOME", "USERPROFILE", "USER", "LOGNAME", "SHELL", "TMPDIR", "TMP", "TEMP", "SystemRoot", "SYSTEMROOT", "COMSPEC", "PATHEXT", "LANG", "LC_ALL", "TERM",
+]
+const SIGNALS: [str; 31] = [
+    "SIGHUP", "SIGINT", "SIGQUIT", "SIGILL", "SIGTRAP", "SIGABRT", "SIGBUS", "SIGFPE", "SIGKILL", "SIGUSR1", "SIGSEGV", "SIGUSR2", "SIGPIPE", "SIGALRM", "SIGTERM", "SIGSTKFLT",
+    "SIGCHLD", "SIGCONT", "SIGSTOP", "SIGTSTP", "SIGTTIN", "SIGTTOU", "SIGURG", "SIGXCPU", "SIGXFSZ", "SIGVTALRM", "SIGPROF", "SIGWINCH", "SIGIO", "SIGPWR", "SIGSYS",
+]
+
+/// The learner's folder, and the app's own environment.
+pub struct Workspace { root: str, environment: Vec<(str, str)> }
+
+/// Output of a program, and whether some of it was thrown away.
+struct Output { bytes: std.bytes.Bytes, cut: bool = false }
+
+/// One program, running or ended. The task that looks after it writes most of this; the others leave their
+/// wishes in `input` and `stop`.
+struct Program {
+    id: str,
+    command: str,
+    args: Vec<str>,
+    started: u64,
+    ended: Option<u64> = .None,
+    stdout: Output,
+    stderr: Output,
+    exit: std.sys.Exit = .Unknown,
+    timed_out: bool = false,
+    input: std.bytes.Bytes,
+    stop: bool = false,
+    /// Requests that are answered when it ends.
+    waiting: Vec<str>,
+    /// Whether anybody can ask for it once it has ended.
+    kept: bool,
+}
+
+/// All programs of the workspace, in the order they were started.
+pub struct Programs { priv all: Vec<Program>, priv ending: bool }
+
+pub fn Programs.new() -> Programs { Programs { all: [], ending: false } }
+
+/// A program that is checked and has its place among the running ones, but does not run yet.
+pub struct ProgramOrder { id: str, request: str, command: std.sys.Command, timeout_ms: u64, close_input: bool, kept: bool }
+
+priv fn is_variable_name(name: str) -> bool {
+    let bytes = std.bytes.of_str(name)
+    if bytes.is_empty() || bytes.len() > 128 || (bytes[0] >= '0' && bytes[0] <= '9') { return false }
+    for byte in bytes {
+        if !(byte == '_' || (byte >= '0' && byte <= '9') || (byte >= 'A' && byte <= 'Z') || (byte >= 'a' && byte <= 'z')) { return false }
+    }
+    true
+}
+
+/// What a program finds in its environment: the few names it needs from the app's own, and what the request adds.
+/// Keys and secrets of the app are in neither.
+pub fn program_environment(parent: Vec<(str, str)>, extra: Option<view std.json.Value>) -> Vec<(str, str)> fails { Refused } {
+    let all = [(name.clone(), value.clone()) for (name, value) in parent if one_of(name, INHERITED)]
+    let given = payload_object(extra)?
+    let .Object { keys, values } = given else { return all }
+    if keys.len() > MAX_VARIABLES { fail Refused { message: "Too many environment entries." } }
+    for i in 0..keys.len() {
+        if !is_variable_name(keys[i]) { fail Refused { message: "Environment key is invalid." } }
+        set_variable(mut all, keys[i], plain_text(.Some(values[i]), "Environment value", MAX_VARIABLE)?)
+    }
+    all
+}
+
+/// The payload of a request: an object, or nothing at all.
+pub fn payload_object(value: Option<view std.json.Value>) -> std.json.Value fails { Refused } {
+    let .Some(given) = value else { return std.json.object().finish() }
+    if given.is_null() { return std.json.object().finish() }
+    if !given.is_object() { fail Refused { message: "Native payload must be an object." } }
+    given.to_owned()
+}
+
+/// Finds a program the way a shell does, in the `PATH` that the program itself will see.
+priv fn find_program(name: str, environment: Vec<(str, str)>) -> str needs { std.sys.Fs } fails { Refused } {
+    if name.contains("/") { return name.clone() }
+    let folders = "/usr/bin:/bin"
+    for (variable, value) in environment { if variable == "PATH" { folders = value.clone() } }
+    for folder in std.path.split_paths(folders) {
+        let path = std.path.join(folder, name)
+        if !path.starts_with("/") { continue }
+        if (try stat_target(path)).ok() is .Some(about) {
+            if about.kind == .File && (about.mode & 0o111) != 0 { return path }
+        }
+    }
+    fail Refused { message: "There is no such program." }
+}
+
+priv fn flag_of(payload: std.json.Value, name: str, message: str) -> bool fails { Refused } {
+    let .Some(given) = payload.get_view(name) else { return false }
+    let .Some(flag) = given.as_bool() else { fail Refused { message: message.clone() } }
+    flag
+}
+
+/// Checks a request to run something, and keeps a place for it. `request` is answered when the program has
+/// started if it is `kept`, and otherwise when it has ended.
+pub fn prepare_program(w: Workspace, programs: std.sync.Mutex<Programs>, request: str, payload: std.json.Value, kept: bool) -> ProgramOrder needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { Refused } {
+    let id = std.enc.hex_str(std.sys.Random.bytes(16) ?? [])
+    programs.with { all => all.make_room(id)? }
+    try { order_of(w, programs, id, request, payload, kept)? } catch {
+        Refused { message } => {
+            programs.with { all => all.forget(id) }
+            fail Refused { message }
+        },
+    }
+}
+
+priv fn order_of(w: Workspace, programs: std.sync.Mutex<Programs>, id: str, request: str, payload: std.json.Value, kept: bool) -> ProgramOrder needs { std.sys.Fs } fails { Refused } {
+    let command = plain_text(payload.get_view("command"), "Command", MAX_ARGUMENT)?
+    if command.trim().is_empty() { fail Refused { message: "Command must not be empty." } }
+    let args: Vec<str> = []
+    if payload.get_view("args") is .Some(given) {
+        if !given.is_array() || given.len() > MAX_ARGUMENTS { fail Refused { message: "Command arguments are invalid." } }
+        for i in 0..given.len() { args.push(plain_text(given.at_view(i), "Argument", MAX_ARGUMENT)?) }
+    }
+    let folder = workspace_path(w.root, payload.get_view("cwd"), true)?
+    let timeout: f64 = if payload.get_view("timeoutMs") is .Some(given) { if given.is_null() { USUAL_TIMEOUT_MS } else { given.as_f64() ?? 0.0 } } else { USUAL_TIMEOUT_MS }
+    if !(timeout >= 1.0 && timeout <= MAX_TIMEOUT_MS) { fail Refused { message: "Timeout must be between 1 and 1800000 milliseconds." } }
+    let environment = program_environment(w.environment, payload.get_view("env"))?
+    let close_input = flag_of(payload, "stdinClosed", "stdinClosed must be boolean.")?
+    let shell = flag_of(payload, "shell", "Shell mode must be boolean.")?
+    if shell && !args.is_empty() { fail Refused { message: "Shell command cannot also provide arguments." } }
+    if (try stat_target(folder)).ok() is .Some(about) { if about.kind != .Dir { fail Refused { message: "That is not a folder." } } }
+    let run = std.sys.command(if shell { "/bin/sh" } else { find_program(command, environment)? })
+    run.args = if shell { ["-c", command.clone()] } else { args.clone() }
+    run.cwd = folder
+    run.env = .Some(["$name=$value" for (name, value) in environment])
+    programs.with { all => all.describe(id, command, args) }
+    ProgramOrder { id: id.clone(), request: request.clone(), command: run, timeout_ms: timeout.to_u64(), close_input: close_input || !kept, kept }
+}
+
+priv fn Programs.find(p: Programs, id: str) -> Option<u64> { p.all.find_index { one => one.id == id } }
+
+/// Keeps a place for a new program, or refuses when too many run.
+priv fn Programs.make_room(mut p: Programs, id: str) needs { std.sys.Clock } fails { Refused } {
+    if p.ending { fail Refused { message: "Native runtime is shutting down." } }
+    let running: u64 = 0
+    for one in p.all { if one.ended.is_none() { running += 1 } }
+    if running >= MAX_RUNNING { fail Refused { message: "Too many native processes. Stop a process before starting another." } }
+    while p.all.len() >= MAX_KEPT {
+        let .Some(oldest) = p.all.find_index { one => one.ended.is_some() } else { break }
+        let _ = p.all.remove(oldest) ?? new_program("", 0)
+    }
+    p.all.push(new_program(id, std.sys.Clock.now()))
+}
+
+priv fn new_program(id: str, now: u64) -> Program {
+    Program { id: id.clone(), command: "", args: [], started: now, stdout: Output { bytes: std.bytes.Bytes.new() }, stderr: Output { bytes: std.bytes.Bytes.new() }, input: std.bytes.Bytes.new(), waiting: [], kept: true }
+}
+
+priv fn Programs.describe(mut p: Programs, id: str, command: str, args: Vec<str>) {
+    if p.find(id) is .Some(at) {
+        p.all[at].command = command.clone()
+        p.all[at].args = args.clone()
+    }
+}
+
+priv fn Programs.forget(mut p: Programs, id: str) {
+    p.all.retain { one => one.id != id }
+}
+
+/// Adds output, as much as fits. Both streams of a program share one limit.
+priv fn Program.add_output(mut p: Program, errors: bool, bytes: [u8]) {
+    let left = MAX_OUTPUT - p.stdout.bytes.len() - p.stderr.bytes.len()
+    let taken = std.num.min(left, bytes.len())
+    if errors {
+        p.stderr.bytes.push_bytes(bytes[..taken])
+        p.stderr.cut = p.stderr.cut || taken < bytes.len()
+    } else {
+        p.stdout.bytes.push_bytes(bytes[..taken])
+        p.stdout.cut = p.stdout.cut || taken < bytes.len()
+    }
+}
+
+/// How many bytes at the end begin a character that is not complete.
+priv fn unfinished(bytes: [u8]) -> u64 {
+    let back: u64 = 1
+    while back <= 3 && back <= bytes.len() {
+        let byte = bytes[bytes.len() - back]
+        let whole: u64 = if byte >= 0xf0 { 4 } else if byte >= 0xe0 { 3 } else if byte >= 0xc0 { 2 } else { 1 }
+        if byte < 0x80 || byte >= 0xc0 { return if whole > back { back } else { 0 } }
+        back += 1
+    }
+    0
+}
+
+/// The output as text. A character that is still on its way, or that the limit cut in two, is left out.
+priv fn Output.text(o: Output, ended: bool) -> str {
+    let bytes = o.bytes.view_of()
+    let whole = if ended && !o.cut { bytes.len() } else { bytes.len() - unfinished(bytes) }
+    std.text.from_utf8_lossy(bytes[..whole])
+}
+
+/// What the tutor is told about a program, as JSON.
+priv fn Program.report(p: Program, now: u64, with_output: bool) -> str {
+    let ended = p.ended.is_some()
+    let (code, signal) = match p.exit {
+        .Code { code } => ("$code", "null"),
+        .Signal { number } => ("-1", if number > 0 && number.to_u64() <= SIGNALS.len() { json_text(SIGNALS[number.to_u64() - 1]) } else { "null" }),
+        .Unknown => (if ended { "-1" } else { "null" }, "null"),
+    }
+    let output = if with_output { "\"stdout\":${json_text(p.stdout.text(ended))},\"stderr\":${json_text(p.stderr.text(ended))}," } else { "" }
+    let args = std.text.join([json_text(arg) for arg in p.args], ",")
+    let milliseconds = ((p.ended ?? now) - p.started) / 1_000_000
+    "{\"processId\":${json_text(p.id)},$output\"exitCode\":$code,\"running\":${!ended},\"timedOut\":${p.timed_out},\"truncated\":${p.stdout.cut || p.stderr.cut},"
+        .concat("\"command\":${json_text(p.command)},\"args\":[$args],\"durationMs\":$milliseconds,\"signal\":$signal,\"stdoutTruncated\":${p.stdout.cut},\"stderrTruncated\":${p.stderr.cut}}")
+}
+
+/// Everything a tutor may ask about programs that were started before. `.None` when `request` is answered
+/// once the program has ended.
+pub fn Programs.answer(mut p: Programs, request: str, operation: str, payload: std.json.Value, now: u64) -> Option<str> fails { Refused } {
+    if operation == "process.list" { return .Some("[${std.text.join([one.report(now, false) for one in p.all], ",")}]") }
+    let id = plain_text(payload.get_view("processId"), "Process id", 128)?
+    let .Some(at) = p.find(id) else { fail Refused { message: "Native process no longer exists." } }
+    if operation == "process.write" {
+        if p.all[at].ended.is_some() { fail Refused { message: "Process has exited." } }
+        let input = plain_text(payload.get_view("input"), "Process input", MAX_INPUT)?
+        if p.all[at].input.len() + input.len() > MAX_INPUT { fail Refused { message: "Process input buffer is full." } }
+        p.all[at].input.push_str(input)
+        return .Some("{\"ok\":true}")
+    }
+    if operation == "process.stop" && p.all[at].ended.is_none() {
+        p.all[at].stop = true
+        p.all[at].waiting.push(request.clone())
+        return .None
+    }
+    .Some(p.all[at].report(now, true))
+}
+
+/// Stops every program. No new one starts from now on.
+pub fn Programs.stop_all(mut p: Programs) {
+    p.ending = true
+    for i in 0..p.all.len() { p.all[i].stop = true }
+}
+
+/// Reads what a program has written so far. Whether there was anything.
+priv fn read_output(mut child: std.sys.IoChild, programs: std.sync.Mutex<Programs>, id: str, errors: bool) -> bool {
+    let any = false
+    let held = std.bytes.Bytes.with_capacity(65536)
+    for _ in 0..READS_A_LOOK {
+        held.clear()
+        let got = try { if errors { child.read_stderr_within(mut held, 0)? } else { child.read_stdout_within(mut held, 0)? } } catch { std.sys.IoError { .. } => 0 }
+        if got == 0 { break }
+        any = true
+        programs.with { all => if all.find(id) is .Some(at) { all.all[at].add_output(errors, held.view_of()) } }
+    }
+    any
+}
+
+/// Gives a program the input that waits for it, as much as it takes now.
+priv fn write_input(mut child: std.sys.IoChild, programs: std.sync.Mutex<Programs>, id: str) {
+    programs.with { all =>
+        let .Some(at) = all.find(id) else { return }
+        if all.all[at].input.is_empty() { return }
+        let written = try { child.write_some(all.all[at].input.view_of())? } catch {
+            std.sys.IoError { kind: .WouldBlock, .. } => 0,
+            // It does not read any more, and nobody can change that.
+            std.sys.IoError { .. } => all.all[at].input.len(),
+        }
+        all.all[at].input.consume(written)
+    }
+}
+
+/// Runs one program and looks after it until it has ended, with everything it left running in its group.
+priv fn look_after(order: ProgramOrder, programs: std.sync.Mutex<Programs>, news: std.sync.Channel<News>) needs { std.sys.Process, std.sys.ProcSys, std.sys.Clock, Window } {
+    let options = std.sys.SpawnOptions { stdin: .Pipe, stdout: .Capture, stderr: .Capture, own_group: true, reset_sigpipe: true }
+    let started = try std.sys.spawn_io(order.command, options)
+    let .Ok(child) = move started else {
+        programs.with { all => all.forget(order.id) }
+        tell(news, .Answered { errand: order.request.clone(), answer: "", problem: "The program could not be started." })
+        return
+    }
+    if order.kept { tell(news, .Answered { errand: order.request.clone(), answer: "{\"processId\":\"${order.id}\"}", problem: "" }) }
+    if order.close_input { child.close_stdin() }
+    let deadline = std.sys.Clock.now() + order.timeout_ms * 1_000_000
+    let killed = false
+    let exit: Option<std.sys.Exit> = .None
+    while exit.is_none() {
+        write_input(mut child, programs, order.id)
+        let busy = read_output(mut child, programs, order.id, false)
+        busy = read_output(mut child, programs, order.id, true) || busy
+        exit = try { if busy { child.try_wait()? } else { child.wait_within(LOOK_NS)? } } catch { std.sys.IoError { .. } => .Some(.Unknown) }
+        let late = std.sys.Clock.now() >= deadline
+        let stop = programs.with { all => if all.find(order.id) is .Some(at) { all.all[at].stop } else { true } }
+        if exit.is_none() && !killed && (late || stop) {
+            killed = true
+            if !stop { programs.with { all => if all.find(order.id) is .Some(at) { all.all[at].timed_out = true } } }
+            let _ = std.sys.ProcSys.kill(0 - child.pid().to_i32(), std.sys.SIGKILL)
+        }
+    }
+    // Everything it wrote before it ended is in the pipes now.
+    while read_output(mut child, programs, order.id, false) {}
+    while read_output(mut child, programs, order.id, true) {}
+    child.abort()
+    let now = std.sys.Clock.now()
+    let (report, waiting) = programs.with { all => all.end(order.id, exit ?? .Unknown, now, order.kept) }
+    if !order.kept { waiting.push(order.request.clone()) }
+    for request in waiting { tell(news, .Answered { errand: request.clone(), answer: report.clone(), problem: "" }) }
+}
+
+/// Writes down how a program ended. The results are its last report and the requests that waited for it.
+priv fn Programs.end(mut p: Programs, id: str, exit: std.sys.Exit, now: u64, kept: bool) -> (str, Vec<str>) {
+    let .Some(at) = p.find(id) else { return ("null", []) }
+    p.all[at].exit = exit
+    p.all[at].ended = .Some(now)
+    p.all[at].input.clear()
+    let report = p.all[at].report(now, true)
+    let waiting = p.all[at].waiting.clone()
+    p.all[at].waiting.clear()
+    if !kept { p.forget(id) }
+    (report, waiting)
+}
+
+/// Runs one program after the other until no more can come. `MAX_RUNNING` tasks do this.
+pub fn run_programs(orders: std.sync.Channel<ProgramOrder>, programs: std.sync.Mutex<Programs>, news: std.sync.Channel<News>) needs { std.sys.Process, std.sys.ProcSys, std.sys.Clock, Window } {
+    while (try orders.recv()).ok() is .Some(order) { look_after(order, programs, news) }
+}

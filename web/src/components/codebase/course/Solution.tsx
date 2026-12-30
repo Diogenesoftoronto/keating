@@ -34,7 +34,7 @@ export function Solution({ activity }: { activity: CheckedActivity }) {
 		case "question": {
 			const { question } = activity;
 			const [proof] = question.citations;
-			return <><RightChoices question={question} /><Key question={question} />
+			return <><RightChoices question={question} /><Key question={question.question} />
 				{question.question.explanation && <p><CodeProse text={question.question.explanation} from={proof && { path: proof.path, line: proof.startLine }} /></p>}
 				<QuestionProof question={question} /></>;
 		}

@@ -74,6 +74,21 @@ describe("a folder that git looks after", () => {
     expect(index.files.map(({ hash }) => hash)).toEqual(files.index.files.map(({ hash }) => hash));
   });
 
+  test("written in the encoding of an older editor keeps its accents, in the folder and at a commit", async () => {
+    const root = join(home, "caisse");
+    const text = "# Calcule le co\u00fbt d\u00e9j\u00e0 pay\u00e9\ndef cout(lignes):\n    \"\"\"Additionne tout ce que l'\u00e9l\u00e8ve a achet\u00e9 \u00e0 la cantine cette ann\u00e9e.\"\"\"\n    return sum(lignes)\n";
+    makeRepository(root, [{ on: "2025-05-01T09:00:00Z", message: "Compter", files: { "README.md": "# Caisse\n" } }]);
+    writeFileSync(join(root, "caisse.py"), Buffer.from(text, "latin1"));
+    expect(await createLocalSource(root).readText("caisse.py")).toBe(text);
+    git(root, ["add", "caisse.py"]);
+    git(root, ["-c", "user.name=Mira Olsen", "-c", "user.email=mira@example.org", "commit", "-q", "-m", "Additionner"]);
+    expect(await createLocalSource(root, { ref: "HEAD" }).readText("caisse.py")).toBe(text);
+    expect((await buildCodebaseIndex(createLocalSource(root))).index.skipped).toEqual([]);
+    // A stray byte in what is UTF-8 otherwise changes nothing about the rest.
+    writeFileSync(join(root, "mixed.py"), Buffer.concat([Buffer.from("# gr\u00f6\u00dfer als \u20ac 5, und noch viel mehr Text danach\n"), Buffer.from([0xe9, 10])]));
+    expect(await createLocalSource(root).readText("mixed.py")).toBe("# gr\u00f6\u00dfer als \u20ac 5, und noch viel mehr Text danach\n\ufffd\n");
+  });
+
   test("tells its recent commits, and which one came before another", async () => {
     const source = createLocalSource(shelf);
     expect(await source.listCommits!(2)).toEqual([{ sha: ids[2]!, subject: "Shout a title", author: "Mira Olsen", date: "2025-04-02T08:00:00Z" }, { sha: ids[1]!, subject: "Lend a book", author: "Tomas Reyes", date: "2025-03-01T11:00:00Z" }]);

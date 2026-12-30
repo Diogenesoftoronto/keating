@@ -9,6 +9,7 @@ import { KeatingBot } from "./KeatingBot";
 import { Chip, Prose } from "../design-system/kit";
 import { KeatingGlyph, playGlyph } from "../design-system/glyphs";
 import { ChatStorageLine } from "./chat/storage-line";
+import { ChatSaveTrouble } from "./chat/ChatSaveTrouble";
 import { QuestionFeedbackCues, QuestionFeedbackScope, QuestionFeedbackTip } from "./chat/QuestionFeedback";
 import { clearPendingChatTurn } from "../notorganic-provider/pending-chat-turn";
 import { learnerTurnFailedBeforeSubmission, prepareMessagesForRetry } from "../hooks/session-recovery";
@@ -44,6 +45,7 @@ import "./keating-interaction-motion.css";
 import { chatMascotState } from "./chat-mascot-state";
 import { useQuestionViewport } from "./chat/question-viewport";
 import { ChatMascotMenu } from "./ChatMascotMenu";
+import { CodeSpans } from "./lesson/CodeSpans";
 import { habitLesson } from "../keating/habits/lesson";
 import "./chat-mascot.css";
 import { DraftReviewStatus } from "./DraftReviewStatus";
@@ -61,6 +63,7 @@ import {
   useContext,
   useEffect,
   useId,
+  useLayoutEffect,
   useImperativeHandle,
   memo,
   useMemo,
@@ -313,11 +316,11 @@ const ERROR_TEXT_PREFIX = "\x00__KEATING_ERROR__\x00";
 
 
 const PREFILL_STATUS_LINES = [
-  "Reading the board before answering...",
-  "Finding the bridge from what you know...",
-  "Sketching the lesson path...",
-  "Checking the example that will do the most work...",
-  "Setting up the next question...",
+  "Reading the board before answering…",
+  "Finding the bridge from what you know…",
+  "Sketching the lesson path…",
+  "Checking the example that will do the most work…",
+  "Setting up the next question…",
 ];
 
 const TEXT_ATTACHMENT_ACCEPT = [
@@ -600,6 +603,7 @@ function StreamingTextPart({
   const literalAttachmentText = presentation === "literal-learner-text";
   const messageRole = literalAttachmentText ? "user" : presentation;
   const messageCreatedAt = useAuiState(({ message }) => message.createdAt);
+  const writtenAt = useMessageTimestamp();
 	const sessionId = useContext(OpenUISessionScopeContext);
   const developerMode = useContext(DeveloperChatDetails);
   const handledFailure = useAuiState(({ message }) => Boolean(message.metadata.custom?.keatingLlmFailure || (message.status?.type === "incomplete" && message.metadata.custom?.keatingRetryable)));
@@ -743,6 +747,7 @@ function StreamingTextPart({
 		documentScope={sessionId ? { sessionId, messageId } : messageId}
       isRunning={status?.type === "running"}
       learnerRequest={diagnosticPart === "ready" && !notice ? answeredLearnerRequest : undefined}
+      writtenAt={writtenAt}
     />
     {searchContent.sites.length > 0 && <WebSearchCitations sites={searchContent.sites} />}
     </>
@@ -2068,6 +2073,7 @@ const MarkdownText = memo(function MarkdownText({
   isRunning,
   diagnosticPart,
   learnerRequest,
+  writtenAt,
 }: {
   text: string;
   documentScope: string | OpenUIDocumentScope;
@@ -2075,6 +2081,7 @@ const MarkdownText = memo(function MarkdownText({
   diagnosticPart?: "ready" | "pending";
   /** Set only for a finished reply; lets a requested simulation come first. */
   learnerRequest?: string;
+  writtenAt?: number;
 }) {
   const developerMode = useContext(DeveloperChatDetails);
   const reader = useContext(ReaderContext);
@@ -2131,7 +2138,7 @@ const MarkdownText = memo(function MarkdownText({
             if (card !== null) return card;
             return <Prose className="ch-reading" key={`${i}-${legacyIndex}`}>
               {reader && diagnosticPart && legacy.type === "text"
-                ? <ReaderReply reader={reader} content={legacy.content} streaming={isRunning} />
+                ? <ReaderReply reader={reader} content={legacy.content} writtenAt={writtenAt} streaming={isRunning} />
                 : <MarkdownBlock content={legacy.type === "text" ? legacy.content : ""} streaming={isRunning} />}
             </Prose>;
           });
@@ -3114,7 +3121,7 @@ export function SuggestedPrompts({
     <div className="ch-starters">
       {visible.map((p, position) => <button type="button" key={p.text} data-position={position} ref={enterStarter}
         onClick={() => onSelect(p.text, { label: p.label, domain: p.domain, position })}>
-        <small>{p.label}</small>{p.text}{p.detail && <span className="rd-detail">{p.detail}</span>}
+        <small>{p.label}</small><CodeSpans text={p.text} />{p.detail && <span className="ch-starter-detail">{p.detail}</span>}
       </button>)}
     </div>
     <div className="ch-empty-footer">
@@ -3527,6 +3534,15 @@ function AssistantThread({
     }),
     [quizGrades],
   );
+
+  // An empty chat starts at its top. A jump to the end that a short chat before it
+  // had no use for would still be carried out here; pressing the page calls it off.
+  const isEmpty = messages.length === 0;
+  useLayoutEffect(() => {
+    if (!isEmpty || !viewport.current) return;
+    viewport.current.dispatchEvent(new Event("pointerdown"));
+    viewport.current.scrollTop = 0;
+  }, [isEmpty, callbacks.sessionId, viewport]);
 
   // Learner submissions (quiz results, question answers, remediation/reframe
   // requests, OpenUI responses) can fire mid-reply, where onNew refuses them.
@@ -4152,6 +4168,7 @@ function ThreadComposer({
       </ComposerPrimitive.Root>
       </QuestionFeedbackScope>
       <ChatStorageLine.Consumer>{line => line}</ChatStorageLine.Consumer>
+      <ChatSaveTrouble />
       <div
         className={cx(
           "composer-hint",
@@ -4187,12 +4204,18 @@ function ThreadComposer({
 // toLocaleTimeString([], options) builds a formatter on every call; one per message added up on each switch.
 const messageTimeFormat = new Intl.DateTimeFormat([], { hour: "2-digit", minute: "2-digit" });
 
-function MessageTime() {
+/** When a message was written. Undefined while that is not known, such as for a reply that is still coming in. */
+function useMessageTimestamp(): number | undefined {
   const timestamp = useAuiState(({ message }) => {
     const metadata = message.metadata.custom;
     return metadata?.timestamp ?? (metadata?.keatingDiagnosticTimestamps as number[] | undefined)?.at(-1);
   });
-  if (typeof timestamp !== "number" || !Number.isFinite(timestamp)) return null;
+  return typeof timestamp === "number" && Number.isFinite(timestamp) ? timestamp : undefined;
+}
+
+function MessageTime() {
+  const timestamp = useMessageTimestamp();
+  if (timestamp === undefined) return null;
   const date = new Date(timestamp);
   if (!Number.isFinite(date.getTime())) return null;
   return <time dateTime={date.toISOString()}>{messageTimeFormat.format(date)}</time>;
@@ -4449,7 +4472,7 @@ function FeedbackModal({
             _placeholder: { color: "var(--muted-foreground)" },
           })}
           rows={4}
-          placeholder="Optional comment..."
+          placeholder="Optional comment…"
           value={comment}
           onChange={(e) => setComment(e.target.value)}
           autoFocus

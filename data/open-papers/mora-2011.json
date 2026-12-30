@@ -1,0 +1,200 @@
+{
+  "key": "doi:10.1371/journal.pbio.1001127",
+  "field": "Ecology",
+  "level": 2,
+  "summary": "Nobody knows how many species live on Earth. Sampling is far from complete, and experts’ guesses ran from 3 million to 100 million. The ranks above species, such as families and orders, are much better known. The authors ask whether the pattern among those ranks can show how many species there must be.",
+  "before": [
+    "That living things are sorted into nested ranks: species, genus, family, order, class, phylum",
+    "What it means for a curve to level off",
+    "What a fitted line is, and why extending it past the data is risky"
+  ],
+  "after": [
+    "Why species cannot simply be counted, or their number read off a discovery curve",
+    "How better known ranks can be used to estimate a lesser known one",
+    "How such an estimate can be tested and where it may lean",
+    "Why the answer depends on what is meant by a species"
+  ],
+  "about": {
+    "who": "Camilo Mora and four colleagues were biologists at Dalhousie University in Canada, some also tied to the University of Hawaii, a United Nations monitoring centre or Microsoft Research.",
+    "why": "After 250 years of naming species, the total was still unknown, and earlier ways of estimating it rested on disputed assumptions. Species were meanwhile being lost. The work was funded through the Census of Marine Life."
+  },
+  "sections": {
+    "Introduction": "Says why the question is open and what the new idea is.",
+    "Results": "Looks at how fast each rank is being discovered, sets out the method, then tests what could throw the estimate off.",
+    "Discussion": "Sets the estimate beside what has been catalogued and asks what describing the rest would take.",
+    "Materials and Methods": "Names the databases and explains the curve fitting."
+  },
+  "terms": [
+    { "term": "taxa", "meaning": "Named groups of living things at any rank, such as a genus or a phylum. One is a taxon." },
+    { "term": "higher taxa", "meaning": "Groups above the species, from genus up to phylum." },
+    { "term": "eukaryotes", "meaning": "Living things whose cells have a nucleus: animals, plants, fungi and many single-celled forms." },
+    { "term": "prokaryotes", "meaning": "Single cells without a nucleus: bacteria and archaea." },
+    { "term": "asymptote", "meaning": "The level that a curve draws ever closer to as it flattens." },
+    { "term": "extrapolation", "meaning": "Carrying a pattern beyond the data it was drawn from." },
+    { "term": "synonyms", "meaning": "Different names that turn out to stand for the same species or group." }
+  ],
+  "figures": {
+    "Figure 1": "In the first six panels, see which curves are flattening. Then follow panel G to the species level.",
+    "Figure 2": "Each point is a group. See how far it lies from the dotted line where two counts agree.",
+    "Figure 3": "Each row of panels tests a different worry. The caption says which.",
+    "Table 1": "For each earlier method, note what it has to assume.",
+    "Table 2": "Compare catalogued with predicted, group by group, and note the ranges."
+  },
+  "questions": [
+    {
+      "id": "guess",
+      "kind": "predict",
+      "ask": "The authors estimate how many species there are and compare that with those catalogued. What share of Earth’s species do you expect they find still undescribed?",
+      "options": [
+        "More than eight in ten",
+        "About half of them",
+        "About one in four",
+        "Fewer than one in ten"
+      ],
+      "why": "They put it at some 86 per cent on land and sea together, and 91 per cent in the ocean, against the species in a central database. This is for species with a cell nucleus.",
+      "quotes": ["our results suggest that some 86% of existing species on Earth and 91% of species in the ocean still await description."]
+    },
+    {
+      "id": "curves",
+      "kind": "passage",
+      "ask": "Why can the total of species not simply be read off the curve of species described over the years?",
+      "options": [
+        "That curve keeps climbing, while those for higher ranks are levelling off",
+        "That curve has already levelled off, well below the number that must exist",
+        "The dates when species were described were never written down",
+        "Species are described in bursts, so no curve can be drawn through them"
+      ],
+      "why": "A level can only be projected from a curve that is bending towards one. The curves for phyla and other high ranks bend, and the one for species does not yet.",
+      "quotes": ["the rate of discovery of new taxa has slowed along the taxonomic hierarchy, with clear signs of asymptotes for phyla"]
+    },
+    {
+      "id": "check",
+      "kind": "passage",
+      "ask": "The method gives a total for all animals that nobody can check. How do the authors find out whether it can be trusted?",
+      "options": [
+        "They try it on groups whose species totals are thought to be well known",
+        "They ask experts to vote on whether the total for animals sounds right",
+        "They run it twice on the same data and see that the totals agree",
+        "They wait for new species and count how fast the total is filled"
+      ],
+      "why": "Where the answer is already roughly known, the prediction can be set beside it. Eighteen groups served as such a test. Running the same sum twice would test nothing.",
+      "quotes": ["We applied this approach to 18 taxonomic groups for which the total numbers of species are thought to be relatively well known."]
+    },
+    {
+      "id": "what-is-a-species",
+      "kind": "passage",
+      "ask": "Bacteria and archaea make up about a thousandth of known species. Someone concludes that they are hardly diverse. What do the authors say?",
+      "options": [
+        "The figure says more about how a species is drawn there than about variety",
+        "The figure is right, since their cells are too simple to differ much",
+        "The figure shows that nearly all of them have already been described",
+        "The figure is wrong because the databases left these groups out"
+      ],
+      "why": "One species of bacteria may span far more genetic difference than one of animals. Counts made by different conventions cannot be compared directly.",
+      "quotes": ["that prokaryotes add only 0.1% to the total number of known species is not so much a statement about the diversity of prokaryotes as it is a statement about what a species means in this group."]
+    },
+    {
+      "id": "effort",
+      "kind": "passage",
+      "ask": "A sceptic says the curves for higher ranks flatten only because fewer people are still describing life. What is the best reply from the paper?",
+      "options": [
+        "New species are still being described at a steady rate",
+        "The number of experts has been rising in every field",
+        "Higher ranks are named without any study of specimens",
+        "The curves stop in the year when effort was at its peak"
+      ],
+      "why": "If work had dried up, new species would slow too. They have not. Most experts polled did think their numbers were falling, but other helps have kept the rate up.",
+      "quotes": [
+        "the rate of description of new species remains relatively constant",
+        "a majority (79.4%) of experts that we polled in our taxonomic survey felt that the number of taxonomic experts is decreasing"
+      ]
+    },
+    {
+      "id": "thin-data",
+      "kind": "passage",
+      "ask": "A group has barely been studied, so its record of discovery is very incomplete. Which way is the method likely to err for it?",
+      "options": [
+        "Too low, as the level its curves head for is underrated",
+        "Too high, as each new find raises the level its curves head for",
+        "Either way equally, as thin data only widen the error",
+        "Neither way, as the higher ranks are complete for every group"
+      ],
+      "why": "The tests with cut-down curves gave too few higher taxa, and so too few species. That is why the authors call their figures conservative, above all for poorly sampled groups.",
+      "quotes": ["the asymptotic regression models used here would underestimate the number of predicted taxa when very incomplete inventories are used"]
+    },
+    {
+      "id": "remaining",
+      "kind": "passage",
+      "ask": "Where would you expect to find most of the species that are still undescribed, going by the discussion?",
+      "options": [
+        "Among small and local forms, some of them close to home",
+        "Among large animals in the best studied parts of the world",
+        "Among widespread and common species that look much alike",
+        "Only in the deep sea, the one place still left to explore"
+      ],
+      "why": "Catalogues lean towards what is large, common and widespread. What is left should be the opposite, in hotspots, soil and the deep sea, but small hidden forms may also be near us.",
+      "quotes": [
+        "This suggests that the bulk of species that remain to be discovered are likely to be small-ranged and perhaps concentrated in hotspots and less explored areas such as the deep sea and soil",
+        "many could be found literally in our own ‘‘backyards’’"
+      ]
+    },
+    {
+      "id": "argument",
+      "kind": "argument",
+      "ask": "Put the argument of the paper in order.",
+      "steps": [
+        "Species cannot be counted directly, as their discovery is far from done",
+        "The ranks above are known far better, so their totals can be projected",
+        "Those totals follow a regular pattern from one rank to the next",
+        "Carrying the pattern one step further gives a total for species",
+        "Set against the catalogue, that total shows how much is left to describe"
+      ],
+      "why": "Each step uses the one before: the gap in species, the better known ranks, the pattern among them, the extension to species and then the comparison.",
+      "quotes": [
+        "limited sampling of the world’s biodiversity to date has prevented a direct quantification of the number of species on Earth",
+        "the increasing completeness of higher taxonomic ranks could facilitate the estimation of the total number of species",
+        "the predicted number of taxa at each taxonomic rank down to genus was regressed against the numerical rank, and the fitted models used to predict the number of species"
+      ]
+    },
+    {
+      "id": "evidence",
+      "kind": "claims",
+      "ask": "Match each claim with the test or finding behind it.",
+      "pairs": [
+        ["The method gives sensible totals", "Predictions agree with inventories of well studied groups"],
+        ["Reshuffled classification would matter little", "Adding or removing higher taxa mostly stays within range"],
+        ["Some figures for chromists need caution", "Leaving out the data on genera inflates the prediction"],
+        ["Duplicate names trouble the method less", "Experts report far fewer of them above the species level"]
+      ],
+      "why": "That the totals are sensible comes from validation. The points about reshuffling and about chromists come from rerunning the method on altered data, and the one about duplicate names from a survey of taxonomists.",
+      "quotes": [
+        "We found that this approach yields predictions of species numbers that are consistent with inventory totals for these groups",
+        "This analysis indicates that our current estimates are remarkably robust to changes in higher taxonomy.",
+        "This inflation in the predicted number of species without genera data highlights the high incompleteness of at least the genera data in those three cases.",
+        "synonyms are a major problem at the species level, but much less so at higher taxonomic levels."
+      ]
+    },
+    {
+      "id": "limits",
+      "kind": "limits",
+      "ask": "Which of these does the paper put a figure or floor on, and which can it not settle?",
+      "groups": {
+        "The paper gives a figure or floor": [
+          "How many species of animals there are on Earth",
+          "How many species with a nucleus live in the ocean",
+          "The least number of bacteria and archaea species"
+        ],
+        "The paper cannot settle it": [
+          "How many species of bacteria there really are",
+          "Which particular species are still unknown",
+          "How the total would change under another idea of species"
+        ]
+      },
+      "why": "For cells without a nucleus the curves do not level off, so only a floor is possible. The method yields totals, not names, and it takes over the definitions its databases use.",
+      "quotes": [
+        "we used raw numbers of higher taxa (rather than asymptotic estimates) for prokaryotes, and as such our estimates represent only lower bounds on the diversity in this group.",
+        "An important caveat to the interpretation of our results concerns the definition of species."
+      ]
+    }
+  ]
+}

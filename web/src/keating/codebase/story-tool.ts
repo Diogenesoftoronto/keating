@@ -8,7 +8,7 @@ import type { StorySearch } from "./library";
 import { codebaseMap } from "./map";
 import type { CodebaseNavigator } from "./navigate";
 import { attributes, day, quote, quoted } from "./record-markup";
-import { lookup, people, peopleAround, ROLES, stepName, storyOfPart } from "./story";
+import { isFromNotes, lookup, people, peopleAround, rolesOf, stepName, storyOfPart, unplaced } from "./story";
 
 /**
  * Lets the tutor look up what no file says: who makes a repository, how it came
@@ -61,7 +61,7 @@ function teller(story: CodebaseStory, { index }: CodebaseNavigator) {
 		const { title, by, date, url, citation } = source(id) ?? {};
 		return quote(says, text, { place: title, lines: citation && at(citation), by: by && person(by)?.name, date, url });
 	};
-	const why = ({ basis, text, quotes }: StoryReason) => basis === "inferred" ? `<guess>${quoted(text)}</guess>` : lines([`<reason>${quoted(text)}</reason>`, ...quotes.map((words) => from("Why, in their words", words))]);
+	const why = ({ basis, text, quotes }: StoryReason, says = "Why, in their words") => basis === "inferred" ? `<guess>${quoted(text)}</guess>` : lines([`<reason>${quoted(text)}</reason>`, ...quotes.map((words) => from(says, words))]);
 	/** Something out of the record by its title: a change, an issue, a release or a document. */
 	const entry = (id: string) => {
 		const found = source(id);
@@ -72,8 +72,8 @@ function teller(story: CodebaseStory, { index }: CodebaseNavigator) {
 	const told = ({ id, kind, title, date, problem, reasons, turnedDown, people: involved, modules, paths, sources }: StoryMoment) => lines([
 		`<turning_point${attributes({ id, on: day(date), kind, link: source(sources[0] ?? "")?.url })}>\n<title>${quoted(title)}</title>`,
 		problem && from("The problem", problem),
-		...reasons.map(why),
-		!reasons.length && "<note>Nobody wrote down why.</note>",
+		...reasons.map((reason) => why(reason, isFromNotes(id) ? "Its notes say" : undefined)),
+		!reasons.length && "<note>Keating found no more about why than the title says.</note>",
 		...turnedDown.map((words) => from("What was turned down", words)),
 		`<note>${[
 			...Object.entries(PARTS_PLAYED).flatMap(([part, words]) => { const ids = involved.filter((one) => one.part === part).map((one) => one.person); return ids.length ? `${words} ${names(ids)}.` : []; }),
@@ -84,7 +84,7 @@ function teller(story: CodebaseStory, { index }: CodebaseNavigator) {
 
 	const work = ({ id, title, from: since, to, open, people: by, modules, reasons, changes }: StoryThread, isAlone = false) => lines([
 		`<work${attributes({ id, since: day(since), latest: day(to), state: open ? "going on" : "finished" })}>\n<title>${quoted(title)}</title>`,
-		...(isAlone ? reasons : reasons.slice(0, 1)).map(why),
+		...(isAlone ? reasons : reasons.slice(0, 1)).map((reason) => why(reason)),
 		(by.length > 0 || modules.length > 0) && `<note>${[by.length && `By ${names(by)}.`, modules.length && `In ${list(modules.map(where))}.`].filter(Boolean).join(" ")}</note>`,
 		...(isAlone ? changes.map(entry) : []),
 		"</work>",
@@ -96,9 +96,10 @@ function teller(story: CodebaseStory, { index }: CodebaseNavigator) {
 		busiest.length && `Most of the work was in ${list(busiest.map(where))}.`, appeared.length && `New: ${appeared.map(where).join(", ")}.`, removed.length && `Removed: ${removed.join(", ")}.`, joined.length && `First came along: ${names(joined)}.`,
 	].filter(Boolean).join(" ");
 
-	const someone = ({ id, name, kind, url, roles, areas, since, latest }: StoryPerson) => `<person${attributes({ id, since: day(since), latest: day(latest), link: url })}>${[
-		quoted(name), KINDS[kind], list(roles.map((role) => ROLES[role])), areas.length && `knows ${list(areas.map(where))}`,
-	].filter(Boolean).join("; ")}</person>`;
+	const earlier = new Set(peopleAround(story).earlier);
+	const someone = (person: StoryPerson) => { const { id, name, kind, url, areas, since, latest } = person; return `<person${attributes({ id, since: day(since), latest: day(latest), link: url })}>${[
+		quoted(name), KINDS[kind], list(rolesOf(story, person)), areas.length && `${earlier.has(person) ? "worked on" : "knows"} ${list(areas.map(where))}`,
+	].filter(Boolean).join("; ")}</person>`; };
 	const moving = direction.parts.map(({ module, trend, text }) => `- ${where(module)}: ${trend}. ${quoted(text)}`);
 	const going = threads.filter((thread) => thread.open);
 
@@ -117,6 +118,7 @@ function teller(story: CodebaseStory, { index }: CodebaseNavigator) {
 				around.length > 0 && `Around now, in the order they came:\n${around.map(someone).join("\n")}`,
 				earlier.length > 0 && `Here before, in the order they came:\n${earlier.slice(0, EARLIER).map(someone).join("\n")}${earlier.length > EARLIER ? `\nand ${earlier.length - EARLIER} more.` : ""}`,
 				helpers.length > 0 && `Not people:\n${helpers.map(someone).join("\n")}`,
+				unplaced(story).length > 0 && `No commit names the accounts of ${names(unplaced(story).map(({ id }) => id))}. Each may belong to someone listed here under another name, so do not call them different people.`,
 				!story.people.length && "Nobody is named in what was read.",
 				"This is what they did here, not how much or how well. Do not rank them, and say nothing about them that is not written here.",
 			]);

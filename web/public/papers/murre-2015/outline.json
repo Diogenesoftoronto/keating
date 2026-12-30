@@ -1,0 +1,135 @@
+{
+	"version": 1,
+	"slug": "murre-2015",
+	"about": {
+		"who": "Jaap Murre works on models of memory at the University of Amsterdam. Joeri Dros was a student there, and the only subject of the study: he learned and relearned every list himself.",
+		"why": "Psychologists had grown uneasy about findings that nobody had repeated, and this is one of the best known of all. Earlier repeats had shown the syllables more slowly or stopped after a few days, and the closest one had only appeared in German. The authors also wanted to know things Ebbinghaus never reported, such as which places in a list are forgotten first."
+	},
+	"sections": [
+		{
+			"title": "Abstract",
+			"page": 1
+		},
+		{
+			"title": "Introduction",
+			"page": 1,
+			"says": "Says what Ebbinghaus did, why later repeats changed too much, and what savings are."
+		},
+		{
+			"title": "The Replication Experiment",
+			"page": 4,
+			"says": "Describes the lists, the seven gaps and the routine of learning, and is open about every point where it differs from 1880."
+		},
+		{
+			"title": "Results",
+			"page": 7,
+			"says": "Sets the new curve beside three older ones, then looks at single places in a list."
+		},
+		{
+			"title": "Discussion",
+			"page": 14,
+			"says": "Asks what the savings method really measures, fits equations to all four curves, and looks closely at the point at 24 hours."
+		},
+		{
+			"title": "Concluding Remark",
+			"page": 20
+		},
+		{
+			"title": "Notes and references",
+			"page": 21,
+			"back": true
+		}
+	],
+	"terms": [
+		{
+			"term": "savings",
+			"meaning": "How much less time it takes to learn something a second time, as a share of the first time. With no forgetting they are 100 per cent; when relearning takes as long as learning did, they are 0.",
+			"page": 1
+		},
+		{
+			"term": "nonsense syllables",
+			"meaning": "Made-up syllables such as “wes” or “niem”, used so that every item is about equally hard and reminds the learner of nothing.",
+			"page": 2
+		},
+		{
+			"term": "retention interval",
+			"meaning": "The time between the end of learning and the start of the test, here between learning a list and relearning it.",
+			"page": 2
+		},
+		{
+			"term": "serial position",
+			"meaning": "The place an item has in its list: first, second, and so on to the thirteenth.",
+			"page": 1
+		},
+		{
+			"term": "primacy and recency effects",
+			"meaning": "The first and the last items of a list are remembered better than those in the middle.",
+			"page": 15
+		},
+		{
+			"term": "massed learning",
+			"meaning": "Learning packed into a short time instead of spread out. It tends to be forgotten sooner.",
+			"page": 10
+		},
+		{
+			"term": "Akaike Information Criterion",
+			"meaning": "A score for how well an equation fits, with a penalty for each number the equation may choose freely. Lower is better.",
+			"page": 16
+		}
+	],
+	"figures": [
+		{
+			"label": "Figure 1",
+			"page": 8,
+			"says": "When each list was learned. Find where the lists for the 31-day gap stand, and keep it in mind for the results."
+		},
+		{
+			"label": "Table 1",
+			"page": 8
+		},
+		{
+			"label": "Table 2",
+			"page": 9
+		},
+		{
+			"label": "Table 3",
+			"page": 10
+		},
+		{
+			"label": "Figure 2",
+			"page": 10,
+			"says": "One panel for each person, from 1880 to this study. Compare the points at one and two days with the line."
+		},
+		{
+			"label": "Figure 3",
+			"page": 11
+		},
+		{
+			"label": "Figure 4",
+			"page": 12,
+			"says": "The four curves laid over one another. Look for the place where they part."
+		},
+		{
+			"label": "Figure 5",
+			"page": 13,
+			"says": "How long a list took to learn as the weeks went by."
+		},
+		{
+			"label": "Figure 6",
+			"page": 13,
+			"says": "Recall by place in the list. Compare the ends with the middle."
+		},
+		{
+			"label": "Figure 7",
+			"page": 14
+		},
+		{
+			"label": "Table 4",
+			"page": 16
+		},
+		{
+			"label": "Table 5",
+			"page": 17
+		}
+	]
+}

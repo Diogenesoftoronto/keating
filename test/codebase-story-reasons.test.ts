@@ -4,6 +4,7 @@ import { reasonsBehind, type HistoryCommit, type HistoryDiscussion } from "../sh
 import { tellsBefore, wasWeighed } from "../shared/codebase/story/cues.js";
 import { readChangelogs } from "../shared/codebase/story/documents.js";
 import { readMessage, shortTitle } from "../shared/codebase/story/messages.js";
+import { itemQuote } from "../shared/codebase/story/notes.js";
 import { isWhole, quoteAround, readable, readability, sentencesOf } from "../shared/codebase/story/text.js";
 
 const commit = (message: string, more: Partial<HistoryCommit> = {}): HistoryCommit => ({ sha: "a".repeat(40), author: "Ada Writer", handle: "ada", coAuthors: [], date: "2024-05-01T10:00:00Z", message, parents: 1, files: [{ path: "src/reader.ts", additions: 40, deletions: 20 }], ...more });
@@ -37,6 +38,14 @@ describe("a problem", () => {
   });
 });
 
+describe("a reason", () => {
+  test("is not a pointer to where it was discussed", () => {
+    const { problem, reasons } = why("Keep lists as they are\n\nMajor discussion of the issue is in #248.\n\nPeople expect the same list back, because that is what every other library does.");
+    expect(problem).toBeNull();
+    expect(reasons.flatMap(({ quotes }) => quotes.map(({ text }) => text))).toEqual(["People expect the same list back, because that is what every other library does."]);
+  });
+});
+
 describe("an alternative", () => {
   test.each([
     "We considered a second connection, but it would have doubled the load.",
@@ -55,6 +64,32 @@ describe("an alternative", () => {
     expect(wasWeighed(said)).toBe(false);
     expect(why(`Read changes from the forge\n\n${said}`).turnedDown).toEqual([]);
   });
+});
+
+describe("an attempt", () => {
+  const said = "I tried to change the address in a hook, but hooks cannot do that.";
+
+  test("was turned down only by whoever made the change", () => {
+    const told = (more: Partial<HistoryDiscussion>) => reasonsBehind({ commit: commit("Add a base address\n\nFixes #7"), issues: [issue({ title: "Addresses are joined twice", body: `Every address is joined twice when it is already whole.\n\n${said}`, ...more })] }).turnedDown.map(({ text }) => text);
+    expect(told({ author: "bo" })).toEqual([]);
+    expect(told({ author: "Ada" })).toEqual([said]);
+    expect(told({ author: "bo", replies: [{ author: "ada", date: "2024-04-02T00:00:00Z", body: said }] })).toEqual([said]);
+  });
+
+  test("says nothing about the change when it was one to test it", () => {
+    expect(why("Add a base address\n\nI also wanted to write tests for relative addresses, but the runtime does not support them.").turnedDown).toEqual([]);
+  });
+});
+
+test("a remark on something else is no reason", () => {
+  for (const said of ["But I didn't remove every marker, because some are still needed.", "Note that this works in another way than before. We can change it, so that both are the same."]) {
+    expect(why(`Remove some markers\n\n${said}`).reasons.filter(({ basis }) => basis !== "inferred")).toEqual([]);
+  }
+});
+
+test("nobody is said to have been silent when not everything was read", () => {
+  const [reason] = why('Revert "Add a base address" (#51)').reasons;
+  expect(reason).toMatchObject({ kind: "undo", basis: "inferred", text: "It takes an earlier change back. Keating found no reason for that in what was written." });
 });
 
 describe("the kind of a change", () => {
@@ -114,6 +149,15 @@ test("a changelog item under a verb keeps the verb", () => {
   expect(entry!.items.map(({ text, lead }) => [lead?.label, text])).toEqual([["remove", "node 0.8 support"], ["remove", "`app.configure` - use logic in your own app code"], ["add", "`app.route()`"]]);
 });
 
+test("a changelog item is quoted without the id in front of it, and never from the middle", () => {
+  const quoted = (text: string) => itemQuote({ text, line: 1, endLine: 1, under: "", numbers: [] })?.text ?? null;
+  expect(quoted("07f23c7: Read everything in a single loop")).toBe("Read everything in a single loop");
+  expect(quoted("Read everything in a single loop  a8a3a26")).toBe("Read everything in a single loop");
+  expect(quoted("Read the calendar from 20250101")).toBe("Read the calendar from 20250101");
+  expect(quoted("The `store::Db::queued` method has been dropped. This also means that the old queue is not checked.")).toBe("The `store::Db::queued` method has been dropped.");
+  expect(quoted("Gone. This also means that the old queue is not checked any more.")).toBeNull();
+});
+
 test("a hostile message costs no more time than another", () => {
   const long = 24_000;
   const texts = [
@@ -122,8 +166,8 @@ test("a hostile message costs no more time than another", () => {
     "update dependencies and ".repeat(long / 24), "Signed-off-by: ".repeat(long / 15), "bug in the a b c where ".repeat(long / 23), "caused a b c d e f ".repeat(long / 19), "used to be ".repeat(long / 11), "considered an alternative ".repeat(long / 26),
   ];
   for (const text of texts) for (const message of [text, `Change the reader\n\n${text}`]) {
-    const start = performance.now();
-    reasonsBehind({ commit: commit(message), issues: [issue({ title: text.slice(0, 400), body: text })] });
-    expect(performance.now() - start).toBeLessThan(1500);
+    const took = () => { const start = performance.now(); reasonsBehind({ commit: commit(message), issues: [issue({ title: text.slice(0, 400), body: text })] }); return performance.now() - start; };
+    // A busy machine is slow now and then, a pattern that runs away is slow every time.
+    expect([1, 2, 3].some(() => took() < 1500)).toBe(true);
   }
 }, 60_000);

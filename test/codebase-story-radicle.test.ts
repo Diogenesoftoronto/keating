@@ -142,6 +142,11 @@ describe("when a seed is tired", () => {
     expect(same).toEqual(history);
   });
 
+  test("a seed that counts issues and patches and sends none is not taken to say that there are none", async () => {
+    const { history: less } = await read({ [api(OAK, ISSUES)]: { json: [] }, [api(OAK, PATCHES)]: { json: [] } });
+    expect(less.gaps.slice(-2)).toEqual(["The seed counts 14 issues and sent none of them.", "The seed counts 32 patches and sent none of them."]);
+  });
+
   test("what none of them answers is left out and said, and the rest is kept", async () => {
     const { history: less } = await read({ [api(OAK, PATCHES)]: busy, [api(OTHER, PATCHES)]: new Error("offline") });
     expect(less.commits).toHaveLength(63);
@@ -190,7 +195,7 @@ describe("a repository too large to read whole", () => {
   test("of a longer past, the latest part and the beginning are read, and what is missing is counted", async () => {
     const { history: part, asked } = await big(7_000);
     expect([part.commits.length, part.complete, part.beginnings!.length, part.beginnings!.at(-1)!.message]).toEqual([5_000, false, 100, "Change 1"]);
-    expect(part.gaps[0]).toBe("Only the latest 5,000 and the first 100 of 7,000 commits were read. What came between is told from releases, issues, patches and the changelog.");
+    expect(part.gaps[0]).toBe("Of 7,000 commits, the latest 5,000 were read, and the first 100 to see who began it. What came between is missing.");
     expect(part.gaps).toContain("Of 1,400 issues, only the latest 1,000 were read.");
     expect(asked.length).toBeLessThanOrEqual(12);
   });

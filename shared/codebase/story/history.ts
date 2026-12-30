@@ -1,7 +1,10 @@
 /** What every reader of a repository's past has in common, whichever forge or tool it reads. */
+import { isoTime, textOf } from "../http.js";
+import { cleanWords } from "../plain.js";
 import { RepoSourceError } from "../source.js";
-import type { HistoryCommit, RepositoryHistory } from "../story-types.js";
+import type { HistoryCommit, HistoryDiscussion, HistoryRelease, RepositoryHistory } from "../story-types.js";
 import { agentNamed, isBot } from "./accounts.js";
+import { MAX_READ, plainLine } from "./text.js";
 
 /** What a source still answers before it makes a visitor wait. */
 export interface Allowance {
@@ -92,6 +95,52 @@ export function tagNotes(message: string): { title: string | null; body: string 
   return isTitle ? { title: first.trim() || null, body: whole.slice(first.length).replace(/^\n\s*[-=]{3,}[^\S\n]*(?=\n|$)/, "").trim() } : { title: null, body: whole };
 }
 
+const SIGNATURE = /\n?-----BEGIN [A-Z ]{2,30}-----[\s\S]*$/;
+
+export interface Tag {
+  name: string;
+  /** The commit it is on. */
+  sha: string;
+  /** When it was made and by whom, for a tag that says so. */
+  tagged: unknown;
+  by: string | null;
+  message: unknown;
+  url: string;
+}
+
+/** A tag as the version it stands for. Null when nobody can tell from when it is. */
+export function releaseOf({ name, sha, tagged, by, message, url }: Tag, commits: readonly HistoryCommit[]): HistoryRelease | null {
+  const [tag, date, author] = [plainLine(name, 120), releaseDate(isoTime(tagged), sha, commits), plainLine(by ?? "", 100)];
+  if (!tag || !date) return null;
+  const { title, body } = tagNotes((typeof message === "string" ? message : "").slice(0, MAX_READ).replace(SIGNATURE, ""));
+  return { tag, title: plainLine(title ?? "") || tag, body: cleanWords(body), url, date, author: author && !isBot(author, null) ? author : null };
+}
+
+/** Replies kept of one discussion, and characters of one reply. */
+const MAX_REPLIES = 60;
+const MAX_REPLY = 6000;
+
+/** The replies that a person wrote, oldest first, each once, and how many there are: a new version of a change often repeats what the last one said. `before` is what the discussion began with. */
+export function repliesFrom(said: ReadonlyArray<{ author: string | null; text: unknown; at: unknown }>, before: string): Pick<HistoryDiscussion, "comments" | "replies"> {
+  const known = new Set([before]);
+  const replies = said.flatMap(({ author, text, at }) => {
+    const [body, date] = [cleanWords((textOf(text) ?? "").slice(0, MAX_REPLY)), isoTime(at)];
+    if (!body || !date || known.has(body) || (author && isBot(author, author))) return [];
+    known.add(body);
+    return [{ author, body, date }];
+  }).sort((a, b) => Date.parse(a.date) - Date.parse(b.date));
+  return { comments: replies.length, ...(replies.length ? { replies: replies.slice(0, MAX_REPLIES) } : {}) };
+}
+
+/** Discussions that settled something, the most telling first: finished, talked over in at least `least` replies, and not so long that no page of replies could show it. */
+export function mostTelling(discussions: readonly HistoryDiscussion[], least: number): HistoryDiscussion[] {
+  const worth = ({ kind, state, comments, support, body }: HistoryDiscussion) => (state === "merged" ? 3 : kind === "issue" && state === "closed" ? 1.5 : 0) * Math.log2(1 + Math.min(comments, 80)) + Math.log2(1 + support) + Math.min(1.5, body.length / 800);
+  return discussions.filter(({ state, comments }) => state !== "open" && comments >= least).sort((a, b) => worth(b) - worth(a) || Number(a.number) - Number(b.number));
+}
+
+/** The signs that people are in favour of something, as emoji or by name. */
+export const IN_FAVOUR = /^(?:👍|❤|🎉|🚀|\+1$|thumbs-?up$|heart$|hooray$|celebration$|rocket$)/u;
+
 /** "a", "a and b", "a, b and c". */
 export function listed(names: Iterable<string>): string {
   const all = [...names];
@@ -99,6 +148,12 @@ export function listed(names: Iterable<string>): string {
 }
 
 export const inFigures = (count: number) => count.toLocaleString("en-GB");
+
+/** What is missing when not every commit was read. Between the latest commits and the first ones nothing is known but how many there are. */
+export function commitGap({ latest, first, total }: { latest: number; first: number; total: number | null }): string {
+  if (total === null) return `Only the latest ${inFigures(latest)} commits were read, so the beginnings are missing.`;
+  return first ? `Of ${inFigures(total)} commits, the latest ${inFigures(latest)} were read, and the first ${inFigures(first)} to see who began it. What came between is missing.` : `Only the latest ${inFigures(latest)} of ${inFigures(total)} commits were read, so the beginnings are missing.`;
+}
 
 /** What the builder says of a history without files. A reader that knows why they are missing says this first, and it is said once. */
 export const NO_FILES = "Which files each commit changed was not read, so the story cannot say where in the code the work went.";

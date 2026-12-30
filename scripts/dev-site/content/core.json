@@ -7,44 +7,44 @@
     "sections": [
       {
         "heading": "Start with a checkout",
-        "paragraphs": ["Keating uses Bun and a Devenv environment to keep its development tools and task graph together. The root package contains the CLI and pedagogy engine. The web app has its own package and build. Enter the environment before installing or running tasks."],
+        "paragraphs": ["Keating uses Bun. A Devenv environment provides the other tools and the list of tasks. Enter it before you install or run anything. It works on Linux (x86-64) and on Apple Silicon.", "keating:install installs three packages: the root, which holds the CLI and the teaching code together with packages/, desktop/ and mobile/; web/, the browser app; and spikes/flue-host/, which the web chat is built from. Entering the shell sets up the Git hooks and nothing else, so run the task yourself, and again after a lockfile changes.", "Start one task at a time. devenv up starts every app at once, and its first step uploads your checkout to Keating's staging site when your Railway login can reach it, uncommitted changes to the app included. The development guide shows how to switch that off."],
         "code": "git clone https://github.com/Diogenesoftoronto/keating.git\ncd keating\ndevenv shell\ndevenv tasks run keating:install\ndevenv tasks list",
         "language": "bash",
         "links": [{"label": "Development environment", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/devenv.nix"}, {"label": "Task reference", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/docs/DEVELOPMENT.md"}]
       },
       {
         "heading": "Make an inspectable artifact",
-        "paragraphs": ["A lesson plan or concept map is a useful first check because these local artifact builders do not need a hosted model. Run commands from the directory whose learner state and outputs you want to use. The generated files live below that directory's .keating folder."],
-        "code": "bun src/cli/main.ts plan derivative\nbun src/cli/main.ts map derivative\nbun src/cli/main.ts verify derivative",
+        "paragraphs": ["A lesson plan or a concept map is a good first check. Both are built by fixed rules and need no model. Run the commands from the directory whose learner state and outputs you want to use. The files land below that directory's .keating folder."],
+        "code": "bun src/cli/main.ts plan derivative\nbun src/cli/main.ts map derivative",
         "language": "bash",
-        "bullets": ["plan creates a structured teaching plan; it does not execute a conversation.", "map writes editable Mermaid source.", "verify creates a checklist for checking claims; creating the checklist alone does not verify those claims."],
+        "bullets": ["plan writes a structured teaching plan. It does not hold a conversation.", "map writes the concept map as Mermaid source that you can edit.", "verify is different. With a connected provider the model questions each claim about the topic and records its own verdict, in several calls per claim. Without a provider you get a blank checklist. Either way, look up a source before you teach the claim."],
         "links": [{"label": "Artifact orchestration", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/src/core/project.ts"}]
       },
       {
         "heading": "Connect an interactive teacher",
-        "paragraphs": ["The interactive shell uses Pi for model execution. Run setup to select the provider, model, thinking level, and runtime preference, then doctor to inspect the configuration. The default standalone-only runtime preference expects a working pi binary on PATH; doctor and setup are the first places to look when the shell cannot start.", "Hosted inference requires provider credentials or a connected Not Organic account. Local artifact generation and model-backed teaching are separate checks: a successful plan does not prove the provider connection works."],
-        "code": "bun src/cli/main.ts setup\nbun src/cli/main.ts doctor\nbun src/cli/main.ts shell\n\n# Inside the shell:\n/learn derivative",
+        "paragraphs": ["Teaching in the terminal needs a compiled copy of Keating's Pi extension in dist/, which Git ignores. Build once before the first start, and again after you change src/pi, src/core or src/tui.", "This repository is set up for Not Organic, Keating's hosted models. login connects it for five minutes; after that, run login again. To use a provider of your own, run setup in a terminal and choose the provider, the model and the thinking level, or export the provider's API key. Without a terminal, setup does not ask: it writes the defaults.", "Pi is the program that runs the model. Keating's default setting is prefer-standalone: it uses a pi program from your PATH when there is one, and its own bundled copy otherwise. This repository chooses embedded-only, so a checkout needs no Pi of its own. When a session does not start, look at doctor first.", "A plan that was written does not prove that the provider connection works. Check the two separately."],
+        "code": "devenv tasks run keating:build\nbun src/cli/main.ts login\nbun src/cli/main.ts doctor\nbun src/cli/main.ts tui\n\n# Or Pi's own terminal interface:\nbun src/cli/main.ts shell\n\n# Inside either one:\n/learn derivative",
         "language": "bash",
-        "links": [{"label": "Pi runtime selection", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/src/runtime/pi.ts"}, {"label": "Provider and installation guide", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/README.md"}]
+        "links": [{"label": "Pi runtime selection", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/src/runtime/pi.ts"}, {"label": "This repository's settings", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/keating.config.json"}, {"label": "Every setting", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/docs/configuration.md"}]
       },
       {
         "heading": "Run the browser app",
-        "paragraphs": ["The browser app uses React, TanStack Router, Vite, and Nitro. The development task starts the web development server. Production output needs both the Vite client build and the Nitro server build; building Vite alone is not a complete production build."],
+        "paragraphs": ["The browser app uses React, TanStack Router, Vite and Nitro. keating:web starts two servers: Vite on port 3000, which you open, and the Nitro API on port 4318 or the next free one.", "A production build needs both halves, the Vite client and the Nitro server. It also compares the copy of the core that runs inside the browser with its source, and stops when that copy is out of date. If you changed the core, run keating:generate-nodepod-boot first."],
         "code": "devenv tasks run keating:web\n\n# Production builds:\ndevenv tasks run keating:web-build\ndevenv tasks run keating:build-all",
         "language": "bash",
         "links": [{"label": "Web package", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/web/package.json"}]
       },
       {
         "heading": "Choose a useful first change",
-        "bullets": ["Teaching behavior: begin with pi/prompts/learn.md and pi/skills/adaptive-teaching/SKILL.md.", "Artifact logic: begin with src/core/lesson-plan.ts, topics.ts, or map.ts.", "Browser experience: begin with web/src/components/ and web/src/hooks/useKeatingAgent.tsx.", "Terminal experience: begin with src/tui/ and the Pi runtime adapter.", "Native mobile: begin with mobile/README.md; Android setup has its own toolchain and verification tasks."],
-        "links": [{"label": "Repository guide", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/AGENTS.md"}, {"label": "Android development", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/mobile/README.md"}]
+        "bullets": ["How the terminal teaches: SYSTEM.md, pi/prompts/learn.md and pi/skills/adaptive-teaching/SKILL.md.", "How the web tutor teaches: web/src/keating/prompts/operational-protocol.md. It does not read the files above.", "Plans and maps: src/core/lesson-plan.ts, topics.ts and map.ts.", "Repositories and papers as lessons: shared/codebase/ and shared/papers/.", "The browser app: web/src/components/ and web/src/hooks/useKeatingAgent.tsx.", "The terminal interface: src/tui/, and src/runtime/pi.ts, which starts Pi.", "The phone app: mobile/README.md. Android has its own tools and checks."],
+        "links": [{"label": "Repository guide", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/AGENTS.md"}, {"label": "Android development", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/mobile/README.md"}, {"label": "Add a forge, a language, a game or a sound", "href": "/add-a-forge-language-game-or-sound/"}]
       },
       {
         "heading": "Verify the boundary you changed",
-        "paragraphs": ["Use the existing Bun tests for local behavior and injected model doubles for deterministic checks. Run the relevant package's tests and build. A browser interaction, a real provider exchange, a packaged desktop build, and a deployed service each need their own evidence."],
-        "code": "devenv tasks run keating:test\ndevenv tasks run keating:test-web\ndevenv tasks run keating:build",
+        "paragraphs": ["Use the existing Bun tests for local behavior, with a stand-in where a model would answer. Run the tests and the build of the package you changed. A browser interaction, a real provider exchange, a packaged desktop app and a deployed service each need their own check.", "Two traps on a fresh checkout. The web tests need the generated styles, so run bun run panda in web/ once. And three root test files ask a real model when they find a provider key in your environment, so unset your keys if you do not want to pay for a test run."],
+        "code": "(cd web && bun run panda)\ndevenv tasks run keating:test\ndevenv tasks run keating:test-web\ndevenv tasks run keating:build",
         "language": "bash",
-        "links": [{"label": "Contribution safeguards", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/AGENTS.md"}]
+        "links": [{"label": "Testing", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/docs/TESTING.md"}, {"label": "Contribution safeguards", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/AGENTS.md"}]
       }
     ]
   },
@@ -57,36 +57,36 @@
       {
         "heading": "Three responsibilities",
         "paragraphs": ["Keating separates local pedagogy, model execution, and account authority. The pedagogy layer describes and records teaching work. The runtime carries the model conversation and tools. Account services handle capabilities and privileged operations. Changing a teaching procedure should not grant it account authority or broader execution permissions."],
-        "code": "Learner interaction\n  ├─ Client: browser / terminal / native mobile\n  ├─ Teaching: prompts, skills, tools, learner artifacts\n  ├─ Execution: Pi and configured model/runtime\n  └─ Authority: explicit account capabilities and server boundaries",
+        "code": "Learner interaction\n  ├─ Client: browser / terminal / desktop / phone\n  ├─ Teaching: prompts, skills, tools, learner artifacts\n  ├─ Execution: Pi in the terminal, Flue on the web, and the model you configured\n  └─ Authority: explicit account capabilities and server boundaries",
         "language": "text",
         "links": [{"label": "Architecture safeguards", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/AGENTS.md"}]
       },
       {
         "heading": "Local pedagogy and artifacts",
-        "paragraphs": ["src/core/project.ts coordinates project-scoped work. Topic definitions, lesson-plan construction, maps, and policy invariants are locally inspectable. The CLI and Pi extension reuse this layer rather than making separate implementations of every teaching operation.", "Deterministic does not describe every operation in src/core. Animation generation, prompt evaluation, and fresh teaching experiments have explicit model boundaries. Tests inject runners, judges, and proposers at those boundaries."],
-        "links": [{"label": "Project orchestration", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/src/core/project.ts"}, {"label": "Lesson construction", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/src/core/lesson-plan.ts"}]
+        "paragraphs": ["src/core/project.ts coordinates the work of one project. Topic definitions, lesson plans, maps and the limits of the teaching policy are plain code that you can read. The CLI and the Pi extension both call this layer, so a command and a tool do the same thing.", "Rules that more than one client needs live in shared/ and packages/. shared/ holds the teaching rules, teaching experiments, codebases, papers, films about code and conversation sync. packages/learner-contracts/ says what a question, a card or a diagram is. packages/runtime-config/ holds the models, the service addresses and the spending limits. The terminal, the web app and the phone import them, so there is no second copy to keep in step. shared/ and src/ never import from web/.", "Not everything in src/core is fixed code. Animations, verification, prompt revisions and teaching experiments ask a model. Tests can put a stand-in at each of those points."],
+        "links": [{"label": "Project orchestration", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/src/core/project.ts"}, {"label": "Lesson construction", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/src/core/lesson-plan.ts"}, {"label": "Shared teaching rules", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/shared/pedagogy/policy.ts"}, {"label": "Shared contracts", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/packages/learner-contracts/src/index.ts"}, {"label": "How a repository becomes a lesson", "href": "/how-a-repository-becomes-a-lesson/"}, {"label": "How a paper becomes a lesson", "href": "/how-a-paper-becomes-a-lesson/"}]
       },
       {
         "heading": "The Pi teaching runtime",
-        "paragraphs": ["src/runtime/ selects and launches Pi. The teaching extension registers Keating's commands and tools, while pi/prompts/ and pi/skills/ supply reusable teaching instructions. The runtime can be selected through standalone-only, prefer-standalone, or embedded-only configuration.", "This structure lets Keating evolve teaching workflows without forking every model execution feature. Additional Pi packages are explicit configuration and execute with local system access; they are not isolated lesson data."],
+        "paragraphs": ["src/runtime/ selects and starts Pi. The teaching extension registers Keating's commands and tools, while pi/prompts/ and pi/skills/ supply reusable teaching instructions. The setting runtimePreference is prefer-standalone (the default), standalone-only or embedded-only.", "Two terminal hosts use the same runtime. keating shell opens Pi's own interface with Keating's extension loaded. keating tui runs Pi in the background, talks to it over RPC and draws Keating's own interface.", "This lets Keating change how it teaches without a fork of Pi. Additional Pi packages are explicit configuration and run with access to your system; they are not isolated lesson data."],
         "links": [{"label": "Runtime launcher", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/src/runtime/pi.ts"}, {"label": "Pi extension", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/src/pi/hyper-teacher/index.ts"}]
       },
       {
         "heading": "Browser execution is a separate adapter",
-        "paragraphs": ["The web client combines its agent hook with browser tool implementations. Browser-safe core types and tools need to stay aligned with root changes, but cannot import Node filesystem behavior. The shared browser runtime package provides capability routing and adapter seams for work that cannot run on a learner's device.", "Browser-only mode handles supported work locally. Host mode explicitly executes on a trusted serving machine inside a selected project root. Remote mode proxies to a configured execution service, and cloud mode routes remote-only work through the configured cloud backend. These modes have different trust and availability boundaries."],
-        "links": [{"label": "Browser runtime modes", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/README.md#serving-the-web-agent"}, {"label": "Browser tool definitions", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/web/src/keating/browser-tools.ts"}]
+        "paragraphs": ["Every typed chat on the web runs in Flue, an agent runtime that works inside the page. The tutor's tools there are written for the browser and cannot use Node's file system. The server route web/server/api/agent-runtime/config.ts reports where other work may run, and web/src/keating/agent-runtime.ts applies that in the page.", "Browser-only is the default. Commands then run in NodePod, a small Node environment inside the tab. Host mode with --allow-local-exec runs commands on the serving machine, inside the selected project root and only for a browser on that same machine. It is not a sandbox. Remote mode sends the work to an execution service that you configure. Cloud mode is reserved for a managed sandbox that is not available yet: until then the server treats --cloud as browser-only.", "packages/browser-agent-runtime is an experiment that only spikes/flue-keating uses. The web app does not import it."],
+        "links": [{"label": "Browser runtime modes", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/docs/operations.md#serving-the-web-agent"}, {"label": "Flue in the browser", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/docs/architecture/flue-browser-chat.md"}, {"label": "Browser tool definitions", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/web/src/keating/browser-tools.ts"}]
       },
       {
         "heading": "State belongs to a concrete scope",
-        "paragraphs": ["CLI output normally lives under the current workspace's .keating directory. Selected learner profiles redirect learner artifacts into profile-specific roots. Provider configuration remains project-wide, separate from learner history. Browser stores have their own origin and client boundaries; a file existing in a CLI workspace does not imply it has synchronized into a browser session."],
-        "code": ".keating/\n  outputs/plans/\n  outputs/maps/\n  outputs/verifications/\n  outputs/benchmarks/\n  outputs/traces/\n  state/\n  sessions/\n  pi-config/\n  profiles/",
+        "paragraphs": ["The CLI keeps its files in .keating, in the directory you run it from, and its settings in keating.config.json beside it. A named learner is the file .keating/profiles/<name>.json plus a folder of the same name with its own state, outputs and sessions. Provider settings stay shared by the whole project.", "The browser keeps its own databases for each site. A file in a CLI workspace does not appear in the browser by itself. Only conversations travel between devices, and only when the learner signs in."],
+        "code": "keating.config.json\n.keating/\n  outputs/plans/\n  outputs/maps/\n  outputs/verifications/\n  outputs/codebases/\n  outputs/benchmarks/\n  outputs/traces/\n  state/\n  sessions/\n  pi-config/\n  profiles/<name>.json\n  profiles/<name>/",
         "language": "text",
-        "links": [{"label": "Authoritative artifact paths", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/src/core/paths.ts"}, {"label": "Learner profiles", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/docs/learner-profiles.md"}]
+        "links": [{"label": "Authoritative artifact paths", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/src/core/paths.ts"}, {"label": "Learner profiles", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/docs/learner-profiles.md"}, {"label": "What is remembered where", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/docs/memory-and-evolution.md#what-is-remembered"}]
       },
       {
         "heading": "Teaching evolution has a fixed outer boundary",
-        "paragraphs": ["shared/evolution/ separates recorded executions, a maintained pattern wiki, immutable teaching revisions, and activation gates. A candidate changes a bounded teaching skill. It cannot rewrite the evaluator, assessment keys, tool permissions, or scoring thresholds.", "CLI and browser experiments have different runtimes, base prompts, and local stores. An accepted revision is eligible for subsequent experimental teaching sessions in that scope; it is not a globally synchronized upgrade or proof of improved human learning."],
-        "links": [{"label": "Teaching evolution design", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/docs/teaching-evolution.md"}]
+        "paragraphs": ["shared/evolution/ keeps five things apart: recorded runs, a wiki of the patterns found in them, a saved queue of candidate skills, teaching revisions that never change once they are saved, and the gates that decide which revision may be used. A candidate changes a bounded teaching skill. It cannot rewrite the evaluator, assessment keys, tool permissions, or scoring thresholds.", "CLI and browser experiments have different runtimes, base prompts, and local stores. An accepted revision is eligible for subsequent experimental teaching sessions in that scope; it is not a globally synchronized upgrade or proof of improved human learning."],
+        "links": [{"label": "Teaching evolution design", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/docs/teaching-evolution.md"}, {"label": "Memory and evolution", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/docs/memory-and-evolution.md"}]
       }
     ]
   },
@@ -113,12 +113,12 @@
       },
       {
         "heading": "Render an interaction; save an artifact when useful",
-        "paragraphs": ["The adaptive teaching skill favors inline OpenUI for learner-facing questions, study plans, concept maps, and other teaching surfaces. Questions should give the learner a meaningful action and wait for its completion. Persisted plan and map commands are for cases where a filesystem artifact is useful, rather than a prerequisite for rendering every card.", "Verification is a separate responsibility. The skill asks the teacher to consult or generate a verification checklist before factual instruction, and to keep unconfirmed claims qualified. A generated checklist must still be worked through."],
+        "paragraphs": ["The adaptive teaching skill favors inline OpenUI for learner-facing questions, study plans, concept maps, and other teaching surfaces. Questions should give the learner a meaningful action and wait for its completion. Persisted plan and map commands are for cases where a filesystem artifact is useful, rather than a prerequisite for rendering every card.", "Checking facts is a separate job. The skill asks the teacher to consult or generate a verification checklist before teaching facts, and to keep unconfirmed claims qualified. When a model is connected, the checklist arrives with the model's own verdict on each claim. No source has been consulted: treat it as a list of what to look up."],
         "links": [{"label": "OpenUI teaching guidance", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/pi/skills/adaptive-teaching/SKILL.md"}, {"label": "Verification implementation", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/src/core/verification.ts"}]
       },
       {
         "heading": "Keep improvement evidence independent",
-        "paragraphs": ["teaching-bench runs fresh training episodes with the active tutor revision. auto-improve proposes one skill and compares the candidate against the incumbent on paired validation and a sealed release holdout. Both gates must pass before the exact revision can activate. A failed or rejected proposal stays inspectable.", "The fixed gate requires independent case families, no family regression, no failed critical criterion, and the documented improvement and statistical thresholds. The holdout is consumed before execution; retries, renamed cases, or the force flag cannot renew it. The force flag only bypasses cooldown."],
+        "paragraphs": ["teaching-bench runs fresh training episodes with the active tutor revision. auto-improve proposes up to three small skills, keeps them in a queue and tests one. That candidate runs on the training cases, then against the current tutor on paired validation cases, and only if it wins there on a sealed release holdout. Both gates must pass before the exact revision can activate. A failed or rejected proposal stays inspectable.", "The fixed gate requires independent case families, no family regression, no failed critical criterion, and the documented improvement and statistical thresholds. The holdout is consumed before execution; retries, renamed cases, or the force flag cannot renew it. The force flag only bypasses cooldown."],
         "links": [{"label": "Experiment lifecycle and gates", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/docs/teaching-evolution.md"}]
       },
       {
@@ -131,6 +131,170 @@
     ]
   },
   {
+    "slug": "how-a-repository-becomes-a-lesson",
+    "title": "How a repository becomes a lesson",
+    "description": "What Keating works out from the code, what it quotes from the people who wrote it, and the few places where a model writes.",
+    "group": "Repositories and papers",
+    "sections": [
+      {
+        "heading": "Who wrote what you see",
+        "paragraphs": ["When you open a repository, most of what you see is worked out from its files, and some of it is copied from what its makers wrote. A model writes in four places only, and none of them starts by itself."],
+        "bullets": ["Worked out from the code: the index, the map, the tour, the questions with their keys, and the course. The same commit gives the same result.", "Quoted from people: what a folder is for, the reasons in the story, and the notes beside a file. A quote is copied exactly and links to where it stands.", "Guessed by Keating: some reasons are worked out from names and dates. They are shown as a guess, apart from what somebody wrote.", "Written by a model: the tutor's replies, the words of a film you ask for, the review of an answer in your own words, and a course toward a goal of your own."]
+      },
+      {
+        "heading": "Open a repository",
+        "paragraphs": ["Paste the address of a public repository on GitHub, Tangled or Radicle. Your browser asks the forge itself. There is no account to make and no token to paste, and nothing passes through Keating's server.", "The address in Keating is the forge's own address with /code/ in front of it. Links to an IP address, to localhost or to a private network are refused, so a stranger's link cannot point your browser at your own network.", "On your computer the command line also reads a folder, as it is now or as it was at any commit. It changes nothing in it, never follows a link out of it, and leaves out what git ignores."],
+        "links": [{"label": "Learn a codebase", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/docs/codebase-learning.md"}, {"label": "What works on each forge", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/docs/codebase-forges.md"}, {"label": "Addresses", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/shared/codebase/ref.ts"}, {"label": "Forges", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/shared/codebase/forge.ts"}, {"label": "Folders on your computer", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/src/core/codebase-source.ts"}]
+      },
+      {
+        "heading": "Repositories that are ready",
+        "paragraphs": ["The page at /code also lists public repositories that Keating has read in advance, three from each forge. They open at once, because the index, the tour, the questions and the course are already there. The code of a file still comes from its forge when you open it. Each repository was read at one commit, which its page names, and you can ask for a newer one.", "The list says why each one is worth reading, what it teaches, and its license. These lines were written for the list and are not worked out from the code. Everything else is made as for any other repository, without a model. The script that builds the files refuses a repository whose own license file says something else than the list."],
+        "code": "# Asks the forges the first time, and keeps what it read for the next time:\nbun scripts/build-codebase-gallery.ts\n\nbun test test/codebase-gallery.test.ts",
+        "language": "bash",
+        "links": [{"label": "The chosen repositories", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/shared/codebase/gallery.ts"}, {"label": "The script", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/scripts/build-codebase-gallery.ts"}, {"label": "Add a repository to the gallery", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/docs/codebase-learning.md#the-gallery"}]
+      },
+      {
+        "heading": "What is read, and what is left out",
+        "paragraphs": ["There are limits, because the whole lesson has to fit in a browser. A large repository is read in rounds: what the files read so far import comes first in the next round. Every group that was left out is listed with its count, so you can see what the lesson does not cover."],
+        "bullets": ["At most 1,500 files, 300 KB of one file and 30 MB of text in all.", "The finished index stays under 1.5 MB. The least important symbols of a very large repository are dropped to keep it there.", "Left out: generated and vendored files, lock files, binary files, pictures and other assets, links, submodules, and files that are too large or cannot be read."],
+        "links": [{"label": "Which files are read", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/shared/codebase/select.ts"}]
+      },
+      {
+        "heading": "The index",
+        "paragraphs": ["Everything else is built from the index. Plain functions make it, without a network and without a model: they read each file, find what it defines and imports, and join the files. The same commit and the same limits give the same index, byte for byte."],
+        "bullets": ["For a file: its language, its lines of code and of comment, how many branches it has, how much of the repository leans on it, and the first sentence of its opening comment.", "For a function, a type or a class: its lines, its signature and the first sentence of its comment.", "Between files: every import with its line, the imports that lead nowhere, the packages from outside, and which test covers which file.", "For the whole: its parts, where it starts and the line that shows it, its main paths, its cycles, and its license."],
+        "links": [{"label": "Every field of the index", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/docs/codebase-index.md"}, {"label": "Building the index", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/shared/codebase/build.ts"}, {"label": "Reading one file", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/shared/codebase/analyse/index.ts"}, {"label": "Joining the files", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/shared/codebase/link.ts"}]
+      },
+      {
+        "heading": "The map and its descriptions",
+        "paragraphs": ["The map shows the repository in levels, with at most twelve boxes on each. Every arrow stands for lines of code that you can open.", "The line that says what a folder is for comes from the people who wrote it, and names its source. Keating looks in these places in this order, and takes the first that says something:"],
+        "bullets": ["The documents at the top, such as the README or a guide for contributors, where they describe the folder.", "The folder's own README.", "The description in its package manifest.", "The opening comment of the file at its front.", "If nobody wrote anything, the line is put together from the names the folder defines and from who uses it, and says so. On the map such a box stays empty."],
+        "links": [{"label": "Descriptions", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/shared/codebase/modules.ts"}, {"label": "The map", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/shared/codebase/atlas.ts"}]
+      },
+      {
+        "heading": "Questions that the code settles",
+        "paragraphs": ["The questions ask where something is, how parts are connected, where a call leads, what a piece of code does, and what is wrong with a changed copy of it. The key is worked out from the index and the text of the files. A question without lines to prove it is dropped.", "In a bug hunt, one thing in a real piece of code is changed: a comparison, a boundary, the order of two arguments, a condition or a constant. Once the story of the project has been read, practice also asks why something was done. The right answer is what somebody wrote about that change, and the wrong ones are what people wrote about other changes. What Keating only guessed is never asked.", "Keating looks for 40 to 160 questions, by the size of the repository. A very small one yields fewer. The same index and seed give the same questions. The tutor picks practice questions from them and does not make up its own."],
+        "links": [{"label": "Questions", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/shared/codebase/questions.ts"}, {"label": "Bug hunts", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/shared/codebase/mutations.ts"}, {"label": "Checking a quote", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/shared/codebase/cite.ts"}, {"label": "Questions about reasons", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/shared/codebase/story/questions.ts"}]
+      },
+      {
+        "heading": "The course, and what counts as shown",
+        "paragraphs": ["The course has units for finding your way, following a path through the code, up to four of its main parts, the tests, and making a change. Once the history of the repository has been read, there are up to two more: why the project exists, and where it is going. Where people wrote down why the code came to be this way, other lessons quote them. A lesson takes about ten minutes. Lessons are practice, and they show nothing about what you know.", "What an answer in your own words should contain is taken from the index. The judge you chose in Settings compares your answer with it. Without a judge, you compare it yourself."],
+        "bullets": ["Only a checkpoint shows a unit. It has at least three questions that no lesson used, and you need 75 percent of them.", "Opening or searching the code, or asking the tutor during a checkpoint, turns it into practice. If you stop early, the rest counts as not known. A second try asks other questions.", "Whether you still know it is asked again after at least twelve hours. Until then the course does not claim it.", "The unit about changing the code counts as using what you know somewhere new."],
+        "links": [{"label": "Building the course", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/shared/codebase/course.ts"}, {"label": "What counts as shown", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/web/src/keating/codebase/course-progress.ts"}, {"label": "Kinds of evidence", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/shared/evidence.ts"}]
+      },
+      {
+        "heading": "Who made it, why, and where it is going",
+        "paragraphs": ["The story is made from what the project's people left in public: commits, issues, pull requests or patches, releases, decision records and recorded sessions with a coding agent. No model writes it. What could not be read is listed as a gap."],
+        "bullets": ["A quote has at most 400 characters and links to its source.", "People appear through their public work. There are no email addresses and no rankings, and bots and coding agents are told apart from people.", "Where the project is going shows which parts are active, up to six open issues that many people ask for, up to five plans its makers wrote down, and the threads of work that moved lately.", "What the project rests on is a list of the papers, standards and articles that its comments and documents refer to, each with the lines that do. A paper on that list opens in Keating too, when Keating knows its id or its address."],
+        "links": [{"label": "How the history is read", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/docs/codebase-history.md"}, {"label": "How a story is made", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/docs/codebase-story.md"}, {"label": "The code of the story", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/shared/codebase/story"}, {"label": "How a paper becomes a lesson", "href": "/how-a-paper-becomes-a-lesson/"}]
+      },
+      {
+        "heading": "Why a file is there",
+        "paragraphs": ["Beside an open file, Keating can show what people wrote about why it is there and why it changed. It looks first for what was asked for in a recorded session, then at the pull request, the commit message and the issue. A file is followed back through its earlier names.", "When nothing was written, the note says that Keating found no reason. What Keating concludes by itself is marked as its guess. The forge is not asked for any of this before you open the note."],
+        "links": [{"label": "Why notes", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/docs/codebase-history.md"}, {"label": "The readers for each forge", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/shared/codebase/why/reader.ts"}]
+      },
+      {
+        "heading": "Where a model writes",
+        "paragraphs": ["The tutor beside the code can search, read and trace the repository. It has to cite lines for what it says about the code, and a citation that does not exist is shown as broken. Text from a repository reaches the model as quoted material, never as an instruction.", "Films about the whole repository, a unit of the course or an update need no model: their words come from the tour or from the change. When you ask the tutor for a film, the model picks up to eight places and writes the words for each. The code on screen always comes from the repository.", "At /learn you can ask for a course toward a goal of your own, made from the copy on your device. A model plans it and writes its explanations. Each piece of code in them is looked up in the repository, and one that is not there is marked as Keating's own example."],
+        "links": [{"label": "Films", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/docs/code-explainers.md"}, {"label": "The tutor's tools", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/web/src/keating/codebase/tutor.ts"}, {"label": "Courses toward a goal", "href": "/courses-and-collaboration/"}]
+      },
+      {
+        "heading": "What is kept, and where",
+        "paragraphs": ["The twelve repositories you opened last stay in your browser, with their index and the text that was read. Your answers and the films you asked for stay longer, and come back when you open the repository again. None of this is uploaded."],
+        "links": [{"label": "Storage", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/web/src/keating/codebase/store.ts"}, {"label": "What leaves the device", "href": "/data-and-privacy/"}]
+      },
+      {
+        "heading": "Use it from a terminal",
+        "paragraphs": ["Every command prints what it found. All but search and why also save it as pages you can read, in .keating/outputs/codebases. With --json a command prints data and saves nothing. None of them starts a model.", "What was read from a forge is kept for an hour. GitHub answers sixty requests an hour from one network, and more when GITHUB_TOKEN holds a token. A repository with very little code gets a tour but no course and no questions. The course of a folder also tells its story, because the history lies beside the code. For a repository on a forge, run story first. The last two lines are examples: put in a commit and a file of your own."],
+        "code": "keating codebase index .\nkeating codebase tour sindresorhus/ky\nkeating codebase course sindresorhus/ky\nkeating codebase quiz https://tangled.org/bomb.sh/args --count=10\nkeating codebase story sindresorhus/ky\nkeating codebase search . \"retry\"\nkeating codebase diff . HEAD~1\nkeating codebase why src/index.ts",
+        "language": "bash",
+        "links": [{"label": "The commands", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/src/core/codebase.ts"}, {"label": "All commands", "href": "/tools-and-cli/"}]
+      },
+      {
+        "heading": "Work on this part",
+        "paragraphs": ["shared/codebase holds what reads and works out. It runs in a browser and in Node, and nothing in it calls a model. web/src/keating/codebase adds opening, storage, progress and the tutor. The tests need no network: they replay recorded answers of each forge."],
+        "code": "bun test test/codebase-questions.test.ts test/codebase-course.test.ts\ncd web && bun test src/test/codebase-course-progress.test.ts",
+        "language": "bash",
+        "links": [{"label": "Add a forge or a language", "href": "/add-a-forge-language-game-or-sound/"}, {"label": "How a paper becomes a lesson", "href": "/how-a-paper-becomes-a-lesson/"}]
+      }
+    ]
+  },
+  {
+    "slug": "how-a-paper-becomes-a-lesson",
+    "title": "How a paper becomes a lesson",
+    "description": "What Keating reads in the file, what it asks public registers, which questions quote the authors, and the few places where a model writes.",
+    "group": "Repositories and papers",
+    "sections": [
+      {
+        "heading": "Who wrote what you see",
+        "paragraphs": ["What you read is the authors' own file, laid out again so that it fits any screen. What stands around it has other sources, and the page says which."],
+        "bullets": ["Read from the file: its sections, figures, tables, equations and references. The same file gives the same result. No model is involved.", "Asked from public registers: the title, the authors, the year, the abstract and the license.", "Quoted from the authors: the passages that settle a question. Each is found again in the paper before the question can be asked.", "Written by a model beforehand: the summary, the explained words and the questions of a paper in the open index. A script found every passage they quote again on its page. At the end of 2026 no person had gone through them.", "Written by a model when you ask for it: the tutor's replies, the questions it writes while you talk, and a course toward a goal of your own."]
+      },
+      {
+        "heading": "Open a paper",
+        "paragraphs": ["Paste a link or an id. Keating knows arXiv, DOI, PubMed Central, PubMed, bioRxiv, medRxiv, OpenReview, the ACL Anthology and the address of any PDF. A file from your device works too.", "The address in Keating starts with /papers/. Both /papers/arxiv/2201.11903 and /papers/doi/10.1371/journal.pone.0120644 open a paper, and so does /papers/ followed by its link. A link to a search page, or to a site that only points to papers, is refused with a sentence that says what to paste instead."],
+        "links": [{"label": "How Keating opens a paper", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/docs/open-papers.md#how-keating-opens-a-paper"}, {"label": "Links and ids", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/shared/papers/ref.ts"}]
+      },
+      {
+        "heading": "Who is asked, and where the file comes from",
+        "paragraphs": ["Your browser asks the services below itself, and sends them only the number of the paper. When a paper cannot be fetched, the page says why and takes the file from you instead. A file that you choose never leaves your device. A PDF can have up to 40 MB and 300 pages."],
+        "bullets": ["arXiv: DataCite says what the paper is, and the PDF comes from arXiv.", "DOI and PubMed: Europe PMC and Crossref say what it is. The PDF comes from Europe PMC or from the authors' copy on arXiv, when one of them has it free to read. PubMed Central: both come from Europe PMC.", "bioRxiv, medRxiv and the ACL Anthology give a PDF to a server but not to a page of another site, so it comes through Keating's server. That route fetches from a fixed list of hosts and from nowhere else.", "OpenReview gives papers only to a person at a browser, so you choose the file.", "Any other address: Keating asks you before it fetches anything from there."],
+        "links": [{"label": "Asking each source", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/web/src/keating/papers/sources.ts"}, {"label": "Limits of the server route", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/docs/public-endpoint-security.md"}]
+      },
+      {
+        "heading": "Layout and sections",
+        "paragraphs": ["A PDF says where each letter stands, not what is a heading and what is a paragraph. Keating works that out from the positions and sizes of the letters, and puts everything in reading order. Figures, tables and displayed equations are shown as pictures of the page.", "The sections come from the file's own table of contents, or from its headings, or else each page is a section. Where the text points at a source or a figure, you can open it without losing your place. A scan has no text. You can read it, but Keating cannot quote from it or ask about it, and says so."],
+        "links": [{"label": "Layout", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/shared/papers/layout.ts"}, {"label": "Sections", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/shared/papers/sections.ts"}, {"label": "Sources and figures in the text", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/shared/papers/mentions.ts"}]
+      },
+      {
+        "heading": "Questions about any paper",
+        "paragraphs": ["For a paper that nobody has prepared, the questions come from how it is built: which section holds a sentence, in what order the sections open, and which figure shows what. The key is worked out from the text. The same paper gives the same questions every time.", "These questions show whether you read with attention. They do not show whether you understood, and the page says so."],
+        "links": [{"label": "Questions from the structure", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/shared/papers/structure.ts"}]
+      },
+      {
+        "heading": "Questions that quote the paper",
+        "paragraphs": ["A paper in the open index has a card with eight to ten questions, and words of the paper settle every one of them. An AI model wrote the first 29 cards from the text of each paper, and at the end of 2026 no person had gone through them. The page says so beside every question.", "The script that builds the index looks for each quote in the paper, notes its page, and refuses the card when a quote is not there. A line break or another hyphen does no harm. A changed word does. This catches a passage that does not exist. It does not catch an explanation that goes further than its passage, or a wrong option that could be defended."],
+        "bullets": ["One asks for a guess before you read: what did they find?", "Four to six are each settled by one passage, and come at the end of the section that holds it.", "One asks you to put the steps of the argument in order.", "One matches what the paper claims with the evidence it gives.", "One sorts what the study shows from what it leaves open."],
+        "links": [{"label": "Write a card", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/docs/open-papers.md#write-a-card"}, {"label": "Checking a card", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/shared/papers/cards.ts"}, {"label": "Finding a quote again", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/shared/papers/passage.ts"}, {"label": "Who wrote the cards", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/docs/open-papers.md#who-wrote-it"}]
+      },
+      {
+        "heading": "The guess, the reading, and what counts as shown",
+        "paragraphs": ["You write what you expect before you see the result. Then you read, and you can say the paper back in your own words. Keating keeps apart where you have been, what you said and what you answered."],
+        "bullets": ["A section whose end was on your screen counts as read, and as nothing more. Reading is never written into your learning record.", "An answer given with the paper or the tutor in view is marked as helped. It comes back sooner than one from memory.", "A round has up to six questions: first the ones that are due again, then new ones. The guess is asked only once.", "Your answers are recorded under the title of the paper, beside everything else you answered in Keating."],
+        "links": [{"label": "Progress with a paper", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/web/src/keating/papers/progress.ts"}, {"label": "Rounds of questions", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/web/src/keating/papers/practice.ts"}, {"label": "Kinds of evidence", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/shared/evidence.ts"}]
+      },
+      {
+        "heading": "Where a model writes",
+        "paragraphs": ["The tutor beside the paper can read its pages, search it and show you a passage. A paper of up to 120,000 characters is in front of it as a whole. Of a longer one it reads some pages at a time. It names the page for what it says, such as [p. 4], and you can open that page. You choose whether it asks first or answers first. The text of a paper reaches the model as quoted material, never as an instruction.", "The tutor can write a question for you. It has to quote the passage that settles it, and the question is refused when those words are not on the page it names. The question says that Keating wrote it.", "At /learn you can ask for a course toward a goal of your own about a paper. Paste its text, because Keating does not open the link there. A model plans the course and writes its explanations. Each names the passages it rests on, and you can read them beside it. Without the text the course rests on what the model knows, and says so."],
+        "links": [{"label": "The tutor's tools", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/web/src/keating/papers/tutor.ts"}, {"label": "Courses toward a goal", "href": "/courses-and-collaboration/"}]
+      },
+      {
+        "heading": "The open index",
+        "paragraphs": ["The index lists papers worth learning from, in groups. Each group is a question that its papers help to answer. At the end of 2026 it held 29 papers in ten groups. A paper can be listed only under CC BY, CC BY-SA or CC0, or when it is in the public domain. Any other paper can still be opened by its link.", "Anyone may take the index, under CC BY 4.0. It holds no paper: for each PDF it has the address, the size and a hash. The list is web/public/papers/index.json, and each paper has a folder beside it with its outline and its questions."],
+        "links": [{"label": "Open papers", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/docs/open-papers.md"}, {"label": "What the index holds", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/docs/open-papers.md#what-the-index-holds"}, {"label": "The cards", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/data/open-papers"}, {"label": "The form of each file", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/shared/papers/open-index.ts"}]
+      },
+      {
+        "heading": "Add a paper to the index",
+        "paragraphs": ["You write a card and put the paper into a group. The script asks the paper's source for its title, authors and license and fetches the PDF, prints the paper as the reader lays it out, and lists everything that is wrong with the card at once. Then it builds the files of the index. When a person writes or goes through a card, the page has to say that instead of naming the model, and the guide names the two places.", "The first three lines below do this for a card that is already there. The first one uses the network and keeps the PDF for the other two. The test at the end finds every quote of the index again, and needs no network."],
+        "code": "bun scripts/build-paper-index.ts sources murre-2015\nbun scripts/build-paper-index.ts show murre-2015\nbun scripts/build-paper-index.ts try murre-2015\n\nbun test test/papers-index.test.ts",
+        "language": "bash",
+        "links": [{"label": "Add a paper, step by step", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/docs/open-papers.md#add-a-paper"}, {"label": "The script", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/scripts/build-paper-index.ts"}]
+      },
+      {
+        "heading": "What is kept, and where",
+        "paragraphs": ["The files of the twelve papers you opened last stay in your browser. What you read, wrote and answered stays when a file goes, and comes back when you open the paper again. A paper has one record, whether you came to it by its DOI, by its arXiv number or with a file. None of this is uploaded."],
+        "links": [{"label": "Storage", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/web/src/keating/papers/store.ts"}, {"label": "What leaves the device", "href": "/data-and-privacy/"}]
+      },
+      {
+        "heading": "Work on this part",
+        "paragraphs": ["shared/papers holds what reads a file and makes questions. It fetches nothing, stores nothing and calls no model, so it runs the same in a browser, on a server and in a script. web/src/keating/papers adds opening, storage, progress and the tutor. The tests need no network."],
+        "code": "bun test test/papers-layout.test.ts test/papers-open-index.test.ts\ncd web && bun test src/test/paper-reader.test.ts src/test/paper-sources.test.ts",
+        "language": "bash",
+        "links": [{"label": "Reading a file", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/shared/papers"}, {"label": "The reader's screens", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/web/src/components/papers"}, {"label": "How a repository becomes a lesson", "href": "/how-a-repository-becomes-a-lesson/"}]
+      }
+    ]
+  },
+  {
     "slug": "tools-and-cli",
     "title": "Tools, commands, and artifacts",
     "description": "Choose the right entry point for teaching, reviewing, exporting, and running Keating.",
@@ -138,14 +302,15 @@
     "sections": [
       {
         "heading": "CLI commands and shell workflows",
-        "paragraphs": ["The keating executable handles setup, runtime launch, project operations, and artifact generation. Inside the interactive shell, slash commands expose teaching workflows and session operations. The command registry explicitly marks shell-only and CLI-only entries, so the two interfaces are related but not identical."],
-        "code": "keating setup\nkeating doctor\nkeating shell\n\n# Within the interactive shell:\n/diagnose fractions\n/learn fractions\n/quiz fractions\n/outputs",
+        "paragraphs": ["The keating program handles setup, starts teaching sessions and writes artifacts. Inside a session, slash commands start teaching workflows and show saved work. keating --help lists every command.", "The registry in src/core/commands.ts marks which commands exist only in a session and which only on the command line. The command profile and the option --profile are handled by the command line itself and are not in the registry."],
+        "bullets": ["shell and tui start a teaching session: shell in Pi's own interface, tui in Keating's.", "login, logout and auth status manage the connection to Not Organic. sync signs in to an account and keeps conversations in step between devices.", "setup, doctor, package and profile configure the project. --profile=<name> selects a learner with a history of their own.", "codebase reads a repository: index, tour, quiz, course, search, diff and why.", "explain makes a narrated film about code from an outline.", "improve proposes a change to Keating itself, and edit applies a search and replace to a source file.", "openui-diagnostics measures how interactive replies were used, from records without their content."],
+        "code": "keating setup\nkeating doctor\nkeating tui\n\n# Inside the session:\n/diagnose fractions\n/learn fractions\n/quiz fractions\n/outputs",
         "language": "bash",
         "links": [{"label": "Command registry", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/src/core/commands.ts"}]
       },
       {
         "heading": "Produce teaching artifacts",
-        "bullets": ["plan <topic>: generate a deterministic lesson plan.", "map <topic>: generate an editable Mermaid concept map.", "verify <topic>: generate a fact-checking checklist to complete before teaching.", "quiz <topic>: generate retrieval practice material.", "animate <topic>: generate a Hyperframes animation bundle; this path includes model-backed generation."],
+        "bullets": ["plan <topic>: write a lesson plan, by fixed rules.", "map <topic>: write a concept map as Mermaid source you can edit.", "verify <topic>: list the topic's claims and let the model question and judge each one, about five calls per claim. Without a provider it writes a blank checklist. Its verdicts are the model's own, not checked sources.", "quiz <topic>: write retrieval practice.", "animate <topic>: ask the model for an animated scene and save it as a bundle."],
         "paragraphs": ["Outputs are project-scoped and can be inspected independently of the conversation. The authoritative directory helpers place plans, maps, verifications, quizzes, and animations below .keating/outputs, or the selected learner profile's corresponding root."],
         "code": "keating plan derivative\nkeating map derivative\nkeating verify derivative\nkeating quiz derivative",
         "language": "bash",
@@ -153,27 +318,27 @@
       },
       {
         "heading": "Review the learner and the run",
-        "bullets": ["feedback <up|down|confused> [topic] records a feedback signal, optionally with a comment.", "learner-state shows the learner profile and session history.", "timeline shows engagement across topics; due shows topics due for review.", "policy shows the active teaching policy.", "trace [query] browses debugging traces and artifacts; /outputs browses artifacts from the shell."],
+        "bullets": ["feedback <up|down|confused> [topic] records a feedback signal, optionally with a comment.", "learner-state shows the learner profile and session history.", "timeline shows engagement across topics. due shows topics due for review. due --readiness adds a prediction of which review fits best now, in a separate report.", "policy shows the active teaching policy.", "trace [text] lists every saved artifact, newest first, or only those whose name contains the text. /outputs browses the same files from a session.", "improve history lists the proposals for Keating itself. improve accept <id> and improve reject <id> decide one."],
         "paragraphs": ["These commands expose different evidence. Engagement, subjective feedback, and quiz performance should remain distinguishable when you build downstream reports."],
         "links": [{"label": "Review and session commands", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/src/core/commands.ts"}]
       },
       {
         "heading": "Export data deliberately",
         "paragraphs": ["The CLI can export fine-tuning data and import supported fine-tune JSONL as session data. Export produces material for downstream workflows; it does not itself start model training or publish learner data. Review what is included before sharing it."],
-        "code": "keating export --finetune --source=all --format=both",
+        "code": "keating export --finetune --source=all --format=both\n\n# Example: read such a file back as session data\nkeating import --finetune ./sessions.jsonl",
         "language": "bash",
         "links": [{"label": "Export overview", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/README.md"}, {"label": "Dataset sharing design", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/docs/training-dataset-sharing.md"}]
       },
       {
         "heading": "Select an execution mode explicitly",
-        "paragraphs": ["keating web serves the production Nitro build. Browser-only mode runs supported agent work on the learner's device. Host mode is opt-in, project-root-confined trusted-machine execution; it is not a security sandbox. Remote mode connects to a separately configured execution service. Cloud mode uses the configured cloud endpoint.", "The webmcp command exposes Keating tools over Streamable HTTP. Its bind address and access boundary are separate from the normal browser application's model execution mode."],
-        "code": "keating web --browser-only-agent 3000\nkeating webmcp 3001 --host=127.0.0.1",
+        "paragraphs": ["keating web serves the production build of the web app, so build it first with keating:web-build. Browser-only mode is the default: supported work runs on the learner's device. Host mode runs commands on the serving machine once you also pass --allow-local-exec, and only for a browser on that machine. It is not a security sandbox. Remote mode uses an execution service that you set up. Cloud mode is reserved for a managed sandbox that has not opened; today --cloud behaves like browser-only.", "In every mode the server lets the app read the files of the current directory, or of the directory you name with --root. It skips .git, node_modules and whatever .gitignore names. The server listens on all network interfaces, so other machines on your network may be able to reach it. Set HOST=127.0.0.1 to keep it on your own.", "keating webmcp offers Keating's tools to other programs over MCP (Streamable HTTP). Without options it listens on 127.0.0.1, port 3928, at /mcp, answers a health check at /health and refuses requests for another host name."],
+        "code": "HOST=127.0.0.1 keating web 3000\nHOST=127.0.0.1 keating web 3000 --host --allow-local-exec --root=/path/to/project\nkeating webmcp 3928 --host=127.0.0.1",
         "language": "bash",
-        "links": [{"label": "Web runtime configuration", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/README.md#serving-the-web-agent"}, {"label": "CLI entry points", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/src/core/commands.ts"}]
+        "links": [{"label": "Web runtime configuration", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/docs/operations.md#serving-the-web-agent"}, {"label": "Options of keating web", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/src/cli/web-help.ts"}, {"label": "WebMCP server", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/src/mcp/server.ts"}]
       },
       {
         "heading": "Distinguish the improvement commands",
-        "bullets": ["bench summarizes historical recorded learner evidence and its limits.", "evolve writes unvalidated policy proposals without replacing the active policy.", "prompt-eval and prompt-evolve evaluate or revise prompt templates; prompt snapshots are diagnostics, not learner outcome evidence.", "teaching-bench executes training episodes without release holdout access.", "auto-improve runs a bounded skill proposal through independent validation and holdout gates.", "learning-check records revision-linked learner assessments separately from synthetic experiments."],
+        "bullets": ["bench summarizes historical recorded learner evidence and its limits.", "evolve writes unvalidated policy proposals without replacing the active policy.", "prompt-eval and prompt-evolve evaluate or revise prompt templates; prompt snapshots are diagnostics, not learner outcome evidence.", "teaching-bench executes training episodes without release holdout access.", "auto-improve proposes up to three small skills, tests one through the validation and holdout gates, and keeps the others for the next run.", "learning-check records revision-linked learner assessments separately from synthetic experiments."],
         "links": [{"label": "Improvement semantics", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/docs/teaching-evolution.md#commands"}]
       }
     ]
@@ -187,34 +352,85 @@
       {
         "heading": "Choose the smallest useful extension point",
         "paragraphs": ["A teaching sequence belongs in a prompt or skill when it can use existing tools. A deterministic artifact transformation belongs in the core. A new model or execution environment belongs at the runtime boundary. A new learner interaction needs a shared contract and the appropriate client renderers.", "Keeping these choices separate makes it possible to review what changed: the teaching instructions, the local algorithm, the permissions available to a model, or the experience the learner sees."],
-        "links": [{"label": "Repository responsibilities", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/AGENTS.md"}]
+        "links": [{"label": "Repository responsibilities", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/AGENTS.md"}, {"label": "Add a forge, a language, a game or a sound", "href": "/add-a-forge-language-game-or-sound/"}]
       },
       {
         "heading": "Write a teaching prompt or skill",
-        "paragraphs": ["pi/prompts/ contains workflows such as learn, diagnose, quiz, and bridge. Prompt templates carry metadata and use the topic argument in the body. pi/skills/adaptive-teaching/SKILL.md defines the broader teaching contract: diagnose, build intuition, repair misconceptions, ask for reconstruction, and probe transfer.", "Preserve the interaction pause. A generated question should wait for the learner's submitted answer rather than continuing with its own answer. Use persisted artifacts when the workflow needs durable files; use inline learner interactions for the immediate teaching turn."],
-        "links": [{"label": "Learn template", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/pi/prompts/learn.md"}, {"label": "Adaptive teaching skill", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/pi/skills/adaptive-teaching/SKILL.md"}]
+        "paragraphs": ["pi/prompts/ contains workflows such as learn, diagnose, quiz, and bridge. Prompt templates carry metadata and use the topic argument in the body. pi/skills/adaptive-teaching/SKILL.md defines the broader teaching contract: diagnose, build intuition, repair misconceptions, ask for reconstruction, and probe transfer.", "These files teach the terminal only. The web tutor has its own instructions in web/src/keating/prompts/operational-protocol.md, and its persona in web/src/keating/persona.ts. The terminal's base prompt is SYSTEM.md. A change to the teaching contract usually needs all three.", "Preserve the interaction pause. A generated question should wait for the learner's submitted answer rather than continuing with its own answer. Use persisted artifacts when the workflow needs durable files; use inline learner interactions for the immediate teaching turn."],
+        "links": [{"label": "Learn template", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/pi/prompts/learn.md"}, {"label": "Adaptive teaching skill", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/pi/skills/adaptive-teaching/SKILL.md"}, {"label": "The web tutor's instructions", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/web/src/keating/prompts/operational-protocol.md"}, {"label": "The terminal's base prompt", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/SYSTEM.md"}]
       },
       {
         "heading": "Add a command or artifact tool",
-        "paragraphs": ["Implement reusable artifact behavior in src/core/, connect project filesystem work through src/core/project.ts, and expose the operation through the CLI or Pi extension as appropriate. Update src/core/commands.ts when the command name, arguments, description, or supported surface changes; it drives generated help.", "Keep root TypeScript imports compatible with NodeNext and use .js import extensions. Check browser-safe types and browser tool implementations when changing a shared core shape. Avoid introducing Node filesystem imports into browser paths."],
-        "links": [{"label": "Command specifications", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/src/core/commands.ts"}, {"label": "Project adapter", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/src/core/project.ts"}, {"label": "Browser tools", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/web/src/keating/browser-tools.ts"}]
+        "paragraphs": ["Put reusable artifact behavior in src/core/, connect it to the project's files through src/core/project.ts, and offer it through the CLI or the Pi extension. src/core/commands.ts drives the command list in help and in the shell header. The dispatcher (src/cli/main.ts), the Pi registration (src/pi/hyper-teacher/index.ts) and the commands of the terminal interface (src/tui/host/flows/commands.ts) are separate, so change each one that offers the command.", "Put a rule that more than one client needs in shared/ or packages/learner-contracts/, without Node imports, and let src/core and web/src/keating both import it. The phone app imports web/src/keating/core.ts, so a change there reaches phones as well. Root TypeScript uses NodeNext, with .js in its import paths.", "A browser tool lives in web/src/keating/browser-tools/. Give its name a place in TOOL_REGISTRATION_ORDER in web/src/keating/browser-tools.ts, or it comes last. The web tutor has no plan, map or verify tool: those are commands, and tools of the terminal and of WebMCP.", "What the model may do differs between the two terminal hosts. In keating shell it may read, search, edit and run commands. In keating tui it may only read and search. src/runtime/tool-policy.ts holds both lists."],
+        "links": [{"label": "Command specifications", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/src/core/commands.ts"}, {"label": "Project adapter", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/src/core/project.ts"}, {"label": "Browser tools", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/web/src/keating/browser-tools.ts"}, {"label": "Tools per terminal host", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/src/runtime/tool-policy.ts"}]
       },
       {
         "heading": "Load a Pi package explicitly",
-        "paragraphs": ["Keating supports configured Pi package sources. The package command records additions in Keating's configuration and the runtime synchronizes them into its isolated Pi settings directory when launching. Use the package list to inspect what will load.", "Pi extensions and skills can execute with local system access. Treat adding a package as installing code with that authority, and review its source and requirements before using it with learner data."],
+        "paragraphs": ["Keating supports configured Pi package sources. The package command records additions in Keating's configuration and the runtime synchronizes them into its isolated Pi settings directory when launching. Use the package list to inspect what will load.", "The extension of a package loads in keating shell. keating tui runs Keating's own extension only, so there you get a package's skills and prompts but not its extension.", "Pi extensions and skills can execute with local system access. Treat adding a package as installing code with that authority, and review its source and requirements before using it with learner data."],
         "code": "keating package recommended\nkeating package list\nkeating package add npm:pi-subagents\nkeating shell\n\n# Equivalent shell management:\n/packages list",
         "language": "bash",
         "links": [{"label": "Package configuration", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/src/core/pi-packages.ts"}, {"label": "Runtime package loading", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/src/runtime/pi.ts"}]
       },
       {
         "heading": "Keep interaction contracts portable",
-        "paragraphs": ["A shared learner interaction affects more than its web component. Check the learner contracts, source mappers, web and mobile renderers, terminal consumer, storage and action handling, and representative fixtures. Update generated runtime files when their source contract changes.", "Client differences should be explicit. A native mobile storage boundary, a terminal interaction, and a browser sandbox capability are not interchangeable merely because they use the same learner-facing concept."],
+        "paragraphs": ["A shared learner interaction affects more than its web component. Check the learner contracts, source mappers, web and mobile renderers, terminal consumer, storage and action handling, and representative fixtures. One generated copy matters here: after a change in src/core, shared, pi/prompts or web/src/keating, run keating:generate-nodepod-boot and commit the two nodepod-boot files it writes. The web build refuses stale ones.", "Client differences should be explicit. A native mobile storage boundary, a terminal interaction, and a browser sandbox capability are not interchangeable merely because they use the same learner-facing concept."],
         "links": [{"label": "Shared contract safeguards", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/AGENTS.md"}, {"label": "OpenUI and terminal architecture", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/docs/openui-opentui-architecture.md"}]
       },
       {
         "heading": "Test the invariant, then the real boundary",
         "paragraphs": ["Use Bun tests and existing fixtures for behavior that can be deterministic. Keep policy scalars within zero and one, practice counts integral from one to five, and weights normalized. Exercise domain-specific phases when you change lesson construction. Inject model runners and judges so the local suite does not depend on a hosted provider.", "Model execution, browser behavior, packaging, and deployment need their own checks. Report which boundary a check exercised. Prompt evolution writes reports and evolved snapshots without silently replacing checked-in templates; activating a teaching revision still requires its independent evidence gates."],
         "links": [{"label": "Development safeguards", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/AGENTS.md"}, {"label": "Teaching revision validation", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/docs/teaching-evolution.md"}]
+      }
+    ]
+  },
+  {
+    "slug": "add-a-forge-language-game-or-sound",
+    "title": "Add a forge, a language, a game or a sound",
+    "description": "Which files to change, in what order, and which tests prove that it works.",
+    "group": "Build",
+    "sections": [
+      {
+        "heading": "How these four are built",
+        "paragraphs": ["Each of them has one place where you register it. After that the compiler points at most of the tables that need a row, and a test at the rest. The lists below are in the order that works best, and name what neither of them finds.", "Work with single test files while you build. Run the whole suites at the end. None of the tests named here needs a network, a model or a key."]
+      },
+      {
+        "heading": "Add a forge",
+        "paragraphs": ["A forge is a place that hosts repositories. Keating reads GitHub, Tangled and Radicle. shared/codebase/forge.ts is the one place that knows how they differ, so no screen and no command has to ask which one it is dealing with."],
+        "bullets": ["Add its name to FORGE_KINDS in shared/codebase/types.ts. The compiler now shows you the tables without a row for it.", "Teach shared/codebase/ref.ts its links: its hosts, what the parts of its addresses mean, and what a valid name looks like.", "Write its source, a file that returns a RepoSource. For a forge that hands out archives, createArchiveSource in servers.ts needs five functions: find the commit, fetch the archive, fetch one file, list the commits, and read a change.", "In forge.ts, give it a row in FORGES, a case in createRepoSource and one in forgeLink.", "In the web app it needs words for a repository that is not there (MISSING in web/src/keating/codebase/library.ts) and a mark (web/src/components/codebase/ForgeMark.tsx).", "If a visitor can read its past in a few requests, write a HistoryReader for the story and a WhyReader for the notes beside a file. story/reader.ts and why/reader.ts choose between them. Whatever they cannot read has to be said as a gap.", "Record a few real answers once in test/fixtures/codebase and replay them in the tests. Cover what is missing, what is slow, what is broken, and how many requests each thing takes.", "Then open a repository in a real browser. A forge can refuse to answer pages of other sites, and no test can show that."],
+        "code": "bun test test/codebase-ref.test.ts test/codebase-forge.test.ts test/codebase-tangled.test.ts\ncd web && bun test src/test/codebase-forges.test.ts",
+        "language": "bash",
+        "links": [{"label": "Add another forge, step by step", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/docs/codebase-forges.md#add-another-forge"}, {"label": "How the history is read", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/docs/codebase-history.md"}, {"label": "Forges", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/shared/codebase/forge.ts"}]
+      },
+      {
+        "heading": "Add a programming language",
+        "paragraphs": ["Keating finds definitions and imports in 17 languages. A file in any other language can still be opened and searched, but the map draws no arrows for it and no question asks about its functions."],
+        "bullets": ["In shared/codebase/classify.ts, say which file endings, file names and first lines belong to it, and add it to ANALYSED_LANGUAGES.", "In lex.ts, describe its comments and strings, so that a bracket inside a string is never taken for code.", "In analyse, write a function that takes the text of a file and returns what it defines, what it imports, and the line where a program starts. Register it under ANALYSERS in analyse/index.ts, and say in BRANCHES what counts as a branch.", "In resolve.ts, say which file an import leads to and which names belong to the standard library. link.ts, entry-points.ts and mutations.ts hold the few other rules that differ from language to language.", "Give it a name that people read: LANGUAGE_NAMES in tour.ts and LANGUAGES in web/src/components/codebase/labels.ts. shared/code-highlight colors it, if it knows a grammar for it.", "Put a sample beside the others in test/fixtures/codebase/languages, named like go.go.txt. The first line below writes its outline. Read that outline line by line before you commit it, because from then on it is what the test compares with."],
+        "code": "UPDATE_OUTLINES=1 bun test test/codebase-analyse.test.ts\nbun test test/codebase-analyse.test.ts test/codebase-lex.test.ts test/codebase-classify.test.ts test/codebase-link.test.ts",
+        "language": "bash",
+        "links": [{"label": "Analysers", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/shared/codebase/analyse/index.ts"}, {"label": "Languages by file name", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/shared/codebase/classify.ts"}, {"label": "Imports", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/shared/codebase/resolve.ts"}, {"label": "Films of code", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/docs/code-explainers.md"}]
+      },
+      {
+        "heading": "Add a study game",
+        "paragraphs": ["A study game is a set of rules and a board that draws them. Every game gets the same thing to play with, a GameContent: choices, pairs, steps in order, statements and changed lines, each with the place where it was taught. A chat, a deck, a repository or a demo provides it, so a new game brings no content of its own.", "Recess, the flight through a chat, has an engine of its own in web/src/components/recess and is not made this way."],
+        "bullets": ["Add its id to ArcadeGameId in web/src/keating/arcade/session.ts.", "Write its rules as plain functions beside trace.ts, misprint.ts and bookmoth.ts: what a move does, when a lesson holds enough for a round, and the summary at the end.", "Write its board in web/src/components/arcade. The stage gives it the content and a seed, and owns the start, the pause and the clock. The board has to work with the keyboard, without a clock and without motion, and read its judgments out to a screen reader.", "Register it where the compiler tells you: the catalogue, the picture, the board, the lives it counts, what to ask the tutor for when a lesson is too thin, and how much content is plenty.", "The compiler does not find the rest. Add its description to ARCADE_GAMES and its own case to gameFit, both in catalog.ts, and its id to the lists of games in recommend.ts and Arcade.tsx.", "Say honestly what it trains. record.ts turns the answers into question checks or card reviews, as a quiz does. A demo records nothing.", "Draw its picture for the hub in vignettes.tsx. A painted cover from web/public/games/arcade lies over the drawing once it has loaded, so a missing cover breaks nothing. Every painting is listed in a manifest with the prompt it was made from, its size and its hash. web/scripts/build-game-art.mjs writes the manifest, and arcade-art.test.ts checks each folder that it names."],
+        "code": "cd web\nbun test src/test/arcade-content.test.ts src/test/arcade-record.test.ts src/test/arcade-misprint.test.ts src/test/arcade-art.test.ts\n\n# In a real browser, with Chromium installed:\nbun test src/test/arcade-play.browser.test.ts",
+        "language": "bash",
+        "links": [{"label": "What a game is fed", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/web/src/keating/arcade/content.ts"}, {"label": "The catalogue", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/web/src/keating/arcade/catalog.ts"}, {"label": "What the stage gives a board", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/web/src/components/arcade/board.ts"}, {"label": "What a result records", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/web/src/keating/arcade/record.ts"}]
+      },
+      {
+        "heading": "Add a sound",
+        "paragraphs": ["A surface that has something to announce calls playCue with a name, such as quiz.correct, and never touches audio. The catalogue decides what the name sounds like. A name that it does not know falls back to its family, so a call is safe before its sound exists."],
+        "bullets": ["Read the rules first. Every note is in one key, a sound only repeats what the screen already says, and nothing plays before the learner has touched the page.", "Call playCue where the thing happens.", "Add the name to CUES in web/src/keating/sound/catalogue.ts. Build it from the recordings and synthesized sounds that are there: its category, its level, and its layers. Mark it essential only if a learner who keeps few sounds still needs it.", "Run the browser test. It measures every cue and reports one that is too loud or too quiet. The level in the catalogue puts it right.", "Only when nothing fits, add an entry to web/scripts/generate-sounds.mjs. Making a recording calls paid services. With --dry-run it shows what it would make, and the price."],
+        "code": "cd web\nbun test src/test/sound-catalogue.test.ts src/test/sound-player.test.ts\n\n# In a real browser, with Chromium installed:\nbun test src/test/sound-cues.browser.test.ts",
+        "language": "bash",
+        "links": [{"label": "Sound identity", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/docs/design/sound-identity.md"}, {"label": "The call", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/web/src/keating/sound/cue.ts"}, {"label": "The catalogue", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/web/src/keating/sound/catalogue.ts"}]
+      },
+      {
+        "heading": "Finish the change",
+        "paragraphs": ["Look at the result on a narrow screen, in the dark theme, with reduced motion and with the keyboard alone. Then run the root and web suites, and describe in the pull request what you tried by hand. If the new thing changes what a learner is told about their own work, say what it shows and what it does not."],
+        "code": "devenv tasks run keating:test\ndevenv tasks run keating:test-web",
+        "language": "bash",
+        "links": [{"label": "Contributing", "href": "/contributing/"}, {"label": "How a repository becomes a lesson", "href": "/how-a-repository-becomes-a-lesson/"}, {"label": "How a paper becomes a lesson", "href": "/how-a-paper-becomes-a-lesson/"}]
       }
     ]
   }

@@ -23,6 +23,9 @@
 /* One-shot gestures settle into their final pose, including with motion disabled. */
 .keating-bot[data-state="success"], .keating-bot[data-state="sitting"], .keating-bot[data-state="flipping"] { --keating-bot-rest-x: 100%; --keating-bot-rest-y: 100%; }
 /* He is a rigid machine. Every movement is an authored pose held for a beat, so nothing here sways, stretches or tilts him. */
+/* The clear space above a hat must not take the presses meant for what stands there. In the chat he is picked up by hand. */
+.keating-bot__sprite { pointer-events: none; }
+.chat-mascot-perch__bot .keating-bot__sprite { pointer-events: auto; }
 .keating-bot[data-animated="true"] .keating-bot__sprite { animation: keating-bot-idle 6s steps(1, end) infinite; }
 .keating-bot[data-animated="true"][data-state="listening"] .keating-bot__sprite { animation: keating-bot-listening 3.2s steps(1, end) infinite; }
 .keating-bot[data-animated="true"][data-state="thinking"] .keating-bot__sprite { animation: keating-bot-thinking 3.6s steps(1, end) infinite; }

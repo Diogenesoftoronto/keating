@@ -89,6 +89,12 @@ describe("Tangled source", () => {
     expect((await file.source.describe()).subpath).toBe("");
   });
 
+  test("keeps addresses out of the list of commits", async () => {
+    const sent = commit(SHA);
+    Object.assign(sent.json.commits[0]!, { message: "Fix it for ada@example.org", author: { name: "ada@example.org", when: "2026-01-02T03:04:05+02:00" } });
+    expect(await open({ [commits(SHA, 1)]: sent }, byId).source.listCommits!(1)).toMatchObject([{ subject: "Fix it for …", author: null }]);
+  });
+
   test("says what is missing: the account, the repository, the branch, the folder or the file", async () => {
     const said = async (target: Partial<TangledTarget>, work: (source: RepoSource) => Promise<unknown> = (source) => source.describe()) => { const { detail, message } = await failure(work(open({}, target).source)); return [detail, message]; };
     expect(await said({ owner: "nobody.example.net" })).toEqual([{ code: "not_found", what: "repository" }, "Nobody on Tangled is called nobody.example.net."]);
@@ -101,6 +107,16 @@ describe("Tangled source", () => {
     expect((await failure(empty.source.describe())).message).toBe("bomb.sh/args has no commits yet.");
   });
 
+  test("does not wait for the end of an error page that has none", async () => {
+    let sent = 0;
+    const endless = () => new Response(new ReadableStream({ pull(stream) { sent += 1; stream.enqueue(new Uint8Array(16 * 1024).fill(32)); } }), { status: 404 });
+    const { fetch } = replay(replies());
+    const source = createTangledSource({ owner: "bomb.sh", repo: "args" }, { fetch: async (url, init) => /org\.tangled\.(?:temp\.)?git\./.test(url) ? endless() : fetch(url, init) });
+    expect((await failure(source.describe())).detail).toEqual({ code: "not_found", what: "ref" });
+    // Of each of the two servers a little more than 64 kB.
+    expect(sent).toBeLessThan(20);
+  });
+
   test("reads from the repository's own knot when the API cannot answer", async () => {
     for (const reply of [new TypeError("offline"), { status: 503 }, refused("RepoNotFound"), { status: 429 }]) {
       const { source, asked } = open(noGit(reply));
@@ -111,6 +127,14 @@ describe("Tangled source", () => {
       // The knot answered last, so it is asked first from then on.
       expect(asked.filter((url) => url.includes("getArchive"))).toHaveLength(1);
     }
+  });
+
+  test("lets no knot send a question on to another address", async () => {
+    const { fetch } = replay({ ...replies(), ...noGit(new TypeError("offline")) });
+    const sent = new Map<string, string | undefined>();
+    const source = createTangledSource({ owner: "bomb.sh", repo: "args" }, { fetch: (url, init) => { sent.set(new URL(url).host, init?.redirect); return fetch(url, init); } });
+    await source.listFiles();
+    expect([...sent]).toEqual([["api.tangled.org", undefined], ["knot1.tangled.sh", "error"]]);
   });
 
   test("names the server that failed when neither can answer", async () => {

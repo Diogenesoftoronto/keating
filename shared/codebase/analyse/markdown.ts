@@ -1,7 +1,7 @@
 /** Markdown and reStructuredText: headings are symbols, each covering the text up to the next heading of its own level or above. */
 import { splitLines } from "../lex.js";
 import type { IndexedSymbol } from "../types.js";
-import { clip, firstSentence, MAX_PROSE, plainWords, type FileFacts } from "./source-text.js";
+import { clip, firstSentence, MAX_PROSE, plainWords, withoutTags, type FileFacts } from "./source-text.js";
 
 export interface Heading {
   title: string;
@@ -111,9 +111,17 @@ export function proseParagraphs(text: string, limit: number): Paragraph[] {
     // A row of links is navigation, not a description.
     if (words && /[.!?:]|\w+\s+\w+\s+\w+\s+\w+/.test(words) && !/^(?:[^.]{1,40}[|•·]){2}/.test(words)) found.push({ words, startLine, endLine: after });
   };
+  /** Whether a quoted line or two are the motto that many projects have under their title, and not a note, a poem or somebody's words. */
+  const isMotto = (at: number) => {
+    const isQuoted = (row: number) => /^\s{0,3}>/.test(lines[row] ?? "");
+    if (found.length || !isQuoted(at)) return false;
+    const first = isQuoted(at - 1) ? at - 1 : at;
+    return !isQuoted(first - 1) && !isQuoted(first + 2) && /^\s*>\s*(?!(?:note|warning|tip|important|caution|info)\b)[^\s>[!"'“”*_]/i.test(lines[first]!);
+  };
   for (let at = 0; at < lines.length && found.length < limit; at += 1) {
-    const line = lines[at]!.slice(0, MAX_PROSE).trim();
-    const words = plainWords(line.replace(/<\/?[a-z][^>]*>/gi, " "));
+    const written = lines[at]!.slice(0, MAX_PROSE).trim();
+    const line = isMotto(at) ? written.replace(/^>\s*/, "") : written;
+    const words = plainWords(withoutTags(line));
     const isPlain = isProse[at] && /[A-Za-zÀ-￿]{2}/.test(words) && !NOT_PROSE.test(line) && !/^ {0,3}(?:=+|-{2,}|~{3,})\s*$/.test(lines[at + 1] ?? "")
       && (paragraph.length > 0 || !/^\s{2,}/.test(lines[at]!) || line.startsWith("<"));
     if (isPlain) paragraph.push(words); else close(at);

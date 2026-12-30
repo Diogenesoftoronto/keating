@@ -1,0 +1,61 @@
+/// What a tutor, or the learner, does in the workspace: a folder of the learner's own. The names of the operations
+/// and the shape of their answers are those of every Keating desktop app (`desktop/contract/cases`).
+namespace keating
+
+const DIFF_TIMEOUT_MS: u64 = 30_000
+
+/// One thing to do in the workspace. `payload` is what a tutor wrote, so nothing in it is taken for granted.
+pub struct Errand { id: str, operation: str, payload: std.json.Value }
+
+/// Finds the workspace, and makes it on the first start.
+pub fn open_workspace(data: str, move environment: Vec<(str, str)>) -> Workspace needs { std.sys.Fs } fails { std.sys.IoError } {
+    let folder = std.path.join(data, "workspace")
+    make_private_folder(folder)?
+    Workspace { root: std.sys.Fs.resolve(folder)?, environment }
+}
+
+/// Does one errand. `.None` when the answer follows from the program that it started or stopped.
+priv fn do_errand(w: Workspace, errand: Errand, programs: std.sync.Mutex<Programs>, orders: std.sync.Channel<ProgramOrder>) -> Option<str> needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { Refused, std.sys.IoError } {
+    let payload = payload_object(.Some(errand.payload))?
+    let root = w.root
+    let text = match errand.operation {
+        "runtime.ping" => "{\"ok\":true,\"projectRoot\":${json_text(root)},\"kind\":\"desktop-native\",\"timestamp\":${std.sys.Clock.wall().ns / 1_000_000}}",
+        "fs.list" => list_folder(root, payload)?,
+        "fs.read" => read_file(root, payload)?,
+        "fs.write" => write_file(root, payload)?,
+        "fs.edit" => edit_file(root, payload)?,
+        "fs.mkdir" => make_folder(root, payload)?,
+        "fs.delete" => delete_entry(root, payload)?,
+        "process.list" | "process.poll" | "process.write" | "process.stop" => {
+            let now = std.sys.Clock.now()
+            return programs.with { all => all.answer(errand.id, errand.operation, payload, now)? }
+        },
+        "shell.exec" | "process.start" => {
+            let _ = orders.send(prepare_program(w, programs, errand.id, payload, errand.operation == "process.start")?)
+            return .None
+        },
+        "source.diff" => {
+            let place = shown_path(root, workspace_path(root, payload.get_view("path"), true)?)
+            let where_ = if place.is_empty() { "." } else { place }
+            let diff = std.json.Value.parse("{\"command\":\"git\",\"args\":[\"diff\",\"--no-ext-diff\",\"--no-textconv\",\"--\",${json_text(where_)}],\"timeoutMs\":$DIFF_TIMEOUT_MS}") ?? .Null
+            let _ = orders.send(prepare_program(w, programs, errand.id, diff, false)?)
+            return .None
+        },
+        _ => fail Refused { message: "Unsupported native operation." },
+    }
+    .Some(text)
+}
+
+/// Does one errand after the other until no more can come.
+pub fn run_errands(w: Workspace, errands: std.sync.Channel<Errand>, programs: std.sync.Mutex<Programs>, orders: std.sync.Channel<ProgramOrder>, news: std.sync.Channel<News>) needs { std.sys.Fs, std.sys.Clock, std.sys.Random, Window } {
+    while (try errands.recv()).ok() is .Some(errand) {
+        let (answer, problem) = try {
+            let .Some(result) = do_errand(w, errand, programs, orders)? else { continue }
+            (result, "")
+        } catch {
+            Refused { message } => ("", message),
+            std.sys.IoError { path, kind } => ("", refusal(std.sys.IoError { path, kind }).message),
+        }
+        tell(news, .Answered { errand: errand.id.clone(), answer, problem })
+    }
+}

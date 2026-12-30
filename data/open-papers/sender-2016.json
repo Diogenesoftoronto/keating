@@ -1,0 +1,202 @@
+{
+  "key": "doi:10.1371/journal.pbio.1002533",
+  "field": "Human biology",
+  "level": 1,
+  "summary": "How many cells are you made of, and how many bacteria live with them? Published totals differ by orders of magnitude, and few rest on any measurement. Nobody can count them one by one. Three researchers rebuild both numbers for a standard adult man from published data, showing each step and how unsure it is.",
+  "before": [
+    "What a power of ten is, so that a million million makes sense",
+    "That a number per litre times a volume in litres gives a total"
+  ],
+  "after": [
+    "How to estimate a total from how crowded something is and how much room it takes",
+    "Why counting cells and weighing them give very different pictures of a body",
+    "How a rough sum can check a detailed count",
+    "Where these estimates could still be wrong"
+  ],
+  "about": {
+    "who": "Ron Sender, Shai Fuchs and Ron Milo worked at the Weizmann Institute of Science in Israel. Fuchs later moved to Toronto.",
+    "why": "The claim that our bacteria outnumber our cells ten to one had been repeated until it passed for common knowledge. The authors wanted estimates of both numbers with every source and step written down, and a range of uncertainty."
+  },
+  "sections": {
+    "Introduction": "Says why the familiar numbers need checking, and who the standard man is.",
+    "Results": "Traces the old bacteria figure, counts again, counts human cells by type, checks them against body mass, and compares groups of people.",
+    "Discussion": "Says which gaps in knowledge remain and why the numbers are worth getting right."
+  },
+  "terms": [
+    { "term": "order of magnitude", "meaning": "The rough size of a number, to the nearest power of ten." },
+    { "term": "Fermi problems", "meaning": "Rough estimates built from a few simple assumptions multiplied together." },
+    { "term": "reference man", "meaning": "A standard man used for such sums: 20 to 30 years old, 70 kg and 170 cm." },
+    { "term": "microbiota", "meaning": "The community of microbes that lives in and on a body." },
+    { "term": "hematopoietic lineage", "meaning": "The cells that come from the blood-forming cells, among them red cells and platelets." },
+    { "term": "coefficient of variation", "meaning": "The spread of a value as a share of its average. Shortened to CV." },
+    { "term": "nucleated", "meaning": "Having a nucleus, the part of a cell that holds its chromosomes." }
+  ],
+  "figures": {
+    "Table 1": "For each organ, look at how dense the bacteria are and also how big the space is.",
+    "Box 1": "See how measurements made in different ways are brought to one volume for one standard man.",
+    "Figure 1": "A two-number estimate. Notice how rough each number is allowed to be.",
+    "Figure 2": "The area of each patch shows how many cells there are, not how big they are.",
+    "Figure 3": "Compare the upper and lower bar, one cell type at a time.",
+    "Table 3": "See which quantities change from one group of people to another, and by how much."
+  },
+  "questions": [
+    {
+      "id": "guess",
+      "kind": "predict",
+      "ask": "A much repeated claim says the bacteria in your body outnumber your own cells ten to one. What do you expect a careful new count to show?",
+      "options": [
+        "About one bacterium for each human cell",
+        "About ten bacteria for each cell, as claimed",
+        "About a hundred bacteria for each human cell",
+        "About one bacterium for every ten human cells"
+      ],
+      "why": "The new estimates of the two totals are of the same size. The old figure of bacteria was too high, and the ratio depends on which of our own cells are counted.",
+      "quotes": ["showing that the number of bacteria in the body is actually of the same order as the number of human cells"]
+    },
+    {
+      "id": "volume",
+      "kind": "passage",
+      "ask": "The old sum took the density of bacteria in gut content and multiplied it by one litre of gut. What was the main fault?",
+      "options": [
+        "Only the colon is that crowded, and it holds less than a litre",
+        "Gut content weighs far more per litre than the sum allowed for",
+        "The mouth and skin, which hold most bacteria, were left out",
+        "Bacteria die so fast that a density cannot be turned into a total"
+      ],
+      "why": "The parts before the colon add almost nothing, so the dense value applies to the colon alone, about 0.4 litres. Mouth and skin hold far fewer.",
+      "quotes": [
+        "the parts of the alimentary tract proximal to the colon contain a negligible number of bacteria in comparison to the colon content",
+        "we integrated data sources on the volume of the colon to arrive at 0.4 L."
+      ]
+    },
+    {
+      "id": "red-cells",
+      "kind": "passage",
+      "ask": "You want to estimate a person’s red blood cells without counting them all. Which two quantities do you need?",
+      "options": [
+        "The volume of blood and the number of red cells in each litre",
+        "The mass of the body and the mass of a typical cell",
+        "The length of the blood vessels and the width of a red cell",
+        "The volume of bone marrow and the number of cells it holds"
+      ],
+      "why": "How crowded times how much room. A routine blood test gives the first of these for anyone. The mass of an average cell gives only a rough figure for all cells together.",
+      "quotes": ["Calculation of the number of red blood cells was made by taking an average blood volume of 4.9 L (SEM 1.6%, CV 9%) multiplied by a mean RBC count"]
+    },
+    {
+      "id": "mass",
+      "kind": "passage",
+      "ask": "Red blood cells make up most of the count, yet fat and muscle cells make up most of the cell mass. How can both be true?",
+      "options": [
+        "Red cells are tiny, while fat and muscle cells are very large",
+        "Red cells have no nucleus, so their mass is left out of the sum",
+        "Fat and muscle cells are so many that they outnumber red cells",
+        "Most of the mass of fat and muscle lies outside their cells"
+      ],
+      "why": "A red cell is among the smallest cells in the body. A few very large cells can outweigh a great crowd of small ones. The mass given for cells already leaves out what lies between them.",
+      "quotes": [
+        "the smallest cell types in the human body",
+        "75% of total cell mass is composed of two cell types, fat cells (adipocytes) and muscle cells (myocytes), both large cells"
+      ]
+    },
+    {
+      "id": "nucleus",
+      "kind": "passage",
+      "ask": "A textbook counts only human cells that have a nucleus, and reports about ten bacteria for each. How should you judge this?",
+      "options": [
+        "It follows from leaving out red cells, a choice of definition",
+        "It shows that the new count of bacteria must be wrong",
+        "It cannot be right, as nearly all human cells have a nucleus",
+        "It repeats the old estimate, reached from the very same numbers"
+      ],
+      "why": "Red cells are the bulk of our cells and have no nucleus. Leaving them out raises the ratio. The authors count them, but call it a question of what one means by a cell. The old estimate used other numbers.",
+      "quotes": [
+        "This is because the dominant population of non-nucleated red blood cells is not included in the calculation.",
+        "seems to be a question of definition."
+      ]
+    },
+    {
+      "id": "stool",
+      "kind": "passage",
+      "ask": "Which new measurement would do most to firm up the count of bacteria?",
+      "options": [
+        "How dense bacteria are inside the colon itself, along its length",
+        "How many kinds of bacteria live on the skin of different people",
+        "How many genes the bacteria of the colon carry between them",
+        "How heavy a single bacterium from the mouth is when it is wet"
+      ],
+      "why": "The count uses the density found in stool to stand for the whole colon, where it changes from one end to the other. The authors call this the biggest gap.",
+      "quotes": ["The biggest knowledge gap we find is how realistic is the usage of the measured fecal bacteria density to represent also the average bacteria density in the colon."]
+    },
+    {
+      "id": "groups",
+      "kind": "passage",
+      "ask": "To compare women, children and old people with the standard man, the authors follow only a handful of quantities. Why is that enough?",
+      "options": [
+        "Colon bacteria and red cells dominate the two totals",
+        "All other cells are the same in number in every person",
+        "Body mass alone decides both totals in every group",
+        "Studies of other quantities disagree too much to be used"
+      ],
+      "why": "Whatever changes those two main terms changes the ratio. Smaller terms can differ between people without moving it much.",
+      "quotes": ["These are the governing parameters due to the dominating contribution of the colonic bacteria and RBC count to the total bacterial and human cell counts, respectively."]
+    },
+    {
+      "id": "argument",
+      "kind": "argument",
+      "ask": "Put the argument about the ratio in order.",
+      "steps": [
+        "A much quoted number of bacteria rests on a very short rough sum",
+        "That sum spread the density of bacteria over a litre of gut",
+        "But only the colon is so crowded, so only its content should be used",
+        "That lowers the count of bacteria, while the human cells are counted again",
+        "So the two totals turn out alike in size, not ten to one"
+      ],
+      "why": "Find where the old number came from, then the assumption inside it, then why it fails, then redo the sums and compare.",
+      "quotes": [
+        "consists of a sentence-long “derivation,” which assumes the volume of the alimentary tract to be 1 liter",
+        "Within the alimentary tract, the colon is the only substantial contributor to the total bacterial population",
+        "should replace the 10:1 or 100:1 values that are stated in the literature until more accurate measurements become available."
+      ]
+    },
+    {
+      "id": "evidence",
+      "kind": "claims",
+      "ask": "Match each conclusion with what supports it.",
+      "pairs": [
+        ["Other organs barely change the bacteria total", "The colon holds at least a hundred times more than any of them"],
+        ["The colon holds about 0.4 litres", "Scans and older studies agree, and the flow of stool is consistent"],
+        ["Glial cells had been overcounted", "A newer study finds about one for each neuron, not ten"],
+        ["No great mass of cells has been missed", "The counted cells add up well to the expected body mass"]
+      ],
+      "why": "Each rests on a different kind of check: comparing organs, agreement of methods, a newer measurement and a second route through mass.",
+      "quotes": [
+        "Table 1 reveals that the bacterial content of the colon exceeds all other organs by at least two orders of magnitude.",
+        "the volume of colon content as evaluated by recent analyses of MRI images is in keeping with previous estimates and fecal transit dynamics.",
+        "concludes that the ratio is close to 1:1.",
+        "The mass balance accounts well for all expected body mass, giving support to our analysis."
+      ]
+    },
+    {
+      "id": "limits",
+      "kind": "limits",
+      "ask": "Which of these does the paper give an estimate for, and which does it leave open?",
+      "groups": {
+        "The paper estimates it": [
+          "Bacteria and human cells in a standard man",
+          "Roughly how unsure each of those totals is",
+          "The ratio for a standard woman and for old people"
+        ],
+        "The paper leaves it open": [
+          "The ratio during a course of antibiotics",
+          "How many more genes our bacteria carry than we do",
+          "How dense bacteria really are along the colon"
+        ]
+      },
+      "why": "The authors give totals with ranges and compare a few groups. They say they did not deal with antibiotics or genes, and that the density inside the colon is a gap that their ranges cannot cover.",
+      "quotes": [
+        "have not dealt with many other segments of interest, such as individuals in the course of antibiotic treatment",
+        "These knowledge gaps indicate that there might be systematic errors beyond what we could account for in the uncertainty ranges we report."
+      ]
+    }
+  ]
+}

@@ -17,6 +17,7 @@ const PUBLIC_NAV_MIN_WIDTH = 960;
 export const appNavLinks = {
   chat: (href: string) => [href, "Chat"] as const,
   codebases: ["/code", "Codebases"],
+  papers: ["/papers", "Papers"],
   courses: ["/courses", "Courses"],
   rooms: ["/rooms", "Rooms"],
   activity: ["/usage", "Usage"],
@@ -65,11 +66,11 @@ export function Nav({ primaryAction = "chat", publication = false }: NavProps) {
   const appNavigation = appOnly || hostname === "chat.keating.help" || isDesktopShell();
   const chatHref = applicationRootHref(hostname, appOnly);
   const primaryLinks = appNavigation
-    ? [appNavLinks.chat(chatHref), appNavLinks.codebases, appNavLinks.courses, appNavLinks.rooms, appNavLinks.activity, ["/bench", "Bench"], ["/coming-up", "Coming up"], ["/live", "Live"]]
-    : [appNavLinks.codebases, ["/download", "Download"], ["/pricing", "Pricing"], [DOCUMENTATION_URL, "Documentation"], [BLOG_URL, "Blog"], ["/paper", "Paper"]].filter(([to]) => primaryAction !== "download" || to !== "/download");
+    ? [appNavLinks.chat(chatHref), appNavLinks.codebases, appNavLinks.papers, appNavLinks.courses, appNavLinks.rooms, ["/coming-up", "Coming up"]]
+    : [appNavLinks.codebases, appNavLinks.papers, appNavLinks.courses, [DOCUMENTATION_URL, "Documentation"], [BLOG_URL, "Blog"], ["/pricing", "Pricing"], ["/download", "Download"]].filter(([to]) => primaryAction !== "download" || to !== "/download");
   const secondaryLinks = appNavigation
-    ? [["https://keating.help/", "Keating website"], ["/download", "Download"], ["/pricing", "Pricing"], [DOCUMENTATION_URL, "Documentation"], [BLOG_URL, "Blog"], ["/paper", "Paper"], ["/learn", "Self-paced courses"], appNavLinks.reviews, ["/review/learning-profile", "Your public profile"], ["/training-data", "Training data"]]
-    : [appNavLinks.courses, ["/learn", "Self-paced courses"], appNavLinks.rooms, ["/coming-up", "Coming up"], ["/live", "Live"], appNavLinks.activity, ["/bench", "Bench"], ["/training-data", "Training data"]];
+    ? [["/live", "Live"], appNavLinks.activity, ["/bench", "Bench"], ["https://keating.help/", "Keating website"], ["/download", "Download"], ["/pricing", "Pricing"], [DOCUMENTATION_URL, "Documentation"], [BLOG_URL, "Blog"], ["/paper", "Research paper"], ["/learn", "Self-paced courses"], appNavLinks.reviews, ["/review/learning-profile", "Your public profile"], ["/training-data", "Training data"]]
+    : [["/learn", "Self-paced courses"], appNavLinks.rooms, ["/coming-up", "Coming up"], ["/live", "Live"], ["/paper", "Research paper"], ["/bench", "Bench"], appNavLinks.activity, ["/training-data", "Training data"]];
   const openPrimaryAction = () => {
     closeMenus();
     const path = primaryAction === "download" ? "/download" : chatHref;
@@ -237,12 +238,14 @@ export function Nav({ primaryAction = "chat", publication = false }: NavProps) {
                   zIndex: 60,
                   display: "grid",
                   minWidth: "13rem",
+                  maxHeight: "calc(100dvh - 5rem)",
+                  overflowY: "auto",
                   border: "2px solid var(--ink)",
                   background: "var(--paper)",
                   padding: "0.5rem",
                   boxShadow: "5px 5px 0 var(--accent-dim)",
                   "& > a": {
-                    padding: "0.65rem 0.75rem",
+                    padding: "0.45rem 0.75rem",
                     whiteSpace: "nowrap",
                     _focusVisible: { outline: "3px solid var(--accent-dim)", outlineOffset: "-2px" }
                   }

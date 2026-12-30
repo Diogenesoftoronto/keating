@@ -271,10 +271,10 @@ export function SurfaceScreencasts() {
                   flexShrink: 0,
                   paddingRight: "0.35rem",
                 })}
-                aria-label="Keatingbot, learner, and tutor portrait styles"
+                aria-label="Keating Bot, learner, and tutor portrait styles"
               >
                 {[
-                  ["/avatars/keatingbot-newsprint.avif", "Keatingbot in the terminal print style"],
+                  ["/avatars/keatingbot-newsprint.avif", "Keating Bot in the terminal print style"],
                   ["/avatars/learner-newsprint.avif", "Generated learner portrait in the terminal print style"],
                   ["/avatars/tutor-newsprint.avif", "Generated tutor portrait in the terminal print style"],
                 ].map(([src, alt], index) => (
@@ -309,7 +309,7 @@ export function SurfaceScreencasts() {
                   lineHeight: 1.45,
                 })}
               >
-                One visual family for Keatingbot, tutor, and learner. Your own image can take the learner slot.
+                One visual family for Keating Bot, tutor, and learner. Your own image can take the learner slot.
               </p>
             </div>
           </div>

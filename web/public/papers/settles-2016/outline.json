@@ -1,0 +1,147 @@
+{
+	"version": 1,
+	"slug": "settles-2016",
+	"about": {
+		"who": "Burr Settles worked at Duolingo, the app whose records and students the study uses. Brendan Meeder was at Uber's Advanced Technologies Center and did the research while at Duolingo.",
+		"why": "Most working schedules for spaced practice dated from the 1960s to the 1980s, when people had to manage them without computers. Duolingo used a flashcard rule of that kind, and students complained that its strength meters did not reflect what they had learned. An app with many users could try learning the schedule from data."
+	},
+	"sections": [
+		{
+			"title": "Abstract",
+			"page": 1
+		},
+		{
+			"title": "Introduction",
+			"number": "1",
+			"page": 1,
+			"says": "Says what the spacing and lag effects are and why the usual schedules rest on numbers picked by hand."
+		},
+		{
+			"title": "Duolingo",
+			"number": "2",
+			"page": 1,
+			"says": "Shows how the app teaches, how its strength meters work and where a model of the student fits in."
+		},
+		{
+			"title": "Spaced Repetition Models",
+			"number": "3",
+			"page": 3,
+			"says": "Describes two older schedules, then builds the new one from a forgetting curve and lists what it is allowed to look at."
+		},
+		{
+			"title": "Experiments",
+			"number": "4",
+			"page": 5,
+			"says": "Tests the models on past records, reads the weights they learned, and then runs two trials with students using the app."
+		},
+		{
+			"title": "Other Related Work",
+			"number": "5",
+			"page": 8,
+			"says": "Compares the model with others that start from different theories of memory or from rules of thumb."
+		},
+		{
+			"title": "Conclusion",
+			"number": "6",
+			"page": 8,
+			"says": "Sums up the work, names one thing that surprised the authors and suggests what to try next."
+		},
+		{
+			"title": "Notes and references",
+			"page": 9,
+			"back": true
+		},
+		{
+			"title": "Appendix",
+			"number": "A",
+			"page": 10,
+			"says": "Explains how words are tagged, how the older schedules fit inside the model and how it is trained."
+		}
+	],
+	"terms": [
+		{
+			"term": "half-life",
+			"meaning": "Here, the time after practice at which the chance of recalling a word has fallen to one half.",
+			"page": 1
+		},
+		{
+			"term": "lag time",
+			"meaning": "The time since the learner last practised the item.",
+			"page": 4
+		},
+		{
+			"term": "lexeme tag",
+			"meaning": "A label for a word together with its grammar, such as its tense or gender. The model can learn a weight for each one.",
+			"page": 2
+		},
+		{
+			"term": "strength meter",
+			"meaning": "The bars in the app that show how well the student is expected to remember a skill right now.",
+			"page": 3
+		},
+		{
+			"term": "MAE",
+			"meaning": "Mean absolute error: how far the predicted recall is from what happened, on average. Lower is better.",
+			"page": 6
+		},
+		{
+			"term": "AUC",
+			"meaning": "A score for ranking: how often a word that was recalled is ranked above one that was not. One half is random guessing.",
+			"page": 3
+		},
+		{
+			"term": "overfitting",
+			"meaning": "When a model learns quirks of the data it was trained on and does worse elsewhere.",
+			"page": 4
+		},
+		{
+			"term": "daily retention",
+			"meaning": "The share of students doing an activity who come back to do it again the next day. It is not about memory.",
+			"page": 7
+		}
+	],
+	"figures": [
+		{
+			"label": "Figure 1",
+			"page": 2,
+			"says": "Find the strength bars under each skill and the screen that lists weak words. These are the two places where the model shows itself."
+		},
+		{
+			"label": "Figure 2",
+			"page": 2
+		},
+		{
+			"label": "Figure 3",
+			"page": 3,
+			"says": "Follow one card through right and wrong answers and note how long it waits each time."
+		},
+		{
+			"label": "Figure 4",
+			"page": 5,
+			"says": "In the second panel, watch what the dashed curve does at each practice and how its slope changes over the month."
+		},
+		{
+			"label": "Table 1",
+			"page": 5
+		},
+		{
+			"label": "Table 2",
+			"page": 6,
+			"says": "Read the arrows first. Then compare each method with the bottom row, which guesses the same value every time."
+		},
+		{
+			"label": "Table 3",
+			"page": 7,
+			"says": "For a language you know, look at which words have positive and negative weights and ask what each group shares."
+		},
+		{
+			"label": "Table 4",
+			"page": 7,
+			"says": "Each row is one trial. Check which two groups it compares before reading the changes."
+		},
+		{
+			"label": "Table 5",
+			"page": 10
+		}
+	]
+}

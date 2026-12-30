@@ -1,22 +1,19 @@
-import { readBookmarks, readPageText } from "../../../../shared/papers/pdf-text.js";
-import type { Bookmark, Box, PageText } from "../../../../shared/papers/types.js";
-import type { ReadLine, ReadPage } from "./types";
+import { readText } from "../../../../shared/papers/pdf-text.js";
+import type { Box, PageText } from "../../../../shared/papers/types.js";
 
 /** Shared PDF rendering. The paper reader can also ask for a selectable layer, one area of a page, and the text with its place. */
 export interface PdfPages {
 	pageCount: number;
 	/** Paints one page into `canvas`, `width` CSS pixels wide. */
 	draw(pageNumber: number, canvas: HTMLCanvasElement, width: number, pixelRatio?: number, layer?: HTMLDivElement): Promise<void>;
-	/** Paints one area of a page, such as a figure, without the white around it. Gives the size it was painted at, in points of the page. */
-	drawArea(pageNumber: number, canvas: HTMLCanvasElement, area: Box, scale: number): Promise<{ width: number; height: number }>;
+	/** Paints one area of a page, such as a figure, without the white around it. Gives the size it was painted at, in points of the page. `turned` says how far the page was turned to be read. */
+	drawArea(pageNumber: number, canvas: HTMLCanvasElement, area: Box, scale: number, turned?: PageText["turned"]): Promise<{ width: number; height: number }>;
 	close(): void;
 }
 
 export interface TextPdfPages extends PdfPages {
-	read(pageNumber: number): Promise<ReadPage>;
-	text(pageNumber: number): Promise<PageText>;
-	/** The file's own table of contents. */
-	bookmarks(): Promise<Bookmark[]>;
+	/** The words of every page with their places, and the file's own table of contents. */
+	text(onPage?: (page: number) => void): ReturnType<typeof readText>;
 }
 
 export async function openPdfPages(bytes: Uint8Array): Promise<TextPdfPages> {
@@ -27,36 +24,7 @@ export async function openPdfPages(bytes: Uint8Array): Promise<TextPdfPages> {
 	const pdf = await task.promise;
 	return {
 		pageCount: pdf.numPages,
-		async read(number) {
-			const page = await pdf.getPage(number);
-			const { width, height } = page.getViewport({ scale: 1 });
-			const lines: ReadLine[] = [];
-			for (const item of (await page.getTextContent()).items) {
-				if (!("str" in item) || !item.str.trim()) continue;
-				const x = item.transform[4];
-				const y = height - item.transform[5];
-				const last = lines.at(-1);
-				if (last && Math.abs(last.y - y) < 2) {
-					last.text += (x - last.x - last.width > 1 ? " " : "") + item.str;
-					last.width = x + item.width - last.x;
-				} else {
-					lines.push({ text: item.str, x, y, width: item.width, height: item.height });
-				}
-			}
-			const paragraphs: string[] = [];
-			for (const [i, line] of lines.entries()) {
-				const prev = lines[i - 1];
-				if (!prev || line.y - prev.y > 16 || prev.width < width * .63 || prev.height !== line.height) {
-					paragraphs.push(line.text);
-				} else {
-					const tail = paragraphs.length - 1;
-					paragraphs[tail] += (prev.text.endsWith("-") ? "" : " ") + line.text;
-				}
-			}
-			return { number, width, height, lines, source: "text", markdown: paragraphs.join("\n\n") };
-		},
-		text: (number) => readPageText(pdf, number),
-		bookmarks: () => readBookmarks(pdf),
+		text: (onPage) => readText(pdf, onPage),
 		async draw(pageNumber, canvas, width, pixelRatio = 1, layer) {
 			const page = await pdf.getPage(pageNumber);
 			try {
@@ -82,10 +50,10 @@ export async function openPdfPages(bytes: Uint8Array): Promise<TextPdfPages> {
 				page.cleanup();
 			}
 		},
-		async drawArea(pageNumber, canvas, area, scale) {
+		async drawArea(pageNumber, canvas, area, scale, turned) {
 			const page = await pdf.getPage(pageNumber);
 			try {
-				const viewport = page.getViewport({ scale, offsetX: -area.x * scale, offsetY: -area.y * scale });
+				const viewport = page.getViewport({ scale, rotation: (page.rotate + (turned ?? 0)) % 360, offsetX: -area.x * scale, offsetY: -area.y * scale });
 				const sheet = document.createElement("canvas");
 				sheet.width = Math.max(1, Math.round(area.width * scale));
 				sheet.height = Math.max(1, Math.round(area.height * scale));

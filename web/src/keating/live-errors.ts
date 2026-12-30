@@ -211,7 +211,7 @@ export function classifyLiveFailure(
 			...BASE,
 			kind: "rate-limit",
 			title: "Tavus is at capacity",
-			message: "Tavus cannot open another KeatingBot conversation for this account yet.",
+			message: "Tavus cannot open another Keating Bot conversation for this account yet.",
 			hint: "Wait a moment, then try again.",
 			retry: true,
 			dictation: true,

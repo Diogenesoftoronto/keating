@@ -280,7 +280,7 @@ export function AnnotationEditor({
 					) : null}
 
 				<Button size="sm" onClick={onCancel}>Cancel</Button>
-				<Button size="sm" variant="primary" type="submit" disabled={!canSave}>{isSaving ? <Loading size="inline" label="Saving..." /> : draft.id ? "Update" : "Add note"}</Button>
+				<Button size="sm" variant="primary" type="submit" disabled={!canSave}>{isSaving ? <Loading size="inline" label="Saving…" /> : draft.id ? "Update" : "Add note"}</Button>
 			</div>
 			<div className={metaTextClass}>Tip: press Ctrl+Enter or Command+Enter to save.</div>
 		</form>

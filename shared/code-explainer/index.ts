@@ -13,6 +13,7 @@ export { writeNarration, type CompleteNarration, type NarrationRequest, type Wri
 export { outlineToSpec, type OutlineToSpecOptions } from "./outline.js";
 export { explainerPage, type ExplainerPageOptions } from "./page.js";
 export { templateNarration } from "./script.js";
+export { openingSheets, SHEET, type CodeSheet } from "./sheets.js";
 export { speakable, spokenTimes } from "./speech.js";
 export {
   estimateNarration, planSteps, planTiming, sentenceAt, timingMatches, TIMING_DEFAULTS,

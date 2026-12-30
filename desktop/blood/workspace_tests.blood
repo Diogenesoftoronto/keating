@@ -1,0 +1,189 @@
+/// The shared cases for the workspace, on real files and with real programs in a folder of their own.
+namespace keating
+
+/// A window that shows nothing.
+layer NoWindow: Window {
+    fn open(options: WindowOptions) -> () fails { NoScreen } {}
+    fn title(text: str) {}
+    fn hide() {}
+    fn close() {}
+    fn next(timeout_ms: i32) -> Event { .Quiet }
+    fn wake() {}
+    fn change(change: Change) {}
+    fn colours(colours: Colours) {}
+    fn focus(part: u32) {}
+    fn reveal(part: u32) {}
+    fn choose() {}
+    fn copy(text: str) {}
+    fn announce(text: str) {}
+    fn full_screen(on: bool) {}
+    fn raise() {}
+    fn size() -> Size { Size {} }
+}
+
+/// A new workspace that holds `tree`, with a folder beside it that nobody may reach.
+struct Place { above: str, root: str, outside: str }
+
+priv fn new_place(tree: std.json.Value) -> Place needs { std.sys.Fs, std.sys.Env, std.sys.Random } fails { std.sys.IoError } {
+    let above = std.sys.Fs.resolve(std.path.join(std.test.tmp_root()?, "keating-${std.enc.hex_str(std.sys.Random.bytes(8) ?? [])}"))?
+    let place = Place { root: "$above/workspace", outside: "$above/outside", above }
+    std.sys.Fs.make_dir_all(place.root)?
+    std.sys.Fs.make_dir_all(place.outside)?
+    std.sys.Fs.write_atomic("${place.outside}/secret.txt", "secret")?
+    if tree is .Object { keys, values } {
+        for i in 0..keys.len() {
+            let path = std.path.join(place.root, keys[i])
+            match values[i] {
+                .Null => std.sys.Fs.make_dir_all(path)?,
+                .Str { value } => std.sys.Fs.write_atomic(path, value)?,
+                link => std.sys.Fs.symlink(place.fill(text_of(link, "link")), path)?,
+            }
+        }
+    }
+    place
+}
+
+/// Puts the real folders where a case says {root} or {outside}.
+priv fn Place.fill(p: Place, text: str) -> str { text.replace("{root}", p.root).replace("{outside}", p.outside) }
+
+/// What a case says about a refusal, and whether this one agrees.
+priv fn refused_as_expected(place: Place, item: std.json.Value, message: str) -> bool {
+    if field_of(item, "fails").as_bool() ?? false { return !message.is_empty() && !message.contains(place.above) }
+    !message.is_empty() && message == text_of(item, "error")
+}
+
+test "paths stay in the workspace" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.Random.Live } {
+        let all = cases("workspace-paths")
+        let place = new_place(field_of(all, "tree"))?
+        let problems: Vec<str> = []
+        let list = field_of(all, "cases")
+        assert list.len() > 0
+        for i in 0..list.len() {
+            let item = list.at_view(i) ?? NO_VALUE
+            let payload = std.json.Value.parse(place.fill(expand(item))) ?? .Null
+            let allow_root = field_of(item, "allowRoot").as_bool() ?? true
+            let right = match try workspace_path(place.root, payload.get_view("path"), allow_root) {
+                .Ok(path) => item.get_view("to").is_some() && shown_path(place.root, path) == text_of(item, "to"),
+                .Err(problem) => refused_as_expected(place, item, problem.message),
+            }
+            if !right { problems.push(short(item.encode())) }
+        }
+        std.sys.Fs.remove_tree(place.above)?
+        expect_none(problems)
+    }
+}
+
+priv fn pairs_of(value: std.json.Value) -> Vec<(str, str)> {
+    let .Object { keys, values } = value else { return [] }
+    [(keys[i].clone(), values[i].as_str() ?? "") for i in 0..keys.len()]
+}
+
+priv fn object_of(pairs: Vec<(str, str)>) -> std.json.Value {
+    std.json.Value.parse("{${std.text.join(["${json_text(name)}:${json_text(value)}" for (name, value) in pairs], ",")}}") ?? .Null
+}
+
+test "what programs find in their environment" {
+    provide { std.sys.SystemFs } {
+        let all = cases("environment")
+        let problems: Vec<str> = []
+        let programs = field_of(all, "workspace")
+        assert programs.len() > 0
+        for i in 0..programs.len() {
+            let item = programs.at_view(i) ?? NO_VALUE
+            let given = std.json.Value.parse(expand(item)) ?? .Null
+            let right = match try program_environment(pairs_of(field_of(item, "parent")), given.get_view("extra")) {
+                .Ok(found) => if item.get_view("count") is .Some(count) { found.len() == (count.as_u64() ?? 0) } else { same(object_of(found), field_of(item, "result"), true) },
+                .Err(problem) => problem.message == text_of(item, "error"),
+            }
+            if !right { problems.push("workspace: ${short(item.encode())}") }
+        }
+        expect_none(problems)
+    }
+}
+
+/// Asks the workspace for one thing and waits for the answer: what came of it, and why nothing did.
+priv fn ask(errands: std.sync.Channel<Errand>, news: std.sync.Channel<News>, operation: str, payload: std.json.Value) -> (std.json.Value, str) {
+    let _ = errands.send(Errand { id: "one", operation: operation.clone(), payload: payload.clone() })
+    if move news.recv_timeout(20_000_000_000) is .Ok(.Answered { answer, problem, .. }) { return (std.json.Value.parse(answer) ?? .Null, problem) }
+    (.Null, "no answer")
+}
+
+/// Runs the steps of one group. The result names those that went wrong.
+priv fn run_steps(place: Place, steps: std.json.Value, errands: std.sync.Channel<Errand>, news: std.sync.Channel<News>) -> Vec<str> needs { std.sys.Clock } {
+    let problems: Vec<str> = []
+    let names: Vec<(str, str)> = []
+    for i in 0..steps.len() {
+        let written = expand(steps.at_view(i) ?? NO_VALUE)
+        for (name, id) in names { written = written.replace("{$name}", id) }
+        let step = std.json.Value.parse(written) ?? .Null
+        let operation = text_of(step, "operation")
+        let result: std.json.Value = .Null
+        let problem = ""
+        let right = false
+        // A step with `eventually` is asked until its answer is the expected one.
+        for _ in 0..200 {
+            let (came, why) = ask(errands, news, operation, field_of(step, "payload"))
+            result = came
+            problem = why
+            right = if problem.is_empty() {
+                if step.get_view("result") is .Some(expected) { same(result, expected, true) }
+                else if step.get_view("includes") is .Some(expected) { same(result, expected, false) }
+                else if step.get_view("eventually") is .Some(expected) { same(result, expected, false) }
+                else { false }
+            } else { refused_as_expected(place, step, problem) }
+            if right || step.get_view("eventually").is_none() { break }
+            std.sys.Clock.sleep(std.time.millis(25))
+        }
+        if step.get_view("as") is .Some(name) { names.push((name.as_str() ?? "", text_of(result, "processId"))) }
+        if !right { problems.push("$operation ${short(field_of(step, "payload").encode())}\n    answered ${short(result.encode())} $problem") }
+    }
+    problems
+}
+
+/// Runs the groups of cases whose name is in `names`.
+priv fn run_groups(names: [str]) needs { std.sys.Fs, std.sys.Env, std.sys.Random, std.sys.Clock, std.sys.Process, std.sys.ProcSys, std.tasks.Tasks, Window, std.test.Asserts } fails { std.sys.IoError } {
+    let groups = field_of(cases("workspace-operations"), "groups")
+    let problems: Vec<str> = []
+    let found: u64 = 0
+    for i in 0..groups.len() {
+        let group = groups.at_view(i) ?? NO_VALUE
+        if !one_of(text_of(group, "name"), names) { continue }
+        found += 1
+        let place = new_place(field_of(group, "tree"))?
+        let w = Workspace { root: place.root.clone(), environment: std.sys.Env.vars() }
+        let errands: std.sync.Channel<Errand> = std.sync.Channel.unbounded()
+        let orders: std.sync.Channel<ProgramOrder> = std.sync.Channel.unbounded()
+        let news: std.sync.Channel<News> = std.sync.Channel.unbounded()
+        let programs = std.sync.Mutex.new(Programs.new())
+        scope {
+            let crew = Vec.new_linear<std.tasks.Task<(), std.tasks.NoError>>()
+            for _ in 0..MAX_RUNNING { crew.push_linear(fork { run_programs(orders, programs, news) }) }
+            crew.push_linear(fork { run_errands(w, errands, programs, orders, news) })
+            for problem in run_steps(place, field_of(group, "steps"), errands, news) { problems.push("${text_of(group, "name")}: $problem") }
+            programs.with { all => all.stop_all() }
+            std.sync.Channel.close(errands)
+            std.sync.Channel.close(orders)
+            crew.drain_with { move task => std.tasks.Task.join_ok(move task) }
+        }
+        let _ = std.sync.Mutex.into_inner(move programs)
+        std.sync.Channel.release(move errands)
+        std.sync.Channel.release(move orders)
+        std.sync.Channel.release(move news)
+        std.sys.Fs.remove_tree(place.above)?
+    }
+    assert found == names.len()
+    expect_none(problems)
+}
+
+test "the workspace's files" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.Random.Live, std.sys.Clock.Live, std.sys.SystemProcess, std.sys.ProcSys, std.tasks.PoolTasks, NoWindow } {
+        run_groups(["files", "bytes", "names in the order a person expects", "links", "requests that make no sense"])?
+    }
+}
+
+test "the workspace's programs" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.Random.Live, std.sys.Clock.Live, std.sys.SystemProcess, std.sys.ProcSys, std.tasks.PoolTasks, NoWindow } {
+        run_groups(["programs", "at most eight programs at once"])?
+    }
+}

@@ -84,7 +84,7 @@ export interface StoryPerson {
   roles: StoryRole[];
   /** Module paths they changed in the last year, the ones they know best first; at most 4. */
   areas: string[];
-  /** ISO-8601 time of the first and the latest thing they did here, as far as the record reaches. */
+  /** ISO-8601 time of the first and the latest thing they did here, as far as the record reaches; null for someone whom only a document of the project names. */
   since: string | null;
   latest: string | null;
 }
@@ -214,9 +214,9 @@ export interface StoryFoundation {
   /** As the repository or the publisher gives it; null when neither does. */
   title: string | null;
   url: string;
-  /** Where the repository refers to it, code before documents; at most 6. */
+  /** Where the repository refers to it: first the place `words` are from, then code before documents; at most 6. */
   citations: Citation[];
-  /** The sentence around the first reference. */
+  /** The sentence around the reference that says most, as plain text; empty when every reference stands alone. */
   words: string;
 }
 
@@ -227,7 +227,7 @@ export interface StoryTakingPart {
   conduct: string | null;
   /** How decisions are made, in its own words. */
   decisions: StoryQuote | null;
-  /** From a CODEOWNERS or MAINTAINERS file: who looks after which paths. */
+  /** From a CODEOWNERS or MAINTAINERS file: who looks after which paths, as the file writes them; "everything", or "everything else", where it names none. Teams are left out. */
   owners: Array<{ paths: string; people: string[] }>;
   /** Ids of open issues marked as good to begin with. */
   firstIssues: string[];
@@ -250,6 +250,8 @@ export interface StoryCoverage {
 export interface CodebaseStory {
   schemaVersion: typeof STORY_SCHEMA_VERSION;
   repo: IndexReference;
+  /** Path of the one folder that all of it is about; absent for a whole repository. */
+  folder?: string;
   /** ISO-8601 time the forge was read. Issues and people can change without a new commit. */
   readAt: string;
   coverage: StoryCoverage;
@@ -365,6 +367,13 @@ export interface RepositoryHistory {
   commits: HistoryCommit[];
   /** Every commit back to the first is in `commits`. */
   complete: boolean;
+  /**
+   * The one folder that `commits` are about, when the source listed only those that changed it. They need not say which
+   * files that were. A history of the whole repository is narrowed to a folder by the files its commits name.
+   */
+  folder?: string;
+  /** ISO-8601 time that the record reaches to, when nothing in `commits` is as late. */
+  until?: string;
   /** The very first commits, newest first, when the ones between them and `commits` were not read. */
   beginnings?: HistoryCommit[];
   /** How the work was spread over the whole life of the repository, when `commits` does not reach back to its beginning. */

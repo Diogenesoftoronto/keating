@@ -1,0 +1,78 @@
+/// The system's keyring, which keeps the learner's sign-ins. `native/keyring.h` says what each foreign call means.
+namespace keating
+
+/// The native keyring layer.
+shareable extern service KeyringApi {
+    fn open(ask: i32) -> i32 = "kk_open"
+    fn find(kind: [u8], owner: [u8], name: [u8], mut len: u64) -> i32 = "kk_find"
+    fn names(kind: [u8], owner: [u8], mut len: u64) -> i32 = "kk_names"
+    fn text(mut out: [u8]) -> u64 = "kk_text"
+    fn keep(kind: [u8], owner: [u8], name: [u8], label: [u8], secret: [u8]) -> i32 = "kk_keep"
+    fn remove(kind: [u8], owner: [u8], name: [u8]) -> i32 = "kk_remove"
+    fn stop() -> () = "kk_stop"
+}
+
+const KK_UNLOCK: i32 = 1
+const KK_MAKE: i32 = 2
+const KK_DONE: i32 = 0
+const KK_NOTHING: i32 = 1
+const KK_MISSING: i32 = 4
+/// The kind of this app's entries.
+const CREDENTIAL_KIND: str = "help.keating.desktop.credential"
+/// The entry in which Chromium keeps the password for what it encrypts. Electron names the owner after the app.
+const CHROMIUM_KIND: str = "chrome_libsecret_os_crypt_password_v2"
+const ELECTRON_APP: str = "@keating/desktop"
+
+/// The keyring is locked, or there is none, or it did not do what it was asked.
+@derive(Copy, Eq, Show)
+pub struct KeyringClosed {}
+
+/// One secret text for each name. Every call may wait for the learner. One task makes them, except `stop`.
+pub shareable service Keyring {
+    /// Whether the keyring is open. The system may ask the learner to `unlock` a locked one, or to `make` the first.
+    fn is_open(unlock: bool, make: bool) -> bool
+    fn find(name: str) -> Option<str> fails { KeyringClosed }
+    fn names() -> Vec<str> fails { KeyringClosed }
+    fn keep(name: str, secret: str) -> () fails { KeyringClosed }
+    /// Removes one entry, or all of them when `name` is empty. Without a keyring there is nothing to remove.
+    fn remove(name: str) -> () fails { KeyringClosed }
+    /// The password with which the Electron app encrypts, when it has ever run here.
+    fn electron_password() -> Option<str> fails { KeyringClosed }
+    /// Ends a call that waits, and every later one.
+    fn stop()
+}
+
+priv fn held_text(len: u64) -> str needs { KeyringApi } {
+    let bytes = Vec.filled<u8>(len, 0)
+    let _ = KeyringApi.text(mut bytes.view_of_mut())
+    std.text.from_utf8_lossy(bytes)
+}
+
+priv fn find_entry(kind: str, owner: str, name: str) -> Option<str> needs { KeyringApi } fails { KeyringClosed } {
+    let len: u64 = 0
+    match KeyringApi.find(kind, owner, name, mut len) {
+        KK_DONE => .Some(held_text(len)),
+        KK_NOTHING => .None,
+        _ => fail KeyringClosed {},
+    }
+}
+
+/// The keyring of this system.
+pub layer Keyring.System: Keyring needs { KeyringApi } {
+    fn is_open(unlock: bool, make: bool) -> bool { KeyringApi.open((if unlock { KK_UNLOCK } else { 0 }) + (if make { KK_MAKE } else { 0 })) == KK_DONE }
+    fn find(name: str) -> Option<str> fails { KeyringClosed } { find_entry(CREDENTIAL_KIND, APP_ID, name)? }
+    fn names() -> Vec<str> fails { KeyringClosed } {
+        let len: u64 = 0
+        if KeyringApi.names(CREDENTIAL_KIND, APP_ID, mut len) != KK_DONE { fail KeyringClosed {} }
+        [line.clone() for line in held_text(len).split("\n") if !line.is_empty()]
+    }
+    fn keep(name: str, secret: str) -> () fails { KeyringClosed } {
+        if KeyringApi.keep(CREDENTIAL_KIND, APP_ID, name, "Keating: $name", secret) != KK_DONE { fail KeyringClosed {} }
+    }
+    fn remove(name: str) -> () fails { KeyringClosed } {
+        let came = KeyringApi.remove(CREDENTIAL_KIND, APP_ID, name)
+        if came != KK_DONE && came != KK_NOTHING && came != KK_MISSING { fail KeyringClosed {} }
+    }
+    fn electron_password() -> Option<str> fails { KeyringClosed } { find_entry(CHROMIUM_KIND, ELECTRON_APP, "")? }
+    fn stop() { KeyringApi.stop() }
+}

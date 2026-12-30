@@ -1,0 +1,22 @@
+Package {
+    name: "keating"
+    version: "0.1.0"
+    entry: "keating.main"
+    toolchain: "0.0.26"
+    caps: [.Stdio, .Env, .Fs, .Process, .Net, .Clock, .Random, .Scheduler]
+    deps: [
+        Dep { name: "md", source: .Blood },
+        Dep { name: "syntax", source: .Blood },
+        Dep { name: "mermaid", source: .Blood },
+        Dep { name: "math.tex", source: .Blood },
+        Dep { name: "color", source: .Blood },
+    ]
+    ffi: Ffi {
+        symbols: ["kw_*", "kk_*", "kn_*"]
+        linux: Link {
+            // scripts/build.sh compiles native/ into build/ first: GTK's headers need more than `c_sources` allows.
+            libs: ["keatingnative", "gtk-4", "pangocairo-1.0", "pango-1.0", "cairo", "graphene-1.0", "fontconfig", "curl", "secret-1", "gio-2.0", "gobject-2.0", "glib-2.0", "m"]
+            lib_dirs: ["build"]
+        }
+    }
+}

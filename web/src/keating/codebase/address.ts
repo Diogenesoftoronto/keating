@@ -10,7 +10,7 @@ import type { ShelfEntry } from "./store";
  * parameters, so a view can be linked and Back works.
  */
 
-export const CODEBASE_VIEWS = ["overview", "course", "map", "files", "practice", "changes"] as const;
+export const CODEBASE_VIEWS = ["overview", "course", "films", "map", "files", "practice", "changes"] as const;
 export type CodebaseView = typeof CODEBASE_VIEWS[number];
 /** The tour became the reading inside the course. Its links still open, at the lesson that holds their stop. */
 const asView = (view: unknown) => view === "tour" ? "course" : view;
@@ -24,12 +24,16 @@ export const codebaseSearch = z.object({
 	lesson: optional(z.string().min(1).max(200)),
 	step: optional(z.string().min(1).max(200)),
 	check: optional(z.string().min(1).max(200)),
+	/** The film that is open. */
+	film: optional(z.string().min(1).max(200)),
 	/** Tour stop, change step, or turning point in the overview. */
 	stop: optional(z.string().min(1).max(200)),
 	path: optional(z.string().min(1).max(1024)),
 	/** `12` or `12-30`. */
 	lines: optional(z.union([z.string(), z.number()]).transform(String).pipe(z.string().regex(/^[1-9]\d{0,6}(?:-[1-9]\d{0,6})?$/))),
 	module: optional(z.string().min(1).max(1024)),
+	/** A saved chat about this code, to open beside it. */
+	chat: optional(z.string().min(1).max(200)),
 	/** The commit an update led to, when its walkthrough is open. */
 	change: optional(z.string().regex(/^[0-9a-f]{7,64}$/i)),
 });
@@ -53,6 +57,11 @@ export function linkedFile(ref: Pick<RepoRef, "file" | "refPath">, holds: (path:
 	if (holds(ref.file)) return ref.file;
 	const parts = (ref.refPath ?? "").split("/");
 	return parts.map((_, index) => parts.slice(index + 1).join("/")).find((path) => path && holds(path));
+}
+
+/** What a link calls its file, for one that no list of files holds. `branch` is what the copy was asked for, which can have slashes in its name. */
+export function linkedPath({ file, refPath }: Pick<RepoRef, "file" | "refPath">, branch: string | null): string | undefined {
+	return branch && refPath?.startsWith(`${branch}/`) ? refPath.slice(branch.length + 1) : file ?? undefined;
 }
 
 /** As much of a reference as an address needs. */

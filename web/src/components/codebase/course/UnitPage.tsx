@@ -1,4 +1,4 @@
-import type { CourseUnit } from "../../../../../shared/codebase/index.js";
+import { studyTime, type CourseUnit } from "../../../../../shared/codebase/index.js";
 import { KeatingGlyph } from "../../../design-system/glyphs";
 import { Eyebrow } from "../../../design-system/kit";
 import type { LessonStanding } from "../../../keating/codebase/course-progress";
@@ -8,7 +8,6 @@ import { CheckPanel } from "./CheckPanel";
 import { StepMark, useArrival } from "./Step";
 import { useStudy } from "./study";
 import { UnitFilm } from "./UnitFilm";
-import { duration, minutesOf } from "./words";
 
 function LessonRow({ standing }: { standing: LessonStanding }) {
 	const { go, record } = useStudy();
@@ -30,7 +29,7 @@ export function UnitPage({ unit }: { unit: CourseUnit }) {
 	const state = standing.units.find((one) => one.unit === unit)!;
 	return <article ref={page} tabIndex={-1} className="cc-page" aria-label={withoutCodeSpans(unit.title)}>
 		<header className="cc-head"><Eyebrow muted><button type="button" className="cc-up" onClick={() => go({})}><KeatingGlyph name="left" size={12} />The whole course</button></Eyebrow></header>
-		<header><Eyebrow>Unit {course.units.indexOf(unit) + 1} of {course.units.length} · {duration(minutesOf(unit))}</Eyebrow>
+		<header><Eyebrow>Unit {course.units.indexOf(unit) + 1} of {course.units.length} · {studyTime(unit)}</Eyebrow>
 			<h2><CodeSpans text={unit.title} /></h2>
 			<p className="cb-lede">You will be able to <CodeSpans text={unit.outcome} />.</p></header>
 		{unit.film && <UnitFilm key={unit.id} unit={unit} />}

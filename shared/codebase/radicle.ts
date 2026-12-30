@@ -8,10 +8,12 @@
 import { readArchive } from "./archive.js";
 import { changeCommits, changedFiles, type SentCommit } from "./forge-diff.js";
 import { encodePath, isObject, isoTime, readBytes, textOf, type FetchLike, type Json } from "./http.js";
-import { createSeeds, nameOf, notUnderstood, parseCommit, type SeedProject } from "./radicle-seeds.js";
+import { cleanWords } from "./plain.js";
+import { createSeeds, nameOf, parseCommit, type SeedProject } from "./radicle-seeds.js";
 import { isCommitName, isGitRefName, isPublicHost, isRadicleId, radicleUrl } from "./ref.js";
-import { atMost, commitId, createArchiveSource, FILES_AT_ONCE, isMissing, type Server } from "./servers.js";
+import { atMost, commitId, createArchiveSource, FILES_AT_ONCE, isMissing, notUnderstood, type Server } from "./servers.js";
 import { isSafeRepoPath, RepoSourceError, type RepoChange, type RepoDescription, type RepoDiffFile, type RepoSource } from "./source.js";
+import { plainLine } from "./story/text.js";
 
 /** Which repository to open. The `ref` of a successful `parseRepoRef` fits as it is. */
 export interface RadicleTarget {
@@ -56,9 +58,10 @@ function patchText(hunks: unknown): string {
   ]).join("\n");
 }
 
-function parseDiff(value: unknown, subpath: string, seed: Server) {
+/** Every file in a comparison that a seed sent. */
+export function filesIn(value: unknown, seed: Server): RepoDiffFile[] {
   if (!isObject(value) || !Array.isArray(value.files)) throw notUnderstood("a comparison", seed);
-  const files = value.files.filter(isObject).flatMap((file): RepoDiffFile[] => {
+  return value.files.filter(isObject).flatMap((file): RepoDiffFile[] => {
     const status = typeof file.status === "string" && Object.hasOwn(STATUSES, file.status) ? STATUSES[file.status]! : null;
     const path = file.path ?? file.newPath;
     if (!status || typeof path !== "string") return [];
@@ -69,8 +72,11 @@ function parseDiff(value: unknown, subpath: string, seed: Server) {
       additions: Number(additions) || 0, deletions: Number(deletions) || 0, patch: patchText(diff.hunks),
     }];
   });
-  const changed = changedFiles(files, subpath);
-  return value.truncated === true ? { ...changed, incomplete: true as const } : changed;
+}
+
+function parseDiff(value: unknown, subpath: string, seed: Server) {
+  const changed = changedFiles(filesIn(value, seed), subpath);
+  return (value as Json).truncated === true ? { ...changed, incomplete: true as const } : changed;
 }
 
 /**
@@ -147,7 +153,7 @@ export function createRadicleSource(target: RadicleTarget, options: RadicleSourc
     const sentCommits = (Array.isArray(commits) ? commits : []).filter((commit) => isObject(commit) && commitId(commit.id)).map((commit) => parseCommit(commit, seed).sent);
     const [by, sentBy] = [nameOf(author), nameOf(shown.author)];
     return {
-      kind: "pull", number: patch, title: textOf(title) ?? `Patch ${patch.slice(0, 7)}`, body: textOf(first.description), author: by,
+      kind: "pull", number: patch, title: plainLine(textOf(title) ?? "") || `Patch ${patch.slice(0, 7)}`, body: textOf(cleanWords(textOf(first.description) ?? "")), author: by,
       date: isoTime(merge?.timestamp) ?? isoTime(first.timestamp), url: radicleUrl(id, seed.host, { pull: patch }), state: status, from, to,
       ...parseDiff(diff, wantedSubpath, seed), ...commitsOf(seed, sentCommits),
       ...(sent.length > 1 ? { revision: { number, of: sent.length, author: sentBy === by ? null : sentBy } } : {}),

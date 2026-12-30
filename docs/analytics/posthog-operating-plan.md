@@ -59,27 +59,29 @@ Session-scoped events use `session_id` only for correlation inside the local lea
 | `message_sent` | Immediately before prompting the model | `session_id`, `turn_index`, `turn_number`, `model`, `provider` |
 | `first_message_sent` | The first user turn | `session_id`, `model`, `provider` |
 
-### Landing: learner direction and shared courses
+### Landing: topics, codebases and papers
 
-The `learner_direction_v1` landing sequence is overload → lesson → direction →
-continuity → courses → closing. Each new section names a learner problem before
-showing how Keating helps. The plan and course previews are explicitly examples.
+The `code_and_papers_v1` landing sequence is opening → film → codebases →
+papers → study → lesson → reviews → games → setup → walkthroughs → closing. The
+map of Flask, the page of the paper, their questions and the filmed games come
+from the product. The flashcard, the learner profile and the course outline are
+written examples.
 
 | Event | When | Properties |
 | --- | --- | --- |
 | `landing_section_viewed` | At least half of a section heading enters the viewport; once per landing mount | `section`, `landing_version` |
+| `landing_address_opened` | A link to a repository or a paper is recognized and opened | `kind`: `repository` or `paper`; `source`: `topic`, `opening`, `codebases` or `papers` |
+| `landing_codebase_answered` | The question beside Flask's map is answered | `correct` |
+| `landing_paper_answered` | A question beside the paper is answered | `question`: fixed ID; `correct` |
 | `landing_lesson_selected` | A preset lesson subject is selected | `example_id` |
 | `landing_lesson_submitted` | The example exercise is submitted | `example_id`, `question_count`, `attempt` |
-| `landing_plan_changed` | A preset plan choice changes | `control`: `depth`, `method`, or `order`; `value`: fixed option ID |
-| `landing_course_preview_changed` | A course preview is selected | `view`: `lessons` or `discussion` |
-| `landing_cta_clicked` | Guide, course creation, or course library link is chosen | `section`, `action`, `destination` |
+| `landing_cta_clicked` | A link under reviews, learner profile or courses is chosen | `section`, `action`, `destination` |
 
-Chat CTAs also retain `start_session_clicked`: `source=landing_direction` with
-fixed `depth`/`method` options, or `source=landing_courses` with
-`intent=create_course`. Existing closing events are unchanged. The plan CTA
-hands a preset request to the chat composer through `ask`; it does not send a
-model request automatically. Never attach that request, learner text, answers,
-course names, or invitation links to an event.
+Chat CTAs also retain `start_session_clicked`: `source=landing_opening` with
+`intent` (the chosen kind of first question), `source=landing_courses` with
+`intent=create_course`, or `source=landing_closing`. Never attach the address of
+a repository or a paper, a request, learner text, answers, course names, or
+invitation links to an event. The address forms carry `ph-no-capture`.
 
 Suggested funnel: `landing_section_viewed` → `start_session_clicked` →
 `first_message_sent` → successful `agent_turn_completed`. Break down the first

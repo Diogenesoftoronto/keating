@@ -5,11 +5,11 @@
  * involved; everything a learner is asked can be looked up in the code.
  */
 import {
-  arrange, askableChain, callOrder, cards, code, count, explain, explainChain, explainPlan, explainTest, folder, impact, listed, longestChain, matchFiles, matchNames, matchParts, missingCall, nameOf, quoted, reading,
-  readingOfReadme, readingOfStop, readingOfTest, testUses, trace, whereIs, whoCalls, wireFiles, wireModules, type Maker,
+  arrange, askableChain, bearing, callOrder, cards, code, count, explain, explainChain, explainPlan, explainTest, folder, impact, isMaker, listed, longestChain, matchFiles, matchNames, matchParts, missingCall, nameOf, quoted, reading,
+  readingOfExample, readingOfReadme, readingOfStop, readingOfTest, testUses, trace, whereIs, whoCalls, wireFiles, wireModules, type Maker,
 } from "./course-activities.js";
 import { givesAway, isChecked, minutesFor, overlaps, restsOn, shows, type LineRange } from "./course-check.js";
-import { CourseCode, isFunction, same, type Site } from "./course-code.js";
+import { CourseCode, isFunction, same, wordOf, type Site } from "./course-code.js";
 import { withReasons, withUnits } from "./course-story.js";
 import { tryIt } from "./course-try.js";
 import {
@@ -17,16 +17,20 @@ import {
   type QuestionActivity, type TraceActivity,
 } from "./course-types.js";
 import { baseName } from "./classify.js";
+import { distancesFrom } from "./graph.js";
 import { shortHash } from "./hash.js";
+import { notTakenApart } from "./tour.js";
 import type { CodebaseStory } from "./story-types.js";
+import { subjectOf, titleOfSubject } from "./subject.js";
 import type { CodebaseIndex, CodebaseTour, FileTexts, QuestionBank, TourStop } from "./types.js";
 
 export * from "./course-types.js";
 export {
-  arrowKey, courseLessons, courseProblems, givesAway, gradeArrange, gradeImpact, gradeWire, isChecked, lessonOfStop, minutesFor, overlaps, restsOn, shows, unitActivities, validateCodebaseCourse, type LineRange,
+  arrowKey, courseLessons, courseProblems, givesAway, gradeArrange, gradeImpact, gradeWire, isChecked, lessonOfStop, minutesFor, overlaps, restsOn, shows, studyTime, unitActivities, validateCodebaseCourse, type LineRange,
 } from "./course-check.js";
-export { courseChange, gradeChange, worthPredicting } from "./course-change.js";
+export { courseChange, findCourseChange, gradeChange, withChange, worthPredicting, type ChangeFacts, type ChangeSource } from "./course-change.js";
 export { withReasons, withUnits } from "./course-story.js";
+export { literalArguments } from "./course-try.js";
 
 export interface BuildCourseOptions {
   /** Its stops become the reading inside lessons. */
@@ -47,7 +51,7 @@ const MAX_PARTS = 4;
 const LESSON_MINUTES = 10;
 const SET_SIZE = 5;
 /** Code that is run beside the program, not by it. */
-const ASIDE = /(?:^|\/)(?:bench(?:mark)?s?|examples?|samples?|demos?|scripts?|tools?|extras?)\/|bench(?:mark)?s?\.\w+$/i;
+const ASIDE = /(?:^|\/)(?:bench(?:mark)?s?|examples?|samples?|demos?|scripts?|tools?|extras?|testing)\/|(?:bench(?:mark)?s?|testing)\.\w+$/i;
 /** Files of one unit that are looked at closely, best first. */
 const SCOPE_FILES = 24;
 /** Declarations of one unit that activities are tried on, best first. */
@@ -74,6 +78,12 @@ interface Part {
   files: number[];
 }
 
+/** Where to begin to follow the code, and what one follows from there. */
+interface Start {
+  site: Site;
+  of: "run" | "request" | "call";
+}
+
 interface Recipe {
   /** A function names the lesson after what ended up in it. */
   title: string | ((activities: readonly CodeActivity[]) => string);
@@ -89,6 +99,8 @@ interface Draft {
   /** Completes "You will be able to"; a function names what the lessons came to teach. */
   outcome: string | ((activities: readonly CodeActivity[]) => string);
   modules: string[];
+  /** The files it is about, by path, for a unit about code. */
+  files?: ReadonlySet<string>;
   pool: Pool;
   /** The order in which each checkpoint draws from the pool. */
   asks: string[][];
@@ -120,7 +132,8 @@ function doing(activity: CodeActivity): string {
       case "bug-hunt": return "find a mistake";
       case "why": return "say why something was done";
     }
-    case "trace": return `follow ${count(activity.steps.length, "call")} from \`${activity.steps[0]!.symbol}\` to \`${activity.end.symbol}\``;
+    // Where it ends is what its last step asks.
+    case "trace": return `follow ${count(activity.steps.length, "call")} from \`${activity.steps[0]!.symbol}\``;
     case "arrange": return `put \`${activity.symbol}\` back together`;
     case "wire": return "draw what depends on what";
     case "impact": return activity.id.startsWith("covers") ? `find the tests that use \`${activity.symbol}\`` : `work out what a change to \`${activity.symbol}\` would touch`;
@@ -138,10 +151,11 @@ function aimOf(activities: readonly CodeActivity[]): string {
   return `${listed(all).replace(/^./, (first) => first.toUpperCase())}.`;
 }
 
+const traced = (one: TraceActivity) => `Follow the calls from ${code(one.steps[0]!.symbol)}`;
 /** Name a lesson after the piece of work it turns on. */
 const titled = (otherwise: string) => (activities: readonly CodeActivity[]): string => {
   for (const one of activities) {
-    if (one.kind === "trace") return `From ${code(one.steps[0]!.symbol)} to ${code(one.end.symbol)}`;
+    if (one.kind === "trace") return traced(one);
     if (one.kind === "try") return `Repair ${code(one.symbol)}`;
     if (one.kind === "arrange") return `How ${code(one.symbol)} works`;
   }
@@ -174,14 +188,17 @@ class Planner {
     this.#code = new CourseCode(index, files);
     this.#maker = { code: this.#code, seed: seed || "keating" };
     this.#tour = tour?.stops ?? [];
-    this.#bank = (questions?.questions ?? []).map((question) => ({ id: question.id, kind: "question", question }));
+    // A question can only call an export without a name "default", which here goes by the name of its file.
+    const unnamed = index.files.some((_, file) => this.#code.namelessOf(file)) ? /`default[`.]/ : null;
+    this.#bank = (questions?.questions ?? []).filter(({ question }) => !unnamed?.test(JSON.stringify(question))).map((question) => ({ id: question.id, kind: "question", question }));
     this.#sources = index.files.flatMap((file, at) => file.category === "source" && file.code > 0 && this.#isMain(file.module) ? [at] : []).sort((a, b) => this.#weight(b) - this.#weight(a) || a - b);
   }
 
   course(): CodebaseCourse {
     const { repo } = this.#index;
-    const parts = this.#parts();
-    const drafts = [this.#orientation(parts), this.#path(), ...parts.map((part) => this.#part(part)), this.#tests(), this.#change()].filter((draft): draft is Draft => draft !== null);
+    const path = this.#path();
+    const parts = this.#parts(path?.from);
+    const drafts = [this.#orientation(parts), path?.draft ?? null, ...parts.map((part) => this.#part(part)), this.#tests(), this.#change()].filter((draft): draft is Draft => draft !== null);
     // What a lesson is built around is claimed first: a scene can do without one of its questions.
     for (const claimed of [(draft: Draft) => draft.keep ?? [], (draft: Draft) => (draft.scenes ?? []).flatMap((scene) => scene.activities)]) {
       for (const draft of drafts) for (const one of claimed(draft)) if (one) for (const subject of this.#subjects(one)) if (!this.#reserved.has(subject)) this.#reserved.set(subject, draft.id);
@@ -189,11 +206,12 @@ class Planner {
     // A unit cannot stand without a checkpoint, so each gets its first before any lesson takes something. A change of one's own comes before the parts.
     const checks = new Map([...drafts].sort((a, b) => FIRST.indexOf(a.kind) - FIRST.indexOf(b.kind)).map((draft) => [draft, this.#firstSets(draft)]));
     const units = drafts.flatMap((draft) => this.#unit(draft, checks.get(draft)!) ?? []);
-    this.#placeRest(units);
+    this.#placeRest(units, drafts);
+    const unread = notTakenApart(this.#index);
     return {
       schemaVersion: COURSE_SCHEMA_VERSION, repo: { owner: repo.owner, name: repo.name, sha: repo.sha }, seed: this.#maker.seed,
-      title: `${repo.name}, from the inside`,
-      promise: units.length ? `When you finish, you can explain how ${repo.name} works, find your way in its code, tell what a change would touch, and plan one yourself.` : `There is too little code in ${repo.name} to ask fair questions about.`,
+      title: `${titleOfSubject(repo)}, from the inside`,
+      promise: units.length ? `When you finish, you can explain how ${subjectOf(repo)} works, find your way in its code, tell what a change would touch, and plan one yourself.` : unread ? `Most of ${subjectOf(repo)} is ${unread}, which Keating cannot take apart yet. So there are no questions about it that its code could settle.` : `There is too little code in ${subjectOf(repo)} to ask fair questions about.`,
       units,
     };
   }
@@ -215,7 +233,7 @@ class Planner {
   /** How good a declaration is to teach with. */
   #merit({ file, symbol }: Site): number {
     const lines = symbol.endLine - symbol.line + 1;
-    return (symbol.exported ? 0.3 : 0) + (symbol.doc ? 0.4 : 0) + Math.min(1, (symbol.uses ?? 0) / 6) + (lines >= 5 && lines <= 45 ? 0.6 : lines > 120 ? -0.4 : 0) + Math.min(1, this.#index.files[file]!.rank * this.#index.files.length / 3_000_000);
+    return (symbol.exported ? 0.3 : 0) + (symbol.doc ? 0.4 : 0) + (symbol.exported && !symbol.parent && this.#code.isShownOff(symbol.name) ? 0.6 : 0) + Math.min(1, (symbol.uses ?? 0) / 6) + (lines >= 5 && lines <= 45 ? 0.6 : lines > 120 ? -0.4 : 0) + Math.min(1, this.#index.files[file]!.rank * this.#index.files.length / 3_000_000);
   }
 
   /** Declarations of some files, the best to teach with first. */
@@ -363,18 +381,19 @@ class Planner {
     if (stops.length) unit.film = stops;
   }
 
-  /** Every tour stop is read somewhere, so a link to one always leads to a lesson. */
-  #placeRest(units: readonly CourseUnit[]): void {
+  /** The other stops of the tour are read where they belong. One that belongs to no unit stays out: it would only be in the way there. */
+  #placeRest(units: readonly CourseUnit[], drafts: readonly Draft[]): void {
     for (const stop of this.#tour) {
       if (this.#placed.has(stop.id)) continue;
-      const read = readingOfStop(stop);
-      const near = (unit: CourseUnit) => Number(unit.modules.includes(stop.module)) * 2 + Number(unit.kind === "orientation");
-      for (const unit of [...units].sort((a, b) => near(b) - near(a))) {
+      const home = stop.kind === "orientation" || stop.kind === "layout" ? "orientation" : stop.kind === "tests" ? "tests" : null;
+      const isFit = (unit: CourseUnit) => home ? unit.kind === home : (unit.kind === "part" || unit.kind === "path") && drafts.find((draft) => draft.id === unit.id)!.files!.has(stop.path);
+      const read = this.#readingOf(stop);
+      for (const unit of read ? units.filter(isFit).sort((a, b) => Number(b.kind === "part") - Number(a.kind === "part")) : []) {
         // Reading added at the end of a lesson cannot give away anything in it.
         const lesson = [...unit.lessons].sort((a, b) => a.minutes - b.minutes)[0]!;
-        const minutes = totalMinutes([...lesson.activities, read]);
+        const minutes = totalMinutes([...lesson.activities, read!]);
         if (minutes > LESSON_MINUTES || lesson.activities.length >= 10) continue;
-        lesson.activities.push(read);
+        lesson.activities.push(read!);
         Object.assign(lesson, { minutes: Math.round(minutes), aim: aimOf(lesson.activities) });
         this.#placed.add(stop.id);
         this.#film(unit);
@@ -383,7 +402,17 @@ class Planner {
     }
   }
 
-  #stops(...kinds: Array<TourStop["kind"]>): CodeActivity[] { return this.#tour.filter((stop) => kinds.includes(stop.kind)).map(readingOfStop); }
+  /** A stop as something to read; null for a test said to be about something that its lines never mention. */
+  #readingOf(stop: TourStop): CodeActivity | null {
+    const about = stop.kind === "tests" ? /`([^`]+)`/.exec(stop.title)?.[1]?.split(/[.#]|::/).pop() : undefined;
+    const file = this.#code.file(stop.path);
+    const code = about === undefined || file === undefined ? null : this.#code.lines(file)?.slice(stop.startLine - 1, stop.endLine).join("\n");
+    if (code && !wordOf(about!).test(code)) return null;
+    const name = file === undefined ? undefined : this.#code.namelessOf(file);
+    const called = (words: string) => name ? words.replace(/`default(?=[`.])/g, `\`${name}`) : words;
+    return readingOfStop({ ...stop, title: called(stop.title), why: called(stop.why), symbols: stop.symbols.map((symbol) => name && symbol === "default" ? name : symbol) });
+  }
+  #stops(...kinds: Array<TourStop["kind"]>): CodeActivity[] { return this.#tour.filter((stop) => kinds.includes(stop.kind)).flatMap((stop) => this.#readingOf(stop) ?? []); }
 
   /** Declarations whose lines a lesson has had the learner read, take apart or run. */
   #dwelt(done: readonly CodeActivity[], sites: readonly Site[]): Site[] {
@@ -420,68 +449,85 @@ class Planner {
     const own = readingOfReadme(maker);
     const lay = [...pool("wire"), ...pool("files")];
     return {
-      kind: "orientation", id: "orientation", title: "Find your way around", outcome: `say what ${repo.name} is for, name its main parts, and open the right file for what you need`,
+      kind: "orientation", id: "orientation", title: "Find your way around", outcome: `say what ${subjectOf(repo)} is for, name its main parts, and open the right file for what you need`,
       modules: [...new Set([".", ...parts.map((part) => part.module)])].filter((path) => modules.some((module) => module.path === path)), pool, keep: [pool("parts"), lay].flatMap((made) => made.find((one) => one !== null) ?? []),
       asks: [["find", "parts", "wire", "impact", "shape"], ["shape", "find", "impact", "parts"], ["find", "impact", "shape", "wire"]],
       lessons: [
-        { title: `What ${repo.name} is made of`, steps: [() => [...this.#stops("orientation"), own], () => pool("parts"), () => lay, () => this.#stops("layout")] },
+        { title: `What ${subjectOf(repo)} is made of`, steps: [() => [...this.#stops("orientation"), own], () => [readingOfExample(maker)], () => pool("parts"), () => lay, () => this.#stops("layout")] },
         {
           title: "Which file would you open?",
           steps: [
             () => pool("find"), () => pool("find"), () => pool("shape"), () => pool("impact"), () => this.#stops("layout", "cross-cutting"),
-            () => [cards(maker, across.filter(({ symbol }) => !symbol.parent && (symbol.uses ?? 0) > 1), "Names you will meet everywhere")],
+            () => [cards(maker, across.filter(({ symbol }) => !symbol.parent && (symbol.uses ?? 0) > 1).sort((a, b) => b.symbol.uses! - a.symbol.uses!), "Names you will meet everywhere")],
           ],
         },
       ],
     };
   }
 
-  /** Where one run or one call can begin, the best first: a program's own start, or the richest thing on the main way through a library. */
-  #starts(): Array<{ site: Site; program: boolean }> {
+  /** Where one run, one request or one call can begin, the best first: what a web framework calls, a program's own start, or what users of a library call that sets off the most work. A way worth less than `least` is none. */
+  #starts(least: number): Start[] {
     const { entryPoints, hotPaths, files } = this.#index;
-    const ranked = (sites: readonly Site[], score: (site: Site, chain: number) => number) => sites.slice(0, 400).map((site) => ({ site, chain: longestChain(this.#maker, site)?.worth ?? 0 })).filter(({ chain }) => chain > 2)
-      .map(({ site, chain }) => ({ site, score: score(site, chain) })).sort((a, b) => b.score - a.score || a.site.file - b.site.file || a.site.symbol.line - b.site.symbol.line).slice(0, 12).map(({ site }) => site);
     const aside = (file: number) => !this.#sources.includes(file) || ASIDE.test(files[file]!.path);
+    const ranked = (sites: readonly Site[], of: Start["of"], fit: (site: Site) => number): Start[] => {
+      const heaviest = Math.max(1, ...sites.map((site) => this.#code.work(site)));
+      return sites.map((site) => ({ site, of, chain: longestChain(this.#maker, site)?.worth ?? 0 })).filter(({ chain }) => chain > least)
+        .map((one) => ({ ...one, score: one.chain * (0.25 + 0.75 * Math.sqrt(this.#code.work(one.site) / heaviest)) * fit(one.site) }))
+        .sort((a, b) => b.score - a.score || a.site.file - b.site.file || a.site.symbol.line - b.site.symbol.line).slice(0, 12).map(({ site }) => ({ site, of }));
+    };
     const main = hotPaths[0];
     const entry = main && entryPoints[main.entry];
-    const starts: Array<{ site: Site; program: boolean }> = [];
-    if (entry && entry.kind !== "exports" && !aside(entry.file)) {
-      const site = entry.line === undefined ? null : this.#code.functionAt(entry.file, entry.line);
-      starts.push(...ranked([...(site ? [site] : []), ...this.#code.functions(entry.file).filter((one) => !site || !same(one, site))], (one, chain) => chain + (site && same(one, site) ? 100 : 0)).map((one) => ({ site: one, program: true })));
-    }
+    const run = !entry || entry.kind === "exports" || aside(entry.file) ? [] : (() => {
+      const first = entry.line === undefined ? null : this.#code.functionAt(entry.file, entry.line);
+      return ranked(first ? [first, ...this.#code.functions(entry.file).filter((one) => !same(one, first))] : this.#code.functions(entry.file), "run", (site) => first && same(site, first) ? 100 : 1);
+    })();
+    const near = this.#sources.filter((file) => !aside(file));
+    const handlers = near.flatMap((file) => this.#code.functions(file)).filter((site) => this.#code.answersRequests(site));
+    const request = handlers.length < 3 ? [] : ranked(handlers.slice(0, 400), "request", () => 1);
+    // Users of a library come in by the files its main way passes, or else by whichever do the most.
     const way = (main?.files ?? []).filter((file) => !aside(file));
-    const others = [...new Set([...hotPaths.flatMap((path) => path.files), ...this.#sources.slice(0, 12)])].filter((file) => !aside(file) && !way.includes(file)).slice(0, 16);
-    for (const group of [way, others]) {
-      const offered = group.flatMap((file) => this.#code.functions(file)).filter(({ symbol }) => symbol.exported || symbol.parent);
-      starts.push(...ranked(offered, ({ symbol }, chain) => chain * (1 + (symbol.exported && !/^[_#]/.test(symbol.name) ? 0.25 : 0) + Math.min(0.4, (symbol.uses ?? 0) / 20) + (symbol.doc ? 0.1 : 0))).map((site) => ({ site, program: false })));
-    }
-    return starts;
+    const others = [...new Set([...hotPaths.flatMap((path) => path.files), ...near])].filter((file) => !aside(file) && !way.includes(file)).slice(0, 24);
+    const call = [way, others].flatMap((group) => ranked(group.flatMap((file) => this.#code.functions(file)).filter((site) => (site.symbol.exported || site.symbol.parent) && !isMaker(site)).slice(0, 400), "call",
+      ({ symbol }) => bearing(symbol.name) * (1 + (symbol.exported && !/^[_#]/.test(symbol.name) ? 0.25 : 0) + (this.#code.isShownOff(symbol.name) ? 0.4 : 0) + Math.min(0.4, (symbol.uses ?? 0) / 20) + (symbol.doc ? 0.1 : 0))));
+    // A program that mostly answers requests is best known by what it does with one.
+    const serves = handlers.length * 60 >= near.reduce((sum, file) => sum + this.#code.functions(file).length, 0);
+    return [...(serves ? [...request, ...run] : [...run, ...request]), ...call];
   }
 
-  #path(): Draft | null {
+  /** The best start from where every step can be asked for. */
+  #start(least: number): Start & { followed: TraceActivity } | null {
+    for (const start of this.#starts(least)) { const followed = trace(this.#maker, start.site); if (followed) return { ...start, followed }; }
+    return null;
+  }
+
+  /** The unit that follows the code, and the file it starts in. */
+  #path(): { draft: Draft; from: number } | null {
     const maker = this.#maker;
-    let found: { site: Site; program: boolean; followed: TraceActivity } | null = null;
-    for (const start of this.#starts()) { const followed = trace(maker, start.site); if (followed) { found = { ...start, followed }; break; } }
+    // Code that is small all over has no long way, but the one it has is worth following.
+    const found = this.#start(0.9) ?? this.#start(0.4);
     const chain = found && askableChain(maker, found.site)?.chain;
     if (!found || !chain) return null;
-    const { site: start, program, followed } = found;
+    const { site: start, of, followed } = found;
     const way = [...chain.hops.map((hop) => hop.site), chain.end];
-    const stops = this.#stops("entry", "spine");
-    const files = [...new Set([...way.map((site) => site.file), ...this.#tour.filter((stop) => stop.kind === "entry" || stop.kind === "spine").flatMap((stop) => this.#code.file(stop.path) ?? [])])];
     const others = way.slice(1).flatMap((site) => this.#code.calls(site).map((call) => call.target)).filter((target) => isFunction(target.symbol) && !way.some((site) => same(site, target)));
+    const files = [...new Set([...way, ...others].map((site) => site.file))];
+    // The tour may go another way than this one. What is read here lies on it.
+    const passed = new Set(way.map((site) => this.#index.files[site.file]!.path));
+    const stops = this.#stops("entry", "spine").filter((read) => shows(read).some(({ path }) => passed.has(path)));
+    const read = [...stops, ...way.map((site) => reading(maker, site))];
     const more = [...way.slice(1), ...others, ...this.#sites(files, ({ symbol }) => isFunction(symbol)).slice(0, 20)].filter((site, at, all) => all.findIndex((one) => same(one, site)) === at && !same(site, start));
     const pool = this.#poolFor(files, [...way, ...more], {
       order: () => way.map((site) => callOrder(maker, site)),
       trace: () => more.map((site) => trace(maker, site, 4)).filter((one): one is TraceActivity => one !== null && !one.steps.some((step) => followed.steps.some((done) => done.symbol === step.symbol))),
     });
     const longest = [...way].sort((a, b) => (b.symbol.endLine - b.symbol.line) - (a.symbol.endLine - a.symbol.line));
-    return {
-      kind: "path", id: "path", title: program ? "Follow one run from start to end" : "Follow one call from start to end",
-      outcome: `follow the code from ${code(followed.steps[0]!.symbol)} to ${code(followed.end.symbol)}, and say what each step hands to the next`,
-      modules: [...new Set(files.map((file) => this.#modulePath(file)))], pool, keep: [followed],
+    const draft: Draft = {
+      kind: "path", id: "path", title: `Follow one ${of} from start to end`,
+      outcome: `follow the code from ${code(followed.steps[0]!.symbol)} through ${count(followed.steps.length, "call")}, and say what each step hands to the next`,
+      modules: [...new Set(files.map((file) => this.#modulePath(file)))], files: new Set(files.map((file) => this.#index.files[file]!.path)), pool, keep: [followed],
       asks: [["order", "next", "impact", "arrange", "callers", "read", "bug"], ["callers", "bug", "arrange", "next", "find", "impact"], ["read", "next", "impact", "find", "bug"]],
       lessons: [
-        { title: `From ${code(followed.steps[0]!.symbol)} to ${code(followed.end.symbol)}`, steps: [() => [followed], () => stops, () => [explainChain(maker, start, followed)]] },
+        { title: traced(followed), steps: [() => [followed], () => read, () => [explainChain(maker, start, followed)]] },
         {
           title: titled(`Inside ${code(nameOf(longest[0]!))}`),
           steps: [
@@ -489,25 +535,29 @@ class Planner {
             (done) => this.#following(done, [...way, ...more]).map((site) => impact(maker, site)), (done) => this.#dwelt(done, [...way, ...more]).map((site) => explain(maker, site)),
           ],
         },
-        { title: titled("Another way through"), steps: [() => pool("trace"), () => stops, () => pool("read"), () => pool("callers"), () => pool("next")] },
+        { title: titled("Another way through"), steps: [() => pool("trace"), () => read, () => pool("read"), () => pool("callers"), () => pool("next")] },
       ],
     };
+    return { draft, from: start.file };
   }
 
-  /** The parts that matter most: modules, or the files of a repository that keeps everything in one place. */
-  #parts(): Part[] {
+  /** The parts that matter most, modules or the files of a repository that keeps everything in one place, from the outside in: what the code of file `from` reaches first comes first. */
+  #parts(from = this.#index.entryPoints[0]?.file): Part[] {
     const { modules, files } = this.#index;
     const lines = this.#sources.reduce((sum, file) => sum + files[file]!.code, 0);
     if (!lines) return [];
+    const steps = from === undefined ? new Map<number, number>() : distancesFrom(files.map(({ imports }) => imports.filter(({ to }) => files[to]!.category === "source")), from);
+    const far = (part: Part) => Math.min(...part.files.map((file) => steps.get(file) ?? Infinity));
+    const inwards = (parts: Part[]) => parts.map((part, at) => ({ part, at, far: far(part) })).sort((a, b) => a.far - b.far || a.at - b.at).map(({ part }) => part);
     const wanted = Math.min(MAX_PARTS, Math.max(1, Math.round(Math.log2(lines / 250))));
     const inside = (module: number) => this.#sources.filter((file) => files[file]!.module === module);
-    const big = modules.map((_, at) => at).filter((at) => inside(at).reduce((sum, file) => sum + files[file]!.code, 0) >= 60).sort((a, b) => this.#moduleWeight(b) - this.#moduleWeight(a) || a - b);
-    const visited = [...new Set(this.#tour.filter((stop) => stop.kind === "module").map((stop) => stop.module))].flatMap((path) => { const at = modules.findIndex((module) => module.path === path); return big.includes(at) ? [at] : []; });
-    if (big.length >= Math.min(3, wanted) && (big.length > 1 || wanted === 1)) {
-      return [...new Set([...visited, ...big])].slice(0, wanted).sort((a, b) => this.#moduleWeight(b) - this.#moduleWeight(a) || a - b).map((at) => ({ label: folder(modules[at]!.path), module: modules[at]!.path, files: inside(at) }));
-    }
+    // Where the tour stops there is something to see.
+    const toured = new Set(this.#tour.filter((stop) => stop.kind === "module").map((stop) => stop.module));
+    const weight = (module: number) => this.#moduleWeight(module) * (toured.has(modules[module]!.path) ? 1.5 : 1);
+    const big = modules.map((_, at) => at).filter((at) => inside(at).reduce((sum, file) => sum + files[file]!.code, 0) >= 60).sort((a, b) => weight(b) - weight(a) || a - b);
+    if (big.length >= Math.min(3, wanted) && (big.length > 1 || wanted === 1)) return inwards(big.slice(0, wanted).map((at) => ({ label: folder(modules[at]!.path), module: modules[at]!.path, files: inside(at) })));
     const rich = this.#sources.filter((file) => files[file]!.code >= 40 && this.#code.functions(file).length >= 3);
-    return (rich.length ? rich : this.#sources.slice(0, 1)).slice(0, wanted).map((file) => ({ label: baseName(files[file]!.path), module: this.#modulePath(file), files: [file] }));
+    return inwards((rich.length ? rich : this.#sources.slice(0, 1)).slice(0, wanted).map((file) => ({ label: baseName(files[file]!.path), module: this.#modulePath(file), files: [file] })));
   }
 
   #part({ label, module, files }: Part): Draft {
@@ -515,7 +565,7 @@ class Planner {
     const named = label === folder(".") ? label : code(label);
     const paths = new Set(files.map((file) => this.#index.files[file]!.path));
     const visited = this.#tour.filter((stop) => paths.has(stop.path) && !["orientation", "layout", "tests", "change"].includes(stop.kind));
-    const stops = visited.map(readingOfStop);
+    const stops = visited.flatMap((stop) => this.#readingOf(stop) ?? []);
     const all = this.#sites(files);
     const toured = all.filter(({ file, symbol }) => visited.some((stop) => stop.path === this.#index.files[file]!.path && stop.symbols[0] === symbol.name && stop.startLine <= symbol.line && stop.endLine >= symbol.line));
     const sites = [...toured, ...all.filter((site) => !toured.includes(site))];
@@ -525,9 +575,9 @@ class Planner {
     const id = `part-${module === "." ? "root" : module.replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40)}-${shortHash(`${module}\0${label}`).slice(0, 6)}`;
     const whole = files.length > 1;
     return {
-      kind: "part", id, title: `Inside ${named}`, modules: [module], pool,
+      kind: "part", id, title: `Inside ${named}`, modules: [module], files: paths, pool,
       outcome: (done) => {
-        const taught = [...new Set(done.flatMap((one) => one.kind === "arrange" || one.kind === "try" ? [code(one.symbol)] : one.kind === "read" && one.stopId === null ? [one.title.split(" in ")[0]!] : one.kind === "read" ? one.symbols.slice(0, 1).map(code) : []))].slice(0, 2);
+        const taught = [...new Set(done.flatMap((one) => one.kind === "arrange" || one.kind === "try" ? [code(one.symbol)] : one.kind === "read" && one.stopId === null ? [one.title.startsWith("`") ? one.title.split(" in ")[0]! : code(one.symbols[0]!)] : one.kind === "read" ? one.symbols.slice(0, 1).map(code) : []))].slice(0, 2);
         return `say what ${named} is for, ${taught.length ? `explain ${listed(taught)}, ` : ""}and tell what a change to ${whole ? "it" : "that file"} would touch`;
       },
       asks: [["bug", "next", "impact", "arrange", "names", "callers", "read", "find"], ["read", "arrange", "callers", "find", "impact", "bug", "shape", "next"], ["bug", "names", "next", "impact", "read", "callers"]],

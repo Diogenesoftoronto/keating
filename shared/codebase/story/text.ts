@@ -52,6 +52,12 @@ export function plainLine(raw: string, max = MAX_TITLE): string {
   return clip(withoutPrivate(first.replace(/\s+/g, " ").slice(0, 2000)).replace(/\s+/g, " ").trim(), max);
 }
 
+/** What somebody goes by. Null when they gave nothing, or nothing but an address. */
+export function plainName(raw: unknown): string | null {
+  const name = typeof raw === "string" ? plainLine(raw, 100) : "";
+  return /[\p{L}\p{N}]/u.test(name) ? name : null;
+}
+
 export interface Sentence {
   /** Exactly as written, line breaks included. */
   text: string;
@@ -141,8 +147,15 @@ export function sentencesOf(text: string, isInItem = false): Sentence[] {
     if (mark) { close(true); fence = mark; continue; }
     const trimmed = line.trim();
     if (!trimmed || trimmed === GAP) { close(isExample(lines, at)); continue; }
-    const heading = /^\s{0,3}#{1,6}\s+(.+?)\s*#*$/.exec(line)?.[1] ?? (/^\s{0,3}(?:={3,}|-{3,}|~{3,})\s*$/.test(lines[at + 1] ?? "") && !ITEM.test(line) && trimmed.length < 120 ? trimmed : /^\*\*([^*]{2,80})\*\*:?$/.exec(trimmed)?.[1] ?? null);
-    if (heading !== null) { close(); section = heading.replace(/[*_`:]/g, "").trim().slice(0, MAX_TITLE); continue; }
+    const isUnderlined = /^\s{0,3}(?:={3,}|-{3,}|~{3,})\s*$/.test(lines[at + 1] ?? "") && !ITEM.test(line) && trimmed.length < 120;
+    const heading = /^\s{0,3}#{1,6}\s+(.+?)\s*#*$/.exec(line)?.[1] ?? (isUnderlined ? trimmed : /^\*\*([^*]{1,79}[^*.!?])\*\*:?$/.exec(trimmed)?.[1] ?? null);
+    if (heading !== null) {
+      close();
+      section = heading.replace(/[*_`:]/g, "").trim().slice(0, MAX_TITLE);
+      // The line under it belongs to it, so that what follows is a beginning and not the rest of something.
+      if (isUnderlined) { at += 1; offset += lines[at]!.length + 1; }
+      continue;
+    }
     const item = ITEM.exec(line);
     const indent = /^\s*/.exec(line)![0].length;
     // Indented text is an example, unless it carries on a list item.
@@ -263,15 +276,20 @@ const MARK_UP = /\]\(|https?:\/\/|<\/?(?:a|b|br|p|em|img|div|sub|sup|kbd|code|ta
 /** How easy a sentence is to read on its own, from 0 for one that cannot be quoted to 1 for plain prose. */
 export function readability(sentence: string): number {
   if (sentence.includes(GAP) || holdsPrivate(sentence) || !isWhole(sentence) || /^test_\w+\(?/.test(sentence)) return 0;
-  const count = sentence.replace(/`[^`]*`/g, "x").split(/\s+/).filter((word) => /[\p{L}]{2}/u.test(word)).length;
+  // What stands in code is a name, whatever signs it holds: "`db::Db::events` has been dropped".
+  const plain = sentence.replace(/`[^`]*`/g, "x");
+  const count = plain.split(/\s+/).filter((word) => /[\p{L}]{2}/u.test(word)).length;
   if (count < 4 || !/[\p{L}]/u.test(sentence)) return 0;
-  const marks = sentence.replace(/`[^`]*`/g, "").match(/[{}<>=;|\\$^~]|\(\)|::|->/g)?.length ?? 0;
+  const marks = plain.match(/[{}<>=;|\\$^~]|\(\)|::|->/g)?.length ?? 0;
   if (marks > count / 3) return 0;
-  return (MARK_UP.test(sentence) ? 0.45 : 1) * (sentence.length > MAX_QUOTE ? 0.7 : 1) * (count < 7 ? 0.8 : 1) * (marks ? 0.85 : 1);
+  return (MARK_UP.test(plain) ? 0.45 : 1) * (sentence.length > MAX_QUOTE ? 0.7 : 1) * (count < 7 ? 0.8 : 1) * (marks ? 0.85 : 1);
 }
 
 /** Words that only make sense after the sentence before them. */
-const LEANS_BACK = /^(?:[-–—]\s*)?(?:(?:if|when|since|because|although|though|while|unless|until|once|as) (?:it|this|that|they|these|those|so|not)|th(?:is|at|ese|ose)|its?|they|their|so|thus|therefore|hence|otherwise|but|however|instead|also|then|here|such|and|or|nor|yet|as (?:a result|such)|because of (?:this|that|it)|for (?:this|that) reason|in (?:that|this|these|those|such) \w+|in either case|either way|which|whereas|both|neither|doing so|again|likewise|similarly|consequently|additionally|furthermore|moreover|still|even so|in part|partly|mainly|mostly|in particular|namely|the (?:latter|former|other)|(?:i|we) (?:want|need|did|do|added?|made|like|think|chose) (?:this|that|it|so))\b/i;
+const LEANS_BACK = /^(?:[-–—]\s*)?(?:(?:if|when|since|because|although|though|while|unless|until|once|as) (?:it|this|that|they|these|those|so|not)|th(?:is|at|ese|ose)|its?|they|their|so|thus|therefore|hence|otherwise|but|however|instead|also|then|here|such|and|or|nor|yet|as (?:a result|such)|because of (?:this|that|it)|for (?:this|that) reason|in (?:that|this|these|those|such) \w+|in either case|either way|which|whereas|both|neither|doing so|each (?:one|of (?:them|these|those))|again|likewise|similarly|consequently|additionally|furthermore|moreover|still|even so|in part|partly|mainly|mostly|in particular|namely|the (?:latter|former|other)|(?:i|we) (?:want|need|did|do|added?|made|like|think|chose) (?:this|that|it|so))\b/i;
+
+/** Whether a text speaks of something that stands before it. "This version" is what every note is about. */
+export const leansBack = (text: string): boolean => LEANS_BACK.test(text) && !/^this (?:release|version)\b/i.test(text);
 
 /** These begin a paragraph as well, and still speak of the end of the one before. */
 const POINTS_UP = /^this (?:is because|is why|means|way|was because|happen(?:s|ed) (?:because|when|since))\b/i;

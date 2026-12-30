@@ -1,21 +1,20 @@
 import { expect, test } from "bun:test";
+import { readLayout, readSections } from "../../../shared/papers/index.js";
 import { openPdfPages } from "../keating/documents/pdf-pages";
-import { sections } from "../keating/paper-reader";
 
-test("the bundled paper yields readable pages and matching anchors in both views", async () => {
-	const bytes = await Bun.file(new URL("../../public/keating-metaharness.pdf", import.meta.url)).bytes();
-	const pdf = await openPdfPages(bytes);
+/** The sections the reader has always had for Keating's own paper, which older progress is kept under. */
+const SECTIONS = [["Abstract", 1], ["Introduction", 1], ["Current System and Design Rationale", 2], ["Methods", 4], ["Results", 7], ["Discussion", 11], ["Limitations", 13], ["Notes and references", 14]] as const;
+
+test("the bundled paper yields readable pages and the sections it has always had", async () => {
+	const pdf = await openPdfPages(await Bun.file(new URL("../../public/keating-metaharness.pdf", import.meta.url)).bytes());
 	try {
 		expect(pdf.pageCount).toBe(15);
-		for (let number = 1; number <= pdf.pageCount; number++) {
-			const page = await pdf.read(number);
-			expect(page.markdown.length).toBeGreaterThan(100);
-			for (const section of sections.slice(1).filter(item => item.page === number)) {
-				expect(page.markdown.split("\n\n")).toContain(section.name);
-				expect(page.lines.find(line => line.text === section.name)?.y).toBeGreaterThan(0);
-			}
-		}
+		const text = await pdf.text();
+		const pages = readLayout(text.pages, text.bookmarks);
+		for (const page of pages) expect(page.blocks.map((block) => block.text).join(" ").length).toBeGreaterThan(100);
+		const sections = readSections(pages);
+		expect(sections.map(({ title, page }) => [title, page])).toEqual(expect.arrayContaining(SECTIONS.map((entry) => [...entry])));
 	} finally {
 		pdf.close();
 	}
-});
+}, 60_000);

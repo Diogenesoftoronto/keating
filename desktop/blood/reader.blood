@@ -1,0 +1,153 @@
+/// Reading a codebase, away from the main loop and in a process of its own. That process runs `reader/reader.ts`: the
+/// code with which every Keating app reads a codebase. It asks no model and no network.
+namespace keating
+
+/// The most the reader says in one line. A map of a very large codebase is far below that.
+const MAX_READER_LINE: u64 = 32 * 1024 * 1024
+
+pub enum ReadOrder {
+    /// Read this folder, and forget the one before. `codebase` is its number.
+    Open { codebase: u64, directory: str },
+    /// `params` is JSON.
+    Ask { codebase: u64, what: CodeAsk, params: str },
+}
+
+/// What can be asked about the codebase that is open.
+@derive(Copy, Eq, Show)
+pub enum CodeAsk { Map, File, Search }
+
+/// What the reader has to say.
+pub enum CodeNews {
+    /// So many files of so many are read.
+    Reading { done: u64, total: u64 },
+    Opened { codebase: Codebase },
+    Map { map: CodeMap },
+    File { file: CodeFile },
+    Found { places: Vec<CodeFind> },
+    /// In words for the learner.
+    Failed { problem: str },
+}
+
+/// The process that reads, for whoever has to end it. Codebases are counted, and only the last one is wanted.
+pub struct ReaderChild { priv pid: i32, priv wanted: u64 }
+
+/// Nobody wants a codebase after this one.
+pub const NO_CODEBASE: u64 = 0xffff_ffff_ffff_ffff
+
+pub fn ReaderChild.none() -> ReaderChild { ReaderChild { pid: 0, wanted: 0 } }
+
+/// Ends the process that works on an earlier codebase, whatever it does. The task that waits for its answer notices that.
+pub fn ReaderChild.want(mut c: ReaderChild, codebase: u64) needs { std.sys.ProcSys } {
+    c.wanted = codebase
+    c.kill()
+}
+
+priv fn ReaderChild.kill(c: ReaderChild) needs { std.sys.ProcSys } { if c.pid > 0 { let _ = std.sys.ProcSys.kill(0 - c.pid, std.sys.SIGKILL) } }
+
+/// The process has started. By now nobody may want it any more.
+priv fn ReaderChild.began(mut c: ReaderChild, pid: i32, codebase: u64) needs { std.sys.ProcSys } {
+    c.pid = pid
+    if codebase < c.wanted { c.kill() }
+}
+
+/// Kills the process. Its number may belong to another one as soon as somebody has waited for it, so it is forgotten first.
+priv fn ReaderChild.end(mut c: ReaderChild) needs { std.sys.ProcSys } {
+    c.kill()
+    c.pid = 0
+}
+
+/// A codebase that is open, with the line to the process that has read it.
+linear struct OpenReader { host: Host, line: std.os.Fd, rest: std.bytes.Bytes }
+
+priv fn OpenReader.close(move r: OpenReader, child: std.sync.Mutex<ReaderChild>) needs { std.sys.Net, std.sys.ProcSys, std.sys.Clock } {
+    let OpenReader { host, line, .. } = move r
+    std.sys.Net.close_quiet(move line)
+    child.with { one => one.end() }
+    Host.close(move host)
+}
+
+/// The next line of the reader. `.None` when there is none any more.
+priv fn OpenReader.line(mut r: OpenReader) -> Option<std.json.Value> needs { std.sys.Net } {
+    let scanned: u64 = 0
+    while r.rest.len() <= MAX_READER_LINE {
+        let end = r.rest.view_of().find_byte(scanned, r.rest.len(), '\n')
+        if end < r.rest.len() {
+            let value = std.json.Value.parse(std.text.from_utf8_lossy(r.rest.view_range(0, end))) ?? .Null
+            r.rest.consume(end + 1)
+            return .Some(value)
+        }
+        scanned = r.rest.len()
+        if (std.sys.Net.recv_upto(r.line, mut r.rest, 256 * 1024) ?? 0) == 0 { return .None }
+    }
+    .None
+}
+
+/// Asks, and waits for the answer. What comes before it is told as it comes.
+priv fn OpenReader.ask(mut r: OpenReader, codebase: u64, method: str, params: str, news: std.sync.Channel<News>) -> std.json.Value needs { std.sys.Net, Window } fails { Refused } {
+    let sent = try {
+        std.sys.Net.send(r.line, "{\"id\":1,\"method\":\"$method\",\"params\":$params}\n")?
+        true
+    } catch { std.sys.IoError { .. } => false }
+    while sent {
+        let .Some(said) = r.line() else { break }
+        if text_at(said, "event") == "progress" {
+            let how = field_of(said, "payload")
+            tell(news, .Code { codebase, what: .Reading { done: count_at(how, "done"), total: count_at(how, "total") } })
+        }
+        if said.get_view("id").is_none() { continue }
+        if is_on(said, "ok") { return field_of(said, "result") }
+        fail Refused { message: text_at(field_of(said, "error"), "message") }
+    }
+    fail Refused { message: "" }
+}
+
+/// The next folder that a learner wants to read. `.None` when no orders can come any more.
+priv fn next_folder(orders: std.sync.Channel<ReadOrder>) -> Option<(u64, str)> {
+    while move (try orders.recv()).ok() is .Some(order) {
+        if move order is .Open { codebase, directory } { return .Some((codebase, directory)) }
+    }
+    .None
+}
+
+/// Reads one codebase after the other until no more orders can come. `command` starts the reader.
+pub fn run_reader(command: Vec<str>, environment: Vec<str>, orders: std.sync.Channel<ReadOrder>, child: std.sync.Mutex<ReaderChild>, news: std.sync.Channel<News>) needs { std.sys.Net, std.sys.ProcSys, std.sys.Clock, std.sys.Unix, std.os.Libc, Window } {
+    let next = next_folder(orders)
+    while next is .Some((codebase, directory)) {
+        next = .None
+        match move (try Host.start(command, environment)) {
+            .Err(_) => tell(news, .Code { codebase, what: .Failed { problem: "Keating's reader could not be started. Install the app again." } }),
+            .Ok((host, line)) => {
+                let pid = host.pid
+                child.with { one => one.began(pid, codebase) }
+                let reader = OpenReader { host: move host, line: move line, rest: std.bytes.Bytes.new() }
+                let answer: CodeNews = try { .Opened { codebase: read_codebase(reader.ask(codebase, "open", "{\"directory\":${json_text(directory)}}", news)?) } } catch { Refused { message } => .Failed { problem: message } }
+                let is_open = !(answer is .Failed { .. })
+                tell(news, .Code { codebase, what: answer })
+                if is_open { next = reader.serve(codebase, orders, news) }
+                OpenReader.close(move reader, child)
+            },
+        }
+        if next.is_none() { next = next_folder(orders) }
+    }
+}
+
+/// Answers whatever is asked about the codebase that is open, until another folder is wanted. That is the result.
+priv fn OpenReader.serve(mut r: OpenReader, codebase: u64, orders: std.sync.Channel<ReadOrder>, news: std.sync.Channel<News>) -> Option<(u64, str)> needs { std.sys.Net, Window } {
+    while move (try orders.recv()).ok() is .Some(order) {
+        match move order {
+            .Open { codebase: other, directory } => return .Some((other, directory)),
+            .Ask { codebase: about, what, params } => {
+                if about != codebase { continue }
+                let answer: CodeNews = try {
+                    match what {
+                        .Map => .Map { map: read_code_map(r.ask(codebase, "plate", params, news)?) },
+                        .File => .File { file: read_code_file(r.ask(codebase, "file", params, news)?) },
+                        .Search => .Found { places: read_finds(r.ask(codebase, "search", params, news)?) },
+                    }
+                } catch { Refused { message } => .Failed { problem: message } }
+                tell(news, .Code { codebase, what: answer })
+            },
+        }
+    }
+    .None
+}

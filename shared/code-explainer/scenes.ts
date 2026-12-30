@@ -12,8 +12,9 @@ import { DETAIL_RATIO, EDGE_LABEL_SIZE, layoutFlow } from "./flow-layout.js";
 import { flightBetween, PACES, planMap, type MapPlan } from "./map-layout.js";
 import { EASE, type MotionTrack } from "./motion.js";
 import { diffRows, PANE_PADDING, placePane, rowsInRanges, windowRows, type PaneRow, type SourceRow } from "./pane.js";
+import { openingSheets, SHEET, type CodeSheet } from "./sheets.js";
 import { balanceText, escapeHtml, fitText, plainText, round, textWidth, wrapText } from "./text.js";
-import { DIMMED, MAIN, TOKEN_COLOURS } from "./theme.js";
+import { DIMMED, MAIN } from "./theme.js";
 import { planSteps, type ExplainerSceneTiming } from "./timing.js";
 import { buildTree, countRows, flattenRows, type TreeRow } from "./tree.js";
 
@@ -578,49 +579,23 @@ function recapScene(context: SceneContext, layout: CodeExplainerRecapLayout): st
   return `<ol>${points}</ol><div class="ask" id="${id}" style="visibility:hidden;opacity:0;${at({ left, top: MAIN.top + (MAIN.height - height) / 2, width: box, height })}"><p class="kicker">Check yourself</p><p class="lines" style="font-size:${question.size}px;line-height:${questionLine}px">${spans(question.lines)}</p></div>`;
 }
 
-const linesOf = (window: CodeExplainerWindow): number => window.endLine - window.startLine + 1;
-
-/** The fullest windows of code an explainer shows, one per file, ending with the fullest. */
-function fullestWindows(spec: CodeExplainerSpec, count: number): CodeExplainerWindow[] {
-  const windows = spec.scenes.flatMap(({ layout }): CodeExplainerWindow[] => layout.type === "code" ? [layout] : layout.type === "split" ? [layout.code]
-    : layout.type === "diff" ? layout.after ? [layout.after] : [{ ...layout.before!, revision: "before" }] : []);
-  return windows.sort((left, right) => linesOf(right) - linesOf(left))
-    .filter((window, index, all) => all.findIndex((other) => other.path === window.path) === index).slice(0, count).reverse();
-}
-
-const SHEET_ROWS = 32;
 /** Borders and title bar of a sheet. */
 const SHEET_CHROME = 52;
 
-/** A page of code too small to read, drawn from the real lines, to show what the explainer is about to open. */
-function sheet(context: SceneContext, window: CodeExplainerWindow, box: { left: number; top: number; height: number }, index: number): string {
-  const [columnWidth, rowHeight, bar] = [6.2, 15, 7];
-  const shapes = new Map<string, string>();
-  windowRows(context.spec.files, window).slice(0, SHEET_ROWS).forEach((row, line) => {
-    let column = 0;
-    for (const token of row.tokens) {
-      for (const part of token.text.replace(/\t/g, "  ").split(/(\s+)/)) {
-        if (part.trim() && column < 72) {
-          const kind = token.kind ?? "plain";
-          const width = Math.min(part.length, 72 - column) * columnWidth - 2;
-          shapes.set(kind, `${shapes.get(kind) ?? ""}M${round(column * columnWidth, 1)} ${line * rowHeight}h${round(width, 1)}v${bar}h${round(-width, 1)}z`);
-        }
-        column += part.length;
-      }
-    }
-  });
+/** One of the files the explainer is about to open, as a page too small to read. */
+function sheet(context: SceneContext, { path, marks }: CodeSheet, box: { left: number; top: number; height: number }, index: number): string {
   const id = identifier(context, "m", index);
   context.track.rest([id], { y: 0, opacity: 1 });
-  const paths = [...shapes].map(([kind, d]) => `<path fill="${TOKEN_COLOURS[kind] ?? "#dcefe0"}" opacity=".85" d="${d}"/>`).join("");
-  return `<div class="sheet" id="${id}" style="${at(box)}"><div class="bar">${pathHtml(window.path.slice(window.path.lastIndexOf("/") + 1), 420, 19)}</div><svg width="464" height="${box.height - SHEET_CHROME}" viewBox="-20 -18 464 ${box.height - SHEET_CHROME}">${paths}</svg></div>`;
+  const paths = marks.map(({ colour, d }) => `<path fill="${colour}" opacity=".85" d="${d}"/>`).join("");
+  return `<div class="sheet" id="${id}" style="${at(box)}"><div class="bar">${pathHtml(path.slice(path.lastIndexOf("/") + 1), 420, 19)}</div><svg width="${SHEET.width}" height="${box.height - SHEET_CHROME}" viewBox="-20 -18 ${SHEET.width} ${box.height - SHEET_CHROME}">${paths}</svg></div>`;
 }
 
 function titleScene(context: SceneContext, layout: CodeExplainerTitleLayout): string {
   const { spec, track } = context;
   const heading = plainText(layout.heading ?? spec.title);
   const subheading = layout.subheading ?? (layout.heading === undefined ? spec.subtitle : undefined);
-  const windows = fullestWindows(spec, 3);
-  const width = windows.length ? 1040 : 1500;
+  const pages = openingSheets(spec);
+  const width = pages.length ? 1040 : 1500;
   const title = fitText(heading, "display", [128, 116, 104, 92, 82, 72], width, 3);
   const lines = subheading ? wrapText(plainText(subheading), "code", 33, Math.min(width, 980)) : [];
   const { name, commit, baseCommit } = spec.repo ?? {};
@@ -634,15 +609,15 @@ function titleScene(context: SceneContext, layout: CodeExplainerTitleLayout): st
     parts.forEach((id, index) => track.move([id], { opacity: 1, y: 0 }, 0.1 + index * 0.12, 0.6));
   }
   const hidden = context.index > 0 ? ' style="opacity:0"' : "";
-  const height = SHEET_CHROME + 36 + Math.min(SHEET_ROWS, Math.max(16, ...windows.map(linesOf))) * 15;
+  const height = SHEET_CHROME + 36 + Math.min(SHEET.rows, Math.max(16, ...pages.map((page) => page.lines))) * SHEET.rowHeight;
   const [across, down] = [52, 74];
-  const behind = windows.length - 1;
-  const sheets = windows.map((window, index) => sheet(context, window, { left: 1250 + (behind - index) * across - behind * 20, top: 500 - (height + behind * down) / 2 + index * down, height }, index)).join("");
-  windows.forEach((_, index) => {
+  const behind = pages.length - 1;
+  const sheets = pages.map((page, index) => sheet(context, page, { left: 1250 + (behind - index) * across - behind * 20, top: 500 - (height + behind * down) / 2 + index * down, height }, index)).join("");
+  pages.forEach((_, index) => {
     const id = identifier(context, "m", index);
     track.move([id], { y: -14 }, 0.2 + index * 0.1, Math.max(2, context.timing.duration - 0.6), "sine.inOut");
   });
-  return `<div class="cover"${windows.length ? "" : ' style="width:1728px"'}>${layout.kicker ? `<p class="kicker" id="${parts[0]}"${hidden}>${escapeHtml(plainText(layout.kicker))}</p>` : ""}`
+  return `<div class="cover"${pages.length ? "" : ' style="width:1728px"'}>${layout.kicker ? `<p class="kicker" id="${parts[0]}"${hidden}>${escapeHtml(plainText(layout.kicker))}</p>` : ""}`
     + `<h1 id="${parts[1]}" class="lines-h" style="font-size:${title.size}px;line-height:${Math.round(title.size * 1.04)}px${context.index > 0 ? ";opacity:0" : ""}">${title.lines.map(escapeHtml).join("<br>")}</h1>`
     + `<div id="${parts[2]}"${hidden}>${lines.length ? `<p class="lines">${spans(lines)}</p>` : ""}${from}</div></div>${sheets}`;
 }

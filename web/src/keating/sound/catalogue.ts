@@ -14,6 +14,7 @@ export const RECORDINGS = {
 	tick: 3, knock: 2, stamp: 2, bell: 1, mallet: 1,
 	setdown: 2, attach: 2, detach: 1, crate: 2, lock: 1, brush: 2,
 	chalk: 3, clock: 2,
+	brass: 3, spark: 3, glass: 1, roller: 3, rip: 3, flutter: 3, puff: 3, match: 3, tape: 1,
 	win: 1, finale: 1,
 } as const;
 export type RecordingName = keyof typeof RECORDINGS;
@@ -101,6 +102,36 @@ export const CUES = {
 	// Steps down to a low, open chord and rests there: the round is over, and that is all it says.
 	"arcade.lose": { category: "music", level: -10, essential: true, layers: [...notes([7, 4, 2], { every: 0.19 }), ...notes([0, -5, -12], { at: 0.6, every: 0.012 })], cooldown: 1500, voices: 1 },
 	"arcade.complete": { category: "games", level: -5.5, essential: true, layers: PUT_AWAY, cooldown: 800, voices: 1 },
+	// The counting beat brings in just this board's recordings before its first move.
+	"arcade.trace.tick": { category: "games", level: -5, layers: [file("brass")], cooldown: 160 },
+	"arcade.trace.wire": { category: "games", level: -4.5, essential: true, layers: [file("brass"), file("spark", { gain: -10, at: .012 }), ...notes([0], { on: "blip", at: .035 })], voices: 3 },
+	"arcade.trace.pulse": { category: "games", level: -4, layers: [synth("blip", { note: -5 }), file("brass", { gain: -9 })], voices: 2 },
+	"arcade.trace.fuse": { category: "games", level: -6, essential: true, layers: [file("spark"), file("brass", { gain: -4 }), ...notes([-5, -7], { on: "blip", at: .05, every: .16 })] },
+	"arcade.trace.warning": { category: "games", level: -4, essential: true, layers: [file("spark", { gain: -3 }), ...notes([-5, -5], { on: "blip", every: .17 })], cooldown: 900 },
+	"arcade.trace.lamp": { category: "games", level: -7.5, essential: true, layers: [file("brass"), file("glass", { at: .02 }), ...notes([-12, -5, 0], { at: .025, every: .07 })], cooldown: 800 },
+
+	// Paper starts travelling before the slug hits. The stamp follows the tear by one swing of the handle.
+	"arcade.misprint.tick": { category: "games", level: -2.5, layers: [file("key")], cooldown: 160 },
+	"arcade.misprint.move": { category: "games", level: -2, layers: [file("roller"), file("card", { at: .04, gain: -6 })], cooldown: 55, voices: 2 },
+	"arcade.misprint.type": { category: "games", level: -4, layers: [file("key", { at: .06 }), file("stamp", { at: .065, gain: -6 })], voices: 2 },
+	"arcade.misprint.correct": { category: "games", level: -6, essential: true, layers: [file("tick"), ...notes([0, 7], { at: .05, every: .08 })] },
+	"arcade.misprint.wrong": { category: "games", level: -6.5, essential: true, layers: [file("stamp"), ...notes([-5, -7], { at: .05, every: .16 })] },
+	"arcade.misprint.warning": { category: "games", level: -3, essential: true, layers: [file("roller"), file("key", { at: .16, gain: -4 })], cooldown: 750 },
+	"arcade.misprint.stamp": { category: "games", level: -6, essential: true, layers: [file("rip", { gain: -4 }), file("stamp", { at: .14 }), ...notes([-5], { at: .14, gain: -4 })], cooldown: 800 },
+
+	// The moth carries the rustle of a whole book. The learner holds one slip.
+	"arcade.bookmoth.tick": { category: "games", level: -2.5, layers: [file("card")], cooldown: 160 },
+	"arcade.bookmoth.move": { category: "games", level: -2.5, layers: [file("card")], cooldown: 70, voices: 2 },
+	"arcade.bookmoth.select": { category: "games", level: -2, layers: [file("card"), file("key", { gain: -6 })], cooldown: 70 },
+	"arcade.bookmoth.correct": { category: "games", level: -5.5, essential: true, layers: [file("card"), file("flutter", { gain: -4 }), ...notes([0, 4], { at: .055, every: .092 })] },
+	"arcade.bookmoth.daze": { category: "games", level: -5, layers: [file("puff"), ...notes([7, 12], { at: .19, every: .08 })], cooldown: 300 },
+	"arcade.bookmoth.wrong": { category: "games", level: -6, essential: true, layers: [file("flutter"), ...notes([-5, -7], { at: .05, every: .16 })] },
+	"arcade.bookmoth.land": { category: "games", level: -6, essential: true, layers: [file("rip"), file("flutter", { gain: -5 }), ...notes([-5, -7], { at: .05, every: .16 })] },
+	"arcade.bookmoth.warning": { category: "games", level: -3, essential: true, layers: [file("flutter"), ...notes([-5], { gain: -5, at: .1 })], cooldown: 900 },
+	"arcade.bookmoth.lamp": { category: "games", level: -3, layers: [file("match"), file("glass", { at: .22, gain: -5 })] },
+	"arcade.bookmoth.smoke": { category: "games", level: -3, layers: [file("puff"), file("flutter", { at: .09, gain: -4 })] },
+	"arcade.bookmoth.tape": { category: "games", level: -3, layers: [file("tape"), file("card", { at: .28, gain: -4 })] },
+
 
 	// The robot: rigid, so it latches, glides at one speed and stops. It never bends or bounces, and it speaks an octave up.
 	companion: { category: "companion", level: -2, layers: notes([16], { on: "beep" }), cooldown: 200, voices: 1 },
@@ -176,9 +207,10 @@ export function takesOf(name: RecordingName): string[] {
 }
 
 /** Every recording a category's cues use, which is what gets loaded when the first of them plays. */
-export function recordingsOf(category: SoundCategory): RecordingName[] {
-	const names = Object.values(CUES as Record<string, Cue>)
-		.filter((cue) => cue.category === category)
-		.flatMap((cue) => cue.layers.flatMap(({ source }) => ("file" in source ? [source.file] : [])));
+export function recordingsOf(category: SoundCategory, game?: string): RecordingName[] {
+	// Share the common cues, but keep the other machines off the network until they are played.
+	const names = Object.entries(CUES as Record<string, Cue>)
+		.filter(([id, cue]) => cue.category === category && (game === undefined || !id.startsWith("arcade.") || id.split(".").length < 3 || id.startsWith(`arcade.${game}.`)))
+		.flatMap(([, cue]) => cue.layers.flatMap(({ source }) => ("file" in source ? [source.file] : [])));
 	return [...new Set(names)];
 }

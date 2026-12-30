@@ -30,6 +30,7 @@ import { pauseLearnerDelivery } from "../../components/chat/learner-delivery";
 import type { SessionPersistence } from "./useSessionPersistence";
 import { CHAT_SYNC_IMPORTED_EVENT } from "../../keating/sync/chat-sync-local";
 import { createSyncedSessionRefresher } from "./synced-session-refresh";
+import { chatPage } from "../../keating/chat-home";
 
 type Capture = Pick<PostHog, "capture">;
 
@@ -81,6 +82,7 @@ export function useSessionNavigation({
   posthog,
   prepareAgent,
   createAgent,
+  openPage,
   startTransition,
   forkInfo,
   responseComparison,
@@ -96,6 +98,8 @@ export function useSessionNavigation({
   posthog: Capture;
   prepareAgent: PrepareAgent;
   createAgent: CreateAgent;
+  /** Goes to the page a chat stands on. */
+  openPage: (page: string) => void;
   startTransition: TransitionStartFunction;
   forkInfo: ForkInfo | null;
   responseComparison: PendingResponseComparison | null;
@@ -164,6 +168,12 @@ export function useSessionNavigation({
       const panel = refs.panelRef.current;
       const isCurrent = () => refs.sessionSwitchRequestsRef.current.isCurrent(request) && refs.panelRef.current === panel;
       if (!panel || !isCurrent()) return;
+      // A chat about a paper or a repository needs what it is about beside it.
+      const page = session.documentId === refs.document?.id ? undefined : chatPage(session);
+      if (page) {
+        openPage(page);
+        return;
+      }
       const currentAgent = refs.agentRef.current;
       const previousId = refs.sessionIdRef.current;
       const previousCreatedAt = refs.sessionCreatedAtRef.current;
@@ -205,7 +215,7 @@ export function useSessionNavigation({
         void restorePendingResponseComparison(session, isCurrent).catch((error) => console.warn("Could not restore the response comparison:", error));
       }
     },
-    [createAgent, endLearnerSession, posthog, prepareAgent, restorePendingResponseComparison, saveSessionSnapshot],
+    [createAgent, endLearnerSession, openPage, posthog, prepareAgent, restorePendingResponseComparison, saveSessionSnapshot],
   );
 
   const loadSessionById = useCallback(async (sessionId: string, request = refs.sessionSwitchRequestsRef.current.begin()) => {

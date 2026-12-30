@@ -115,9 +115,9 @@ export function TrajectoryReviewWorkspace({
 	const model = activeMessage?.model ?? data.messages.find((message) => message.model)?.model;
 	const chatHref = "/chat?session=" + encodeURIComponent(data.session.id);
 	const status = data.busy?.saving
-		? "Saving changes..."
+		? "Saving changes…"
 		: data.busy?.exporting
-			? "Preparing export..."
+			? "Preparing export…"
 			: data.reviewDirty
 				? "Unsaved changes"
 				: "";

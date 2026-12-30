@@ -34,8 +34,10 @@ the application's account or file actions.
 - Home: a returning learner, a first visit, a topic that is fading, a short
   terminal.
 - Tour: the first page, the keys, no provider yet, the last page.
-- Dialogs: a question, a card to rate, a long list with its filter, a panel that
-  stays up, something to lose, a line to write, a secret.
+- Composer: empty, a long question, a pasted passage that scrolls.
+- Dialogs: a question, several answers, something to put in order, a card to
+  rate, a long list with its filter, a panel that stays up, something to lose, a
+  line and a passage to write, a secret.
 - Celebrations: a quiz, days in a row, a step, a goal reached.
 - Transcript: empty, teaching conversation, Markdown table/code, a worked
   derivation, streaming, generated components, tool failure.
@@ -70,24 +72,15 @@ learner, the sessions, and the evening they all share.
 
 ## Documentation visual coverage
 
-The learner guides now include 21 current captures: desktop and narrow web
-classrooms, onboarding, model picker, custom provider, offline download and
-ready states, credit recovery, graded quiz, flashcard review, assignment and
-delivery indicators, workspace files, and three real terminal views
-(conversation, model picker, and session tree). The
+The learner guides show pictures of the running apps. The
+[capture notes](../scripts/docs-site/README.md#pictures) say what a
+picture and its caption need, and where its source is recorded. The
 [terminal guide](../docs/sacred-tui.md#component-workshop-and-still-frames) has
 stills of its own.
 
-The [capture notes](../scripts/docs-site/README.md#screenshot-contract) and
-[provenance manifest](../scripts/docs-site/assets/screenshots/captures.json)
-identify the sources. Component screenshots use authored fixtures; classrooms
-restore an authored lesson through local session storage; terminal screenshots
-run the actual host with an isolated demo provider. Native desktop/mobile
-captures and real payment, download, and course delivery verification remain
-outside this set. Older review images retain historical captions.
-
-Run `rtk devenv tasks run keating:docs-screenshots` to recapture the current set,
-update the guides' image dimensions and capture dates, and rebuild the docs.
+Some pictures show a component or a lesson with authored data. They show how a
+screen looks. They do not prove that a payment, a download or the delivery of a
+course works.
 
 Existing tools can supply real captures: `video/shared/capture.mjs` captures
 Storybook stories or app routes, `scripts/capture-web-clips.mjs` records web

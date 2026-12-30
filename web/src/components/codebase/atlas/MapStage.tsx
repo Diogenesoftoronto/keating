@@ -109,6 +109,8 @@ export interface MapStageProps {
 	blank?: BlankTry;
 	heat?: HeatNow;
 	start?: string;
+	/** What to light up while the learner points at nothing, for whoever is explaining the map. */
+	shows?: Pointed;
 	narrow: boolean;
 	open(id: string): void;
 	openStop(id: string): void;
@@ -116,7 +118,7 @@ export interface MapStageProps {
 }
 
 /** The window onto the map. Going from one level to another is one camera move, so the learner never loses their place. */
-export function MapStage({ map, id, reader, states, mode, stations, read, blank, heat, start, narrow, open, openStop, chooseLine }: MapStageProps) {
+export function MapStage({ map, id, reader, states, mode, stations, read, blank, heat, start, shows, narrow, open, openStop, chooseLine }: MapStageProps) {
 	const { host, space, unit } = useSpace(narrow);
 	const small = space.width < 560 * unit ? WIDE_PICTURE : space;
 	const { nodes } = map.atlas;
@@ -137,7 +139,8 @@ export function MapStage({ map, id, reader, states, mode, stations, read, blank,
 	const keyed = useRef(false);
 	/** On a phone the whole page scrolls; anywhere wider only the map does. */
 	const scroller = useCallback(() => (narrow ? host.current!.closest<HTMLElement>(".cb-panes") : null) ?? host.current!, [narrow, host]);
-	const lit = useMemo(() => (pointed ? litBy(plate, pointed) : undefined), [plate, pointed]);
+	const lights = pointed ?? shows;
+	const lit = useMemo(() => (lights ? litBy(plate, lights) : undefined), [plate, lights]);
 	const enter = useCallback((next: string) => { if (nodes.has(next)) open(next); }, [nodes, open]);
 
 	useLayoutEffect(() => {

@@ -22,7 +22,7 @@ const unverifiedBadgeClass = css({
 	position: "relative",
 	display: "inline-flex",
 	marginTop: "0.25rem",
-	color: "var(--amber-deep, var(--muted-foreground))",
+	color: "var(--muted-foreground)",
 	opacity: 1,
 	cursor: "help",
 	_hover: { opacity: 1 },

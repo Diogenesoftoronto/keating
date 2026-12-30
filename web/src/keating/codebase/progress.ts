@@ -22,6 +22,8 @@ export interface CodebaseProgress {
 	changed: string[];
 	/** What they did in the course. Absent until they begin it. */
 	course?: CourseRecord;
+	/** Films watched to their end, by id, with when. It says what they have seen, and nothing about what they can do. */
+	films?: Record<string, number>;
 }
 
 export interface QuestionProgress {
@@ -45,8 +47,12 @@ export function withStopRead(progress: CodebaseProgress, stopId: string, now: nu
 	return { ...progress, studiedAt: now, stops: { ...progress.stops, [stopId]: now }, changed: progress.changed.filter((id) => id !== stopId) };
 }
 
+export function withFilmWatched(progress: CodebaseProgress, id: string, now: number): CodebaseProgress {
+	return { ...progress, studiedAt: now, films: { ...progress.films, [id]: now } };
+}
+
 /** Records an answer and schedules the question again. `credit` is 0 to 1; only full credit without help counts as right. */
-export function withAnswer(progress: CodebaseProgress, question: CodebaseQuestion, credit: number, now: number, helped = false): CodebaseProgress {
+export function withAnswer(progress: CodebaseProgress, question: Omit<CodebaseQuestion, "question">, credit: number, now: number, helped = false): CodebaseProgress {
 	const before = progress.questions[question.id];
 	const right = credit >= 1 && !helped;
 	// A hard question answered cold can wait longer than an easy one. One answered with help comes back sooner.

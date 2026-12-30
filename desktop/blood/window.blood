@@ -1,0 +1,179 @@
+/// The app's window: parts that are shown, and a queue of what happened to them. `native/window.h` says what
+/// each foreign call means. No name here belongs to one system's window library.
+namespace keating
+
+/// The native window layer.
+shareable extern service WindowApi {
+    fn open(id: [u8], title: [u8], width: i32, height: i32) -> i32 = "kw_open"
+    fn title(title: [u8]) -> () = "kw_title"
+    fn hide() -> () = "kw_hide"
+    fn close() -> () = "kw_close"
+    fn raise() -> () = "kw_raise"
+    fn full_screen(on: i32) -> () = "kw_full_screen"
+    fn size(mut width: i32, mut height: i32) -> i32 = "kw_size"
+    fn fill() -> () = "kw_fill"
+    fn font(path: [u8]) -> () = "kw_font"
+    fn colours(lines: [u8], dark: i32) -> () = "kw_colours"
+    fn keys(names: [u8]) -> () = "kw_keys"
+    fn copy(text: [u8]) -> () = "kw_copy"
+    fn announce(text: [u8]) -> () = "kw_announce"
+    fn next(timeout_ms: i32, mut part: u32, mut number: f64, mut len: u64) -> i32 = "kw_next"
+    fn text(mut out: [u8]) -> u64 = "kw_text"
+    fn wake() -> () = "kw_wake"
+    fn make_part(part: u32, kind: i32) -> () = "kw_make"
+    fn place_part(part: u32, into: u32, after: u32) -> () = "kw_place"
+    fn drop_part(part: u32) -> () = "kw_drop"
+    fn say(part: u32, what: i32, text: [u8]) -> () = "kw_say"
+    fn set(part: u32, what: i32, number: f64) -> () = "kw_set"
+    fn focus(part: u32) -> () = "kw_focus"
+    fn choose() -> () = "kw_choose"
+    fn show(part: u32) -> () = "kw_show"
+}
+
+const KW_PRESSED: i32 = 2
+const KW_CHANGED: i32 = 3
+const KW_SENT: i32 = 4
+const KW_MOVED: i32 = 5
+const KW_LINK: i32 = 6
+const KW_KEY: i32 = 7
+const KW_THEME: i32 = 8
+const KW_CLOSE: i32 = 9
+const KW_PICKED: i32 = 10
+const KW_CHOSE: i32 = 11
+
+/// What the window reports.
+pub enum Event {
+    /// Nothing happened in the time given, or another task rang.
+    Quiet,
+    Pressed { part: u32 },
+    /// This is now written in a field or an editor.
+    Changed { part: u32, text: str },
+    /// Enter in a field, or in an editor that sends.
+    Sent { part: u32 },
+    Moved { part: u32, to: f64 },
+    /// A link in a text.
+    Link { address: str },
+    /// One of the shortcuts given to `Window.open`.
+    Key { name: str },
+    /// The learner's desktop is dark now, or light.
+    Theme { dark: bool },
+    /// The learner closed the window, or the system wants the app to end.
+    Close,
+    /// These lines of a program are marked now, 0 for none.
+    Picked { part: u32, first: u64, last: u64 },
+    /// The folder that was chosen after `Window.choose`, empty for none.
+    Chose { path: str },
+}
+
+/// How large the window is. `filled` when it takes the whole screen.
+@derive(Copy, Eq, Show)
+pub struct Size { width: i32 = 1200, height: i32 = 800, filled: bool = false }
+
+/// How to open the window.
+pub struct WindowOptions {
+    /// The name the desktop knows the app by, as in its `.desktop` file.
+    id: str,
+    title: str,
+    size: Size,
+    /// Font files that came with the app.
+    fonts: Vec<str>,
+    /// Keys that reach the app instead of a part.
+    shortcuts: Vec<str>,
+}
+
+/// There is no screen to open a window on.
+@derive(Copy, Eq, Show)
+pub struct NoScreen {}
+
+/// The one window. Only `wake` may be called from another task.
+pub shareable service Window {
+    fn open(options: WindowOptions) -> () fails { NoScreen }
+    fn title(text: str)
+    /// Takes the window off the screen while the app puts everything away.
+    fn hide()
+    fn close()
+    /// Waits at most `timeout_ms`, or for as long as it takes when that is negative.
+    fn next(timeout_ms: i32) -> Event
+    /// Ends the current `next`.
+    fn wake()
+    fn change(change: Change)
+    fn colours(colours: Colours)
+    /// Puts the keyboard into a part.
+    fn focus(part: u32)
+    /// Scrolls to a part. A scroll itself goes to its end, and a program to the lines that are lit.
+    fn reveal(part: u32)
+    /// Lets the learner choose a folder.
+    fn choose()
+    fn copy(text: str)
+    /// Lets a screen reader say something that nobody has the focus on.
+    fn announce(text: str)
+    fn full_screen(on: bool)
+    /// Brings the window to the front.
+    fn raise()
+    fn size() -> Size
+}
+
+priv fn event_text(len: u64) -> str needs { WindowApi } {
+    let bytes = Vec.filled<u8>(len, 0)
+    let _ = WindowApi.text(mut bytes.view_of_mut())
+    std.text.from_utf8_lossy(bytes)
+}
+
+/// The window of this system.
+pub layer Window.System: Window needs { WindowApi } {
+    fn open(options: WindowOptions) -> () fails { NoScreen } {
+        for path in options.fonts { WindowApi.font(path) }
+        if WindowApi.open(options.id, options.title, options.size.width, options.size.height) != 0 { fail NoScreen {} }
+        if options.size.filled { WindowApi.fill() }
+        WindowApi.keys(std.text.join(options.shortcuts, "\n"))
+    }
+    fn title(text: str) { WindowApi.title(text) }
+    fn hide() { WindowApi.hide() }
+    fn close() { WindowApi.close() }
+    fn next(timeout_ms: i32) -> Event {
+        let part: u32 = 0
+        let number: f64 = 0.0
+        let len: u64 = 0
+        let kind = WindowApi.next(timeout_ms, mut part, mut number, mut len)
+        match kind {
+            KW_PRESSED => .Pressed { part },
+            KW_CHANGED => .Changed { part, text: event_text(len) },
+            KW_SENT => .Sent { part },
+            KW_MOVED => .Moved { part, to: number },
+            KW_LINK => .Link { address: event_text(len) },
+            KW_KEY => .Key { name: event_text(len) },
+            KW_THEME => .Theme { dark: number != 0.0 },
+            KW_CLOSE => .Close,
+            KW_PICKED => {
+                let lines = event_text(len).split(" ")
+                .Picked { part, first: std.num.parse_u64(lines[0]) ?? 0, last: std.num.parse_u64(lines[lines.len() - 1]) ?? 0 }
+            },
+            KW_CHOSE => .Chose { path: event_text(len) },
+            _ => .Quiet,
+        }
+    }
+    fn wake() { WindowApi.wake() }
+    fn change(change: Change) {
+        match change {
+            .Make { part, kind } => WindowApi.make_part(part, kind.code()),
+            .Say { part, what, text } => WindowApi.say(part, what, text),
+            .Set { part, what, number } => WindowApi.set(part, what, number),
+            .Place { part, into, after } => WindowApi.place_part(part, into, after),
+            .Drop { part } => WindowApi.drop_part(part),
+        }
+    }
+    fn colours(colours: Colours) { WindowApi.colours(colours.lines(), if colours.dark { 1 } else { 0 }) }
+    fn focus(part: u32) { WindowApi.focus(part) }
+    fn reveal(part: u32) { WindowApi.show(part) }
+    fn choose() { WindowApi.choose() }
+    fn copy(text: str) { WindowApi.copy(text) }
+    fn announce(text: str) { WindowApi.announce(text) }
+    fn full_screen(on: bool) { WindowApi.full_screen(if on { 1 } else { 0 }) }
+    fn raise() { WindowApi.raise() }
+    fn size() -> Size {
+        let width: i32 = 0
+        let height: i32 = 0
+        let filled = WindowApi.size(mut width, mut height) == 1
+        Size { width, height, filled }
+    }
+}

@@ -18,8 +18,8 @@ interface Work {
 }
 
 export interface Roles {
-  /** The person as the story shows them. */
-  describe(one: Someone): StoryPerson;
+  /** The person as the story shows them. `isNamed`: a document of the project says that they look after a part of it. */
+  describe(one: Someone, isNamed?: boolean): StoryPerson;
   /** Who did most in the last half year of the record, and whoever the forge names as looking after the repository, in the order they came. */
   active: Someone[];
 }
@@ -76,13 +76,13 @@ export function readRoles({ activity, changes, history, index, people, root, sea
 
   return {
     active: [...new Set([...most, ...keepers ?? []])].sort((a, b) => a.first - b.first || compareText(a.id, b.id)),
-    describe(one) {
+    describe(one, isNamed = false) {
       const own = of(one);
       const roles: StoryRole[] = [];
       if (one.kind === "person") {
         // Where nobody is named, whoever makes most of a year's changes, puts out its versions or takes in the work of others looks after it.
         const carried = [...own.years].some(([year, count]) => count >= 8 && count >= yearly.get(year)! * 0.3);
-        const isKeeper = keepers ? keepers.has(one) : carried || own.took >= 10 || (releasers.get(one) ?? 0) >= 2;
+        const isKeeper = isNamed || (keepers ? keepers.has(one) : carried || own.took >= 10 || (releasers.get(one) ?? 0) >= 2);
         if (starters.includes(one)) roles.push("started");
         if (isKeeper) roles.push("maintains");
         if (own.took >= 3) roles.push("reviews");
@@ -94,7 +94,8 @@ export function readRoles({ activity, changes, history, index, people, root, sea
       const { id, name, handle, url, kind } = one;
       return {
         id, name, handle, url, kind, roles,
-        areas: [...own.areas].filter(([module]) => module < index.modules.length).map(([module, count]) => ({ path: index.modules[module]!.path, count })).sort((a, b) => (a.path === "." ? 1 : 0) - (b.path === "." ? 1 : 0) || b.count - a.count || compareText(a.path, b.path)).slice(0, 4).map(({ path }) => path),
+        // Everybody here knows the folder that all of it is about.
+        areas: [...own.areas].filter(([module]) => module < index.modules.length && index.modules[module]!.path !== index.repo.subpath).map(([module, count]) => ({ path: index.modules[module]!.path, count })).sort((a, b) => (a.path === "." ? 1 : 0) - (b.path === "." ? 1 : 0) || b.count - a.count || compareText(a.path, b.path)).slice(0, 4).map(({ path }) => path),
         since: Number.isFinite(one.first) ? new Date(one.first).toISOString() : null, latest: Number.isFinite(one.latest) ? new Date(one.latest).toISOString() : null,
       };
     },

@@ -1,0 +1,402 @@
+/// What a screen is made of. A screen is written down whole, as a tree of parts, whenever something has changed.
+/// The painter compares it with the one that is shown and gives the few changes the window needs.
+namespace keating
+
+/// `native/window.h` says how each behaves.
+@derive(Copy, Eq, Show)
+pub enum Kind {
+    Column, Row, Wrap, Pile, Table, Middle, Scroll, Sideways, Text, Button, Radio, Check, Field, Secret, Editor, Slider, Icon, Canvas, Busy, Picture, Code,
+    /// Whatever is shown under this key stays as it is.
+    Kept,
+}
+
+/// Where a part stands when its place is larger than it needs.
+@derive(Copy, Eq, Show)
+pub enum Stand { All, Start, Centre, End }
+
+/// Which part of the space that is left a part takes.
+@derive(Copy, Eq, Show)
+pub enum Grows { No, Wide, High, Both }
+
+pub struct Part {
+    kind: Kind = .Column,
+    /// Tells it from the parts beside it when their order or number changes. Without one, its place counts.
+    key: str = "",
+    /// Names from `native/look.css`.
+    look: str = "",
+    words: str = "",
+    /// How the words look, as `Marks` writes it.
+    marks: str = "",
+    /// What a screen reader calls it.
+    name: str = "",
+    hint: str = "",
+    /// What an icon or a canvas draws.
+    shapes: str = "",
+    /// Another number for the same key means that the part has to be drawn again. 0 is for parts that are compared.
+    version: u64 = 0,
+    off: bool = false,
+    chosen: bool = false,
+    grows: Grows = .No,
+    across: Stand = .All,
+    down: Stand = .All,
+    widest: u32 = 0,
+    width: u32 = 0,
+    height: u32 = 0,
+    tallest: u32 = 0,
+    columns: u32 = 0,
+    /// Of a heading, 1 to 6.
+    level: u32 = 0,
+    /// A scroll that stays at its end when more arrives.
+    stays: bool = false,
+    /// An editor in which Enter sends.
+    sends: bool = false,
+    selects: bool = false,
+    lines: u32 = 0,
+    least: f64 = 0.0,
+    most: f64 = 0.0,
+    step: f64 = 0.0,
+    value: f64 = 0.0,
+    x: f64 = 0.0,
+    y: f64 = 0.0,
+    /// What the learner wants who uses it.
+    wish: Wish = .Nothing,
+    parts: Vec<Part> = [],
+}
+
+/// One change of what is shown. `what` is a number of `native/window.h`.
+@derive(Eq, Show)
+pub enum Change {
+    Make { part: u32, kind: Kind },
+    Say { part: u32, what: i32, text: str },
+    Set { part: u32, what: i32, number: f64 },
+    Place { part: u32, into: u32, after: u32 },
+    Drop { part: u32 },
+}
+
+const KW_WORDS: i32 = 1
+const KW_MARKS: i32 = 2
+const KW_LOOK: i32 = 3
+const KW_NAME: i32 = 4
+const KW_HINT: i32 = 5
+const KW_SHAPES: i32 = 6
+/// The value of a slider is the last of these, because it has to fit the others.
+const NUMBERS: [i32; 21] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]
+
+/// The number `native/window.h` gives it.
+pub fn Kind.code(k: Kind) -> i32 {
+    match k {
+        .Column | .Kept => 1,
+        .Row => 2,
+        .Wrap => 3,
+        .Pile => 4,
+        .Table => 5,
+        .Middle => 6,
+        .Scroll => 7,
+        .Sideways => 8,
+        .Text => 9,
+        .Button => 10,
+        .Radio => 11,
+        .Check => 12,
+        .Field => 13,
+        .Secret => 14,
+        .Editor => 15,
+        .Slider => 16,
+        .Icon => 17,
+        .Canvas => 18,
+        .Busy => 19,
+        .Picture => 20,
+        .Code => 21,
+    }
+}
+
+priv fn number_of(on: bool) -> f64 { if on { 1.0 } else { 0.0 } }
+
+priv fn Stand.number(s: Stand) -> f64 {
+    match s { .All => 0.0, .Start => 1.0, .Centre => 2.0, .End => 3.0 }
+}
+
+priv fn Grows.number(g: Grows) -> f64 {
+    match g { .No => 0.0, .Wide => 1.0, .High => 2.0, .Both => 3.0 }
+}
+
+/// What `kw_set` takes, in the order of `NUMBERS`.
+priv fn Part.numbers(p: Part) -> [f64; 21] {
+    [
+        number_of(p.off), number_of(p.chosen), p.grows.number(), p.across.number(), p.down.number(), p.widest.to_f64(), p.width.to_f64(),
+        p.height.to_f64(), p.tallest.to_f64(), p.columns.to_f64(), p.level.to_f64(), number_of(p.stays), number_of(p.sends), p.least, p.most,
+        p.step, p.value, p.x, p.y, number_of(p.selects), p.lines.to_f64(),
+    ]
+}
+
+/// A part on the screen.
+struct Shown {
+    id: u32,
+    /// Without its parts, which are in `parts`.
+    part: Part,
+    parts: Vec<Shown>,
+}
+
+/// Knows what is on the screen.
+pub struct Painter {
+    priv last: u32,
+    priv shown: Vec<Shown>,
+    priv wishes: std.Map<u32, Wish>,
+    /// The version of every part that has one, by its key.
+    priv versions: std.Map<str, u64>,
+    priv changes: Vec<Change>,
+}
+
+pub fn Painter.new() -> Painter { Painter { last: 0, shown: [], wishes: std.Map.new(), versions: std.Map.new(), changes: [] } }
+
+/// Whether the part with this key and version is on the screen. A `Kept` part will do for it then.
+pub fn Painter.has(p: Painter, key: str, version: u64) -> bool { p.versions.lookup_str(key) == .Some(version) }
+
+/// What the learner wants who used a part.
+pub fn Painter.wish(p: Painter, part: u32) -> Wish { p.wishes.lookup(part) ?? .Nothing }
+
+priv fn find_shown(shown: [Shown], id: u32) -> Option<Vec<u64>> {
+    for i in 0..shown.len() {
+        if shown[i].id == id { return .Some([i]) }
+        if find_shown(shown[i].parts, id) is .Some(path) {
+            let whole: Vec<u64> = [i]
+            whole.append_copy(path)
+            return .Some(whole)
+        }
+    }
+    .None
+}
+
+priv fn change_shown(mut shown: Vec<Shown>, path: [u64], change: (mut Part) -> ()) {
+    if path.len() == 1 { change(mut shown[path[0]].part) } else { change_shown(mut shown[path[0]].parts, path[1..], change) }
+}
+
+/// The learner has written or moved something: that is on the screen already.
+pub fn Painter.wrote(mut p: Painter, part: u32, words: str) {
+    if find_shown(p.shown, part) is .Some(path) { change_shown(mut p.shown, path) { at => at.words = words.clone() } }
+}
+
+pub fn Painter.moved(mut p: Painter, part: u32, to: f64) {
+    if find_shown(p.shown, part) is .Some(path) { change_shown(mut p.shown, path) { at => at.value = to } }
+}
+
+/// The number of the first part with this key, 0 when there is none.
+pub fn Painter.find(p: Painter, key: str) -> u32 { find_key(p.shown, key) }
+
+priv fn find_key(shown: [Shown], key: str) -> u32 {
+    for at in shown {
+        if at.part.key == key { return at.id }
+        let inside = find_key(at.parts, key)
+        if inside != 0 { return inside }
+    }
+    0
+}
+
+/// What has to change so that `screen` is what is shown.
+pub fn Painter.show(mut p: Painter, move screen: Part) -> Vec<Change> {
+    let old = std.mem.take(mut p.shown)
+    p.shown = p.arrange(0, move old, [move screen])
+    std.mem.take(mut p.changes)
+}
+
+priv fn Painter.say(mut p: Painter, id: u32, what: i32, old: str, new: str) {
+    if old != new { p.changes.push(.Say { part: id, what, text: new.clone() }) }
+}
+
+/// Brings what a part itself says and does up to date.
+priv fn Painter.touch(mut p: Painter, id: u32, old: Part, new: Part) {
+    p.say(id, KW_LOOK, old.look, new.look)
+    p.say(id, KW_NAME, old.name, new.name)
+    p.say(id, KW_HINT, old.hint, new.hint)
+    // The marks of the old words do not fit the new ones.
+    if old.words != new.words && !old.marks.is_empty() {
+        p.changes.push(.Say { part: id, what: KW_MARKS, text: "" })
+        p.say(id, KW_WORDS, old.words, new.words)
+        p.say(id, KW_MARKS, "", new.marks)
+    } else {
+        p.say(id, KW_WORDS, old.words, new.words)
+        p.say(id, KW_MARKS, old.marks, new.marks)
+    }
+    p.say(id, KW_SHAPES, old.shapes, new.shapes)
+    let (before, after) = (old.numbers(), new.numbers())
+    for i in 0..NUMBERS.len() {
+        if before[i] != after[i] { p.changes.push(.Set { part: id, what: NUMBERS[i], number: after[i] }) }
+    }
+    if new.wish is .Nothing { let _ = p.wishes.remove(id) } else { p.wishes.insert(id, new.wish.clone()) }
+}
+
+/// Whether `old` can become `new`. A heading's level is fixed when it is made.
+priv fn fits(old: Part, new: Part) -> bool {
+    old.key == new.key && (new.kind == .Kept || (old.kind == new.kind && old.level == new.level))
+}
+
+/// Turns the parts `old` of `into` into `new`.
+priv fn Painter.arrange(mut p: Painter, into: u32, move old: Vec<Shown>, move new: Vec<Part>) -> Vec<Shown> {
+    let left: Vec<Option<Shown>> = []
+    for at in move old { left.push(.Some(at)) }
+    let result: Vec<Shown> = []
+    // Everything before this place of `left` is used up, so that parts in the same order are found at once.
+    let from: u64 = 0
+    let in_order = true
+    let before: u32 = 0
+    for part in move new {
+        let found = left.len()
+        for i in from..left.len() {
+            if left[i] is .Some(at) {
+                if fits(at.part, part) {
+                    found = i
+                    break
+                }
+            }
+        }
+        if found == left.len() {
+            for i in 0..std.num.min(from, left.len()) {
+                if left[i] is .Some(at) {
+                    if !part.key.is_empty() && fits(at.part, part) {
+                        found = i
+                        in_order = false
+                        break
+                    }
+                }
+            }
+        }
+        let was: Option<Shown> = if found < left.len() { std.mem.replace(mut left[found], .None) } else { .None }
+        if found < left.len() { from = std.num.max(from, found + 1) }
+        let (shown, is_new) = p.renew(move was, move part)
+        if is_new || !in_order { p.changes.push(.Place { part: shown.id, into, after: before }) }
+        before = shown.id
+        result.push(move shown)
+    }
+    for at in move left {
+        if move at is .Some(gone) {
+            p.changes.push(.Drop { part: gone.id })
+            p.forget(gone)
+        }
+    }
+    result
+}
+
+/// Makes `part`, or turns `was` into it. Whether it was made.
+priv fn Painter.renew(mut p: Painter, move was: Option<Shown>, move part: Part) -> (Shown, bool) {
+    let new = move part
+    let parts = std.mem.take(mut new.parts)
+    match move was {
+        .Some(old) => {
+            if new.kind == .Kept || (new.version != 0 && new.version == old.part.version) { return (old, false) }
+            p.touch(old.id, old.part, new)
+            if new.version != 0 { p.versions.insert(new.key.clone(), new.version) }
+            let Shown { id, parts: inside, .. } = move old
+            let after = p.arrange(id, move inside, move parts)
+            (Shown { id, part: new, parts: after }, false)
+        },
+        .None => {
+            p.last += 1
+            let id = p.last
+            p.changes.push(.Make { part: id, kind: new.kind })
+            p.touch(id, Part {}, new)
+            if new.version != 0 { p.versions.insert(new.key.clone(), new.version) }
+            let after = p.arrange(id, [], move parts)
+            (Shown { id, part: new, parts: after }, true)
+        },
+    }
+}
+
+/// A part has gone, with everything in it.
+priv fn Painter.forget(mut p: Painter, gone: Shown) {
+    let _ = p.wishes.remove(gone.id)
+    // The same part may have been made again elsewhere before.
+    if gone.part.version != 0 && p.versions.lookup_str(gone.part.key) == .Some(gone.part.version) { let _ = p.versions.remove(gone.part.key) }
+    for at in gone.parts { p.forget(at) }
+}
+
+/// How the words of a text look, one mark after the other.
+pub struct Marks { priv lines: str }
+
+pub fn Marks.new() -> Marks { Marks { lines: "" } }
+
+/// `letters` as in `native/window.h`. `to` is the address of a link, and empty otherwise.
+pub fn Marks.add(mut m: Marks, start: u64, len: u64, letters: str, to: str) {
+    if len == 0 || letters.is_empty() { return }
+    if !m.lines.is_empty() { m.lines.push("\n") }
+    m.lines.push("$start $len $letters")
+    if !to.is_empty() { m.lines.push(" $to") }
+}
+
+pub fn Marks.finish(move m: Marks) -> str {
+    let Marks { lines } = move m
+    lines
+}
+
+// The parts that every screen uses.
+
+pub fn column(look: str, move parts: Vec<Part>) -> Part { Part { kind: .Column, look: look.clone(), parts } }
+
+pub fn row(look: str, move parts: Vec<Part>) -> Part { Part { kind: .Row, look: look.clone(), parts } }
+
+/// Words that a learner can mark and copy.
+pub fn text(words: str, look: str) -> Part { Part { kind: .Text, words: words.clone(), look: look.clone(), selects: true } }
+
+/// Words of the app itself, such as the name of a field.
+pub fn label(words: str, look: str) -> Part { Part { kind: .Text, words: words.clone(), look: look.clone() } }
+
+/// A single line that is cut off where its place ends.
+pub fn line_of(words: str, look: str) -> Part { Part { kind: .Text, words: words.clone(), look: look.clone(), lines: 1, grows: .Wide } }
+
+pub fn heading(words: str, look: str, level: u32) -> Part { Part { kind: .Text, words: words.clone(), look: look.clone(), level } }
+
+pub fn button(words: str, look: str, move wish: Wish) -> Part {
+    Part { kind: .Button, look: look.clone(), wish, parts: [Part { kind: .Text, words: words.clone(), lines: 1, across: .Centre, down: .Centre }] }
+}
+
+/// A button with a drawing. `name` is what a screen reader says and what stands beside the pointer.
+pub fn icon_button(glyph: Glyph, name: str, look: str, move wish: Wish) -> Part {
+    Part { kind: .Button, look: look.clone(), name: name.clone(), hint: name.clone(), wish, parts: [icon(glyph, 16)] }
+}
+
+/// A button with a drawing and words.
+pub fn labelled_button(glyph: Glyph, words: str, look: str, move wish: Wish) -> Part {
+    let inside = row("gap6", [icon(glyph, 15), Part { kind: .Text, words: words.clone(), lines: 1, down: .Centre }])
+    Part { kind: .Button, look: look.clone(), name: words.clone(), wish, parts: [Part { across: .Centre, down: .Centre, ..inside }] }
+}
+
+/// A drawing. Its accent lights up when the button around it is pointed at or chosen.
+pub fn icon(glyph: Glyph, size: u32) -> Part {
+    let (ink, accent) = glyph.drawing()
+    Part { kind: .Pile, across: .Centre, down: .Centre, parts: [layer(ink, "", size), layer(accent, "lit", size)] }
+}
+
+priv fn layer(shapes: str, look: str, size: u32) -> Part { Part { kind: .Icon, shapes: shapes.clone(), look: look.clone(), width: size, height: size } }
+
+/// A small button that is one of several choices.
+pub fn chip(words: str, chosen: bool, move wish: Wish) -> Part {
+    Part { kind: .Radio, look: "chip", chosen, name: words.clone(), wish, parts: [Part { kind: .Text, words: words.clone(), lines: 1, down: .Centre }] }
+}
+
+pub fn Part.with_key(move p: Part, key: str) -> Part {
+    let whole = move p
+    whole.key = key.clone()
+    whole
+}
+
+/// Takes all the space that is left.
+pub fn Part.growing(move p: Part) -> Part {
+    let whole = move p
+    whole.grows = .Both
+    whole
+}
+
+pub fn Part.growing_wide(move p: Part) -> Part {
+    let whole = move p
+    whole.grows = .Wide
+    whole
+}
+
+/// Words on a button cannot be marked: a click there is for the button.
+pub fn Part.unmarkable(move p: Part) -> Part {
+    let whole = move p
+    whole.selects = false
+    whole.grows = .Wide
+    whole
+}
+
+/// Empty space that takes the width that is left.
+pub fn space() -> Part { Part { kind: .Row, grows: .Wide } }

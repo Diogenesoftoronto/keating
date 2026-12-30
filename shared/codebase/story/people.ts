@@ -17,13 +17,23 @@ export interface Someone extends Pick<StoryPerson, "id" | "name" | "handle" | "u
 export interface People {
   /** The one behind a name, an account, or both; null when neither says anything. */
   find(name: string | null, handle?: string | null): Someone | null;
+  /**
+   * The one behind an account that a document of the project names, with the words around it, which may hold their
+   * name as commits carry it. Whoever did nothing that was read joins the record here, without a time.
+   */
+  meet(handle: string, around?: string): Someone;
   /** Everyone in the record, each once, in the order they came. */
   all: ReadonlySet<Someone>;
 }
 
-/** What is the same about one name written in different ways. */
-const nameKey = (name: string) => name.normalize("NFKC").toLowerCase().replace(/[.,'’"`]/g, "").replace(/[\s_]+/g, " ").trim();
+/** Letters that many keyboards lack, the way their owners write them there: Pühringer is also Puehringer. */
+const SPELLED: Readonly<Record<string, string>> = { ä: "ae", ö: "oe", ü: "ue", ø: "oe", æ: "ae", å: "aa", ß: "ss", œ: "oe", ł: "l", đ: "d", ð: "d", þ: "th" };
+/** What is the same about one name written in different ways. Marks are left off only in the Latin script, because in others they make another letter. */
+const nameKey = (name: string) => name.normalize("NFKC").toLowerCase().replace(/[äöüøæåßœłđðþ]/g, (letter) => SPELLED[letter]!)
+  .normalize("NFKD").replace(/(?<=\p{Script=Latin})\p{M}+/gu, "").normalize("NFKC").replace(/[.,'’"`]/g, "").replace(/[\s_]+/g, " ").trim();
 const handleKey = (handle: string) => handle.replace(/^@/, "").toLowerCase();
+/** A name of two words or more as an account would spell it: "Zoë van Dam" is `zoevandam`. */
+const asHandle = (name: string) => /\S\s\S/.test(name) ? name.normalize("NFKD").replace(/\p{M}/gu, "").replace(/\s+/g, "") : name;
 
 /** The page of an account on its forge, when it has one. */
 function pageOf(account: string, pages: RepositoryHistory["accounts"]): string | null {
@@ -69,7 +79,7 @@ export function readPeople(history: RepositoryHistory, repository: string): Peop
     const claimed = accountsOf.get(key);
     if (claimed?.size === 1) return `@${[...claimed][0]!}`;
     // Many people use the name of their account as their name. On some forges that is a web address, whose dots count.
-    const account = [handleKey(name!), key].find((one) => accounts.has(one));
+    const account = [handleKey(name!), key, asHandle(key)].find((one) => accounts.has(one));
     return !claimed && account ? `@${account}` : key;
   };
   const meet = (name: string | null, handle: string | null, date: string, isWork = false) => {
@@ -134,5 +144,23 @@ export function readPeople(history: RepositoryHistory, repository: string): Peop
     if (agent) agents.set(agent, someone);
     people.set(key, someone);
   }
-  return { all: new Set(people.values()), find: (name, handle = null) => { const key = keyOf(name, handle); return key === null ? null : people.get(key) ?? null; } };
+  const all = new Set(people.values());
+  const find: People["find"] = (name, handle = null) => { const key = keyOf(name, handle); return key === null ? null : people.get(key) ?? null; };
+  return {
+    all, find,
+    meet(raw, around = "") {
+      const handle = raw.replace(/^@/, "");
+      const key = `@${handleKey(handle)}`;
+      const known = people.get(key);
+      if (known) return known;
+      const words = ` ${nameKey(around)} `;
+      // The project's own document says which account belongs to a name of two words or more.
+      const named = [...all].find((one) => one.kind === "person" && one.handle === null && /\S\s\S/.test(one.name) && words.includes(` ${nameKey(one.name)} `));
+      if (named) { named.handle = handle; named.url = pageOf(handle, history.accounts); }
+      const one: Someone = named ?? { id: idFor(handle), name: handle, handle, url: pageOf(handle, history.accounts), kind: isBot(handle, handle) ? "bot" : "person", first: Infinity, latest: -Infinity, began: null };
+      people.set(key, one);
+      all.add(one);
+      return one;
+    },
+  };
 }

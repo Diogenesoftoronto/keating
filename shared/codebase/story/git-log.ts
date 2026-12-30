@@ -8,6 +8,7 @@ import { isCommitId, isTimestamp } from "../validate.js";
 import { agentAt, isSharedAddress } from "./accounts.js";
 import { markMerges } from "./history.js";
 import { MAX_READ, plainLine, withoutPrivate } from "./text.js";
+import { DAY, isPlausible } from "./words.js";
 
 /** Nothing git prints for a commit can hold a NUL, so a NUL ends every field. */
 const MARK = "commit";
@@ -29,7 +30,6 @@ export const GIT_TAG_ARGUMENTS: readonly string[] = [
 
 /** A first import can hold every file of a project; more than this in one commit says nothing more. */
 const MAX_FILES = 20_000;
-const DAY = 86_400_000;
 
 export interface GitLogOptions {
   /** The page of a commit on its forge, or null when it has none. */
@@ -127,9 +127,8 @@ export function parseGitLog(output: string, options?: GitLogOptions): HistoryCom
 /** When the work was done: the author's time, unless a wrong clock put it after the commit itself or before git existed. */
 function commitDate(written: string, committed: string): string | null {
   const [author, committer] = [isTimestamp(written) ? Date.parse(written) : NaN, isTimestamp(committed) ? Date.parse(committed) : NaN];
-  const plausible = (time: number) => time > Date.UTC(1980, 0, 1) && time < Date.UTC(2100, 0, 1);
-  if (plausible(author) && !(author > committer + DAY)) return new Date(author).toISOString();
-  return plausible(committer) ? new Date(committer).toISOString() : null;
+  if (isPlausible(author) && !(author > committer + DAY)) return new Date(author).toISOString();
+  return isPlausible(committer) ? new Date(committer).toISOString() : null;
 }
 
 /** Names by address, so that one person who changed machines or names stays one person. Addresses never leave here. */

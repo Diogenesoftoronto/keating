@@ -4,13 +4,13 @@
  * went. Each key is worked out from both commits, and a choice is offered as
  * wrong only when the code rules it out.
  */
-import { canLeaveOut, casesOf, isNewLine, isRedeclared, readChange, sidesOf, traceChange, wholeHead, type Change, type ChangeSide, type Touched } from "./changes.js";
+import { casesOf, isNewLine, isRedeclared, readChange, sidesOf, traceChange, wholeHead, type Change, type ChangeSide, type Touched } from "./changes.js";
 import { baseName, directoryOf } from "./classify.js";
 import { hasRoom, packagesOf, type FilePair, type SymbolPair } from "./diff.js";
 import { compareText, shortHash, shuffled } from "./hash.js";
 import type { Hunk } from "./lines.js";
 import { sentenceList, tick } from "./modules.js";
-import { doing, doingIt, headWith, isCallable, isType, parametersOf, parameterTexts, sameSymbol, spanOf, stemOf, type Declared, type Project } from "./project.js";
+import { canLeaveOut, doing, doingIt, headWith, isCallable, isType, parametersOf, parameterTexts, sameSymbol, spanOf, stemOf, type Declared, type Project } from "./project.js";
 import { Examiner, hasWord, isConstructor, isPlain, type Candidate } from "./question-forms.js";
 import { askAbout } from "./questions.js";
 import { referenceTo } from "./tour.js";

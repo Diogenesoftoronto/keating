@@ -25,7 +25,8 @@ export function LandingPlay() {
       setVisible(true);
       return;
     }
-    const observer = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting));
+    // A busy page hands over several entries at once. The last one is how things are now.
+    const observer = new IntersectionObserver(entries => setVisible(entries.at(-1)!.isIntersecting));
     observer.observe(ref.current);
     return () => observer.disconnect();
   }, []);
@@ -36,7 +37,7 @@ export function LandingPlay() {
   }, [beat, rotating, visible]);
 
   return <div className="lp-play" data-beat={beat} data-rotating={rotating} ref={ref}>
-    <p className="lp-sr">You ask for an explanation, nod as you read it, and the next morning you cannot recall what a base case does.</p>
+    <p className="lp-sr">You ask for an explanation, nod as you read it, and the next morning you cannot recall where a tree’s wood comes from.</p>
     <div className="lp-stack" aria-hidden="true">
       {LANDING_EXAMPLES.map((example, index) => <article className={`lp-win w${index}`} key={example.id}>
         <header><i/><i/><i/>{index === 0 && <b>Chat demo</b>}</header>
@@ -45,7 +46,7 @@ export function LandingPlay() {
       </article>)}
       <span className="lp-nod" data-glyph-host><KeatingGlyph name="up" size={14}/>Makes sense, thanks!</span>
       <div className="lp-quiz">
-        <b>So what does a base case do?</b><div className="lp-ans">uh<i/></div>
+        <b>So where does a tree’s wood come from?</b><div className="lp-ans">uh<i/></div>
       </div>
     </div>
     <div className="lp-beats" role="group" aria-label="The story in four beats">{beats.map((label, i) =>

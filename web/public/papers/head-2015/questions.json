@@ -1,0 +1,424 @@
+{
+	"version": 1,
+	"slug": "head-2015",
+	"questions": [
+		{
+			"id": "guess",
+			"kind": "predict",
+			"question": {
+				"id": "guess",
+				"prompt": "The authors look for p-hacking across many fields and then ask what it does to meta-analyses. What do you expect them to report?",
+				"explanation": "The crowding of values just under 0.05 appeared, but so did a much stronger lean towards very small values, which real effects produce. So the pooled conclusions are probably not drastically changed.",
+				"level": "analysis",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "It is common, and strong enough to overturn many conclusions"
+					},
+					{
+						"id": "b",
+						"label": "It is rare, and shows up in only a few parts of medicine"
+					},
+					{
+						"id": "c",
+						"label": "It lies behind most of the significant results they collected"
+					},
+					{
+						"id": "d",
+						"label": "It is common, but weak beside the real effects being measured"
+					}
+				],
+				"correctAnswer": "d"
+			},
+			"passages": [
+				{
+					"page": 1,
+					"quote": "while p-hacking is probably common, its effect seems to be weak relative to the real effect sizes being measured."
+				}
+			]
+		},
+		{
+			"id": "flat",
+			"kind": "passage",
+			"section": 1,
+			"question": {
+				"id": "flat",
+				"prompt": "Many honest studies test something that has no effect at all. How should their p-values between 0 and 0.05 be spread?",
+				"explanation": "With no effect, every p-value is as likely as any other. Some still pass the line by chance. A heap near zero is what a real effect gives.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "Nowhere in that range, since none should pass"
+					},
+					{
+						"id": "b",
+						"label": "Evenly, with as many near 0.01 as near 0.04"
+					},
+					{
+						"id": "c",
+						"label": "Heaped near zero, with few close to 0.05"
+					},
+					{
+						"id": "d",
+						"label": "Heaped close to 0.05, with few near zero"
+					}
+				],
+				"correctAnswer": "b"
+			},
+			"passages": [
+				{
+					"page": 3,
+					"quote": "When the effect size for a studied phenomenon is zero, every p-value is equally likely to be observed."
+				}
+			]
+		},
+		{
+			"id": "both",
+			"kind": "passage",
+			"section": 1,
+			"question": {
+				"id": "both",
+				"prompt": "A p-curve has most of its values close to zero, and then a small rise just under 0.05. What is the best reading?",
+				"explanation": "The two signs come from two things and can sit in one curve. The heap near zero speaks for an effect, and the rise at the end for p-hacking. A weak effect alone would not make the curve turn upwards.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "A weak effect, which produces more values near the cut-off"
+					},
+					{
+						"id": "b",
+						"label": "No real effect, since the rise shows the results were forced"
+					},
+					{
+						"id": "c",
+						"label": "A real effect, which proves that no result was tampered with"
+					},
+					{
+						"id": "d",
+						"label": "A real effect, and some results pushed over the line as well"
+					}
+				],
+				"correctAnswer": "d"
+			},
+			"passages": [
+				{
+					"page": 3,
+					"quote": "If, however, researchers p-hack when there is a true effect, the p-curve will be exponential with right skew but there will be an overrepresentation of p-values in the tail of the distribution just below 0.05"
+				}
+			]
+		},
+		{
+			"id": "drop",
+			"kind": "passage",
+			"section": 1,
+			"question": {
+				"id": "drop",
+				"prompt": "You see far fewer p-values just above 0.05 than just below it. Why is this not enough to show p-hacking?",
+				"explanation": "A break at 0.05 can come from which studies get published as much as from how they were analysed. Only p-hacking predicts too many values just below the line.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "Computers now report exact p-values in place of thresholds"
+					},
+					{
+						"id": "b",
+						"label": "Leaving null results unpublished would make the same drop"
+					},
+					{
+						"id": "c",
+						"label": "Such a drop appears only when there is no real effect"
+					},
+					{
+						"id": "d",
+						"label": "Real effects cannot give any p-values above the cut-off"
+					}
+				],
+				"correctAnswer": "b"
+			},
+			"passages": [
+				{
+					"page": 3,
+					"quote": "While a discontinuity in the distribution of p-values around 0.05 is indicative of publication bias, it does not distinguish between selective publication bias and p-hacking"
+				},
+				{
+					"page": 3,
+					"quote": "but only p-hacking predicts an overabundance of p-values just below 0.05"
+				}
+			]
+		},
+		{
+			"id": "mixed",
+			"kind": "passage",
+			"section": 2,
+			"question": {
+				"id": "mixed",
+				"prompt": "The curve for a whole discipline leans strongly towards small values. What can you say about one question studied within it?",
+				"explanation": "Mining mixes many questions into one curve. A flat set for one of them would vanish among the rest, which is why the authors also look at well-defined questions.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "It needs no meta-analysis, since the answer is known"
+					},
+					{
+						"id": "b",
+						"label": "It has probably been p-hacked more than the average"
+					},
+					{
+						"id": "c",
+						"label": "It may still have no effect, hidden among all the others"
+					},
+					{
+						"id": "d",
+						"label": "It has a real effect, as the whole discipline does"
+					}
+				],
+				"correctAnswer": "c"
+			},
+			"passages": [
+				{
+					"page": 9,
+					"quote": "it remains unclear whether there are some research fields or questions subsumed within the disciplines we considered for which the average effect size of published results is zero"
+				}
+			]
+		},
+		{
+			"id": "weights",
+			"kind": "passage",
+			"section": 3,
+			"question": {
+				"id": "weights",
+				"prompt": "Why does the size of studies give the authors some hope that meta-analyses can stand up to p-hacking?",
+				"explanation": "A small study seldom reaches significance honestly, so it is the likelier place for a push. Pooling gives it little weight. That softens the damage without removing it.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "Small studies are left out of a meta-analysis altogether"
+					},
+					{
+						"id": "b",
+						"label": "The studies easiest to p-hack are large, and are checked more"
+					},
+					{
+						"id": "c",
+						"label": "Large samples make every p-value come out near 0.05"
+					},
+					{
+						"id": "d",
+						"label": "The studies easiest to p-hack are small, and count for less"
+					}
+				],
+				"correctAnswer": "d"
+			},
+			"passages": [
+				{
+					"page": 11,
+					"quote": "studies that are most susceptible to p-hacking are those with small sample sizes (i.e., because low statistical power means less chance of a significant result), and these are given less weighting in a meta-analysis"
+				}
+			]
+		},
+		{
+			"id": "prespecified",
+			"kind": "passage",
+			"section": 4,
+			"question": {
+				"id": "prespecified",
+				"prompt": "One team wrote down its question and analysis before collecting data. Another found a striking pattern while exploring its data. How should a reader treat the two?",
+				"explanation": "When the plan is fixed first, there is little room to try things until one passes. Exploring is not forbidden, but readers need to know which kind of result they are looking at.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "Trust the first much more, and label the second as exploring"
+					},
+					{
+						"id": "b",
+						"label": "Trust the second more, as the data themselves pointed to it"
+					},
+					{
+						"id": "c",
+						"label": "Trust them alike if both pass the same line of significance"
+					},
+					{
+						"id": "d",
+						"label": "Trust neither until both sets of raw data have been released"
+					}
+				],
+				"correctAnswer": "a"
+			},
+			"passages": [
+				{
+					"page": 12,
+					"quote": "Results from prespecified studies offer far more convincing evidence than those from exploratory research"
+				}
+			]
+		},
+		{
+			"id": "argument",
+			"kind": "argument",
+			"question": {
+				"id": "argument",
+				"prompt": "Put the argument of the paper in order.",
+				"explanation": "The motive comes first, then the trace it should leave, then the wide search, then the narrower check that bears on meta-analyses, and last what follows for their conclusions.",
+				"level": "analysis",
+				"kind": "ordering",
+				"items": [
+					"Rewards for significant results tempt researchers to analyse until something passes",
+					"So pooled conclusions probably hold, though their sizes are likely too large",
+					"Doing that would crowd p-values just under 0.05, which can be looked for",
+					"Studies pooled in meta-analyses let the same be checked question by question",
+					"Across the mined papers the crowding appears, along with a strong sign of real effects"
+				],
+				"correctAnswers": [
+					"Rewards for significant results tempt researchers to analyse until something passes",
+					"Doing that would crowd p-values just under 0.05, which can be looked for",
+					"Across the mined papers the crowding appears, along with a strong sign of real effects",
+					"Studies pooled in meta-analyses let the same be checked question by question",
+					"So pooled conclusions probably hold, though their sizes are likely too large"
+				]
+			},
+			"passages": [
+				{
+					"page": 1,
+					"quote": "these factors create incentives for researchers to selectively pursue and selectively attempt to publish statistically significant research findings."
+				},
+				{
+					"page": 3,
+					"quote": "a p-hacked p-curve will have an overabundance of p-values just below 0.05"
+				},
+				{
+					"page": 9,
+					"quote": "To examine this, it is important to also look at p-curves for well-defined research questions"
+				},
+				{
+					"page": 11,
+					"quote": "but that estimated mean effect size has probably been inflated by p-hacking."
+				}
+			]
+		},
+		{
+			"id": "evidence",
+			"kind": "claims",
+			"question": {
+				"id": "evidence",
+				"prompt": "Match each claim with the evidence the paper gives for it.",
+				"explanation": "Two claims rest on the shapes of the curves, one on which curves failed, and one on running the test with and without the values reported as significant when they were not.",
+				"level": "comprehension",
+				"kind": "matching",
+				"itemLabel": "Claim",
+				"choiceLabel": "Evidence",
+				"uniqueMatches": true,
+				"items": [
+					"Researchers mostly study effects that exist",
+					"A lack of signal can mean a lack of data",
+					"P-hacking is widespread",
+					"Misreported values matter to one result"
+				],
+				"choices": [
+					{
+						"id": "a",
+						"label": "Every discipline’s curve leans towards small values"
+					},
+					{
+						"id": "b",
+						"label": "The three flat meta-analysis curves had the smallest samples"
+					},
+					{
+						"id": "c",
+						"label": "Overall, the top slice below 0.05 holds more than the next one"
+					},
+					{
+						"id": "d",
+						"label": "Leaving them out removes the signal in the meta-analysis data"
+					}
+				],
+				"correctMatches": [
+					"a",
+					"b",
+					"c",
+					"d"
+				],
+				"correctAnswer": "Researchers mostly study effects that exist:a; A lack of signal can mean a lack of data:b; P-hacking is widespread:c; Misreported values matter to one result:d"
+			},
+			"passages": [
+				{
+					"page": 6,
+					"quote": "We found significant evidential value in every discipline represented in our text-mining data"
+				},
+				{
+					"page": 6,
+					"quote": "Based on the net trend across all disciplines, however, there was also strong evidence for p-hacking"
+				},
+				{
+					"page": 9,
+					"quote": "The three p-curves that did not show evidential value had the three lowest sample sizes"
+				},
+				{
+					"page": 9,
+					"quote": "However, the evidence for p-hacking disappeared when we excluded misreported p-values from our analyses"
+				}
+			]
+		},
+		{
+			"id": "limits",
+			"kind": "limits",
+			"question": {
+				"id": "limits",
+				"prompt": "Which of these does the study support, and which can it not tell?",
+				"explanation": "Counting p-values shows a pattern over many studies. It cannot point at one of them, mixed curves can hide empty questions, and the meta-analyses checked all came from research on sexual selection.",
+				"level": "analysis",
+				"kind": "classification",
+				"itemLabel": "Statement",
+				"choiceLabel": "What it is",
+				"items": [
+					"Too many p-values sit just under 0.05 across the mined papers",
+					"Some estimates in meta-analyses are probably too large",
+					"The disciplines studied mostly test effects that are not zero",
+					"Which particular papers were p-hacked",
+					"How pooled results in fields it did not test would change",
+					"That every question within a discipline has a real effect"
+				],
+				"choices": [
+					{
+						"id": "a",
+						"label": "The study supports it"
+					},
+					{
+						"id": "b",
+						"label": "The study cannot tell"
+					}
+				],
+				"correctMatches": [
+					"a",
+					"a",
+					"a",
+					"b",
+					"b",
+					"b"
+				],
+				"correctAnswer": "Too many p-values sit just under 0.05 across the mined papers:a; Some estimates in meta-analyses are probably too large:a; The disciplines studied mostly test effects that are not zero:a; Which particular papers were p-hacked:b; How pooled results in fields it did not test would change:b; That every question within a discipline has a real effect:b"
+			},
+			"passages": [
+				{
+					"page": 9,
+					"quote": "it remains unclear whether there are some research fields or questions subsumed within the disciplines we considered"
+				},
+				{
+					"page": 9,
+					"quote": "we obtained p-values from studies subject to meta-analyses by evolutionary biologists studying sexual selection"
+				}
+			]
+		}
+	]
+}

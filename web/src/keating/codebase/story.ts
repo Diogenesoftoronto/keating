@@ -169,6 +169,9 @@ export function lookup(story: CodebaseStory): StoryLookup {
 	return found;
 }
 
+/** Whether a turning point is a version that is told from its notes. They list what came with it, and seldom why. */
+export const isFromNotes = (moment: string): boolean => moment.startsWith("release-");
+
 /** The turning points that changed a part, oldest first. */
 export function momentsIn(atlas: Atlas, story: CodebaseStory, box: string): StoryMoment[] {
 	return story.moments.filter((moment) => [...moment.modules, ...moment.paths].some((path) => around(atlas, path).includes(box)));
@@ -218,21 +221,40 @@ export function storyOfPart(atlas: Atlas, story: CodebaseStory, id: string): Par
 export const ROLES: Record<StoryRole, string> = {
 	started: "started it", maintains: "looks after it", reviews: "reviews changes", writes: "writes code", documents: "writes documentation", reports: "reports problems",
 };
+const ROLES_BEFORE: Record<StoryRole, string> = {
+	started: "started it", maintains: "looked after it", reviews: "reviewed changes", writes: "wrote code", documents: "wrote documentation", reports: "reported problems",
+};
 
 /** Everyone, in the order they came: the one order that puts nobody above anybody. */
 export function people(story: CodebaseStory): StoryPerson[] {
 	return story.people.filter((person) => person.kind === "person").sort((a, b) => (a.since ?? "9999") < (b.since ?? "9999") ? -1 : 1);
 }
 
-/** Whoever did something in the last four months of the record is around. */
+/** Whoever did something in the last four months of the record is around, and so is whoever the repository names as looking after it. */
 const AROUND = 120 * 86_400_000;
+
+const isAround = ({ coverage, readAt }: CodebaseStory, { latest }: StoryPerson) => latest === null || Date.parse(coverage.to ?? readAt) - Date.parse(latest) < AROUND;
 
 /** Everyone, those who are around apart from those who were here before. */
 export function peopleAround(story: CodebaseStory): { around: StoryPerson[]; earlier: StoryPerson[] } {
-	const end = Date.parse(story.coverage.to ?? story.readAt);
-	const isAround = ({ latest }: StoryPerson) => latest !== null && end - Date.parse(latest) < AROUND;
 	const everyone = people(story);
-	return { around: everyone.filter(isAround), earlier: everyone.filter((person) => !isAround(person)) };
+	return { around: everyone.filter((person) => isAround(story, person)), earlier: everyone.filter((person) => !isAround(story, person)) };
+}
+
+/** What someone does here, or did when they are not around any more. */
+export function rolesOf(story: CodebaseStory, person: StoryPerson): string[] {
+	const words = isAround(story, person) ? ROLES : ROLES_BEFORE;
+	return person.roles.map((role) => words[role]);
+}
+
+/**
+ * Accounts that look after it and that no commit names. Where commits carry only
+ * names, as on Radicle and Tangled, each can belong to somebody who is listed
+ * under another one.
+ */
+export function unplaced({ people }: CodebaseStory): StoryPerson[] {
+	const works = ({ roles }: StoryPerson) => roles.some((role) => role !== "maintains" && role !== "reports");
+	return people.some((person) => person.kind === "person" && person.handle === null && works(person)) ? people.filter((person) => person.handle !== null && person.roles.includes("maintains") && !works(person)) : [];
 }
 
 /**

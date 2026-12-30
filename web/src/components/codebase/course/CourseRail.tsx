@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import type { CourseUnit } from "../../../../../shared/codebase/index.js";
+import { studyTime, type CourseUnit } from "../../../../../shared/codebase/index.js";
 import { KeatingGlyph } from "../../../design-system/glyphs";
 import { Meter } from "../../../design-system/kit";
 import type { LessonStanding, UnitStanding } from "../../../keating/codebase/course-progress";
@@ -8,14 +8,14 @@ import { CodeSpans } from "../../lesson/CodeSpans";
 import { plural } from "../labels";
 import { StepMark } from "./Step";
 import { useStudy } from "./study";
-import { duration, isUntouched, minutesOf, stepKind, stepSubject, unitWords } from "./words";
+import { isUntouched, stepKind, stepSubject, unitWords } from "./words";
 
 function LessonEntry({ standing }: { standing: LessonStanding }) {
 	const { place, record, go } = useStudy();
 	const { lesson, done, isDone } = standing;
 	const isHere = place.at === "lesson" && place.lesson === lesson;
 	return <li data-open={isHere || undefined}>
-		<button type="button" data-done={isDone || undefined} onClick={() => go({ lesson: lesson.id })}><span><b><CodeSpans text={lesson.title} /></b><small>{isDone ? "Done" : done ? `${done} of ${lesson.activities.length} steps` : duration(lesson.minutes)}</small></span></button>
+		<button type="button" data-done={isDone || undefined} onClick={() => go({ lesson: lesson.id })}><span><b><CodeSpans text={lesson.title} /></b><small>{isDone ? "Done" : done ? `${done} of ${lesson.activities.length} steps` : plural(lesson.minutes, "minute")}</small></span></button>
 		{isHere && <ol className="cc-rail-steps">
 			{lesson.activities.map((activity) => {
 				const subject = stepSubject(activity);
@@ -32,7 +32,7 @@ function UnitEntry({ standing, position, isOpen }: { standing: UnitStanding; pos
 	return <li data-open={isOpen || undefined}>
 		<button type="button" aria-current={isOpen && place.at === "unit" ? "page" : undefined} data-done={shownAt !== undefined || undefined} onClick={() => go({ unit: unit.id })}>
 			<span className="cb-stop-n">{shownAt !== undefined ? <KeatingGlyph name="check" size={12} label="Shown" /> : position}</span>
-			<span><b><CodeSpans text={unit.title} /></b><small>{isUntouched(standing) ? duration(minutesOf(unit)) : unitWords(standing, now)}</small></span></button>
+			<span><b><CodeSpans text={unit.title} /></b><small>{isUntouched(standing) ? studyTime(unit) : unitWords(standing, now)}</small></span></button>
 		{isOpen && <ol className="cc-rail-lessons">
 			{lessons.map((lesson) => <LessonEntry key={lesson.lesson.id} standing={lesson} />)}
 			<li><button type="button" aria-current={place.at === "check" ? "page" : undefined} data-done={shownAt !== undefined || undefined} onClick={() => go({ check: unit.id })}><span><b>Checkpoint</b><small>{shownAt !== undefined ? "Passed" : plural(standing.next.set.activities.length, "question")}</small></span></button></li>

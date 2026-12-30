@@ -73,7 +73,7 @@ describe("the note beside the code", () => {
 		expect(show(<WhyNote file={FILE} />)).toBe("");
 		await history.recalled;
 		const note = words(show(<WhyNote file={FILE} lines={{ startLine: 6, endLine: 9 }} />));
-		inOrder(note, "one or two of the 60 questions GitHub answers in an hour", "Why is loadConfig here?", "Why is this file here?");
+		inOrder(note, "a few of the 60 questions GitHub answers in an hour", "Why is loadConfig here?", "Why is this file here?");
 		expect(words(show(<WhyNote file={FILE} lines={{ startLine: 6, endLine: 7 }} />))).toContain("Why are lines 6 to 7 here?");
 		expect(asked).toEqual([]);
 	});
@@ -116,6 +116,39 @@ describe("the note beside the code", () => {
 		expect(note).not.toContain("came with the file");
 	});
 
+	test("follows a file that was moved to where it began, and says what it was called and since when it has its name", async () => {
+		const answer = globalThis.fetch;
+		// The fourth change moved it. Before that it was settings.ts.
+		globalThis.fetch = (async (input: string | URL | Request) => {
+			const url = decodeURIComponent(String(input));
+			if (url.startsWith("https://api.github.com/")) asked.push(url);
+			if (url.includes("/commits?")) return Response.json(url.includes(`sha=${SHA}&path=${PATH}&`) ? COMMITS.slice(0, 1) : url.includes(`sha=${id(3)}&path=settings.ts&`) ? COMMITS.slice(1) : []);
+			if (url.endsWith(`/commits/${id(4)}`)) return Response.json({ ...COMMITS[0], files: [{ filename: PATH, status: "renamed", previous_filename: "settings.ts" }] });
+			return url.includes(`/${id(4)}/`) ? answer(url) : url.endsWith("/settings.ts") ? answer(url.replace("settings.ts", PATH)) : new Response(null, { status: 404 });
+		}) as typeof fetch;
+		const history = historyOf(repo)!;
+		await history.readLines(PATH, { startLine: 3, endLine: 3 }, TEXTS[PATH]!);
+		const questions = () => asked.filter((url) => url.startsWith("https://api.github.com/")).length;
+		// `Config` came with the file, so nobody has to ask for the rest.
+		inOrder(words(show(<WhyNote file={FILE} lines={{ startLine: 3, endLine: 3 }} />)),
+			"Why Config is here It came with the file.", "Why this file is here Load settings from a file Mira Olsen, 12 months ago The file was called settings.ts then.", "People had to edit the code to change the port",
+			"It got the name it has now 9 months ago: Read the port as a number", "Why Config changed since Read the port as a number", "Why the file changed since 3");
+		expect(questions()).toBe(3);
+		// It is not said of a file that always had its name.
+		expect(words(show(<WhyNote file={FILE} />))).not.toContain("another name");
+	});
+
+	test("offers to look for an earlier name where nobody has, and only there", async () => {
+		const history = historyOf(repo)!;
+		const [latest] = COMMITS;
+		const answer = globalThis.fetch;
+		globalThis.fetch = (async (input: string | URL | Request) => String(input).includes("/commits?") ? Response.json([latest]) : String(input).endsWith(`/commits/${id(4)}`) ? Response.json({ files: [{ filename: PATH, status: "added" }] }) : answer(input)) as typeof fetch;
+		await history.readFile(PATH);
+		inOrder(words(show(<WhyNote file={FILE} />)), "Why this file is here", "Read the port as a number", "It has not changed since.", "See whether it had another name before");
+		await history.readFirst(PATH);
+		expect(words(show(<WhyNote file={FILE} />))).toEndWith("It has not changed since.");
+	});
+
 	test("a change with nothing but a title says so, and offers the pull request it names", async () => {
 		const history = historyOf(repo)!;
 		const lines = { startLine: 3, endLine: 3 };
@@ -125,8 +158,8 @@ describe("the note beside the code", () => {
 		inOrder(words(show(<WhyNote file={FILE} lines={lines} />)), "Read the port as a number", "The commit says no more than that.", "No pull request or issue is linked to it.");
 	});
 
-	test("is not there where the forge cannot say what changed a file", () => {
-		expect(show(<WhyNote file={FILE} />, { repo: { ...repo, kind: "tangled" } })).toBe("");
+	test("is not there where there is no forge to ask", () => {
+		expect(show(<WhyNote file={FILE} />, { repo: { ...repo, kind: "local" } })).toBe("");
 	});
 });
 
@@ -176,9 +209,28 @@ describe("the top of a review", () => {
 		inOrder(top, "The problem it answers", "tomas", "The commit message says", "so that a short outage does not lose any of them", "Mira Olsen", "commit 0000000", "10 months ago");
 	});
 
-	test("marks a guess as one, and says so when there is nothing at all", () => {
+	test("marks a guess as one, and says that nobody wrote anything only after it has looked", async () => {
 		const quiet: RepoChange = { ...change, kind: "commit", number: null, title: "Fix worker loop", body: null, state: null };
 		expect(review(quiet).top).toContain("Keating’s guess");
-		expect(review({ ...quiet, title: "Wip", files: [] }).top).toBe("Nobody wrote down why this was done.");
+		const silent = { ...quiet, title: "Wip", files: [] };
+		expect(review(silent).top).toBe("The commit says no more than that.");
+		await historyOf(repo)!.readReview(silent);
+		expect(review(silent).top).toBe("Nobody wrote down why this was done.");
+	});
+
+	test("does not repeat the title of what a merge brought in, which stands above", () => {
+		const merge: RepoChange = { ...change, kind: "commit", number: null, title: "Merge pull request #25 from acme/prune", body: "Say how to run it", state: null, files: [] };
+		expect(review(merge).rest).toBe("");
+		expect(words(review({ ...merge, body: "Say how to run it\n\n| a | b |\n|---|---|\n| 1 | 2 |" }).rest)).toContain("| 1 | 2 |");
+	});
+
+	test("shows the way to a pull request that has only a title, because its comments may say more", async () => {
+		const answer = globalThis.fetch;
+		const pull = { number: 21, title: "Wip", body: null, html_url: "https://github.com/acme/serve/pull/21", user: { login: "mira" }, state: "closed", created_at: "2026-03-01T00:00:00Z", closed_at: "2026-03-02T00:00:00Z", merged_at: "2026-03-02T00:00:00Z", comments: 7 };
+		globalThis.fetch = (async (input: string) => input.includes(`/commits/${change.to}/pulls`) ? Response.json([pull]) : answer(input)) as unknown as typeof fetch;
+		const silent: RepoChange = { ...change, kind: "commit", number: null, title: "Wip", body: null, state: null, files: [] };
+		await historyOf(repo)!.readReview(silent);
+		const { top } = review(silent);
+		expect(top).toBe("The commit says no more than that, and the pull request was opened with only a title. Pull request #21, 7 comments");
 	});
 });

@@ -82,6 +82,8 @@ export const KEATING_TOOL_RISKS: Readonly<Record<string, ToolRiskClass>> = {
   read_change: "informational",
   why_code: "informational",
   read_story: "informational",
+  // Keeps a film on the learner's own device, made of places in the code and words about them.
+  make_film: "informational",
 };
 
 export function classifyTool(name: string): ToolSecurityDescriptor {

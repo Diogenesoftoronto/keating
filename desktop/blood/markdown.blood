@@ -1,0 +1,312 @@
+/// Markdown as parts of a screen. Blood's own `md` package takes it apart, and `syntax` finds the words of a program.
+namespace keating
+
+@derive(Copy, Eq)
+enum LevelKind { Page, Quote, List, Item }
+
+/// Something that is open and holds what comes next.
+struct Level {
+    kind: LevelKind,
+    parts: Vec<Part>,
+    /// Of a list: the number of its next item, 0 when it has none.
+    next: u64 = 0,
+    /// Of an item: what stands before it.
+    marker: str = "",
+}
+
+struct Writer { levels: Vec<Level> }
+
+/// Words in a line, and how they look.
+struct Inlined { words: str, marks: Marks }
+
+priv fn Writer.put(mut w: Writer, move part: Part) {
+    let last = w.levels.len() - 1
+    w.levels[last].parts.push(part)
+}
+
+/// Closes the innermost level.
+priv fn Writer.close(mut w: Writer) {
+    if w.levels.len() < 2 { return }
+    let Level { kind, parts, marker, .. } = w.levels.pop() ?? Level { kind: .Page, parts: [] }
+    match kind {
+        .Quote => w.put(column("quote gap8", parts)),
+        .List => w.put(column("gap4", parts)),
+        .Item => {
+            let body = column("gap4", parts)
+            body.grows = .Wide
+            w.put(row("gap8", [Part { width: 18, down: .Start, across: .End, ..label(marker, "reading soft") }, body]))
+        },
+        .Page => {},
+    }
+}
+
+/// A sum in a text stands for itself while the Markdown around it is read.
+const FIRST_SUM: u32 = 0xe000
+const MAX_SUMS: u64 = 4096
+
+/// Puts signs in the place of the sums in a text. Sums are written between dollars, `$$…$$` for one on a line of its
+/// own, and code is left alone.
+priv fn take_sums(text: str, mut sums: Vec<(str, bool)>) -> str {
+    if !text.contains("$$") { return text.clone() }
+    let bytes = std.bytes.of_str(text)
+    let out = std.bytes.Bytes.with_capacity(text.len())
+    let at: u64 = 0
+    while at < bytes.len() {
+        let byte = bytes[at]
+        if byte == '`' {
+            // Code ends at a run of the same length.
+            let run = at
+            while run < bytes.len() && bytes[run] == '`' { run += 1 }
+            let end = run
+            let found: u64 = 0
+            while end < bytes.len() && found != run - at {
+                found = 0
+                while end < bytes.len() && bytes[end] != '`' { end += 1 }
+                while end < bytes.len() && bytes[end] == '`' {
+                    end += 1
+                    found += 1
+                }
+            }
+            if found != run - at { end = run }
+            out.push_bytes(bytes[at..end])
+            at = end
+            continue
+        }
+        if byte == '\\' && at + 1 < bytes.len() {
+            out.push_bytes(bytes[at..at + 2])
+            at += 2
+            continue
+        }
+        if byte == '$' && sums.len() < MAX_SUMS {
+            let double = at + 1 < bytes.len() && bytes[at + 1] == '$'
+            let start = at + if double { 2 } else { 1 }
+            let end = start
+            while end < bytes.len() && bytes[end] != '$' && (double || bytes[end] != '\n') { end += if bytes[end] == '\\' { 2 } else { 1 } }
+            let closed = end < bytes.len() && (!double || (end + 1 < bytes.len() && bytes[end + 1] == '$'))
+            // Prices are no sums: nothing may stand between the dollars and the sum, and no digit after it.
+            let tight = double || (closed && end > start && bytes[start] != ' ' && bytes[end - 1] != ' ' && !(end + 1 < bytes.len() && std.text.is_ascii_digit(bytes[end + 1])))
+            if closed && end > start && tight {
+                sums.push((std.text.from_utf8_lossy(bytes[start..end]).trim(), double))
+                let _ = out.push_scalar(FIRST_SUM + (sums.len() - 1).to_u32())
+                at = end + if double { 2 } else { 1 }
+                continue
+            }
+        }
+        out.push_byte(byte)
+        at += 1
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+/// Adds words, with sums in the place of their signs.
+priv fn Inlined.write(mut i: Inlined, text: str, letters: str, to: str, sums: Vec<(str, bool)>) {
+    let start = i.words.len()
+    for char in text.chars() {
+        if char >= FIRST_SUM && (char - FIRST_SUM).to_u64() < sums.len() {
+            i.marks.add(start, i.words.len() - start, letters, to)
+            let sum = i.words.len()
+            i.words.push(sum_words(sums[(char - FIRST_SUM).to_u64()].0))
+            i.marks.add(sum, i.words.len() - sum, "i", "")
+            start = i.words.len()
+        } else { i.words.push_char(char) }
+    }
+    i.marks.add(start, i.words.len() - start, letters, to)
+}
+
+priv fn read_inline(mut inlines: md.Inlines, text: [u8], cell: bool, sums: Vec<(str, bool)>) -> Inlined {
+    let out = Inlined { words: "", marks: Marks.new() }
+    let strong: u64 = 0
+    let slanted: u64 = 0
+    let struck: u64 = 0
+    let to = ""
+    let take = [text.to_vec()]
+    let events: Vec<InlineEvent> = []
+    if cell { inlines.parse_cell(take[0], { event => events.push(inline_event(event)) }) } else { inlines.parse(take[0], { event => events.push(inline_event(event)) }) }
+    for event in events {
+        let letters = ""
+        if strong > 0 { letters.push("b") }
+        if slanted > 0 { letters.push("i") }
+        if struck > 0 { letters.push("s") }
+        if !to.is_empty() { letters.push("l") }
+        match event {
+            .Words { text: words } => out.write(words, letters, to, sums),
+            .Code { text: words } => {
+                letters.push("c")
+                out.write(words, letters, to, sums)
+            },
+            .Strong { on } => { strong = if on { strong + 1 } else { strong - std.num.min(strong, 1) } },
+            .Slanted { on } => { slanted = if on { slanted + 1 } else { slanted - std.num.min(slanted, 1) } },
+            .Struck { on } => { struck = if on { struck + 1 } else { struck - std.num.min(struck, 1) } },
+            .Link { to: address } => { to = address.clone() },
+            .Break => out.words.push("\n"),
+        }
+    }
+    out
+}
+
+/// What this app uses of the package's events, in words of its own.
+enum InlineEvent { Words { text: str }, Code { text: str }, Strong { on: bool }, Slanted { on: bool }, Struck { on: bool }, Link { to: str }, Break }
+
+priv fn inline_event(event: md.Inline) -> InlineEvent {
+    match event {
+        .Text { text } => .Words { text: std.text.from_utf8_lossy(text) },
+        .Code { text } => .Code { text: std.text.from_utf8_lossy(text) },
+        // A tag in a tutor's words is only shown as what it says.
+        .Html { text } => if text.starts_with("<br") { .Break } else { .Words { text: "" } },
+        .Autolink { text, .. } => .Words { text: std.text.from_utf8_lossy(text) },
+        .Open { tag } => match tag { .Em => .Slanted { on: true }, .Strong => .Strong { on: true }, .Del => .Struck { on: true } },
+        .Close { tag } => match tag { .Em => .Slanted { on: false }, .Strong => .Strong { on: false }, .Del => .Struck { on: false } },
+        .Link { dest, safe, .. } => .Link { to: if safe { std.text.from_utf8_lossy(dest).replace(" ", "%20").replace("\n", "") } else { "" } },
+        .EndLink | .EndImage => .Link { to: "" },
+        .Image { dest, safe, .. } => .Link { to: if safe { std.text.from_utf8_lossy(dest).replace(" ", "%20").replace("\n", "") } else { "" } },
+        .Break { kind } => if kind is .Hard { .Break } else { .Words { text: " " } },
+    }
+}
+
+/// Words that a learner reads, marks and copies.
+priv fn marked(i: Inlined, look: str, level: u32) -> Part {
+    Part { kind: .Text, words: i.words.clone(), marks: i.marks.clone().finish(), look: look.clone(), level, selects: true }
+}
+
+/// One paragraph of Markdown, such as a question.
+pub fn inline_text(source: str, look: str) -> Part {
+    let sums: Vec<(str, bool)> = []
+    let text = take_sums(source.trim(), mut sums)
+    let found: Vec<Part> = []
+    md.parse_events(text, .Gfm) { batch, inlines =>
+        for event in batch.events {
+            match event {
+                .Para { text: span, .. } | .Heading { text: span, .. } => found.push(marked(read_inline(mut inlines, span.slice(batch.text), false, sums), look, 0)),
+                _ => {},
+            }
+        }
+    }
+    if found.len() == 1 { found.pop() ?? Part {} } else { Part { kind: .Text, words: source.trim(), look: look.clone(), selects: true } }
+}
+
+/// A whole text.
+pub fn markdown(source: str, with: SumFont) -> Part {
+    let sums: Vec<(str, bool)> = []
+    let text = take_sums(source, mut sums)
+    let writer = Writer { levels: [Level { kind: .Page, parts: [] }] }
+    md.parse_events(text, .Gfm) { batch, inlines =>
+        for i in 0..batch.events.len() {
+            match batch.events[i] {
+                .Quote { count } => { for _ in 0..count { writer.levels.push(Level { kind: .Quote, parts: [] }) } },
+                .EndQuote { count } => { for _ in 0..count { writer.close() } },
+                .Item { kind, position, task } => {
+                    if position is .First { .. } { writer.levels.push(Level { kind: .List, parts: [], next: if kind is .Ordered { start } { start + 1 } else { 0 } }) }
+                    let list = writer.levels.len() - 1
+                    let number = writer.levels[list].next
+                    if number > 0 && !(position is .First { .. }) { writer.levels[list].next = number + 1 }
+                    let mark: str = match task {
+                        .Checked => "☑",
+                        .Unchecked => "☐",
+                        .None => if number == 0 { "•" } else { "${if position is .First { .. } { number - 1 } else { number }}." },
+                    }
+                    writer.levels.push(Level { kind: .Item, parts: [], marker: mark })
+                },
+                .EndItem => writer.close(),
+                .EndList { count, .. } => {
+                    for _ in 0..count {
+                        writer.close()
+                        writer.close()
+                    }
+                },
+                .Heading { level, text: span } => {
+                    let look: str = if level == 1 { "heading1" } else if level == 2 { "heading2" } else { "heading3" }
+                    // The lesson's title is the page's own heading.
+                    writer.put(marked(read_inline(mut inlines, span.slice(batch.text), false, sums), look, std.num.min(level + 1, 6).to_u32()))
+                },
+                .Para { text: span, .. } => writer.put(paragraph(mut inlines, span.slice(batch.text), sums, with)),
+                .Rule => writer.put(Part { kind: .Row, look: "rule" }),
+                .Code { info, text: span } => writer.put(code_block(std.text.from_utf8_lossy(span.slice(batch.text)), std.text.from_utf8_lossy(info.slice(batch.text)))),
+                .Raw { text: span } => writer.put(text_of_tags(std.text.from_utf8_lossy(span.slice(batch.text)))),
+                .Table { text: span, layout } => writer.put(table(mut inlines, span.slice(batch.text), layout, batch.columns, sums)),
+            }
+        }
+    }
+    while writer.levels.len() > 1 { writer.close() }
+    let Level { parts, .. } = writer.levels.pop() ?? Level { kind: .Page, parts: [] }
+    column("gap12", parts)
+}
+
+/// Tags that somebody wrote into a text are shown as they are, small.
+priv fn text_of_tags(source: str) -> Part { text(source.trim(), "mono soft") }
+
+/// A paragraph. One that is only a sum gets a place of its own.
+priv fn paragraph(mut inlines: md.Inlines, source: [u8], sums: Vec<(str, bool)>, with: SumFont) -> Part {
+    let words = std.text.from_utf8_lossy(source).trim()
+    if words.len() == 3 {
+        for char in words.chars() {
+            if char >= FIRST_SUM && (char - FIRST_SUM).to_u64() < sums.len() { return sum_drawing(sums[(char - FIRST_SUM).to_u64()].0, with) }
+        }
+    }
+    marked(read_inline(mut inlines, source, false, sums), "reading", 0)
+}
+
+priv fn side_of(align: md.Align) -> Stand {
+    match align { .Right => .End, .Center => .Centre, .None | .Left => .All }
+}
+
+priv fn table(mut inlines: md.Inlines, source: [u8], layout: md.TableLayout, columns: [md.TableColumn], sums: Vec<(str, bool)>) -> Part {
+    let head = columns[layout.start..layout.end]
+    let cells: Vec<Part> = []
+    for one in head { cells.push(cell(mut inlines, one.cell.slice(source), "cell top", side_of(one.align), sums)) }
+    for line in std.text.from_utf8_lossy(source[layout.body..]).lines() {
+        if line.trim().is_empty() { continue }
+        let spans: Vec<md.Span> = []
+        md.split_table_row(line, mut spans)
+        for i in 0..head.len() {
+            let bytes: [u8] = if i < spans.len() { spans[i].slice(line) } else { "" }
+            cells.push(cell(mut inlines, bytes, "cell", side_of(head[i].align), sums))
+        }
+    }
+    Part { kind: .Sideways, parts: [Part { kind: .Table, look: "table", across: .Start, columns: head.len().to_u32(), parts: cells }] }
+}
+
+priv fn cell(mut inlines: md.Inlines, source: [u8], look: str, side: Stand, sums: Vec<(str, bool)>) -> Part {
+    let words = marked(read_inline(mut inlines, source, true, sums), "", 0)
+    words.across = side
+    words.widest = 44
+    column(look, [words])
+}
+
+/// The marks `native/window.h` has for the words of a program.
+priv fn tone_letter(tone: syntax.Tone) -> str {
+    match tone {
+        .Keyword => "k",
+        .StringLit => "t",
+        .Number => "n",
+        .Comment => "r",
+        .Function => "f",
+        .Type => "y",
+        _ => "",
+    }
+}
+
+/// The colours of a program's words. `info` names its language.
+pub fn code_marks(code: str, info: str) -> str {
+    let marks = Marks.new()
+    let lexer = syntax.start(info)
+    let start: u64 = 0
+    for line in code.split("\n") {
+        let spans: Vec<syntax.Span> = []
+        syntax.lex_line(mut lexer, line, mut spans)
+        for span in spans { marks.add(start + span.start, span.end - span.start, tone_letter(span.tone), "") }
+        start += line.len() + 1
+    }
+    marks.finish()
+}
+
+/// A piece of a program. The first word of `info` names its language.
+pub fn code_block(source: str, info: str) -> Part {
+    let code = source.trim_end()
+    let named = info.split_whitespace()
+    let language: str = if named.is_empty() { "" } else { named[0].clone() }
+    let words = Part { kind: .Text, words: code.clone(), marks: code_marks(code, language), selects: true }
+    let copy = icon_button(.Copy, "Copy this code", "round quiet", .Copy { text: code })
+    copy.across = .End
+    copy.down = .Start
+    Part { kind: .Pile, parts: [column("code", [Part { kind: .Sideways, parts: [words] }]), copy] }
+}

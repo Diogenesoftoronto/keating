@@ -15,7 +15,10 @@ export type { Allowance, HistoryReader } from "./story/history.js";
 export { numbersIn, readMessage, type ReadMessage } from "./story/messages.js";
 export { createHistoryReader } from "./story/reader.js";
 export { reasonsBehind, type Behind, type Note, type Reasoning } from "./story/reasons.js";
+export { buildStoryQuestions, type BuildStoryQuestionsOptions } from "./story/questions.js";
 export { createSources, type SourceOptions, type Sources } from "./story/sources.js";
+export { buildStoryUnits } from "./story/units.js";
+export { isStoryOf, validateCodebaseStory } from "./story/validate.js";
 export { analyseFile, type FileOutline } from "./analyse/index.js";
 export { buildCodebaseIndex, type BuildIndexOptions, type BuiltIndex } from "./build.js";
 export { buildChangeQuestions, type BuildChangeQuestionsOptions } from "./change-questions.js";
@@ -25,7 +28,8 @@ export {
   checkpointIds, checkpointPlaces, ENTIRE_SETTINGS, isCheckpointId, readCheckpoint, readSessions, recordsHome, sessionsBehind,
   type AskedSession, type CheckpointPlace, type ReadRecordFile, type ReadSessionsOptions, type RecordAddress, type RecordedCheckpoint, type RecordedSession, type RecordFile, type RecordsHome,
 } from "./entire.js";
-export { clip } from "./plain.js";
+export { clip, plainText } from "./plain.js";
+export { subjectOf, titleOfSubject } from "./subject.js";
 export {
   arrange, atlasPlate, buildAtlas, linkKey, plateCaption,
   type Atlas, type AtlasDoor, type AtlasKind, type AtlasLibrary, type AtlasLink, type AtlasNeighbour, type AtlasNode, type AtlasPlate, type AtlasProof,
@@ -50,10 +54,10 @@ export {
   type RepoFileEntry, type RepoSource, type RepoSourceErrorDetail,
 } from "./source.js";
 export { buildQuestions, type BuildQuestionsOptions } from "./questions.js";
-export { searchCodebase, type SearchOptions } from "./search.js";
-export { buildTour, type BuildTourOptions } from "./tour.js";
+export { searchCodebase, searchSteps, type SearchOptions } from "./search.js";
+export { buildTour, notTakenApart, type BuildTourOptions } from "./tour.js";
 export { validateChangeWalkthrough, validateCodebaseIndex, validateCodebaseTour, validateQuestionBank } from "./validate.js";
-export { asShown, authorsWords, isSilent, isTold, saysMore, tellApart, tellOnce, whatWasSaid, whyChange, whyReview, type CutQuote, type Evidence, type Said, type SaidOptions, type ToldChange, type WhyChange } from "./why/changes.js";
+export { asShown, authorsWords, headingOf, isSilent, isTold, saysMore, shortNumber, silenceOf, tellApart, tellOnce, titleOf, whatWasSaid, whyChange, whyReview, type CutQuote, type Evidence, type Said, type SaidOptions, type ToldChange, type WhyChange } from "./why/changes.js";
 export { declaredAt, type Declared } from "./why/declaration.js";
 export { traceLines, type LineRange, type LineTrace, type TracedChange, type TraceOptions } from "./why/lines.js";
-export { createWhyReader, type Discussion, type FileCommits, type WhyCommit, type WhyReader, type WhyReaderOptions } from "./why/reader.js";
+export { createWhyReader, readEvidence, type Discussion, type FileCommits, type WhyCommit, type WhyReader, type WhyReaderOptions } from "./why/reader.js";

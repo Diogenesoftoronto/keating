@@ -13,6 +13,8 @@ const PDF = await Bun.file(new URL("../../public/keating-metaharness.pdf", impor
 const SHA = createHash("sha256").update(PDF).digest("hex");
 const ref = (input: string): PaperRef => { const parsed = parsePaperRef(input); if (!parsed.ok) throw new Error(parsed.message); return parsed.ref; };
 const OWN: PaperRef = { source: "keating", id: "metaharness" };
+/** Reading all fifteen pages takes a while on a busy computer. */
+const READING = 60_000;
 
 beforeEach(() => {
 	globalThis.indexedDB = new IDBFactory();
@@ -35,7 +37,7 @@ const INDEX: OpenPaperIndex = {
 		pdf: { url: "https://arxiv.org/pdf/2601.00001v1", bytes: PDF.length, sha256: SHA }, pages: 15, words: 6000, level: 2, before: [], after: ["Say what it is about"], code: [], questions: 1,
 	}],
 };
-const OUTLINE: PaperOutline = { version: 1, slug: "example-2026", sections: [{ title: "Abstract", page: 1, says: "Says what the paper adds." }], terms: [], figures: [] };
+const OUTLINE: PaperOutline = { version: 1, slug: "example-2026", about: { who: "One person, on their own.", why: "To say what the tool is for." }, sections: [{ title: "Abstract", page: 1, says: "Says what the paper adds." }], terms: [], figures: [] };
 const BANK: PaperQuestions = { version: 1, slug: "example-2026", questions: [QUESTION] };
 
 /** Serves the bundled file and the small index. Anything else is a request the test did not expect. */
@@ -65,7 +67,7 @@ describe("opening a paper", () => {
 		expect(again.asked).toEqual([]);
 		expect(second.sections).toEqual(paper.sections);
 		second.pdf.close();
-	});
+	}, READING);
 
 	test("one of the open index, under any of its names, with what was prepared for it", async () => {
 		const { fetch, asked } = served();
@@ -75,7 +77,7 @@ describe("opening a paper", () => {
 		expect(paper.sections[0]).toMatchObject({ id: "1-abstract", says: "Says what the paper adds." });
 		expect(asked).toEqual(["/papers/index.json", "https://arxiv.org/pdf/2601.00001v1", "/papers/example-2026/outline.json", "/papers/example-2026/questions.json"]);
 		paper.pdf.close();
-	});
+	}, READING);
 
 	test("a file from the device, which is known by what is in it", async () => {
 		const { fetch, asked } = served();
@@ -85,7 +87,7 @@ describe("opening a paper", () => {
 		expect(paper).toMatchObject({ key: "arxiv:2601.00001", prepared: true, doubtful: false });
 		expect(asked.some((url) => url.includes("arxiv.org"))).toBe(false);
 		paper.pdf.close();
-	});
+	}, READING);
 
 	test("the reader's own copy of a paper that its publisher keeps to itself", async () => {
 		const { fetch } = served();
@@ -103,7 +105,7 @@ describe("opening a paper", () => {
 		const wrong = await openPaper(ref("2601.00001"), { fetch: served({ "/papers/index.json": () => Response.json(other) }).fetch, file });
 		expect(wrong.doubtful).toBe(true);
 		wrong.pdf.close();
-	});
+	}, READING);
 
 	test("without the index or without storage, the paper opens all the same", async () => {
 		globalThis.indexedDB = undefined as never;
@@ -113,14 +115,14 @@ describe("opening a paper", () => {
 		const progress = await openProgress(paper, undefined);
 		expect(progress).toMatchObject({ key: "keating:metaharness", sections: 7, marks: {} });
 		paper.pdf.close();
-	});
+	}, READING);
 
 	test("questions whose passage is not in this copy are left out", async () => {
 		const bank: PaperQuestions = { ...BANK, questions: [QUESTION, { ...QUESTION, id: "gone", question: { ...QUESTION.question, id: "gone" }, passages: [{ page: 2, quote: "words that this file does not have" }] }] };
 		const paper = await openPaper(ref("2601.00001"), { fetch: served({ "/papers/example-2026/questions.json": () => Response.json(bank) }).fetch });
 		expect(paper.questions.map((question) => question.id)).toEqual(["persuasive"]);
 		paper.pdf.close();
-	});
+	}, READING);
 });
 
 describe("what cannot be opened says why", () => {
@@ -137,20 +139,20 @@ describe("what cannot be opened says why", () => {
 		const paper = await openPaper(address, { fetch: served({ "https://example.org/papers/one.pdf": () => new Response(PDF) }).fetch, allowed: true });
 		expect(paper.key).toBe("web:example.org/papers/one.pdf");
 		paper.pdf.close();
-	});
+	}, READING);
 
 	test("a file that is gone, one that is no PDF, and one that is broken", async () => {
 		expect(await failing({ source: "file", id: "0".repeat(32) }, { fetch: served().fetch })).toMatchObject({ problem: "gone" });
 		expect(await failing(OWN, { fetch: served({ "/keating-metaharness.pdf": () => new Response("<html>") }).fetch })).toMatchObject({ problem: "not_a_pdf" });
 		expect(await failing(OWN, { fetch: served({ "/keating-metaharness.pdf": () => new Response("%PDF-1.7 and then nothing") }).fetch })).toMatchObject({ problem: "unreadable" });
 		await expect(holdFile(new File(["hello"], "a.pdf"))).rejects.toBeInstanceOf(PaperSourceError);
-	});
+	}, READING);
 
 	test("OpenReview gives its papers to people only, so the reader is asked for the file", async () => {
 		const failure = await failing(ref("https://openreview.net/forum?id=YicbFdNTTy"), { fetch: served().fetch });
 		expect(failure).toMatchObject({ title: "This paper has to come from you", source: "https://openreview.net/pdf?id=YicbFdNTTy", retry: false });
 		expect(failure.message).toContain("stays on this device");
-	});
+	}, READING);
 });
 
 describe("the record of a paper", () => {

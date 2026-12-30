@@ -51,7 +51,7 @@ export function ClassificationQuestionBody({
 								onValueChange={(value) => onSetValue(rowIndex, "choice", value)}
 								className={questionStyles.field}
 							>
-								<option value="">Select...</option>
+								<option value="">Select…</option>
 								{q.choices?.map((choice) => (
 									<option key={choice} value={choice}>
 										{choice}
@@ -71,7 +71,7 @@ export function ClassificationQuestionBody({
 								onKeyDown={(e) => {
 									if (e.key === "Enter") onEnter();
 								}}
-								placeholder={q.requireReasons ? "One phrase..." : "Optional..."}
+								placeholder={q.requireReasons ? "One phrase…" : "Optional…"}
 								className={questionStyles.field}
 							/>
 						</label>

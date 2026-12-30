@@ -21,6 +21,7 @@ export interface TuiEffectHandlers {
   abortProviderLogin(): void;
   setStatus(text: string): void;
   applyFocus(area: TuiFocusArea): void;
+  scrollTranscript(direction: -1 | 1): void;
   toggleSidebar(): void;
   showFilePicker(): void;
   completeCommand(): void;
@@ -44,6 +45,7 @@ export function applyTuiEffect(effect: TuiInteractionEffect, handlers: TuiEffect
     case "abort-provider-login": return handlers.abortProviderLogin();
     case "status": return handlers.setStatus(effect.text);
     case "focus-apply": return handlers.applyFocus(effect.area);
+    case "transcript-scroll": return handlers.scrollTranscript(effect.direction);
     case "toggle-sidebar": return handlers.toggleSidebar();
     case "show-file-picker": return handlers.showFilePicker();
     case "complete-command": return handlers.completeCommand();

@@ -2,7 +2,7 @@ import type { CliRenderer } from "@opentui/core";
 import { defineStories, story } from "textbook-sh";
 import { NOT_SENT, SPEAKING, THINKING, toolActivity, waitingActivity, type Activity } from "../src/tui/activity.js";
 import { createComposerFrame } from "../src/tui/host/composer-frame.js";
-import { createScrollBox } from "../src/tui/host/scroll-box.js";
+import { ScrollPane } from "../src/tui/host/scroll-pane.js";
 import type { TerminalEnvironment } from "../src/tui/terminal-profile.js";
 import { lesson } from "./lesson.js";
 import { ASCII, LIGHT, StoryStage } from "./stage.js";
@@ -37,7 +37,7 @@ function turn(renderer: CliRenderer, env?: TerminalEnvironment) {
 
 function states(renderer: CliRenderer, activities: readonly Activity[], env?: TerminalEnvironment) {
   const stage = new StoryStage(renderer, "activity-states", env);
-  const list = createScrollBox(renderer, stage.theme, { flexGrow: 1, contentOptions: { gap: 1 } });
+  const list = new ScrollPane(renderer, { theme: stage.theme, flexGrow: 1, contentOptions: { gap: 1 } });
   const signals = activities.map(() => {
     const { composer, inputFrame, input, signal } = createComposerFrame(renderer, stage.theme, stage.motion);
     inputFrame.borderColor = stage.theme.ink("rule");

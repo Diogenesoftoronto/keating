@@ -2,7 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { validateCodeExplainerSpec } from "@keating/learner-contracts";
 import type { ChangeWalkthrough } from "../../../shared/codebase/index.js";
 import { filmOfChange } from "../keating/codebase/film";
-import { SHA } from "./fixtures/codebase";
+import { codebaseMap } from "../keating/codebase/map";
+import { INDEX, SHA } from "./fixtures/codebase";
 
 const cite = (path: string, startLine: number, endLine: number, sha = SHA) => ({ path, startLine, endLine, sha, excerptHash: "0".repeat(16) });
 const step = (id: string, path: string, after?: string): ChangeWalkthrough["steps"][number] => ({
@@ -31,6 +32,14 @@ describe("the film of a change", () => {
 		const film = filmOfChange(walkthrough([step("load", "src/load.ts", CODE)]), { changed: [change("src/load.ts", "added"), change("src/old.ts", "removed"), change("src/new-name.ts", "renamed", "src/name.ts")] })!;
 		expect(JSON.stringify(film.spec)).toContain("src/old.ts");
 		expect(JSON.stringify(film.spec)).toContain("src/new-name.ts");
+	});
+
+	test("opens on the map of the repository, which has the files it goes to", () => {
+		const { atlas } = codebaseMap(INDEX);
+		const { path } = INDEX.files[0]!;
+		const [title, map] = filmOfChange(walkthrough([step("load", path, CODE)]), { atlas })!.spec.scenes;
+		expect([title!.layout.type, map!.layout.type]).toEqual(["title", "map"]);
+		expect(JSON.stringify(map)).toContain(path);
 	});
 
 	test("is not offered when no step has lines to show", () => {
