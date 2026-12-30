@@ -147,7 +147,7 @@ function coverQuizzedTopic(state: LearnerState, quiz: QuizResultRecord): void {
  * the learner has not taken back is still a reason to return to the topic.
  */
 export function feedbackOnlyTopics(
-  state: LearnerState
+  state: Pick<LearnerState, "coveredTopics" | "feedback">
 ): Array<Omit<LearnerState["coveredTopics"][number], "masteryEstimate"> & { masteryEstimate: null; confused: boolean }> {
   const covered = new Set(state.coveredTopics.map((topic) => topic.slug));
   const topics = new Map<string, ReturnType<typeof feedbackOnlyTopics>[number]>();
@@ -179,6 +179,9 @@ export function recordMisconception(
     Object.assign(existing, noted, { addressed: false });
     delete existing.addressedAt;
     delete existing.addressedEvidence;
+    // The newest are what a later session is told of first.
+    state.identifiedMisconceptions.splice(state.identifiedMisconceptions.indexOf(existing), 1);
+    state.identifiedMisconceptions.push(existing);
   } else {
     state.identifiedMisconceptions.push({ topic, misconception, addressed: false, ...noted });
   }

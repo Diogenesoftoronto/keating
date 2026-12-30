@@ -17,12 +17,12 @@ test("each figure says what it rests on and when, and the rest is named as unkno
   addressMisconception(state, "ratios", "Adding keeps a ratio.", "I have to multiply both.");
   const today = new Date().toLocaleDateString();
   const report = learnerReportLines(state).join("\n");
-  expect(report).toContain(`Keating was opened 1 time, last on ${today}.`);
+  expect(report).toContain(`Chats started or reopened here: 1, the last on ${today}`);
   expect(report).toContain(`derivative: 55% right on average, from 2 quizzes, 8 questions, last on ${today}`);
   expect(report).toContain("only reacted to: tides");
   expect(report).toContain("0 helped, 0 did not help, 1 confusing");
   expect(report).toContain("1 open, 1 put right");
-  expect(report).toContain("You wrote: “It is steep because it is high up.”");
+  expect(report).toContain("From you: “It is steep because it is high up.”");
   expect(report).toContain("Not on record: whether you answered without help");
   expect(report).not.toMatch(/master|\bknows\b|understands/i);
 });
@@ -31,4 +31,17 @@ test("an empty record claims nothing", () => {
   const report = learnerReportLines(empty()).join("\n");
   expect(report).toContain("none yet");
   expect(report).not.toContain("%");
+});
+
+test("rows written by hand or by an earlier version are read as far as they go, and nothing listed is cut in silence", () => {
+  const state = empty();
+  state.coveredTopics = [{ slug: "tides", domain: "science", lastSeen: "someday" }, { domain: "math" }, null] as unknown as LearnerState["coveredTopics"];
+  state.identifiedMisconceptions = [null, { topic: "ratios" }, ...Array.from({ length: 11 }, (_, index) => ({ topic: "levers", misconception: `Idea ${index}`, addressed: index > 0 }))] as unknown as LearnerState["identifiedMisconceptions"];
+  state.feedback = [null, { signal: "confused" }] as unknown as LearnerState["feedback"];
+  const report = learnerReportLines(state).join("\n");
+  expect(report).toContain("- tides: no usable average, from answers that were not kept, last at an unknown time");
+  expect(report).toContain("Topics you answered questions on: 1");
+  expect(report).toContain("1 open, 10 put right\n - levers: Idea 0 (open)");
+  expect(report).toContain("and 1 more");
+  expect(report).not.toMatch(/NaN|undefined|null/);
 });

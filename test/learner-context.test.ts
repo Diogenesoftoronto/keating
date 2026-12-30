@@ -115,14 +115,16 @@ test("the next session hears which topics the last one worked on, when it ended,
     expect(first).toMatchObject({ topicsCovered: ["baking-ratios"], endedAt: expect.any(String) });
     expect(elsewhere.endedAt).toBeUndefined();
     expect(second.endedAt).toBeUndefined();
-    expect(context.misconceptions.at(-1)).toMatchObject({ topic: "baking-ratios", learnerWrote: said, addressed: false });
+    expect(context.misconceptions.at(-1)).toMatchObject({ topic: "baking-ratios", fromLearner: said, addressed: false });
 
     await note({ status: "put-right", evidence: later });
-    expect((await read()).misconceptions.at(-1)).toMatchObject({ addressed: true, learnerWroteLater: later, addressedAt: expect.any(String) });
+    // The one still open stays where a long list is cut last.
+    expect((await read()).misconceptions).toMatchObject([
+      { topic: "baking-ratios", addressed: true, fromLearnerLater: later, addressedAt: expect.any(String) }, { topic: "ratios", addressed: false }]);
     await note({ status: "shown", evidence: said });
     const again = (await read()).misconceptions.at(-1);
     expect(again.addressed).toBe(false);
-    expect(again.learnerWroteLater).toBeUndefined();
+    expect(again.fromLearnerLater).toBeUndefined();
     await events.get("session_shutdown")!({ reason: "quit" }, chat("second"));
   } finally { await rm(cwd, { recursive: true, force: true }); }
 });
