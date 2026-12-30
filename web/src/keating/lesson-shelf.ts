@@ -81,6 +81,13 @@ export async function removeLessonEntries(matches: (key: string, value: string) 
 	for (const key of gone) shelved.delete(key);
 }
 
+/** Every entry with this beginning, from both places. */
+export async function lessonEntries(prefix: string): Promise<Map<string, string>> {
+	await openLessonShelf();
+	const small = smallStore();
+	return new Map([...[...shelved].filter(([key]) => key.startsWith(prefix)), ...keysOf(small).filter((key) => key.startsWith(prefix)).map((key) => [key, small!.getItem(key) ?? ""] as const)]);
+}
+
 function keysOf(small: Storage | null): string[] {
 	return small ? Array.from({ length: small.length }, (_, index) => small.key(index)).filter((key): key is string => key !== null && belongs(key)) : [];
 }

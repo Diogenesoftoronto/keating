@@ -130,7 +130,7 @@ function PortableDataPanel() {
 			imported.promptEvolutions +
 			imported.improvements +
 			imported.quizResults;
-		return `Imported ${formatNumber(imported.sessions)} sessions, ${formatNumber(imported.feedback)} feedback records, ${formatNumber(artifactCount)} artifacts, ${formatNumber(imported.goals)} goals, and ${formatNumber(imported.sandboxCommitsImported)} sandbox commits.`;
+		return `Imported ${formatNumber(imported.sessions)} sessions, progress in ${formatNumber(imported.studied)} papers, codebases and courses, ${formatNumber(imported.feedback)} feedback records, ${formatNumber(artifactCount)} artifacts, ${formatNumber(imported.goals)} goals, and ${formatNumber(imported.sandboxCommitsImported)} sandbox commits.`;
 	};
 
 	const handlePortableImport = async (file: File | null) => {

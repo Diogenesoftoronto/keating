@@ -94,6 +94,13 @@ describe("portable Keating data bundle", () => {
 		expect(() => parseKeatingPortableDataBundle(null)).toThrow("Unsupported Keating portable data bundle");
 	});
 
+	it("leaves out what a model is connected with", () => {
+		const data = { id: "s1", title: "Local", model: { id: "m", provider: "p", baseUrl: "https://me:secret@models.example/v1?key=secret", headers: { Authorization: "secret" } }, messages: [] } as unknown as SessionData;
+		const bundle = buildKeatingPortableDataBundleFromSources({ sessions: [{ data, metadata: {} as SessionMetadata }], storage: emptyPortableStorage({}) });
+		expect(bundle.sessions[0].data.model).toMatchObject({ id: "m", provider: "p", baseUrl: "https://models.example/v1" });
+		expect(JSON.stringify(bundle)).not.toContain("secret");
+	});
+
 	it("keeps a conversation about a paper with its paper", () => {
 		const data = { documentId: "paper-1", id: "s1", title: "Reading", model: { id: "m", provider: "p" }, thinkingLevel: "off", messages: [], createdAt: "2026-06-10T00:00:00.000Z", lastModified: "2026-06-10T00:00:00.000Z" } as unknown as SessionData;
 		const bundle = buildKeatingPortableDataBundleFromSources({ sessions: [{ data, metadata: {} as SessionMetadata }], storage: emptyPortableStorage({}) });

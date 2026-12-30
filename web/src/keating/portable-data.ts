@@ -1,8 +1,10 @@
 import type { SessionData, SessionMetadata } from "../types/session";
+import { modelWithoutCredentials } from "../../../shared/account-sync/chat-sync-state";
 import { chatSubject } from "./chat-home";
 import { readmitChats } from "./flue/persistence";
 import { sessionModelMetadata, sessionPreview, sessionSearchText, sessionUsage } from "../hooks/session-metadata";
 import type { KeatingStorageImportResult, KeatingStoragePortableData } from "./storage";
+import { exportLearning, importLearning, type PortableLearning } from "./portable-learning";
 import type { KeatingSandboxPortableBundle } from "./sandbox-export";
 import { getInitPromise, keatingStorage, sessions } from "../hooks/keating-storage";
 import { buildSandboxPortableBundle, importSandboxPortableBundle } from "./sandbox-export";
@@ -18,18 +20,23 @@ export interface KeatingPortableDataBundle {
 	generatedAt: string;
 	sessions: KeatingPortableSession[];
 	storage: KeatingStoragePortableData;
+	/** Absent in files made before 4.3. */
+	learning?: PortableLearning;
 	sandbox?: KeatingSandboxPortableBundle;
 }
 
 export interface KeatingPortableDataSources {
 	sessions: KeatingPortableSession[];
 	storage: KeatingStoragePortableData;
+	learning?: PortableLearning;
 	sandbox?: KeatingSandboxPortableBundle;
 	generatedAt?: string;
 }
 
 export interface KeatingPortableImportResult extends KeatingStorageImportResult {
 	sessions: number;
+	/** Papers, repositories and courses the learner worked on. */
+	studied: number;
 	sandboxFilesImported: number;
 	sandboxSnapshotsImported: number;
 	sandboxCommitsImported: number;
@@ -73,10 +80,11 @@ export function buildKeatingPortableDataBundleFromSources(sources: KeatingPortab
 		kind: "keating-portable-data",
 		generatedAt: sources.generatedAt ?? new Date().toISOString(),
 		sessions: sources.sessions.map((session) => ({
-			data: session.data,
+			data: { ...session.data, model: session.data.model && modelWithoutCredentials(session.data.model) },
 			metadata: metadataForSession(session.data, session.metadata),
 		})),
 		storage: sources.storage,
+		...(sources.learning ? { learning: sources.learning } : {}),
 		sandbox: sources.sandbox,
 	};
 }
@@ -94,6 +102,7 @@ export async function buildKeatingPortableDataBundle(options: { includeSandbox?:
 	return buildKeatingPortableDataBundleFromSources({
 		sessions: loaded.filter((entry): entry is KeatingPortableSession => Boolean(entry)),
 		storage: await keatingStorage.exportPortableData(),
+		learning: await exportLearning(),
 		sandbox,
 	});
 }
@@ -106,12 +115,14 @@ export async function importKeatingPortableDataBundle(bundle: KeatingPortableDat
 	let storageResult: KeatingStorageImportResult;
 	let sandboxResult: Awaited<ReturnType<typeof importSandboxPortableBundle>> | undefined;
 	let chats: KeatingPortableSession[];
+	let studied = 0;
 	try {
 		chats = (parsed.sessions ?? []).map((session) => ({ data: session.data, metadata: metadataForSession(session.data, session.metadata) }));
 		undo.push(await sessions.saveAll(chats));
 		const records = await keatingStorage.importRecords(parsed.storage ?? {});
 		undo.push(records.undo);
 		storageResult = records.result;
+		if (parsed.learning) studied = await importLearning(parsed.learning, (step) => undo.push(step));
 		if (parsed.sandbox) sandboxResult = await importSandboxPortableBundle(parsed.sandbox);
 	} catch (error) {
 		for (const step of undo.reverse()) await step();
@@ -125,6 +136,7 @@ export async function importKeatingPortableDataBundle(bundle: KeatingPortableDat
 	return {
 		...storageResult,
 		sessions: chats.length,
+		studied,
 		sandboxFilesImported: sandboxResult?.filesImported ?? 0,
 		sandboxSnapshotsImported: sandboxResult?.snapshotsImported ?? 0,
 		sandboxCommitsImported: sandboxResult?.commitsImported ?? 0,

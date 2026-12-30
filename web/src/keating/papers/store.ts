@@ -178,3 +178,25 @@ export async function listProgress(): Promise<PaperProgress[]> {
 	const db = await open();
 	return settle<PaperProgress[]>(db.transaction(PROGRESS, "readonly").objectStore(PROGRESS).getAll());
 }
+
+/** Adds records from a file to what is here, all of them or none. The returned function takes them back. */
+export async function importProgress(records: readonly PaperProgress[]): Promise<() => Promise<void>> {
+	const db = await open();
+	const before = new Map<string, PaperProgress | undefined>();
+	const inOneGo = async (run: (store: IDBObjectStore) => Promise<void>) => {
+		const transaction = db.transaction(PROGRESS, "readwrite");
+		const done = finished(transaction);
+		try { await run(transaction.objectStore(PROGRESS)); } catch (error) { try { transaction.abort(); } catch { /* It has ended. */ } await done.catch(() => undefined); throw error; }
+		await done;
+	};
+	await inOneGo(async (store) => {
+		for (const record of records) {
+			const stored = await sharing<PaperProgress>(store, record.keys);
+			const next = stored.length ? [record, ...stored].reduce(mergeProgress) : record;
+			for (const row of [...stored, next]) if (!before.has(row.key)) before.set(row.key, stored.find((other) => other.key === row.key));
+			for (const { key } of stored) if (key !== next.key) store.delete(key);
+			store.put(next);
+		}
+	});
+	return () => inOneGo(async (store) => { for (const [key, row] of before) if (row) store.put(row); else store.delete(key); });
+}

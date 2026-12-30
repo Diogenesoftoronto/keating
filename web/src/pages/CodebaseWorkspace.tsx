@@ -268,6 +268,7 @@ function Workspace({ codebase, link, search, state }: { codebase: SavedCodebase;
 		<Tabs ref={tabs} className="cb-tabs" label="Ways to learn this code" value={view} onChange={(next) => go(next === "course" ? lastHere.current : { view: next as CodebaseView, ...(next === "practice" && view !== "map" && search.module ? { module: search.module } : {}) })}
 			items={VIEWS.map((entry) => ({ ...entry, count: entry.id === "practice" && due ? `${due} due` : entry.id === "course" && study?.standing.shown ? `${study.standing.shown}/${study.standing.units.length}` : undefined }))} />
 		{!isKept && <Unkept />}
+		{!askedFilms.isKept && <p role="alert" className="cb-unkept"><b>Your film is not saved.</b> This browser has no room left for it. You can watch it until you close this page.</p>}
 		<div ref={setWork} className="cb-work" data-asking={asking.open || undefined} data-arcade-host="">
 			{view === "map" ? <MapPanes at={part!.id} hideMargin={hideMargin} file={partFile && { reader: (lead) => reader(partFile.path, lines, lines ? [{ ...lines, tone: "cited" }] : [], lead), note: <FileNote key={partFile.path} file={partFile} line={lines?.startLine} looking={picked ?? lines} /> }} />
 				: view === "overview" ? <OverviewPanes codebase={codebase} study={study} due={due} history={history} at={search.stop} settle={(at) => go({ view, stop: at }, true)} />

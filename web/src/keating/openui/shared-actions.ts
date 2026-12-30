@@ -21,7 +21,7 @@ import {
 	parseSimulationExpression,
 } from "@keating/learner-contracts";
 import type { StorageLike } from "../event-store";
-import { readLessonEntry, writeLessonEntry } from "../lesson-shelf";
+import { lessonEntries, readLessonEntry, removeLessonEntries, writeLessonEntry } from "../lesson-shelf";
 
 const SHARED_ACTION_STATE_PREFIX = "keating:openui-shared-actions:v1:";
 
@@ -81,6 +81,34 @@ function stableJson(value: unknown): string {
 
 export function sharedUiActionStateKey(documentId: string): string {
 	return `${SHARED_ACTION_STATE_PREFIX}${encodeURIComponent(documentId)}`;
+}
+
+/** The answers given in lessons, for a file that is taken along. */
+export const exportLessonAnswers = async (): Promise<Record<string, string>> => Object.fromEntries(await lessonEntries(SHARED_ACTION_STATE_PREFIX));
+
+/** Adds the lessons of such a file that are further along than here. The returned function takes them back. */
+export async function importLessonAnswers(entries: Record<string, string>, storage: Pick<StorageLike, "getItem" | "setItem">): Promise<() => Promise<void>> {
+	const here = await lessonEntries(SHARED_ACTION_STATE_PREFIX);
+	const revision = (key: string, raw: string | undefined) => {
+		if (raw === undefined) return -1;
+		try {
+			const state = unpackSharedUiActionState(raw);
+			return isStoredState(state) && key === sharedUiActionStateKey(state.document.id) ? state.document.revision : -1;
+		} catch { return -1; }
+	};
+	const written: string[] = [];
+	const undo = async () => {
+		await removeLessonEntries((key) => written.includes(key) && !here.has(key));
+		for (const key of written) if (here.has(key)) writeLessonEntry(storage, key, here.get(key)!);
+	};
+	try {
+		for (const [key, raw] of Object.entries(entries)) {
+			if (typeof raw !== "string" || revision(key, raw) <= revision(key, here.get(key))) continue;
+			written.push(key);
+			writeLessonEntry(storage, key, raw);
+		}
+	} catch (error) { await undo(); throw error; }
+	return undo;
 }
 
 /** Which lesson an entry holds the answers of, and the chats they were sent to. */

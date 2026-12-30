@@ -99,6 +99,8 @@ export interface KeatingStoragePortableData {
 	decks: FlashcardDeck[];
 	cardReviews: CardReviewRecord[];
 	questionChecks: QuestionCheckRecord[];
+	/** Plans, assignments and other lessons as they were shown. Absent in files made before 4.3. */
+	presentations?: OpenUiPresentationRecord[];
 }
 
 export interface KeatingStorageImportResult {
@@ -117,6 +119,7 @@ export interface KeatingStorageImportResult {
 	decks: number;
 	cardReviews: number;
 	questionChecks: number;
+	presentations: number;
 }
 
 /** Where each part of an exported file belongs. */
@@ -136,6 +139,7 @@ const IMPORTED_STORES: Record<keyof KeatingStorageImportResult, string> = {
 	decks: STORES.DECKS,
 	cardReviews: STORES.CARD_REVIEWS,
 	questionChecks: STORES.QUESTION_CHECKS,
+	presentations: STORES.OPENUI_PRESENTATIONS,
 };
 
 export interface LessonPlan {
@@ -1470,6 +1474,7 @@ export class KeatingStorage {
 			decks,
 			cardReviews,
 			questionChecks: await this.getQuestionChecks(),
+			presentations: await this.getOpenUiPresentations(),
 		};
 	}
 
