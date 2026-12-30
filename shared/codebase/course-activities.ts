@@ -144,20 +144,50 @@ export function longestChain(maker: Maker, start: Site, steps = 5, barred: Reado
   return best;
 }
 
+const canBeAnswer = (name: string) => name.length > 2 && !DULL.test(name) && !/^__\w+__$/.test(name) && /^#?[A-Za-z_$][\w$]*[!?]?$/.test(name);
+
+/**
+ * What a file could call, for wrong answers: the functions of the files it
+ * takes something from, and what those take in turn. The same for every call
+ * in it, of which a file of twenty thousand lines has very many.
+ */
+const reachable = new WeakMap<CourseCode, Map<number, readonly [string[], string[]]>>();
+function reachableNames(reader: CourseCode, file: number): readonly [string[], string[]] {
+  const known = reachable.get(reader) ?? new Map<number, readonly [string[], string[]]>();
+  reachable.set(reader, known);
+  const before = known.get(file);
+  if (before) return before;
+  const [beside, behind] = [new Set<string>(), new Set<string>()];
+  const seen = new Map<number, Map<string, string[]>>();
+  for (const { file: home, symbol: { name: owner } } of reader.taken(file).values()) {
+    let members = seen.get(home);
+    if (members) { for (const name of members.get(owner) ?? []) beside.add(name); continue; }
+    seen.set(home, members = new Map());
+    for (const { symbol: { name, parent } } of reader.functions(home)) {
+      if (!parent || parent === owner) beside.add(name);
+      if (!parent) continue;
+      const others = members.get(parent);
+      if (others) others.push(name); else members.set(parent, [name]);
+    }
+  }
+  for (const home of seen.keys()) for (const { symbol } of reader.taken(home).values()) if (isFunction(symbol)) behind.add(symbol.name);
+  const names = [[...beside].filter(canBeAnswer), [...behind].filter(canBeAnswer)] as const;
+  known.set(file, names);
+  return names;
+}
+
 /** Three function names a learner could take for the next step, none of them visible in the code shown. */
 function otherNames(maker: Maker, site: Site, { name: right, target, how }: Call, shown: string, random: () => number): string[] {
   const { code: reader } = maker;
-  const names = (sites: readonly Site[]) => sites.map(({ symbol }) => symbol.name);
-  const known = [...reader.taken(site.file).values()];
-  const taken = known.filter((one) => isFunction(one.symbol));
+  const names = (sites: Iterable<Site>) => [...sites].flatMap(({ symbol }) => isFunction(symbol) && canBeAnswer(symbol.name) ? [symbol.name] : []);
   /** The likeliest mistakes first: what sits beside the right answer, then what this file could call. */
   const near = [
-    reader.symbols(target.file).filter((symbol) => symbol.kind === target.symbol.kind && symbol.parent === target.symbol.parent).map((symbol) => symbol.name),
-    [...names(taken), ...names(reader.functions(site.file).filter(({ symbol }) => !symbol.parent || symbol.parent === site.symbol.parent))],
-    names(known.flatMap((one) => reader.functions(one.file).filter(({ symbol }) => !symbol.parent || symbol.parent === one.symbol.name))),
-    names([...new Set(known.map((one) => one.file))].flatMap((file) => [...reader.taken(file).values()].filter((one) => isFunction(one.symbol)))),
+    reader.symbols(target.file).filter(({ kind, parent, name }) => kind === target.symbol.kind && parent === target.symbol.parent && canBeAnswer(name)).map(({ name }) => name),
+    [...names(reader.taken(site.file).values()), ...names(reader.functions(site.file).filter(({ symbol }) => !symbol.parent || symbol.parent === site.symbol.parent))],
+    ...reachableNames(reader, site.file),
   ];
-  const fits = (name: string) => name !== right && (how !== "renders" || /^[A-Z]/.test(name)) && name !== site.symbol.name && name.length > 2 && !DULL.test(name) && !/^__\w+__$/.test(name) && /^#?[A-Za-z_$][\w$]*[!?]?$/.test(name) && !wordOf(name).test(shown);
+  const seen = new Set(shown.match(/[\w$]+/g));
+  const fits = (name: string) => name !== right && (how !== "renders" || /^[A-Z]/.test(name)) && name !== site.symbol.name && !(/^[\w$]+$/.test(name) ? seen.has(name) : wordOf(name).test(shown));
   return [...new Set(near.flatMap((tier) => shuffled([...new Set(tier)].filter(fits), random)))].slice(0, 3);
 }
 
@@ -693,7 +723,8 @@ export function readingOfReadme(maker: Maker): ReadActivity | null {
   const { readme, repo } = reader.index;
   const file = readme ? reader.file(readme.path) : undefined;
   const lines = file === undefined ? null : reader.lines(file);
-  if (!readme || file === undefined || !lines) return null;
+  // One that only tells how to get and use the project does not introduce it.
+  if (!readme?.summary || file === undefined || !lines) return null;
   const opening = readme.summary.split(/\s+/).slice(0, 4).join(" ").replace(/[*_`]/g, "");
   const at = opening ? lines.slice(0, 80).findIndex((line) => line.replace(/[*_`]/g, "").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").includes(opening)) : -1;
   let end = at < 0 ? Math.min(lines.length, 24) : at + 1;
