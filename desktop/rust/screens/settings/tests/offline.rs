@@ -9,7 +9,7 @@ use keating_frame::{
     Place, Screen, Services, Shell, go, models, offline,
     stage::{Script, Theatre},
 };
-use keating_kit::studio::Stage;
+use keating_kit::{Choices, TextScale, studio::Stage};
 use keating_screen_settings::SCREEN;
 use tokio::runtime::Runtime;
 
@@ -61,4 +61,23 @@ fn a_tutor_for_this_computer_comes_and_goes() {
     // New lessons begin with the other one again.
     let (chosen, _) = theatre.studio.act(&stage, |_, cx| models::chosen(cx)).unwrap();
     assert_eq!(chosen.provider(), "anthropic");
+}
+
+#[test]
+fn the_page_holds_in_a_narrow_window_and_with_larger_text() {
+    let runtime = Runtime::new().unwrap();
+    let fake = runtime.block_on(FakeOffline::start("Yes.")).unwrap();
+    fake.send_only(700_000);
+    let services = |_: &_| Services::only(Arc::new(Script(Vec::new()))).with_offline(fake.open());
+    let mut theatre = Theatre::with(services, &SCREENS);
+    let stage = theatre.open(Place::new("settings", "models.offline"), size(px(760.0), px(860.0)));
+    wait_for(&mut theatre, &stage, "Download · 1.55 MB");
+    theatre.studio.click(&stage, "Download · 1.55 MB");
+    theatre.until(&stage, "the first half", |_, cx| offline::tutors(cx)[0].1.downloaded_bytes == 700_000);
+    theatre.studio.photograph_both(&stage, "settings-offline-narrow");
+    theatre.studio.choose(&stage, Choices { text_scale: TextScale::Larger, ..Choices::default() });
+    theatre.studio.photograph(&stage, "settings-offline-larger");
+    theatre.studio.click(&stage, "Pause download");
+    wait_for(&mut theatre, &stage, "Resume download");
+    theatre.studio.photograph(&stage, "settings-offline-paused");
 }

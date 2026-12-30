@@ -124,6 +124,30 @@ deed, writes it into the learner's records and tells the tutor.
 - What is done with a task or a plan goes the way it would go in the chat: `Behind` opens the lesson, which keeps the deed and tells
   the tutor. So a page never says that something is done when its lesson does not know of it.
 
+## Settings, and what somebody new sees
+
+`screens/settings` has the groups and sections of the web app. Every section has an address, and so has every single setting:
+`go(Place::new("settings", "models.providers"), window, cx)` leads to the providers, `text-size` to the text size. The names that the
+web app used before still work. What is chosen is saved at once and seen at once in every window.
+
+| Group | What a learner decides there |
+| --- | --- |
+| Interface | colours, contrast, text size, typefaces and motion. The keys of the app stand there too |
+| Learning | who they are, how the tutor teaches, and what Keating remembers: where each thing came from, and forgetting it |
+| Models and connections | which model teaches, keys, servers and models of their own, the offline tutors, the account, web search |
+| Data and support | what leaves the computer, a file with everything that the web app reads too, a report for support, developer switches |
+
+- A new setting is a line in `rows.rs`, with the words by which somebody would look for it, and a control on the page of its section.
+  A new section is an entry in `groups.rs`.
+- A key goes in through `store.keys()` and never comes back to the window. `keating_core::note!` writes what went wrong into the
+  log that the report for support shows, without keys and without the learner's home folder. Use it in the place of `eprintln!`, and
+  don't put a learner's words into it.
+- `keating_frame::files` asks for a file or a folder, and `Chosen` answers in a test.
+- `keating_frame::offline` knows the tutors that run on this computer. `OfflineTutors` is the view that downloads and removes them, on
+  the page of the settings and in the card that asks who should answer.
+- What somebody new sees is in `screens/lesson/src/first_run`: a question, who answers it, a few words about them, and then the question
+  waits in the composer. The switches for the same things are in the settings.
+
 ## Test it and photograph it
 
 `keating_frame::stage::Theatre` opens a screen without a window, with an empty data folder and a tutor that reads from a script:
@@ -189,7 +213,7 @@ The app starts one Node process (`desktop/contract/host`) for what is not writte
 
 ## What is not there yet
 
-- The screens for courses, codebases, papers, memory, progress, settings and games.
+- The screens for courses, codebases, papers, memory, progress and games.
 - Most activities. A lesson shows questions, quizzes and remarks, and says so where it cannot show something.
 - On the page "Coming up": what is due from codebases and papers, printing an assignment, recording an answer, and tasks that want a diagram.
   The forecasts of the web app (how ready a learner is, what a review is worth) need a judging model and are not shown.
@@ -197,4 +221,9 @@ The app starts one Node process (`desktop/contract/host`) for what is not writte
 - A way of teaching that the learner adopted from Keating's own trials. The tutor teaches in the usual one.
 - Pages that the tutor writes in HTML. They cannot be drawn without a browser; they are meant to open in the learner's own.
 - Speech, and the sounds of the web app.
+- Settings of the web app that need a part this app does not have: another typeface for the whole app, the companion, visual effects and
+  cursors, the layout of a chat, a model for pictures, a second model that checks replies, connections to sources of knowledge, chats on
+  several devices, two answers side by side, and the language of the app.
+- From the web app's data page: files for training a model, the review of a session, and links that share a lesson.
+- In the welcome: the tour, the talk in which the tutor asks for a learner's interests, and bringing Anki decks along.
 - Packages to install. macOS and Windows have only been type-checked in parts.
