@@ -43,9 +43,7 @@ export function usePaper(ref: PaperRef, allowed: boolean): OpenedPaper {
 			file = paper;
 			const known = await openProgress(paper);
 			if (signal.aborted) return paper.pdf.close();
-			const opened: RecordKeeper<PaperProgress> = new RecordKeeper(known, (change) => changeProgress(known, change), (now) => { if (keeper.current === opened) setKept(now); });
-			keeper.current = opened;
-			setKept({ progress: known, isKept: true });
+			keeper.current = new RecordKeeper(known, (change) => changeProgress(known, change), (now) => { if (!signal.aborted) setKept(now); });
 			setOpening({ status: "ready", paper, opened: known });
 		}).catch((error: unknown) => { if (!signal.aborted) setOpening({ status: "failed", failure: explainFailure(error, ref) }); });
 		return () => { controller.abort(); file?.pdf.close(); };
