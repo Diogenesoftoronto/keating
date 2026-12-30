@@ -52,16 +52,18 @@ function parseMetadata(
 	const scope = typeof documentScope === "string"
 		? documentScope
 		: `${documentScope.sessionId}:${documentScope.messageId}`;
-	const legacyScopes = typeof documentScope === "string" ? [] : [documentScope.messageId];
+	const former = typeof documentScope === "string" ? [] : (documentScope.formerMessageIds ?? []).filter((id) => id !== documentScope.messageId);
+	const legacyScopes = typeof documentScope === "string" ? [] : [documentScope.messageId, ...former];
+	const formerScopes = typeof documentScope === "string" ? [] : former.map((id) => `${documentScope.sessionId}:${id}`);
 	const scopedDeclaredId = declaredId && scope
 		? `openui-${hashProgram(`${scope}:${sourceIndex}`)}-${declaredId}`.slice(0, 128)
 		: declaredId;
 	const legacyIds = declaredId
-		? legacyScopes.flatMap((legacyScope) => [
+		? [...formerScopes, ...legacyScopes].flatMap((legacyScope) => [
 			`openui-${hashProgram(`${legacyScope}:${sourceIndex}`)}-${declaredId}`.slice(0, 128),
 			`openui-${hashProgram(legacyScope)}-${declaredId}`.slice(0, 128),
 		])
-		: legacyScopes.map((legacyScope) => `openui-${hashProgram(`${legacyScope}:${header ?? ""}:${sourceIndex}`)}`);
+		: [...formerScopes, ...legacyScopes].map((legacyScope) => `openui-${hashProgram(`${legacyScope}:${header ?? ""}:${sourceIndex}`)}`);
 	const id = scopedDeclaredId
 		? scopedDeclaredId
 		: `openui-${hashProgram(scope

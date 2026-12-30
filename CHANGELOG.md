@@ -52,6 +52,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Learner files that cannot be read are kept, instead of being replaced by an empty one.
 - What earlier versions left of chats you deleted is cleared from your device once. A deleted chat also takes its second replies and the lessons in it along.
 - When a chat cannot be saved, it says so under the message box until a save works again.
+- Answers in a lesson are still there after you reload the page. Until now, those given in the visit in which Keating wrote the lesson looked unanswered the next time. They come back.
 - Lessons take much less of the browser's room, and older ones make way before it is full. After some 390 lessons, new answers used to be refused.
 - An export holds your progress in papers, codebases and courses, and the answers inside your lessons. An import brings in the whole file or nothing.
 - You can delete a flashcard deck, and forget what you did with a paper or a repository, not only its files.

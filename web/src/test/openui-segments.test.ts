@@ -117,6 +117,16 @@ describe("OpenUI message segments", () => {
 		expect(original.metadata.legacyIds).toHaveLength(2);
 	});
 
+	it("still finds answers kept under another id the same reply has had", () => {
+		const source = "```openui lifecycle=resumable id=shared-name\nroot = Explanation({ markdown: \"Alpha\" })\n```";
+		const before = parseOpenUIMessageSegments(source, { sessionId: "session", messageId: "entry_1" })[0];
+		const now = parseOpenUIMessageSegments(source, { sessionId: "session", messageId: "assistant-1-5", formerMessageIds: ["entry_1", "assistant-1-5"] })[0];
+		if (before.type !== "openui" || now.type !== "openui") throw new Error("expected OpenUI segments");
+		expect(now.metadata.id).not.toBe(before.metadata.id);
+		expect(now.metadata.legacyIds).toContain(before.metadata.id);
+		expect(now.metadata.legacyIds).not.toContain(now.metadata.id);
+	});
+
 	it("does not reuse fallback ids for unrelated documents at the same position", () => {
 		const first = parseOpenUIMessageSegments("```openui lifecycle=workspace\nroot = Explanation({ markdown: \"Alpha\" })\n```")[0];
 		const second = parseOpenUIMessageSegments("```openui lifecycle=workspace\nroot = Explanation({ markdown: \"Beta\" })\n```")[0];

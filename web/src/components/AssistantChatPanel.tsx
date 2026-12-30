@@ -597,7 +597,9 @@ function StreamingTextPart({
   showRawErrors?: boolean;
 }) {
   const posthog = usePostHog();
-  const messageId = useAuiState(({ message }) => message.id);
+  const rowId = useAuiState(({ message }) => message.id);
+  const lessonMessageId = useAuiState(({ message }) => message.metadata.custom?.keatingLessonMessageId);
+  const messageId = typeof lessonMessageId === "string" ? lessonMessageId : rowId;
   const presentation = useAuiState(({ message }) => message.metadata.custom?.keatingLiteralAttachmentText === true
     ? "literal-learner-text" : message.role);
   const literalAttachmentText = presentation === "literal-learner-text";
@@ -605,6 +607,7 @@ function StreamingTextPart({
   const messageCreatedAt = useAuiState(({ message }) => message.createdAt);
   const writtenAt = useMessageTimestamp();
 	const sessionId = useContext(OpenUISessionScopeContext);
+  const documentScope = useMemo(() => sessionId ? { sessionId, messageId, formerMessageIds: [rowId] } : messageId, [messageId, rowId, sessionId]);
   const developerMode = useContext(DeveloperChatDetails);
   const handledFailure = useAuiState(({ message }) => Boolean(message.metadata.custom?.keatingLlmFailure || (message.status?.type === "incomplete" && message.metadata.custom?.keatingRetryable)));
   // The learner turn this reply answers, only when the reply is one text part
@@ -744,7 +747,7 @@ function StreamingTextPart({
     <MarkdownText
       text={searchContent.text}
       diagnosticPart={diagnosticPart}
-		documentScope={sessionId ? { sessionId, messageId } : messageId}
+		documentScope={documentScope}
       isRunning={status?.type === "running"}
       learnerRequest={diagnosticPart === "ready" && !notice ? answeredLearnerRequest : undefined}
       writtenAt={writtenAt}
@@ -3265,6 +3268,34 @@ function localFlueReplies(messages: AgentMessage[], originals: AgentMessage[], s
 }
 
 /**
+ * The saved message each reply's lessons belong to. A row's own id changes
+ * between the visit that wrote it and the next one, and answers are kept under
+ * this id. While a reply is being written, it is the id the reply will be saved with.
+ */
+function lessonSourceIds(
+  rows: readonly ThreadMessageLike[],
+  sourceIds: readonly string[][],
+  originals: readonly AgentMessage[],
+  streaming: AgentMessage | undefined,
+  isRunning: boolean,
+): (string | undefined)[] {
+  const written = originals.map((message, index) => ({ id: learningMessageId(message, index), role: message.role, text: learningMessageText(message) }));
+  const choose = (candidates: typeof written) => (candidates.find(source => source.text.includes("openui")) ?? candidates.find(source => source.text))?.id;
+  const claimed = new Set(sourceIds.flat());
+  const last = rows.length - 1;
+  return rows.map((row, index) => {
+    if (row.role !== "assistant") return undefined;
+    const own = written.filter(source => sourceIds[index]?.includes(source.id));
+    if (isRunning && index === last) {
+      const turnStart = written.findLastIndex(source => source.role !== "assistant" && source.role !== "toolResult") + 1;
+      own.push(...written.slice(turnStart).filter(source => source.role === "assistant" && !claimed.has(source.id)));
+      if (streaming?.role === "assistant") own.push({ id: learningMessageId(streaming, originals.length), role: "assistant", text: learningMessageText(streaming) });
+    }
+    return choose(own);
+  });
+}
+
+/**
  * Thread rows for assistant-ui. Without native Flue history the legacy agent
  * messages are projected directly; otherwise legacy, native and local messages
  * are merged by time.
@@ -3289,6 +3320,7 @@ export function projectThreadMessages(
     const timestamps = new Map(originals.flatMap((message, index) =>
       "timestamp" in message && typeof message.timestamp === "number" ? [[learningMessageId(message, index), message.timestamp] as const] : []));
     const nativeOrigins = nativeRowOrigins(rows, originals);
+    const lessonMessageIds = lessonSourceIds(rows, sourceIds, originals, isRunning ? agent?.context.streamingMessage : undefined, isRunning);
     return rows.map((row, index) => {
       const origins = nativeOrigins.size && Array.isArray(row.content) ? row.content.flatMap(part => {
         if (part.type !== "tool-call" || part.toolName !== "interactive_page") return [];
@@ -3298,7 +3330,8 @@ export function projectThreadMessages(
       const historicalFailure = row.status?.type === "incomplete" && (isRunning || index < rows.length - 1);
       const retryUnavailable = historicalFailure || (row.metadata?.custom?.keatingRetryable === true && !prepareMessagesForRetry(originals));
       return { ...row, metadata: { ...row.metadata, custom: {
-        ...row.metadata?.custom, keatingLearningSourceIds: sourceIds[index], ...(origins.length ? { keatingNativeOrigins: origins } : {}),
+        ...row.metadata?.custom, keatingLearningSourceIds: sourceIds[index],
+        ...(lessonMessageIds[index] ? { keatingLessonMessageId: lessonMessageIds[index] } : {}), ...(origins.length ? { keatingNativeOrigins: origins } : {}),
         ...(historicalFailure ? { keatingFailedLastTurn: false } : {}),
         ...(retryUnavailable ? { keatingRetryable: false } : {}),
         keatingDiagnosticTimestamps: sourceIds[index]?.flatMap(id => {

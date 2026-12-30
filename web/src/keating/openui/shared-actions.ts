@@ -21,7 +21,7 @@ import {
 	parseSimulationExpression,
 } from "@keating/learner-contracts";
 import type { StorageLike } from "../event-store";
-import { lessonEntries, readLessonEntry, removeLessonEntries, writeLessonEntry } from "../lesson-shelf";
+import { lessonEntries, lessonEntriesAtHand, readLessonEntry, removeLessonEntries, writeLessonEntry } from "../lesson-shelf";
 
 const SHARED_ACTION_STATE_PREFIX = "keating:openui-shared-actions:v1:";
 
@@ -281,6 +281,38 @@ function remapStoredStateDocumentId(
 	return isStoredState(migrated) ? migrated : null;
 }
 
+/** The id the tutor gave a lesson, without the part that says which message it came in. */
+const declaredLessonId = (documentId: string) => /^openui-[0-9a-z]+(.*)$/.exec(documentId)?.[1] ?? null;
+
+/** Lessons the page has shown. Their answers belong to them, not to a second lesson that asks the same. */
+const shownLessons = new Set<string>();
+
+/** What a lesson asks and says, whichever message it came in and whenever it was built. */
+const lessonContent = ({ id: _id, createdAt: _createdAt, updatedAt: _updatedAt, ...content }: UiDocument) => stableJson(content);
+
+/**
+ * Until December 2026 answers given in the visit in which the tutor wrote a lesson were kept under an id that no
+ * later visit could work out again. This finds them by the chat they were sent to and the lesson they answer.
+ */
+function strandedLessonState(sourceDocument: UiDocument, sessionId: string): StoredSharedUiActionState | null {
+	const declared = declaredLessonId(sourceDocument.id);
+	if (declared === null) return null;
+	const found: StoredSharedUiActionState[] = [];
+	for (const [key, raw] of lessonEntriesAtHand(SHARED_ACTION_STATE_PREFIX)) {
+		if (!raw.includes(sessionId) || !key.endsWith(encodeURIComponent(declared))) continue;
+		try {
+			const state = unpackSharedUiActionState(raw);
+			if (isStoredState(state) && declaredLessonId(state.document.id) === declared && state.deliveries?.some((delivery) => delivery.sessionId === sessionId)) found.push(state);
+		} catch { /* Another entry may still be readable. */ }
+	}
+	// An entry and its copy under a lasting id hold the same first answer: that lesson has its answers already.
+	const first = (state: StoredSharedUiActionState) => state.journal.receipts[0]?.createdAt;
+	const content = lessonContent(sourceDocument);
+	const lost = found.filter((state) => !shownLessons.has(state.document.id) && found.filter((other) => first(other) === first(state)).length === 1
+		&& state.deliveries[0] && lessonContent(state.deliveries[0].sourceDocument) === content);
+	return lost.sort((left, right) => right.document.revision - left.document.revision)[0] ?? null;
+}
+
 /**
  * Load only a strictly validated result newer than the message snapshot. A
  * same-revision content mismatch means the model supplied a competing snapshot,
@@ -290,6 +322,7 @@ export function loadSharedUiActionState(
 	storage: Pick<StorageLike, "getItem"> & Partial<Pick<StorageLike, "setItem">> | null,
 	sourceDocument: UiDocument,
 	legacyDocumentIds: readonly string[] = [],
+	sessionId?: string,
 ): StoredSharedUiActionState {
 	const fallback = {
 		version: 1 as const,
@@ -298,6 +331,7 @@ export function loadSharedUiActionState(
 		deliveries: [],
 	};
 	if (!storage || !validateUiDocument(sourceDocument)) return fallback;
+	if (sessionId) shownLessons.add(sourceDocument.id);
 	try {
 		const currentKey = sharedUiActionStateKey(sourceDocument.id);
 		for (const candidateId of [sourceDocument.id, ...legacyDocumentIds]) {
@@ -318,6 +352,12 @@ export function loadSharedUiActionState(
 				writeLessonEntry({ setItem: storage.setItem.bind(storage) }, currentKey, packSharedUiActionState(candidate));
 			}
 			return structuredClone(candidate);
+		}
+		const stranded = sessionId ? strandedLessonState(sourceDocument, sessionId) : null;
+		const recovered = stranded && remapStoredStateDocumentId(stranded, sourceDocument.id);
+		if (recovered) {
+			if (storage.setItem) writeLessonEntry({ setItem: storage.setItem.bind(storage) }, currentKey, packSharedUiActionState(recovered));
+			return structuredClone(recovered);
 		}
 		return fallback;
 	} catch {

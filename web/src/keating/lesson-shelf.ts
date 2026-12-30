@@ -84,6 +84,11 @@ export async function removeLessonEntries(matches: (key: string, value: string) 
 /** Every entry with this beginning, from both places. */
 export async function lessonEntries(prefix: string): Promise<Map<string, string>> {
 	await openLessonShelf();
+	return lessonEntriesAtHand(prefix);
+}
+
+/** The same without waiting, for a page that already opened the shelf. */
+export function lessonEntriesAtHand(prefix: string): Map<string, string> {
 	const small = smallStore();
 	return new Map([...[...shelved].filter(([key]) => key.startsWith(prefix)), ...keysOf(small).filter((key) => key.startsWith(prefix)).map((key) => [key, small!.getItem(key) ?? ""] as const)]);
 }

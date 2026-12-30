@@ -142,3 +142,29 @@ test("deleting takes an entry out of both places, and only that one", async () =
 		expect(loadSharedUiActionState(localStorage, kept).document.revision).toBe(5);
 	}
 });
+
+test("answers kept under an id that no later visit can work out are found again, once, and only in their own chat", async () => {
+	const at = (id: string, createdAt = AT): UiDocument => ({ ...lesson("x"), id, createdAt, updatedAt: createdAt });
+	const before = finish(at("openui-1a2b-tides"));
+	__reloadLessonShelf();
+	const later = "2026-12-02T00:00:00.000Z";
+	expect(loadSharedUiActionState(localStorage, at("openui-9z-tides", later), [], "another chat").document.revision).toBe(0);
+	const changed = { ...at("openui-8y-tides", later), title: "Another lesson" };
+	expect(loadSharedUiActionState(localStorage, changed, [], "chat").document.revision).toBe(0);
+	const found = loadSharedUiActionState(localStorage, at("openui-7x-tides", later), [], "chat");
+	expect(found.document.revision).toBe(before.document.revision);
+	expect(found.journal.receipts.map(({ action }) => "answer" in action && action.answer)).toEqual(answers);
+	expect(found.deliveries.every(({ state }) => state === "acknowledged")).toBe(true);
+	expect(validateUiDocument(found.document)).toBe(true);
+	// The same lesson given again later in that chat starts empty.
+	expect(loadSharedUiActionState(localStorage, at("openui-6w-tides", later), [], "chat").document.revision).toBe(0);
+	__reloadLessonShelf();
+	expect(loadSharedUiActionState(localStorage, at("openui-7x-tides", later), [], "chat").document.revision).toBe(before.document.revision);
+});
+
+test("a lesson that asks the same as one on the page does not take its answers", () => {
+	const at = (id: string) => ({ ...lesson("x"), id });
+	loadSharedUiActionState(localStorage, at("openui-5v-moons"), [], "chat");
+	finish(at("openui-5v-moons"));
+	expect(loadSharedUiActionState(localStorage, at("openui-4u-moons"), [], "chat").document.revision).toBe(0);
+});
