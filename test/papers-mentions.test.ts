@@ -64,6 +64,15 @@ describe("citing by number", () => {
   });
 });
 
+test("a list that a supplement begins again does not take the place of the first", () => {
+  const pages = [
+    page(1, [block("paragraph", "Experts train novices1. That is slow2, and it costs a lot3.", { raised: [[21, 22], [36, 37], [57, 58]] })]),
+    page(2, ["One.", "Two.", "Three."].map((title, at) => block("reference", `${at + 1}. Smith, A. ${title} 2001.`))),
+    page(3, [block("paragraph", "The supplement cites its own [1], [2], [3] in brackets.")]), page(4, [block("reference", "[1] Jones, B. Other. 2003.")]),
+  ];
+  expect(mentionReader(pages)(pages[0]!.blocks[0]!.text, pages[0]!.blocks[0]!.raised).map(({ page: on, block: at }) => [on, at])).toEqual([[2, 0], [2, 1], [2, 2]]);
+});
+
 test("figures and tables are found by their labels", () => {
   const pages = [page(2, [block("figure", "", { label: "Figure 3" }), block("caption", "Fig 3. The forgetting curve over 31 days.", { label: "Figure 3" }), block("caption", "Table 1. Savings scores.", { label: "Table 1" })])];
   expect(mentionReader(pages)("See Fig. 3, Figure 3A and Table 1, but not Fig 9.")).toEqual([
@@ -71,6 +80,8 @@ test("figures and tables are found by their labels", () => {
     { start: 12, end: 20, kind: "figure", page: 2, block: 1, text: "The forgetting curve over 31 days." },
     { start: 26, end: 33, kind: "figure", page: 2, block: 2, text: "Savings scores." },
   ]);
+  // Some journals write them small.
+  expect(linked(pages, "It fell fast (figure 3; table 1).")).toEqual([["figure 3", "The forgetting"], ["table 1", "Savings scores"]]);
 });
 
 describe("properties", () => {

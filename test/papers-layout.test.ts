@@ -134,6 +134,16 @@ describe("readLayout", () => {
     expect(readLayout([page(1, body), page(2, rules)])[1]!.blocks.some((block) => block.kind === "reference")).toBe(false);
   });
 
+  test("follows a list of references across the foot of two columns, level with its heading", () => {
+    const [left, right] = [60, 320];
+    const runs: TextRun[] = [...set(prose(50, 9), left, 80, 230).runs, ...set(prose(51, 5), right, 80, 230).runs, ...set(prose(54, 4), right, 320, 230, { size: 8 }).runs, run("References", left, 471, 7, "bold")];
+    const entries = Array.from({ length: 8 }, (_, at) => `${at + 1}. Example A (${1990 + at}) Forgetting lists of words, part ${at + 1}. Journal of Memory 12: 3–9.`);
+    for (const [at, entry] of entries.entries()) runs.push(...set(entry, at < 3 ? left : right, (at < 3 ? 484 + at * 20 : 470.8 + (at - 3) * 20), 230, { size: 7 }).runs);
+    // A page of the list alone, so that small type is not all there is to tell it by.
+    const read = readLayout([page(1, [...set(prose(52, 12), left, 80, 230).runs, ...set(prose(53, 12), right, 80, 230).runs]), page(2, runs)]);
+    expect(read[1]!.blocks.map((block) => [block.kind, block.kind === "reference" ? block.text : ""])).toEqual([["paragraph", ""], ["paragraph", ""], ["paragraph", ""], ["heading", ""], ...entries.map((entry) => ["reference", entry])]);
+  });
+
   test("gives the same blocks every time", () => { expect(readLayout(pages)).toEqual(read); });
 
   test("marks letters above and below the line", () => {
@@ -142,6 +152,40 @@ describe("readLayout", () => {
     expect(block!.text).toBe("Water is H2O, as many have shown12,13 over the years.");
     expect(block!.lowered!.map(([from, to]) => block!.text.slice(from, to))).toEqual(["2"]);
     expect(block!.raised!.map(([from, to]) => block!.text.slice(from, to))).toEqual(["12,13"]);
+  });
+
+  test("puts an accent on the letter it is drawn over, whichever of the two the file draws first", () => {
+    const pages = [page(1, [
+      // TeX draws the accent first and moves back for the letter, others the other way round.
+      { ...run("Maja Popovi´", 60, 100), width: 60 }, { ...run("c, Ondˇ", 116, 100), width: 40 }, run("rej Bojar and Franc", 152, 100), { ...run("¸ois Yvon wrote it.", 243, 100), width: 95 },
+      { ...run("Helmut Prior and Onur Gu", 60, 112), width: 120 }, { ...run("¨ ntu", 176, 112), width: 22 }, { ...run("¨ rku", 194, 112), width: 22 }, run("¨ n (2008) agree with Boe", 212, 112), run("¨ and others.", 333, 112),
+    ])];
+    expect(readLayout(pages)[0]!.blocks.map((block) => block.text).join(" ")).toBe("Maja Popović, Ondřej Bojar and François Yvon wrote it. Helmut Prior and Onur Güntürkün (2008) agree with Boë and others.");
+    // An accent that stands over nothing stays what it is.
+    expect(readLayout([page(1, [run("a hat ˆ", 60, 100), run("is a sign", 110, 100)])])[0]!.blocks[0]!.text).toBe("a hat ˆ is a sign");
+  });
+
+  test("takes out running heads that stand well inside the page, when every page has them at one height", () => {
+    const pages = Array.from({ length: 5 }, (_, at) => page(at + 1, [run("ADA EXAMPLE AND BEN SAMPLE", 200, 98, 7), run(String(at + 1), 60, 98, 7), ...set(prose(80 + at, 6), 60, 114, 460).runs]));
+    const read = readLayout(pages);
+    expect(JSON.stringify(read)).not.toContain("ADA EXAMPLE");
+    expect(read.map((entry) => entry.blocks.map((block) => block.text).join(" "))).toEqual(pages.map((_, at) => prose(80 + at, 6)));
+  });
+
+  test("finds a title that is no larger than the text", () => {
+    const read = readLayout([page(1, [run("A TITLE LIKE ANY OTHER LINE", 200, 80, 10, "bold"), run("ADA EXAMPLE AND BEN SAMPLE", 200, 104), run("Introduction", 60, 140, 10, "bold"), ...set(prose(90, 8), 60, 156, 460).runs])]);
+    expect(read[0]!.blocks.slice(0, 3)).toMatchObject([{ kind: "title", text: "A TITLE LIKE ANY OTHER LINE" }, { kind: "byline" }, { kind: "heading", text: "Introduction" }]);
+  });
+
+  test("methods in small type are text, and a note at the foot of a page is not", () => {
+    const small = prose(95, 5);
+    const pages = [
+      page(1, [run("Results", 60, 80, 12, "bold"), ...set(prose(94, 12), 60, 100, 460).runs, ...set("1 Sent to all who asked for a copy of the lists that were used in this study.", 60, 700, 460, { size: 7 }).runs]),
+      page(2, [run("Methods", 60, 80, 12, "bold"), ...set(small, 60, 100, 460, { size: 8 }).runs]),
+    ];
+    const read = readLayout(pages);
+    expect(read[0]!.blocks.at(-1)).toMatchObject({ kind: "note", text: expect.stringContaining("Sent to all") });
+    expect(read[1]!.blocks).toMatchObject([{ kind: "heading" }, { kind: "paragraph", text: small }]);
   });
 
   test("uses the file's own table of contents for the level of a heading", () => {
@@ -185,6 +229,45 @@ describe("readLayout", () => {
       expect(readSections(read).length).toBeGreaterThan(0);
       expect(() => structureQuestions("key", read, readSections(read))).not.toThrow();
     }));
+  });
+});
+
+describe("pictures", () => {
+  const cells = (rows: readonly (readonly string[])[], x: number, y: number) => rows.flatMap((row, at) => row.map((cell, column) => run(cell, x + column * 90, y + at * 12, 9)));
+  const boxOf = (pages: PaperPage[], label: string) => pages.flatMap((entry) => entry.blocks).find((block) => block.label === label && block.kind !== "caption")!.box;
+
+  test("a table keeps to the side of its caption where the paper sets them all", () => {
+    // Two tables, each above its caption. The second stands closer to the caption of the first.
+    const one = cells([["group", "right", "wrong"], ["early", "12", "8"]], 100, 100);
+    const two = cells([["age", "young", "old"], ["share", "31", "27"], ["odds", "4", "5"]], 100, 170);
+    const pages = [
+      page(1, [...one, ...set("Table 1. Answers by group.", 60, 136, 460, { size: 9 }).runs, ...two, ...set("Table 2. Answers by age.", 60, 218, 460, { size: 9 }).runs, ...set(prose(70, 8), 60, 250, 460).runs]),
+      page(2, [...set(prose(71, 6), 60, 80, 460).runs, ...cells([["day", "one", "two"], ["share", "3", "2"]], 100, 170), ...set("Table 3. Answers by day.", 60, 206, 460, { size: 9 }).runs, ...set(prose(72, 6), 60, 240, 460).runs]),
+    ];
+    const read = readLayout(pages);
+    expect(boxOf(read, "Table 1").y).toBeLessThan(100);
+    expect(boxOf(read, "Table 2").y).toBeGreaterThan(136);
+    expect(boxOf(read, "Table 2").y + boxOf(read, "Table 2").height).toBeLessThan(218);
+    expect(read.flatMap((entry) => entry.blocks).filter((block) => block.kind === "paragraph").map((block) => block.text)).toEqual([prose(70, 8), prose(71, 6), prose(72, 6)]);
+  });
+
+  test("a heading that the file's contents list names is never part of a table", () => {
+    const pages = [page(1, [...set("Table 1. Answers by group.", 60, 80, 460, { size: 9 }).runs, ...cells([["group", "right", "wrong"], ["early", "12", "8"]], 100, 104), run("Appendix", 200, 150, 10, "bold"), run("K.", 246, 150), run("Training", 262, 150, 10, "bold"), ...set(prose(73, 8), 60, 170, 460).runs])];
+    const read = readLayout(pages, [{ title: "Introduction", page: 1, depth: 1 }, { title: "Appendix K. Training", page: 1, depth: 1 }]);
+    expect(read[0]!.blocks.map((block) => block.kind)).toEqual(["caption", "table", "heading", "paragraph"]);
+  });
+
+  test("a figure that runs into a wide outer margin is shown whole", () => {
+    const column = (seed: number, x: number, y: number, sentences: number) => set(prose(seed, sentences), x, y, 190).runs;
+    const drawn = [run("100", 270, 110, 7, "sans"), run("European region", 500, 120, 7, "sans"), run("0", 270, 200, 7, "sans"), run("50 years", 520, 215, 7, "sans")];
+    const pages = [
+      page(1, [...column(60, 60, 100, 16), ...column(61, 270, 100, 16)]),
+      page(2, [...column(62, 60, 100, 16), ...drawn, ...set("Figure 1: Survival by age and region, with every region of the world in it.", 270, 240, 290, { size: 8 }).runs, ...column(63, 270, 280, 10)]),
+    ];
+    const box = boxOf(readLayout(pages), "Figure 1");
+    expect(box.x + box.width).toBeGreaterThan(520 + "50 years".length * 3.5);
+    // What the journal prints above the text is no part of it.
+    expect(box.y).toBeGreaterThan(75);
   });
 });
 

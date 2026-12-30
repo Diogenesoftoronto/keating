@@ -36,9 +36,8 @@
 			"back": true
 		},
 		{
-			"title": "Tutor CoPilot: A Human-AI Approach for Scaling Real-Time Expertise",
-			"page": 24,
-			"says": "Opens the supplementary material."
+			"title": "Tables",
+			"page": 23
 		},
 		{
 			"title": "Appendix A. Tutor CoPilot",
@@ -89,6 +88,10 @@
 			"title": "Appendix J. Balance Checks and Attrition",
 			"page": 44,
 			"says": "Checks that the groups stayed comparable and describes the training given."
+		},
+		{
+			"title": "Appendix K. Tutor CoPilot Training for Treatment Tutors",
+			"page": 45
 		},
 		{
 			"title": "Appendix L. Study data",

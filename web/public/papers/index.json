@@ -274,7 +274,7 @@
 				"sha256": "99ca9c26aebbaaf449ccdbccb062114bec484ee48a22e679f9b827eab0e1dcd2"
 			},
 			"pages": 11,
-			"words": 5080,
+			"words": 5074,
 			"level": 2,
 			"before": [
 				"What a half-life is, and how something decays by halves",
@@ -414,7 +414,7 @@
 				"sha256": "90274f5c23ea01d4c3c4921b4abb6b369665a1d23deabb0dd4fb255cd09bfa7f"
 			},
 			"pages": 53,
-			"words": 14253,
+			"words": 13864,
 			"level": 2,
 			"before": [
 				"What a randomized controlled trial is",
@@ -462,7 +462,7 @@
 				"sha256": "e34c776c8fd1bf644a549f082f9b4e01190e5c22c9da2226fae6d1b5fb62d7ac"
 			},
 			"pages": 51,
-			"words": 18900,
+			"words": 18860,
 			"level": 2,
 			"before": [
 				"What random assignment does in an experiment",
@@ -857,7 +857,7 @@
 				"sha256": "2e606eeaebe7dbc0d85557f2684be5698803297a771a0f69869408a2f5060eb1"
 			},
 			"pages": 9,
-			"words": 4383,
+			"words": 5280,
 			"level": 1,
 			"before": [
 				"That apes and birds are only distantly related",
@@ -1201,7 +1201,7 @@
 				"sha256": "96b8f3990b5123c069b97cad02aa0f55ab39a1a40cdd92b41f5a43b72bc6176c"
 			},
 			"pages": 23,
-			"words": 9489,
+			"words": 9488,
 			"level": 2,
 			"before": [
 				"Why a small difference from half and half needs very many trials to show",
@@ -1348,7 +1348,7 @@
 				"sha256": "f4e5a6bbbe0d87459997fffe892f8be485e33903cc71f923c2884639fbf96401"
 			},
 			"pages": 11,
-			"words": 4739,
+			"words": 4695,
 			"level": 2,
 			"before": [
 				"That a neural network handles words as numbers and is given a fixed list of them",
