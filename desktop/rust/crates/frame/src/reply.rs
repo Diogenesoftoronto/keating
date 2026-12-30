@@ -1,0 +1,241 @@
+//! One answer of the tutor, as a screen draws it: text, activities, thoughts and
+//! the tools it used, also while it is still arriving.
+
+use std::sync::Arc;
+
+use gpui::{AppContext as _, Context, Entity, SharedString, base::TextViewState};
+use keating_contracts::{
+    document::Document,
+    message::{Message, Part as Piece, StopReason},
+    openui::{self, Activity, Scope, State, shown::Source},
+    review_notice::Notice,
+    time,
+};
+use keating_kit::{prose_state, set_prose};
+use keating_tutor::answer::Change;
+use serde_json::Value;
+
+/// What the learner sees of an answer, from top to bottom.
+pub enum Shown {
+    Prose(Entity<TextViewState>),
+    Activity(Arc<Document>),
+    /// An activity that is still being written.
+    Arriving,
+    /// An activity that cannot be shown.
+    Failed,
+    /// What the tutor thought before it answered. Closed until the learner opens it.
+    Thoughts(Entity<TextViewState>),
+    Tool(ToolUse),
+}
+
+/// The tutor uses one of its tools.
+#[derive(Clone, Debug)]
+pub struct ToolUse {
+    pub id: SharedString,
+    pub name: SharedString,
+    pub arguments: Value,
+    /// What came back. Nothing while the tool is at work.
+    pub result: Option<Message>,
+}
+
+pub struct Reply {
+    message: Message,
+    scope: Scope,
+    is_arriving: bool,
+    /// For each piece of the message what is shown of it.
+    pieces: Vec<Vec<Shown>>,
+    /// How far the texts were read. One for each piece of the message, empty for one that is not a text.
+    readers: Vec<Option<openui::Reply>>,
+}
+
+impl Reply {
+    /// An answer of a saved lesson, or one that begins. `index` is its place among the messages.
+    pub fn new(message: Message, session: &str, index: usize, is_arriving: bool, cx: &mut Context<Self>) -> Self {
+        let scope = Scope::reply(session, index, message.timestamp());
+        let mut reply = Self { message, scope, is_arriving, pieces: Vec::new(), readers: Vec::new() };
+        reply.read_all(cx);
+        reply
+    }
+
+    pub fn message(&self) -> &Message {
+        &self.message
+    }
+
+    pub fn is_arriving(&self) -> bool {
+        self.is_arriving
+    }
+
+    /// The learner stopped the tutor before it was done.
+    pub fn was_stopped(&self) -> bool {
+        !self.is_arriving && self.message.stop_reason() == Some(StopReason::Aborted)
+    }
+
+    pub fn shown(&self) -> impl Iterator<Item = &Shown> {
+        self.pieces.iter().flatten()
+    }
+
+    /// Whether there is anything to read yet.
+    pub fn is_empty(&self) -> bool {
+        self.shown().next().is_none()
+    }
+
+    /// Pages that the provider's own search found for this answer.
+    pub fn sources(&self) -> impl Iterator<Item = &Source> {
+        self.readers.iter().flatten().flat_map(|reader| &reader.shown().sources)
+    }
+
+    /// Says that the answer was not fully checked, or that it was held back.
+    pub fn notice(&self) -> Option<&Notice> {
+        self.readers.iter().flatten().find_map(|reader| reader.shown().notice.as_ref())
+    }
+
+    /// The answer as text, without its activities, for the clipboard.
+    pub fn text(&self) -> String {
+        self.message.texts().map(openui::prose).collect::<Vec<_>>().join("\n\n")
+    }
+
+    /// Makes a change that the tutor reports.
+    pub fn change(&mut self, change: &Change, cx: &mut Context<Self>) {
+        change.apply(&mut self.message);
+        match change {
+            Change::Text(at, more) => {
+                if let Some(Some(reader)) = self.readers.get_mut(*at) {
+                    reader.push(more);
+                }
+                self.show(*at, cx);
+            }
+            Change::Thinking(at, more) => {
+                if let Some(Shown::Thoughts(text)) = self.pieces.get(*at).and_then(|piece| piece.first()) {
+                    text.update(cx, |text, cx| text.push_str(more, cx));
+                }
+            }
+            Change::TextStarted(at) | Change::ThinkingStarted(at) | Change::ToolCallStarted(at, ..) => {
+                self.begin(*at, cx);
+            }
+            Change::ToolCallEnded(at, arguments) => {
+                if let Some(Shown::Tool(tool)) = self.pieces.get_mut(*at).and_then(|piece| piece.first_mut()) {
+                    tool.arguments = arguments.clone();
+                }
+            }
+            Change::TextEnded(_) | Change::ThinkingEnded(_) | Change::ToolCall(..) | Change::Spent(_) => return,
+        }
+        cx.notify();
+    }
+
+    /// Takes the whole answer in the place of what arrived.
+    pub fn finish(&mut self, message: Message, cx: &mut Context<Self>) {
+        self.is_arriving = false;
+        // Mostly only the end is new, and what the learner sees can stay as it is.
+        let is_same = message.parts().count() == self.readers.len()
+            && message.texts().eq(self.message.texts())
+            && message.parts().zip(self.message.parts()).all(|(new, old)| {
+                matches!(
+                    (new, old),
+                    (Piece::Text(_), Piece::Text(_))
+                        | (Piece::Thinking(_), Piece::Thinking(_))
+                        | (Piece::ToolCall(_), Piece::ToolCall(_))
+                )
+            });
+        self.message = message;
+        if is_same {
+            for at in 0..self.readers.len() {
+                if let Some(reader) = &mut self.readers[at] {
+                    reader.finish();
+                    self.show(at, cx);
+                }
+            }
+        } else {
+            self.read_all(cx);
+        }
+        cx.notify();
+    }
+
+    /// Puts what a tool gave back to its call. False when the call is not in this answer.
+    pub fn take_result(&mut self, result: &Message, cx: &mut Context<Self>) -> bool {
+        let (id, _) = result.answered_call();
+        let call = self.pieces.iter_mut().flatten().find_map(|shown| match shown {
+            Shown::Tool(tool) if tool.id == id => Some(tool),
+            _ => None,
+        });
+        let Some(tool) = call else { return false };
+        tool.result = Some(result.clone());
+        cx.notify();
+        true
+    }
+
+    fn read_all(&mut self, cx: &mut Context<Self>) {
+        let results: Vec<_> = self
+            .pieces
+            .drain(..)
+            .flatten()
+            .filter_map(|shown| match shown {
+                Shown::Tool(ToolUse { result: Some(result), .. }) => Some(result),
+                _ => None,
+            })
+            .collect();
+        self.readers.clear();
+        for at in 0..self.message.parts().count() {
+            self.begin(at, cx);
+        }
+        for result in results {
+            self.take_result(&result, cx);
+        }
+    }
+
+    /// Begins with a piece of the message that is new here.
+    fn begin(&mut self, at: usize, cx: &mut Context<Self>) {
+        let Some(piece) = self.message.parts().nth(at) else { return };
+        let (reader, shown) = match piece {
+            Piece::Text(text) => {
+                let written_at = self.message.timestamp().and_then(time::format).unwrap_or_default();
+                let mut reader = openui::Reply::new(self.scope.clone(), written_at, crate::clock::local);
+                reader.push(text);
+                if !self.is_arriving {
+                    reader.finish();
+                }
+                (Some(reader), Vec::new())
+            }
+            Piece::Thinking(text) => (None, vec![Shown::Thoughts(cx.new(|cx| prose_state(text, cx)))]),
+            Piece::ToolCall(call) => {
+                let tool = ToolUse {
+                    id: call.id.to_owned().into(),
+                    name: call.name.to_owned().into(),
+                    arguments: call.arguments.clone(),
+                    result: None,
+                };
+                (None, vec![Shown::Tool(tool)])
+            }
+            _ => (None, Vec::new()),
+        };
+        self.readers.push(reader);
+        self.pieces.push(shown);
+        self.show(at, cx);
+    }
+
+    /// Brings what is shown of a text up to date. Parts that did not change stay
+    /// the same, with what the learner selected in them.
+    fn show(&mut self, at: usize, cx: &mut Context<Self>) {
+        let (Some(Some(reader)), Some(piece)) = (self.readers.get(at), self.pieces.get_mut(at)) else { return };
+        let mut before = std::mem::take(piece).into_iter();
+        let show = |part: &openui::Part| {
+            let old = before.next();
+            Some(match part {
+                openui::Part::Text(text) => match old {
+                    Some(Shown::Prose(state)) => {
+                        state.update(cx, |state, cx| set_prose(state, text, cx));
+                        Shown::Prose(state)
+                    }
+                    _ => Shown::Prose(cx.new(|cx| prose_state(text, cx))),
+                },
+                openui::Part::Activity(Activity { state: State::Ready(document), .. }) => {
+                    Shown::Activity(document.clone())
+                }
+                openui::Part::Activity(Activity { state: State::Arriving, .. }) => Shown::Arriving,
+                openui::Part::Activity(Activity { state: State::Failed(_), .. }) => Shown::Failed,
+                // Cards of older versions name saved work; the screen for that work shows them.
+                openui::Part::Tag { .. } => return None,
+            })
+        };
+        *piece = reader.parts().iter().filter_map(show).collect();
+    }
+}

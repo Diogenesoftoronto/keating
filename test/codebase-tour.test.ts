@@ -219,6 +219,9 @@ describe("which places a tour stops at", () => {
     expect(await of("Send every row to the other side of the line, so that nobody who waits there for one has to ask for it a second time.")).toBe("`sendAll`: send every row to the other side of the line");
     // What comes before the comma says nothing without the rest.
     expect(await of("Unlike the others, this gives every row to the other side of the line at once, and errors such as a closed line come back before the first of them has been sent.")).toBe("`sendAll`");
+    // Nor does a title leave out what the rest hangs on.
+    expect(await of("The flag tells the sender to stop at once, or simply to go on with the next row as if nothing at all had happened there.")).toBe("`sendAll`");
+    expect(await of("Send every row in one go to the other side of the line when somebody there says to be ready for all of them at once.")).toBe("`sendAll`");
   });
 
   test("a script beside the code is no part of the project, and a folder that much is taken from is", async () => {

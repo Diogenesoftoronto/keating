@@ -107,11 +107,11 @@ Keating finds functions, types and imports in TypeScript, JavaScript, Vue, Svelt
 | Changes | A pull request, a patch, a commit or an update, in the order that explains it, with questions about it | [`changes.ts`](../shared/codebase/changes.ts), [`change-questions.ts`](../shared/codebase/change-questions.ts) |
 | Search | Names, comments and file text, best match first | [`search.ts`](../shared/codebase/search.ts) |
 
-Whatever claims something about the code points at it. A citation is a path, a range of lines, a commit and a hash of the text, and `checkCitation` in [`cite.ts`](../shared/codebase/cite.ts) says whether it still holds. The tutor's citations go through the same check, and a wrong one is marked in its answer.
+Whatever claims something about the code points at it. A citation is a path, a range of lines, a commit and a hash of the text, and `checkCitation` in [`cite.ts`](../shared/codebase/cite.ts) says whether it still holds. The tutor's citations go through the same check, and a wrong one is marked in its answer. In a conversation that goes on after an update, the citations of earlier answers open the lines as they were then, on the forge.
 
 ### What counts as shown
 
-Lessons are practice. A checkpoint asks three to five questions that no lesson used, and you need 75 percent of them. Opening the code or asking the tutor meanwhile makes it practice too. At least twelve hours later each unit is asked about again, and only then does the course say that it stayed. The unit about making a change is the exception: it is itself where everything before is used. The rules are in [`course-progress.ts`](../web/src/keating/codebase/course-progress.ts) and [`evidence.ts`](../shared/evidence.ts). Progress hangs on ids that stay the same when a repository is read again.
+Lessons are practice. A checkpoint asks three to five questions that no lesson used, and you need 75 percent of them. Opening or searching the code, or asking the tutor meanwhile, makes it practice too. At least twelve hours later each unit is asked about again, and only then does the course say that it stayed. The unit about making a change is the exception: it is itself where everything before is used. The rules are in [`course-progress.ts`](../web/src/keating/codebase/course-progress.ts) and [`evidence.ts`](../shared/evidence.ts). Progress hangs on ids that stay the same when a repository is read again.
 
 ### Opening a repository
 

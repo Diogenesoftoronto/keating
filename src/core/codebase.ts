@@ -4,13 +4,13 @@ import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { join, relative, resolve } from "node:path";
 
 import {
-  buildChangeQuestions, buildChangeWalkthrough, buildCodebaseIndex, buildCourse, buildQuestions, buildStory, buildStoryQuestions, buildStoryUnits, buildTour, changeName, courseLessons, createHistoryReader, createRepoSource, findCourseChange, FORGES, forgeLink, isCommitName,
+  buildChangeQuestions, buildChangeWalkthrough, buildCodebaseIndex, buildCourse, buildQuestions, buildStory, buildStoryQuestions, buildStoryUnits, buildTour, changeName, CODEBASE_ANALYSER_VERSION, courseLessons, createHistoryReader, createRepoSource, findCourseChange, FORGES, forgeLink, isCommitName,
   isForge, isStoryOf, parseRepoRef, plainText, QUESTION_DIFFICULTIES, repoAddress, RepoSourceError, searchCodebase, studyTime, titleOf, titleOfSubject, validateCodebaseIndex, validateCodebaseStory, withChange,
   type BuiltIndex, type ChangeFacts, type ChangeSource, type ChangeWalkthrough, type CodebaseCourse, type CodebaseIndex, type CodebaseStory, type CodebaseTour, type FetchLike, type IndexProgress, type QuestionBank, type QuestionKind, type RepoChange, type RepoChangeRequest, type RepoDescription, type RepoRef,
   type RepoSource, type SearchResult, type SkipReason, type StoryChange,
 } from "../../shared/codebase/index.js";
 import { topicSlug } from "../../shared/pedagogy/topic-slug.js";
-import { languageName } from "../../shared/codebase/tour.js";
+import { languageName, notTakenApart } from "../../shared/codebase/tour.js";
 import { changesIn, courseToMarkdown } from "./codebase-course.js";
 import { changesToMarkdown, dayOf, lineWords, quizToMarkdown, shortId, tourToMarkdown, type PageOptions } from "./codebase-markdown.js";
 import { createLocalSource, findCommit } from "./codebase-source.js";
@@ -181,7 +181,9 @@ interface ReadOptions {
 
 async function read(cwd: string, place: Place, { ref = null, isNew = false, beside }: ReadOptions, { progress, now }: CodebaseTools): Promise<BuiltIndex> {
   const path = heldPath(cwd, place, ref);
-  const held = await readHeld(path);
+  const found = await readHeld(path);
+  // What an older Keating made of the same commit says other things. Its files are still the files.
+  const held = found?.index.analyser === CODEBASE_ANALYSER_VERSION ? found : null;
   const built = (one: Held): BuiltIndex => ({ index: one.index, repository: one.repository, files: new Map(one.files), blobs: new Map(one.blobs) });
   // A commit never changes, and a forge need not be asked twice in an hour.
   if (held && place.link && (/^[0-9a-f]{40}$/.test(ref ?? "") ? held.index.repo.sha === ref : !isNew && now() - held.at < HOUR)) return built(held);
@@ -192,7 +194,7 @@ async function read(cwd: string, place: Place, { ref = null, isNew = false, besi
       await hold(path, { ...held, at: now() });
       return built(held);
     }
-    const known = new Map([...(held ? [built(held)] : []), ...(beside ? [beside] : [])].flatMap(({ blobs, files }) => [...blobs].flatMap(([file, blob]) => files.has(file) ? [[blob, files.get(file)!] as const] : [])));
+    const known = new Map([...(found ? [built(found)] : []), ...(beside ? [beside] : [])].flatMap(({ blobs, files }) => [...blobs].flatMap(([file, blob]) => files.has(file) ? [[blob, files.get(file)!] as const] : [])));
     const result = await buildCodebaseIndex(source, {
       known, onProgress: ({ phase, filesDone, filesTotal }) => progress(filesTotal ? `${PHASES[phase]}, ${filesDone} of ${filesTotal}` : PHASES[phase]),
     });
@@ -259,7 +261,9 @@ function mixOf({ languages, lines }: CodebaseIndex["stats"]): string {
 
 function tellIndex({ stats, modules, entryPoints, files, skipped, license, repo, readme, dependencies }: CodebaseIndex, { strong, wrap }: Voice): string[] {
   const parts = modules.filter(({ kind }) => kind === "source").sort((a, b) => b.lines - a.lines || a.path.localeCompare(b.path, "en"));
-  const central = files.map((file, at) => ({ file, at })).filter(({ file }) => file.category === "source" && file.rank > 0).sort((a, b) => b.file.rank - a.file.rank || a.at - b.at).slice(0, 5);
+  const used = new Set(files.flatMap(({ imports }) => imports.map(({ to }) => to)));
+  const unread = notTakenApart({ stats });
+  const central = files.map((file, at) => ({ file, at })).filter(({ file, at }) => file.category === "source" && used.has(at)).sort((a, b) => b.file.rank - a.file.rank || a.at - b.at).slice(0, 5);
   /** A name, and what there is to say about it on the lines below. */
   const row = (name: string, about: string) => [`  ${plainText(name)}`, ...(about ? wrap(about, "    ") : [])];
   return [
@@ -267,6 +271,7 @@ function tellIndex({ stats, modules, entryPoints, files, skipped, license, repo,
     ...(readme?.summary ? wrap(readme.summary) : []),
     "", ...wrap(`${stateOf(repo)}. ${license?.spdx ? `Licence: ${license.spdx}.` : license ? `Its licence is in ${license.path}.` : repo.subpath ? "" : "It names no licence."}`),
     ...wrap(`${counted(stats.analysedFiles, "file")} with ${counted(stats.lines, "line")} of code and tests${stats.languages.length ? `, ${mixOf(stats)}` : ""}.`),
+    ...(unread ? wrap(`Keating cannot take ${unread} apart yet. It finds text in these files, but it does not know what they hold or what they use.`) : []),
     ...(entryPoints.length ? ["", strong("Where it starts"), ...entryPoints.slice(0, 5).flatMap(({ file, line, reason }) => row(`${files[file]!.path}${line ? `:${line}` : ""}`, reason))] : []),
     ...(parts.length ? ["", strong("What it is made of"), ...parts.slice(0, MOST_PARTS).flatMap(({ path, purpose, files: count }) => row(`${path === "." ? "the top folder" : path} (${counted(count, "file")})`, purpose))] : []),
     ...(parts.length > MOST_PARTS ? [`  And ${counted(parts.length - MOST_PARTS, "smaller part")}.`] : []),
@@ -428,6 +433,9 @@ async function storyAtHand(built: BuiltIndex, { folder }: Place, out: string, op
 
 type Run = (context: { cwd: string; place: Place; rest: readonly string[]; options: Options; tools: CodebaseTools; voice: Voice }) => Promise<void>;
 
+/** Why there may be so little to say about a repository. */
+const unreadIn = ({ index }: BuiltIndex): string => { const name = notTakenApart(index); return name ? ` Most of it is ${name}, and that is not among the languages it can read yet.` : ""; };
+
 /** A path as seen from here, or all of it when it is somewhere else. */
 const shown = (cwd: string, path: string) => { const near = relative(cwd, path); return /^\.\.(?:[\\/]|$)/.test(near) ? path : near; };
 const again = (command: string, name: string) => `keating codebase ${command} ${/^[\w./:@#~+-]+$/.test(name) ? name : JSON.stringify(name)}`;
@@ -444,6 +452,7 @@ const RUN: Readonly<Record<Command, Run>> = {
     const built = await read(cwd, place, { ref: options.ref }, tools);
     const tour = buildTour(built.index, built.files);
     if (options.json) return tools.say(JSON.stringify(tour));
+    if (!tour.stops.length) throw new Error(`There is nothing in ${place.name} to stop at on a tour.${unreadIn(built)}`);
     const [saved] = await save(folderFor(cwd, built.index, options.out), { "tour.md": tourToMarkdown(tour, built.index, pageOptions(built)) });
     for (const line of tellTour(tour, built.index, voice)) tools.say(line);
     tools.say(`\nWith the code of every stop: ${shown(cwd, saved!)}`);
@@ -453,7 +462,7 @@ const RUN: Readonly<Record<Command, Run>> = {
     const built = await read(cwd, place, { ref: options.ref }, tools);
     const bank = buildQuestions(built.index, built.files, { count, seed, ...(kind ? { kinds: [kind] } : {}), tour: buildTour(built.index, built.files) });
     if (options.json) return tools.say(JSON.stringify(bank));
-    if (!bank.questions.length) throw new Error(`There is too little code in ${place.name} to ask ${kind ? "questions of this kind" : "anything"} about it.`);
+    if (!bank.questions.length) throw new Error(`There is too little code in ${place.name} that Keating can take apart to ask ${kind ? "questions of this kind" : "anything"} about it.${unreadIn(built)}`);
     const [page, data] = await save(folderFor(cwd, built.index, options.out), { "quiz.md": quizToMarkdown(bank, pageOptions(built)), "quiz.json": `${JSON.stringify(bank, null, 2)}\n` });
     tools.say(voice.strong(`${counted(bank.questions.length, "question")} about ${built.index.repo.name}: ${tallied(bank)}`));
     tools.say(`${stateOf(built.index.repo)}.\n\nThe questions, with all answers at the end: ${shown(cwd, page!)}\nThe same as data: ${shown(cwd, data!)}`);
@@ -469,7 +478,7 @@ const RUN: Readonly<Record<Command, Run>> = {
     const told = story && { story, units: buildStoryUnits(story, index, buildStoryQuestions(story, index, { seed }), files) };
     const { course, history, trouble } = await withRealChange(buildCourse(index, files, { tour, seed, questions: buildQuestions(index, files, { tour, seed }), ...told }), built, place, options, tools);
     if (options.json) return tools.say(JSON.stringify(course));
-    if (!course.units.some(({ kind }) => kind !== "story")) throw new Error(`There is too little code in ${place.name} for a course. ${again("tour", place.name)} shows what there is.`);
+    if (!course.units.some(({ kind }) => kind !== "story")) throw new Error(`There is too little code in ${place.name} that Keating can take apart for a course.${unreadIn(built)} ${again("tour", place.name)} shows what there is.`);
     const commit = (sha: string) => { const page = place.link && forgeLink(built.repository, { commit: sha }); return page ? `[commit \`${shortId(sha)}\`](${page})` : `\`git show ${shortId(sha)}\``; };
     const [page, data] = await save(out, { "course.md": courseToMarkdown(course, built, { ...pageOptions(built), commit, history }), "course.json": `${JSON.stringify(course, null, 2)}\n` });
     for (const line of tellCourse(course, index, voice)) tools.say(line);

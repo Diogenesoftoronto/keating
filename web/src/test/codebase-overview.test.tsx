@@ -16,7 +16,7 @@ import { placeIn } from "../keating/codebase/course-place";
 import { courseStanding, emptyCourse, withActivity } from "../keating/codebase/course-progress";
 import { emptyProgress } from "../keating/codebase/progress";
 import type { SavedCodebase } from "../keating/codebase/store";
-import { chapterAt, momentsIn, partsChanged, people, peopleAround, peopleIn, placeOf, questionIn, streamPath, streamsOf, streamWidth, ticksOf } from "../keating/codebase/story";
+import { chapterAt, momentsIn, partsChanged, people, peopleAround, peopleIn, placeOf, rolesOf, questionIn, streamPath, streamsOf, streamWidth, ticksOf } from "../keating/codebase/story";
 import { BANK, INDEX, SHA, TOUR } from "./fixtures/codebase";
 import { STORY, WHY } from "./fixtures/codebase-story";
 import { jotter } from "./fixtures/jotter";
@@ -138,6 +138,14 @@ describe("parts, people and questions", () => {
 		const { around, earlier } = peopleAround({ ...STORY, people: [...STORY.people, keeper] });
 		expect(around).toContain(keeper);
 		expect(earlier).not.toContain(keeper);
+		expect(rolesOf(STORY, keeper)).toEqual(["looks after it"]);
+	});
+
+	test("what somebody did who has left is told as past", () => {
+		const gone: StoryPerson = { ...STORY.people[0]!, id: "ada", name: "Ada Quill", roles: ["started", "maintains", "writes"], latest: STORY.coverage.from };
+		const story = { ...STORY, people: [...STORY.people, gone] };
+		expect(peopleAround(story).earlier).toContain(gone);
+		expect(rolesOf(story, gone)).toEqual(["started it", "looked after it", "wrote code"]);
 	});
 
 	test("a chapter is checked with a question about something written in it", () => {

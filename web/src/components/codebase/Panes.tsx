@@ -16,7 +16,7 @@ export function Panes({ view, side, sideLabel = "Contents", main, margin }: { vi
 			<Button size="sm" className="cb-side-open" glyph="menu" onClick={() => setOpen(true)}>{sideLabel}</Button>
 			<Sheet open={open} onClose={() => setOpen(false)} title={sideLabel} className="cb-side-sheet"><div onClick={(event) => { if ((event.target as HTMLElement).closest(CHOICES)) setOpen(false); }}>{open && side}</div></Sheet>
 		</>)}
-		<main className="cb-main">{main}</main>
+		<main className="cb-main" tabIndex={-1}>{main}</main>
 		{margin && <aside className="cb-margin">{margin}</aside>}
 	</div>;
 }

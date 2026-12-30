@@ -88,3 +88,16 @@ test("cards of one repository gather in one deck, and a card kept twice stays wh
 	expect(await keptCards(repo)).toEqual(new Set([...first!.cards, ...second!.cards].map((card) => card.id)));
 	expect((await storage.getDecks(topicOf(repo))).length).toBe(1);
 });
+
+test("two questions of a checkpoint with the same words keep an answer and a credit each", async () => {
+	const repo = repository("twice");
+	const { course } = await jotter();
+	const [unit] = course.units as [CourseUnit];
+	const { next: { set } } = unitStanding(undefined, unit);
+	const asked = set.activities.find((one) => one.kind === "question")!;
+	const twice = { ...set, activities: ["one", "two"].map((id) => ({ ...asked, id })) };
+	await recordCheckpoint(repo, twice, { set: set.id, purpose: "show", at: NOW, endedAt: NOW + 1, credits: { one: 0, two: 1 } }, { one: "src/cli.ts", two: "src/format.ts" });
+	const [result] = await (await kept()).getQuizResults(topicOf(repo));
+	expect(Object.values(result!.answers!).sort()).toEqual(["src/cli.ts", "src/format.ts"]);
+	expect(Object.values(result!.partialCredits!).sort()).toEqual([0, 1]);
+});

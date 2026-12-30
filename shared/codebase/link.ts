@@ -1,7 +1,7 @@
 /** Connects analysed files: which depends on which, by what names, and which tests exercise which source. */
 import type { Analysis } from "./analyse/index.js";
 import type { ImportedName, ImportFact } from "./analyse/source-text.js";
-import { baseName, directoryOf, isExamplePath } from "./classify.js";
+import { baseName, directoryOf } from "./classify.js";
 import { components } from "./graph.js";
 import { lineAt } from "./lex.js";
 import type { Resolver } from "./resolve.js";
@@ -11,6 +11,8 @@ export interface LinkFile {
   path: string;
   category: AnalysedCategory;
   analysis: Analysis;
+  /** Shows, measures or documents the project, and is no part of it. */
+  isExample?: boolean;
 }
 
 export interface Links {
@@ -434,7 +436,7 @@ function subject(path: string): string {
 
 /** For each test, the source files it exercises: those named like it first, then those it takes the most names from. */
 function coverage(files: readonly LinkFile[], edges: ReadonlyArray<readonly FileEdge[]>, reaches: ReadonlyArray<ReadonlyMap<number, number>>): number[][] {
-  const isSubject = (at: number) => files[at]!.category === "source" && !isExamplePath(files[at]!.path);
+  const isSubject = (at: number) => files[at]!.category === "source" && !files[at]!.isExample;
   const named = new Map<string, number[]>();
   files.forEach(({ path, analysis }, at) => {
     if (!isSubject(at) || !analysis.masked) return;

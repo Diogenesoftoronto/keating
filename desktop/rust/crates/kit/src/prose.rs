@@ -7,11 +7,21 @@ use gpui::{
     px, relative,
 };
 
-use crate::{ActiveLook as _, dress::SEMIBOLD, look::rem};
+use crate::{
+    ActiveLook as _,
+    dress::SEMIBOLD,
+    look::rem,
+    maths::{self, with_dollars},
+};
 
-/// Keeps one text. Add what arrives with `push_str`, replace everything with `set_text`.
+/// Keeps one text. While it arrives, give the whole of it to [`set_prose`] each time.
 pub fn prose_state(markdown: &str, cx: &mut Context<TextViewState>) -> TextViewState {
-    TextViewState::markdown(markdown, cx).selectable(true)
+    TextViewState::markdown(&with_dollars(markdown), cx).selectable(true)
+}
+
+/// Changes the text. What was there before stays as it is, with what the learner selected in it.
+pub fn set_prose(state: &mut TextViewState, markdown: &str, cx: &mut Context<TextViewState>) {
+    state.set_text(&with_dollars(markdown), cx);
 }
 
 /// Shows a text that may change. For one that never does, `still_prose` needs no state.
@@ -21,6 +31,11 @@ pub fn prose(text: &Entity<TextViewState>, cx: &App) -> TextView {
 
 /// Shows a finished text. The id must be its own, for the selection.
 pub fn still_prose(id: impl Into<gpui::ElementId>, markdown: impl Into<SharedString>, cx: &App) -> TextView {
+    let markdown = markdown.into();
+    let markdown = match with_dollars(&markdown) {
+        std::borrow::Cow::Borrowed(_) => markdown.clone(),
+        std::borrow::Cow::Owned(changed) => changed.into(),
+    };
     dress(TextView::markdown(id, markdown).selectable(true), cx)
 }
 
@@ -56,5 +71,10 @@ fn dress(view: TextView, cx: &App) -> TextView {
         .with_table_row_hover(of.wash)
         .with_blockquote_style(refine().border_l_2().border_color(of.green).text_color(of.ink_soft).italic())
         .with_dark(look.is_dark());
-    view.style(style).font_family(look.fonts.ui.clone()).text_size(rem(0.7212)).line_height(relative(1.62))
+    view.style(style)
+        .plugin(maths::Inline)
+        .plugin(maths::Block)
+        .font_family(look.fonts.ui.clone())
+        .text_size(rem(0.7212))
+        .line_height(relative(1.62))
 }

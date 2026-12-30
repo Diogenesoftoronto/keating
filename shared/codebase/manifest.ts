@@ -22,6 +22,8 @@ export interface Manifest extends PackageManifest {
   /** package.json only: the `exports` and `imports` fields as written. */
   exports?: unknown;
   imports?: unknown;
+  /** Cargo.toml only: the crates it depends on, as code spells them. */
+  crates?: string[];
 }
 
 type Table = Record<string, unknown>;
@@ -194,8 +196,9 @@ function readCargo(text: string): Omit<Manifest, "path" | "kind" | "dir"> {
   const name = asText(own.name);
   const bins = Array.isArray(toml.bin) ? toml.bin.filter(isTable) : [];
   const lib = asText(tableAt(toml, "lib").path);
+  const crates = [toml, ...Object.values(tableAt(toml, "target"))].flatMap((from) => ["dependencies", "dev-dependencies", "build-dependencies"].flatMap((list) => Object.keys(tableAt(from, list))));
   return {
-    name, description: asText(own.description),
+    name, description: asText(own.description), crates: crates.map((crate) => crate.replace(/-/g, "_")),
     entries: [
       ...bins.flatMap((bin): DeclaredEntry[] => { const binName = asText(bin.name) ?? name ?? "main"; return [{ kind: "bin", name: binName, target: asText(bin.path) ?? `src/bin/${binName}.rs` }]; }),
       ...(lib ? [{ kind: "exports" as const, name: name ?? "lib", target: lib }] : []),

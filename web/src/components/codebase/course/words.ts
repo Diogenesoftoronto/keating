@@ -1,4 +1,4 @@
-import type { CheckpointSet, CodeActivity, QuestionKind } from "../../../../../shared/codebase/index.js";
+import type { CodeActivity, QuestionKind } from "../../../../../shared/codebase/index.js";
 import { isRecalled, type UnitStanding } from "../../../keating/codebase/course-progress";
 import { withoutCodeSpans } from "../../lesson/CodeSpans";
 import { plural } from "../labels";
@@ -61,8 +61,8 @@ export function unitWords({ unit, open, shownAt, recalledAt, lessons, next, miss
 export const isUntouched = ({ open, shownAt, misses, lessons }: UnitStanding): boolean => !open && shownAt === undefined && !misses && lessons.every((lesson) => !lesson.done);
 
 /** "5 of 6 right", with half credit told as it is. */
-export function scoreWords(credits: Readonly<Record<string, number>>, set?: CheckpointSet): string {
-	const all = set ? set.activities.map((activity) => credits[activity.id] ?? 0) : Object.values(credits);
+export function scoreWords(credits: Readonly<Record<string, number>>): string {
+	const all = Object.values(credits);
 	const right = all.filter((credit) => credit >= 1).length;
 	const partly = all.filter((credit) => credit > 0 && credit < 1).length;
 	return `${right} of ${all.length} right${partly ? `, ${partly} partly` : ""}`;

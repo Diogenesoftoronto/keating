@@ -28,6 +28,7 @@
 .cb-find { display: flex; align-items: center; gap: 1.2rem; min-height: 1.3462rem; padding: 0 .24rem 0 .48rem; border: 1px solid var(--line); border-radius: .1923rem; background: var(--card); color: var(--ink-soft); font: .5529rem/1 var(--font-ui); cursor: pointer; }
 .cb-find:hover { border-color: var(--ink); color: var(--ink); }
 .cb .cb-find-small { display: none; }
+.cb-unkept { flex: none; padding: .4rem .82rem; border-block-end: 1px solid var(--line); border-inline-start: 2px solid var(--destructive); background: var(--paper-deep); }
 .cb-work { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
 .cb-work[data-asking] { grid-template-columns: minmax(0, 1fr) clamp(17rem, 30vw, 25rem); }
 .cb-panes { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; min-height: 0; }
@@ -40,6 +41,7 @@
 .cb-side { border-right: 1px solid var(--line); }
 .cb-margin { border-left: 1px solid var(--line); }
 .cb-main { display: flex; flex-direction: column; overflow: hidden; }
+:is(.cb-main, .cb-ask):focus-visible { outline: 2px solid var(--green-deep); outline-offset: -2px; }
 .cb-panes:is([data-view=practice], [data-view=about]) .cb-main, .cb-panes[data-view=changes]:not([data-margin]) .cb-main { overflow: auto; }
 .cb-panes[data-view=practice] .cb-margin { overflow: hidden; display: flex; flex-direction: column; }
 .cb-side-open { position: absolute; top: .34rem; left: .4rem; z-index: 3; }
@@ -115,7 +117,7 @@ button.cb-n:hover { color: var(--ink); text-decoration: underline; }
 .cb-signature { padding: .24rem .34rem; background: var(--paper-deep); border-radius: 3px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .cb-card small { color: var(--k-ink-faint); }
 .cb-card .k-button { justify-self: start; }
-.cb-picked { flex: none; display: flex; align-items: center; gap: .34rem; padding: .34rem .58rem; border-top: 1px solid var(--line); background: var(--paper); font: .5529rem/1.4 var(--mono-body); }
+.cb-picked { flex: none; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: .34rem; padding: .34rem .58rem; border-top: 1px solid var(--line); background: var(--paper); font: .5529rem/1.4 var(--mono-body); }
 .cb-picked > span { margin-inline-end: auto; }
 .cb-problem { padding: 1rem; color: var(--ink-soft); }
 .cb-question > .cb-problem { padding: 0; }

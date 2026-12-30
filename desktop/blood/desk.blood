@@ -1,0 +1,300 @@
+/// Reading a codebase: where in it a learner is, how they came there, and what follows when they go on.
+namespace keating
+
+/// Folders that are offered again.
+const MAX_RECENT: u64 = 6
+/// Room for a level of the map.
+const MAP_WIDTH: u64 = 880
+const MAP_HEIGHT: u64 = 420
+/// What goes with a question about a whole file. A provider refuses much more, and nobody means all of it.
+const MAX_LINES_ASKED: u64 = 600
+const MAX_BYTES_ASKED: u64 = 48_000
+
+/// A place in a codebase that a learner can be at, and go back to.
+@derive(Eq, Show)
+pub enum Spot {
+    Overview,
+    /// A level of the map. The outermost one has no name.
+    Map { id: str },
+    File { place: CodePlace },
+    /// A stop of the tour.
+    Stop { at: u64 },
+    Search { query: str },
+}
+
+/// What a learner can want of a codebase.
+pub enum CodeWish {
+    /// Show where they were last.
+    Show,
+    /// Let the system ask which folder.
+    Choose,
+    Open { directory: str },
+    /// Put this codebase away, to choose another one.
+    Leave,
+    Go { to: Spot },
+    Back,
+    /// Mark lines of the file on the screen.
+    Mark,
+    /// Let the next question start a lesson of its own.
+    Apart,
+    Ask,
+}
+
+/// Everything that is known of the codebase in front of the learner.
+pub struct Desk {
+    /// Folders that were open before, the last one first.
+    recent: Vec<str>,
+    /// The number of the codebase, and its folder.
+    priv number: u64,
+    directory: str,
+    /// How many files of how many are read, while a folder is being opened.
+    reading: Option<(u64, u64)>,
+    codebase: Option<Codebase>,
+    spot: Spot,
+    before: Vec<Spot>,
+    /// Where the learner wants to be, while the reader looks it up, and whether they can come back from there.
+    priv coming: Option<(Spot, bool)>,
+    /// The whole codebase on the map, and the level that was looked at last.
+    whole: Option<CodeMap>,
+    map: Option<CodeMap>,
+    file: Option<CodeFile>,
+    found: Vec<CodeFind>,
+    /// The lines that the learner has marked, 0 for none.
+    marked: (u64, u64),
+    /// The lesson that questions go to, empty when the next one starts a lesson.
+    lesson: str,
+    problem: str,
+}
+
+pub fn Desk.new(recent: Vec<str>) -> Desk {
+    Desk {
+        recent: recent.clone(), number: 0, directory: "", reading: .None, codebase: .None, spot: .Overview, before: [], coming: .None, whole: .None, map: .None, file: .None, found: [],
+        marked: (0, 0), lesson: "", problem: "",
+    }
+}
+
+/// The stop of the tour that the learner is at.
+pub fn Desk.stop(d: Desk) -> Option<CodeStop> {
+    let .Stop { at } = d.spot else { return .None }
+    let .Some(codebase) = d.codebase else { return .None }
+    if at < codebase.tour.len() { .Some(codebase.tour[at].clone()) } else { .None }
+}
+
+/// The place in a file that the learner looks at. `.None` on every other page.
+pub fn Desk.place(d: Desk) -> Option<CodePlace> {
+    match d.spot {
+        .File { place } => .Some(place.clone()),
+        .Stop { .. } => .Some(d.stop()?.place.clone()),
+        _ => .None,
+    }
+}
+
+/// The lines that a question is about: those that are marked, or else those that are lit.
+pub fn Desk.subject(d: Desk) -> Option<CodePlace> {
+    let place = d.place()?
+    if d.marked.0 > 0 { return .Some(CodePlace { path: place.path.clone(), first: d.marked.0, last: d.marked.1 }) }
+    .Some(place)
+}
+
+/// Lines of the file on the screen with their numbers, as they go with a question, and the place they are from.
+priv fn Desk.excerpt(d: Desk) -> Option<(CodePlace, str)> {
+    let subject = d.subject()?
+    let .Some(file) = d.file else { return .None }
+    let first = std.num.max(subject.first, 1)
+    let last = if subject.first == 0 { file.lines } else { subject.last }
+    let lines: Vec<str> = []
+    let size: u64 = 0
+    for line in file.excerpt(first, std.num.min(last, first + MAX_LINES_ASKED - 1)).split("\n") {
+        size += line.len()
+        if size > MAX_BYTES_ASKED && !lines.is_empty() { break }
+        lines.push("${first + lines.len()}  ${cut_to(line, MAX_BYTES_ASKED)}")
+    }
+    let to = first + lines.len() - 1
+    .Some((if subject.first == 0 && to >= file.lines { subject } else { CodePlace { path: subject.path.clone(), first, last: to } }, std.text.join(lines, "\n")))
+}
+
+priv fn CodeBox.in_words(b: CodeBox) -> str {
+    let size = if b.is_file { counted(b.lines, "line") } else { counted(b.files, "file") }
+    "- `${if b.path.is_empty() { b.name.clone() } else { b.path.clone() }}` ($size)${if b.purpose.is_empty() { "" } else { ": ${b.purpose}" }}"
+}
+
+/// What Keating has found out by itself, for a tutor who is asked about the codebase or a part of it.
+priv fn Desk.facts(d: Desk) -> Option<(str, str)> {
+    let .Some(codebase) = d.codebase else { return .None }
+    let .Some(map) = (if d.spot is .Map { .. } { d.map.clone() } else { d.whole.clone() }) else { return .None }
+    let all: Vec<str> = ["${codebase.title}: ${counted(codebase.files, "file")}, ${counted(codebase.lines, "line")}, mostly ${std.text.join(codebase.languages, ", ")}."]
+    if !codebase.summary.is_empty() { all.push(codebase.summary.clone()) }
+    for door in codebase.doors { all.push("It starts at `${door.place.address()}`. ${door.reason}") }
+    if !map.here.path.is_empty() { all.push("This is about `${map.here.path}`. ${map.here.purpose}") }
+    if !map.caption.is_empty() { all.push(map.caption.clone()) }
+    all.push("Its parts, those that use others first:")
+    for one in map.boxes { all.push(one.in_words()) }
+    for one in map.beside { all.push(one.in_words()) }
+    if !map.uses.is_empty() { all.push("It uses, elsewhere in the codebase: ${std.text.join([one.path.clone() for one in map.uses], ", ")}.") }
+    if !map.used_by.is_empty() { all.push("It is used by: ${std.text.join([one.path.clone() for one in map.used_by], ", ")}.") }
+    .Some(("Map of ${if map.here.path.is_empty() { codebase.name.clone() } else { map.here.path.clone() }}", std.text.join(all, "\n")))
+}
+
+// ---- Going from place to place ----
+
+priv fn App.ask_reader(a: App, what: CodeAsk, params: str) -> Act { .Read { order: .Ask { codebase: a.desk.number, what, params: params.clone() } } }
+
+priv fn App.ask_map(a: App, id: str) -> Act { a.ask_reader(.Map, "{\"id\":${json_text(id)},\"width\":$MAP_WIDTH,\"height\":$MAP_HEIGHT}") }
+
+/// Goes to a spot, at once when everything for it is there, and otherwise as soon as the reader has found it.
+priv fn App.go(mut a: App, to: Spot, returns: bool) -> Vec<Act> {
+    let .Some(codebase) = a.desk.codebase else { return [] }
+    a.desk.problem = ""
+    a.desk.coming = .Some((to.clone(), returns))
+    let path: str = match to {
+        .Overview => return a.arrive(),
+        .Map { id } => {
+            if a.desk.map is .Some(map) { if map.here.id == id { return a.arrive() } }
+            return [a.ask_map(id)]
+        },
+        .Search { query } => return [a.ask_reader(.Search, "{\"query\":${json_text(query)}}")],
+        .File { place } => place.path.clone(),
+        .Stop { at } => {
+            if at >= codebase.tour.len() { return [] }
+            codebase.tour[at].place.path.clone()
+        },
+    }
+    if a.desk.file is .Some(file) { if file.path == path { return a.arrive() } }
+    [a.ask_reader(.File, "{\"path\":${json_text(path)}}")]
+}
+
+/// The spot that the learner wants to be at can be shown now.
+priv fn App.arrive(mut a: App) -> Vec<Act> {
+    let .Some((to, returns)) = std.mem.replace(mut a.desk.coming, .None) else { return [] }
+    let same_file = a.desk.place() is .Some(old) && a.desk.file is .Some(file) && old.path == file.path
+    if returns && a.desk.spot != to { a.desk.before.push(a.desk.spot.clone()) }
+    a.desk.spot = to
+    let .Some(place) = a.desk.place() else { return [a.desk.first_part()] }
+    if !same_file { a.desk.marked = (0, 0) }
+    let key = "code:${place.path}"
+    // Lines that are lit already may have been scrolled away.
+    if place.first > 0 && a.desk.marked.0 == 0 { [.Focus { key: key.clone() }, .Reveal { key }] } else { [.Focus { key }] }
+}
+
+/// Puts the keyboard where a page begins.
+priv fn Desk.first_part(d: Desk) -> Act {
+    let key: str = match d.spot {
+        .Map { .. } => if d.map is .Some(map) { if map.boxes.is_empty() { "" } else { map.boxes[0].id.clone() } } else { "" },
+        .Search { .. } => "find0",
+        _ => "tour",
+    }
+    .Focus { key }
+}
+
+/// Where a learner with this codebase can start.
+pub fn App.open_codebase(mut a: App, directory: str) -> Vec<Act> {
+    let folder = directory.trim()
+    if folder.is_empty() { return [] }
+    a.fields.insert("code-ask", "")
+    a.fields.insert("code-search", "")
+    let number = a.desk.number + 1
+    a.desk = Desk { number, directory: folder.clone(), reading: .Some((0, 0)), ..Desk.new(a.desk.recent) }
+    [.Read { order: .Open { codebase: number, directory: folder } }]
+}
+
+pub fn App.on_code_wish(mut a: App, move wish: CodeWish, moment: Moment) -> Vec<Act> {
+    match move wish {
+        .Show => {
+            a.page = .Code
+            a.dropping = ""
+            if a.desk.codebase.is_none() { [.Focus { key: "folder" }] } else { [] }
+        },
+        .Choose => [.ChooseFolder],
+        .Open { directory } => a.open_codebase(directory),
+        .Leave => {
+            let number = a.desk.number + 1
+            a.desk = Desk { number, ..Desk.new(a.desk.recent) }
+            [.StopReading { codebase: number }, .Focus { key: "folder" }]
+        },
+        .Go { to } => {
+            a.page = .Code
+            if a.desk.codebase.is_none() { a.desk.problem = "Open the folder with this code first." }
+            a.go(to, true)
+        },
+        .Back => {
+            let .Some(last) = (try a.desk.before.pop()).ok() else { return [] }
+            a.go(last, false)
+        },
+        .Mark => [],
+        .Apart => {
+            a.desk.lesson = ""
+            [.Focus { key: "code-ask" }]
+        },
+        .Ask => a.ask_about_code(moment),
+    }
+}
+
+/// Enter in the field of a search, or of a folder.
+pub fn App.search_code(mut a: App) -> Vec<Act> {
+    let query = a.field("code-search").trim()
+    if query.is_empty() { [] } else { a.go(.Search { query }, !(a.desk.spot is .Search { .. })) }
+}
+
+/// Sends a question with the lines it is about. They are marked as something quoted: strangers may have written them.
+pub fn App.ask_about_code(mut a: App, moment: Moment) -> Vec<Act> {
+    let words = a.field("code-ask").trim()
+    if words.is_empty() || !a.ready { return [] }
+    if a.current_model().is_none() { return a.want_key(" Your question stays where it is.") }
+    let file: Option<str> = if a.desk.excerpt() is .Some((place, lines)) { .Some(attachment(place.address(), SOURCE_TYPE, lines)) }
+        else if a.desk.facts() is .Some((name, facts)) { .Some(attachment(name, "text/markdown", facts)) } else { .None }
+    let lesson = if a.lessons.contains_str(a.desk.lesson) { a.desk.lesson.clone() } else { "" }
+    if a.reply_in(lesson).is_some() { return [] }
+    a.fields.insert("code-ask", "")
+    let acts = a.say(lesson, if file is .Some(shown) { "$shown\n$words" } else { words }, moment)
+    a.desk.lesson = a.open.clone()
+    a.page = .Lesson
+    acts.push(.Focus { key: "ask" })
+    acts
+}
+
+/// What to do about something the reader said.
+pub fn App.on_code_news(mut a: App, codebase: u64, move what: CodeNews) -> Vec<Act> {
+    // A folder that was put away may still have been answered for.
+    if codebase != a.desk.number { return [] }
+    match move what {
+        .Reading { done, total } => {
+            a.desk.reading = .Some((done, total))
+            []
+        },
+        .Opened { codebase: found } => {
+            a.desk.reading = .None
+            a.desk.directory = found.directory.clone()
+            a.desk.recent.retain { one => one != found.directory }
+            let _ = a.desk.recent.insert(0, found.directory.clone()) ?? ()
+            a.desk.recent.truncate(MAX_RECENT)
+            a.desk.codebase = .Some(found)
+            [a.ask_map(""), .Remember, .Announce { text: "The codebase is open." }, a.desk.first_part()]
+        },
+        .Map { map } => {
+            if map.here.id.is_empty() { a.desk.whole = .Some(map.clone()) }
+            let wanted = if a.desk.coming is .Some((.Map { id }, _)) { id == map.here.id } else { false }
+            a.desk.map = .Some(map)
+            if wanted { a.arrive() } else { [] }
+        },
+        .File { file } => {
+            let wanted: Option<str> = match a.desk.coming {
+                .Some((.File { place }, _)) => .Some(place.path.clone()),
+                .Some((.Stop { at }, _)) => if a.desk.codebase is .Some(own) { .Some(own.tour[at].place.path.clone()) } else { .None },
+                _ => .None,
+            }
+            if wanted != .Some(file.path.clone()) { return [] }
+            a.desk.file = .Some(file)
+            a.arrive()
+        },
+        .Found { places } => {
+            a.desk.found = places
+            if a.desk.coming is .Some((.Search { .. }, _)) { a.arrive() } else { [] }
+        },
+        .Failed { problem } => {
+            a.desk.reading = .None
+            a.desk.coming = .None
+            a.desk.problem = if problem.is_empty() { "Keating's reader stopped before it was done. Try again." } else { problem }
+            if a.desk.codebase.is_none() { [.Focus { key: "folder" }] } else { [] }
+        },
+    }
+}

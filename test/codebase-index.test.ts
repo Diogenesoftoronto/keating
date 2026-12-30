@@ -6,6 +6,7 @@ import { carriedFrom, components, cyclesOf, layersOf, pathsFrom, rankFiles, type
 import { shortHash, utf8Length } from "../shared/codebase/hash.js";
 import { directoryNotes } from "../shared/codebase/modules.js";
 import { createMemorySource, RepoSourceError, type RepoSource } from "../shared/codebase/source.js";
+import { buildTour } from "../shared/codebase/tour.js";
 import type { CodebaseIndex, IndexProgress } from "../shared/codebase/types.js";
 import { validateCodebaseIndex } from "../shared/codebase/validate.js";
 import { NOTES } from "./fixtures/codebase/notes-repository.js";
@@ -141,6 +142,26 @@ describe("reading", () => {
     expect(index.files.map(({ path }) => path)).toEqual(["src/a.ts", "src/talk.ts"]);
     expect(index.stats).toMatchObject({ listedFiles: 9, analysedFiles: 2 });
   });
+
+  test("a folder called like build output is read when somebody wrote what is in it", async () => {
+    const read = async (files: Record<string, string>, subpath = "") => (await buildCodebaseIndex(createMemorySource({ name: "odd", files, subpath }))).index.files.map(({ path }) => path);
+    expect(await read({ "coverage/__init__.py": "from .control import run\n", "coverage/control.py": "def run():\n    return 1\n" })).toEqual(["coverage/__init__.py", "coverage/control.py"]);
+    expect(await read({ "src/a.ts": "export const a = 1;\n", "coverage/lcov-report/sorter.js": "var a;\n", "coverage/block.js": "var b;\n", "out/a.js": "var a = 1;\n", "target/debug/build.rs": "fn main() {}\n" })).toEqual(["src/a.ts"]);
+    expect(await read({ "out/a.js": "var a = 1;\n", "src/a.ts": "export const a = 1;\n" }, "out")).toEqual(["out/a.js"]);
+  });
+
+  test("a folder of examples can be learned when it is asked for, or when it is all there is", async () => {
+    const todo = { "README.md": "# Demo\n\nShows how it is done.\n", "examples/todo/index.ts": "import { add } from \"./store.js\";\nexport function run(x: number) {\n  return add(x);\n}\n", "examples/todo/store.ts": "/** Adds one to a number. */\nexport function add(count: number) {\n  return count + 1;\n}\n" };
+    for (const input of [{ files: { ...todo, "src/lib.ts": "export const a = 1;\n" }, subpath: "examples/todo" }, { files: todo }]) {
+      const { index, files } = await buildCodebaseIndex(createMemorySource({ name: "demo", ...input }));
+      expect(index.entryPoints.map(({ file }) => index.files[file]!.path)).toEqual(["examples/todo/index.ts"]);
+      expect(index.modules.filter(({ kind }) => kind === "source").map(({ path }) => path)).toEqual(["examples/todo"]);
+      expect(buildTour(index, files).stops.map(({ path }) => path)).toContain("examples/todo/store.ts");
+    }
+    // Beside code of its own it shows that code.
+    const { index } = await buildCodebaseIndex(createMemorySource({ name: "demo", files: { ...todo, "src/lib.ts": "export const a = 1;\n" } }));
+    expect(index.modules.map(({ kind, path }) => `${kind} ${path}`).sort()).toContain("example examples");
+  });
 });
 
 describe("a repository larger than the budget", () => {
@@ -227,6 +248,16 @@ describe("what files say about each other", () => {
     expect(named(index, file(index, "tool/bin/run.js").imports.map(({ to }) => to))).toEqual(["tool/src/main.ts"]);
     // Examples show the project in use, so they come last.
     expect(index.files[index.entryPoints.at(-1)!.file]!.path).toBe("examples/demo.py");
+  });
+
+  test("a Rust file with a `fn main` is a program only where Cargo builds one", async () => {
+    const main = "fn main() {\n    println!(\"on\");\n}\n";
+    const entries = async (files: Record<string, string>) => { const { index } = await buildCodebaseIndex(createMemorySource({ files, name: "punct" })); return index.entryPoints.map(({ file, kind }) => `${kind} ${index.files[file]!.path}`).sort(); };
+    const crate = { "Cargo.toml": "[package]\nname = \"punct\"\nversion = \"0.1.0\"\n", "src/lib.rs": "/// Reads one sign.\npub fn read(text: &str) -> usize {\n    text.len()\n}\n" };
+    expect(await entries({ ...crate, "try_new_things.rs": main, "src/bin/show.rs": main })).toEqual(["exports src/lib.rs", "main-function src/bin/show.rs"]);
+    expect(await entries({ ...crate, "Cargo.toml": `${crate["Cargo.toml"]}\n[[bin]]\nname = \"tool\"\npath = \"tool/start.rs\"\n`, "tool/start.rs": main })).toEqual(["bin tool/start.rs", "exports src/lib.rs"]);
+    // Without a manifest somebody hands the file to the compiler.
+    expect(await entries({ "hello.rs": main })).toEqual(["main-function hello.rs"]);
   });
 
   test("a compiled file named by a package leads to its source, where the compiler's settings say it is", async () => {

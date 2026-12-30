@@ -56,7 +56,7 @@ step("a learner gives a key, and Keating finds the models", async () => {
 	await app.use("button", "Keep it");
 	const chosen = await app.find("radio button", "Claude Sonnet Test");
 	assert.ok(chosen.states.includes("checked"));
-	photograph("settings-light");
+	await photograph("settings-light");
 	assert.match(execFileSync("secret-tool", ["lookup", "application", "help.keating.desktop", "name", "anthropic"], { encoding: "utf8" }), new RegExp(key));
 	assert.deepEqual(filesWith(key), []);
 	await app.use("button", "Back to the lesson");
@@ -68,7 +68,7 @@ step("an answer can be read while it arrives", async () => {
 	await app.press("Return");
 	await app.reads(/A vaccine shows/);
 	await app.find("button", "Stop the answer");
-	photograph("arriving-light");
+	await photograph("arriving-light");
 	release();
 	await app.reads(/Your B cells learn its shape\./);
 	await app.find("button", "Send");
@@ -87,13 +87,13 @@ step("a quiz is marked at once, and the tutor judges the open answer", async () 
 	await app.use("radio button", "True");
 	await app.focus("text", "Your answer", "shift+Tab");
 	await app.type("Some cells remember.");
-	photograph("quiz-light");
+	await photograph("quiz-light");
 	await app.use("button", "Hand in");
 	await app.reads(/Partly right/);
 	await app.reads(/Say which cells remember\./);
 	await app.reads(/1 of 3 right\./);
 	await app.reads(/What would happen without them\?/);
-	photograph("quiz-judged-light");
+	await photograph("quiz-judged-light");
 	const sent = models.asked[2].messages.at(-1).content.at(-1).text;
 	const envelope = JSON.parse(/>\n([^]*)\n</.exec(sent)[1]);
 	assert.deepEqual(envelope.payload.action.pendingGradeQuestionIds, ["quiz-why"]);
@@ -112,10 +112,10 @@ step("closing leaves nothing behind, and the lesson is there again", async () =>
 	await app.use("button", "Settings");
 	await app.use("radio button", "Dark");
 	await until("the dark colours", async () => (await app.find("radio button", "Dark")).states.includes("checked"));
-	photograph("settings-dark");
+	await photograph("settings-dark");
 	await app.use("button", "Back to the lesson");
 	await app.reads(/1 of 3 right\./);
-	photograph("quiz-judged-dark");
+	await photograph("quiz-judged-dark");
 	assert.equal(await app.close(), 0, app.errors());
 	assert.deepEqual(await until("nothing to run", () => running(folder).length === 0 && []), []);
 });

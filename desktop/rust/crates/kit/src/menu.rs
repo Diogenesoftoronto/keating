@@ -15,6 +15,7 @@ use crate::{
     dress::{Dress as _, SEMIBOLD},
     glyph::{Glyph, HOST, icon},
     look::rem,
+    words::named,
 };
 
 type Act = Rc<dyn Fn(&mut Window, &mut App)>;
@@ -151,10 +152,7 @@ fn list(
         })
         .collect();
     let places = places.clone();
-    div()
-        .id("menu")
-        .role(Role::Menu)
-        .aria_label(label.clone())
+    named("menu", Role::Menu, label.clone())
         .flex()
         .flex_col()
         .min_w(rem(8.6538))

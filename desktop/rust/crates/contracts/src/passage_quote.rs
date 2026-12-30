@@ -6,7 +6,7 @@
 //! HTML comment with the anchors at its end. Whatever does not fit together
 //! exactly is ordinary text, and the comment is never shown.
 
-use std::{borrow::Cow, fmt::Write};
+use std::{borrow::Cow, fmt::Write, ops::Range};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -205,6 +205,23 @@ impl QuotedTurn {
             (_, Some(json)) => Self::read_second(&anchors(json)?, before),
             _ => None,
         }
+    }
+
+    /// Where the learner's comments and their message stand in a text that quotes
+    /// passages, as ranges of bytes. None when the text cannot be read.
+    pub fn own_words(text: &str) -> Vec<Range<usize>> {
+        let Some(turn) = Self::read(text) else { return Vec::new() };
+        let mut words = Vec::new();
+        let mut at = 0;
+        for quote in &turn.quotes {
+            at += quote.markdown().len();
+            words.extend(quote.comment.as_ref().map(|comment| at - comment.len()..at));
+            // An empty line stands between them.
+            at += 2;
+        }
+        let end = text[..text.rfind(ANCHORS).unwrap_or(text.len())].trim_end_matches(is_space).len();
+        words.extend((!turn.question.is_empty()).then(|| end - turn.question.len()..end));
+        words
     }
 
     /// The first version took the passages from the readable part.

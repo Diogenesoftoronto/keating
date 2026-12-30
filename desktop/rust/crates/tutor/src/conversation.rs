@@ -19,8 +19,8 @@ use tokio_util::sync::CancellationToken;
 use crate::{
     answer::Change,
     answers::{Answers, Boxed, Live, Step},
-    clock, history, network,
-    tool::{Call, Outcome, Tool},
+    arguments, clock, history, network,
+    tool::{Call, Outcome, Tool, Trust},
     trouble::Trouble,
 };
 
@@ -270,6 +270,7 @@ impl Lesson {
                 return self.end(&failure.for_learner("Keating could not prepare this lesson. Try again."));
             }
         };
+        let trust = Trust::default();
         for _ in 0..MOST_ROUNDS {
             let answer = self.answer(&brief, stop).await;
             let reason = answer.stop_reason();
@@ -277,7 +278,7 @@ impl Lesson {
                 return;
             }
             for call in answer.tool_calls() {
-                self.use_tool(&brief, call, reason == Some(StopReason::Length), stop).await;
+                self.use_tool(&brief, call, reason == Some(StopReason::Length), &trust, stop).await;
                 if stop.is_cancelled() {
                     return self.end_stopped();
                 }
@@ -319,7 +320,14 @@ impl Lesson {
         answer
     }
 
-    async fn use_tool(&self, brief: &Brief, call: ToolCall<'_>, is_cut_off: bool, stop: &CancellationToken) {
+    async fn use_tool(
+        &self,
+        brief: &Brief,
+        call: ToolCall<'_>,
+        is_cut_off: bool,
+        trust: &Trust,
+        stop: &CancellationToken,
+    ) {
         let (id, name, arguments) = (call.id.to_owned(), call.name, call.arguments.clone());
         self.lock().tell(Event::ToolStarted { id: id.clone(), name: name.to_owned(), arguments: arguments.clone() });
         let outcome = match brief.tools.iter().find(|tool| tool.text().name == name) {
@@ -330,8 +338,14 @@ impl Lesson {
             ))),
             None => Err(told(format!("Tool is no longer available: {name}"))),
             Some(tool) => {
-                let session = self.session.clone();
-                run(tool.clone(), Call { id, arguments, session, stop: stop.child_token() }).await
+                let checked = trust.allows(tool.risk());
+                match checked.and_then(|()| arguments::check(tool.text(), &arguments).map_err(told)) {
+                    Ok(arguments) => {
+                        let (session, trust) = (self.session.clone(), trust.clone());
+                        run(tool.clone(), Call { id, arguments, session, trust, stop: stop.child_token() }).await
+                    }
+                    Err(failure) => Err(failure),
+                }
             }
         };
         let is_error = outcome.is_err();

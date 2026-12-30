@@ -61,6 +61,20 @@ describe("a film from part of a tour", () => {
     expect(last.narration).toEndWith("Now one for you. Where does the folder go next?");
   });
 
+  test("says what leads to its first stop, and nothing about the way to a later one", () => {
+    const narration = (stops: string[]) => spec(tourOutline(tour, { stops })).scenes[0]!.narration;
+    expect(narration(["module:flags", "spine:web"])).toContain("We get here from main, which calls read.");
+    expect(narration(["entry:main", "module:files"])).not.toContain("We get here");
+  });
+
+  test("draws no line from a package file to code that it does not name", () => {
+    const setup: TourStop = { ...stop("layout:setup", "src/cli/flags.ts", 1, 3, "setup", "This describes the package.", [{ to: "spine:web", via: "leads to `src/cli/web.ts`" }]), kind: "layout" };
+    const named = { ...setup, id: "layout:named", next: [{ ...setup.next[0]!, line: 2 }] };
+    const edges = (first: typeof setup) => tourOutline({ ...tour, stops: [first, tour.stops[1]!] })!.outline.steps[0]!.edges;
+    expect(edges(setup)).toBeUndefined();
+    expect(edges(named)).toHaveLength(1);
+  });
+
   test("says so when its stops lie in different folders, and lets the page say something else", () => {
     expect(spec(tourOutline(tour, { stops: ["spine:web", "module:files"] })).scenes[0]!.narration).toContain("This part of lantern crosses src and server.");
     expect(spec(tourOutline(tour, { stops: ["spine:web"], opening: "You have seen the command. Now the server." })).scenes[0]!.narration).toEndWith("You have seen the command. Now the server.");
