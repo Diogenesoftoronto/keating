@@ -127,6 +127,9 @@ impl Lesson {
                 Event::Answering(message) => draft = Some(message),
                 Event::Changed(change) => change.apply(draft.as_mut().expect("a change belongs to an answer")),
                 Event::Answered(message) => {
+                    if let Some(draft) = &draft {
+                        assert_eq!(draft.timestamp(), message.timestamp(), "its activities have another name now");
+                    }
                     if let Some(draft) = draft.take()
                         && message.stop_reason() != Some(StopReason::Error)
                     {
