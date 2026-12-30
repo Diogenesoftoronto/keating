@@ -19,7 +19,10 @@ use keating_contracts::{
     chat_home::Home,
     message::{Message, Role},
     model::{Model, ThinkingLevel},
-    openui::tags::{self, TagKind},
+    openui::{
+        State,
+        tags::{self, TagKind},
+    },
     question::Grade,
     quote_draft::QuoteDraft,
     session::{Session, TitleSource},
@@ -273,6 +276,7 @@ impl Lesson {
                     _ => self.add(message, false, cx),
                 }
                 self.save(cx);
+                self.record_shown(cx);
                 self.mend(cx);
             }
             // What it gives back is added as a message.
@@ -379,6 +383,25 @@ impl Lesson {
             }
             self.news.insert(name, News::Saved);
         }
+    }
+
+    /// Remembers the activities of the last answer, so that the learner finds a task again without the chat.
+    fn record_shown(&self, cx: &App) {
+        let exercises = self.last_reply().into_iter().flat_map(|reply| reply.read(cx).exercises());
+        let documents = exercises.filter_map(|exercise| match &exercise.read(cx).activity().state {
+            State::Ready(document) => Some(document.clone()),
+            _ => None,
+        });
+        let documents: Vec<_> = documents.collect();
+        let (store, session) = (cx.keating().store.clone(), self.id().to_owned());
+        cx.keating().runtime.spawn(async move {
+            for document in documents {
+                if let Err(failure) = store.learning().present(&document, &session).await {
+                    // Like every change it is kept in memory, and written when the disk allows it.
+                    eprintln!("keating: an activity of a lesson was not recorded: {failure}");
+                }
+            }
+        });
     }
 
     /// Reads what the learner said about the teaching, such as "I'm lost".

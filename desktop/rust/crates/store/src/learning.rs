@@ -22,6 +22,7 @@ use keating_contracts::{
     learning::{
         cards::{Deck, Outcome, Schedule},
         deeds, goals,
+        homework::{self, PRESENTATIONS},
         merge::{self, Merged},
         state::{self, Belief},
         words::{self, Signal},
@@ -64,7 +65,7 @@ pub const KINDS: [&str; 21] = [
     "policies",
     "prompt-evolutions",
     "improvements",
-    "openui-presentations",
+    PRESENTATIONS,
     "teaching-draft-receipts",
     "turn-judgements",
     "judgement-labels",
@@ -602,6 +603,19 @@ impl Learning {
             desk.put(DECKS, json!(deck));
             if let Some(review) = review {
                 desk.remove(CARD_REVIEWS, &review);
+            }
+            Ok(())
+        })
+        .await
+    }
+
+    /// Remembers that a lesson showed this, so that the learner finds it again without the chat. The first time counts.
+    pub async fn present(&self, document: &Document, session: &str) -> Result<()> {
+        self.change(&[PRESENTATIONS], |desk| {
+            for record in homework::presentations(document, session, desk.now) {
+                if name_of(PRESENTATIONS, &record).is_some_and(|id| desk.get(PRESENTATIONS, &id).is_none()) {
+                    desk.put(PRESENTATIONS, record);
+                }
             }
             Ok(())
         })

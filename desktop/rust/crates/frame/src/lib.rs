@@ -39,7 +39,7 @@ mod subject;
 mod work;
 
 pub use browse::{Browser, browse};
-pub use clock::{day_or_time, now};
+pub use clock::{day_or_time, local, now};
 pub use exercise::{Exercise, ExerciseEvent};
 pub use keating::{ActiveKeating, Keating, LastThings, Services, init};
 pub use keys::Connected;

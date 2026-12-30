@@ -10,6 +10,7 @@ mod checkpoint;
 pub mod chromium;
 #[cfg(feature = "fake")]
 pub mod fake;
+pub mod homework;
 pub mod import;
 pub mod keeper;
 mod keys;
