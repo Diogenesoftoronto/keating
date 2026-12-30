@@ -24,6 +24,31 @@ afterEach(async () => {
 });
 
 describe("native workspace boundaries", () => {
+	test("a diff understands a workspace with SHA-256 objects", async () => {
+		const git = (...args: string[]) => execFileSync("git", args, {
+			cwd: root, env: { PATH: process.env.PATH, HOME: root, GIT_CONFIG_NOSYSTEM: "1" },
+		});
+		git("init", "--quiet", "--object-format=sha256", "-b", "main");
+		await fs.writeFile(join(root, "tea"), "cup\n");
+		git("add", "tea");
+		await fs.writeFile(join(root, "tea"), "pot\n");
+		expect(await service.execute("source.diff", {})).toMatchObject({
+			exitCode: 0,
+			stdout: expect.stringContaining("-cup\n+pot"),
+		});
+	});
+
+	test("a diff cannot follow a redirected repository or index outside the workspace", async () => {
+		const git = join(root, ".git");
+		await fs.writeFile(git, "gitdir: ../another/.git\n");
+		await expect(service.execute("source.diff", {})).rejects.toThrow("repository of its own");
+		await fs.unlink(git);
+		await fs.mkdir(join(git, "objects"), { recursive: true });
+		await fs.symlink(join(tmpdir(), "unrelated-index"), join(git, "index"));
+		await expect(service.execute("source.diff", {})).rejects.toThrow("own Git index");
+		await expect(service.execute("source.diff", { path: "../outside" })).rejects.toThrow("inside");
+	});
+
 	test("persistent files can be listed, read, uniquely edited and deleted", async () => {
 		await service.execute("fs.write", {
 			path: "/workspace/src/a.txt",

@@ -29,7 +29,7 @@ export async function bundleReader(destination = join(desktopRoot, "dist/reader"
   await rm(making, { recursive: true, force: true });
   await mkdir(join(making, "public"), { recursive: true });
   const result = await Bun.build({
-    entrypoints: [join(desktopRoot, "contract/reader/reader.ts")],
+    entrypoints: ["reader", "diff"].map(name => join(desktopRoot, `contract/reader/${name}.ts`)),
     outdir: making, target: "node", format: "esm", splitting: true, naming: { entry: "[name].js", chunk: "[name]-[hash].js" }, plugins: [shelfForStore],
   });
   if (!result.success) throw new AggregateError(result.logs, "The desktop reader could not be bundled.");

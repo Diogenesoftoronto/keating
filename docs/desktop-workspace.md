@@ -18,6 +18,13 @@ an explicit shell executable. These processes run with the current user's
 permissions, not in an isolated sandbox. Filesystem API operations are restricted
 to the workspace, including checks for traversal and symlinks escaping it.
 
+The built-in diff compares the workspace files with its Git index. It treats
+the selected path literally and skips submodules. It requires the workspace's
+own `.git` directory and object store. Linked worktrees and shared object stores
+are unavailable for this operation. The diff runs with private Git metadata so
+the project's hooks, filters and external diff programs stay off. These limits
+apply to the built-in diff. Commands run explicitly still use their usual settings.
+
 The server listens on an ephemeral `127.0.0.1` port. Its per-launch bearer token
 and address remain in Electron's main process. The preload exposes specific
 workspace operations through IPC restricted to the trusted main frame; it does

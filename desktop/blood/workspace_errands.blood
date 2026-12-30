@@ -8,10 +8,10 @@ const DIFF_TIMEOUT_MS: u64 = 30_000
 pub struct Errand { id: str, operation: str, payload: std.json.Value }
 
 /// Finds the workspace, and makes it on the first start.
-pub fn open_workspace(data: str, move environment: Vec<(str, str)>) -> Workspace needs { std.sys.Fs } fails { std.sys.IoError } {
-    let folder = std.path.join(data, "workspace")
+pub fn open_workspace(places: Places, move environment: Vec<(str, str)>) -> Workspace needs { std.sys.Fs } fails { std.sys.IoError } {
+    let folder = std.path.join(places.data, "workspace")
     make_private_folder(folder)?
-    Workspace { root: std.sys.Fs.resolve(folder)?, environment }
+    Workspace { root: std.sys.Fs.resolve(folder)?, resources: places.resources.clone(), environment }
 }
 
 /// Does one errand. `.None` when the answer follows from the program that it started or stopped.
@@ -37,7 +37,10 @@ priv fn do_errand(w: Workspace, errand: Errand, programs: std.sync.Mutex<Program
         "source.diff" => {
             let place = shown_path(root, workspace_path(root, payload.get_view("path"), true)?)
             let where_ = if place.is_empty() { "." } else { place }
-            let diff = std.json.Value.parse("{\"command\":\"git\",\"args\":[\"diff\",\"--no-ext-diff\",\"--no-textconv\",\"--\",${json_text(where_)}],\"timeoutMs\":$DIFF_TIMEOUT_MS}") ?? .Null
+            if !w.resources.starts_with("/") { fail Refused { message: "The workspace reader is unavailable." } }
+            let node = std.path.join(w.resources, "node")
+            let reader = std.path.join(w.resources, "reader/diff.js")
+            let diff = std.json.Value.parse("{\"command\":${json_text(node)},\"args\":[${json_text(reader)},${json_text(where_)}],\"timeoutMs\":$DIFF_TIMEOUT_MS}") ?? .Null
             let _ = orders.send(prepare_program(w, programs, errand.id, diff, false)?)
             return .None
         },

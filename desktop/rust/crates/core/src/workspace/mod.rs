@@ -14,6 +14,7 @@ use serde_json::{Map, Value, json};
 use crate::{
     environment::Environment,
     failure::{Failure, Result, told},
+    folders::Resources,
     vault::private_folder,
 };
 
@@ -33,6 +34,7 @@ type Payload = Map<String, Value>;
 pub struct Workspace {
     root: Arc<Path>,
     programs: Programs,
+    diff_reader: Option<(PathBuf, PathBuf)>,
 }
 
 impl Workspace {
@@ -41,7 +43,13 @@ impl Workspace {
     pub fn open(folder: &Path, environment: Environment) -> Result<Self> {
         private_folder(folder).map_err(Failure::hidden)?;
         let root = dunce::canonicalize(folder).map_err(Failure::hidden)?;
-        Ok(Self { root: root.into(), programs: Programs::new(environment) })
+        Ok(Self { root: root.into(), programs: Programs::new(environment), diff_reader: None })
+    }
+
+    /// Only use the diff reader that comes with the app, never a workspace script.
+    pub fn with_diff_reader(mut self, parts: &Resources) -> Self {
+        self.diff_reader = Some((parts.node(), parts.reader().with_file_name("diff.js")));
+        self
     }
 
     pub fn root(&self) -> &Path {
@@ -100,13 +108,14 @@ impl Workspace {
 
     async fn diff(&self, payload: &Payload) -> Result<Value> {
         let path = self.resolve(payload.get("path"), true)?;
+        let (node, reader) = self.diff_reader.as_ref().ok_or_else(|| told("The workspace reader is unavailable."))?;
         let name = match paths::name(&self.root, &path) {
             name if name.is_empty() => ".".into(),
             name => name,
         };
         let command = json!({
-            "command": "git",
-            "args": ["diff", "--no-ext-diff", "--no-textconv", "--", name],
+            "command": node,
+            "args": [reader, name],
             "timeoutMs": 30_000,
         });
         self.programs.run(&self.root, command.as_object().expect("the command is an object")).await

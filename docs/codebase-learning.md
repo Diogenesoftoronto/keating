@@ -77,7 +77,9 @@ All but `search` and `why` save what they made in `.keating/outputs/codebases/`,
 
 The course of a folder also says why the code is the way it is, who makes it and where it is going, because the folder has its history with it. A forge is asked for nothing extra, so for a repository there, run `keating codebase story` first. The next course then uses what it saved.
 
-A folder is read as git sees it: tracked files and new ones, without those that git ignores. `why` works only for a project on this computer. What was read from a forge is kept in `.keating/cache/codebases/` for an hour, but `index` and `diff` always look for something newer. `GITHUB_TOKEN` raises the number of questions that GitHub answers. It is sent to GitHub only.
+For a local folder Keating reads tracked files and new files, respecting the project's ignore rules. It uses a private Git directory for each reading so the project's hooks, filters and file monitor stay off. It reads only objects already on this computer. In a partial clone, fetch any missing revisions or files yourself before asking about them. `why` works only for a project on this computer.
+
+What was read from a forge is kept in `.keating/cache/codebases/` for an hour, but `index` and `diff` always look for something newer. `GITHUB_TOKEN` raises the number of questions that GitHub answers. It is sent to GitHub only.
 
 The page that `quiz` or `course` saves does not mark your answers and does not ask again. The web app and [the terminal interface](#in-the-terminal-interface) do both.
 

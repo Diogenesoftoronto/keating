@@ -151,7 +151,7 @@ priv fn run_groups(names: [str]) needs { std.sys.Fs, std.sys.Env, std.sys.Random
         if !one_of(text_of(group, "name"), names) { continue }
         found += 1
         let place = new_place(field_of(group, "tree"))?
-        let w = Workspace { root: place.root.clone(), environment: std.sys.Env.vars() }
+        let w = Workspace { root: place.root.clone(), resources: "", environment: std.sys.Env.vars() }
         let errands: std.sync.Channel<Errand> = std.sync.Channel.unbounded()
         let orders: std.sync.Channel<ProgramOrder> = std.sync.Channel.unbounded()
         let news: std.sync.Channel<News> = std.sync.Channel.unbounded()

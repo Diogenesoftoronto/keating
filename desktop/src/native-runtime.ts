@@ -497,17 +497,10 @@ export class NativeWorkspaceService {
 			}
 			case "source.diff": {
 				const path = await nativeWorkspacePath(this.projectRoot, payload.path);
-				return this.execute("shell.exec", {
-					command: "git",
-					args: [
-						"diff",
-						"--no-ext-diff",
-						"--no-textconv",
-						"--",
-						relative(this.projectRoot, path) || ".",
-					],
-					timeoutMs: 30000,
-				});
+				const { workspaceDiff } = await import("./git-diff.js");
+				return workspaceDiff(this.projectRoot, relative(this.projectRoot, path), (command) =>
+					this.execute("shell.exec", command) as Promise<ReturnType<typeof result>>,
+				);
 			}
 			default:
 				throw new Error("Unsupported native operation.");

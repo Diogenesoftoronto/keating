@@ -114,7 +114,7 @@ function decode(bytes: Buffer): string {
 
 function commitOf(repository: GitRepository, commit: string, ref: string) {
   const { root, prefix } = repository;
-  const readBlob = blobReader(root);
+  const readBlob = blobReader(repository);
   let listed: Promise<Map<string, RepoFileEntry>> | undefined;
   const list = () => listed ??= (async () => {
     const rows = (await repository.run(["ls-tree", "-r", "-l", "-z", "--full-tree", commit, ...(prefix ? ["--", prefix] : [])])).split("\0").filter(Boolean);
@@ -140,11 +140,11 @@ function commitOf(repository: GitRepository, commit: string, ref: string) {
 }
 
 /** Reads blobs from one git process, because starting one takes longer than reading a file. It ends when nothing was asked of it for a moment. */
-function blobReader(root: string): (id: string) => Promise<Buffer> {
+function blobReader({ reading }: GitRepository): (id: string) => Promise<Buffer> {
   interface Asked { id: string; resolve(bytes: Buffer): void; reject(error: Error): void }
   let running: { ask(one: Asked): void } | null = null;
   const start = () => {
-    const child = spawn("git", ["-C", root, "cat-file", "--batch"], { stdio: ["pipe", "pipe", "ignore"], windowsHide: true, env: { ...process.env, LC_ALL: "C", GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0" } });
+    const child = reading.start(["cat-file", "--batch"], (words, env) => spawn("git", words, { stdio: ["pipe", "pipe", "ignore"], windowsHide: true, env }));
     const waiting: Asked[] = [];
     let held: Buffer[] = [];
     let size = 0;
@@ -233,7 +233,7 @@ const isOurs = (path: string) => path.split("/").some((part) => NEVER.has(part))
 
 /** Paths that differ from the commit, new ones included. */
 async function changedFiles({ run, prefix }: GitRepository): Promise<string[]> {
-  const output = await run(["status", "--porcelain", "-z", "--untracked-files=all", "--no-renames", ...(prefix ? ["--", prefix] : [])]);
+  const output = await run(["status", "--porcelain", "-z", "--untracked-files=all", "--no-renames", "--ignore-submodules=all", ...(prefix ? ["--", prefix] : [])]);
   return output.split("\0").filter(Boolean).filter((entry) => !(entry.startsWith("??") && basename(entry.slice(3)) === SETTINGS)).map((entry) => entry.slice(3)).filter((path) => !isOurs(path));
 }
 

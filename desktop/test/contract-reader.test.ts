@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { bundleReader } from "../scripts/build-reader.mjs";
+import { NativeWorkspaceService } from "../src/native-runtime.js";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
 const ready = join(root, "web/public/codebases");
@@ -201,6 +202,33 @@ describe("the reader of codebases", () => {
 		await app.request("code.why", { key, path: "src/index.ts", what: "file" });
 		expect(await app.request("open", { directory: folder })).toMatchObject({ directory: folder });
 		expect(existsSync(mark)).toBe(false);
+	});
+
+	test("workspace diffs in all three apps use the real index, literal paths and no local programs", async () => {
+		const folder = await garden();
+		const path = "src/bed[1].ts";
+		const other = "src/bed1.ts";
+		await put(folder, { [path]: "staged\n", [other]: "herbs\n" });
+		git(folder, "add", ".");
+		const index = join(folder, ".git/index");
+		const saved = await readFile(index);
+		const script = join(place, "filter.sh");
+		await writeFile(script, '#!/bin/sh\ntouch ran\nexit 1\n', { mode: 0o755 });
+		for (const key of ["filter.test.process", "filter.test.clean", "diff.test.command", "diff.test.textconv", "core.fsmonitor"])
+			git(folder, "config", key, script);
+		await put(folder, { ".gitattributes": "*.ts filter=test diff=test\n", [path]: "unstaged\n", [other]: "flowers\n" });
+		const service = new NativeWorkspaceService(folder);
+		try {
+			const patch = execFileSync("node", [join(program, "diff.js"), path], { cwd: folder, encoding: "utf8" });
+			expect(patch).toContain("-staged\n+unstaged");
+			expect(patch).not.toContain("flowers");
+			expect(await service.execute("source.diff", { path })).toMatchObject({ exitCode: 0, stdout: patch, stderr: "" });
+			expect(await service.execute("source.diff", {})).toMatchObject({ exitCode: 0, stdout: expect.stringContaining("+flowers") });
+			expect(existsSync(join(folder, "ran"))).toBe(false);
+			expect(await readFile(index)).toEqual(saved);
+		} finally {
+			await service.stop();
+		}
 	});
 
 	test("shows what strangers wrote as text", async () => {

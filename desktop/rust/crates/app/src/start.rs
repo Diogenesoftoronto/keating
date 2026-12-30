@@ -91,7 +91,7 @@ fn open() -> Result<()> {
     let plan = Plan::new(&parts, data.clone(), environment::own());
     let keyring = KeyringChoice::System(SystemKeyring::new(APP, data.path().to_owned()));
     let store = Store::open(plan, keyring);
-    let workspace = Arc::new(Workspace::open(&data.path().join("workspace"), environment::own())?);
+    let workspace = Arc::new(Workspace::open(&data.workspace(), environment::own())?.with_diff_reader(&parts));
     drop(guard);
     let offline = Offline::new(offline::Settings {
         folder: data.offline(),

@@ -1,4 +1,12 @@
 {
   "extends": "../../../web/tsconfig.json",
-  "include": ["**/*.ts", "../../../web/src/**/*.d.ts"]
+  "compilerOptions": {
+    "types": ["vite/client", "node"],
+    "typeRoots": ["../../../web/node_modules/@types", "../../../web/node_modules"],
+    "paths": {
+      "react": ["../../../web/node_modules/@types/react"],
+      "react/*": ["../../../web/node_modules/@types/react/*"]
+    }
+  },
+  "include": ["**/*.ts", "../../../web/src/**/*.d.ts", "../../../web/src/keating/oauth.ts", "../../../web/src/lib/p2p-storage-backend.ts"]
 }

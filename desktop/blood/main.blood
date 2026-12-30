@@ -87,7 +87,7 @@ priv fn run() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Net, std
     let painter = Painter.new()
     let title = "Keating"
     draw(app, mut painter, mut title)
-    let workspace = open_workspace(places.data, parent.clone())?
+    let workspace = open_workspace(places, parent.clone())?
     // Shutting the first end down tells every task that waits on a socket to stop.
     let (stop, stopped) = std.sys.Unix.pair()?
     defer std.sys.Net.close_quiet(move stop)

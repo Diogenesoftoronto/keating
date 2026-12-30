@@ -26,7 +26,7 @@ const SIGNALS: [str; 31] = [
 ]
 
 /// The learner's folder, and the app's own environment.
-pub struct Workspace { root: str, environment: Vec<(str, str)> }
+pub struct Workspace { root: str, resources: str, environment: Vec<(str, str)> }
 
 /// Output of a program, and whether some of it was thrown away.
 struct Output { bytes: std.bytes.Bytes, cut: bool = false }

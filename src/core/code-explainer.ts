@@ -3,7 +3,6 @@
  * anywhere, a HyperFrames project, captions and, when asked for, a recorded
  * narration. `docs/code-explainers.md` is the full guide.
  */
-import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
@@ -16,6 +15,7 @@ import {
 } from "../../shared/code-explainer/index.js";
 import { languageOfPath } from "../../shared/codebase/classify.js";
 import { layNarration, normalizeLoudness, recordNarration } from "./code-explainer-voice.js";
+import { gitReading } from "./git-reading.js";
 import { keatingRoot, outputsDir } from "./paths.js";
 import { resolveSkateSecret } from "./skate-secrets.js";
 import { slugify } from "./util.js";
@@ -134,7 +134,7 @@ function readSource(cwd: string, path: string, old: boolean, repo: Record<string
     if (typeof named !== "string" || !/^[A-Za-z0-9][\w./-]{0,79}$/.test(named)) throw new Error("repo.commit and repo.baseCommit must each be a commit id, branch or tag.");
     const revision = old && repo.baseCommit === undefined && repo.commit !== undefined ? `${named}^` : named;
     try {
-      return execFileSync("git", ["cat-file", "blob", `${revision}:./${path}`], { cwd, encoding: "utf8", maxBuffer: LARGEST_FILE, stdio: ["ignore", "pipe", "ignore"] });
+      return gitReading(cwd).blob(revision, path, LARGEST_FILE);
     } catch {
       throw new Error(`${path} could not be read at ${revision}. Fetch that commit, or put the code under "files".`);
     }

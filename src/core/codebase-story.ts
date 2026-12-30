@@ -56,17 +56,17 @@ export async function readFolderHistory(folder: string, { ref = null, now, most 
   const repository = await openRepository(resolve(folder)).catch((error: Error) => { throw /not a git repository/i.test(error.message) ? new Error(`${folder} is not in a git repository, so nothing is on record of how it came to be.`) : error; });
   const tip = ref === null ? repository.head : (await findCommit(folder, ref)).commit;
   if (!tip) throw new Error(`Nothing has been committed in ${folder} yet, so there is no story to tell.`);
-  const { root, prefix, home, run } = repository;
+  const { prefix, home, run, reading: { partial: isPartial } } = repository;
   const subpath = prefix.replace(/\/$/, "");
-  const [{ gitHub, commitUrl }, isPartial, cutOff, tags] = await Promise.all([
-    addressesIn(repository, tip), run(["config", "--get-regexp", "^remote\\..*\\.promisor$"]).then(Boolean, () => false), cutOffIn(repository),
+  const [{ gitHub, commitUrl }, cutOff, tags] = await Promise.all([
+    addressesIn(repository, tip), cutOffIn(repository),
     run(GIT_TAG_ARGUMENTS.map((one) => one === "--merged=HEAD" ? `--merged=${tip}` : one)),
   ]);
   // A partial clone would fetch every version of every file to say how much changed. It still knows which commits changed the folder.
   const isListed = isPartial && subpath !== "";
   const wanted = [tip, ...isListed ? ["--", subpath] : []];
   const total = Number(await run(["rev-list", "--count", ...wanted]));
-  const log = (args: readonly string[], heard?: (count: number) => void) => readLog(root, [...isPartial ? GIT_LOG_ARGUMENTS.filter((one) => one !== "--numstat" && one !== "-M") : GIT_LOG_ARGUMENTS, ...args, ...wanted], commitUrl, heard);
+  const log = (args: readonly string[], heard?: (count: number) => void) => readLog(repository, [...isPartial ? GIT_LOG_ARGUMENTS.filter((one) => one !== "--numstat" && one !== "-M") : GIT_LOG_ARGUMENTS, ...args, ...wanted], commitUrl, heard);
   const [commits, beginnings] = await Promise.all([log([`--max-count=${most}`], onCommits), total > most ? log([`--skip=${Math.max(most, total - FIRST_COMMITS)}`]) : []]);
   // Where a shallow clone was cut off, a commit looks as if it had made every file.
   for (const commit of commits) if (isPartial || cutOff.has(commit.sha)) delete commit.files;
@@ -86,16 +86,16 @@ export async function readFolderHistory(folder: string, { ref = null, now, most 
 }
 
 /** The commits at which a shallow clone was cut off. */
-async function cutOffIn({ root, run }: GitRepository): Promise<ReadonlySet<string>> {
+async function cutOffIn({ reading, run }: GitRepository): Promise<ReadonlySet<string>> {
   if ((await run(["rev-parse", "--is-shallow-repository"])).trim() !== "true") return new Set();
-  const list = await readFile(resolve(root, (await run(["rev-parse", "--git-path", "shallow"])).trim()), "utf8");
+  const list = await readFile(reading.shallow, "utf8");
   return new Set(list.split("\n").filter(Boolean));
 }
 
 /** Takes in what git prints as it comes, because a long history is more than one text can hold. */
-function readLog(root: string, args: readonly string[], commitUrl: (sha: string) => string | null, heard?: (count: number) => void): Promise<HistoryCommit[]> {
+function readLog({ reading }: GitRepository, args: readonly string[], commitUrl: (sha: string) => string | null, heard?: (count: number) => void): Promise<HistoryCommit[]> {
   return new Promise((done, fail) => {
-    const child = spawn("git", ["-C", root, "--no-pager", "--literal-pathspecs", ...args], { stdio: ["ignore", "pipe", "pipe"], windowsHide: true, env: { ...process.env, LC_ALL: "C", GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0" } });
+    const child = reading.start(args, (words, env) => spawn("git", words, { stdio: ["ignore", "pipe", "pipe"], windowsHide: true, env }));
     const parser = createGitLogParser({ commitUrl });
     let complaint = "";
     child.stdout.setEncoding("utf8").on("data", (chunk: string) => { parser.push(chunk); heard?.(parser.count); });

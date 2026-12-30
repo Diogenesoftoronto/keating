@@ -1,17 +1,19 @@
 /**
  * What a repository on this computer knows about its own past, read with the
- * `git` command. Nothing here changes the repository or asks a server, except
- * that git fetches what a partial clone left out, as it always does.
+ * `git` command. Nothing here changes the repository or asks a server.
  */
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 
 import { checkpointPlaces, GIT_LOG_ARGUMENTS, parseGitLog, parseRepoRef, type HistoryCommit, type LineRange, type ReadRecordFile, type RepoRef } from "../../shared/codebase/index.js";
+import { gitReading, type GitReading } from "./git-reading.js";
 
 const LARGEST_OUTPUT = 512 * 1024 * 1024;
 
 export interface GitRepository {
+  /** The same isolated checkout for streamed logs and batches of files. */
+  reading: Pick<GitReading, "start" | "partial" | "shallow">;
   /** The folder that holds it. */
   root: string;
   /** Where the folder it was opened from is in it: "src/", or "" for the top. */
@@ -26,17 +28,15 @@ export interface GitRepository {
   run(args: readonly string[], input?: string): Promise<string>;
 }
 
-function git(directory: string, args: readonly string[], input = ""): Promise<string> {
+function git(reading: GitRepository["reading"], args: readonly string[], input = ""): Promise<string> {
   return new Promise((resolve, reject) => {
-    const child = execFile("git", ["-C", directory, "--no-pager", "--literal-pathspecs", "-c", "core.quotePath=false", ...args], {
-      encoding: "utf8", maxBuffer: LARGEST_OUTPUT, windowsHide: true,
-      // Speak one language, wait for no password, and leave the index alone.
-      env: { ...process.env, LC_ALL: "C", GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0" },
+    const child = reading.start(args, (words, env) => execFile("git", words, {
+      encoding: "utf8", maxBuffer: LARGEST_OUTPUT, windowsHide: true, env,
     }, (error, output, said) => {
       if (!error) resolve(output);
       else if ((error as NodeJS.ErrnoException).code === "ENOENT") reject(new Error("Keating reads the history with git, and could not find it. Install git and try again."));
       else reject(new Error(said.trim().split("\n")[0]?.replace(/^(?:fatal|error): /, "") || error.message));
-    });
+    }));
     // Git can end before it has read all of it, and then says why itself.
     child.stdin?.on("error", () => undefined).end(input);
   });
@@ -44,16 +44,13 @@ function git(directory: string, args: readonly string[], input = ""): Promise<st
 
 /** Opens the repository that a folder is in. */
 export async function openRepository(directory: string): Promise<GitRepository> {
-  const [root = "", prefix = ""] = (await git(directory, ["rev-parse", "--show-toplevel", "--show-prefix"])).split("\n");
-  const run: GitRepository["run"] = (args, input) => git(root, args, input);
-  const ask = (...args: string[]) => run(args).then((output) => output.trim() || null, () => null);
-  const [head, remotes] = await Promise.all([ask("rev-parse", "--verify", "--quiet", "HEAD^{commit}"), ask("remote")]);
-  const names = remotes?.split("\n") ?? [];
-  const remote = names.includes("origin") ? "origin" : names[0] ?? null;
-  const address = remote && await ask("remote", "get-url", remote);
+  const { root, prefix, remote, address, start, partial, shallow } = gitReading(directory);
+  const reading = { start, partial, shallow };
+  const run: GitRepository["run"] = (args, input) => git(reading, args, input);
+  const head = await run(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]).then((text) => text.trim() || null, () => null);
   // `acme/queue` is a folder here, and not a place on GitHub.
   const known = address?.includes(":") ? parseRepoRef(address) : null;
-  return { root, prefix, head, remote, home: known?.ok ? known.ref : null, run };
+  return { root, prefix, head, remote, home: known?.ok ? known.ref : null, reading, run };
 }
 
 type CommitUrl = (sha: string) => string | null;
