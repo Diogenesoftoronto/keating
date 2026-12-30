@@ -9,7 +9,7 @@ use keating_tutor::notorganic::account_page;
 
 use crate::{
     parts::{actions, landing, sentence},
-    rows::status,
+    rows::outcome,
 };
 
 pub(crate) struct Account {
@@ -173,7 +173,7 @@ impl Render for Account {
             .flex_col()
             .gap(rem(0.6))
             .child(body)
-            .children(self.problem.clone().map(|problem| status(Status::Bad, problem, cx)))
+            .children(self.problem.clone().map(|problem| outcome(Status::Bad, problem, cx)))
             .children(leaving)
     }
 }

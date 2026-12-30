@@ -10,7 +10,7 @@ use keating_tutor::models as known;
 
 use crate::{
     parts::{actions, editor, entry, labelled, part, sentence},
-    rows::{rows, status},
+    rows::{outcome, rows},
 };
 
 const APIS: [(&str, &str); 4] = [
@@ -111,7 +111,7 @@ impl OwnModels {
             .when(!has_key, |this| {
                 this.child(sentence("This provider has no key yet. The model is offered as soon as it has one.", cx))
             })
-            .children(form.problem.clone().map(|problem| status(Status::Bad, problem, cx)))
+            .children(form.problem.clone().map(|problem| outcome(Status::Bad, problem, cx)))
             .child(actions([button("save-model", "Save model")
                 .accent()
                 .on_click(cx.listener(|own, _, _, cx| own.save(cx)))

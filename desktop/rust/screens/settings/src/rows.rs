@@ -1,10 +1,10 @@
 //! Every single setting by name, and the row that shows it.
 
 use gpui::{
-    AnyElement, App, FocusHandle, Global, IntoElement, ParentElement, RenderOnce, ScrollHandle, SharedString, Window,
-    canvas, div, point, prelude::*, px, relative,
+    AnyElement, App, Div, FocusHandle, Global, IntoElement, ParentElement, RenderOnce, Role, ScrollHandle,
+    SharedString, Window, canvas, div, point, prelude::*, px, relative,
 };
-use keating_kit::{ActiveLook as _, Dress as _, Status, dress, hint, rem, status_dot, switch, words};
+use keating_kit::{ActiveLook as _, AloudExt as _, Dress as _, Status, dress, hint, rem, status_dot, switch, words};
 
 /// What the search and the row know about a setting.
 pub struct Setting {
@@ -499,7 +499,19 @@ pub(crate) fn saved_hint(cx: &App) -> impl IntoElement {
     status(Status::Good, "Saved as you change it", cx)
 }
 
+/// What came of something that the learner did. A screen reader says it by itself.
+pub(crate) fn outcome(status: Status, sentence: impl Into<SharedString>, cx: &App) -> impl IntoElement {
+    let is_bad = matches!(status, Status::Bad);
+    let sentence = words(sentence).role(if is_bad { Role::Alert } else { Role::Status });
+    line(status, if is_bad { sentence.aloud_at_once() } else { sentence.aloud() }, cx)
+}
+
+/// How something stands.
 pub(crate) fn status(status: Status, sentence: impl Into<SharedString>, cx: &App) -> impl IntoElement {
+    line(status, words(sentence), cx)
+}
+
+fn line(status: Status, sentence: impl IntoElement, cx: &App) -> Div {
     let of = cx.colours();
     div()
         .flex()
@@ -507,5 +519,5 @@ pub(crate) fn status(status: Status, sentence: impl Into<SharedString>, cx: &App
         .min_w_0()
         .gap(rem(0.38))
         .child(div().flex_none().child(status_dot(status, cx)))
-        .child(words(sentence).min_w_0().mono(0.5048, cx).text_color(of.ink_soft).line_height(relative(1.4)))
+        .child(div().min_w_0().mono(0.5048, cx).text_color(of.ink_soft).line_height(relative(1.4)).child(sentence))
 }

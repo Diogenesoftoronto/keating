@@ -14,7 +14,7 @@ use keating_tutor::models as known;
 use crate::{
     parts::{actions, editor, entry, labelled, part, sentence},
     providers::{models_list, shown_switch},
-    rows::{rows, status},
+    rows::{outcome, rows, status},
 };
 
 /// The kinds, in the words of the web app, and where such a server usually is.
@@ -382,7 +382,7 @@ impl Servers {
                         .hint("Stored for this provider and reused by every model assigned to it."),
                 )
                 .children(forget)
-                .children(form.problem.clone().map(|problem| status(Status::Bad, problem, cx))),
+                .children(form.problem.clone().map(|problem| outcome(Status::Bad, problem, cx))),
         )
         .footer(
             button("save-server", if is_busy { "Saving" } else { "Save provider" })
@@ -466,7 +466,7 @@ impl Render for Servers {
             )
         });
         part("custom-providers", "Custom providers", about, Some(add.into_any_element()), cx)
-            .children(self.remark.clone().map(|(dot, remark)| status(dot, remark, cx)))
+            .children(self.remark.clone().map(|(dot, remark)| outcome(dot, remark, cx)))
             .when(is_empty, |this| this.child(sentence("No custom providers yet.", cx)))
             .when(!list.is_empty(), |this| this.child(rows(list, cx)))
             .children(form)

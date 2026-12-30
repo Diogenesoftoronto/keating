@@ -264,7 +264,9 @@ impl DeckView {
                 .line_height(relative(1.4))
                 .on_link_click(|_, _, _, _| {}),
         );
-        let face = if self.is_revealed { face.aloud().into_any_element() } else { face.into_any_element() };
+        // The first card stands there with the rest of the lesson. The next ones come because the learner goes on.
+        let is_news = self.is_revealed || !self.ratings.is_empty();
+        let face = if is_news { face.aloud().into_any_element() } else { face.into_any_element() };
         div().relative().child(
             base::Button::new(ElementId::Name(format!("card {}", self.deck.id).into()))
                 .accessibility_label(label)

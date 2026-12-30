@@ -7,8 +7,8 @@ use gpui::{
 };
 use keating_frame::{browse, everywhere, go_back, stay};
 use keating_kit::{
-    ActiveLook as _, Dress as _, Entry, Glyph, app_bar, button, dress, heading, icon, icon_button, item, key, menu,
-    named, rem, search_field, sub_bar, words,
+    ActiveLook as _, AloudExt as _, Dress as _, Entry, Glyph, app_bar, button, dress, heading, icon, icon_button, item,
+    key, menu, named, rem, search_field, sub_bar, words,
 };
 
 use crate::{
@@ -277,7 +277,8 @@ impl SettingsScreen {
             .px(rem(1.0))
             .py(rem(0.6))
             .when(rows.is_empty(), |this| {
-                this.child(words("No settings found. Try another word for it.").ui(0.625, cx).role(Role::Status))
+                let nothing = words("No settings found. Try another word for it.").ui(0.625, cx).role(Role::Status);
+                this.child(nothing.aloud())
             })
             .children(rows)
     }
