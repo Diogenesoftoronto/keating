@@ -10,6 +10,8 @@ pub mod deeds;
 pub mod goals;
 pub mod merge;
 pub mod profile;
+pub mod queue;
+pub mod round;
 pub mod state;
 pub mod words;
 

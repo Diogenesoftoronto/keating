@@ -3,10 +3,12 @@
 use keating_cases::{gives, hold};
 use keating_contracts::{
     learning::{
-        cards::{self, Card, Deck, Schedule},
+        cards::{self, Card, Deck, Outcome, Schedule},
         goals,
         merge::{self, Merged},
         profile,
+        queue::{Priority, Queue},
+        round::{self, Round},
         state::{self, Belief},
         words,
     },
@@ -188,4 +190,74 @@ fn the_same_record_from_two_places() {
         (&record["sessions"][0]["endedAt"], &record["ours"], &record["theirs"]),
         (&json!(2), &json!(1), &json!(1))
     );
+}
+
+#[test]
+fn what_is_coming() {
+    hold("coming-up", |_, args, _| {
+        let source = args.get::<Value>(0);
+        let checks: Vec<_> = source["verifications"].as_array().unwrap().clone();
+        let decks: Vec<Deck> = serde_json::from_value(source["decks"].clone()).unwrap();
+        let queue = Queue::new(&decks, &checks, &source["learnerState"], source["now"].as_i64().unwrap());
+        let lanes =
+            Priority::ALL.map(|priority| (priority.key().to_owned(), json!(queue.lane(priority).collect::<Vec<_>>())));
+        let mut queue = json!(queue);
+        queue["lanes"] = Value::Object(lanes.into_iter().collect());
+        gives(queue)
+    });
+}
+
+/// A round over these cards that has come to this place.
+fn round_at(cards: Vec<Card>, dealt: usize, at: usize) -> Round {
+    let mut round = Round::new(cards[..dealt].to_vec());
+    if cards.len() > dealt {
+        let next = cards[0].srs.clone();
+        round.grade(Rating::Again, &Outcome { next, applied_interval_days: 0.0, is_lapse: true }, cards[0].updated_at);
+    }
+    while round.at() > at {
+        round.go_back();
+    }
+    while round.at() < at {
+        round.skip();
+    }
+    round
+}
+
+#[test]
+fn a_round_through_cards() {
+    hold("flashcard-round", |call, args, _| match call {
+        "reviewPoints" => gives(round::points(Rating::try_from(args.get::<u8>(0)).unwrap(), args.get(1))),
+        "cardsAfterGrade" => {
+            let (cards, at) = (args.get::<Vec<Card>>(0), args.get::<usize>(1));
+            let (rating, next) = (Rating::try_from(args.get::<u8>(2)).unwrap(), args.get::<Schedule>(3));
+            let now = cards[at].updated_at;
+            let mut round = round_at(cards, args.get(4), at);
+            round.grade(rating, &Outcome { next, applied_interval_days: 0.0, is_lapse: false }, now);
+            gives(round.cards())
+        }
+        _ => panic!("{call} is not written in Rust"),
+    });
+}
+
+#[test]
+fn every_grade_can_be_taken_back() {
+    let side = |front: &str| cards::Sides { front: front.into(), back: "back".into(), tags: None };
+    let cards: Vec<_> = ["one", "two"].map(|id| Card::new(id, side(id), 5)).into();
+    let mut round = Round::new(cards.clone());
+    let mut states = Vec::new();
+    // The first is missed, the second known, and then the first comes back.
+    for (now, rating) in [(10, Rating::Again), (20, Rating::Easy), (30, Rating::Good)] {
+        states.push((round.at(), round.tally(), round.cards().to_vec()));
+        let outcome = round.card().unwrap().srs.review(rating, now);
+        round.grade(rating, &outcome, now);
+    }
+    assert!(round.card().is_none());
+    let tally = round.tally();
+    assert_eq!((tally.reviewed, tally.missed, tally.best_streak, tally.points), (2, 1, 2, 140 + 112));
+    for state in states.into_iter().rev() {
+        round.take_back();
+        assert_eq!((round.at(), round.tally(), round.cards().to_vec()), state);
+    }
+    assert!(round.last().is_none());
+    assert_eq!(round.cards(), cards);
 }

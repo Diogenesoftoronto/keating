@@ -19,7 +19,7 @@ use keating_contracts::{
     activity::{Receipt, Refusal, Work},
     document::Document,
     learning::{
-        cards::{Deck, Outcome},
+        cards::{Deck, Outcome, Schedule},
         deeds, goals,
         state::{self, Belief},
         words::{self, Signal},
@@ -41,6 +41,9 @@ use crate::{
 
 const PREFIX: &str = "keating-db/";
 
+/// Checks that a lesson left open.
+pub const VERIFICATIONS: &str = "verifications";
+
 /// The stores of `keating-db`.
 pub const KINDS: [&str; 21] = [
     GOALS,
@@ -53,7 +56,7 @@ pub const KINDS: [&str; 21] = [
     LESSON_PLANS,
     "lesson-maps",
     "animations",
-    "verifications",
+    VERIFICATIONS,
     "benchmarks",
     "evolutions",
     "policies",
@@ -282,6 +285,11 @@ impl Learning {
     /// Gives back the memory of everything that was read. It is read again when it is needed.
     pub(crate) async fn rest(&self) {
         self.shelves.lock().await.clear();
+    }
+
+    /// What the clock of the learner's work says, in milliseconds since 1970.
+    pub fn now(&self) -> i64 {
+        (self.clock)()
     }
 
     /// All records of a kind.
@@ -520,6 +528,53 @@ impl Learning {
             desk.put(DECKS, json!(deck));
             desk.put(CARD_REVIEWS, review);
             Ok(outcome)
+        })
+        .await
+    }
+
+    /// Takes back the learner's last rating of a card, which had led to `after`. The card gets the schedule `before`
+    /// again, and the review is no evidence any more. Not when the card was reviewed since.
+    pub async fn undo_review(
+        &self,
+        deck: &str,
+        card: &str,
+        before: &Schedule,
+        updated_at: i64,
+        after: &Schedule,
+    ) -> Result<()> {
+        self.change_evidence(&[DECKS], |desk| {
+            let gone = || told("This card does not exist any more.");
+            let mut deck = Deck::deserialize(desk.get(DECKS, deck).ok_or_else(gone)?).map_err(Failure::hidden)?;
+            let known = deck.cards.iter_mut().find(|known| known.id == card).ok_or_else(gone)?;
+            if known.srs != *after {
+                return Err(told("This card was reviewed again in the meantime, so the rating stays."));
+            }
+            (known.srs, known.updated_at) = (before.clone(), updated_at);
+            deck.updated_at = desk.now;
+            let is_it = |review: &&Value| {
+                review["deckId"] == deck.id.as_str()
+                    && review["cardId"] == card
+                    && review["createdAt"] == after.last_reviewed_at
+            };
+            let reviews = desk.all(CARD_REVIEWS).into_iter().filter(is_it);
+            let review = reviews.last().and_then(|review| name_of(CARD_REVIEWS, review));
+            desk.put(DECKS, json!(deck));
+            if let Some(review) = review {
+                desk.remove(CARD_REVIEWS, &review);
+            }
+            Ok(())
+        })
+        .await
+    }
+
+    /// The learner went through an open check, or wants to do it again.
+    pub async fn complete_check(&self, id: &str, is_done: bool) -> Result<()> {
+        self.change(&[VERIFICATIONS], |desk| {
+            let check = desk.get(VERIFICATIONS, id).cloned();
+            let mut check = check.ok_or_else(|| told("This check does not exist any more."))?;
+            check["completed"] = is_done.into();
+            desk.put(VERIFICATIONS, check);
+            Ok(())
         })
         .await
     }
