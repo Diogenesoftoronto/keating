@@ -21,6 +21,7 @@ mod anthropic;
 mod completions;
 mod google;
 mod history;
+mod mistral;
 mod responses;
 
 /// What goes over the network. The key is in the headers, marked so that no
@@ -64,6 +65,7 @@ fn protocol(model: &Model) -> Result<&'static dyn Protocol> {
         "anthropic-messages" => &anthropic::Messages,
         "google-generative-ai" => &google::Gemini,
         "openai-responses" => &responses::Responses,
+        "mistral-conversations" => &mistral::Conversations,
         _ => return Err(told(CANNOT_SPEAK)),
     })
 }
