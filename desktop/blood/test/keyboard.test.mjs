@@ -83,7 +83,7 @@ step("code is opened, looked at from above, marked and asked about", async () =>
 	await app.focus("text", "Folder");
 	await app.type("~/wells");
 	await app.press("Return");
-	await app.find("button", "Take the tour").catch(() => app.find("button", "Look at the map"));
+	await app.find("button", "Take the tour");
 	// This folder has no commits.
 	await app.reads(/^Python · 2 files · 11 lines$/m);
 	await around("the page about the code");

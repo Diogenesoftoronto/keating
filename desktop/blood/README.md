@@ -47,7 +47,7 @@ What the apps do not see of each other:
 
 - Decks that were made in the web app or the Electron app stay in the browser's own database. The Rust app and this one keep them in the shared store.
 - A key kept here is not seen by the Electron app, which keeps its own. This app does find the keys of the Electron app, except under KDE, where Electron uses a keyring of its own.
-- The key of a server that was added here goes to the keyring. The web and Electron apps keep it in the shared store, beside the server. A key that they have left there is used.
+- The key of a server that was added here goes to the keyring. The web and Electron apps keep it in the shared store, beside the server. A key that they have left there is used, and stays there.
 
 ## What is different on purpose
 
