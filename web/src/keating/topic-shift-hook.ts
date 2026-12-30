@@ -37,6 +37,14 @@ function saveSessionCategory(sessionId: string, category: string): void {
 	}
 }
 
+/** Which chats a topic was noted for, and dropping some of them. */
+export const sessionsWithTopic = (): string[] => Object.keys(loadSessionCategories());
+export function forgetSessionTopics(gone: ReadonlySet<string>): void {
+	const all = loadSessionCategories();
+	const kept = Object.entries(all).filter(([id]) => !gone.has(id));
+	if (kept.length < Object.keys(all).length) localStorage.setItem(SESSION_CATEGORY_STORAGE_KEY, JSON.stringify(Object.fromEntries(kept)));
+}
+
 export function latestUserText(messages: ReadonlyArray<{ role?: unknown; content?: unknown }>): string {
 	for (let index = messages.length - 1; index >= 0; index -= 1) {
 		const message = messages[index]!;

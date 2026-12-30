@@ -1,6 +1,6 @@
 import type { SessionData, SessionMetadata } from "../types/session";
 import { chatSubject } from "./chat-home";
-import { readmitChat } from "./flue/persistence";
+import { readmitChats } from "./flue/persistence";
 import { sessionModelMetadata, sessionPreview, sessionSearchText, sessionUsage } from "../hooks/session-metadata";
 import type { KeatingStorageImportResult, KeatingStoragePortableData } from "./storage";
 import type { KeatingSandboxPortableBundle } from "./sandbox-export";
@@ -117,7 +117,7 @@ export async function importKeatingPortableDataBundle(bundle: KeatingPortableDat
 		for (const step of undo.reverse()) await step();
 		throw new Error(`Nothing was imported. ${error instanceof Error ? error.message : String(error)}`, { cause: error });
 	}
-	for (const { data } of chats) await readmitChat(data.id).catch(() => {});
+	await readmitChats(chats.map(({ data }) => data.id)).catch(() => {});
 	if (typeof window !== "undefined") {
 		window.dispatchEvent(new CustomEvent("keating:sessions-changed"));
 		window.dispatchEvent(new CustomEvent("keating:artifacts-changed"));

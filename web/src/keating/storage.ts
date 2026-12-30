@@ -2261,12 +2261,32 @@ export class KeatingStorage {
 	}
 
 	/** Saved turn judgements and reviewer labels go with their conversation. Pass no session to delete all of them. */
-	async deleteSessionJudgements(sessionId?: string): Promise<void> {
+	async deleteSessionJudgements(sessionId?: string | ReadonlySet<string>): Promise<void> {
+		const gone = (id: string) => sessionId === undefined || (typeof sessionId === "string" ? sessionId === id : sessionId.has(id));
 		for (const storeName of [STORES.TURN_JUDGEMENTS, STORES.JUDGEMENT_LABELS, STORES.TEACHING_DRAFT_RECEIPTS]) {
 			if (sessionId === undefined && storeName === STORES.TEACHING_DRAFT_RECEIPTS) continue;
 			const records = await this.getAll<{ id: string; sessionId: string }>(storeName);
-			for (const record of records) if (sessionId === undefined || record.sessionId === sessionId) await this.deleteById(storeName, record.id);
+			for (const record of records) if (gone(record.sessionId)) await this.deleteById(storeName, record.id);
 		}
+	}
+
+	/** Every chat that judgements, draft receipts and shown lessons belong to. */
+	async sessionsWithTraces(): Promise<Set<string>> {
+		const records = await Promise.all([STORES.TURN_JUDGEMENTS, STORES.JUDGEMENT_LABELS, STORES.TEACHING_DRAFT_RECEIPTS, STORES.OPENUI_PRESENTATIONS]
+			.map((storeName) => this.getAll<{ sessionId?: string }>(storeName)));
+		return new Set(records.flat().flatMap((record) => record.sessionId ? [record.sessionId] : []));
+	}
+
+	/**
+	 * Drops the copies of lessons shown in these chats and returns the ids of those lessons.
+	 * Study plans and assignments are the learner's own work and are still offered without their chat, so they stay.
+	 */
+	async deleteSessionPresentations(sessionIds: ReadonlySet<string>): Promise<Set<string>> {
+		const records = await this.getAll<OpenUiPresentationRecord>(STORES.OPENUI_PRESENTATIONS);
+		const own = new Set(records.filter((record) => record.component === "study-plan" || record.component === "task").map((record) => record.documentId));
+		const gone = records.filter((record) => record.sessionId && sessionIds.has(record.sessionId) && !own.has(record.documentId));
+		for (const record of gone) await this.deleteById(STORES.OPENUI_PRESENTATIONS, record.id);
+		return new Set(gone.map((record) => record.documentId));
 	}
 
 	async gradeQuestionCheck(id: string, grade: { score: number; misconception?: string }, expected?: SubmittedGradeTarget): Promise<QuestionCheckRecord | null> {

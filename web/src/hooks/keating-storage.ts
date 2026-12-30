@@ -7,6 +7,7 @@ import {
 	setAppStorage,
 } from "../keating/app-storage";
 import { chatSubject } from "../keating/chat-home";
+import { openLessonShelf } from "../keating/lesson-shelf";
 import { KeatingStorage } from "../keating/storage";
 import { IndexedDBStorageBackend } from "../lib/cloud-storage-backend";
 import {
@@ -55,6 +56,7 @@ export function getInitPromise() {
 		initPromise = Promise.all([
 			syncCustomProviderKeys(),
 			keatingStorage.init(),
+			openLessonShelf(),
 		]).then(() => {});
 	}
 	return initPromise;

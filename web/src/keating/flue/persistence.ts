@@ -57,10 +57,33 @@ export async function chatWasDeleted(sessionId: string): Promise<boolean> {
   return (await inCheckpoints<Stored | undefined>("readonly", (store) => store.get(sessionId)))?.deleted === true;
 }
 
-/** A chat the learner brings back from a file goes on from its saved messages. */
-export async function readmitChat(sessionId: string): Promise<void> {
+const HELPER = "delegate-";
+export const helperSessionId = () => `${HELPER}${crypto.randomUUID()}`;
+
+/** Questions handed to a helper before they were cleared at once. A day is long enough for one still running in another tab. */
+export async function dropHelperCheckpoints(before = Date.now() - 86_400_000): Promise<void> {
   await inCheckpoints("readwrite", (store) => {
-    const current: IDBRequest<Stored | undefined> = store.get(sessionId);
-    current.onsuccess = () => { if (current.result?.deleted) store.delete(sessionId); };
+    const request = store.openCursor(IDBKeyRange.bound(HELPER, `${HELPER}\uffff`));
+    request.onsuccess = () => {
+      const cursor = request.result;
+      if (!cursor) return;
+      if ((cursor.value as Stored).savedAt < before) cursor.delete();
+      cursor.continue();
+    };
+  });
+}
+
+/** For conversations that were never a chat, such as a question handed to a helper. */
+export async function dropCheckpoint(sessionId: string): Promise<void> {
+  await inCheckpoints("readwrite", (store) => store.delete(sessionId));
+}
+
+/** Chats that are here again, from a file or from another device, go on from their saved messages. */
+export async function readmitChats(sessionIds: readonly string[]): Promise<void> {
+  if (sessionIds.length) await inCheckpoints("readwrite", (store) => {
+    for (const sessionId of sessionIds) {
+      const current: IDBRequest<Stored | undefined> = store.get(sessionId);
+      current.onsuccess = () => { if (current.result?.deleted) store.delete(sessionId); };
+    }
   });
 }
