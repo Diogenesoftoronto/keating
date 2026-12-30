@@ -13,6 +13,7 @@
 //!
 //! [`Interactive::config`]: crate::document::interactive::Interactive::config
 
+pub mod equation;
 pub mod sort_board;
 pub mod state_machine;
 
