@@ -8,6 +8,7 @@ import { PaperDeskProvider, plural, type PaperDesk, type PaperRequest, type Pape
 import type { Picked } from "../components/papers/Moves";
 import { FailurePage, OpeningPage } from "../components/papers/Opening";
 import { sectionAnchor } from "../components/papers/PaperText";
+import { useAway } from "../components/papers/SectionEnd";
 import { QuestionLayer } from "../components/papers/QuestionLayer";
 import { ReadView, type At, type Going, type Side } from "../components/papers/ReadView";
 import { usePaper, type OpenedPaper } from "../components/papers/use-paper";
@@ -85,6 +86,7 @@ function Workspace({ paper, opened, state, search, go }: { paper: OpenPaper; ope
 	const [playing, setPlaying] = useState(false);
 	const [work, setWork] = useState<HTMLDivElement | null>(null);
 	const companion = useCompanionMode();
+	useAway(playing, pace);
 	const summary = summarise(progress, now, questions);
 	// Beside the text there is room for Keating. Questions start without help, which can still be asked for.
 	const asideOpen = panel ?? (view === "read" && beside && !round);
