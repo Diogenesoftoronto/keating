@@ -6,6 +6,7 @@
 
 pub mod activity;
 pub mod attachment_text;
+pub mod chat_home;
 pub mod document;
 mod fields;
 pub mod json;
@@ -19,6 +20,7 @@ pub mod passage_quote;
 pub mod profile;
 pub mod pursuit;
 pub mod question;
+pub mod quote_draft;
 pub mod review_notice;
 pub mod session;
 pub mod session_list;

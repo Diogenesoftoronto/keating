@@ -24,8 +24,49 @@ pub trait Tool: Send + Sync {
     fn run(self: Arc<Self>, call: Call) -> Boxed<'static, Result<Outcome>>;
 }
 
+/// A tool made of its words and a function that answers with a text. `on` is what the function works with.
+pub fn from_function<T, R>(text: ToolText, risk: Risk, on: T, run: fn(T, Call) -> R) -> Arc<dyn Tool>
+where
+    T: Clone + Send + Sync + 'static,
+    R: Future<Output = Result<String>> + Send + 'static,
+{
+    Arc::new(Function { text, risk, on, run })
+}
+
+struct Function<T, R> {
+    text: ToolText,
+    risk: Risk,
+    on: T,
+    run: fn(T, Call) -> R,
+}
+
+impl<T, R> Tool for Function<T, R>
+where
+    T: Clone + Send + Sync + 'static,
+    R: Future<Output = Result<String>> + Send + 'static,
+{
+    fn text(&self) -> &ToolText {
+        &self.text
+    }
+
+    fn risk(&self) -> Risk {
+        self.risk
+    }
+
+    fn run(self: Arc<Self>, call: Call) -> Boxed<'static, Result<Outcome>> {
+        Box::pin(async move {
+            let text = (self.run)(self.on.clone(), call).await?;
+            if text.trim().is_empty() {
+                return Err(told("Tool returned an empty result."));
+            }
+            Ok(Outcome::text(&text).with_details(json!({ "tool": self.text.name })))
+        })
+    }
+}
+
 /// What a tool could do at worst.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Risk {
     /// It only tells or shows something.
     Informational,
@@ -33,6 +74,7 @@ pub enum Risk {
     SensitiveRead,
     StateChange,
     /// Something outside of this computer happens.
+    #[serde(rename = "external-side-effect")]
     SideEffect,
     CodeExecution,
     Destructive,

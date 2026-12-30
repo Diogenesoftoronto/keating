@@ -1,0 +1,188 @@
+//! What the tutor writes down about the learner: how they like to learn, and
+//! what they want to reach. The Rust version of the tools in
+//! `web/src/keating/browser-tools/teaching.ts`.
+
+use keating_contracts::{
+    learning::{GOALS, goals, state::Belief},
+    number::round,
+    topic,
+};
+use keating_core::failure::{Result, told};
+use keating_store::Store;
+use serde_json::{Value, json};
+
+use super::marked;
+use crate::tool::Call;
+
+pub async fn remember(store: Store, call: Call) -> Result<String> {
+    let text = |name: &str| call.arguments[name].as_str().unwrap_or_default();
+    let belief = Belief {
+        category: text("category"),
+        value: text("value"),
+        is_explicit: text("source") == "explicit",
+        evidence: text("evidence"),
+        confidence: call.arguments["confidence"].as_f64(),
+    };
+    let kept = store.learning().remember(belief).await?;
+    let [category, value, source] =
+        ["category", "value", "source"].map(|field| kept[field].as_str().unwrap_or_default());
+    let percent = round(kept["confidence"].as_f64().unwrap_or_default() * 100.0);
+    Ok(format!("Remembered {category}: {value} ({source}, {percent}% confidence)."))
+}
+
+pub async fn set_goal(store: Store, call: Call) -> Result<String> {
+    let title = call.text("title");
+    if title.is_empty() {
+        return Err(told("Error: a goal title is required."));
+    }
+    let mut input = call.arguments.clone();
+    input["targetDate"] = input["target_date"].take();
+    if call.list("steps").is_empty() {
+        let topic = Some(call.text("topic")).filter(|topic| !topic.is_empty()).unwrap_or(title);
+        input["steps"] = usual_steps(title, topic);
+    } else {
+        for step in input["steps"].as_array_mut().into_iter().flatten() {
+            step["successCriteria"] = step["success_criteria"].take();
+        }
+    }
+    let new_id = |kind: &str| format!("{kind}-{}", &keating_store::new_id().replace('-', "")[..12]);
+    let making = store.learning().change(&[GOALS], |desk| {
+        let mut goal = goals::build(&input, new_id, desk.now);
+        goal["sessionId"] = call.session.as_str().into();
+        desk.put(GOALS, goal.clone());
+        Ok(goal)
+    });
+    let goal = making.await?;
+    let progress = goals::progress(&goal);
+    let first = progress.next_step.and_then(|step| step["title"].as_str());
+    let first = first.map(|step| format!(" First up: {step}.")).unwrap_or_default();
+    Ok(format!(
+        "Created goal **{title}** with {} steps.{first} The learner can tap steps in the card below to track \
+         progress.\n\n{}",
+        progress.total,
+        marked("keating-goal", &goal)
+    ))
+}
+
+pub async fn update_goal_step(store: Store, call: Call) -> Result<String> {
+    let [id, step, status] =
+        ["goal_id", "step_id", "status"].map(|name| call.arguments[name].as_str().unwrap_or_default());
+    if id.is_empty() || step.is_empty() {
+        return Err(told("Error: goal_id and step_id are required."));
+    }
+    if !["not_started", "in_progress", "done"].contains(&status) {
+        return Err(told("Error: status must be not_started, in_progress, or done."));
+    }
+    let Some(goal) = store.learning().get(GOALS, id).await? else {
+        return Err(told(format!("Error: no goal found with id {id}.")));
+    };
+    if !goal["steps"].as_array().into_iter().flatten().any(|known| known["id"] == step) {
+        return Err(told(format!("Error: goal {id} has no step {step}.")));
+    }
+    let goal = store.learning().set_goal_step(id, step, status).await?;
+    let progress = goals::progress(&goal);
+    let next = progress.next_step.and_then(|step| step["title"].as_str());
+    let next = next.map_or("All steps complete! 🎉".to_owned(), |step| format!("Next: {step}"));
+    Ok(format!(
+        "Updated \"{}\" → {}/{} steps ({}%). {next}\n\n{}",
+        goal["title"].as_str().unwrap_or_default(),
+        progress.done,
+        progress.total,
+        progress.percent,
+        marked("keating-goal", &goal)
+    ))
+}
+
+/// Topics for which the web app knows more than their name: what to know
+/// before, what is often mistaken, and what it leads to.
+const KNOWN: [(&str, &str, &str, &str, &str); 4] = [
+    (
+        "derivative",
+        "Derivative",
+        "functions, limits, slope",
+        "A derivative is not just plugging into a formula; it is an instantaneous rate of change.",
+        "motion",
+    ),
+    (
+        "entropy",
+        "Entropy",
+        "probability, energy, microstate vs macrostate",
+        "Entropy is not simply 'chaos'; it is a count of compatible arrangements.",
+        "information theory",
+    ),
+    (
+        "bayes",
+        "Bayes' Rule",
+        "conditional probability, fractions, base rates",
+        "A highly accurate test can still produce many false positives.",
+        "diagnostics",
+    ),
+    (
+        "recursion",
+        "Recursion",
+        "functions, call stack, conditional branching",
+        "Stack overflow is not the same as infinite recursion; it is the consequence of unbounded recursion hitting \
+         memory limits.",
+        "mathematical induction",
+    ),
+];
+
+/// Steps for a goal that came without any: understand, practise, build, explain.
+fn usual_steps(goal: &str, topic: &str) -> Value {
+    let slug = topic::slug(topic);
+    let known = KNOWN.iter().find(|(known, ..)| slug.strip_suffix("-rule").unwrap_or(&slug) == *known);
+    let title = topic::title(topic);
+    let general = format!("{title} is not just a slogan; it has structure, assumptions, and trade-offs.");
+    let (topic, before, mistake, leads_to) = known.map_or(
+        (title.as_str(), "basic vocabulary, one motivating example", general.as_str(), "comparison"),
+        |(_, title, before, mistake, leads_to)| (title, before, mistake, leads_to),
+    );
+    json!([
+        {
+            "title": format!("Foundations of {topic}"),
+            "description": format!(
+                "Build the vocabulary and intuition behind {topic}, shoring up prerequisites ({before})."
+            ),
+            "kind": "concept",
+            "topic": topic,
+            "successCriteria": [
+                format!("Explain {topic} in your own words"),
+                format!("Avoid the misconception: {mistake}"),
+            ],
+        },
+        {
+            "title": format!("Work through {topic} in practice"),
+            "description": format!(
+                "Solve concrete examples and exercises so {topic} becomes usable, not just familiar."
+            ),
+            "kind": "practice",
+            "topic": topic,
+            "successCriteria": [
+                "Complete several worked examples with reasoning shown",
+                "Score 70%+ on a timed quiz for this step",
+            ],
+        },
+        {
+            "title": format!("Build toward: {goal}"),
+            "description": format!("Apply {topic} directly to a deliverable that advances \"{goal}\"."),
+            "kind": "project",
+            "topic": topic,
+            "successCriteria": [
+                format!("Produce a concrete artifact that moves \"{goal}\" forward"),
+                "Identify what worked and what to improve next",
+            ],
+        },
+        {
+            "title": "Teach-back & reflect",
+            "description": format!(
+                "Explain what you built and how {topic} connects to {leads_to} to consolidate transfer."
+            ),
+            "kind": "reflection",
+            "topic": topic,
+            "successCriteria": [
+                "Teach the concept to someone (or rubber-duck it)",
+                "Name one open question to pursue next",
+            ],
+        },
+    ])
+}
