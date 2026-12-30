@@ -8,9 +8,11 @@ use gpui::{
 
 use crate::{
     ActiveLook as _,
+    button::button,
     dress::{BOLD, Dress as _, MEDIUM, SEMIBOLD},
     glyph::{Glyph, HOST, icon},
     look::rem,
+    menu::{Entry, item, menu},
     words::{hint, named},
 };
 
@@ -229,6 +231,66 @@ impl<T: Clone + PartialEq + 'static> RenderOnce for Segmented<T> {
                     .children(parts),
             )
             .children(note.map(|note| hint(note, cx)))
+    }
+}
+
+/// One of several alternatives, in a menu. For a few short ones a [`segmented`] row shows them all at once.
+/// The hint of an alternative stands below it in the menu.
+#[derive(IntoElement)]
+pub struct Select<T: Clone + PartialEq + 'static> {
+    id: SharedString,
+    label: SharedString,
+    choices: Vec<Choice<T>>,
+    value: T,
+    is_disabled: bool,
+    on_change: OnChange<T>,
+}
+
+pub fn select<T: Clone + PartialEq + 'static>(
+    id: impl Into<SharedString>,
+    label: impl Into<SharedString>,
+    choices: impl IntoIterator<Item = Choice<T>>,
+    value: T,
+    on_change: impl Fn(T, &mut Window, &mut App) + 'static,
+) -> Select<T> {
+    Select {
+        id: id.into(),
+        label: label.into(),
+        choices: choices.into_iter().collect(),
+        value,
+        is_disabled: false,
+        on_change: Rc::new(on_change),
+    }
+}
+
+impl<T: Clone + PartialEq + 'static> Select<T> {
+    pub fn disabled(mut self, is_disabled: bool) -> Self {
+        self.is_disabled = is_disabled;
+        self
+    }
+}
+
+impl<T: Clone + PartialEq + 'static> RenderOnce for Select<T> {
+    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        let chosen = self.choices.iter().find(|choice| choice.value == self.value);
+        let words = chosen.map_or_else(|| "Choose".into(), |choice| choice.label.clone());
+        let trigger = button(ElementId::Name(format!("{} button", self.id).into()), words.clone())
+            .line()
+            .named(format!("{}: {words}", self.label))
+            .after(Glyph::Chev)
+            .disabled(self.is_disabled);
+        let entries = self.choices.into_iter().map(|choice| {
+            let (is_chosen, value, act) = (choice.value == self.value, choice.value, self.on_change.clone());
+            let mut entry = item(choice.label, move |window, cx| act(value.clone(), window, cx)).chosen(is_chosen);
+            if let Some(hint) = choice.hint {
+                entry = entry.description(hint);
+            }
+            if let Some(glyph) = choice.glyph {
+                entry = entry.glyph(glyph);
+            }
+            Entry::from(entry)
+        });
+        menu(self.id, self.label, trigger, entries.collect::<Vec<_>>())
     }
 }
 

@@ -31,6 +31,7 @@ enum Kind {
 pub struct Button {
     id: ElementId,
     label: SharedString,
+    name: Option<SharedString>,
     kind: Kind,
     glyph: Option<Glyph>,
     after: Option<Glyph>,
@@ -46,6 +47,7 @@ pub fn button(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Butto
     Button {
         id: id.into(),
         label: label.into(),
+        name: None,
         kind: Kind::Outline,
         glyph: None,
         after: None,
@@ -80,6 +82,12 @@ impl Button {
     /// A quiet frame, for one of several equal choices.
     pub fn line(mut self) -> Self {
         self.kind = Kind::Line;
+        self
+    }
+
+    /// What a screen reader says, when the words alone do not tell which of several such buttons this is.
+    pub fn named(mut self, name: impl Into<SharedString>) -> Self {
+        self.name = Some(name.into());
         self
     }
 
@@ -149,7 +157,7 @@ impl RenderOnce for Button {
         let picture = |glyph| icon(glyph).inverse(self.kind == Kind::Primary);
         let hover = if self.is_open { of.wash } else { fill };
         base::Button::new(self.id)
-            .accessibility_label(self.label.clone())
+            .accessibility_label(self.name.unwrap_or_else(|| self.label.clone()))
             .disabled(self.is_disabled)
             .styles(|styles| styles.disabled(|style| style.opacity(0.45)))
             .group(HOST)

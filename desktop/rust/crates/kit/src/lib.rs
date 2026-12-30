@@ -23,12 +23,12 @@ pub mod words;
 
 pub use assets::Assets;
 pub use button::{button, icon_button};
-pub use choice::{checkbox, chip, choice, segmented, switch, tabs};
+pub use choice::{checkbox, chip, choice, segmented, select, switch, tabs};
 pub use dress::{Dress, page};
 pub use field::{search_field, text_area, text_field};
 pub use glyph::{Glyph, icon};
 pub use gpui;
-pub use look::{ActiveLook, Choices, Colours, Look, Scheme, TextScale, rem};
+pub use look::{ActiveLook, Choices, Colours, Look, Scheme, TextScale, Typeface, rem};
 pub use menu::{Entry, item, menu};
 pub use prose::{prose, prose_state, set_prose, still_prose};
 pub use sheet::{confirm, sheet};

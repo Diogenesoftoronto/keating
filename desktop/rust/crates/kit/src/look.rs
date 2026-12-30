@@ -30,6 +30,16 @@ pub enum TextScale {
     Larger,
 }
 
+/// The typeface of what the tutor writes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Typeface {
+    /// The one for long passages.
+    #[default]
+    Serif,
+    Sans,
+    Mono,
+}
+
 /// What the learner asked for. These are needs, so they win over the brand.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Choices {
@@ -38,6 +48,7 @@ pub struct Choices {
     pub reduce_motion: bool,
     pub dyslexia_font: bool,
     pub text_scale: TextScale,
+    pub reply_typeface: Typeface,
 }
 
 /// The colours by their names in the web app's style sheets.
@@ -200,11 +211,7 @@ impl Global for Look {}
 
 impl Look {
     pub fn new(choices: Choices) -> Self {
-        Self {
-            choices,
-            colours: Colours::new(choices.scheme, choices.high_contrast),
-            fonts: Fonts::new(choices.dyslexia_font, choices.high_contrast),
-        }
+        Self { choices, colours: Colours::new(choices.scheme, choices.high_contrast), fonts: Fonts::new(&choices) }
     }
 
     pub fn is_dark(&self) -> bool {
