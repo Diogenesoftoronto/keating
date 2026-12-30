@@ -1,9 +1,8 @@
 //! Text that the tutor writes: Markdown with code, tables, lists, formulas and maps,
 //! which can be selected and copied, and may still be arriving.
 //!
-//! A text shows only the pictures that stand in it. To load one from the network
-//! would tell a stranger's server when the learner reads it, and its address could
-//! carry something out of the lesson. Its description is shown instead.
+//! A text shows at once only the pictures that stand in it. One from the web is
+//! loaded when the learner asks for it: see [`crate::picture`].
 
 use std::sync::Arc;
 
@@ -17,8 +16,9 @@ use gpui::{
 use crate::{
     ActiveLook as _, chart,
     dress::SEMIBOLD,
-    look::rem,
+    look::{Typeface, rem},
     maths::{self, with_dollars},
+    picture::Alone,
 };
 
 /// Keeps one text. While it arrives, give the whole of it to [`set_prose`] each time.
@@ -55,13 +55,19 @@ pub fn exact_prose(id: impl Into<gpui::ElementId>, markdown: impl Into<SharedStr
 fn dress(view: TextView, cx: &App) -> TextView {
     let look = cx.look();
     let of = look.colours;
+    // The three look equally large at these sizes.
+    let size = match look.choices.reply_typeface {
+        Typeface::Serif => 0.7692,
+        Typeface::Sans => 0.7212,
+        Typeface::Mono => 0.65,
+    };
     let refine = StyleRefinement::default;
-    let heading = |level: u8| {
+    let heading = move |level: u8| {
         StyleRefinement::default()
             .text_size(rem(match level {
                 1 => 0.95,
                 2 => 0.82,
-                _ => 0.7212,
+                _ => size,
             }))
             .font_weight(SEMIBOLD)
             .line_height(relative(1.3))
@@ -85,12 +91,13 @@ fn dress(view: TextView, cx: &App) -> TextView {
         .with_blockquote_style(refine().border_l_2().border_color(of.green).text_color(of.ink_soft).italic())
         .with_dark(look.is_dark());
     view.style(style)
-        .image_source(picture)
+        .image_source(inside)
         .plugin(maths::Inline)
         .plugin(maths::Block)
         .plugin(chart::Fence)
-        .font_family(look.fonts.ui.clone())
-        .text_size(rem(0.7212))
+        .plugin(Alone)
+        .font_family(look.fonts.reading.clone())
+        .text_size(rem(size))
         .line_height(relative(1.62))
 }
 
@@ -98,12 +105,13 @@ fn dress(view: TextView, cx: &App) -> TextView {
 const PICTURES: [&str; 5] =
     ["data:image/png;", "data:image/jpeg;", "data:image/jpg;", "data:image/webp;", "data:image/gif;"];
 
-fn picture(address: &SharedUri) -> ImageSource {
+/// A picture in the middle of a sentence. One from the web is described there.
+fn inside(address: &SharedUri) -> ImageSource {
     if PICTURES.iter().any(|kind| address.starts_with(kind)) {
         return ImageSource::from(address.clone());
     }
     ImageSource::Custom(Arc::new(|_, _| {
-        Some(Err(ImageCacheError::Asset("Keating loads no pictures from the network.".into())))
+        Some(Err(ImageCacheError::Asset("Keating does not load this picture by itself.".into())))
     }))
 }
 

@@ -44,7 +44,7 @@ pub struct Finding {
 #[derive(Debug, Clone)]
 enum Asked {
     /// Which sign a term gets on the other side.
-    Sign(Move, Crossing),
+    Sign(Box<Move>, Box<Crossing>),
     /// Which number to take out.
     Factor(Vec<Move>),
 }
@@ -204,7 +204,12 @@ impl EquationRun {
                 let Crossing { term, text, to, .. } = crossing;
                 let question = format!("{term} crossed the =. Which sign does it take on the {}?", to.name());
                 let answers = ["+", "−"].map(|sign| format!("{sign}{text}")).to_vec();
-                Some(self.ask(one.line.clone(), &question, answers, Asked::Sign(one.clone(), crossing.clone())))
+                Some(self.ask(
+                    one.line.clone(),
+                    &question,
+                    answers,
+                    Asked::Sign(one.clone().into(), crossing.clone().into()),
+                ))
             }
             _ => {
                 let does = one.does.clone();
@@ -264,10 +269,10 @@ impl EquationRun {
                 let is_right = is_negative != crossing.was_negative;
                 self.events.push(Event::Sign { is_right });
                 if !is_right {
-                    return Some(self.try_again(Slip::Sign(crossing), &line, "Pick again."));
+                    return Some(self.try_again(Slip::Sign(*crossing), &line, "Pick again."));
                 }
                 let verb = if is_negative { "subtracted from" } else { "added to" };
-                let said = self.arrive(Move { line, ..one }, &format!("{words}: {verb} both sides"));
+                let said = self.arrive(Move { line, ..*one }, &format!("{words}: {verb} both sides"));
                 let is_done = self.is_done();
                 if let Some(finding) = self.finding.as_mut().filter(|_| !is_done) {
                     finding.head = format!("Right: it lands as {words}.");

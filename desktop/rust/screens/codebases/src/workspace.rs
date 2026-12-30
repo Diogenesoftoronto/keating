@@ -6,7 +6,7 @@ use gpui::{
     AnyView, AnyWindowHandle, App, Context, Entity, FocusHandle, Focusable, Global, IntoElement, KeyDownEvent, Render,
     Role, SharedString, Window, base, div, prelude::*, px, relative,
 };
-use keating_frame::{Back, Place, everywhere, go};
+use keating_frame::{Back, Place, browse, everywhere, go};
 use keating_kit::{
     ActiveLook as _, Dress as _, Glyph, app_bar, button, choice, dress, icon_button, loading, named, rem, tabs, words,
 };
@@ -180,7 +180,7 @@ impl Workspace {
         });
         let origin = about.forge.url.clone().map(|url| {
             icon_button("origin", Glyph::Ext, format!("Open it on {}", about.forge.name))
-                .on_click(move |_, _, cx| cx.open_url(&url))
+                .on_click(move |_, _, cx| browse(&url, cx))
         });
         let of = cx.colours();
         let is_narrow = window.viewport_size().width < px(900.0);

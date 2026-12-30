@@ -17,16 +17,20 @@
 
 mod callout;
 mod deck;
+mod exam;
 mod frame;
 mod goal;
 mod group;
 mod handoff;
+mod interactive;
 mod map;
 mod notes;
 mod parts;
 mod plan;
 mod question;
 mod quiz;
+mod resource;
+mod result;
 mod spans;
 
 use gpui::{
@@ -41,6 +45,7 @@ use keating_contracts::{
 use keating_kit::{ActiveLook as _, Dress as _, Glyph, button, heading, hint, rem, still_prose, warning, words};
 
 use deck::DeckView;
+use exam::ExamView;
 pub use frame::{Frame, frame};
 use goal::GoalView;
 use group::GroupView;
@@ -50,6 +55,7 @@ use notes::NotesView;
 use plan::PlanView;
 pub use question::QuestionView;
 pub use quiz::QuizView;
+use resource::ResourceView;
 pub use spans::with_code;
 
 /// What the learner did with a part of an activity.
@@ -157,6 +163,9 @@ impl Part {
             Node::Question(question) => {
                 Self::live(cx.new(|cx| QuestionView::alone(question.clone(), known, window, cx)), cx)
             }
+            Node::Quiz(quiz) if quiz.is_exam => {
+                Self::live(cx.new(|cx| ExamView::new(quiz.clone(), known, window, cx)), cx)
+            }
             Node::Quiz(quiz) => Self::live(cx.new(|cx| QuizView::new(quiz.clone(), known, window, cx)), cx),
             Node::QuestionGroup(group) => Self::live(cx.new(|cx| GroupView::new(group.clone(), known, window, cx)), cx),
             Node::Goal(goal) => Self::live(cx.new(|_| GoalView::new(goal.clone(), known)), cx),
@@ -169,7 +178,8 @@ impl Part {
             Node::Notes(notes) => Self::live(cx.new(|cx| NotesView::new(notes.clone(), known, window, cx)), cx),
             Node::Handoff(handoff) => Self::live(cx.new(|_| HandoffView::new(handoff.clone(), known)), cx),
             Node::ConceptMap(map) => Self::looked_at(cx.new(|cx| MapView::new(map.clone(), cx))),
-            _ => Self::Still,
+            Node::Interactive(activity) => interactive::part(activity, known, cx),
+            _ => ResourceView::new(node, known).map_or(Self::Still, |view| Self::live(cx.new(|_| view), cx)),
         }
     }
 

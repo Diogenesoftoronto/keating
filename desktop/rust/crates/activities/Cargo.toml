@@ -22,3 +22,4 @@ serde_json.workspace = true
 
 [dev-dependencies]
 keating-activities = { path = ".", features = ["driver"] }
+keating-core.workspace = true

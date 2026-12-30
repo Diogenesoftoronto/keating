@@ -17,6 +17,11 @@ pub fn browse(address: &str, cx: &mut App) {
     }
 }
 
+/// Whether [`browse`] opens this address.
+pub fn can_browse(address: &str) -> bool {
+    links::for_browser(address).is_some()
+}
+
 /// Opens a page that the app made itself.
 pub(crate) fn visit(address: &str, cx: &mut App) {
     let browser = cx.keating().browser.clone();

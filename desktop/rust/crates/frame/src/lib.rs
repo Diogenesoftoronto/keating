@@ -22,13 +22,16 @@
 
 pub mod bookmarks;
 mod browse;
+mod chosen;
 mod clock;
 mod exercise;
+pub mod files;
 mod keating;
 pub mod keys;
 mod lesson;
 mod look;
 pub mod models;
+pub mod pictures;
 pub mod place;
 mod reply;
 mod row;
@@ -38,14 +41,16 @@ pub mod stage;
 mod subject;
 mod work;
 
-pub use browse::{Browser, browse};
-pub use clock::{day_or_time, now};
+pub use browse::{Browser, browse, can_browse};
+pub use chosen::{change_profile, change_ui_settings, clear_profile, profile, ui_settings};
+pub use clock::{day_or_time, local, now};
 pub use exercise::{Exercise, ExerciseEvent};
 pub use keating::{ActiveKeating, Keating, LastThings, Services, init};
+pub use keating_contracts::profile::PROFILE;
 pub use keys::Connected;
 pub use lesson::{Draft, Lesson, LessonEvent, Lessons, Mood, sentence};
-pub use look::{PROFILE, Theme};
-pub use place::{Place, Screen, go, go_back};
+pub use look::Theme;
+pub use place::{Place, Screen, go, go_back, leave, stay};
 pub use reply::{Reply, Shown, ToolUse};
 pub use row::{Deed, Row, Said};
 pub use shell::{Back, CloseWindow, Larger, Open, Quit, Shell, Smaller, UsualSize, everywhere, shell};

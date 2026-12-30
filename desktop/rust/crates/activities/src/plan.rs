@@ -16,7 +16,7 @@ use keating_kit::{ActiveLook as _, Glyph, button, rem, still_prose};
 
 use crate::{
     Act, Ask, Known, Working, frame,
-    parts::{fact, kept, step},
+    parts::{fact, saving, step},
 };
 
 pub struct PlanView {
@@ -114,17 +114,7 @@ impl Render for PlanView {
             let id = SharedString::from(format!("overview {}", self.plan.id));
             still_prose(id, overview, cx).text_size(rem(0.6)).line_height(relative(1.5))
         });
-        let save = if self.is_saved {
-            kept("Saved to Materials", cx).into_any_element()
-        } else {
-            let act = Act { node: self.plan.id.clone(), deed: Deed::SaveArtifact, sentence: format!("Saved {title}") };
-            button("save plan", "Save to Materials")
-                .primary()
-                .small()
-                .disabled(!self.is_open)
-                .on_click(cx.listener(move |_, _, _, cx| cx.emit(act.clone())))
-                .into_any_element()
-        };
+        let save = saving(&self.plan.id, &title, self.is_saved, self.is_open, cx);
         let rows = self.rows(&self.plan.items, next.as_deref(), cx);
         frame(Glyph::Route, PLAN)
             .title(title)

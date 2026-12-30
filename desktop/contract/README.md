@@ -5,7 +5,7 @@ Keating's page is the same web app everywhere. In a desktop app it also finds fo
 - `bridge.js`: the script that makes the four objects over one text channel.
 - `host/`: a small Node program for the parts that need JavaScript or native Node modules.
 - `reader/`: a second Node program that reads codebases, for shells without a page.
-- `offline-models.json`: the models that run on the computer, and the exact files behind them.
+- `offline-models.json`: the models that run on the computer, and the exact files behind them. Its part `models`, what the page knows of each, is [recorded](#recorded-for-an-app-without-the-page).
 - `cases/`: the rules as inputs and expected outcomes. A shell in any language runs the same files.
 - `rules/`, `exchanges/`, `prompts/` and the files beside them: what the page does, [recorded](#recorded-for-an-app-without-the-page) for an app that has none.
 
@@ -269,7 +269,7 @@ The app in `desktop/rust` draws everything itself, so it also has to do what the
 | `exchanges/` | one file for each protocol of the model providers: what is sent for a question, and what is made of a raw answer | `record-exchanges.ts <name>` |
 | `prompts/` | texts that the page puts together in code | `record-prompts.ts` |
 | `tools.json` | the tutor's tools, as a model reads about them | `record-tools.ts` |
-| `models.json`, `servers.json` | the providers and models to choose from, and the models found on a learner's own server | `record-models.ts` |
+| `models.json`, `servers.json`, `offline-models.json` | the providers and models to choose from, the models found on a learner's own server, and those that run on the computer | `record-models.ts` |
 | `not-organic.json` | addresses, permissions and models of Not Organic | `record-not-organic.ts` |
 | `art.json` | the drawings for sort boards | `record-art.ts` |
 

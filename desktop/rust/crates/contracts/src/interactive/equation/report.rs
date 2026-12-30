@@ -1,5 +1,7 @@
 //! What stands beside the line, and what a learner shares of their work.
 
+use std::slice;
+
 use super::{
     EquationRun, Finding, Goal, Workbench, exact,
     expression::{Form, Line, Node, Side, Term},
@@ -123,7 +125,7 @@ impl Workbench {
                     _ => (number, ""),
                 };
                 let value = |node: &Node| written(node.value(&[(letter, number)]));
-                let (both, alone) = (together(terms), together(&[result.clone()]));
+                let (both, alone) = (together(terms), together(slice::from_ref(result)));
                 let [first, second, third, moving, fixed] = [one, two, result, moving, fixed].map(Term::signed);
                 [
                     format!("{first} and {second} aren't like terms, so they can't become {third}."),

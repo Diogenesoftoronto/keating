@@ -8,7 +8,7 @@ use keating_contracts::message::{Message, StopReason};
 use regex::Regex;
 use serde::Serialize;
 
-use crate::notorganic;
+use crate::{notorganic, offline};
 
 /// Marks an answer whose error is a sentence of Keating's and not a provider's text.
 pub const OWN_WORDS: &str = "__keatingOwnWords";
@@ -21,6 +21,8 @@ pub enum Kind {
     Auth,
     Billing,
     ContextLength,
+    /// The tutor runs on this computer, and has to be downloaded first.
+    Download,
     InvalidRequest,
     ModelUnavailable,
     Network,
@@ -98,7 +100,8 @@ impl Trouble {
             StopReason::Aborted => Some(Self::of("aborted")),
             StopReason::Error => {
                 let error = message.error().unwrap_or("Assistant response failed");
-                let own = notorganic::trouble(message.model().0, error);
+                let provider = message.model().0;
+                let own = notorganic::trouble(provider, error).or_else(|| offline::trouble(provider, error));
                 Some(own.unwrap_or_else(|| {
                     let trouble = Self::of(error);
                     if message.get(OWN_WORDS) == true { trouble.told(error) } else { trouble }

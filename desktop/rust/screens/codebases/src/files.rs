@@ -6,7 +6,7 @@ use gpui::{
     AnyElement, Context, Entity, IntoElement, Pixels, Point, Render, Role, SharedString, Task, Window, div, prelude::*,
     px, relative,
 };
-use keating_frame::sentence;
+use keating_frame::{browse, sentence};
 use keating_kit::{
     ActiveLook as _, Dress as _, Glyph, button, dress, empty, eyebrow, icon_button, loading_block, named, rem, warning,
     words,
@@ -366,13 +366,13 @@ impl FilesPage {
     /// Opens the page of the file, at the lines that the learner looks at and at this commit.
     fn open_on_forge(&mut self, file: &FileText, cx: &mut Context<Self>) {
         let Some(whole) = file.forge.as_ref().and_then(|forge| forge.url.clone()) else { return };
-        let Some(lines) = self.looking(cx) else { return cx.open_url(&whole) };
+        let Some(lines) = self.looking(cx) else { return browse(&whole, cx) };
         let params = json!({ "path": file.path, "startLine": lines.from, "endLine": lines.to });
         let asking = self.study.read(cx).ask::<Value>("code.lines", params, cx);
         cx.spawn(async move |_, cx| {
             let answer = asking.await.ok();
             let url = answer.as_ref().and_then(|answer| answer["url"].as_str()).map_or(whole, str::to_owned);
-            cx.update(|cx| cx.open_url(&url));
+            cx.update(|cx| browse(&url, cx));
         })
         .detach();
     }

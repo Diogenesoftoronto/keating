@@ -6,7 +6,7 @@ use jiff::{
 };
 
 /// What a clock on the learner's wall shows, turned into the time of the world. Both are in milliseconds since 1970.
-pub(crate) fn local(wall: i64) -> i64 {
+pub fn local(wall: i64) -> i64 {
     let shown = Timestamp::from_millisecond(wall).map(|moment| Offset::UTC.to_datetime(moment));
     shown.and_then(|shown| TimeZone::system().to_timestamp(shown)).map_or(wall, |moment| moment.as_millisecond())
 }

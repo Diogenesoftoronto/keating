@@ -58,7 +58,7 @@ pub const SCREEN: Screen = Screen {
     path: "code",
     name: "Codebases",
     glyph: Glyph::Code,
-    keys: Some("secondary-2"),
+    keys: Some("secondary-3"),
     open: |detail, window, cx| cx.new(|cx| Codebases::new(detail, window, cx)).into(),
 };
 

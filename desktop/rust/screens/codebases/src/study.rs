@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use gpui::{App, AppContext as _, Context, Entity, EventEmitter, SharedString, Task, TaskExt as _, Window};
 use keating_core::failure::Result;
-use keating_frame::{ActiveKeating as _, sentence, work};
+use keating_frame::{ActiveKeating as _, browse, sentence, work};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
@@ -177,7 +177,7 @@ impl Study {
             Address::Ask(question) => cx.emit(StudyEvent::Ask(question)),
             Address::Lines(spot) => cx.emit(StudyEvent::Quote(spot)),
             Address::Story => self.look_up_story(true, cx),
-            Address::Web(url) => cx.open_url(&url),
+            Address::Web(url) => browse(&url, cx),
             // Only the page on which it stands can do something with it.
             Address::Why(_) => {}
             Address::Missing => {
