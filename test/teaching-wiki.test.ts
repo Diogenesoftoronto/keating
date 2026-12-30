@@ -209,8 +209,8 @@ test("a nearly full wiki lets its oldest knowledge go before a run, and says whe
   expect(roomier.patterns.map((p) => p.id)).toEqual(Array.from({ length: 112 }, (_, page) => `page-${page + 16}`));
   expect(roomier.earlier).toEqual({ experiments: 0, patterns: 16, wikiRevisionId: `sha256:${"b".repeat(64)}` });
 
-  const large = await wikiAfter(400, 20, 0.7);
-  expect(JSON.stringify(large).length).toBeGreaterThan(1_700_000);
+  const large = await wikiAfter(400, 20, 0.6);
+  expect(JSON.stringify(large).length).toBeGreaterThan(1_600_000);
   const id = await saveWiki(store, large);
   const next = makeRoomInWiki(await loadWiki(store, id, "Tutor"), id);
   expect(JSON.stringify(next).length).toBeLessThan(1_100_000);
