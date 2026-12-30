@@ -41,7 +41,7 @@ describe("live learner context", () => {
 				}],
 			}],
 		});
-		expect(context.learner.answeredWell).toEqual([`calculus: 80% right on average over 5 graded quizzes and answers, 2 of them with help; last on ${new Date(Date.UTC(2026, 10, 2, 12)).toLocaleDateString()}`]);
+		expect(context.learner.answeredWell).toEqual(["calculus: 80% right on average over 5 graded quizzes and answers, 2 of them with help; last on 2026-11-02"]);
 		expect(context.learner.providedProfile).toContain("[REDACTED]");
 		expect(context.documents).toEqual([{
 			title: "matrix-notes.pdf",
