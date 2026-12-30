@@ -421,6 +421,10 @@ impl Lesson {
     /// mistake and not the learner's. After a few times in a row the learner has to ask.
     fn mend(&self, cx: &mut Context<Self>) {
         let Some(reply) = self.last_reply().map(|reply| reply.read(cx)) else { return };
+        // An answer that was stopped or broke off is asked for again by the learner.
+        if Trouble::of_answer(reply.message()).is_some() {
+            return;
+        }
         let is_one_right = reply.exercises().next().is_some();
         let failed: Vec<_> = reply.failed().map(|(header, problem)| (header.clone(), problem.clone())).collect();
         if !is_one_right && failed.is_empty() {
