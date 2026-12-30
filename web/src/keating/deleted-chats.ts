@@ -87,7 +87,7 @@ function removeLessonState(documentId: string): void {
 }
 
 /**
- * Deletions before version 4.3 left text of the chat behind. This goes through it once, and through every cleanup that
+ * Deletions up to version 4.2.28 left text of the chat behind. This goes through it once, and through every cleanup that
  * failed since. Only a store that names the chat of each entry is touched, and only when that chat is not here.
  */
 export async function finishDeletedChats(): Promise<void> {

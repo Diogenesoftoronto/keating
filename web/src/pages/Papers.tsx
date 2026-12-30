@@ -9,7 +9,7 @@ import { useSeo } from "../hooks/useSeo";
 import { isOwn, paperSplat } from "../keating/papers/address";
 import { loadIndex } from "../keating/papers/library";
 import { summarise, type PaperProgress } from "../keating/papers/progress";
-import { forgetFile, loadShelf, refOfKey, wholeIndex, type ShelfEntry } from "../keating/papers/shelf";
+import { forgetFile, forgetPaper, loadShelf, refOfKey, wholeIndex, type ShelfEntry } from "../keating/papers/shelf";
 import "../components/papers/papers.css";
 
 const HOW_TO_ADD = "https://github.com/Diogenesoftoronto/keating/blob/main/docs/open-papers.md";
@@ -26,7 +26,7 @@ function Shelf({ entries, forget }: { entries: readonly ShelfEntry[]; forget(ent
 				<Meter label={`Read of ${entry.title}`} value={entry.summary.read} max={Math.max(1, entry.summary.sections)} />
 				<span>{said(entry.summary) || "Not read yet"}</span>
 			</Link>
-			{entry.kept && <IconButton size="sm" glyph="trash" label={`Remove ${entry.title} from this device`} onClick={() => forget(entry)} />}
+			<IconButton size="sm" glyph="trash" label={`Remove ${entry.title} from this device`} onClick={() => forget(entry)} />
 		</li>)}</ul>
 		{!all && entries.length > SHOWN && <Button size="sm" variant="ghost" onClick={() => setAll(true)}>Show all {entries.length}</Button>}
 	</section>;
@@ -107,6 +107,11 @@ export function Papers() {
 	}, [index]);
 	const progress = (entry: IndexedPaper) => shelf.records.find((record) => [entry.key, ...entry.also].some((key) => record.keys.includes(key)));
 	const groups = (index?.groups ?? []).map((group) => ({ group, papers: group.papers.flatMap((slug) => index!.papers.find((paper) => paper.slug === slug && (!field || paper.field === field)) ?? []) })).filter(({ papers }) => papers.length > 0);
+	const remove = (how: typeof forgetFile | typeof forgetPaper) => {
+		if (!forgetting) return;
+		setForgetting(undefined);
+		void how(forgetting).catch(() => undefined).then(() => loadShelf(Date.now())).then(setShelf);
+	};
 	return <div className="pp-gallery">
 		<AppBar title="Papers" subtitle="Read research, and check what you took from it"><ButtonLink href="/chat" glyph="message" data-collapse="">Chat</ButtonLink></AppBar>
 		<main>
@@ -122,7 +127,9 @@ export function Papers() {
 				<TakeIt index={index} />
 			</> : missing ? <p className="pp-notice">The list of papers could not be loaded. Opening a paper by its link still works.</p> : <Loading label="Fetching the list" />}
 		</main>
-		{forgetting && <ConfirmDialog open title="Remove this paper's file from this device?" description="What you read, wrote and answered stays, and comes back when you open the paper again." confirmLabel="Remove it"
-			onConfirm={() => { const { key } = forgetting; setForgetting(undefined); void forgetFile(key).catch(() => undefined).then(() => loadShelf(Date.now())).then(setShelf); }} onCancel={() => setForgetting(undefined)} />}
+		{forgetting && <ConfirmDialog open title={forgetting.kept ? "Remove this paper from this device?" : "Forget what you did with this paper?"}
+			description={`${forgetting.kept ? "Removing the file leaves what you read, wrote and answered, and it comes back when you open the paper again. " : ""}What you did can go as well, for good. Conversations about the paper stay in your chats.`}
+			confirmLabel={forgetting.kept ? "Remove the file" : "Forget it"} onConfirm={() => remove(forgetting.kept ? forgetFile : forgetPaper)} onCancel={() => setForgetting(undefined)}>
+			{forgetting.kept && <Button variant="ghost" onClick={() => remove(forgetPaper)}>Remove both</Button>}</ConfirmDialog>}
 	</div>;
 }

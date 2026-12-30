@@ -99,7 +99,7 @@ export interface KeatingStoragePortableData {
 	decks: FlashcardDeck[];
 	cardReviews: CardReviewRecord[];
 	questionChecks: QuestionCheckRecord[];
-	/** Plans, assignments and other lessons as they were shown. Absent in files made before 4.3. */
+	/** Plans, assignments and other lessons as they were shown. Absent in files from 4.2.28 and before. */
 	presentations?: OpenUiPresentationRecord[];
 }
 
@@ -1630,12 +1630,7 @@ export class KeatingStorage {
 	}
 
 	async setVerificationCompleted(id: string, completed: boolean): Promise<Verification | null> {
-		const verifications = await this.getVerifications();
-		const current = verifications.find((verification) => verification.id === id);
-		if (!current) return null;
-		const updated = { ...current, completed };
-		await this.put(STORES.VERIFICATIONS, updated);
-		return updated;
+		return this.updateRecord<Verification>(STORES.VERIFICATIONS, id, (current) => ({ ...current, completed }));
 	}
 
 	// Benchmarks

@@ -43,7 +43,7 @@ CLI files are in `.keating/state/` unless the table gives another folder. With `
 | Chats | `.keating/sessions/*.jsonl` | database `keating` | `session` |
 | Quiz results | `learner.json`: `quizResults` | `quiz-results` | `quiz_result` |
 | Questions answered in a chat | not kept in the learner record | `question-checks` | `question_check` |
-| Flashcards and their schedule | `.keating/outputs/flashcards/`, `tui-review.json` | `decks`, `card-reviews` | `deck`, `card_review` |
+| Flashcards and their schedule | `.keating/outputs/flashcards/`, `tui-review.json` (also the text of cards that only stood in a lesson) | `decks`, `card-reviews` | `deck`, `card_review` |
 | Ratings of replies | `learner.json`: `feedback`; `learner-events/` | `feedback` | `feedback_event` |
 | Topics | `learner.json`: `coveredTopics` | `learner-state`: `topicProfiles` | derived when shown |
 | What the learner stated | `learner.json`: `profile.background`; explicit facts in `learner-memory.json` | declared profile in `localStorage`; `learner-state`: `profileBeliefs` | learner context in device storage |
@@ -62,10 +62,12 @@ A Pi session adds a session row when it starts. The `quiz` and `grade_quiz` tool
 
 ### Saving without losing anything
 
-- The CLI saves the learner file, goals, saved facts, learning checks, the policy, evolution records and archives through `src/core/state-file.ts`: one writer at a time, and a complete file or the previous one. A file that cannot be read is renamed to `<name>.unreadable-<timestamp>`, never overwritten. A named learner file may be written by hand, so an unreadable one is an error to repair instead.
+- The CLI saves the learner file, goals, saved facts, learning checks, the review schedule, the policy, evolution records and archives through `src/core/state-file.ts`: one writer at a time, and a complete file or the previous one. A file that cannot be read is renamed to `<name>.unreadable-<timestamp>`, never overwritten. A named learner file may be written by hand, so an unreadable one is an error to repair instead.
 - The web learner record is one row that every tab changes. A change is applied to the saved row inside one transaction, never to a copy read earlier. A save counts as done once the browser has committed it.
 - `learner-memory.json` stays untouched when it cannot be read. The tutor gets the rest of the context, with `savedFactsUnavailable: true`.
-- Deleting a chat on the web or on mobile also deletes what the memory bank kept from it, on every account of the device, and on the web the passages and citations extracted from it. The same happens when the chat was deleted on another device. Answers, reviews, goals and other records of the learner stay.
+- Deleting a chat on the web or on mobile also deletes what the memory bank kept from it, on every account of the device. On the web it also takes the passages and citations extracted from it, checks of its claims, its second replies, its runtime checkpoint, and the lessons shown in it with their state. The same happens when the chat was deleted on another device. Answers, reviews, goals, study plans, assignments and other records of the learner stay.
+- What web versions up to 4.2.28 left of deleted chats is cleared once, when Keating opens. Only an entry that names its chat is touched, and only when that chat is not on the device. A cleanup that failed is tried again the same way.
+- A web export holds the chats with their lessons, the learner's record, and progress in papers, codebases and self-paced courses with the films the learner asked for. It leaves out the papers and repositories themselves, settings, the memory bank, what the bot owns, sign-ins and model keys. An import brings in everything or nothing. Where both devices worked on the same paper or repository, what was done on either stays.
 
 ## How memory reaches the tutor
 
@@ -187,6 +189,9 @@ A passed gate allows experimental use of a revision. It is no evidence of better
 ## Reading older data
 
 Nothing here needs a manual migration.
+
+- Web lessons saved up to 4.2.28 hold the whole lesson before and after every answer. They are rewritten in a shorter form the next time Keating opens, and read back the same.
+- Messages with files from older web chats have the role `user-with-attachments`. In the terminal's copy of a synced chat they are ordinary messages with each file marked as a file. Copies synced earlier are repaired at the next sync, and the account keeps the original form.
 
 - An older CLI learner file gains `coveredTopics` from its saved quizzes when it is read, and stores them with the next save. New quiz rows can carry an `id`, which keeps one quiz from being counted twice.
 - `learner-memory.json` may hold `forgotten`: where up to 256 removed or corrected facts came from (chat, message, hash of the quote), not what they said.

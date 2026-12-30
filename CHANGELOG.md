@@ -50,7 +50,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - One rule marks an answer everywhere, and the quiz score you see is the one that is recorded.
 - Deleting a chat also deletes the memories, passages and saved judgements that came from it, on the web and on the phone.
 - Learner files that cannot be read are kept, instead of being replaced by an empty one.
+- What earlier versions left of chats you deleted is cleared from your device once. A deleted chat also takes its second replies and the lessons in it along.
 - When a chat cannot be saved, it says so under the message box until a save works again.
+- Lessons take much less of the browser's room, and older ones make way before it is full. After some 390 lessons, new answers used to be refused.
+- An export holds your progress in papers, codebases and courses, and the answers inside your lessons. An import brings in the whole file or nothing.
+- You can forget what you did with a paper or a repository, not only its files.
+- Two tabs on one paper no longer undo each other's notes and answers.
+- Cards you rate inside a lesson in the terminal come back in its review.
+- Messages with files from older web chats can be read in the terminal after a sync.
 - `keating improve` bases its proposals on what was measured, and prompt revisions are compared by one rule that the report explains.
 
 ### Privacy and safety

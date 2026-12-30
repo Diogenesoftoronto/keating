@@ -6,6 +6,7 @@ import { forgetLegacy, readLegacy } from "../keating/papers/legacy";
 import { explainFailure, holdFile, openPaper, openProgress, resetIndex } from "../keating/papers/library";
 import { dueQuestions, emptyProgress, mergeProgress, sectionId, summarise, withAnswer, withMark, withPassage, withPlace, withRead, type PaperProgress } from "../keating/papers/progress";
 import { RecordKeeper, type KeptRecord } from "../keating/record-keeper";
+import { forgetFile, forgetPaper } from "../keating/papers/shelf";
 import { PaperSourceError } from "../keating/papers/sources";
 import { changeProgress, deletePaper, listPapers, listProgress, loadPaper, loadProgress, resetPaperStore, savePaper, saveProgress, type ShelvedPaper } from "../keating/papers/store";
 import { createPassageQuote } from "../keating/passage-quote";
@@ -213,6 +214,18 @@ describe("the store", () => {
 		expect((await listPapers()).map((paper) => paper.key)).toEqual(Array.from({ length: 12 }, (_, at) => `p${13 - at}`));
 		expect(await loadPaper(["p0"])).toBeUndefined();
 		expect(await listProgress()).toHaveLength(14);
+	});
+
+	test("forgetting a paper takes what was done with it under any of its names, and nothing of another", async () => {
+		await savePaper({ ...row("arxiv:1", 1), keys: ["arxiv:1", "file:x"] }, new Blob(["1"]));
+		await saveProgress(emptyProgress("file:x", [], "One", 1));
+		await savePaper(row("arxiv:2", 2), new Blob(["2"]));
+		await saveProgress(emptyProgress("arxiv:2", [], "Two", 1));
+		await forgetFile({ key: "arxiv:1" });
+		expect(await listProgress()).toHaveLength(2);
+		await forgetPaper({ key: "arxiv:1", keys: ["arxiv:1", "file:x"] });
+		expect((await listProgress()).map(({ key }) => key)).toEqual(["arxiv:2"]);
+		expect((await listPapers()).map(({ key }) => key)).toEqual(["arxiv:2"]);
 	});
 
 	test("two pages on one paper keep what was done in both, and what cannot be kept is said and goes along later", async () => {

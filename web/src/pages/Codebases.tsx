@@ -91,6 +91,15 @@ export function Codebases() {
 		return [...counts].sort((a, b) => b[1] - a[1]);
 	}, [catalogue]);
 	const shown = (catalogue?.repositories ?? []).filter((entry) => !language || entry.languages[0]?.language === language);
+	const remove = (withProgress: boolean) => {
+		if (!forgetting) return;
+		setForgetting(undefined);
+		// The page shows what is there afterwards, which is the repository itself when it could not be removed.
+		void deleteCodebase(forgetting.key, { progress: withProgress }).catch(() => undefined).then(() => {
+			void listCodebases().then(setShelf, () => undefined);
+			void listProgress().then(setProgress, () => undefined);
+		});
+	};
 	return <div className="cb-gallery">
 		<AppBar title="Codebases" subtitle="Learn how real software works"><ButtonLink href="/chat" glyph="message" data-collapse="">Chat</ButtonLink></AppBar>
 		<main>
@@ -104,7 +113,9 @@ export function Codebases() {
 					: missing ? <p className="cb-problem">The reading list could not be loaded. Opening a repository by its link still works.</p> : <Loading label="Fetching the list" />}
 			</section>
 		</main>
-		{forgetting && <ConfirmDialog open title={`Remove ${forgetting.repo.name} from this device?`} description="Your copy of the code goes. What you read and answered stays, and comes back if you open it again." confirmLabel="Remove it"
-			onConfirm={() => { const { key } = forgetting; setForgetting(undefined); setShelf((current) => current.filter((entry) => entry.key !== key)); void deleteCodebase(key, { progress: false }).catch(() => undefined); }} onCancel={() => setForgetting(undefined)} />}
+		{forgetting && <ConfirmDialog open title={`Remove ${forgetting.repo.name} from this device?`}
+			description="Removing the code leaves what you read and answered, and it comes back when you open the repository again. What you did, and the films you asked for, can go as well, for good. Conversations about it stay in your chats."
+			confirmLabel="Remove the code" onConfirm={() => remove(false)} onCancel={() => setForgetting(undefined)}>
+			<Button variant="ghost" onClick={() => remove(true)}>Remove both</Button></ConfirmDialog>}
 	</div>;
 }

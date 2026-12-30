@@ -126,11 +126,13 @@ export async function listPapers(): Promise<ShelvedPaper[]> {
 	return papers.sort((a, b) => b.openedAt - a.openedAt);
 }
 
-/** Removes the file. Progress stays, so that opening the paper again brings it back. */
-export async function deletePaper(key: string): Promise<void> {
+/** Removes the file. Progress stays, so that opening the paper again brings it back, unless it is to go as well. */
+export async function deletePaper(key: string, options: { progress?: readonly string[] } = {}): Promise<void> {
 	const db = await open();
-	const transaction = db.transaction([PAPERS, FILES], "readwrite");
+	const transaction = db.transaction([PAPERS, FILES, PROGRESS], "readwrite");
 	const done = finished(transaction);
+	const records = transaction.objectStore(PROGRESS);
+	for (const record of await sharing<PaperProgress>(records, options.progress ?? [])) records.delete(record.key);
 	const papers = transaction.objectStore(PAPERS);
 	const paper = await settle<ShelvedPaper | undefined>(papers.get(key));
 	papers.delete(key);

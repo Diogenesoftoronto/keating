@@ -20,7 +20,7 @@ export interface KeatingPortableDataBundle {
 	generatedAt: string;
 	sessions: KeatingPortableSession[];
 	storage: KeatingStoragePortableData;
-	/** Absent in files made before 4.3. */
+	/** Absent in files from 4.2.28 and before. */
 	learning?: PortableLearning;
 	sandbox?: KeatingSandboxPortableBundle;
 }
