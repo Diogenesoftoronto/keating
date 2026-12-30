@@ -1,0 +1,140 @@
+name: Desktop app in Rust
+
+# Checks, and packages that are made, tried and thrown away. Nothing is published, signed or kept.
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - .github/workflows/desktop-rust.yml
+      - desktop/contract/**
+      - desktop/native/**
+      - desktop/package.json
+      - desktop/rust/**
+      - desktop/scripts/*.mjs
+      - packages/p2p-core/**
+      - web/public/codebases/**
+      - web/src/keating/codebase/**
+      - web/src/keating/papers/**
+      - web/src/keating/prompts/**
+      - web/src/test/fixtures/anki/**
+  pull_request:
+    branches: [main]
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-rust-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Other versions know other lints and write some lines differently.
+  RUSTUP_TOOLCHAIN: "1.100.1"
+  # Keep OpenUI lang-core and other tools' telemetry off on every runner.
+  OPENUI_TELEMETRY_DISABLED: "1"
+  DO_NOT_TRACK: "1"
+
+jobs:
+  linux:
+    name: Format, lints and tests on Linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24.23.0
+          package-manager-cache: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.2
+      - name: Install what the build and the tests need
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake pkg-config libasound2-dev libfontconfig-dev libfreetype-dev libvulkan1 libwayland-dev libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev mesa-vulkan-drivers
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component clippy --component rustfmt
+      - name: Make the parts that run in Node
+        run: &parts |
+          bun install --frozen-lockfile
+          bun install --cwd web --frozen-lockfile
+          bun run --cwd packages/p2p-core build
+          bun desktop/scripts/stage-host.mjs
+          bun desktop/scripts/build-reader.mjs
+      - name: Check the format
+        working-directory: desktop/rust
+        run: cargo fmt --all --check
+      - name: Run Clippy
+        working-directory: desktop/rust
+        run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+      - name: Run the tests
+        working-directory: desktop/rust
+        run: cargo test --locked --workspace --all-features
+
+  elsewhere:
+    name: Check the types on ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v6
+      - name: Check that the app compiles
+        working-directory: desktop/rust
+        run: |
+          rustup toolchain install --profile minimal
+          cargo check --locked -p keating-app
+
+  packages:
+    name: Packages for Linux on ${{ matrix.runner }}
+    if: github.event_name != 'pull_request'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    # A program asks for the glibc of the system it was built on, or a newer one. This one has 2.35.
+    container: ubuntu:22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - name: Install what the build and the packages need
+        run: |
+          apt-get update
+          apt-get install -y build-essential ca-certificates clang cmake curl git imagemagick pkg-config rpm squashfs-tools unzip xz-utils libasound2-dev libfontconfig-dev libfreetype-dev libwayland-dev libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev
+          curl --proto '=https' -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain "$RUSTUP_TOOLCHAIN"
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24.23.0
+          package-manager-cache: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.2
+      - name: Make the parts that run in Node
+        run: *parts
+      - name: Make the program for offline tutors
+        run: node desktop/scripts/stage-offline.mjs
+      - name: Build the app
+        working-directory: desktop/rust
+        run: |
+          export RUSTFLAGS="--remap-path-prefix=$HOME=/build --remap-path-prefix=$GITHUB_WORKSPACE=/keating"
+          cargo build --locked --release -p keating-app
+      - name: Make the packages
+        run: |
+          export SOURCE_DATE_EPOCH=$(git -c safe.directory='*' log -1 --format=%ct)
+          bun desktop/scripts/package-rust.mjs desktop/rust/target/release/keating
+      - name: Install the deb and start it
+        run: |
+          apt-get install -y xvfb ./desktop/release/rust/*.deb
+          (timeout 30 xvfb-run -a keating-rust "--user-data-dir=$PWD/learner" || test $? = 124)
+          test -s learner/keating-user-secret.bin
+          test -d learner/p2p/db
+          apt-get remove -y keating-desktop-rust
+          test ! -e /opt/keating-rust
+          test -s learner/keating-user-secret.bin

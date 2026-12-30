@@ -21,7 +21,7 @@ async function hash(path) {
   for await (const chunk of createReadStream(path)) digest.update(chunk);
   return digest.digest("hex");
 }
-async function download(url, path, sha256) {
+export async function download(url, path, sha256) {
   if (await stat(path).then(() => true, () => false) && await hash(path) === sha256) return;
   const response = await fetch(url);
   if (!response.ok || !response.body) throw new Error(`Download failed: ${url} (${response.status})`);
