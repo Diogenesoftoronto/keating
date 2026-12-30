@@ -751,6 +751,11 @@ export function readingOfExample(maker: Maker): ReadActivity | null {
 /** What the learner sets out to do to a declaration, in a plan of their own. */
 export const wishFor = (maker: Maker, site: Site) => site.symbol.kind === "function" ? `You want ${code(nameOf(maker, site))} to take one more argument, and everything that calls it has to pass it.` : `You want to give ${code(nameOf(maker, site))} a clearer name, and nothing may still use the old one.`;
 
+/** The functions of its own file that call a declaration, each with the first line where it does. */
+function callersBeside({ code: reader }: Maker, site: Site): Array<{ caller: Site; line: number }> {
+  return reader.functions(site.file).filter((one) => !same(one, site)).flatMap((caller) => reader.calls(caller).filter(({ target }) => same(target, site)).slice(0, 1).map(({ line }) => ({ caller, line })));
+}
+
 /** A plan for a change of the learner's own, held against what the graph says it reaches. */
 export function explainPlan(maker: Maker, site: Site): ExplainActivity | null {
   const { code: reader } = maker;
@@ -760,9 +765,11 @@ export function explainPlan(maker: Maker, site: Site): ExplainActivity | null {
   const program = users.filter(({ file }) => reader.files[file]!.category === "source");
   const tests = users.filter(({ file }) => reader.files[file]!.category === "test");
   const at = (use: { file: number; line: number }) => reader.cite(use.file, use.line, use.line);
+  const beside = callersBeside(maker, site);
   const points = [
     { text: `Start where it is defined: ${code(pathOf(maker, site.file))}, line ${site.symbol.line}.`, citation: own },
-    ...(program[0] ? [{ text: `Then change every file that uses it: ${some(program)}.`, citation: at(program[0]) }] : []),
+    ...(beside[0] ? [{ text: `Then change what calls it in the same file: ${listed([...beside.slice(0, 4).map(({ caller, line }) => `${code(nameOf(maker, caller))} on line ${line}`), ...(beside.length > 4 ? [`${beside.length - 4} more`] : [])])}.`, citation: reader.cite(site.file, beside[0].line, beside[0].line) }] : []),
+    ...(program[0] ? [{ text: `Then change every ${beside.length ? "other " : ""}file that uses it: ${some(program)}.`, citation: at(program[0]) }] : []),
     ...(tests[0] ? [{ text: `Run the tests that use it, and add one for the new behaviour: ${some(tests)}.`, citation: at(tests[0]) }] : []),
   ].flatMap(({ text, citation }) => citation ? [{ text, citation }] : []);
   return points.length < 2 ? null : {
@@ -789,7 +796,7 @@ export function explain(maker: Maker, site: Site): ExplainActivity | null {
   const users = site.symbol.parent ? [] : reader.users(site).filter(({ file }) => reader.files[file]!.category === "source");
   if (users.length) add(`Who relies on it: ${listed(users.slice(0, 3).map(({ file }) => code(pathOf(maker, file))))}${users.length > 3 ? `, and ${users.length - 3} more` : ""}.`, reader.cite(users[0]!.file, users[0]!.line, users[0]!.line));
   // Nobody else may use it. Then somebody in the same file does.
-  const beside = users.length ? undefined : reader.functions(site.file).filter((one) => !same(one, site)).flatMap((caller) => reader.calls(caller).filter(({ target }) => same(target, site)).map(({ line }) => ({ caller, line })))[0];
+  const beside = users.length ? undefined : callersBeside(maker, site)[0];
   if (beside) add(`Who relies on it: ${code(nameOf(maker, beside.caller))} calls it on line ${beside.line}.`, reader.cite(site.file, beside.line, beside.line));
   if (points.length < 2) return null;
   const asked = ["what is it for", ...(chosen.length ? ["what does it rely on"] : []), ...(end !== undefined ? ["when does it give up"] : []), ...(users.length || beside ? ["who relies on it"] : [])];

@@ -126,6 +126,34 @@ describe("a project of one file", () => {
     expect(unitActivities(unit!).some((one) => one.kind === "change")).toBe(false);
   });
 
+  test("ends in a plan for a function that others of the same file call, and promises only what its units hold", async () => {
+    const step = (name: string, doc: string, body: string) => `/* ${doc} */\nint ${name}(int *rows, int count) {\n${body}  return count;\n}\n`;
+    const files = {
+      "README.md": "# Tally\n\nTally counts the rows of a table and keeps their sum.\n", "Makefile": "tally: tally.c\n\tcc -o tally tally.c\n",
+      "tally.c": `#include <stdio.h>\n\n${[
+        step("settle", "Bring the sum of a table up to date.", "  int sum = 0;\n  for (int at = 1; at < count; at++) sum += rows[at];\n  if (sum < 0) return -1;\n  rows[0] = sum;\n"),
+        step("widen", "Make every row one larger.", "  if (count > 99) return 99;\n  for (int at = 1; at < count; at++) rows[at] += 1;\n  settle(rows, count);\n"),
+        step("halve", "Take away half of every row.", "  if (count < 2) return 0;\n  for (int at = 1; at < count; at++) rows[at] /= 2;\n  settle(rows, count);\n"),
+        step("turn", "Put the rows in the opposite order.", "  for (int a = 1, b = count - 1; a < b; a++, b--) { int kept = rows[a]; rows[a] = rows[b]; rows[b] = kept; }\n  settle(rows, count);\n"),
+        step("print", "Write the table to the screen, one row to a line.", "  for (int at = 0; at < count; at++) printf(\"%d\\n\", rows[at]);\n  if (rows[0] > 1000) puts(\"large\");\n"),
+      ].join("\n")}\nint main(void) {\n  int rows[4] = {0, 1, 2, 3};\n  widen(rows, 4);\n  halve(rows, 4);\n  turn(rows, 4);\n  print(rows, 4);\n  return 0;\n}\n`,
+    };
+    const { index, texts } = await read(files, "tally");
+    const tour = buildTour(index, texts);
+    const course = buildCourse(index, texts, { tour, questions: buildQuestions(index, texts, { tour }) });
+    expect(courseProblems(course, index, texts)).toEqual([]);
+    const last = course.units.at(-1)!;
+    expect(last.kind).toBe("change");
+    const plan = last.lessons.flatMap(({ activities }) => activities).flatMap((one) => one.kind === "explain" ? [one] : [])[0]!;
+    expect(plan.prompt).toStartWith("You want `settle` to take one more argument");
+    expect(plan.points.map(({ text }) => text)).toContain("Then change what calls it in the same file: `widen` on line 16, `halve` on line 24 and `turn` on line 31.");
+    expect(course.promise).toEndWith("tell what a change would touch, and plan one yourself.");
+    // One without such a unit does not promise it.
+    const small = await read(FLAGON, "flagon");
+    const way = buildTour(small.index, small.texts);
+    expect(buildCourse(small.index, small.texts, { tour: way, questions: buildQuestions(small.index, small.texts, { tour: way }) }).promise).toBe("When you finish, you can explain how flagon works and find your way in its code.");
+  });
+
   test("a function that has no name is called the way its users call it", async () => {
     const { index, texts } = await read(FLAGON, "flagon");
     const tour = buildTour(index, texts);

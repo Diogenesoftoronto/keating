@@ -338,6 +338,13 @@ describe("which places a tour stops at", () => {
     const lead = async (calls: string) => { const built = await build(files(calls), "edit"); const tour = buildTour(built.index, built.files); check(built, tour); return tour.stops.map(({ symbols }) => symbols[0]); };
     const stops = await lead("  if (!isatty(fd)) return -1;\n  if (tcgetattr(fd, &raw) == -1) return -1;\n  if (tcsetattr(fd, 0, &raw) < 0) return -1;\n");
     expect(stops.indexOf("rawMode")).toBe(stops.indexOf("main") + 1);
+    // Where there is no room for every step, what talks to the system goes before what only fills in fields.
+    const clear = `void clear(void) {\n${["cx", "cy", "top", "left", "count", "rows", "dirty", "name", "lexer"].map((field) => `  E.${field} = 0;\n`).join("")}  resize();\n}\n`;
+    const full = files("  if (!isatty(fd)) return -1;\n  if (tcgetattr(fd, &raw) == -1) return -1;\n  if (tcsetattr(fd, 0, &raw) < 0) return -1;\n");
+    const crowded = await build({ "edit.c": full["edit.c"].replace("int main(void) {\n", `int ask(void) {\n  E.asked = 1;\n  return 24;\n}\n\nint measure(void) {\n  E.width = 80;\n  return ask();\n}\n\nvoid resize(void) {\n  E.height = measure();\n}\n\n${clear}\nint main(void) {\n  clear();\n`) }, "edit");
+    const names = buildTour(crowded.index, crowded.files, { maxStops: 5 }).stops.map(({ symbols }) => symbols[0]);
+    expect(names).toContain("rawMode");
+    expect(names).not.toContain("clear");
   });
 
   test("a library shows what it puts together for its users, not the part in the middle", async () => {

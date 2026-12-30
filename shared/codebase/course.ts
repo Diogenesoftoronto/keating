@@ -220,7 +220,7 @@ class Planner {
     return {
       schemaVersion: COURSE_SCHEMA_VERSION, repo: { owner: repo.owner, name: repo.name, sha: repo.sha }, seed: this.#maker.seed,
       title: `${titleOfSubject(repo)}, from the inside`,
-      promise: units.length ? `When you finish, you can explain how ${subjectOf(repo)} works, find your way in its code, tell what a change would touch, and plan one yourself.` : unread ? `Most of ${subjectOf(repo)} is ${unread}, which Keating cannot take apart yet. So there are no questions about it that its code could settle.` : `There is too little code in ${subjectOf(repo)} to ask fair questions about.`,
+      promise: units.length ? `When you finish, you can explain how ${subjectOf(repo)} works${units.some(({ kind }) => kind === "change") ? ", find your way in its code, tell what a change would touch, and plan one yourself" : " and find your way in its code"}.` : unread ? `Most of ${subjectOf(repo)} is ${unread}, which Keating cannot take apart yet. So there are no questions about it that its code could settle.` : `There is too little code in ${subjectOf(repo)} to ask fair questions about.`,
       units,
     };
   }
@@ -307,7 +307,12 @@ class Planner {
   }
 
   /** Draw a mixed set of questions: one kind after another, no more than two that look alike and three that ask for one skill. */
-  #draw({ id, pool }: Draft, order: readonly string[], seen: readonly CodeActivity[], spare: number): CheckedActivity[] | null {
+  #draw(draft: Draft, order: readonly string[], seen: readonly CodeActivity[], spare: number): CheckedActivity[] | null {
+    // One question can give away all that are left of a unit with few of them. Then a set that begins with another may do. A part that has so few is left out: there are others.
+    for (let later = 0; later < (draft.kind === "part" ? 1 : 4); later += 1) { const chosen = this.#drawFrom(draft, order, seen, spare + later); if (chosen) return chosen; }
+    return null;
+  }
+  #drawFrom({ id, pool }: Draft, order: readonly string[], seen: readonly CodeActivity[], spare: number): CheckedActivity[] | null {
     const chosen: CheckedActivity[] = [];
     const asked = new Map<string, number>();
     for (const kind of [...order, ...order]) {
@@ -698,7 +703,13 @@ class Planner {
     const scenes = possible.filter((_, at) => at % 4 === Math.min(1, possible.length - 1));
     // With one scene to spare the lesson practises it, and the checkpoints ask about the others.
     const practised = scenes.length > 1 ? scenes.shift()! : null;
-    const target = practised?.site ?? sites.find((site) => !scenes.some((scene) => same(scene.site, site)));
+    // The tour warns about a function that much depends on, and what it says there is the best start for a plan. Where nothing is used by another file, one that its own file calls will do.
+    const warned = this.#tour.find(({ kind, title }) => kind === "change" && title.startsWith("Before you change "));
+    const isWarned = ({ file, symbol }: Site) => warned?.path === this.#index.files[file]!.path && warned.symbols.includes(symbol.name);
+    const functions = this.#sites(near, ({ symbol }) => isFunction(symbol));
+    const free = sites.filter((site) => !scenes.some((scene) => same(scene.site, site)));
+    const planned = practised ? undefined : [...functions.filter(isWarned), ...free, ...functions].find((site) => explainPlan(maker, site));
+    const target = practised?.site ?? planned ?? free[0];
     const pool = this.#poolFor(near);
     const change: ChangeActivity = { id: `change-${shortHash(this.#index.repo.name).slice(0, 12)}`, kind: "change", change: null };
     const isAskable = this.#index.files.filter(({ category }) => category === "source" || category === "test").length >= FEWEST_FILES;
@@ -709,7 +720,7 @@ class Planner {
         ...(isAskable ? [{ title: "What one real change did", steps: [() => [change], () => this.#stops("change")] }] : []),
         practised
           ? { title: `Plan a change to ${code(nameOf(maker, practised.site))}`, brief: practised.brief, steps: [...practised.activities.map((one) => () => [one]), () => [explainPlan(maker, practised.site)]] }
-          : { title: target ? `Plan a change to ${code(nameOf(maker, target))}` : "Plan a change", steps: [() => target ? [impact(maker, target)] : [], () => target ? [impact(maker, target, "test")] : [], () => target ? [explainPlan(maker, target)] : []] },
+          : { title: target ? `Plan a change to ${code(nameOf(maker, target))}` : "Plan a change", ...(planned ? { isGround: true as const } : {}), steps: [() => planned ? [...(isWarned(planned) ? this.#stops("change") : []), reading(maker, planned)] : [], () => target ? [impact(maker, target)] : [], () => target ? [impact(maker, target, "test")] : [], () => target ? [explainPlan(maker, target)] : []] },
         { title: titled("Make it work again"), steps: [() => pool("try"), () => pool("bug"), () => this.#stops("change")] },
       ],
     };

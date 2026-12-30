@@ -487,7 +487,8 @@ class Guide {
     if (!isCallable(symbol)) return -10;
     if (symbol.parent && wanted.has(symbol.parent)) value += symbol.exported ? 5 : 2;
     const direct = new Set(this.project.references(file, symbol).filter(({ how, to }) => how !== "uses" && !this.isLog(to.file)).map(({ to }) => `${to.file} ${to.symbol.line}`)).size;
-    value += isAtWork ? Math.min(3, direct) + this.reach(file, symbol) : Math.min(5, direct);
+    // What calls the system and nothing of the project is as busy as what calls the project.
+    value += isAtWork ? Math.min(3, direct || this.workOutside(file, symbol)) + this.reach(file, symbol) : Math.min(5, direct);
     if (PLAIN_NAMES.test(symbol.name) || symbol.name === symbol.parent || /Builder$/.test(symbol.parent ?? "")) value -= symbol.parent || span < 10 ? 5 : 1;
     // Failures and housekeeping are beside the way, and so is what everything calls.
     if (isAtWork && /(?:exception|error|fail|abort|debug|warn|deprecat|usage|assert|logg?(?:er|ing)?$|^log|free$|cleanup|shutdown)/i.test(symbol.name)) value -= 4;
@@ -550,11 +551,16 @@ class Guide {
       }
       front = next;
     }
-    const outside = seen.size > 1 ? 0 : this.outsideCalls(file, symbol);
-    const found = outside >= LEAST_OUTSIDE ? Math.min(outside, MOST_OUTSIDE) : seen.size - 1;
+    const found = seen.size > 1 ? seen.size - 1 : this.workOutside(file, symbol);
     const value = found >= 32 ? 6 : found >= 16 ? 5 : found >= 8 ? 4 : found >= 4 ? 3 : found >= 2 ? 2 : found ? 1 : -2;
     this.reached.set(key, value);
     return value;
+  }
+
+  /** What the calls of a function to the system or to packages count for, which is nothing below a few. */
+  private workOutside(file: number, symbol: IndexedSymbol): number {
+    const outside = this.outsideCalls(file, symbol);
+    return outside >= LEAST_OUTSIDE ? Math.min(outside, MOST_OUTSIDE) : 0;
   }
 
   /** How many different functions of the system or of packages a function calls. One that turns the terminal to raw mode calls nothing of its project, and still does a lot. */
