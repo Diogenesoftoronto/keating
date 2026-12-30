@@ -91,8 +91,8 @@ priv fn App.code_header(a: App, codebase: Codebase) -> Part {
 }
 
 /// A page of its own that can be longer than the window.
-priv fn long_page(key: str, name: str, move parts: Vec<Part>) -> Part {
-    Part { key: key.clone(), kind: .Scroll, grows: .Both, name: name.clone(), parts: [Part { kind: .Middle, widest: CODE_WIDTH, look: "desk", parts: [column("gap16", parts)] }] }
+pub fn long_page(key: str, name: str, widest: u32, move parts: Vec<Part>) -> Part {
+    Part { key: key.clone(), kind: .Scroll, grows: .Both, name: name.clone(), parts: [Part { kind: .Middle, widest, look: "desk", parts: [column("gap16", parts)] }] }
 }
 
 priv fn overview_page(codebase: Codebase) -> Part {
@@ -112,7 +112,7 @@ priv fn overview_page(codebase: Codebase) -> Part {
     if section("The tour, stop by stop", stops) is .Some(list) { parts.push(list.clone()) }
     if !codebase.libraries.is_empty() { parts.push(column("gap4", [label("Libraries it needs", "label"), text(std.text.join(codebase.libraries, ", "), "small")])) }
     if codebase.left > 0 { parts.push(text("${counted(codebase.left, "file")} left out: pictures, copies of libraries and other files that nothing can be learned from.", "small soft")) }
-    long_page("overview", "Overview", parts)
+    long_page("overview", "Overview", CODE_WIDTH, parts)
 }
 
 /// A small button for a part of the codebase that is not drawn.
@@ -164,7 +164,7 @@ priv fn App.map_page(a: App, codebase: Codebase) -> Part {
         if section(name, some_ways(boxes)) is .Some(list) { parts.push(list.clone()) }
     }
     if !map.libraries.is_empty() { parts.push(column("gap4", [label("Libraries it needs", "label"), text(std.text.join(map.libraries, ", "), "small")])) }
-    long_page("map:${map.here.id}", "Map", parts)
+    long_page("map:${map.here.id}", "Map", CODE_WIDTH, parts)
 }
 
 priv fn finds_page(query: str, found: Vec<CodeFind>) -> Part {
@@ -176,7 +176,7 @@ priv fn finds_page(query: str, found: Vec<CodeFind>) -> Part {
         rows.push(way(if one.name.is_empty() { one.place.address() } else { "${one.name} · ${one.place.address()}" }, one.words.replace("`", ""), going_to(one.place)).with_key("find$i"))
     }
     if !rows.is_empty() { parts.push(column("gap4", rows)) }
-    long_page("finds", "What was found", parts)
+    long_page("finds", "What was found", CODE_WIDTH, parts)
 }
 
 // ---- A file ----

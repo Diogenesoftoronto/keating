@@ -95,7 +95,7 @@ pub enum Wish {
     StopReply,
     AskAgain,
     OpenSettings,
-    CloseSettings,
+    BackToLesson,
     /// Say whose key it is that is being given.
     ForProvider { id: str },
     KeepKey,
@@ -110,6 +110,8 @@ pub enum Wish {
     Card { wish: CardWish },
     /// Something with the codebase that is open.
     Code { wish: CodeWish },
+    /// Something with what is coming up.
+    Review { wish: ReviewWish },
 }
 
 /// When something happens, and a name that nothing has yet. `at` is in milliseconds since 1970, and `now` on a clock that
@@ -123,7 +125,7 @@ pub struct Running { lesson: str, number: u64, text: str, stopping: bool }
 pub enum ModelList { Coming, Known { models: Vec<Model> }, Failed { problem: str } }
 
 @derive(Copy, Eq, Show)
-pub enum Page { Lesson, Code, Settings }
+pub enum Page { Lesson, Review, Code, Settings }
 
 /// What the app asked the host for. When something could not be kept, that is said at `place`: a lesson, or `REVIEW`.
 enum Needed { Store, Rows, Lesson { id: str }, Records { store: str }, Kept { place: str }, Credentials }
@@ -166,6 +168,12 @@ pub struct App {
     sums: SumFont,
     desk: Desk,
     study: Study,
+    /// The review that goes on.
+    recall: Option<Recall>,
+    /// The deck whose cards the learner looks at.
+    looking: str,
+    /// What came of the last thing that the learner did on the page of what is coming up.
+    notice: str,
     /// Whether the learner's desktop is dark.
     priv dark: bool,
     priv system: str,
@@ -190,7 +198,7 @@ pub fn App.new(move known: Vec<Provider>, move opening: Vec<HostCall>, system: s
     App {
         known, zone, page: .Lesson, broken: "", ready: false, rows: [], lessons: std.Map.new(), pieces: std.Map.new(), open: "", dropping: "", fields: std.Map.new(),
         work: Work.new(), running: [], problems: std.Map.new(), keys: .None, lasting: true, key_problem: "", key_provider: "",
-        models: std.Map.new(), model: model.clone(), theme, sums, desk: Desk.new(folders), study: Study.new(), dark: false, system: system.clone(), needed: std.Map.new(), sequence: 0, opening, credential_orders: 0, full_screen: false, closing: false,
+        models: std.Map.new(), model: model.clone(), theme, sums, desk: Desk.new(folders), study: Study.new(), recall: .None, looking: "", notice: "", dark: false, system: system.clone(), needed: std.Map.new(), sequence: 0, opening, credential_orders: 0, full_screen: false, closing: false,
     }
 }
 
@@ -201,6 +209,7 @@ pub fn App.field(a: App, name: str) -> str { a.fields.lookup_str(name) ?? "" }
 /// What the desktop calls the window.
 pub fn App.window_title(a: App) -> str {
     if a.page == .Settings { return "Settings · Keating" }
+    if a.page == .Review { return "Coming up · Keating" }
     if a.page == .Code { return if a.desk.codebase is .Some(codebase) { "${codebase.name} · Keating" } else { "Read code · Keating" } }
     if a.lessons.get_view_str(a.open) is .Some(lesson) { "${lesson.title} · Keating" } else { "Keating" }
 }
@@ -245,6 +254,11 @@ priv fn App.is_saving(a: App) -> bool { a.credential_orders > 0 || !a.running.is
 priv fn App.after(a: App, move acts: Vec<Act>) -> Vec<Act> {
     if a.closing && !a.is_saving() { acts.push(.Quit) }
     acts
+}
+
+/// Keeps records that belong to no lesson. `place` is where the app says that it could not.
+pub fn App.keep(mut a: App, records: Vec<Record>, place: str) -> Vec<Act> {
+    if records.is_empty() { [] } else { [a.ask_host(change_store([one.change() for one in records]), .Kept { place: place.clone() })] }
 }
 
 // ---- Lessons ----
@@ -395,7 +409,7 @@ priv fn App.on_wish(mut a: App, move wish: Wish, moment: Moment) -> Vec<Act> {
             a.key_problem = ""
             [.Focus { key: "key" }]
         },
-        .CloseSettings => {
+        .BackToLesson => {
             a.page = .Lesson
             [.Focus { key: "ask" }]
         },
@@ -426,6 +440,7 @@ priv fn App.on_wish(mut a: App, move wish: Wish, moment: Moment) -> Vec<Act> {
         .Copy { text } => [.Copy { text }],
         .Card { wish: about } => a.on_card_wish(move about, moment),
         .Code { wish: about } => a.on_code_wish(move about, moment),
+        .Review { wish: about } => a.on_review_wish(move about, moment),
     }
 }
 
@@ -526,13 +541,23 @@ pub fn App.on_event(mut a: App, mut painter: Painter, event: Event, moment: Mome
             []
         },
         .Chose { path } => a.open_codebase(path),
-        .Key { part, name } if part != 0 => if painter.wish(part) is .Card { wish: .Keys { card } } { a.on_card_key(card, name, moment) } else { [] },
+        .Key { part, name } if part != 0 => match painter.wish(part) {
+            .Card { wish: .Keys { card } } => a.on_card_key(card, name, moment),
+            .Review { wish: .Keys } => a.on_review_key(name, moment),
+            _ => [],
+        },
         .Key { name, .. } => match name {
             "Ctrl+N" => a.on_wish(.NewLesson, moment),
             "Ctrl+O" => a.on_wish(.Code { wish: .Show }, moment),
-            "Ctrl+," => a.on_wish(if a.page == .Settings { .CloseSettings } else { .OpenSettings }, moment),
+            "Ctrl+," => a.on_wish(if a.page == .Settings { .BackToLesson } else { .OpenSettings }, moment),
             "Escape" => {
-                if !a.dropping.is_empty() { a.on_wish(.KeepLesson, moment) } else if a.page == .Settings { a.on_wish(.CloseSettings, moment) } else if a.page == .Code { a.on_wish(.Code { wish: .Back }, moment) } else { [] }
+                if !a.dropping.is_empty() { return a.on_wish(.KeepLesson, moment) }
+                match a.page {
+                    .Lesson => [],
+                    .Settings => a.on_wish(.BackToLesson, moment),
+                    .Code => a.on_wish(.Code { wish: .Back }, moment),
+                    .Review => a.on_wish(if a.recall.is_some() || !a.looking.is_empty() { .Review { wish: .Done } } else { .BackToLesson }, moment),
+                }
             },
             "F11" => {
                 a.full_screen = !a.full_screen
@@ -701,6 +726,7 @@ priv fn App.on_host_line(mut a: App, line: str) -> Vec<Act> {
         },
         .Some(.Kept { place }) => {
             if !done { a.problems.insert(place, "What you did last could not be kept. Your lessons may be open in another Keating.") }
+            else if place == REVIEW { let _ = a.problems.remove(REVIEW) }
             a.after([])
         },
     }

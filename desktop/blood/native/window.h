@@ -127,7 +127,7 @@ enum {
 	KW_WIDTH = 7,    // at least this
 	KW_HEIGHT = 8,   // at least this
 	KW_TALLEST = 9,  // an editor grows with its text up to this
-	KW_COLUMNS = 10,
+	KW_COLUMNS = 10, // of a KW_TABLE. In a KW_WRAP all parts become equally wide, and at most so many stand side by side.
 	KW_LEVEL = 11,   // of a heading, 1 to 6
 	KW_STAYS = 12,   // 1 for a scroll that stays at its end when more arrives
 	KW_SENDS = 13,   // 1 for an editor in which Enter sends and Shift+Enter starts a line

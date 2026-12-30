@@ -238,3 +238,137 @@ test "a quiz leaves its answers in the learner's records, and the tutor's marks 
     let now = record_with(marked_, QUESTION_CHECKS, "Why?")
     assert text_at(now, "grading") == "model" && number_at(now, "score") == 0.5 && text_at(now, "answer") == "The far side is pulled less."
 }
+
+/// What the app would find with these decks in the store.
+priv fn study_of(decks: Vec<std.json.Value>, now: f64) -> Study {
+    let shelf = Shelf { records: std.Map.new() }
+    for one in decks { shelf.keep([Record { store: DECKS, id: text_at(one, "id"), json: one.encode() }]) }
+    study_with(shelf, now)
+}
+
+test "a card that was missed comes once more, where the web app has it" {
+    provide { std.sys.SystemFs } {
+        let problems: Vec<str> = []
+        let all = all_cases("flashcard-round", "cardsAfterGrade")
+        assert all.len() == 7
+        for (args, wanted) in all {
+            let cards = values_at(std.json.Value.parse("{\"all\":${arg(args, 0).encode()}}")?, "all")
+            let study = study_of([std.json.Value.parse("{\"id\":\"d\",\"cards\":${arg(args, 0).encode()}}")?], 0.0)
+            let recall = Recall.new([Dealt { deck: "d", card: text_at(cards[i], "id"), again: i.to_f64() >= count_of(args, 4) } for i in 0..cards.len()])
+            recall.at = arg(args, 1).as_u64() ?? 0
+            let rating = read_rating(arg(args, 2)) ?? .Again
+            let .Some((_, mark)) = study.review("d", recall.cards[recall.at].card, rating, "r", number_at(arg(args, 3), "lastReviewedAt")) else { std.test.fail_msg("no such card"); return }
+            recall.rate(rating, mark)
+            let names = [text_at(arg(wanted, i), "id") for i in 0..wanted.len()]
+            compare(mut problems, "cardsAfterGrade", args, std.json.Value.parse(json_texts(names))?, json_texts([one.card.clone() for one in recall.cards]))
+        }
+        expect_none(problems)
+    }
+}
+
+test "reviews and lanes leave what the web app leaves" {
+    provide { std.sys.SystemFs } {
+        let problems: Vec<str> = []
+        let (args, wanted) = all_cases("learning-store", "run")[0].clone()
+        let (steps, results) = (arg(args, 0), field_of(wanted, "results"))
+        let study = study_of([], 0.0)
+        let shelf = Shelf { records: std.Map.new() }
+        for i in 0..steps.len() {
+            let step = arg(steps, i)
+            let (at, given, result) = (count_of(step, 0), arg(step, 3), arg(results, i))
+            match arg(step, 2).as_str() ?? "" {
+                "saveDeck" => shelf.keep(study.take([Record { store: DECKS, id: text_at(result, "id"), json: result.encode() }], at)),
+                "reviewDeckCard" => {
+                    let (deck, card) = (text_at(given, "id"), arg(step, 4).as_str() ?? text_at(arg(step, 4), "id"))
+                    let .Some((records, _)) = study.review(deck, card, read_rating(arg(step, 5)) ?? .Again, "made at ${at.to_u64()}", at) else { std.test.fail_msg("no such card"); return }
+                    shelf.keep(records)
+                    let known = study.card(deck, card) ?? { std.test.fail_msg("no such card"); return }
+                    compare(mut problems, "step $i", .Null, field_of(result, "next"), fields_json(known.schedule.fields()))
+                },
+                "setStudyPriority" => {
+                    let kind = if text_at(given, "targetType") == "deck" { Target.Deck } else { Target.Topic }
+                    let level = PRIORITIES.to_vec().find({ one => one.key() == text_at(given, "priority") }) ?? .Low
+                    shelf.keep(study.prioritize(kind, text_at(given, "targetId"), level, at))
+                    let state = arg(std.json.Value.parse(shelf.list(LEARNER_STATE))?, 0)
+                    compare(mut problems, "step $i", .Null, field_of(result, "studyPriorities"), field_of(state, "studyPriorities").encode())
+                },
+                _ => {},
+            }
+        }
+        // The recording knows in which lesson a card was reviewed.
+        let reviews = field_of(field_of(wanted, "saved"), "card-reviews")
+        compare(mut problems, "reviews", .Null, by_name(std.json.Value.parse(json_list([without(arg(reviews, i), ["sessionId"]).encode() for i in 0..reviews.len()]))?), shelf.list(CARD_REVIEWS))
+        compare(mut problems, "decks", .Null, field_of(field_of(wanted, "saved"), "decks"), shelf.list(DECKS))
+        expect_none(problems)
+    }
+}
+
+priv fn deck_json(id: str, title: str, cards: Vec<(str, f64)>) -> std.json.Value {
+    let all = ["{\"id\":${json_text(card)},\"front\":${json_text("What is $card?")},\"back\":\"This.\",\"srs\":${fields_json(Schedule.new(due).fields())},\"createdAt\":1,\"updatedAt\":1}" for (card, due) in cards]
+    std.json.Value.parse("{\"id\":${json_text(id)},\"topic\":${json_text(title)},\"slug\":\"s\",\"title\":${json_text(title)},\"cards\":${json_list(all)},\"createdAt\":1,\"updatedAt\":1}") ?? .Null
+}
+
+/// An app that knows these decks, and what is kept of them.
+priv fn app_with(decks: Vec<std.json.Value>, mut shelf: Shelf) -> App {
+    for one in decks { shelf.keep([Record { store: DECKS, id: text_at(one, "id"), json: one.encode() }]) }
+    let a = App.new([], [], "", .None, .Light, [], SumFont.none(), 0)
+    a.study = study_with(shelf, NOON.to_f64())
+    a.ready = true
+    let _ = a.keep_time(after(0))
+    a
+}
+
+priv fn on_table(a: App) -> str {
+    let .Some(recall) = a.recall else { return "" }
+    let .Some(one) = recall.card() else { return "over" }
+    "${one.deck} ${one.card}${if one.again { " again" } else { "" }}${if recall.shown { " shown" } else { "" }}"
+}
+
+/// Presses keys on the table, one after the other, and keeps what follows.
+priv fn keys_on_table(mut a: App, mut shelf: Shelf, names: str, ms: u64) {
+    for name in names.split(" ") { shelf.keep(changed_by(a.on_review_key(name, Moment { fresh: "review ${ms} $name", ..after(ms) }))) }
+}
+
+test "a review goes through what is due with keys, and every rating can be taken back" {
+    let noon = NOON.to_f64()
+    let shelf = Shelf { records: std.Map.new() }
+    let a = app_with([deck_json("one", "Tides", [("a", noon - 5.0), ("later", noon + DAY_MS), ("b", noon - 1.0)]), deck_json("two", "Birds", [("c", noon - 2.0)])], mut shelf)
+    let _ = a.on_review_wish(.Show, after(0))
+    assert a.page == .Review && a.study.queue.due == 3 && a.study.queue.decks == ["one", "two"]
+    let _ = a.on_review_wish(.Start { deck: "" }, after(0))
+    assert on_table(a) == "one a"
+    // A number says nothing while the answer is hidden.
+    keys_on_table(mut a, mut shelf, "1", 100)
+    assert on_table(a) == "one a" && shelf.list(CARD_REVIEWS) == "[]"
+    keys_on_table(mut a, mut shelf, "Return 1", 200)
+    assert on_table(a) == "one b"
+    keys_on_table(mut a, mut shelf, "Return 3", 300)
+    // The card that was missed comes before the next deck.
+    assert on_table(a) == "one a again"
+    keys_on_table(mut a, mut shelf, "Return 3 Return", 400)
+    assert on_table(a) == "two c shown"
+    keys_on_table(mut a, mut shelf, "4", 500)
+    assert on_table(a) == "over"
+    let tally = (a.recall ?? Recall.new([])).tally
+    assert tally == Tally { reviewed: 3, missed: 1, run: 3, best: 3 }
+    // The card that nobody has asked for comes first now.
+    assert a.study.queue.due == 0 && a.study.next == .Some(noon + DAY_MS)
+    // Back to the first rating, across both decks.
+    keys_on_table(mut a, mut shelf, "Z", 600)
+    assert on_table(a) == "two c shown"
+    keys_on_table(mut a, mut shelf, "Z Z Z", 700)
+    assert on_table(a) == "one a shown" && (a.recall ?? Recall.new([])).cards.len() == 3 && (a.recall ?? Recall.new([])).tally == Tally {}
+    keys_on_table(mut a, mut shelf, "Z", 800)
+    assert on_table(a) == "one a shown"
+    // Nothing is left of it but marks, and the next start finds the cards as they were.
+    let again = study_with(shelf, noon + 800.0)
+    assert again.queue.due == 3 && again.queue.decks == ["one", "two"]
+    assert (again.card("one", "a") ?? { return }).schedule.reviewed == 0.0
+    // A card can be left for later, and the last one stays.
+    keys_on_table(mut a, mut shelf, "3 Right", 900)
+    assert on_table(a) == "two c"
+    keys_on_table(mut a, mut shelf, "Right Left", 1_000)
+    assert on_table(a) == "one b"
+    let _ = a.on_review_wish(.Done, after(1_100))
+    assert a.recall.is_none() && a.study.queue.due == 2 && a.page == .Review
+}

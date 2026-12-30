@@ -10,7 +10,7 @@ pub fn App.screen(a: App, painter: Painter) -> Part {
     if !a.broken.is_empty() {
         return Part { kind: .Middle, widest: 420, grows: .Both, parts: [Part { down: .Centre, ..column("gap8", [heading("Keating", "title", 1), text(a.broken, "reading soft")]) }] }
     }
-    Part { kind: .Row, parts: [a.sidebar(), match a.page { .Settings => a.settings(), .Code => a.code_page(painter), .Lesson => a.lesson_page(painter) }] }
+    Part { kind: .Row, parts: [a.sidebar(), match a.page { .Settings => a.settings(), .Code => a.code_page(painter), .Review => a.review_page(), .Lesson => a.lesson_page(painter) }] }
 }
 
 priv fn App.sidebar(a: App) -> Part {
@@ -35,12 +35,26 @@ priv fn App.sidebar(a: App) -> Part {
         parts: [
             row("gap8", [
                 Part { grows: .Wide, down: .Centre, ..label("Keating", "wordmark") },
-                icon_button(.Gear, "Settings", "round quiet", if a.page == .Settings { .CloseSettings } else { .OpenSettings }),
+                icon_button(.Gear, "Settings", "round quiet", if a.page == .Settings { .BackToLesson } else { .OpenSettings }),
             ]),
-            column("gap6", [labelled_button(.Plus, "New lesson", "plain", .NewLesson), Part { chosen: a.page == .Code, ..labelled_button(.Code, "Read code", "plain", .Code { wish: .Show }) }]),
+            column("gap6", [
+                labelled_button(.Plus, "New lesson", "plain", .NewLesson),
+                a.review_button(),
+                Part { chosen: a.page == .Code, ..labelled_button(.Code, "Read code", "plain", .Code { wish: .Show }) },
+            ]),
             Part { key: "lessons", kind: .Scroll, grows: .High, name: "Lessons", parts: [list] },
         ],
     }
+}
+
+/// Leads to what is coming up, and says how much of it is due.
+priv fn App.review_button(a: App) -> Part {
+    let due = a.study.queue.due
+    let whole = Part { key: "coming-up", chosen: a.page == .Review, ..labelled_button(.Calendar, "Coming up", "plain", .Review { wish: .Show }) }
+    if due == 0 { return whole }
+    let inside: Vec<Part> = std.mem.take(mut whole.parts)
+    inside.push(Part { across: .End, down: .Centre, ..label(grouped(due), "count") })
+    Part { name: "Coming up, ${counted(due, "card")} due", parts: [Part { kind: .Pile, parts: inside }], ..whole }
 }
 
 /// A field or an editor. What the learner writes goes to the wish.
@@ -215,7 +229,7 @@ priv fn App.tutor_part(a: App, segments: Vec<Segment>, live: bool, last: bool) -
 
 priv fn App.settings(a: App) -> Part {
     let parts: Vec<Part> = [
-        row("gap8", [icon_button(.Left, "Back to the lesson", "round quiet", .CloseSettings), Part { down: .Centre, ..heading("Settings", "title", 1) }]),
+        row("gap8", [icon_button(.Left, "Back to the lesson", "round quiet", .BackToLesson), Part { down: .Centre, ..heading("Settings", "title", 1) }]),
         a.key_section(),
     ]
     let mine: Vec<Part> = []

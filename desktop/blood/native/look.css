@@ -198,6 +198,14 @@ button.face:hover { background: var(--accentSurface); }
 .rating3 { border-top-color: var(--ink); }
 .face:focus-visible, .rating:focus-visible { box-shadow: inset 0 0 0 2px var(--accentDim); }
 
+/* Coming up */
+.figure.big { font-size: 24px; line-height: 1.1; }
+.lane { padding-top: 9px; border-top: 1.5px solid var(--strongLine); }
+.entry { padding: 10px 0 8px; }
+.weak { padding-left: 7px; border-left: 2px solid var(--amber); }
+.said { min-height: 30px; padding: 0 16px; border-top: 1px solid var(--line); }
+.count { padding: 0 5px; border-radius: 3px; background: var(--accentDim); color: var(--primaryForeground); font-size: 10.5px; }
+
 .number { min-width: 26px; min-height: 24px; border-radius: 3px; background: var(--well); font-family: "JetBrains Mono", monospace; font-size: 10.5px; }
 .number:hover { background: var(--accentSurface); }
 .number.ready { background: var(--accentSurface); color: var(--accentDim); }

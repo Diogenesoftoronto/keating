@@ -118,7 +118,7 @@ priv fn run() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Net, std
         let running = true
         let closed_at: Option<u64> = .None
         while running {
-            let left: i32 = if closed_at is .Some(at) { (CLOSE_MS - std.num.min(CLOSE_MS, (std.sys.Clock.now() - at) / 1_000_000)).to_i32() } else if app.next_change() is .Some(ms) { std.num.min(ms, 60_000).to_i32() } else { -1 }
+            let left: i32 = if closed_at is .Some(at) { (CLOSE_MS - std.num.min(CLOSE_MS, (std.sys.Clock.now() - at) / 1_000_000)).to_i32() } else if app.next_change() is .Some(ms) { std.num.clamp(ms, 1, 60_000).to_i32() } else { -1 }
             if left == 0 { break }
             let event = Window.next(left)
             // An answer that comes after the end of its time is late.

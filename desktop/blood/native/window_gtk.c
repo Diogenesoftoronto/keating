@@ -171,20 +171,33 @@ static void kw_middle_init(KwMiddle *self) { self->widest = 720; }
 
 // ---- A row that starts new lines ----
 
-typedef struct { GtkLayoutManager parent; int across, down; } KwWrap;
+typedef struct { GtkLayoutManager parent; int across, down, columns; } KwWrap;
 typedef struct { GtkLayoutManagerClass parent; } KwWrapClass;
 G_DEFINE_TYPE(KwWrap, kw_wrap, GTK_TYPE_LAYOUT_MANAGER)
 
 typedef struct { GtkWidget *child; int x, y, width, line; } Standing;
 
+// How wide all children are in a wrap with columns: as many stand side by side as have room.
+static int column_width(KwWrap *self, GtkWidget *widget, int width) {
+	int widest = 1;
+	for (GtkWidget *child = gtk_widget_get_first_child(widget); child; child = gtk_widget_get_next_sibling(child)) {
+		int least;
+		if (!gtk_widget_should_layout(child)) continue;
+		gtk_widget_measure(child, GTK_ORIENTATION_HORIZONTAL, -1, &least, NULL, NULL, NULL);
+		widest = MAX(widest, least);
+	}
+	int fitting = CLAMP((width + self->across) / (widest + self->across), 1, self->columns);
+	return (width - (fitting - 1) * self->across) / fitting;
+}
+
 // Finds the place of every child and the height of every line, and returns the height of all of them.
 static int wrap_lines(KwWrap *self, GtkWidget *widget, int width, GArray *places, GArray *heights) {
-	int x = 0, y = 0, tall = 0;
+	int x = 0, y = 0, tall = 0, column = self->columns ? column_width(self, widget, width) : 0;
 	for (GtkWidget *child = gtk_widget_get_first_child(widget); child; child = gtk_widget_get_next_sibling(child)) {
 		if (!gtk_widget_should_layout(child)) continue;
 		int least, best, high;
 		gtk_widget_measure(child, GTK_ORIENTATION_HORIZONTAL, -1, &least, &best, NULL, NULL);
-		int own = MAX(least, MIN(best, width));
+		int own = column ? column : MAX(least, MIN(best, width));
 		gtk_widget_measure(child, GTK_ORIENTATION_VERTICAL, own, NULL, &high, NULL, NULL);
 		if (x > 0 && x + own > width) {
 			g_array_append_val(heights, tall);
@@ -969,7 +982,6 @@ void kw_make(uint32_t id, int32_t kind) {
 	Part *part = g_new0(Part, 1);
 	part->id = id;
 	part->kind = kind;
-	part->columns = 1;
 	part->widget = new_widget(part);
 	if (!part->inside) part->inside = part->widget;
 	part->loose = TRUE;
@@ -983,8 +995,8 @@ static void set_cells(Part *table) {
 	int at = 0;
 	for (GtkWidget *child = gtk_widget_get_first_child(table->inside); child; child = gtk_widget_get_next_sibling(child), at++) {
 		GtkGridLayoutChild *place = GTK_GRID_LAYOUT_CHILD(gtk_layout_manager_get_layout_child(layout, child));
-		gtk_grid_layout_child_set_column(place, at % table->columns);
-		gtk_grid_layout_child_set_row(place, at / table->columns);
+		gtk_grid_layout_child_set_column(place, at % MAX(table->columns, 1));
+		gtk_grid_layout_child_set_row(place, at / MAX(table->columns, 1));
 	}
 }
 
@@ -1111,6 +1123,7 @@ static void set_space(Part *part) {
 		KwWrap *wrap = (KwWrap *)gtk_widget_get_layout_manager(part->inside);
 		wrap->across = part->x;
 		wrap->down = part->y;
+		wrap->columns = part->columns;
 	}
 	gtk_widget_queue_resize(part->widget);
 }
@@ -1168,8 +1181,9 @@ void kw_set(uint32_t id, int32_t what, double number) {
 		if (part->kind == KW_EDITOR) gtk_scrolled_window_set_max_content_height(GTK_SCROLLED_WINDOW(gtk_widget_get_parent(part->inside)), whole ? whole : -1);
 		break;
 	case KW_COLUMNS:
-		part->columns = MAX(whole, 1);
+		part->columns = whole;
 		if (part->kind == KW_TABLE) set_cells(part);
+		if (part->kind == KW_WRAP) set_space(part);
 		break;
 	case KW_STAYS: part->stays = whole; break;
 	case KW_SENDS: part->sends = whole; break;

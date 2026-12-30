@@ -45,10 +45,11 @@ pub fn SavedDeck.due(d: SavedDeck, now: f64) -> Vec<SavedCard> { d.cards.filter(
 /// The name of the deck that a lesson has made.
 pub fn deck_name(document: str, node: str) -> str { "openui:deck:$document:$node" }
 
-/// The deck of a lesson. A card that is known already keeps its dates. `lesson` is empty when nobody knows which it was.
-pub fn deck_of(document: str, node: str, title: str, topic: str, cards: Vec<Card>, lesson: str, now: f64, known: Option<SavedDeck>) -> SavedDeck {
+/// The deck as it is kept. A card that is known already keeps its dates. `lesson` is empty when nobody knows which it was.
+pub fn LessonDeck.saved(d: LessonDeck, lesson: str, now: f64, known: Option<SavedDeck>) -> SavedDeck {
+    let document = d.document.about.id.clone()
     let all: Vec<str> = []
-    for card in cards {
+    for card in d.cards {
         let saved: Option<SavedCard> = if known is .Some(deck) { deck.cards.find { one => one.id == card.id } } else { .None }
         let (dates, made, changed) = if saved is .Some(one) { (field_of(one.record, "srs").encode(), number_at(one.record, "createdAt"), one.changed) } else { (fields_json(Schedule.new(now).fields()), now, now) }
         let fields: Vec<(str, str)> = [("id", json_text(card.id)), ("front", json_text(card.front)), ("back", json_text(card.back))]
@@ -57,7 +58,7 @@ pub fn deck_of(document: str, node: str, title: str, topic: str, cards: Vec<Card
         all.push(fields_json(fields))
     }
     let whole: Vec<(str, str)> = [
-        ("id", json_text(deck_name(document, node))), ("topic", json_text(topic)), ("slug", json_text("openui-$document-$node")), ("title", json_text(title)), ("cards", json_list(all)),
+        ("id", json_text(deck_name(document, d.node))), ("topic", json_text(d.topic)), ("slug", json_text("openui-$document-${d.node}")), ("title", json_text(d.title)), ("cards", json_list(all)),
         ("createdAt", number_text(if known is .Some(deck) { deck.created } else { now })), ("updatedAt", number_text(now)),
     ]
     let first = if known is .Some(deck) { text_at(deck.record, "sessionId") } else { "" }
@@ -71,7 +72,7 @@ pub fn SavedDeck.take_review(mut d: SavedDeck, card: str, id: str, rating: Ratin
     for i in 0..d.cards.len() {
         if d.cards[i].id != card { continue }
         before = d.cards[i].schedule.days
-        d.cards[i].schedule = done.next.clone()
+        d.cards[i].schedule = done.next
         d.cards[i].changed = now
     }
     d.changed = now

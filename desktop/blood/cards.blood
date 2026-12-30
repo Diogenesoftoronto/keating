@@ -249,7 +249,7 @@ pub fn App.keep_time(mut a: App, moment: Moment) -> Vec<Act> {
 
 /// Milliseconds until something on the screen has to change by itself, `.None` when nothing does.
 pub fn App.next_change(a: App) -> Option<u64> {
-    let soonest: Option<u64> = if a.study.next is .Some(due) { .Some(std.num.max(due - a.work.at.to_f64(), 0.0).to_u64()) } else { .None }
+    let soonest = a.study.wait(a.work.at.to_f64(), a.page == .Review)
     if a.page != .Lesson { return soonest }
     for sheet in a.sheets() {
         let .Some(round) = a.work.rounds.lookup_str(sheet.key()) else { continue }

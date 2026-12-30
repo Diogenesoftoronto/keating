@@ -14,12 +14,12 @@ pub fn frame(glyph: Glyph, title: str, kind: str, move tools: Vec<Part>, move bo
 }
 
 /// Something that stands folded up until the learner opens it.
-priv fn App.fold(a: App, name: str, words: str, move before: Vec<Part>, move inside: Vec<Part>) -> Part {
+pub fn App.fold(a: App, name: str, words: str, move before: Vec<Part>, move inside: Vec<Part>) -> Part {
     let open = a.is_unfolded(name)
     let line = move before
     line.push(Part { down: .Centre, lines: 1, ..label(words, "") })
     line.push(icon(if open { .Chevu } else { .Chev }, 13))
-    let parts: Vec<Part> = [row("", [Part { kind: .Button, look: "fold", chosen: open, name: words.clone(), wish: .Card { wish: .Unfold { name: name.clone() } }, parts: [row("gap6", line)] }])]
+    let parts: Vec<Part> = [row("", [Part { kind: .Button, look: "fold", chosen: open, name: words.clone(), wish: .Card { wish: .Unfold { name: name.clone() } }, parts: [row("gap6", line)] }.with_key("$name:fold")])]
     if open { parts.append_move(inside) }
     column("gap6", parts).with_key(name)
 }
@@ -611,12 +611,12 @@ priv fn on_button(move p: Part) -> Part {
 }
 
 /// A flashcard on the table: its front, and its back once the learner has turned it over. `ask` says what to do.
-pub fn face(key: str, front: Part, back: Part, ask: str, shown: bool, off: bool, move turn: Wish) -> Part {
+pub fn face(key: str, front: Part, back: Part, ask: str, shown: bool, move turn: Wish) -> Part {
     if shown { return Part { ..column("face gap8", [
         front.clone(), Part { kind: .Row, look: "rule" }, Part { across: .Centre, ..label("Answer", "meta") }, back.clone(),
     ]) }.with_key(key) }
     let words: Vec<Part> = [Part { across: .Centre, ..label(ask, "meta") }, on_button(front.clone()), Part { across: .Centre, ..label("Reveal · Space", "meta") }]
-    Part { key: key.clone(), kind: .Button, look: "face", off, name: "${closed(front.spoken())} Reveal the answer", wish: turn, parts: [Part { down: .Centre, ..column("gap12", words) }] }
+    Part { key: key.clone(), kind: .Button, look: "face", name: "${closed(front.spoken())} Reveal the answer", wish: turn, parts: [Part { down: .Centre, ..column("gap12", words) }] }
 }
 
 /// The four ways in which an answer can have come, each with the time until the card comes back.
@@ -639,7 +639,9 @@ pub fn rating_row(card: str, schedule: Schedule, now: f64, off: bool, wish: Rati
 /// The flashcards of a lesson, one after the other.
 priv fn App.deck_card(a: App, deck: LessonDeck, live: bool) -> Part {
     let (card, count) = (deck.key(), deck.cards.len())
-    if count == 0 || (live && a.is_deck_done(deck)) { return frame(.Layers, deck.title, "Flashcards", [], [done_mark("Deck complete", "Session complete. ${counted(count, "card")} reviewed.")], []) }
+    if count == 0 || (live && a.is_deck_done(deck)) {
+        return frame(.Layers, deck.title, "Flashcards", [], [done_mark("Deck complete", "Session complete. ${counted(count, "card")} reviewed.")], [button("See what is coming up", "quiet", .Review { wish: .Show })])
+    }
     let turn = a.deck_turn(deck)
     let at = turn.ratings.len()
     if at >= count {
@@ -651,7 +653,7 @@ priv fn App.deck_card(a: App, deck: LessonDeck, live: bool) -> Part {
     let front = card_side(one.front, false, if shown { "asked soft" } else { "recall" }, a.sums)
     let body: Vec<Part> = [
         progress(at + 1, count, "Card ${at + 1} of $count"),
-        face(face_key(card), front, card_side(one.back, false, "recall", a.sums), "Recall the answer", shown, !live, .Card { wish: .TurnOver { card: card.clone() } }),
+        Part { off: !live, ..face(face_key(card), front, card_side(one.back, false, "recall", a.sums), "Recall the answer", shown, .Card { wish: .TurnOver { card: card.clone() } }) },
     ]
     if shown { body.push(rating_row(card, Schedule.new(a.work.at.to_f64()), a.work.at.to_f64(), false, { rating => .Card { wish: .Rate { card: card.clone(), rating } } })) }
     let said: str = if shown { "How easily did it come to you?" } else if at > 0 { rating_words(turn.ratings[at - 1]) } else { "Think first, then reveal" }

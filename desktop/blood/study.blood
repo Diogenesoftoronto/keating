@@ -80,6 +80,14 @@ pub fn Study.open_checks(s: Study) -> u64 { s.all(VERIFICATIONS).count({ one => 
 
 pub fn Study.deck(s: Study, id: str) -> Option<SavedDeck> { s.decks.find({ deck => deck.id == id }) }
 
+pub fn Study.card(s: Study, deck: str, card: str) -> Option<SavedCard> {
+    for one in s.decks { if one.id == deck { return one.cards.find({ saved => saved.id == card }) } }
+    .None
+}
+
+/// What the learner is to go through in a check, as Markdown.
+pub fn Study.checklist(s: Study, check: str) -> str { text_at(s.get(VERIFICATIONS, check), "checklist") }
+
 /// Finds out anew what is due.
 pub fn Study.count(mut s: Study, now: f64) {
     s.decks = [read_deck(one) for one in s.all(DECKS)]
@@ -91,6 +99,12 @@ pub fn Study.count(mut s: Study, now: f64) {
 
 /// Whether the count is too old. A clock can also be set back.
 pub fn Study.is_stale(s: Study, now: f64) -> bool { s.is_ready() && (now < s.counted || now >= s.counted + RECOUNT_MS || now >= (s.next ?? now + 1.0)) }
+
+/// Milliseconds until it has to be counted anew. `seen` while the numbers are on the screen, with words about minutes and days.
+pub fn Study.wait(s: Study, now: f64, seen: bool) -> Option<u64> {
+    let at = if seen { std.num.min(s.counted + RECOUNT_MS, s.next ?? now + RECOUNT_MS) } else { s.next? }
+    .Some(std.num.max(at - now, 1.0).to_u64())
+}
 
 /// Takes records in. Everything that it gives has to be kept: them, and the learner's record when that says something else now.
 pub fn Study.take(mut s: Study, move records: Vec<Record>, now: f64) -> Vec<Record> {
@@ -163,7 +177,7 @@ pub fn Study.take_back(mut s: Study, mark: ReviewMark, now: f64) -> Option<Vec<R
     let mine = s.deck(mark.deck) ?? { return .None }
     let at = mine.cards.find_index({ one => one.id == mark.card }) ?? { return .None }
     if fields_json(mine.cards[at].schedule.fields()) != fields_json(mark.after.fields()) { return .None }
-    mine.cards[at].schedule = mark.before.clone()
+    mine.cards[at].schedule = mark.before
     mine.cards[at].changed = mark.changed
     mine.changed = now
     let gone = "{\"id\":${json_text(mark.review)},\"removedAt\":${number_text(now)}}"

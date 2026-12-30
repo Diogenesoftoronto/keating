@@ -13,7 +13,8 @@ export const card = (id, name, args) => `\`\`\`openui id=${id} lifecycle=resumab
 export async function startLesson(folder, replies) {
 	const keyring = await startKeyring({ open: true });
 	const models = await startModels({ key: KEY, models: [{ id: "claude-sonnet-test", display_name: "Claude Sonnet Test" }], answer: (_, count) => reply(replies[count - 1]) });
-	const app = await start(folder, { env: { ANTHROPIC_BASE_URL: models.address } });
+	const begin = () => start(folder, { env: { ANTHROPIC_BASE_URL: models.address } });
+	let app = await begin();
 	await app.use("button", "Give Keating a key");
 	await app.focus("password text", "Your key");
 	await app.type(KEY);
@@ -24,6 +25,8 @@ export async function startLesson(folder, replies) {
 		app,
 		/** Everything the tutor was asked. */
 		asked: models.asked,
+		/** Starts the app once more after it has been closed. */
+		async again() { return app = await begin(); },
 		async ask(words) {
 			await app.find("button", "Send");
 			await app.focus("text", "Your question");

@@ -29,10 +29,10 @@ priv fn Taking.topic(t: Taking, topics: Vec<str>) -> str {
     "OpenUI ${t.document.about.id}"
 }
 
-/// The answer to one question. One that nobody can mark yet waits for the tutor.
-priv fn Taking.check(t: Taking, name: str, node: str, question: str, topic: str, answer: str, mark: Mark) -> Vec<(str, str)> {
+/// The answer to a question of the part `node`. One that nobody can mark yet waits for the tutor.
+priv fn Taking.check(t: Taking, name: str, node: str, q: Question, topics: Vec<str>, answer: str, mark: Mark) -> Vec<(str, str)> {
     let id = t.name("question-check", name)
-    let fields: Vec<(str, str)> = [("id", json_text(id)), ("topic", json_text(topic)), ("question", json_text(question)), ("answer", json_text(answer)), ("grading", if mark == .Waiting { "\"pending\"" } else { "\"auto\"" })]
+    let fields: Vec<(str, str)> = [("id", json_text(id)), ("topic", json_text(t.topic(topics))), ("question", json_text(q.prompt)), ("answer", json_text(answer)), ("grading", if mark == .Waiting { "\"pending\"" } else { "\"auto\"" })]
     if mark != .Waiting { fields.push(("score", if mark == .Right { "1" } else { "0" })) }
     fields.push(("createdAt", number_text(t.now)))
     if !t.lesson.is_empty() { fields.push(("sessionId", json_text(t.lesson))) }
@@ -79,13 +79,13 @@ pub fn records_of(document: Document, action: std.json.Value, after: std.json.Va
             let response = q.response(answer)
             // A list of texts is written down as it was given.
             let words = if field_of(action, "answer").is_array() && q.shape() != .Rows { std.text.join(texts_at(action, "answer"), "\n") } else { response.written(q) }
-            all.push(as_check(t.check(key, part, q.prompt, t.topic([title, q.header.clone()]), words, q.mark(response))))
+            all.push(as_check(t.check(key, part, q, [title, q.header.clone()], words, q.mark(response))))
         },
         "submit-question-group" => {
             for one in values_at(action, "responses") {
                 let (part, q) = t.asked(text_at(one, "questionId")) ?? { continue }
                 let response = read_response(one) ?? { continue }
-                all.push(as_check(t.check("$key:${q.id}", part, q.prompt, t.topic([document.topic_of(node), q.header.clone(), title.clone()]), response.written(q), q.mark(response))))
+                all.push(as_check(t.check("$key:${q.id}", part, q, [document.topic_of(node), q.header.clone(), title.clone()], response.written(q), q.mark(response))))
             }
         },
         "complete-quiz" => {
@@ -96,7 +96,7 @@ pub fn records_of(document: Document, action: std.json.Value, after: std.json.Va
                 for q in questions {
                     let answer = given.find({ one => one.0 == q.id }) ?? (q.id.clone(), "")
                     let mark = if texts_at(action, "skippedQuestionIds").contains(q.id) { Mark.Wrong } else { q.mark(q.saved_response(answer.1)) }
-                    let fields = t.check("$key:${q.id}", id, q.prompt, t.topic([name.clone(), q.header.clone(), title.clone()]), answer.1, mark)
+                    let fields = t.check("$key:${q.id}", id, q, [name.clone(), q.header.clone(), title.clone()], answer.1, mark)
                     fields.push(("quiz", "{\"resultId\":${json_text(text_at(action, "resultId"))},\"questionId\":${json_text(q.id)}}"))
                     all.push(as_check(fields))
                 }
@@ -122,9 +122,9 @@ priv fn Document.topic_of(d: Document, node: str) -> str {
 /// The deck of a lesson with these reviews.
 priv fn Taking.reviews(t: Taking, action: std.json.Value, node: str, key: str, known: Option<SavedDeck>) -> Vec<Record> {
     for one in t.document.nodes {
-        let .Deck { id, title, topic, cards } = one else { continue }
-        if id != node { continue }
-        let deck = deck_of(t.document.about.id, id, title, topic, cards, t.lesson, t.now, known)
+        let .Some(mine) = one.deck(t.document) else { continue }
+        if mine.node != node { continue }
+        let deck = mine.saved(t.lesson, t.now, known)
         let reviews: Vec<Record> = []
         let is_whole_deck = text_at(action, "type") == "complete-deck"
         let ratings: Vec<std.json.Value> = if is_whole_deck { values_at(action, "ratings") } else { [action.clone()] }

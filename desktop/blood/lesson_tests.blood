@@ -353,6 +353,7 @@ test "Markdown becomes parts" {
     assert words_in(prose_part("so $$x^2$$ and `$$y$$`")) == ["so x² and $$y$$ [3 3 i; 11 3 c]"]
     assert words_in(prose_part("It costs $$5 or $$6.")) == ["It costs $$5 or $$6."]
     assert sum_words(r"\frac{a+b}{2} \approx \sqrt{\pi} \cdot x_{10}^{-1}") == "(a + b)/2 ≈ √π · x₁₀⁻¹"
+    assert sum_words(r"P(A \mid B) = \frac{P(B \mid A)\,P(A)}{P(B)}") == "P(A | B) = (P(B | A) P(A))/(P(B))"
 }
 
 test "times and pauses" {

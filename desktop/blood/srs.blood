@@ -25,6 +25,7 @@ pub fn read_rating(value: std.json.Value) -> Option<Rating> {
 }
 
 /// When one card comes back, and why.
+@derive(Copy)
 pub struct Schedule {
     ease: f64,
     /// Days between the last review and the next one.
