@@ -8,7 +8,7 @@ import { afterLesson, endWords, HOW_IT_DECIDES, LOOKED_UP, panelWords, resultWor
 import { nextWords } from "../../../web/src/components/codebase/course/next-words.js";
 import type { CourseTarget } from "../../../web/src/components/codebase/course/study.js";
 import { isUntouched, outcomeWords, stepKind, stepSubject, unitWords } from "../../../web/src/components/codebase/course/words.js";
-import { promptOf } from "../../../web/src/keating/codebase/course-answers.js";
+import { promptOf, rightAnswer } from "../../../web/src/keating/codebase/course-answers.js";
 import { courseSight, LESSON_END, placeIn, type CoursePlace } from "../../../web/src/keating/codebase/course-place.js";
 import { askedNow, courseStanding, emptyCourse, isRested, type ActivityRecord, type CourseRecord, type CourseStanding, type Sitting, type UnitStanding } from "../../../web/src/keating/codebase/course-progress.js";
 import type { CodebaseProgress } from "../../../web/src/keating/codebase/progress.js";
@@ -186,7 +186,8 @@ async function answeredBefore({ study, now }: Class, activity: CodeActivity, bef
 	const given = { credit: before.credit ?? 0, before: true, counts: before.kind, now };
 	switch (activity.kind) {
 		case "question": return toldOfQuestion(study, activity.question, given);
-		case "arrange": case "wire": case "impact": return toldOfBoard(study, activity, given);
+		// The board stands there solved, whatever was answered then.
+		case "arrange": case "wire": case "impact": return toldOfBoard(study, activity, { ...given, answer: rightAnswer(activity) });
 		case "trace": return toldOfTrace(study, activity, given);
 		default: return undefined;
 	}

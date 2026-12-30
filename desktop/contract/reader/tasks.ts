@@ -9,6 +9,7 @@ import { ago } from "../../../web/src/components/codebase/labels.js";
 import { capital, inWords, withoutCodeSpans } from "../../../web/src/components/codebase/course/words.js";
 import type { Answer, Arrow } from "../../../web/src/keating/codebase/course-answers.js";
 import { QUESTION_KIND_LABELS } from "../../../web/src/keating/codebase/practice.js";
+import { deckOf } from "../../../web/src/keating/codebase/topic.js";
 import { ROLES } from "../../../web/src/keating/codebase/story.js";
 import { askFor, code, codeAt, plain, some, spans, type Action, type Block } from "./blocks.js";
 import type { Study } from "./desk.js";
@@ -27,7 +28,7 @@ export type Task =
 	| { t: "trace"; id: string; md: string; steps: TracedStep[]; end: { symbol: string; go: string } }
 	| { t: "try"; id: string; md: string; symbol: string }
 	| { t: "explain"; id: string; md: string; points: Array<{ blocks: Block[] }>; enough: number }
-	| { t: "cards"; id: string; md: string; cards: Array<{ id: string; md: string; blocks: Block[]; front: string; back: string }> }
+	| { t: "cards"; id: string; md: string; /** Where they are kept. */ deck: ReturnType<typeof deckOf>; cards: Array<{ id: string; md: string; blocks: Block[]; front: string; back: string }> }
 	| { t: "change"; id: string }
 	| { t: "account"; id: string; blocks: Block[]; actions: Action[] }
 	| { t: "read"; id: string; md: string; why: string; go: string; lines: Lines; changed?: true; ask: string };
@@ -111,7 +112,7 @@ export async function taskOf(study: Study, activity: CodeActivity, { now, views,
 			points: activity.points.map(({ text, citation, quote }) => ({ blocks: some<Block>({ t: "text", md: `${prose(study, text, citation)}${citation ? ` [${code(`${citation.path.split("/").pop()}:${citation.startLine}`)}](${codeAt(linesOf(citation))})` : ""}` }, quote && wrote(quote, now)) })),
 		};
 		case "cards": return {
-			t: "cards", id, md: spans(activity.title),
+			t: "cards", id, md: spans(activity.title), deck: deckOf(study.codebase.repo),
 			cards: activity.cards.map(({ id: card, front, back, citation, quote }) => ({ id: card, md: spans(front), front: withoutCodeSpans(front), back: withoutCodeSpans(back), blocks: some<Block>({ t: "text", md: prose(study, back, citation) }, quote && wrote(quote, now)) })),
 		};
 		case "change": return { t: "change", id };
