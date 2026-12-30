@@ -188,11 +188,11 @@ export function recessPlainText(markdown: string): string {
 /* ------------------------------------------------------------------- citations */
 
 /** Where a tutor says something comes from: a page of a paper, lines of a file, or a numbered note after a sentence. */
-const CITED = /```[\s\S]*?```|`[^`\n]+`|\s*\[(?:pp?\.\s*\d+(?:\s*[-–,]\s*(?:pp?\.\s*)?\d+)*|[^\]\s]+\.\w+:\d+(?:-\d+)?|\^[^\]\s]+)\](?![(:])|\s+\[\d{1,2}\](?=[.,;:!?]|\s*$)|(?<=[.!?])\s?\[\d{1,2}\](?=\s|$)/gm;
+const CITED = /```[\s\S]*?```|`[^`\n]+`|\$\$[\s\S]+?\$\$|\s*\[(?:pp?\.\s*\d+(?:\s*[-–,]\s*(?:pp?\.\s*)?\d+)*|[^\]\s]+\.\w+:\d+(?:-\d+)?|\^[^\]\s]+)\](?![(:])|(?<![-=:,(+*/]|\b(?:is|are|was|be|equals|gives?|gets?|returns?|prints?|leaves|becomes|yields))\s+\[\d{1,2}\](?=[.,;:!?]|\s*$)|(?<=[.!?])\s?\[\d{1,2}\](?=\s|$)/gm;
 
-/** The words without their citations. A game asks what was taught, never what page it was on, and code keeps its brackets. */
+/** The words without their citations. A game asks what was taught, never what page it was on. Code and formulas keep their brackets, and so does a list that a sentence arrives at. */
 export function withoutCitations(text: string): string {
-  return text.replace(CITED, (found) => found.startsWith("`") ? found : "");
+  return text.replace(CITED, (found) => /^[`$]/.test(found) ? found : "");
 }
 
 /* --------------------------------------------------------------- masking spans */

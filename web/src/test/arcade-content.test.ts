@@ -62,6 +62,8 @@ describe("game content from a chat", () => {
     expect(said).not.toMatch(/\[?pp?\.|\.ts|\]\./);
     expect(gameItemsOf(content, "claim").every(({ truth }) => !/(?:i\.e|e\.g|Fig)\.$/.test(truth))).toBe(true);
     expect(withoutCitations("Take `row[0]` or [1, 2, 3], not xs[2].[3] See [the page](x) [12].")).toBe("Take `row[0]` or [1, 2, 3], not xs[2]. See [the page](x).");
+    // A list with one number in it can be the very thing that was taught.
+    for (const taught of ["Popping twice returns [5].", "After the last pass the list is [7]", "$$\\det A = 3 [2]$$", "xs = [4]."]) expect(withoutCitations(taught)).toBe(taught);
   });
 
   test("a sentence with nothing left in it but the blank is not a question", () => {
