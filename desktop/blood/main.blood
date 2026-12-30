@@ -116,7 +116,7 @@ priv fn run() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Net, std
         let keeper = fork { run_credentials(places.data, credentials, news, answers) }
         let runners = [fork { run_programs(orders, programs, news) } for _ in 0..MAX_RUNNING]
         let messengers = [fork { run_web(questions, news) } for _ in 0..WEB_TASKS]
-        let librarian = fork { run_reader(reader, host_environment(parent), lookups, child, news) }
+        let librarian = fork { run_reader(reader, child_environment(parent), lookups, child, news) }
         let porter = fork { serve_pages(doors, stopped, shown) }
         // Where the browser finds the pages. There is no door before the first one.
         let door: u16 = 0

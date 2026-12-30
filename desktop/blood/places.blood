@@ -77,9 +77,17 @@ priv fn set_variable(mut all: Vec<(str, str)>, name: str, value: str) {
     all.push((name.clone(), value.clone()))
 }
 
-/// The variables the host process gets. The learner's secret goes over its input.
-pub fn host_environment(parent: Vec<(str, str)>) -> Vec<str> {
+/// The variables that the app's own processes get. Secrets go over their input.
+pub fn child_environment(parent: Vec<(str, str)>) -> Vec<str> {
     ["$name=$value" for (name, value) in parent if one_of(name, ["PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "TMPDIR", "TZ", "XDG_RUNTIME_DIR"])]
+}
+
+/// The variables of the host process. Its store needs a library that many desktops come without, so the app brings
+/// it. The system's loader reads `$ORIGIN` as the folder of the program, which here is `resources`.
+pub fn host_environment(parent: Vec<(str, str)>) -> Vec<str> {
+    let all = child_environment(parent)
+    all.push("LD_LIBRARY_PATH=$$ORIGIN/system/lib")
+    all
 }
 
 /// Which colours the learner wants.
