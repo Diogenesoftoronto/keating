@@ -4,11 +4,18 @@
 //! app: `Place::new("settings", "models.providers")` opens a section, `Place::new("settings", "text-size")` leads to
 //! one setting. Each section is a view of its own.
 
+mod account;
 mod getting_around;
 pub mod groups;
 mod interface;
+mod jobs;
+mod own_models;
+mod parts;
+mod picker;
+mod providers;
 mod rows;
 mod screen;
+mod servers;
 mod zoom;
 
 use gpui::AppContext as _;

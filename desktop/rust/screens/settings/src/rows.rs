@@ -1,8 +1,8 @@
 //! Every single setting by name, and the row that shows it.
 
 use gpui::{
-    AnyElement, App, FocusHandle, Global, IntoElement, RenderOnce, ScrollHandle, SharedString, Window, canvas, div,
-    point, prelude::*, px, relative,
+    AnyElement, App, FocusHandle, Global, IntoElement, ParentElement, RenderOnce, ScrollHandle, SharedString, Window,
+    canvas, div, point, prelude::*, px, relative,
 };
 use keating_kit::{ActiveLook as _, Dress as _, Status, dress, hint, rem, status_dot, switch, words};
 
@@ -29,6 +29,8 @@ const fn setting(
 
 const DEVICE: &str = "this device";
 const PROFILE: &str = "your profile";
+const NEW_CHATS: &str = "new chats";
+const ACCOUNT: &str = "your account";
 
 /// The words are those of the web app, in `web/src/components/settings/search`.
 pub static ROWS: &[Setting] = &[
@@ -72,6 +74,54 @@ pub static ROWS: &[Setting] = &[
         "Your system setting always wins when it asks for less motion.",
         "reduce motion accessibility animation",
         PROFILE,
+    ),
+    setting(
+        "jobs",
+        "teaching",
+        "Teaching",
+        "A chat keeps the model it started with. You can switch it in the chat.",
+        "your models model roles default chat model most recently used",
+        NEW_CHATS,
+    ),
+    setting(
+        "jobs",
+        "ui-reasoning",
+        "Reasoning level",
+        "Set how much the model thinks before responding. Higher levels produce more thorough answers but take longer.",
+        "thinking effort",
+        NEW_CHATS,
+    ),
+    setting(
+        "providers",
+        "cloud-providers",
+        "Search providers and models",
+        "Manage keys and who is offered where you choose a model.",
+        "cloud providers verify check API key visibility",
+        DEVICE,
+    ),
+    setting(
+        "providers",
+        "custom-providers",
+        "Custom providers",
+        "Add or edit your own endpoint.",
+        "gateway Ollama llama.cpp LM Studio vLLM Inkling API key base URL server local",
+        DEVICE,
+    ),
+    setting(
+        "providers",
+        "my-models",
+        "My models",
+        "Manually add models.",
+        "model name model id provider API type reasoning vision",
+        DEVICE,
+    ),
+    setting(
+        "account",
+        "model-account",
+        "Not Organic account",
+        "Sign in, credits, sign out.",
+        "hosted balanced routing sign in sign out",
+        ACCOUNT,
     ),
     setting(
         "getting-around",
@@ -136,6 +186,13 @@ impl Row {
     pub fn switch(mut self, is_on: bool, act: impl Fn(bool, &mut Window, &mut App) + 'static) -> Self {
         self.toggle = Some((is_on, std::rc::Rc::new(act)));
         self
+    }
+}
+
+/// What stands below the words and the control.
+impl ParentElement for Row {
+    fn extend(&mut self, children: impl IntoIterator<Item = AnyElement>) {
+        self.below.extend(children);
     }
 }
 
@@ -232,7 +289,8 @@ pub(crate) fn status(status: Status, sentence: impl Into<SharedString>, cx: &App
     div()
         .flex()
         .items_center()
+        .min_w_0()
         .gap(rem(0.38))
-        .child(status_dot(status, cx))
-        .child(words(sentence).mono(0.5048, cx).text_color(of.ink_soft).line_height(relative(1.4)))
+        .child(div().flex_none().child(status_dot(status, cx)))
+        .child(words(sentence).min_w_0().mono(0.5048, cx).text_color(of.ink_soft).line_height(relative(1.4)))
 }

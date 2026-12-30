@@ -94,6 +94,10 @@ impl SettingsScreen {
 
     fn hear_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let key = &event.keystroke;
+        // What lies over the page hears its own keys.
+        if window.context_stack().iter().any(|context| context.contains("Dialog") || context.contains("Popover")) {
+            return;
+        }
         let is_writing = window.context_stack().iter().any(|context| context.contains("Input"));
         let is_finding = self.is_searching(cx) && self.find.focus_handle(cx).is_focused(window);
         match key.key.as_str() {

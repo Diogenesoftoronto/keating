@@ -44,6 +44,11 @@ fn every_address_of_the_web_app_leads_somewhere() {
         ("text-size", "display"),
         ("interface.nowhere", "display"),
         ("nowhere", "display"),
+        ("models", "jobs"),
+        ("cloud-providers", "providers"),
+        ("models.my-models", "providers"),
+        ("account", "account"),
+        ("ui-reasoning", "jobs"),
     ] {
         assert_eq!(resolve(address).section.id, section, "{address:?}");
     }

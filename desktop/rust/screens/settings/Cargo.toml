@@ -16,9 +16,15 @@ driver = ["keating-frame/driver"]
 [dependencies]
 gpui.workspace = true
 keating-contracts.workspace = true
+keating-core.workspace = true
 keating-frame.workspace = true
 keating-kit.workspace = true
+keating-store.workspace = true
+keating-tutor.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
 keating-screen-settings = { path = ".", features = ["driver"] }
+keating-tutor = { workspace = true, features = ["fake"] }
+serde_json.workspace = true
+tokio.workspace = true

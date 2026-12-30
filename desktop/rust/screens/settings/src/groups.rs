@@ -5,7 +5,7 @@ use gpui::{AnyView, App, Window};
 use keating_kit::Glyph;
 
 use crate::{
-    getting_around, interface,
+    account, getting_around, interface, jobs, providers,
     rows::{ROWS, Setting},
 };
 
@@ -29,7 +29,9 @@ pub struct Section {
     pub status: Option<fn(&App) -> Option<String>>,
 }
 
-pub static GROUPS: &[Group] = &[Group {
+pub static GROUPS: &[Group] = &[INTERFACE, MODELS];
+
+const INTERFACE: Group = Group {
     id: "interface",
     title: "Interface",
     glyph: Glyph::Gear,
@@ -60,7 +62,33 @@ pub static GROUPS: &[Group] = &[Group {
             status: None,
         },
     ],
-}];
+};
+
+const MODELS: Group = Group {
+    id: "models",
+    title: "Models and connections",
+    glyph: Glyph::Chip,
+    summary: "Models, accounts and sources",
+    sections: &[
+        Section {
+            id: "jobs",
+            title: "Models for each job",
+            aliases: &["model-roles", "your-models"],
+            keywords: "",
+            open: jobs::open,
+            status: None,
+        },
+        Section {
+            id: "providers",
+            title: "Providers and keys",
+            aliases: &[],
+            keywords: "",
+            open: providers::open,
+            status: None,
+        },
+        Section { id: "account", title: "Your account", aliases: &[], keywords: "", open: account::open, status: None },
+    ],
+};
 
 /// Where an address leads.
 #[derive(Clone)]
@@ -112,7 +140,7 @@ pub fn resolve(address: &str) -> Destination {
         })
     });
     let of_row = || {
-        let setting = ROWS.iter().find(|setting| setting.id == address)?;
+        let setting = ROWS.iter().find(|setting| setting.id == address || setting.id == name)?;
         let (group, section) = of_setting(setting)?;
         Some(Destination { group, section, part: Some(setting.id.to_owned()) })
     };
