@@ -59,6 +59,11 @@ use keating_contracts::{
 };
 use keating_kit::{ActiveLook as _, Dress as _, Glyph, alarm, button, heading, hint, rem, still_prose, words};
 
+/// A pen that draws in the pixels of the web app's pictures, for screens that draw as well.
+pub mod drawing {
+    pub use crate::{outline::*, pen::*};
+}
+
 pub use attached::{Attached, FilesChanged};
 use deck::DeckView;
 use exam::ExamView;

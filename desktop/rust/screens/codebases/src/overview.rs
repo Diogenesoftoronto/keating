@@ -462,6 +462,7 @@ impl OverviewPage {
                     rows: vec![crate::data::Line {
                         md: [by.clone(), title.clone()].into_iter().flatten().collect::<Vec<_>>().join(" · "),
                         note: date.clone(),
+                        says: None,
                         go: go.clone(),
                     }],
                 };

@@ -13,15 +13,15 @@ use keating_kit::{ActiveLook as _, dress, fonts};
 use crate::outline::Step;
 
 /// How large one pixel of the web app is here. It grows with the size that the learner chose for texts.
-pub(crate) fn zoom(window: &Window) -> f32 {
+pub fn zoom(window: &Window) -> f32 {
     window.rem_size() / px(16.0)
 }
 
-pub(crate) fn at(x: f32, y: f32) -> Point {
+pub fn at(x: f32, y: f32) -> Point {
     Point { x, y }
 }
 
-pub(crate) fn distance(from: Point, to: Point) -> f32 {
+pub fn distance(from: Point, to: Point) -> f32 {
     (from.x - to.x).hypot(from.y - to.y)
 }
 
@@ -54,7 +54,7 @@ impl Ground {
 }
 
 /// A colour with a part of another one in it. As with `color-mix` on the web, it is as clear as both of them together.
-pub(crate) fn mix(one: Hsla, share: f32, other: Hsla) -> Hsla {
+pub fn mix(one: Hsla, share: f32, other: Hsla) -> Hsla {
     let (one, other) = (Rgba::from(one), Rgba::from(other));
     let [much, rest] = [one.a * share, other.a * (1.0 - share)];
     let a = much + rest;
@@ -64,7 +64,7 @@ pub(crate) fn mix(one: Hsla, share: f32, other: Hsla) -> Hsla {
 
 /// The colours that only pictures have.
 #[derive(Clone, Copy)]
-pub(crate) struct Tints {
+pub struct Tints {
     pub accent: Hsla,
     /// Something to look at again.
     pub warn: Hsla,
@@ -93,21 +93,36 @@ impl Tints {
     }
 }
 
-/// The size and the weight of words in a picture.
+/// The typeface, size and weight of words in a picture.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct Face {
+pub struct Face {
     pub size: f32,
     pub weight: FontWeight,
-    pub is_mono: bool,
+    pub family: Family,
 }
 
-pub(crate) const fn face(size: f32) -> Face {
-    Face { size, weight: FontWeight::NORMAL, is_mono: false }
+/// The typefaces of the app, by their use.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Family {
+    #[default]
+    Ui,
+    Mono,
+    Code,
+    Reading,
+    Margin,
+}
+
+pub const fn face(size: f32) -> Face {
+    Face { size, weight: FontWeight::NORMAL, family: Family::Ui }
 }
 
 impl Face {
+    pub const fn of(self, family: Family) -> Self {
+        Self { family, ..self }
+    }
+
     pub const fn mono(self) -> Self {
-        Self { is_mono: true, ..self }
+        self.of(Family::Mono)
     }
 
     pub const fn medium(self) -> Self {
@@ -124,7 +139,13 @@ impl Face {
 
     fn font(self, cx: &App) -> Font {
         let of = &cx.look().fonts;
-        let family = if self.is_mono { &of.mono } else { &of.ui };
+        let family = match self.family {
+            Family::Ui => &of.ui,
+            Family::Mono => &of.mono,
+            Family::Code => &of.code,
+            Family::Reading => &of.reading,
+            Family::Margin => &of.margin,
+        };
         Font { fallbacks: fonts::fallbacks(), weight: self.weight, ..gpui::font(family.clone()) }
     }
 
@@ -163,7 +184,7 @@ impl Face {
 
 /// Where words begin.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum From {
+pub enum From {
     Left,
     Middle,
     Right,
@@ -171,13 +192,13 @@ pub(crate) enum From {
 
 /// How a line is drawn. Its ends and corners are round.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct Stroke {
+pub struct Stroke {
     pub colour: Hsla,
     pub width: f32,
     pub dashes: Option<[f32; 2]>,
 }
 
-pub(crate) fn stroke(colour: Hsla, width: f32) -> Stroke {
+pub fn stroke(colour: Hsla, width: f32) -> Stroke {
     Stroke { colour, width, dashes: None }
 }
 
@@ -201,7 +222,7 @@ impl Stroke {
     }
 }
 
-pub(crate) struct Pen<'a> {
+pub struct Pen<'a> {
     corner: gpui::Point<Pixels>,
     zoom: f32,
     /// How large the picture is.
@@ -211,7 +232,7 @@ pub(crate) struct Pen<'a> {
 }
 
 /// A picture that fills its parent.
-pub(crate) fn picture(zoom: f32, draw: impl FnOnce(&mut Pen) + 'static) -> impl IntoElement {
+pub fn picture(zoom: f32, draw: impl FnOnce(&mut Pen) + 'static) -> impl IntoElement {
     let paint = move |bounds: Bounds<Pixels>, (), window: &mut Window, cx: &mut App| {
         let size = Size { width: f32::from(bounds.size.width) / zoom, height: f32::from(bounds.size.height) / zoom };
         draw(&mut Pen { corner: bounds.origin, zoom, size, window, cx });
@@ -220,11 +241,13 @@ pub(crate) fn picture(zoom: f32, draw: impl FnOnce(&mut Pen) + 'static) -> impl 
 }
 
 impl Pen<'_> {
-    fn place(&self, spot: Point) -> gpui::Point<Pixels> {
+    /// Where a spot of the picture lies in the window.
+    pub fn place(&self, spot: Point) -> gpui::Point<Pixels> {
         self.corner + point(self.length(spot.x), self.length(spot.y))
     }
 
-    fn length(&self, length: f32) -> Pixels {
+    /// How long something in the picture is in the window.
+    pub fn length(&self, length: f32) -> Pixels {
         px(length * self.zoom)
     }
 

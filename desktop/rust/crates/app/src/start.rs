@@ -23,7 +23,7 @@ use tokio::runtime::Runtime;
 
 use crate::{
     instance::{self, Instance},
-    screens::SCREENS,
+    screens::{SCREENS, furnish},
 };
 
 /// What Electron calls the released app: the name in its package. Its data folder is called like this, and so is the
@@ -109,6 +109,7 @@ fn open() -> Result<()> {
     let app = gpui::platform::application().with_assets(Assets);
     app.run(move |cx| {
         keating_kit::init(Choices::default(), cx);
+        furnish();
         last_things.set(keating_frame::init(store, services, SCREENS, handle, cx)).ok();
         keating_screen_papers::init(&parts, &data, cx);
         cx.on_action(|_: &Quit, cx| cx.quit());

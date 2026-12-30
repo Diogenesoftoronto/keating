@@ -9,7 +9,8 @@ import { CodeProse } from "../CodeProse";
 import { useDesk } from "../desk";
 import { ago, plural } from "../labels";
 import { PartStory, StandingOut } from "../story/PartStory";
-import { fullName, sizeOf, type BlankTry } from "./MapLevel";
+import { fullName, sizeOf } from "./drawing";
+import type { BlankTry } from "./MapLevel";
 
 const KINDS: Record<AtlasNode["kind"], string> = { repository: "Whole repository", package: "Package", folder: "Folder", group: "Group of files", file: "File" };
 const KEY_FILES = 5;

@@ -7,8 +7,9 @@ import type { ModuleProgress } from "../../../keating/codebase/progress";
 import { motionReduced } from "../../../lib/motion";
 import { withoutCodeSpans } from "../../lesson/CodeSpans";
 import { plural } from "../labels";
+import { pictureSpace, sizeOf, spaceFor } from "./drawing";
 import { litBy, pointAt, pointedFrom, type Lit, type Pointed } from "./lit";
-import { MapLevel, sizeOf, type BlankTry, type MapMode } from "./MapLevel";
+import { MapLevel, type BlankTry, type MapMode } from "./MapLevel";
 import { heatColour, type HeatNow } from "./shade";
 import { pictureIn, zoomFrames } from "./zoom";
 
@@ -17,23 +18,9 @@ const REM = 20.8;
 /** Height of one strip along the edge of a level, in rem. Three are kept free, so every level gets the same space. */
 const EDGE = 1.6;
 const EDGES = 3;
-/** Below this height a level would be too flat to read; the page scrolls instead. */
-const LEAST_HEIGHT = 400;
-/** The shape in which a phone shows what a box holds. */
-const WIDE_PICTURE = { ...PLATE_SPACE, width: 760, height: 470 };
 const ZOOM_MS = { near: 430, far: 560 };
 /** How far a pinch has to travel to count as one step, and how long it is then ignored. */
 const PINCH = { travel: 36, rest: 520 };
-
-function spaceFor(width: number, height: number, unit: number): PlateSpace {
-	const narrow = width < 560 * unit;
-	const scaled = (value: number) => Math.round(value * unit);
-	return {
-		width, height: Math.max(LEAST_HEIGHT, height),
-		boxMin: scaled(narrow ? 146 : PLATE_SPACE.boxMin), boxMax: scaled(PLATE_SPACE.boxMax), head: scaled(PLATE_SPACE.head),
-		innerMin: narrow ? 60 : PLATE_SPACE.innerMin, innerMax: PLATE_SPACE.innerMax, pad: PLATE_SPACE.pad, gapX: narrow ? 12 : PLATE_SPACE.gapX, gapY: narrow ? 38 : PLATE_SPACE.gapY,
-	};
-}
 
 /** The room there is for a level, followed as the window and the learner's text size change. */
 function useSpace(narrow: boolean) {
@@ -120,7 +107,7 @@ export interface MapStageProps {
 /** The window onto the map. Going from one level to another is one camera move, so the learner never loses their place. */
 export function MapStage({ map, id, reader, states, mode, stations, read, blank, heat, start, shows, narrow, open, openStop, chooseLine }: MapStageProps) {
 	const { host, space, unit } = useSpace(narrow);
-	const small = space.width < 560 * unit ? WIDE_PICTURE : space;
+	const small = pictureSpace(space, unit);
 	const { nodes } = map.atlas;
 	const plate = map.plate(id);
 	const node = nodes.get(id)!;

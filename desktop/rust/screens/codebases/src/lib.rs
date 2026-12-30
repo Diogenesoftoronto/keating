@@ -8,18 +8,21 @@
 //!
 //! A repository has one [`Study`]. It answers questions about the code (`ask`), holds what the learner did in the web
 //! app's own JSON (`progress`, `did`), knows where they are (`here`), and goes elsewhere (`go`). A view is an ordinary
-//! GPUI view that is made with it, and one line in [`VIEWS`]:
+//! GPUI view that is made with it, and one [`View`]:
 //!
 //! ```ignore
 //! View {
 //!     path: "map",
 //!     name: "Map",
 //!     glyph: Glyph::Shapes,
-//!     shows: &["part"],
+//!     shows: &["map", "part"],
 //!     count: |_| None,
 //!     open: |study, window, cx| cx.new(|cx| Map::new(study, window, cx)).into(),
 //! }
 //! ```
+//!
+//! A view in this crate stands in `VIEWS`. A crate of its own hands its views to [`bring`], which the app and the tests
+//! of that crate call before a codebase opens.
 //!
 //! From there on it is in the row above the page, the reader writes links to it, and every [`Address`] whose scheme is
 //! in `shows` leads there. Pages that the reader writes are drawn with [`blocks::blocks`], and [`panes`] puts a list
@@ -30,10 +33,10 @@ mod ask;
 pub mod blocks;
 pub mod code;
 pub mod data;
-mod dress;
-mod files;
+pub mod dress;
+pub mod files;
 mod finder;
-mod inline;
+pub mod inline;
 mod opening;
 mod overview;
 pub mod panes;
@@ -45,6 +48,8 @@ mod timeline;
 mod tree;
 mod workspace;
 
+use std::sync::{PoisonError, RwLock};
+
 use gpui::{AnyView, App, AppContext as _, Entity, SharedString, Window};
 use keating_frame::Screen;
 use keating_kit::Glyph;
@@ -52,6 +57,7 @@ use keating_kit::Glyph;
 pub use address::Address;
 pub use screen::Codebases;
 pub use study::{Go, Remark, Study, StudyEvent};
+pub use timeline::number;
 
 /// Its place names a codebase by its link, or by `folder:` and a path. Without a name it is the first page.
 pub const SCREEN: Screen = Screen {
@@ -78,8 +84,33 @@ pub struct View {
     pub open: fn(&Entity<Study>, &mut Window, &mut App) -> AnyView,
 }
 
-/// Every view of a codebase, in the order of the row. The first one opens at the start.
-pub static VIEWS: &[View] = &[
+/// The order of the row, as on the web. The first one opens at the start.
+const ORDER: [&str; 7] = ["overview", "course", "films", "map", "files", "practice", "changes"];
+
+/// The views that other crates brought.
+static BROUGHT: RwLock<Vec<&'static View>> = RwLock::new(Vec::new());
+
+/// Adds the views of another crate to every codebase that opens from now on. One that is there already is not added
+/// again.
+pub fn bring(views: &'static [View]) {
+    let mut brought = BROUGHT.write().unwrap_or_else(PoisonError::into_inner);
+    for view in views {
+        if !brought.iter().any(|one| one.path == view.path) {
+            brought.push(view);
+        }
+    }
+}
+
+/// Every view of a codebase, in the order of the row.
+pub fn views() -> Vec<&'static View> {
+    let mut views: Vec<_> = VIEWS.iter().collect();
+    views.extend(BROUGHT.read().unwrap_or_else(PoisonError::into_inner).iter());
+    views.sort_by_key(|view| ORDER.iter().position(|path| *path == view.path).unwrap_or(ORDER.len()));
+    views
+}
+
+/// The views of this crate.
+static VIEWS: &[View] = &[
     View {
         path: "overview",
         name: "Overview",
@@ -92,7 +123,7 @@ pub static VIEWS: &[View] = &[
         path: "files",
         name: "Files",
         glyph: Glyph::Folder,
-        // A map of the parts, further up in this list, would show `part`.
+        // A map of the parts, further up in the row, shows `part` when there is one.
         shows: &["code", "part"],
         count: |_| None,
         open: |study, window, cx| cx.new(|cx| files::FilesPage::new(study, window, cx)).into(),

@@ -9,7 +9,7 @@ use keating_kit::{ActiveLook as _, Colours};
 
 use crate::{
     outline::outline,
-    pen::{Face, From, Pen, Tints, at, mix, stroke},
+    pen::{Face, Family, From, Pen, Tints, at, mix, stroke},
 };
 
 /// Draws it with its corner at this spot, some times as large as its own measures.
@@ -65,7 +65,7 @@ fn shape(pen: &mut Pen, shape: &Shape, colour: impl Fn(Tone) -> Hsla) {
                 Anchor::Middle => From::Middle,
                 Anchor::End => From::Right,
             };
-            let face = Face { size: *size as f32, weight: FontWeight(*weight as f32), is_mono: false };
+            let face = Face { size: *size as f32, weight: FontWeight(*weight as f32), family: Family::default() };
             if let Some(ink) = fill {
                 pen.words(&words.clone().into(), spot(*x, *y), from, face, ink);
             }

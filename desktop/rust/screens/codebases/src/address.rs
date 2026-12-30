@@ -8,6 +8,8 @@ pub enum Address {
     Code(Spot),
     /// A part of the code: a module or a folder.
     Part(String),
+    /// A file on the map, which is its deepest level, or lines of it.
+    Map(Spot),
     /// A turning point, a chapter or a section of the overview.
     At(String),
     /// A place in the course.
@@ -44,6 +46,7 @@ impl Address {
         Some(match scheme {
             "code" => Self::Code(spot(rest)?),
             "lines" => Self::Lines(spot(rest)?),
+            "map" => Self::Map(spot(rest)?),
             "part" => Self::Part(decode(rest)?),
             "at" => Self::At(decode(rest)?),
             "stop" => Self::Stop(decode(rest)?),
@@ -64,6 +67,7 @@ impl Address {
         match self {
             Self::Code(_) => "code",
             Self::Part(_) => "part",
+            Self::Map(_) => "map",
             Self::At(_) => "at",
             Self::Stop(_) => "stop",
             Self::View(_) => "view",
@@ -89,7 +93,7 @@ fn spot(text: &str) -> Option<Spot> {
 }
 
 /// Turns `%20` into the letter that it stands for. Nothing when the bytes are no text.
-fn decode(text: &str) -> Option<String> {
+pub fn decode(text: &str) -> Option<String> {
     let mut bytes = Vec::with_capacity(text.len());
     let mut rest = text.as_bytes();
     while let Some((&byte, after)) = rest.split_first() {
@@ -120,6 +124,7 @@ mod tests {
             ("code:src/a%20b.ts", Address::Code(spot("src/a b.ts", None, None))),
             ("code:src/m.py#12", Address::Code(spot("src/m.py", Some(12), Some(12)))),
             ("lines:%C3%A4.py#3-9", Address::Lines(spot("ä.py", Some(3), Some(9)))),
+            ("map:src/m.py#3-9", Address::Map(spot("src/m.py", Some(3), Some(9)))),
             ("part:src/%5Bid%5D", Address::Part("src/[id]".into())),
             ("ask:Why%3F 100%", Address::Ask("Why? 100%".into())),
             ("review:commit:1feef4d", Address::Review("commit:1feef4d".into())),

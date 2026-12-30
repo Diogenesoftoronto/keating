@@ -635,7 +635,8 @@ fn plain_title(title: &str) -> String {
     title.replace('`', "")
 }
 
-pub(crate) fn number(count: f32) -> SharedString {
+/// A count, with a comma between the thousands.
+pub fn number(count: f32) -> SharedString {
     let digits = (count.round() as i64).to_string();
     let mut grouped = String::new();
     for (index, digit) in digits.chars().enumerate() {
