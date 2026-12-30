@@ -1,0 +1,18 @@
+{
+  "about": "The credit for the graded part of a quiz.",
+  "module": "web/src/keating/quiz-evidence.ts",
+  "cases": [
+    {"call":"quizEvidenceScore","args":[{"id":"q","topic":"T","createdAt":1,"score":3,"totalQuestions":5}],"result":0.6},
+    {"call":"quizEvidenceScore","args":[{"id":"q","topic":"T","createdAt":1,"score":3,"totalQuestions":5,"partialCreditPoints":3.5}],"result":0.7},
+    {"call":"quizEvidenceScore","args":[{"id":"q","topic":"T","createdAt":1,"score":3,"totalQuestions":5,"partialCreditPoints":9}],"result":0.6},
+    {"call":"quizEvidenceScore","args":[{"id":"q","topic":"T","createdAt":1,"score":9,"totalQuestions":5,"partialCreditPoints":9}],"result":null},
+    {"call":"quizEvidenceScore","args":[{"id":"q","topic":"T","createdAt":1,"score":5,"totalQuestions":5}],"result":1},
+    {"call":"quizEvidenceScore","args":[{"id":"q","topic":"T","createdAt":1,"score":5.0000005,"totalQuestions":5}],"result":1},
+    {"call":"quizEvidenceScore","args":[{"id":"q","topic":"T","createdAt":1,"score":-1,"totalQuestions":5}],"result":null},
+    {"call":"quizEvidenceScore","args":[{"id":"q","topic":"T","createdAt":1,"score":0,"totalQuestions":0}],"result":null},
+    {"call":"quizEvidenceScore","args":[{"id":"q","topic":"T","createdAt":1,"score":0,"totalQuestions":0,"openEndedGrades":[{"questionId":"a","verdict":"partial"}]}],"result":0.5},
+    {"call":"quizEvidenceScore","args":[{"id":"q","topic":"T","createdAt":1,"score":3,"totalQuestions":5,"openEndedGrades":[{"questionId":"a","verdict":"correct"},{"questionId":"b","verdict":"incorrect"},{"questionId":"c","verdict":"partial"}]}],"result":0.5625},
+    {"call":"quizEvidenceScore","args":[{"id":"q","topic":"T","createdAt":1,"score":3,"totalQuestions":5,"openEndedGrades":[{"questionId":"a","verdict":"correct"}],"mathVerification":{"a":{}}}],"result":0.6},
+    {"call":"quizEvidenceScore","args":[{"id":"q","topic":"T","createdAt":1,"score":5,"totalQuestions":5,"openEndedGrades":[{"questionId":"a","verdict":"correct"}]}],"result":1}
+  ]
+}

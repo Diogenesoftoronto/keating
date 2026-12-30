@@ -10,6 +10,7 @@ pub mod document;
 mod fields;
 pub mod json;
 pub mod learner_response;
+pub mod learning;
 pub mod message;
 pub mod model;
 pub mod number;
