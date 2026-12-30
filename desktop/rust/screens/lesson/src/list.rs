@@ -263,19 +263,17 @@ impl Render for List {
                 }
                 Asking::Remove { id, title } => {
                     let id = id.clone();
-                    let question = format!("“{title}” and everything in it will be gone. This cannot be undone.");
+                    let question = format!(
+                        "Delete “{title}” and its activities? Your study plans, assignments and learning record stay. \
+                         This cannot be undone."
+                    );
                     confirm("remove", "Delete this lesson?", question, "Delete", move |is_sure, _, cx| {
                         if is_sure {
                             view.update(cx, |list, cx| {
                                 if list.current.as_deref() == Some(&id) {
                                     cx.emit(ListEvent::New);
                                 }
-                                let (store, id) = (cx.keating().store.clone(), id.clone());
-                                let removing = async move {
-                                    store.sessions().remove(&id).await?;
-                                    store.learning().remove_session(&id).await
-                                };
-                                list.after(work(removing, cx), cx);
+                                list.after(cx.keating().store.sessions().remove(&id), cx);
                             })
                             .ok();
                         } else {

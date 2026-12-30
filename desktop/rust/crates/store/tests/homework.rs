@@ -94,6 +94,136 @@ async fn a_task_is_found_again_from_the_day_it_was_given_to_the_answer_of_the_tu
 }
 
 #[tokio::test]
+async fn deleting_a_lesson_keeps_homework_but_takes_its_text_out_of_exports() {
+    let folder = tempfile::tempdir().unwrap();
+    let store = keating_store::fake::open(folder.path());
+    store.ready().await.unwrap();
+    let at = time::format(NOW).unwrap();
+    let model = Model::new(Default::default());
+    for (id, title) in [("s1", "Private notes"), ("s10", "Other notes")] {
+        let notes = format!(
+            "```openui id=notes lifecycle=resumable\nroot = LearningSurface([a], \"Tides\")\n\
+             a = SharedNotes(\"n\", \"{title}\")\n```\n"
+        );
+        let mut chat = Session::new(id, &at, &model, ThinkingLevel::default());
+        let mut messages = Vec::new();
+        for (index, text) in [notes.as_str()].into_iter().chain((id == "s1").then_some(TASK)).enumerate() {
+            messages.push(serde_json::from_value(said(text, NOW)).unwrap());
+            let mut reply = Reply::new(Scope::reply(id, index, Some(NOW)), at.clone(), |wall| wall);
+            reply.push(text);
+            reply.finish();
+            let document = reply.documents().next().unwrap().clone();
+            store.learning().present(&document, id).await.unwrap();
+            store.activities().keep(&Work::new(document)).await.unwrap();
+        }
+        chat.update(messages, &model, ThinkingLevel::default(), &at);
+        store.sessions().save(chat).await.unwrap();
+    }
+
+    store.sessions().remove("s1").await.unwrap();
+    let file = folder.path().join("after.json");
+    store.export(&file).await.unwrap();
+    let saved: Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
+    for section in [&saved["storage"]["openuiPresentations"], &saved["learning"]["lessons"]] {
+        let text = section.to_string();
+        assert!(!text.contains("Private notes"));
+        assert!(text.contains("Other notes"));
+        assert!(text.contains("Watch the water"));
+    }
+}
+
+#[tokio::test]
+async fn deleting_a_chat_also_takes_hidden_replies_but_keeps_branches_and_shared_work() {
+    let folder = tempfile::tempdir().unwrap();
+    let memory = Arc::new(Memory::default());
+    let store = memory.store(folder.path());
+    store.ready().await.unwrap();
+    let chat = lesson(vec![said("The first answer.", NOW)]);
+    store.sessions().save(chat.clone()).await.unwrap();
+    for (id, generated, hidden) in [("copy", true, true), ("chosen", true, false), ("branch", false, false)] {
+        let mut other = json!(chat);
+        other["id"] = id.into();
+        other["parentSessionId"] = "s1".into();
+        other["generatedAlternative"] = generated.into();
+        other["hiddenAlternative"] = hidden.into();
+        store.sessions().save(serde_json::from_value(other).unwrap()).await.unwrap();
+    }
+    for (id, session, document, component) in [
+        ("a", "copy", "private", "quiz"),
+        ("b", "s1", "both", "quiz"),
+        ("c", "branch", "both", "quiz"),
+        ("d", "s1", "plan", "study-plan"),
+        ("e", "s1", "plan", "notes"),
+    ] {
+        let record = json!({"id": id, "sessionId": session, "documentId": document, "component": component});
+        store.learning().put(PRESENTATIONS, record).await.unwrap();
+    }
+    let gone = [
+        "keating:claim-checks:v1:copy",
+        "keating:learning-evidence:v1:s1",
+        "keating:openui-simulation:v1:private:node",
+    ];
+    let kept = [
+        "keating:learning-evidence:v1:s10",
+        "keating:openui-simulation:v1:private2:node",
+        "keating:openui-state:v1:both",
+    ];
+    let names = gone.into_iter().chain(kept).map(str::to_owned);
+    store.activities().set_all(names.clone().map(|key| (key, "Text".into()))).await.unwrap();
+    let journal = "openui-action-journal:v1:private";
+    store.learning().put("_meta", json!({"key": journal, "journal": {"document": "Private quiz"}})).await.unwrap();
+    let record = json!({"id": "answer", "sessionId": "s1", "answer": "Twice a day"});
+    store.learning().put("question-checks", record.clone()).await.unwrap();
+    store.learning().put("turn-judgements", json!({"id": "j", "sessionId": "copy"})).await.unwrap();
+    store.sessions().remove("s1").await.unwrap();
+    store.close().await.unwrap();
+
+    let store = memory.store(folder.path());
+    store.ready().await.unwrap();
+    for id in ["s1", "copy"] {
+        assert!(store.sessions().read(id).await.unwrap().is_none());
+    }
+    for id in ["branch", "chosen"] {
+        assert!(store.sessions().read(id).await.unwrap().is_some());
+    }
+    let records = store.learning().all(PRESENTATIONS).await.unwrap();
+    assert_eq!(records.iter().map(|row| &row["id"]).collect::<Vec<_>>(), ["c", "d", "e"]);
+    assert!(store.learning().get("_meta", journal).await.unwrap().is_none());
+    assert!(store.learning().get("turn-judgements", "j").await.unwrap().is_none());
+    assert_eq!(store.learning().get("question-checks", "answer").await.unwrap(), Some(record));
+    let texts = store.activities().texts(names).await.unwrap();
+    assert_eq!(texts.len(), kept.len());
+    assert!(kept.iter().all(|key| texts.contains_key(*key)));
+}
+
+#[tokio::test]
+async fn a_failed_write_retries_the_chat_and_its_lesson_together() {
+    let folder = tempfile::tempdir().unwrap();
+    let memory = Arc::new(Memory::default());
+    let store = memory.store(folder.path());
+    store.ready().await.unwrap();
+    store.sessions().save(lesson(vec![said("An answer.", NOW)])).await.unwrap();
+    let key = "keating:learning-references:v1:s1";
+    store.activities().set(key, "A private passage.").await.unwrap();
+    // If an old entry cannot be read, the chat must still be available for another try.
+    let legacy = "keating:openui-shared-actions:v1:old";
+    memory.set("local-storage/activities", legacy, json!("unreadable entry"));
+    assert!(store.sessions().remove("s1").await.is_err());
+    assert_eq!(store.sessions().list().borrow().len(), 1);
+    assert!(store.sessions().read("s1").await.unwrap().is_some());
+    store.activities().remove(legacy).await.unwrap();
+    let full = keating_core::failure::told("The disk is full.");
+    memory.refuse(Some(full.clone()));
+    assert_eq!(store.sessions().remove("s1").await, Err(full));
+    assert!(memory.get("sessions", "s1").is_some());
+    assert!(memory.get("local-storage/activities", key).unwrap()["text"].is_string());
+    memory.refuse(None);
+    store.close().await.unwrap();
+    assert!(memory.get("sessions", "s1").is_none());
+    assert!(memory.get("local-storage/activities", key).unwrap()["text"].is_null());
+}
+
+#[tokio::test]
 async fn a_plan_is_found_as_the_learner_and_the_tutor_left_it() {
     let folder = tempfile::tempdir().unwrap();
     let store = keating_store::fake::open(folder.path());

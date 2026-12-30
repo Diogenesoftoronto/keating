@@ -19,6 +19,7 @@ use tokio::sync::{Mutex, mpsc, oneshot, watch};
 
 use crate::{
     checkpoint::{self, Checkpoint, More},
+    learning::Learning,
     new_id, now, now_millis,
     writer::{Change, Reply, Saving, Writer},
 };
@@ -86,13 +87,14 @@ struct Text {
 }
 
 impl Sessions {
-    pub(crate) fn new(writer: Writer, mut entries: Vec<SessionSummary>) -> Self {
+    pub(crate) fn new(writer: Writer, learning: Learning, mut entries: Vec<SessionSummary>) -> Self {
         newest_first(&mut entries);
         let (list, shown) = watch::channel(Arc::new(entries.clone()));
         let (jobs, waiting) = mpsc::unbounded_channel();
         let opened = Opened::default();
         let clerk = Clerk {
             writer: writer.clone(),
+            learning,
             opened: opened.clone(),
             entries,
             list,
@@ -219,6 +221,7 @@ const GONE: &str = "This conversation does not exist any more.";
 /// Does one job after the other.
 struct Clerk {
     writer: Writer,
+    learning: Learning,
     opened: Opened,
     entries: Vec<SessionSummary>,
     list: watch::Sender<List>,
@@ -239,7 +242,10 @@ impl Clerk {
                 }
                 Job::Save(session, reply) => (self.save(*session), reply),
                 Job::Rename { id, title, by_model, reply } => (self.rename(id, title, by_model).await, reply),
-                Job::Remove { id, reply } => (self.remove(&id), reply),
+                Job::Remove { id, reply } => {
+                    // The learning store queues the whole deletion. Wait for the same writer as a save does.
+                    (self.remove(&id).await.map(|()| Vec::new()), reply)
+                }
                 Job::Add(copy, reply) => {
                     let changes = match copy {
                         Copy::Page(checkpoint) => self.recover(*checkpoint).await,
@@ -310,12 +316,26 @@ impl Clerk {
         self.save(session)
     }
 
-    fn remove(&mut self, id: &str) -> Result<Vec<Change>> {
-        self.entries.retain(|entry| entry.id() != id);
-        self.removed.insert(id.to_owned());
+    async fn remove(&mut self, id: &str) -> Result<()> {
+        // A hidden second reply contains a copy of the chat. Branches that the learner can open are their own.
+        let mut gone = HashSet::from([id.to_owned()]);
+        for entry in &self.entries {
+            if entry.parent() == Some(id) && entry.is_alternative() && entry.is_hidden() {
+                gone.insert(entry.id().to_owned());
+            }
+        }
+        let mut changes = Vec::new();
+        for id in &gone {
+            let mark = json!({ "id": id, "removedAt": now_millis() });
+            changes.push(Change::remove(SESSIONS, id));
+            changes.push(Change::remove(SUMMARIES, id));
+            changes.push(Change::put(REMOVED, id, &mark)?);
+        }
+        self.learning.at_once().remove_lessons(&gone, changes).await?;
+        self.entries.retain(|entry| !gone.contains(entry.id()));
+        self.removed.extend(gone);
         self.show();
-        let mark = json!({ "id": id, "removedAt": now_millis() });
-        Ok(vec![Change::remove(SESSIONS, id), Change::remove(SUMMARIES, id), Change::put(REMOVED, id, &mark)?])
+        Ok(())
     }
 
     /// Finds out where another copy of a saved conversation belongs. The copies beside that one count too.

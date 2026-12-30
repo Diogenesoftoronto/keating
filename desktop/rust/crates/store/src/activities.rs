@@ -5,11 +5,11 @@
 
 use std::{
     cell::RefCell,
-    collections::{BTreeMap, BTreeSet, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
 };
 
 use keating_contracts::{
-    activity::{Work, work},
+    activity::{Work, keep, simulation, work},
     openui::Activity,
 };
 use keating_core::failure::Result;
@@ -93,6 +93,44 @@ pub(crate) fn keeps(work: &Work) -> Result<Change> {
 fn entry(name: &str, text: Option<String>) -> Result<Change> {
     debug_assert!(is_of_activity(name), "{name} is a setting");
     Change::put(ACTIVITIES, name, &Entry { id: name.to_owned(), text, changed_at: now_millis() })
+}
+
+/// Keys from the web app's deleted-chats.ts. Only write marks for entries that exist.
+pub(crate) fn removed(
+    names: &BTreeSet<String>,
+    sessions: &HashSet<String>,
+    documents: &HashSet<String>,
+) -> Result<Vec<Change>> {
+    let mut changes = Vec::new();
+    for session in sessions {
+        for kind in [
+            "learning-evidence",
+            "learning-references",
+            "learning-constraint-actions",
+            "claim-checks",
+            "session-workspace",
+        ] {
+            let name = format!("keating:{kind}:v1:{session}");
+            if names.contains(&name) {
+                changes.push(entry(&name, None)?);
+            }
+        }
+    }
+    for id in documents {
+        for name in
+            [work::key(id), format!("keating:openui-state:v1:{id}"), format!("keating:plan-revision-history:v1:{id}")]
+        {
+            if names.contains(&name) {
+                changes.push(entry(&name, None)?);
+            }
+        }
+        for prefix in [keep::manipulative_key(id, ""), simulation::key(id, "")] {
+            for name in names.range(prefix.clone()..).take_while(|name| name.starts_with(&prefix)) {
+                changes.push(entry(name, None)?);
+            }
+        }
+    }
+    Ok(changes)
 }
 
 impl Activities {

@@ -152,7 +152,8 @@ impl Store {
         let reader = plan.reader.clone();
         let keeper = Keeper::new(plan);
         let writer = Writer::new(keeper.clone(), data.store());
-        let sessions = Sessions::new(writer.clone(), start.sessions);
+        let learning = Learning::new(writer.clone(), clock.clone());
+        let sessions = Sessions::new(writer.clone(), learning.clone(), start.sessions);
         let activities = Activities::new(writer.clone());
         let keys = Arc::new(Keys::new(data.credentials(), keyring, keeper.clone()));
         let store = Self(Arc::new(Inner {
@@ -161,7 +162,7 @@ impl Store {
             courses: Courses::new(&data, keys.clone(), clock.clone()),
             settings: Settings::new(writer.clone(), start.settings),
             teaching: Teaching::new(writer.clone(), clock.clone()),
-            learning: Learning::new(writer.clone(), clock),
+            learning,
             codebases: Codebases::new(writer.clone(), reader),
             sessions,
             activities,

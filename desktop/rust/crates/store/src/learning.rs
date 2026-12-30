@@ -8,7 +8,7 @@
 //! `keating-db/<store>` and with the same records.
 
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, HashMap, HashSet},
     sync::Arc,
 };
 
@@ -16,7 +16,7 @@ pub use keating_contracts::learning::{
     CARD_REVIEWS, DECKS, FEEDBACK, GOALS, LEARNER_STATE, LESSON_PLANS, META, PAPERS, QUESTION_CHECKS, QUIZ_RESULTS,
 };
 use keating_contracts::{
-    activity::{Receipt, Refusal, Work},
+    activity::{Receipt, Refusal, Work, work},
     document::Document,
     json,
     learning::{
@@ -797,19 +797,89 @@ impl Learning {
         .await
     }
 
-    /// Removes what was kept about the tutor's answers in a conversation that
-    /// the learner removed. Their answers, reviews and goals stay.
+    /// Removes judgements only, as in the web app's deleteSessionJudgements.
     pub async fn remove_session(&self, session: &str) -> Result<()> {
         self.change(&OF_SESSIONS, |desk| {
-            for kind in OF_SESSIONS {
-                let of_session = desk.all(kind).into_iter().filter(|record| record["sessionId"] == session);
-                for id in of_session.filter_map(|record| name_of(kind, record)).collect::<Vec<_>>() {
-                    desk.remove(kind, &id);
-                }
-            }
+            desk.remove_judgements(|id| id == session);
             Ok(())
         })
         .await
+    }
+
+    /// Queue the chats and their copies of lessons together. A failure reading what belongs to them leaves both intact.
+    pub(crate) async fn remove_lessons(&self, gone: &HashSet<String>, chats: Vec<Change>) -> Result<()> {
+        let _alone = self.taking.lock().await;
+        let activities = activities::Activities::new(self.writer.clone());
+        let names = activities.names().await?;
+        let prefix = work::key("");
+        let unlisted = self
+            .change(&[PRESENTATIONS], |desk| {
+                let shown = desk
+                    .all(PRESENTATIONS)
+                    .into_iter()
+                    .filter_map(|record| record["documentId"].as_str().map(work::key))
+                    .collect::<HashSet<_>>();
+                Ok(names
+                    .range(prefix.clone()..)
+                    .take_while(|name| name.starts_with(&prefix))
+                    .filter(|name| !shown.contains(*name))
+                    .cloned()
+                    .collect::<Vec<_>>())
+            })
+            .await?;
+        let old = activities.old_documents(&unlisted, gone).await?;
+        self.change(&[&OF_SESSIONS[..], &[PRESENTATIONS, META]].concat(), |desk| {
+            desk.beside = chats;
+            desk.remove_judgements(|id| gone.contains(id));
+            let documents = desk.remove_presentations(gone, old);
+            for id in &documents {
+                // An imported journal, unlike a native deed, can hold the entire document.
+                desk.remove(META, &format!("{DEEDS_OF_THE_WEB_APP}{id}"));
+            }
+            desk.beside.extend(activities::removed(&names, gone, &documents)?);
+            Ok(())
+        })
+        .await
+    }
+}
+
+impl Desk<'_> {
+    fn remove_judgements(&mut self, gone: impl Fn(&str) -> bool) {
+        for kind in OF_SESSIONS {
+            let records = self.all(kind).into_iter().filter(|record| record["sessionId"].as_str().is_some_and(&gone));
+            for id in records.filter_map(|record| name_of(kind, record)).collect::<Vec<_>>() {
+                self.remove(kind, &id);
+            }
+        }
+    }
+
+    /// Plans and assignments are the learner's own, including the rest of the same document.
+    /// Remove saved activity state only after the last presentation of a document goes.
+    fn remove_presentations(&mut self, gone: &HashSet<String>, mut documents: HashSet<String>) -> HashSet<String> {
+        let records = self.all(PRESENTATIONS);
+        let own: HashSet<_> = records
+            .iter()
+            .filter(|record| matches!(record["component"].as_str(), Some("task" | "study-plan")))
+            .filter_map(|record| record["documentId"].as_str())
+            .collect();
+        let mut remove = Vec::new();
+        let mut kept = HashSet::new();
+        for record in records {
+            let Some(document) = record["documentId"].as_str() else { continue };
+            if record["sessionId"].as_str().is_some_and(|id| gone.contains(id)) && !own.contains(document) {
+                if let Some(id) = name_of(PRESENTATIONS, record) {
+                    remove.push(id);
+                    documents.insert(document.to_owned());
+                }
+            } else {
+                kept.insert(document);
+            }
+        }
+        documents.retain(|id| !kept.contains(id.as_str()));
+        for id in remove {
+            self.remove(PRESENTATIONS, &id);
+        }
+        documents
     }
 }
 

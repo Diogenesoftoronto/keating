@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use keating_contracts::{
     activity::{Work, work},
+    document::Node,
     openui::{Activity, State},
 };
 use keating_core::failure::Result;
@@ -35,6 +36,27 @@ impl Worked {
 }
 
 impl Activities {
+    /// An import can leave the old and new names of a lesson without a presentation. Read only those entries,
+    /// a few at a time. A delivery must tie the work to a deleted chat and no other chat.
+    pub(crate) async fn old_documents(&self, names: &[String], gone: &HashSet<String>) -> Result<HashSet<String>> {
+        let mut documents = HashSet::new();
+        for batch in names.chunks(8) {
+            for (name, text) in self.texts(batch.iter().cloned()).await? {
+                let Some(saved) = Work::read(&text) else { continue };
+                let document = &saved.document;
+                if work::key(&document.id) != name
+                    || document.nodes.iter().any(|node| matches!(node, Node::StudyPlan(_) | Node::Task(_)))
+                {
+                    continue;
+                }
+                if saved.sessions().next().is_some() && saved.sessions().all(|id| gone.contains(id)) {
+                    documents.insert(document.id.clone());
+                }
+            }
+        }
+        Ok(documents)
+    }
+
     /// Gives this work the names that its lessons have here. What is further already stays.
     pub(crate) async fn settle(&self, worked: Worked, sessions: &Sessions) -> Result<()> {
         if worked.0.is_empty() {

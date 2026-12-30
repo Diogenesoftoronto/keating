@@ -58,6 +58,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Deleting a chat also deletes the memories, passages and saved judgements that came from it, on the web and on the phone.
 - Learner files that cannot be read are kept, instead of being replaced by an empty one.
 - What earlier versions left of chats you deleted is cleared from your device once. A deleted chat also takes its second replies and the lessons in it along.
+- In the Rust desktop app, deleting a chat now removes its hidden replies and saved activities from future exports. Study plans, assignments and learning records stay.
 - When a chat cannot be saved, it says so under the message box until a save works again.
 - A message you send while the chat is still opening arrives. It used to vanish.
 - If you stop a web reply while Keating is writing an activity, reopening the lesson leaves it stopped. You can still retry the reply yourself.

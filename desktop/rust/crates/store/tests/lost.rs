@@ -116,6 +116,24 @@ fn by_row(session: &Session, row: usize, last_message: usize, lesson: &Activity)
 }
 
 #[tokio::test]
+async fn deleting_a_chat_removes_both_names_of_an_imported_lesson() {
+    let learner = Learner::new();
+    let (first, other) = (chat("first", &["Tides"]), chat("other", &["Tides"]));
+    let activity = &lessons(&first)[0];
+    let lost = noted(activity, "openui-old-tides", "first", &["Only in the first"]);
+    let kept = noted(&lessons(&other)[0], "openui-other-tides", "other", &["Only in the other"]);
+    learner.bring_in(&[first, other], &[&lost, &kept]).await;
+    assert_eq!(learner.finds(activity).await.0, "Only in the first");
+    let names = [work::key(&activity.header.id), work::key(&lost.document.id), work::key(&kept.document.id)];
+    assert_eq!(learner.store.activities().texts(names.clone()).await.unwrap().len(), 3);
+
+    learner.store.sessions().remove("first").await.unwrap();
+    let saved = learner.store.activities().texts(names.clone()).await.unwrap();
+    assert_eq!(saved.len(), 1);
+    assert!(saved[&names[2]].contains("Only in the other"));
+}
+
+#[tokio::test]
 async fn answers_from_the_web_app_stand_in_their_lessons() {
     let learner = Learner::new();
     let (chat, other) = (chat("chat", &["Tides", "Moons", "Moons"]), chat("other", &["Moons"]));
