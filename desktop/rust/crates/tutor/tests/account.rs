@@ -14,6 +14,7 @@ use keating_tutor::{
     models,
     network::{Direct, Patience},
     notorganic::{Account, SAFE_NAME, Safe},
+    search::Search,
     trouble::{Kind, Trouble},
 };
 use tokio::{
@@ -53,10 +54,13 @@ impl Learner {
         self.account.sign_in(invite, open).await
     }
 
-    async fn ask(&self, model: &Model) -> Message {
+    fn direct(&self) -> Direct {
         let patience = Patience { pause: Duration::from_millis(5), gap: Duration::ZERO, ..Patience::default() };
-        let direct = Direct::new(Arc::new(AnyKey), patience).unwrap().with_account(self.account.clone());
-        direct.answer(step(model), &mut ()).await
+        Direct::new(Arc::new(AnyKey), patience).unwrap().with_account(self.account.clone())
+    }
+
+    async fn ask(&self, model: &Model) -> Message {
+        self.direct().answer(step(model), &mut ()).await
     }
 
     /// How often this was asked for.
@@ -124,6 +128,22 @@ async fn a_learner_signs_in_and_learns() {
     assert_eq!((asked.path.as_str(), &asked.body["temperature"]), ("/v1/chat/completions", &0.7.into()));
     assert_eq!(words(&learner.ask(model("flint")).await), "Yes.");
     assert_eq!(learner.server.requests().pop().unwrap().body["temperature"], 0.0);
+}
+
+#[tokio::test]
+async fn the_account_searches_the_web() {
+    let learner = Learner::signed_in([]).await;
+    let found = learner.direct().search(" tides ").await.unwrap();
+    assert!(
+        found.starts_with("UNTRUSTED WEB SEARCH RESULTS") && found.contains("https://example.com/found"),
+        "{found}"
+    );
+    assert!(found.contains("About tides"));
+
+    // It says why it could not, and does not take a key of the learner for it.
+    learner.server.end_sessions();
+    let failure = learner.direct().search("tides").await.unwrap_err();
+    assert_eq!(failure.to_string(), "Reconnect Not Organic to allow web search access.");
 }
 
 #[tokio::test]
