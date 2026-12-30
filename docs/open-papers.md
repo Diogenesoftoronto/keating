@@ -6,7 +6,7 @@ Keating opens any paper by its link and helps someone read it. It also keeps an 
 
 ## Who wrote it
 
-An AI model, Claude, wrote the first twenty-nine cards in December 2026 from the text of each paper, as the script prints it. The script then checked their form and found every quote again on its page. That catches a passage that does not exist. It does not catch an explanation that goes further than its passage, or a wrong option that could be defended. The same model then went over all their questions a second time beside the quoted passages, and reworded eleven of them on ten cards. No person has gone through the cards with the papers beside them yet.
+An AI model, Claude, wrote the first twenty-nine cards in December 2026 from the text of each paper, as the script prints it. The script then checked their form and found every quote again on its page. That catches a passage that does not exist. It does not catch an explanation that goes further than its passage, or a wrong option that could be defended. The same model then went over all their questions a second time beside the quoted passages, and reworded nine of them on eight cards. No person has gone through the cards with the papers beside them yet.
 
 Every card says this about itself. `writer` names who wrote it, whether that was a person or a model, and the day. `readers` lists the people who have compared it with the paper; a program that looks up quotes is no reader, and neither is a second model. The page of a paper, every question and the list of papers show what these two fields say, so nothing else has to be changed when a person has read a card. The script refuses a card without them.
 
