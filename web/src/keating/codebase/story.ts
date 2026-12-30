@@ -221,6 +221,9 @@ export function storyOfPart(atlas: Atlas, story: CodebaseStory, id: string): Par
 export const ROLES: Record<StoryRole, string> = {
 	started: "started it", maintains: "looks after it", reviews: "reviews changes", writes: "writes code", documents: "writes documentation", reports: "reports problems",
 };
+const ROLES_BEFORE: Record<StoryRole, string> = {
+	started: "started it", maintains: "looked after it", reviews: "reviewed changes", writes: "wrote code", documents: "wrote documentation", reports: "reported problems",
+};
 
 /** Everyone, in the order they came: the one order that puts nobody above anybody. */
 export function people(story: CodebaseStory): StoryPerson[] {
@@ -230,12 +233,18 @@ export function people(story: CodebaseStory): StoryPerson[] {
 /** Whoever did something in the last four months of the record is around, and so is whoever the repository names as looking after it. */
 const AROUND = 120 * 86_400_000;
 
+const isAround = ({ coverage, readAt }: CodebaseStory, { latest }: StoryPerson) => latest === null || Date.parse(coverage.to ?? readAt) - Date.parse(latest) < AROUND;
+
 /** Everyone, those who are around apart from those who were here before. */
 export function peopleAround(story: CodebaseStory): { around: StoryPerson[]; earlier: StoryPerson[] } {
-	const end = Date.parse(story.coverage.to ?? story.readAt);
-	const isAround = ({ latest }: StoryPerson) => latest === null || end - Date.parse(latest) < AROUND;
 	const everyone = people(story);
-	return { around: everyone.filter(isAround), earlier: everyone.filter((person) => !isAround(person)) };
+	return { around: everyone.filter((person) => isAround(story, person)), earlier: everyone.filter((person) => !isAround(story, person)) };
+}
+
+/** What someone does here, or did when they are not around any more. */
+export function rolesOf(story: CodebaseStory, person: StoryPerson): string[] {
+	const words = isAround(story, person) ? ROLES : ROLES_BEFORE;
+	return person.roles.map((role) => words[role]);
 }
 
 /**
