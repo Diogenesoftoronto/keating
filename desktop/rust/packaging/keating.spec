@@ -27,7 +27,7 @@ Recommends: xdg-desktop-portal
 %description
 Keating teaches in a conversation. It asks you questions, gives you exercises,
 and brings back what you are about to forget. You choose the model that
-teaches, and your lessons stay on your computer.
+teaches, and your lessons are kept on your computer.
 
 This edition is written in Rust and has no web browser inside. It opens the
 same lessons as the other Keating for the desktop.

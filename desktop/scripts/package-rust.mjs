@@ -44,7 +44,7 @@ const ONNX = { version: "1.30.0", files: { LICENSE: "2f07c72751aed99790b8a4869cf
 
 /** Which package of Debian and Ubuntu has a library. An rpm asks for the library itself, and rpm finds out for which. */
 const DEBIAN = {
-  "libasound.so.2": "libasound2t64 | libasound2", "libatomic.so.1": "libatomic1", "libfreetype.so.6": "libfreetype6",
+  "libasound.so.2": "libasound2t64 | libasound2", "libfreetype.so.6": "libfreetype6",
   "libgcc_s.so.1": "libgcc-s1", "libvulkan.so.1": "libvulkan1", "libxcb.so.1": "libxcb1", "libxkbcommon.so.0": "libxkbcommon0", "libxkbcommon-x11.so.0": "libxkbcommon-x11-0",
 };
 /** Keating opens these while it runs, so nothing in the program names them. The rpm has them in its own file. */
@@ -91,6 +91,30 @@ async function processorOf(path) {
   }
 }
 
+/**
+ * The library that holds the learner's lessons names libatomic.so.1 without using anything of it. Not every system has
+ * that one, and nobody installs it for an AppImage, so there no lesson could be opened. This takes the name out.
+ */
+async function forgetAtomic(path) {
+  if (/ UND __atomic_/.test(await run("readelf", ["-W", "--dyn-syms", path]))) throw new Error(`${path} uses libatomic.so.1 now. It has to come along.`);
+  const file = await readFile(path);
+  const at = (place) => Number(file.readBigUInt64LE(place));
+  const parts = Array.from({ length: file.readUInt16LE(56) }, (_, index) => at(32) + index * file.readUInt16LE(54))
+    .map((head) => ({ kind: file.readUInt32LE(head), offset: at(head + 8), address: at(head + 16), size: at(head + 32) }));
+  const { offset, size } = parts.find(({ kind }) => kind === 2); // the list for the program that loads libraries
+  const lines = Array.from({ length: size / 16 }, (_, index) => offset + index * 16);
+  const names = at(lines.find((line) => at(line) === 5) + 8);
+  const loaded = parts.find(({ kind, address, size }) => kind === 1 && names >= address && names < address + size);
+  const name = (line) => {
+    const start = names - loaded.address + loaded.offset + at(line + 8);
+    return file.toString("latin1", start, file.indexOf(0, start));
+  };
+  const line = lines.find((line) => at(line) === 1 && name(line) === "libatomic.so.1");
+  if (line === undefined) return;
+  file.copyWithin(line, line + 16, offset + size); // the list ends with empty lines, so there is one more now
+  await writeFile(path, file);
+}
+
 /** Nobody may be given a program that others can steer, that is not a release build, or that says where it was built. */
 async function checkRelease(program) {
   const content = await readFile(program);
@@ -114,6 +138,8 @@ async function gather({ program, machine, root, work, epoch }) {
     } else if (isOptional) without.push(`${name}, because desktop/${from} is not there. This makes it, in the folder desktop: ${make}`);
     else throw new Error(`desktop/${from} is missing. This makes it, in the folder desktop: ${make}`);
   }
+
+  await forgetAtomic(join(resources, `host/node_modules/rocksdb-native/prebuilds/linux-${machine.node}/rocksdb-native.node`));
 
   const nodeName = `node-v${NODE.version}-linux-${machine.node}`;
   const archive = await fetched(`https://nodejs.org/dist/v${NODE.version}/${nodeName}.tar.xz`, NODE[machine.node]);

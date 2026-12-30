@@ -131,15 +131,15 @@ function repositories(folder) {
  * licences that lie neither in the source nor in a package: `{ name, version, licence, source, texts }`.
  */
 export function licences({ parts, triple, more = [] }) {
-  const missing = new Map(more.map((item) => [item.name, item]));
+  const lookedUp = new Map(more.map((item) => [item.name, item]));
   const ofPackage = (item) => {
     if (!item.licence || !isAllowed(item.licence)) throw new Error(`${item.name} ${item.version} is under "${item.licence}", which is not on the list in licences-rust.mjs. Nothing may be packed with it.`);
-    const other = missing.get(item.name);
+    const other = lookedUp.get(item.name);
     if (other && other.version !== item.version) throw new Error(`The licence of ${item.name} was looked up for ${other.version}, but ${item.version} is installed.`);
     // Where the GPL is one of two licences, the other one is taken.
     const own = texts(item).filter(({ path }) => !(item.licence.includes("GPL") && /GPL/.test(path)));
     if (!LOOKED_AT[item.name] && own.some(({ text }) => /^\s*GNU (AFFERO |LESSER |LIBRARY )?GENERAL PUBLIC LICENSE/m.test(text))) throw new Error(`${item.name} ${item.version} holds files under the GPL. Look at them before anything is packed.`);
-    missing.delete(item.name);
+    lookedUp.delete(item.name);
     return { ...item, note: LOOKED_AT[item.name], texts: [...own, ...other?.texts ?? []].length ? [...own, ...other?.texts ?? []] : [{ text: usualText(item) }] };
   };
   const has = (part) => parts && existsSync(join(parts, part));
@@ -148,7 +148,7 @@ export function licences({ parts, triple, more = [] }) {
     ["The program is made with these crates", crates(triple).map(ofPackage)],
     ["Its typefaces, and icons by others", pictures()],
     ["The parts that run in Node are made with these packages", ["host", "reader"].filter(has).flatMap((part) => packages(join(parts, part))).map(ofPackage)],
-    ["Programs that come with it", [...missing.values()]],
+    ["Programs that come with it", [...lookedUp.values()]],
     ["What Keating found in these public repositories comes with the app, with short quotations of their code", has("codebases") ? repositories(join(parts, "codebases")) : []],
   ];
 
