@@ -102,7 +102,7 @@ export async function openPaperSite(): Promise<PaperSite> {
 			if (output) return new Response(output);
 			if (pathname === "/nothing.js") return script("export const env = {}, Tokenizer = undefined, pipeline = undefined; export default {};");
 			if (pathname.startsWith("/pdfjs-dist/")) return script(Bun.file(resolve(web, "node_modules", pathname.slice(1))));
-			if (/^\/(?:textures|brand)\//.test(pathname)) return new Response(Bun.file(resolve(web, "public", pathname.slice(1))));
+			if (/^\/(?:brand|textures)\//.test(pathname)) return new Response(Bun.file(resolve(web, "public", pathname.slice(1))));
 			return new Response(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Keating</title><script type="importmap">${imports}</script>${styles}<main></main><script type="module" src="/app.js"></script></html>`, { headers: { "Content-Type": "text/html" } });
 		},
 	});
@@ -118,7 +118,7 @@ export async function openPaperSite(): Promise<PaperSite> {
 				const request = route.request();
 				const url = new URL(request.url());
 				const own = url.origin === server.url.origin;
-				if (own && (request.isNavigationRequest() || outputs.has(url.pathname) || /^\/(?:nothing\.js$|pdfjs-dist\/|textures\/|brand\/)/.test(url.pathname))) return route.continue();
+				if (own && (request.isNavigationRequest() || outputs.has(url.pathname) || /^\/(?:nothing\.js$|(?:brand|pdfjs-dist|textures)\/)/.test(url.pathname))) return route.continue();
 				const name = own ? `${url.pathname}${url.search}` : url.href;
 				asked.push(name);
 				const reply = served[name];
