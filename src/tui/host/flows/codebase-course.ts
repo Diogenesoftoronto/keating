@@ -327,7 +327,7 @@ async function studyLesson(session: StudySession, unitId: string, lessonId: stri
   if (!here) return "back";
   let at = Math.max(0, here.lesson.activities.findIndex(({ id }) => id === (from ?? here!.next)));
   const credits: number[] = [];
-  const done = async () => { await studied.report(credits.splice(0)); if (countsToday(session)) { /* Said by the days themselves. */ } };
+  const done = async () => { await studied.report(credits.splice(0)); countsToday(session); };
   try {
     while (true) {
       here = now();
@@ -356,10 +356,9 @@ async function studyLesson(session: StudySession, unitId: string, lessonId: stri
   } finally { if (credits.length) await done(); }
 }
 
-function countsToday({ deps: { state, view } }: StudySession): boolean {
+function countsToday({ deps: { state, view } }: StudySession): void {
   const earned = countToday(state);
   if (earned) view.celebrate(earned);
-  return earned !== null;
 }
 
 interface StepOf<Activity extends CodeActivity = CodeActivity> {
@@ -486,6 +485,7 @@ async function traceStep(session: StudySession, step: StepOf<TraceActivity>): Pr
       rows: [{ id: NEXT, label: "Go there", detail: steps[at + 1]!.symbol }],
     }));
     if (told.kind === "back") return { go: "back" };
+    if (told.kind === "side" && told.by < 0) return { go: "side", by: -1 };
   }
   const { credit = 0, kind } = studied.record.activities[id]!;
   const lines = linesAt(studied.copy.files, end.citation);
@@ -534,7 +534,8 @@ async function explainStep(session: StudySession, step: StepOf<ExplainActivity>)
   const studied = studiedIn(session);
   const { unit, activity } = step;
   const { id, prompt, points } = activity;
-  let said = "";
+  // What was written is there again after a look at something else.
+  let said = studied.drafts.get(id) ?? "";
   while (true) {
     const answer = await session.show(() => ({
       ...pageOf(step), ...(said ? { id: `step:${id}:said` } : {}), question: prompt, blocks: apart([...headOf(session, step), ...beforeWords(studied, id, session.now())], [words(prompt, { bold: true }), quiet("Say it as you would to a colleague. Names are enough, exact wording is not needed.")], said ? [{ kind: "quote", text: said, from: "you, so far" }] : []),
@@ -545,7 +546,7 @@ async function explainStep(session: StudySession, step: StepOf<ExplainActivity>)
     if (answer.kind === "side") return { go: "side", by: answer.by };
     if (answer.id === "write") {
       const written = await session.deps.dialogs.presentTextInput(`In your own words\n${withoutCodeSpans(prompt)}`, said || undefined, "Write it here…", { breaks: "keep" });
-      if (written?.trim()) said = written.trim();
+      if (written?.trim()) studied.drafts.set(id, said = written.trim());
       continue;
     }
     if (answer.id === "unknown") said = "";
@@ -564,6 +565,7 @@ async function explainStep(session: StudySession, step: StepOf<ExplainActivity>)
     if (answer.kind === "side" && answer.by < 0) return { go: "side", by: -1 };
     if (answer.kind === "row" && answer.id !== NEXT) { const at = Number(answer.id); if (!covered.delete(at)) covered.add(at); continue; }
     studied.settle(unit, id, { credit: covered.size / points.length, kind: "assisted" });
+    studied.drafts.delete(id);
     return { go: "next" };
   }
 }
@@ -589,6 +591,7 @@ async function cardsStep(session: StudySession, step: StepOf<CardsActivity>): Pr
       rows: [{ id: NEXT, label: at + 1 < cards.length ? "The next card" : "That was the last" }],
     }));
     if (turned.kind === "back") return { go: "back" };
+    if (turned.kind === "side" && turned.by < 0) return { go: "side", by: -1 };
   }
   const isHeld = isKept(await keptCards(cwd, repo).catch(() => new Set<string>()), cards);
   const answer = await session.show(() => ({

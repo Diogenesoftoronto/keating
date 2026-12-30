@@ -1,8 +1,9 @@
 /** Reading a repository part by part, for whoever keeps a learner in front of it. The forge is made up. */
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import { folderNamed } from "../src/core/codebase.js";
 import { studyChange, studyCodebase, type StudyPart } from "../src/core/codebase-study.js";
 import { madeGitHub } from "./fixtures/codebase/made-github.js";
 import { NOTES, NOTES_NEXT } from "./fixtures/codebase/notes-repository.js";
@@ -45,6 +46,13 @@ test("without its past there is still a course, and it is said why the story is 
   expect(story.story).toBeNull();
   expect(story.trouble).toContain("a story takes");
   expect(story.lessons.course.units).toHaveLength(lessons.lessons.course.units.length);
+});
+
+test("a folder can be named from home, as a shell would let it", async () => {
+  expect(folderNamed("/work/here", "~")).toBe(homedir());
+  expect(folderNamed("/work/here", "~/notes")).toBe(join(homedir(), "notes"));
+  expect(folderNamed("/work/here", "~notes")).toBe("/work/here/~notes");
+  await expect(partsOf(cwd, "~/no-such-folder-at-all", {})).rejects.toThrow("There is no folder ~/no-such-folder-at-all.");
 });
 
 test("a commit on a forge is gone through step by step", async () => {

@@ -7,21 +7,25 @@ import type { CodebaseCourse, CourseUnit } from "../../../../shared/codebase/cou
 import { courseStanding, emptyCourse, evidenceNow, openSitting, withActivity, withFinish, withPlace, withSittingHelped, type CourseRecord, type CourseStanding } from "../../../../shared/codebase/course-progress.js";
 import { HelpLog } from "../../../../shared/codebase/help.js";
 import { practiceBank } from "../../../../shared/codebase/practice.js";
-import { dueQuestions, emptyProgress, repositoryName, withAnswer, type CodebaseProgress } from "../../../../shared/codebase/progress.js";
+import { afterUpdate, dueQuestions, emptyProgress, repositoryName, withAnswer, type CodebaseProgress } from "../../../../shared/codebase/progress.js";
 import type { CodebaseQuestion, QuestionBank } from "../../../../shared/codebase/types.js";
 import type { EvidenceKind } from "../../../../shared/evidence.js";
 import { changeCodebaseRecord, codebaseRecordKey, recordCodebaseQuiz, type CodebaseRecord } from "../../../core/codebase-record.js";
-import type { StudyCopy, StudyLessons, StudyPart, StudyStory } from "../../../core/codebase-study.js";
+import type { StudiedChange, StudyCopy, StudyLessons, StudyPart, StudyStory } from "../../../core/codebase-study.js";
 import { buildAtlas, type Atlas } from "../../../../shared/codebase/atlas.js";
 
 export class StudiedCodebase {
   readonly atlas: Atlas;
   readonly title: string;
   readonly help = new HelpLog();
+  /** Accounts begun and not compared yet, by the id of their step. */
+  readonly drafts = new Map<string, string>();
   lessons: StudyLessons | null = null;
   /** Undefined while it is being read, null when there is none. */
   story: StudyStory | null | undefined = undefined;
   trouble: string | null = null;
+  /** What is different since the learner was last here. */
+  news: StudiedChange | null = null;
   progress: CodebaseProgress;
   private saving: Promise<unknown> = Promise.resolve();
 
@@ -50,17 +54,22 @@ export class StudiedCodebase {
 
   hear(part: StudyPart): void {
     if (part.kind === "lessons") this.lessons = part.lessons;
+    if (part.kind === "news") {
+      const { news } = part;
+      const at = this.now();
+      if (news?.walkthrough.steps.length) this.news = news;
+      this.change((progress) => (news ? afterUpdate(progress, news.walkthrough, at) : { ...progress, sha: this.copy.index.repo.sha }));
+    }
     if (part.kind !== "story") return;
     this.lessons = part.lessons;
     this.story = part.story;
     this.trouble = part.trouble;
   }
 
-  /** Finds what was kept, and notes that it was opened. */
+  /** Finds what was kept, and notes that it was opened. The commit it is about stays, until it is known what changed since. */
   async open(): Promise<void> {
     const at = new Date(this.now()).toISOString();
-    const { place, index } = this.copy;
-    const kept = await this.write((record) => ({ ...record, name: place.name, title: this.title, openedAt: at, progress: { ...record.progress, sha: index.repo.sha } }));
+    const kept = await this.write((record) => ({ ...record, name: this.copy.place.name, title: this.title, openedAt: at }));
     if (kept) this.progress = kept.progress;
   }
 

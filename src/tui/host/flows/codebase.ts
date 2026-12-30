@@ -21,6 +21,8 @@ export interface Study {
   /** A question about the page has been sent, which is help with whatever was waiting for an answer. */
   asked(): void;
   isAbout(name: string): boolean;
+  /** A checkpoint is waiting that would turn into practice if something were looked up now. */
+  readonly isAtStake: boolean;
   /** Ends it, for another one to begin. */
   end(): void;
 }

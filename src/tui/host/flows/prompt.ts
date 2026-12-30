@@ -151,6 +151,8 @@ export async function submit(deps: PromptDeps, raw: string): Promise<void> {
   const parsed = parseComposerInput(raw, composerCommands(state.knownPiCommands));
   input.value = "";
   if (parsed.mode === "shell") {
+    // It may print the very code a question on that page is about.
+    state.study?.asked();
     await runExplicitShell(deps, parsed.shellCommand ?? "", raw);
     return;
   }
@@ -172,10 +174,9 @@ export async function submit(deps: PromptDeps, raw: string): Promise<void> {
   }
   // Asked in front of a codebase, a question takes along what is on the page.
   const quoted = parsed.mode === "prompt" && state.studying ? state.study?.quote() ?? null : null;
-  if (quoted) {
-    state.study?.asked();
-    deps.view.setStudying(false);
-  }
+  // Wherever it is asked, the tutor's answer is help with whatever waits on that page.
+  state.study?.asked();
+  if (quoted) deps.view.setStudying(false);
   const attached = resolved.fileReferences.filter((reference) => reference.content !== undefined);
   appendEntry({
     id: `user-${Date.now()}`,

@@ -1,6 +1,7 @@
 /** `keating codebase`: a repository read, toured, asked about, searched and compared from the terminal. */
 import { createHash } from "node:crypto";
 import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
 import { join, relative, resolve } from "node:path";
 
 import {
@@ -128,8 +129,11 @@ export interface Place {
   open(ref: string | null): RepoSource;
 }
 
+/** `~` is read by a shell, and in the terminal interface there is none before the name arrives here. */
+export const folderNamed = (cwd: string, name: string) => resolve(cwd, name.replace(/^~(?=$|[\\/])/, homedir));
+
 export async function findPlace(cwd: string, name: string, { fetch, token }: Pick<ReadingTools, "fetch" | "token">): Promise<Place> {
-  const folder = resolve(cwd, name);
+  const folder = folderNamed(cwd, name);
   const there = await stat(folder).catch(() => null);
   if (there && !there.isDirectory()) throw new Error(`${name} is a file. Name the folder of its project, or ask keating codebase why ${name}.`);
   if (there) return { name, folder, link: null, open: (ref) => createLocalSource(folder, { ref }) };
@@ -185,9 +189,11 @@ export interface ReadOptions {
   isNew?: boolean;
   /** Another commit of the same repository, whose files need not be read again. */
   beside?: BuiltIndex;
+  /** Hears what was kept from the last time, when the repository has moved on since. */
+  replaced?(older: BuiltIndex): void;
 }
 
-export async function read(cwd: string, place: Place, { ref = null, isNew = false, beside }: ReadOptions, { progress, watch, signal, now }: ReadingTools): Promise<BuiltIndex> {
+export async function read(cwd: string, place: Place, { ref = null, isNew = false, beside, replaced }: ReadOptions, { progress, watch, signal, now }: ReadingTools): Promise<BuiltIndex> {
   const path = heldPath(cwd, place, ref);
   const found = await readHeld(path);
   // What an older Keating made of the same commit says other things. Its files are still the files.
@@ -210,6 +216,7 @@ export async function read(cwd: string, place: Place, { ref = null, isNew = fals
         progress(filesTotal ? `${PHASES[phase]}, ${filesDone} of ${filesTotal}` : PHASES[phase]);
       },
     });
+    if (found && found.index.repo.sha !== result.index.repo.sha) replaced?.(built(found));
     if (!result.index.files.length) throw new Error(`There is nothing in ${place.name} that Keating can read.`);
     await hold(path, { at: now(), index: result.index, repository: result.repository, files: [...result.files], blobs: [...result.blobs] });
     return result;

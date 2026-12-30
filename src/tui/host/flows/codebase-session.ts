@@ -8,10 +8,11 @@
  * was: what is waited for simply goes on waiting.
  */
 import { homedir } from "node:os";
-import { basename, resolve } from "node:path";
+import { basename } from "node:path";
 import type { RepoCommit, StoryChange } from "../../../../shared/codebase/index.js";
 import { repositoryName } from "../../../../shared/codebase/progress.js";
 import type { IndexProgress } from "../../../../shared/codebase/types.js";
+import { folderNamed } from "../../../core/codebase.js";
 import { listCodebaseRecords } from "../../../core/codebase-record.js";
 import type { StudiedChange } from "../../../core/codebase-study.js";
 import { placeName } from "../../chrome.js";
@@ -68,7 +69,13 @@ export class StudySession implements Study {
     };
   }
 
-  isAbout(name: string): boolean { return this.studied?.copy.place.name === name; }
+  /** By the name it is kept under, or by the one it was asked for with, which may still be on its way. */
+  isAbout(name: string): boolean {
+    const place = this.studied?.copy.place;
+    return name === place?.name || (this.name !== "" && name === this.name) || (typeof place?.folder === "string" && folderNamed(this.deps.cwd, name) === place.folder);
+  }
+
+  get isAtStake(): boolean { return Boolean(this.studied?.atStake); }
 
   asked(): void { this.studied?.sees(true); }
 
@@ -108,6 +115,7 @@ export class StudySession implements Study {
         // What was still arriving is of no use any more.
         this.reading?.abort();
         this.studied = null;
+        this.name = "";
       }
     } catch (error) {
       if (!(error instanceof Left)) throw error;
@@ -162,7 +170,10 @@ export class StudySession implements Study {
         signal: reading.signal, isNew,
         tell: (part) => {
           if (part.kind === "progress") progress = part.progress;
-          if (part.kind === "read") ready.resolve(new StudiedCodebase(cwd, part.copy, this.now, (error) => this.warn(error)));
+          if (part.kind === "read") {
+            const studied = new StudiedCodebase(cwd, part.copy, this.now, (error) => this.warn(error));
+            void studied.open().then(() => ready.resolve(studied));
+          }
           else if (part.kind !== "progress") void ready.promise.then((studied) => { studied.hear(part); if (this.studied === studied) this.deps.view.codebase.refresh(); });
           if (part.kind === "progress" && this.deps.view.codebase.current?.id === "reading") this.deps.view.codebase.refresh();
         },
@@ -172,7 +183,6 @@ export class StudySession implements Study {
         const page = this.show(() => readingPage(title, progress));
         const first = await Promise.race([ready.promise, page.then(() => null)]);
         if (first === null) { reading.abort(); return false; }
-        await first.open();
         this.reading?.abort();
         this.reading = reading;
         this.studied = first;
@@ -208,7 +218,7 @@ export class StudySession implements Study {
       const answer = await this.show(() => overviewPage({
         now: new Date(this.now()), index: studied.copy.index, atlas: studied.atlas, course: studied.course, record: studied.progress.course,
         story: studied.story === undefined ? undefined : studied.story?.story ?? null, trouble: studied.trouble, due: studied.due, cardsDue: cards.length,
-        isOnForge: studied.copy.place.folder === null, rows: view.codebase.height,
+        isOnForge: studied.copy.place.folder === null, news: studied.news?.walkthrough.steps.length ?? 0, rows: view.codebase.height,
       }));
       if (answer.kind !== "row") return;
       switch (answer.id) {
@@ -223,6 +233,7 @@ export class StudySession implements Study {
         case "story": await this.story(); break;
         case "find": await this.find(); break;
         case "change": await this.changes(); break;
+        case "news": await this.walk(studied.news!); break;
       }
     }
   }
@@ -371,14 +382,19 @@ export class StudySession implements Study {
 
   async change(words: readonly string[]): Promise<void> {
     const { codebases } = this.deps;
-    const { place, index } = this.studied!.copy;
+    const { place } = this.studied!.copy;
     let change: StudiedChange | null;
     try { change = await this.during("A change", "Reading both sides of the change…", (signal, progress) => codebases.change(place.name, words, { signal, progress })); }
     catch (error) {
       if (error instanceof Left) throw error;
       return this.tell("A change", messageOf(error).split("\n").map((text): PageBlock => ({ kind: "words", text })));
     }
-    if (!change) return;
+    if (change) await this.walk(change);
+  }
+
+  /** From what a change did, through its steps, to the questions about it. */
+  private async walk(change: StudiedChange): Promise<void> {
+    const { index } = this.studied!.copy;
     const { walkthrough, questions } = change;
     while (true) {
       const answer = await this.show(() => changePage(change));
@@ -402,7 +418,7 @@ export class StudySession implements Study {
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const changeName = (change: StoryChange) => ("pull" in change ? String(change.pull) : change.commit);
-const titleFor = (cwd: string, name: string) => (/^(?:[\\/~.]|[A-Za-z]:)/.test(name) ? basename(resolve(cwd, name)) || name : name.replace(/^https?:\/\//, ""));
+const titleFor = (cwd: string, name: string) => (/^(?:[\\/~.]|[A-Za-z]:)/.test(name) ? basename(folderNamed(cwd, name)) || name : name.replace(/^https?:\/\//, ""));
 
 async function codebaseCards(cwd: string, studied: StudiedCodebase): Promise<string[]> {
   const { dueCardsOf } = await import("../../codebase/cards.js");

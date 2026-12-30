@@ -182,6 +182,75 @@ describe("a way in", () => {
   });
 });
 
+describe("coming back", () => {
+  test("what changed since is shown, and what it made stale is asked again", async () => {
+    const one = await open();
+    await one.start();
+    const { activity, unit, lesson } = await goTo(one, (other) => other.kind === "read" && other.stopId !== null);
+    if (activity.kind !== "read") throw new Error("Nothing to read.");
+    await one.choose("next");
+    while (one.screen.current!.id !== "pick") await one.back();
+    // The lines that were read are other lines the next day.
+    const path = join(one.cwd, activity.citation.path);
+    const lines = readFileSync(path, "utf8").split("\n");
+    lines.splice(activity.citation.startLine, 0, "// Written after the learner had read this.");
+    writeFileSync(path, lines.join("\n"));
+    one.clock.now += 26 * 3_600_000;
+    await one.choose(`open:${one.cwd}`);
+    await one.until("what is new", () => one.study()?.news !== undefined && one.study()?.news !== null && one.screen.current?.id === "overview");
+    expect(one.study().progress.changed).toContain(activity.stopId!);
+    await one.choose("news");
+    expect(one.words()).toContain("What is new since you were here");
+    await one.choose("0");
+    await one.back();
+    await one.back();
+    await one.choose("course");
+    await one.choose(unit.id);
+    await one.choose(lesson.id);
+    for (let guard = 0; !one.screen.current!.id.startsWith(`step:${activity.id}`) && guard < 20; guard += 1) { const page = one.screen.current; one.screen.side(-1); await one.until("the step before", () => one.screen.current !== page); }
+    expect(one.words()).toContain("This code has changed since you read it.");
+    await one.study().saved();
+    const [record] = await listCodebaseRecords(one.cwd);
+    expect(record!.progress).toMatchObject({ sha: one.study().copy.index.repo.sha, changed: [activity.stopId] });
+  });
+
+  test("a commit whose copy is gone is read again to say what is new", async () => {
+    const one = await open();
+    const parts = async () => { const all: string[] = []; await studyCodebase(one.cwd, ".", offline, (part) => { if (part.kind !== "progress") all.push(part.kind === "news" ? `news ${part.news?.walkthrough.steps.length ?? "none"}` : part.kind); }); return all; };
+    await one.start();
+    expect(await parts()).toEqual(["read", "lessons", "story"]);
+    rmSync(join(one.cwd, ".keating/cache"), { recursive: true });
+    writeFileSync(join(one.cwd, "src/later.ts"), "export const later = 1;\n");
+    const heard = await parts();
+    expect(heard.slice(0, 3)).toEqual(["read", "lessons", "story"]);
+    expect(heard[3]).toMatch(/^news [1-9]/);
+  });
+
+  test("asking for the codebase that is open goes back to where the learner was", async () => {
+    const one = await open();
+    await one.start();
+    await one.choose("parts");
+    await one.at("parts:");
+    one.press("g", { ctrl: true });
+    for (const name of [".", one.cwd, "../" + one.cwd.split("/").at(-1)]) {
+      await submit(one.x.ctx as never, `/codebase ${name}`);
+      expect(one.x.state.studying).toBe(true);
+      expect(one.screen.current!.id).toStartWith("parts:");
+      one.press("g", { ctrl: true });
+    }
+  });
+
+  test("every codebase opened before can be chosen again", async () => {
+    const one = await open();
+    await one.start();
+    const [record] = await listCodebaseRecords(one.cwd);
+    for (let at = 1; at <= 9; at += 1) writeFileSync(join(one.cwd, `.keating/state/codebases/other-${at}.json`), JSON.stringify({ ...record, name: `acme/other-${at}`, title: `acme/other-${at}`, folder: null }));
+    await one.back();
+    await one.at("pick");
+    expect(one.screen.current!.rows.filter(({ group }) => group === "Before")).toHaveLength(9);
+  });
+});
+
 describe("the overview", () => {
   test("says what it is, draws its parts, and names who makes it with the source", async () => {
     const one = await open({ height: 80 });
@@ -277,6 +346,20 @@ describe("the course", () => {
     expect(one.study().record.activities[activity.id]).toMatchObject({ credit: 1, kind: "independent" });
   });
 
+  test("left on the way through a step goes back, not on", async () => {
+    const one = await open();
+    await one.start();
+    const all = steps(one.study().course!);
+    const wanted = all.find(({ activity, lesson }) => (activity.kind === "trace" || activity.kind === "cards") && lesson.activities[0] !== activity)!.activity;
+    const { activity, lesson } = await goTo(one, ({ id }) => id === wanted.id);
+    await one.choose(activity.kind === "trace" ? activity.steps[0]!.answer : "turn");
+    const told = one.screen.current!.id;
+    expect(told).toMatch(/:0:(?:told|back)$/);
+    one.press("left");
+    const before = lesson.activities[lesson.activities.indexOf(activity) - 1]!;
+    await one.until("the step before", () => one.screen.current!.id.startsWith(`step:${before.id}`));
+  });
+
   test("statements are put back in order, and the last one can be taken back", async () => {
     const one = await open();
     await one.start();
@@ -297,6 +380,13 @@ describe("the course", () => {
     const { activity } = await goTo(one, ({ kind }) => kind === "explain");
     one.x.script("It reads the options and opens the notebook.");
     await one.choose("write");
+    expect(one.words()).toContain("It reads the options");
+    // Nothing that was written goes with the page.
+    const page = one.screen.current!.id;
+    one.press("right");
+    await one.until("the next step", () => one.screen.current!.id !== page);
+    one.press("left");
+    await one.until("the account", () => one.screen.current!.id === page);
     expect(one.words()).toContain("It reads the options");
     await one.choose("compare");
     await one.choose("0");
@@ -365,6 +455,35 @@ describe("a checkpoint", () => {
     expect(one.words()).toContain("this shows nothing yet");
     expect(one.study().standing!.units[0]!.shownAt).toBeUndefined();
     expect((await loadLearnerState(learnerStatePath(one.cwd))).quizResults).toEqual([]);
+  });
+
+  test("turns into practice when the tutor is asked from the conversation, not from its page", async () => {
+    const one = await open();
+    const { set } = await begin(one);
+    one.press("g", { ctrl: true });
+    expect(one.x.state.studying).toBe(false);
+    // Nothing is said in it yet, so nothing has helped.
+    expect(one.study().atStake).not.toBeNull();
+    one.x.ctx.view.composer.value = "Which file ranks the notes?";
+    one.x.ctx.view.updateHints();
+    expect(one.x.status()).toContain("turns the checkpoint into practice");
+    await submit(one.x.ctx as never, "Which file ranks the notes?");
+    one.press("g", { ctrl: true });
+    for (const activity of set.activities) { await one.at(`check:${activity.id}`); await answerRight(one, activity); }
+    await one.at("sitting:");
+    expect(one.words()).toContain("this shows nothing yet");
+    expect(one.study().standing!.units[0]!.shownAt).toBeUndefined();
+  });
+
+  test("turns into practice when a conversation that has begun is looked at", async () => {
+    const one = await open();
+    one.x.ctx.view.appendEntry({ id: "said", kind: "assistant", title: "Keating", body: "rank.ts puts the notes in order." });
+    await begin(one);
+    expect(one.x.status()).toContain("^G conversation, which counts as help");
+    one.press("g", { ctrl: true });
+    expect(one.study().atStake).toBeNull();
+    one.press("g", { ctrl: true });
+    expect(one.x.status()).not.toContain("counts as help");
   });
 
   test("is asked again from memory only after some hours", async () => {

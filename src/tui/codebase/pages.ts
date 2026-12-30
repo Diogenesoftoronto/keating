@@ -3,12 +3,12 @@
  * chosen there. Every page is made from facts alone, so it can be tested
  * without a terminal. `host/flows/codebase.ts` decides which comes next.
  */
-import { atlasPlate, buildAtlas, plateCaption, type Atlas, type AtlasNode } from "../../../shared/codebase/atlas.js";
+import { atlasPlate, plateCaption, type Atlas, type AtlasNode } from "../../../shared/codebase/atlas.js";
 import { passMark, studyTime, type AccountActivity, type CodeActivity, type CodebaseCourse, type CourseLesson, type CourseUnit } from "../../../shared/codebase/course.js";
 import { courseStanding, isBegun, type CourseRecord, type CourseStanding, type NextStep, type UnitStanding } from "../../../shared/codebase/course-progress.js";
 import { capital, inWords, outcomeWords, stepKind, stepSubject, unitWords, whenOpens, withoutCodeSpans } from "../../../shared/codebase/course-words.js";
 import type { CodebaseStory, StoryBasis, StoryMoment, StoryPerson, StoryQuote } from "../../../shared/codebase/story-types.js";
-import { notTakenApart } from "../../../shared/codebase/tour.js";
+import { languageName, notTakenApart } from "../../../shared/codebase/tour.js";
 import type { ChangeStep, ChangeWalkthrough, Citation, CodebaseIndex, IndexProgress, QuestionQuote, SearchResult } from "../../../shared/codebase/types.js";
 import { ROLES } from "../../core/codebase-course.js";
 import { dayOf, shortId } from "../../core/codebase-markdown.js";
@@ -109,11 +109,11 @@ export function pickPage({ now, here, known, picks }: PickFacts): StudyPage {
     id: "pick", title: "Learn a codebase",
     blocks: [
       words("Choose a repository, and Keating shows how it is built, who makes it and why, and teaches you to work in it."),
-      quiet("Its code is read, never run. A folder on this computer stays on this computer."),
+      quiet("Its code is read, never run. A folder on this computer stays here, except for the lines that go to your model when you ask the tutor about them."),
     ],
     rows: [
       ...(here ? [{ id: `open:${here.name}`, group: "Here", label: here.title, detail: here.place, hint: visited ? due(visited.due) || relativeAge(visited.openedAt, now) : "" }] : []),
-      ...others.slice(0, 6).map((one): StudyRow => ({ id: `open:${one.name}`, group: "Before", label: one.title, ...(one.folder ? { detail: one.folder } : {}), hint: due(one.due) || relativeAge(one.openedAt, now) })),
+      ...others.map((one): StudyRow => ({ id: `open:${one.name}`, group: "Before", label: one.title, ...(one.folder ? { detail: one.folder } : {}), hint: due(one.due) || relativeAge(one.openedAt, now) })),
       { id: OPEN_ANOTHER, group: "Another", label: "A folder or an address…", detail: "GitHub, Tangled, Radicle or a path" },
       ...picks.filter(({ name }) => !read.has(name)).slice(0, 4).map((pick): StudyRow => ({ id: `open:${pick.name}`, group: "To begin", label: pick.title, detail: pick.reason })),
     ],
@@ -172,12 +172,14 @@ export interface OverviewFacts {
   readonly due: { readonly questions: number; readonly fresh: number };
   readonly cardsDue: number;
   readonly isOnForge: boolean;
+  /** Steps of what changed since the learner was last here. */
+  readonly news: number;
   /** Rows to spare on the screen, which decides how closely the parts are set. */
   readonly rows: number;
 }
 
 export function languagesOf({ stats }: Pick<CodebaseIndex, "stats">): string {
-  const shares = stats.languages.slice(0, 3).map(({ language, lines }) => ({ name: capital(language).replace("Typescript", "TypeScript").replace("Javascript", "JavaScript").replace("Php", "PHP").replace("Csharp", "C#").replace("Cpp", "C++"), share: Math.round((lines / Math.max(1, stats.lines)) * 100) })).filter(({ share }) => share > 0);
+  const shares = stats.languages.slice(0, 3).map(({ language, lines }) => ({ name: languageName(language), share: Math.round((lines / Math.max(1, stats.lines)) * 100) })).filter(({ share }) => share > 0);
   return shares.length === 1 ? shares[0]!.name : shares.map(({ name, share }) => `${name} ${share}%`).join(", ");
 }
 
@@ -228,6 +230,8 @@ export function overviewPage(facts: OverviewFacts): StudyPage {
   const caption = plateCaption(plate);
   const standing = course ? courseStanding(course, record, now.getTime()) : null;
   const next = course && standing && course.units.length ? nextWords(course, record, standing.next, standing.units, now.getTime()) : null;
+  // With nothing to do in the course for now, one row says so.
+  const isDue = standing?.next.kind === "lesson" || standing?.next.kind === "check";
   const makers = story?.people.filter(({ kind }) => kind === "person") ?? [];
   // The oldest is who began it; the others are named in the order they came.
   const people = makers.slice(0, 3).map(personWords);
@@ -246,15 +250,17 @@ export function overviewPage(facts: OverviewFacts): StudyPage {
       ] : story === undefined ? [heading("Who makes it, and why"), quiet("Reading how it came to be…")] : trouble ? [heading("Who makes it, and why"), quiet(trouble)] : [],
     ),
     rows: [
-      next ? { id: "next", group: "Learn", label: next.label, detail: next.detail, hint: next.hint }
+      next && isDue ? { id: "next", group: "Learn", label: next.label, detail: next.detail, hint: next.hint }
+        : next ? { id: "course", group: "Learn", label: next.label, detail: next.detail, hint: `${standing!.shown} shown` }
         : { id: "course", group: "Learn", label: "The course", detail: course ? "there is nothing here that it could ask about" : "being made from the code…" },
-      ...(next && standing ? [{ id: "course", group: "Learn", label: "The course", detail: plural(course!.units.length, "unit"), hint: `${standing.shown} shown` }] : []),
+      ...(next && isDue ? [{ id: "course", group: "Learn", label: "The course", detail: plural(course!.units.length, "unit"), hint: `${standing!.shown} shown` }] : []),
       ...(due.questions || due.fresh ? [{ id: "practice", group: "Learn", label: "Practice", detail: due.fresh ? "questions the code settles" : "nothing new left to ask", hint: due.questions ? `${due.questions} due` : "" }] : []),
       ...(cardsDue ? [{ id: "cards", group: "Learn", label: "Names to remember", hint: `${cardsDue} due` }] : []),
+      ...(facts.news ? [{ id: "news", group: "Look", label: "What is new", detail: "since you were here", hint: plural(facts.news, "step") }] : []),
       { id: "parts", group: "Look", label: "Its parts", detail: "what each is for and what it leans on" },
       ...(story ? [{ id: "story", group: "Look", label: "Its story", detail: `${plural(story.moments.length, "turning point")}, in the words of its makers` }] : []),
       { id: "find", group: "Look", label: "Find something in it", detail: "a name, or a few words" },
-      { id: "change", group: "Look", label: "Review a change", detail: "a commit, a range, or what is not committed" },
+      { id: "change", group: "Look", label: "Review a change", detail: facts.isOnForge ? "a commit, a pull request, or a range" : "a commit, a range, or what is not committed" },
       ...(facts.isOnForge ? [{ id: "newer", group: "More", label: "Look for something newer", detail: "asks its forge" }] : []),
       { id: OPEN_ANOTHER, group: "More", label: "Another codebase" },
     ],
@@ -384,7 +390,8 @@ export function coursePage(course: CodebaseCourse, record: CourseRecord | undefi
       [words(course.promise)],
       [quiet(`${shown} of ${plural(units.length, "unit")} shown${recalled ? `, ${recalled} still known later` : ""} · ${studyTime(...course.units)} of lessons`),
         quiet("Lessons are practice. A unit counts as shown when you pass its checkpoint without help, and hours later Keating asks again.")],
-      standing.isFinished ? [words("You have shown the whole course. Practice brings questions back when they are due.", { ink: "success" })] : [],
+      standing.isFinished ? [words("You have shown the whole course. Practice brings questions back when they are due.", { ink: "success" })]
+        : standing.next.kind === "wait" ? [words(`There is nothing to do here for now: ${next.detail}.`)] : [],
     ),
     rows: [
       ...(standing.next.kind === "lesson" || standing.next.kind === "check" ? [{ id: "next", group: "Now", label: next.label, detail: next.detail, hint: next.hint }] : []),
@@ -525,5 +532,3 @@ export function changeStepPage({ steps }: ChangeWalkthrough, at: number, languag
     rows: [{ id: "next", label: at + 1 < steps.length ? "Next step" : "Back to the change" }],
   };
 }
-
-export const atlasOf = buildAtlas;

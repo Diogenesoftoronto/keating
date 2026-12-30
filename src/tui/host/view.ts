@@ -183,7 +183,7 @@ export function createHostView(deps: HostViewDeps): HostView {
   let hintsShown = "";
   const idleStatus = () => {
     if (studying()) return hintsShown = statusLine((input.value === ""
-      ? [...codebase.hints(), nothingSaid() ? ":p commands" : "^G conversation"]
+      ? [...codebase.hints(), nothingSaid() ? ":p commands" : `^G conversation${state.study?.isAtStake ? ", which counts as help" : ""}`]
       : [state.study?.askHint() ?? "↵ ask", "^J new line", "^P commands"]).join(" · "));
     if (state.starting && state.heldActivity === null && !atHome()) return hintsShown = statusLine("Starting the tutor… · :p commands");
     const actions = state.activeUiControls.filter(({ aside }) => !aside).length;
@@ -193,10 +193,9 @@ export function createHostView(deps: HostViewDeps): HostView {
       ...(homeHasKeys() ? ["↑/↓ choose", "↵ open"] : []),
       ...(state.study && input.value === "" ? ["^G codebase"] : []),
       // A colon only calls a command while there is nothing in front of it.
-      ...(input.value === "" ? [":p commands", ":m model", ":s sessions", ...(atHome() ? [] : [":n new"])] : ["↵ ask", "^J new line", "@ attach a file", "^P commands"]),
+      ...(input.value === "" ? [":p commands", ":m model", ":s sessions", ...(atHome() ? [] : [":n new"])] : [state.study?.isAtStake ? state.study.askHint() : "↵ ask", "^J new line", "@ attach a file", "^P commands"]),
       "^B panel",
       ...(atHome() ? [] : ["PgUp earlier"]),
-
     ].join(" · "));
   };
   const renderActivity = () => {
@@ -413,6 +412,8 @@ export function createHostView(deps: HostViewDeps): HostView {
   const setStudying = (up: boolean) => {
     if (state.studying === up) return;
     state.studying = up;
+    // What the tutor has said comes into view, and may well be about the question that is waiting.
+    if (!up && !nothingSaid()) state.study?.asked();
     if (up && state.interaction.focusArea !== "composer" && state.interaction.modal === null) setFocusArea("composer");
     paintTranscript();
     renderHeader();

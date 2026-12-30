@@ -10,11 +10,12 @@ import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { join } from "node:path";
 
 import {
-  buildChangeQuestions, buildChangeWalkthrough, buildCourse, buildQuestions, buildStoryQuestions, buildStoryUnits, buildTour, CODEBASE_ANALYSER_VERSION, COURSE_SCHEMA_VERSION, isStoryOf, repoAddress, validateCodebaseCourse,
+  buildChangeQuestions, buildChangeWalkthrough, buildCourse, buildQuestions, buildStoryQuestions, buildStoryUnits, buildTour, CODEBASE_ANALYSER_VERSION, COURSE_SCHEMA_VERSION, isStoryOf, repoAddress, RepoSourceError, validateCodebaseCourse,
   validateCodebaseStory, validateCodebaseTour, validateQuestionBank, withReasons, withUnits,
   type BuiltIndex, type ChangeWalkthrough, type CodebaseCourse, type CodebaseIndex, type CodebaseQuestion, type CodebaseStory, type CodebaseTour, type IndexProgress, type QuestionBank, type RepoCommit, type RepoDescription, type RepoRef,
 } from "../../shared/codebase/index.js";
 import { changesIn } from "./codebase-course.js";
+import { listCodebaseRecords } from "./codebase-record.js";
 import type { ChangeReason } from "./codebase-why.js";
 import { compare, explain, findPlace, folderFor, read, storyInFolder, storyOnForge, withRealChange, type Place, type ReadingTools } from "./codebase.js";
 import { keatingRoot } from "./paths.js";
@@ -53,7 +54,9 @@ export type StudyPart =
   | { kind: "read"; copy: StudyCopy }
   | { kind: "lessons"; lessons: StudyLessons }
   /** `lessons` again, with the reasons and the units that came from the story, and a real change to predict. */
-  | { kind: "story"; story: StudyStory | null; lessons: StudyLessons; /** Why there is none, in a sentence. */ trouble: string | null };
+  | { kind: "story"; story: StudyStory | null; lessons: StudyLessons; /** Why there is none, in a sentence. */ trouble: string | null }
+  /** What is different since the learner was last here; null when that cannot be told any more. */
+  | { kind: "news"; news: StudiedChange | null };
 
 /** What came of comparing two states, and how to ask about it. */
 export interface StudiedChange {
@@ -107,6 +110,8 @@ async function remember(path: string, kept: Remembered): Promise<void> {
   } catch { /* It can be made again. */ }
 }
 
+const isThe = (built: BuiltIndex | null, sha: string): built is BuiltIndex => built?.index.repo.sha === sha && built.index.analyser === CODEBASE_ANALYSER_VERSION;
+
 const placed = ({ folder, link, name }: Place): StudiedPlace => ({ folder, link, name: folder ?? (link ? repoAddress(link) : name) });
 
 /** The commit messages of a folder, or what a forge has on record, and what is taught with it. */
@@ -127,34 +132,59 @@ async function withStory(cwd: string, place: Place, built: BuiltIndex, lessons: 
   return { story, lessons: { ...lessons, course: found.course }, trouble: troubles[0] ?? null };
 }
 
+/** Lessons for one commit, the ones made before where they were kept. */
+async function lessonsOf(path: string, { index, files }: BuiltIndex, known: Remembered | null): Promise<StudyLessons> {
+  if (known) return known.lessons;
+  const tour = buildTour(index, files);
+  const questions = buildQuestions(index, files, { tour });
+  const lessons = { tour, questions, course: buildCourse(index, files, { tour, questions }) };
+  await remember(path, { version: madeBy, sha: index.repo.sha, lessons });
+  return lessons;
+}
+
+/** What a repository has become since a learner studied it: with its steps, and with what they read or answered that is about other lines now. */
+async function newsSince(cwd: string, place: Place, older: BuiltIndex, newer: BuiltIndex): Promise<StudiedChange> {
+  const { index } = older;
+  const path = rememberedPath(cwd, placed(place), index.repo.sha);
+  const { tour, questions } = await lessonsOf(path, older, await recall(path, index));
+  const walkthrough = buildChangeWalkthrough(older, newer, { tour, questions });
+  return { title: "What is new since you were here", why: null, walkthrough, questions: buildChangeQuestions(older, newer, walkthrough) };
+}
+
 /**
  * Reads a repository and tells each part as it comes. Resolves when nothing
  * more is coming, and rejects in words that say what to do about it.
  */
 export async function studyCodebase(cwd: string, name: string, tools: ReadingTools & { isNew?: boolean }, tell: Tell): Promise<void> {
   const place = await findPlace(cwd, name, tools);
+  const before = (await listCodebaseRecords(cwd)).find((record) => record.name === placed(place).name)?.progress.sha;
+  const replaced: BuiltIndex[] = [];
   try {
-    const built = await read(cwd, place, { isNew: tools.isNew }, { ...tools, watch: (progress) => tell({ kind: "progress", progress }) });
+    const built = await read(cwd, place, { isNew: tools.isNew, replaced: (older) => replaced.push(older) }, { ...tools, watch: (progress) => tell({ kind: "progress", progress }) });
     const { index, files, repository } = built;
     const copy: StudyCopy = { place: placed(place), index, files, repository };
     tell({ kind: "read", copy });
     const path = rememberedPath(cwd, copy.place, index.repo.sha);
     const known = await recall(path, index);
-    if (known?.story && known.told) {
-      tell({ kind: "lessons", lessons: known.told });
-      return tell({ kind: "story", story: known.story, lessons: known.told, trouble: null });
+    const lessons = await lessonsOf(path, built, known);
+    tell({ kind: "lessons", lessons: known?.told ?? lessons });
+    const isNews = before !== undefined && before !== index.repo.sha;
+    // What was kept from the last time is at hand. Any other commit has to be read first, so that comes at the end.
+    const atHand = isNews ? replaced.find((older) => isThe(older, before)) : undefined;
+    if (atHand) tell({ kind: "news", news: await newsSince(cwd, place, atHand, built) });
+    if (known?.story && known.told) tell({ kind: "story", story: known.story, lessons: known.told, trouble: null });
+    else {
+      const rest = await withStory(cwd, place, built, lessons, tools);
+      if (rest.story) await remember(path, { version: madeBy, sha: index.repo.sha, lessons, story: rest.story, told: rest.lessons });
+      tell({ kind: "story", ...rest });
     }
-    let lessons = known?.lessons;
-    if (!lessons) {
-      const tour = buildTour(index, files);
-      const questions = buildQuestions(index, files, { tour });
-      lessons = { tour, questions, course: buildCourse(index, files, { tour, questions }) };
-      await remember(path, { version: madeBy, sha: index.repo.sha, lessons });
-    }
-    tell({ kind: "lessons", lessons });
-    const rest = await withStory(cwd, place, built, lessons, tools);
-    if (rest.story) await remember(path, { version: madeBy, sha: index.repo.sha, lessons, story: rest.story, told: rest.lessons });
-    tell({ kind: "story", ...rest });
+    if (!isNews || atHand) return;
+    const then = await read(cwd, place, { ref: before, beside: built }, tools).catch((error: unknown) => {
+      tools.signal?.throwIfAborted();
+      // Files that were never committed, or a commit that is gone, are not there to compare with. Whatever else went wrong may be over the next time.
+      return error instanceof RepoSourceError && error.detail.code !== "not_found" ? undefined : null;
+    });
+    if (then !== undefined) tell({ kind: "news", news: isThe(then, before) ? await newsSince(cwd, place, then, built) : null });
   } catch (error) { throw explain(error, place); }
 }
 
