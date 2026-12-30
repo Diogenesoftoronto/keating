@@ -154,7 +154,7 @@ test.concurrent("a film that the browser will not keep says so, and can be kept 
 	await again.click();
 	await warning.waitFor({ state: "detached" });
 	await page.reload();
-	await page.getByRole("region", { name: "How notes are ranked" }).waitFor();
+	await page.getByRole("heading", { name: "How notes are ranked" }).waitFor();
 	expect(await page.getByRole("alert").count()).toBe(0);
 	expect(problems).toEqual([]);
 	await close();
