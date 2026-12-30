@@ -20,9 +20,7 @@ pub(crate) struct Fields<'a> {
 
 /// Reads a record whose fields are all asked for, each of them once.
 pub(crate) fn record<'a, T>(value: &'a Value, read: impl FnOnce(&Fields<'a>) -> Option<T>) -> Option<T> {
-    let fields = Fields::of(value.as_object()?);
-    let record = read(&fields)?;
-    (fields.found.get() == fields.fields.len()).then_some(record)
+    Fields::of(value.as_object()?).closed(read)
 }
 
 /// Reads a record that may have other fields too.
@@ -33,6 +31,12 @@ pub(crate) fn open<'a, T>(value: &'a Value, read: impl FnOnce(&Fields<'a>) -> Op
 impl<'a> Fields<'a> {
     pub fn of(fields: &'a Map<String, Value>) -> Self {
         Self { fields, found: Cell::new(0) }
+    }
+
+    /// Reads all of them, each of them once.
+    pub fn closed<T>(self, read: impl FnOnce(&Self) -> Option<T>) -> Option<T> {
+        let record = read(&self)?;
+        (self.found.get() == self.fields.len()).then_some(record)
     }
 
     /// The field as it is, or nothing when it is missing.
@@ -67,6 +71,11 @@ pub(crate) fn text(limit: usize) -> impl Fn(&Value) -> Option<String> {
 
 pub(crate) fn any_text(limit: usize) -> impl Fn(&Value) -> Option<String> {
     move |value| value.as_str().filter(|text| text::length(text) <= limit).map(ToOwned::to_owned)
+}
+
+/// A text that is not blank, without the space around it.
+pub(crate) fn trimmed(limit: usize) -> impl Fn(&Value) -> Option<String> {
+    move |value| text(limit)(value).map(|text| text::trim(&text).to_owned())
 }
 
 /// The name of a document, an activity or a part of it.

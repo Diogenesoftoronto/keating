@@ -14,6 +14,7 @@
 //! [`Interactive::config`]: crate::document::interactive::Interactive::config
 
 pub mod sort_board;
+pub mod state_machine;
 
 use crate::{
     activity::Deed,
@@ -52,12 +53,37 @@ fn clipped(words: &str, limit: usize) -> String {
     format!("{}…", text::cut(words, limit - 1).trim_end_matches(text::is_space))
 }
 
+/// Words beside an activity: what to do now, or how it went.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Note {
+    pub words: String,
+    pub tone: Tone,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tone {
+    Plain,
+    Good,
+    Warning,
+}
+
+impl Tone {
+    fn note(self, words: impl Into<String>) -> Note {
+        Note { words: words.into(), tone: self }
+    }
+}
+
 /// `one`, `one and two`, `one, two and three`.
 fn listed(names: &[String]) -> String {
     match names {
         [names @ .., last] if !names.is_empty() => format!("{} and {last}", names.join(", ")),
         names => names.concat(),
     }
+}
+
+/// `1 step`, `2 steps`.
+fn counted(count: usize, name: &str) -> String {
+    format!("{count} {name}{}", if count == 1 { "" } else { "s" })
 }
 
 /// The words with a small first letter, to go on in a sentence.
