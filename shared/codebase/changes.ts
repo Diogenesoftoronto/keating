@@ -63,9 +63,9 @@ export interface Touched extends SymbolPair { added: number[]; removed: number[]
 /** "line 18", or "lines 18 and 21". */
 const lines = (all: readonly number[]) => { const each = [...new Set(all)]; return `line${each.length > 1 ? "s" : ""} ${sentenceList(each.map(String))}`; };
 const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
-/** Up to three names of tests, as they are written. */
 /** The first of them by name, and how many there are besides: "a, b, c and 6 more". */
 const few = <T>(items: readonly T[], most: number, name: (item: T) => string) => sentenceList([...items.slice(0, most).map(name), ...(items.length > most ? [`${items.length - most} more`] : [])]);
+/** Up to three names of tests, as they are written. */
 const quoted = (names: readonly string[]) => few(names, 3, (name) => /\s/.test(name) ? `“${name}”` : tick(name));
 /** Whether lines can be repeated in a sentence. */
 const canQuote = (...texts: readonly string[]) => texts.every((text) => text !== "" && text.length <= 140 && !/[\u0000-\u001f\u007f]/.test(text.replaceAll("\t", " ")));

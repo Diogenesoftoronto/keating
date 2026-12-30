@@ -378,13 +378,13 @@ export interface QuestionCode {
   text: string;
 }
 
-/** Words from the record of a repository that settle a question. */
 /** Whether the sentence that words were taken from began before them, or goes on after them. */
 export interface CutEnds {
   isCutBefore?: true;
   isCutAfter?: true;
 }
 
+/** Words from the record of a repository that settle a question. */
 export interface QuestionQuote extends CutEnds {
   /** At most 400 characters. */
   text: string;

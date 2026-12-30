@@ -298,7 +298,7 @@ function tellIndex({ stats, modules, entryPoints, files, skipped, license, repo,
   return [
     strong(`${repo.name}${repo.owner ? `, by ${repo.owner}` : ""}${repo.subpath ? `, folder ${repo.subpath}` : ""}`),
     ...(readme?.summary ? wrap(readme.summary) : []),
-    "", ...wrap(`${stateOf(repo)}. ${license?.spdx ? `Licence: ${license.spdx}.` : license ? `Its licence is in ${license.path}.` : repo.subpath ? "" : "It names no licence."}`),
+    "", ...wrap(`${stateOf(repo)}. ${license?.spdx ? `Licence: ${license.spdx}.` : license ? `Its licence is in ${license.path}.` : repo.subpath ? "" : "It has no licence file."}`),
     ...wrap(`${counted(stats.analysedFiles, "file")} with ${counted(stats.lines, "line")} of code and tests${stats.languages.length ? `, ${mixOf(stats)}` : ""}.`),
     ...(unread ? wrap(`Keating cannot take ${unread} apart yet. It finds text in these files, but it does not know what they hold or what they use.`) : []),
     ...(entryPoints.length ? ["", strong("Where it starts"), ...entryPoints.slice(0, 5).flatMap(({ file, line, reason }) => row(`${files[file]!.path}${line ? `:${line}` : ""}`, reason))] : []),

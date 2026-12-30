@@ -181,7 +181,7 @@ describe("a folder on this computer", () => {
     chmodSync(join(folder, "secret.py"), 0o000);
     const said = await desk().run("index", folder);
     chmodSync(join(folder, "secret.py"), 0o600);
-    expect(said).toContain("\nThe files as they are now. It names no licence.\n");
+    expect(said).toContain("\nThe files as they are now. It has no licence file.\n");
     // Whoever is allowed everything reads this file too.
     if (process.getuid?.() !== 0) expect(said).toContain("could not be read");
     expect(await desk().run("index", folder)).not.toContain("could not be read");

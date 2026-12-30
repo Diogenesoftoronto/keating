@@ -97,7 +97,6 @@ export function testUses(maker: Maker, file: number): QuestionActivity | null {
   }, lines.map((line) => reader.cite(file, line!, line!)));
 }
 
-
 /** Comparisons of what came out with what should have. Which of the two is written first differs, and shows by itself. */
 const COMPARES = new RegExp(`(?<![\\w$.])(?:${HANDED}\\.(?:is|same|strictSame|equals?|(?:deep|strict|deepStrict|loose)[eE]quals?|isEqual|isDeep)|self\\.assert(?:Equals?|Is)|assert(?:Equals?|Same|_equal|_eq!)|(?:strict|deep|deepStrict)Equal|equal)\\s*\\(`, "g");
 const EXPECTS = /(?<![\w$.])expect\s*\(/g;

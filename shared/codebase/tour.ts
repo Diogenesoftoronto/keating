@@ -1367,6 +1367,8 @@ function bare(project: Project, { file, lead }: Draft): string {
   const { language, path, code } = project.file(file);
   const takes = lead && isCallable(lead) ? parametersOf(lead, language) : null;
   if (takes) return takes.length ? `It takes ${takes.length > 5 ? `${takes.length} arguments, among them ${sentenceList(takes.slice(0, 3).map(tick))}` : sentenceList(takes.map(tick))}.` : "It takes no arguments.";
+  // A README that is only a title: there is nothing to say about it that its line does not say.
+  if (!code || project.file(file).category === "docs") return `This is where ${tick(path)} begins.`;
   return `${tick(path)} has ${plural(code, "line")} of code, and these are the ones to start with.`;
 }
 

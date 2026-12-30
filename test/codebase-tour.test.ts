@@ -99,6 +99,12 @@ describe("a tour of a small project", () => {
     expect(tour.stops.some(({ path }) => path.startsWith("src/search/") || path === "src/types.ts")).toBe(false);
     expect(tour.stops.length).toBeGreaterThan(5);
   });
+
+  test("says no more than it knows of a repository with next to nothing in it", async () => {
+    const said = async (files: Record<string, string>) => { const { index, files: texts } = await build(files); return buildTour(index, texts).stops.map(({ title, why }) => `${title}: ${why}`); };
+    expect(await said({ "a.py": "print('hello')\n" })).toEqual(["What `a` offers its users: It is the only file here with code that Keating can take apart."]);
+    expect(await said({ "README.md": "# Just words\n" })).toEqual([expect.stringContaining(": This is where `README.md` begins.")]);
+  });
 });
 
 describe("what the stops say", () => {

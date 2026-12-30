@@ -254,5 +254,5 @@ function likelyFile(files: readonly LinkFile[], graph: Graph, repoName: string, 
   const named = candidates.filter(isNamed);
   const [first] = (named.length ? named : candidates).sort((a, b) => reach.get(b.at)! - reach.get(a.at)! || graph[b.at]!.length - graph[a.at]!.length || a.path.length - b.path.length || a.at - b.at);
   if (!first) return null;
-  return { file: first.at, name: stem(first.path), reason: named.length ? "The file named after the project is where its users start." : "No file declares a start; this one draws on more of the rest than any other." };
+  return { file: first.at, name: stem(first.path), reason: named.length ? "The file named after the project is where its users start." : candidates.length === 1 ? "It is the only file here with code that Keating can take apart." : "No file declares a start; this one draws on more of the rest than any other." };
 }
