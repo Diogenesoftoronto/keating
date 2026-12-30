@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 4.3.2
+
+### Learn a repository or paper
+
+- Open a public repository at [Codebases](https://keating.help/code) or choose a paper at [Papers](https://keating.help/papers). The [4.3.0 notes](#430) describe the new courses, games, terminal and companion.
+- Tests for importing progress and selecting practice questions now keep their storage separate. The paper walkthrough checks that reading progress has been saved before reopening it.
+
 ## 4.3.1
 
 ### Codebase lessons and offline tutors
