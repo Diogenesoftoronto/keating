@@ -8,8 +8,8 @@ use std::{
 };
 
 use gpui::{
-    AnyElement, App, AppContext as _, Context, ElementId, Entity, EventEmitter, IntoElement, KeyDownEvent, Render,
-    Role, SharedString, Task, Window, base, div, prelude::*, relative,
+    AnyElement, App, AppContext as _, Context, ElementId, Entity, EventEmitter, FocusHandle, IntoElement, KeyDownEvent,
+    Render, Role, SharedString, Task, Window, base, div, prelude::*, relative,
 };
 use keating_contracts::{
     activity::{Deed, QuizResult, QuizRun},
@@ -39,6 +39,7 @@ pub struct QuizView {
     handed_in: Option<Deed>,
     grades: Vec<Grade>,
     shows_all: bool,
+    focus: FocusHandle,
     _tick: Option<Task<()>>,
 }
 
@@ -87,7 +88,7 @@ impl QuizView {
                 view.set_locked(is_done, cx);
                 view
             });
-            cx.subscribe(&view, |quiz, view, event: &QuestionEvent, cx| quiz.hear(&view, event, cx)).detach();
+            cx.subscribe_in(&view, window, Self::hear).detach();
             view
         });
         let mut view = Self {
@@ -99,10 +100,11 @@ impl QuizView {
             result,
             handed_in: None,
             shows_all: false,
+            focus: cx.focus_handle(),
             _tick: None,
         };
         if !is_done {
-            view.watch_time(cx);
+            view.watch_time(window, cx);
         }
         view
     }
@@ -118,14 +120,16 @@ impl QuizView {
     }
 
     /// Goes on when the time for a question is over. The answer is kept, and can still be changed later.
-    fn watch_time(&mut self, cx: &mut Context<Self>) {
-        self._tick = Some(cx.spawn(async move |this, cx| {
+    fn watch_time(&mut self, window: &Window, cx: &mut Context<Self>) {
+        self._tick = Some(cx.spawn_in(window, async move |this, cx| {
             loop {
                 cx.background_executor().timer(Duration::from_millis(200)).await;
-                let goes_on = this.update(cx, |quiz, cx| {
-                    let now = quiz.now();
-                    if quiz.is_answering() && quiz.run.seconds_left(now) == Some(0) {
-                        quiz.run.next(now);
+                let goes_on = this.update_in(cx, |quiz, window, cx| {
+                    if quiz.is_answering() && quiz.run.seconds_left(quiz.now()) == Some(0) {
+                        // Whoever writes elsewhere at that moment goes on writing.
+                        let is_here = quiz.questions[quiz.run.place()].read(cx).has_focus(window, cx);
+                        quiz.run.next(quiz.now());
+                        quiz.show_place(is_here, window, cx);
                     }
                     cx.notify();
                 });
@@ -136,14 +140,20 @@ impl QuizView {
         }));
     }
 
-    fn hear(&mut self, view: &Entity<QuestionView>, event: &QuestionEvent, cx: &mut Context<Self>) {
+    fn hear(
+        &mut self,
+        view: &Entity<QuestionView>,
+        event: &QuestionEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         match event {
             QuestionEvent::Changed => {
                 let changed = view.read(cx).draft().clone();
                 self.run.edit(|_, draft| *draft = changed);
                 cx.notify();
             }
-            QuestionEvent::Confirmed => self.check_or_advance(cx),
+            QuestionEvent::Confirmed => self.check_or_advance(window, cx),
             QuestionEvent::HintOpened => {}
         }
     }
@@ -154,19 +164,29 @@ impl QuizView {
         (view.question().choices.is_some() && view.is_ready()).then(|| view.question().credit(&view.answer())).flatten()
     }
 
-    fn check_or_advance(&mut self, cx: &mut Context<Self>) {
+    fn check_or_advance(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let view = self.questions[self.run.place()].clone();
         if self.credit(cx).is_some() && !view.read(cx).is_checked() {
             view.update(cx, |question, cx| question.set_checked(true, cx));
             cx.notify();
         } else {
-            self.go(cx, |run, now| run.next(now));
+            self.go(window, cx, |run, now| run.next(now));
         }
     }
 
-    fn go(&mut self, cx: &mut Context<Self>, step: impl FnOnce(&mut QuizRun, u64)) {
-        let now = self.now();
-        step(&mut self.run, now);
+    fn go(&mut self, window: &mut Window, cx: &mut Context<Self>, step: impl FnOnce(&mut QuizRun, u64)) {
+        let before = (self.run.place(), self.run.is_reviewing());
+        step(&mut self.run, self.began.elapsed().as_millis() as u64);
+        self.show_place(before != (self.run.place(), self.run.is_reviewing()), window, cx);
+    }
+
+    /// The part that had the keyboard may not be there any more. The question that is there now takes it.
+    fn show_place(&mut self, takes_keyboard: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if takes_keyboard && self.is_answering() {
+            self.questions[self.run.place()].update(cx, |question, cx| question.focus(window, cx));
+        } else if takes_keyboard {
+            window.focus(&self.focus, cx);
+        }
         cx.notify();
     }
 
@@ -181,16 +201,16 @@ impl QuizView {
         cx.notify();
     }
 
-    fn press(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+    fn press(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         if event.keystroke.modifiers.modified() {
             return;
         }
         let (place, last) = (self.run.place(), self.questions.len().saturating_sub(1));
         match event.keystroke.key.as_str() {
             _ if self.result.is_some() || self.handed_in.is_some() => return,
-            "right" if !self.run.is_reviewing() => self.go(cx, |run, now| run.next(now)),
-            "left" if self.run.is_reviewing() => self.go(cx, |run, now| run.go_to(last, now)),
-            "left" if place > 0 => self.go(cx, |run, now| run.go_to(place - 1, now)),
+            "right" if !self.run.is_reviewing() => self.go(window, cx, |run, now| run.next(now)),
+            "left" if self.run.is_reviewing() => self.go(window, cx, |run, now| run.go_to(last, now)),
+            "left" if place > 0 => self.go(window, cx, |run, now| run.go_to(place - 1, now)),
             _ => return,
         }
         cx.stop_propagation();
@@ -261,26 +281,26 @@ impl QuizView {
                     .border_t_1()
                     .border_color(of.line_soft)
                     .child(icon_button("before", Glyph::Left, "Previous question").disabled(place == 0).on_click(
-                        cx.listener(move |quiz, _, _, cx| {
-                            quiz.go(cx, |run, now| run.go_to(place.saturating_sub(1), now));
+                        cx.listener(move |quiz, _, window, cx| {
+                            quiz.go(window, cx, |run, now| run.go_to(place.saturating_sub(1), now));
                         }),
                     ))
                     .child(
                         icon_button("flag", Glyph::Flag, if is_flagged { "Unflag" } else { "Flag for review" })
                             .pressed(is_flagged)
-                            .on_click(cx.listener(|quiz, _, _, cx| quiz.go(cx, |run, _| run.flag()))),
+                            .on_click(cx.listener(|quiz, _, window, cx| quiz.go(window, cx, |run, _| run.flag()))),
                     )
                     .child(
                         button("skip", "Skip")
                             .ghost()
-                            .on_click(cx.listener(|quiz, _, _, cx| quiz.go(cx, |run, now| run.skip(now)))),
+                            .on_click(cx.listener(|quiz, _, window, cx| quiz.go(window, cx, |run, now| run.skip(now)))),
                     )
                     .child(div().flex_1())
                     .child(
                         button("next", next)
                             .primary()
                             .after(Glyph::Right)
-                            .on_click(cx.listener(|quiz, _, _, cx| quiz.check_or_advance(cx))),
+                            .on_click(cx.listener(|quiz, _, window, cx| quiz.check_or_advance(window, cx))),
                     ),
             )
             .into_any_element()
@@ -315,7 +335,9 @@ impl QuizView {
                 .cursor_pointer()
                 .hover(|style| style.bg(of.wash))
                 .focus_visible(|style| style.inner_focus_line(of.green_deep))
-                .on_click(cx.listener(move |quiz, _, _, cx| quiz.go(cx, |run, now| run.go_to(index, now))))
+                .on_click(cx.listener(move |quiz, _, window, cx| {
+                    quiz.go(window, cx, |run, now| run.go_to(index, now));
+                }))
                 .child(div().flex_none().mono(0.5, cx).text_color(of.ink_soft).child(format!("{}.", index + 1)))
                 .child(div().flex_1().min_w_0().truncate().child(title))
                 .children(
@@ -337,9 +359,9 @@ impl QuizView {
                     .items_center()
                     .gap(rem(0.34))
                     .child(button("back", "Back to questions").ghost().disabled(is_sent).on_click(cx.listener(
-                        |quiz, _, _, cx| {
+                        |quiz, _, window, cx| {
                             let last = quiz.questions.len().saturating_sub(1);
-                            quiz.go(cx, |run, now| run.go_to(last, now));
+                            quiz.go(window, cx, |run, now| run.go_to(last, now));
                         },
                     )))
                     .child(div().flex_1())
@@ -495,6 +517,7 @@ impl Render for QuizView {
         }
         div()
             .id(ElementId::Name(format!("quiz {}", quiz.id).into()))
+            .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::press))
             .child(card.child(content))
     }

@@ -31,10 +31,13 @@ export const textOf = (shown: Shown | string): string => typeof shown === "strin
 
 export class Screen {
   /** What components put on `window` for tests, such as `keatingSortBoard`. */
-  readonly window: any = { addEventListener() {}, removeEventListener() {} };
+  readonly window: any = { addEventListener() {}, removeEventListener() {}, matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) };
   private parts = new Map<string, Hook[]>();
   private visited = new Set<string>();
   private effects: (() => void)[] = [];
+  private timers: { id: number; at: number; run: () => void }[] = [];
+  private lastTimer = 0;
+  private now = 0;
   private isStale = true;
   private page: (Shown | string)[] = [];
 
@@ -79,11 +82,33 @@ export class Screen {
     if (!button.props.disabled) this.inside(() => button.props.onClick({ preventDefault() {}, stopPropagation() {} }));
   }
 
+  /** How long it takes until something happens by itself, in milliseconds. */
+  get pause(): number | undefined {
+    return this.timers.length ? Math.min(...this.timers.map(({ at }) => at)) - this.now : undefined;
+  }
+
+  /** Waits for the next thing that happens by itself. */
+  wait() {
+    if (this.pause === undefined) return;
+    this.now += this.pause;
+    const timer = this.timers.find(({ at }) => at === this.now)!;
+    this.timers = this.timers.filter((other) => other !== timer);
+    this.inside(timer.run);
+  }
+
   /** Runs something as an event of the page, and then brings the page up to date. */
   inside<T>(event: () => T): T {
-    const { window, document } = globalThis as any;
+    const { window, document, setTimeout, clearTimeout } = globalThis as any;
     const { DEV } = process.env;
-    Object.assign(globalThis, { window: this.window, document: { addEventListener() {}, removeEventListener() {}, body: { style: {} } } });
+    Object.assign(globalThis, {
+      window: this.window,
+      document: { addEventListener() {}, removeEventListener() {}, body: { style: {} } },
+      setTimeout: (run: () => void, wait = 0) => {
+        this.timers.push({ id: ++this.lastTimer, at: this.now + wait, run });
+        return this.lastTimer;
+      },
+      clearTimeout: (id: number) => { this.timers = this.timers.filter((timer) => timer.id !== id); },
+    });
     process.env.DEV = "1";
     try {
       const result = event();
@@ -93,7 +118,7 @@ export class Screen {
       }
       return result;
     } finally {
-      Object.assign(globalThis, { window, document });
+      Object.assign(globalThis, { window, document, setTimeout, clearTimeout });
       if (DEV === undefined) delete process.env.DEV;
       else process.env.DEV = DEV;
     }

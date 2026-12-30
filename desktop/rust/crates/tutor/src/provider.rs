@@ -14,10 +14,12 @@ use serde_json::Value;
 use crate::{
     answer::{Answer, Change},
     ask::Ask,
-    json, sse,
+    json,
+    sse::{self, Decode},
 };
 
 mod anthropic;
+mod bedrock;
 mod completions;
 mod google;
 mod history;
@@ -40,6 +42,10 @@ trait Protocol: Sync {
     }
 
     fn request(&self, ask: &Ask, key: Option<&str>) -> Result<Request>;
+
+    fn decoder(&self) -> Box<dyn Decode> {
+        Box::new(sse::Decoder::default())
+    }
 
     fn reader(&self, ask: &Ask) -> Box<dyn Read>;
 }
@@ -66,6 +72,7 @@ fn protocol(model: &Model) -> Result<&'static dyn Protocol> {
         "google-generative-ai" => &google::Gemini,
         "openai-responses" => &responses::Responses,
         "mistral-conversations" => &mistral::Conversations,
+        "bedrock-converse-stream" => &bedrock::Converse,
         _ => return Err(told(CANNOT_SPEAK)),
     })
 }
@@ -115,14 +122,14 @@ pub fn can_hear(model: &Model, mime_type: &str) -> bool {
 /// An answer on its way from the bytes of a response to a message.
 pub struct Incoming {
     answer: Answer,
-    decoder: sse::Decoder,
+    decoder: Box<dyn Decode>,
     reader: Box<dyn Read>,
 }
 
 impl Incoming {
     pub fn new(ask: &Ask, now: i64) -> Result<Self> {
-        let reader = protocol(ask.model)?.reader(ask);
-        Ok(Self { answer: Answer::new(ask.model, now), decoder: sse::Decoder::default(), reader })
+        let protocol = protocol(ask.model)?;
+        Ok(Self { answer: Answer::new(ask.model, now), decoder: protocol.decoder(), reader: protocol.reader(ask) })
     }
 
     /// Takes bytes that may be cut anywhere. An error is the text for the failed answer.
@@ -199,6 +206,13 @@ fn url(model: &Model, path: &str) -> String {
     format!("{}/{path}", model.base_url().trim_end_matches('/'))
 }
 
+/// A model's id as one step of a path, whatever letters it has.
+fn in_path(id: &str) -> String {
+    let is_plain = |byte: u8| byte.is_ascii_alphanumeric() || b"-_.~".contains(&byte);
+    let step = |byte| if is_plain(byte) { char::from(byte).to_string() } else { format!("%{byte:02X}") };
+    id.bytes().map(step).collect()
+}
+
 /// What a provider said when it refused, in the form of the OpenAI and
 /// Anthropic libraries, from which the rest of Keating reads the kind of failure.
 fn refusal(status: u16, error: &Value, page: &str) -> String {
@@ -254,6 +268,11 @@ fn cut(text: &str) -> String {
 fn plain_id(id: &str, most: usize) -> String {
     let plain = |letter: char| if letter.is_ascii_alphanumeric() || "_-".contains(letter) { letter } else { '_' };
     id.chars().map(plain).take(most).collect()
+}
+
+/// For an answer that ended for a reason that is no good one.
+fn stopped(answer: &Answer) -> String {
+    format!("Provider stopped with: {}", answer.message().get("rawStopReason").as_str().unwrap_or("?"))
 }
 
 /// Reads one event as JSON.

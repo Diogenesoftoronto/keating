@@ -3,7 +3,11 @@
 //! `web/src/lib/provider-models.ts`, `model-catalog.ts` and
 //! `provider-key-test.ts`.
 
-use std::{sync::LazyLock, time::Duration};
+use std::{
+    collections::{BTreeMap, HashMap},
+    sync::{Arc, LazyLock, PoisonError, RwLock},
+    time::Duration,
+};
 
 use keating_contracts::model::Model;
 use keating_core::failure::{Failure, Result, told};
@@ -12,6 +16,10 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::{network::Key, notorganic, provider, search::Hosted};
+
+mod news;
+
+pub use news::News;
 
 /// Someone who offers models and wants a key for it.
 #[derive(Debug, Clone, Deserialize)]
@@ -22,10 +30,15 @@ pub struct Provider {
     pub name: String,
     /// The page that explains how to get a key.
     pub key_page: String,
-    /// The model for a learner who has just connected this provider.
+    /// The model for a learner who has just connected this provider, unless there is one of these families of models.
     default: String,
+    #[serde(default)]
+    families: Vec<String>,
+    /// Models that Keating describes itself, whatever others say about them.
+    #[serde(default)]
+    own: Vec<String>,
     pub(crate) search: Option<Hosted>,
-    models: Vec<Model>,
+    models: Arc<[Model]>,
 }
 
 impl Provider {
@@ -37,55 +50,100 @@ impl Provider {
 
 /// These need a sign-in. A key that a learner could paste does not exist.
 const SIGN_IN_ONLY: [&str; 2] = ["openai-codex", "github-copilot"];
+/// The subscriptions with which a learner can sign in to the older app, under their names among the saved keys.
+const OLD_SIGN_INS: [(&str, &str); 3] =
+    [("oauth:anthropic", "Claude"), ("oauth:openai-codex", "ChatGPT"), ("oauth:github-copilot", "GitHub Copilot")];
 /// Who answers a learner that has connected several providers and chosen none.
 const FIRST_CHOICES: [&str; 5] = [notorganic::ID, "anthropic", "openai", "google", "inception"];
 
-static PROVIDERS: LazyLock<Vec<Provider>> = LazyLock::new(|| {
+/// The list that comes with the app, also with models that this app cannot ask.
+static RECORDED: LazyLock<Vec<Provider>> = LazyLock::new(|| {
     #[derive(Deserialize)]
     struct Recorded {
         providers: Vec<Provider>,
     }
     let recorded = include_str!("../../../../contract/models.json");
     let mut providers = serde_json::from_str::<Recorded>(recorded).expect("the recorded models can be read").providers;
-    for provider in &mut providers {
-        // Some want an account or a region in their address, or speak a protocol that this app does not know.
-        provider.models.retain(provider::speaks);
-        if let Some(default) = provider.models.iter().position(|model| model.id() == provider.default) {
-            provider.models[..=default].rotate_right(1);
-        }
-    }
-    providers.retain(|provider| !provider.models.is_empty() && !SIGN_IN_ONLY.contains(&provider.id.as_str()));
+    providers.retain(|provider| !SIGN_IN_ONLY.contains(&provider.id.as_str()));
     providers
 });
 
-/// Everyone whom a learner can connect with a key, in the order of the web app's picker.
-pub fn providers() -> &'static [Provider] {
-    &PROVIDERS
+/// The list that counts now.
+static OFFERED: LazyLock<RwLock<Vec<Arc<Provider>>>> =
+    LazyLock::new(|| RwLock::new(brought_up_to_date(&BTreeMap::new()).0));
+
+/// The list with what models.dev says about each provider, and whether it says anything at all.
+fn brought_up_to_date(news: &BTreeMap<String, Value>) -> (Vec<Arc<Provider>>, bool) {
+    let mut has_news = false;
+    let providers = RECORDED.iter().filter_map(|provider| {
+        let entry = news.get(&provider.id).unwrap_or(&Value::Null);
+        let is_own = |model: &Model| provider.own.iter().any(|id| id == model.id());
+        let (own, known): (Vec<_>, Vec<_>) = provider.models.iter().cloned().partition(is_own);
+        let published = news::published(&provider.id, entry, &known);
+        has_news |= !published.is_empty();
+        let mut models = HashMap::new();
+        for model in known.into_iter().chain(published).chain(own) {
+            // Some want an account or a region in their address, or speak a protocol that this app does not know.
+            if provider::speaks(&model) {
+                models.insert(model.id().to_owned(), model);
+            }
+        }
+        let mut models: Vec<_> = models.into_values().collect();
+        models.sort_by_cached_key(|model| (news::place(model.name()), news::place(model.id())));
+        let mut defaults = news::preferred(entry, &provider.families).into_iter().chain([provider.default.as_str()]);
+        if let Some(default) = defaults.find_map(|id| models.iter().position(|model| model.id() == id)) {
+            models[..=default].rotate_right(1);
+        }
+        (!models.is_empty()).then(|| Arc::new(Provider { models: models.into(), ..provider.clone() }))
+    });
+    (providers.collect(), has_news)
 }
 
-pub fn provider(id: &str) -> Option<&'static Provider> {
-    providers().iter().find(|provider| provider.id == id)
+/// Offers what models.dev says from now on, when it says anything.
+fn offer(news: &BTreeMap<String, Value>) -> bool {
+    let (providers, has_news) = brought_up_to_date(news);
+    if has_news {
+        *OFFERED.write().unwrap_or_else(PoisonError::into_inner) = providers;
+    }
+    has_news
+}
+
+/// Everyone whom a learner can connect with a key, in the order of the web app's picker.
+pub fn providers() -> Vec<Arc<Provider>> {
+    OFFERED.read().unwrap_or_else(PoisonError::into_inner).clone()
+}
+
+pub fn provider(id: &str) -> Option<Arc<Provider>> {
+    providers().into_iter().find(|provider| provider.id == id)
 }
 
 /// The models of a provider. The one for a new learner comes first.
-pub fn of(provider: &str) -> &'static [Model] {
+pub fn of(provider: &str) -> Arc<[Model]> {
     if provider == notorganic::ID {
-        return notorganic::all_models();
+        return notorganic::all_models().into();
     }
-    self::provider(provider).map_or(&[], Provider::models)
+    self::provider(provider).map(|provider| provider.models.clone()).unwrap_or_default()
 }
 
 /// Finds a model by its name in settings, `provider/id`.
-pub fn find(name: &str) -> Option<&'static Model> {
+pub fn find(name: &str) -> Option<Model> {
     let (provider, id) = name.split_once('/')?;
-    of(provider).iter().find(|model| model.id() == id)
+    of(provider).iter().find(|model| model.id() == id).cloned()
+}
+
+/// The learner's sign-ins that only the older app can use, as the learner knows them. `keys` are the names of all
+/// saved keys. The sign-ins themselves stay as they are, for a learner who goes back.
+pub fn unusable_sign_ins(keys: impl IntoIterator<Item = impl AsRef<str>>) -> Vec<&'static str> {
+    let known = |key: &str| OLD_SIGN_INS.iter().find(|(name, _)| *name == key).map(|(_, subscription)| *subscription);
+    keys.into_iter().filter_map(|key| known(key.as_ref())).collect()
 }
 
 /// The model for a learner who has not chosen one, of the providers that are connected.
-pub fn first_choice(is_connected: impl Fn(&str) -> bool) -> Option<&'static Model> {
-    let all = providers().iter().map(|provider| provider.id.as_str());
+pub fn first_choice(is_connected: impl Fn(&str) -> bool) -> Option<Model> {
+    let all = providers();
+    let all = all.iter().map(|provider| provider.id.as_str());
     let mut candidates = FIRST_CHOICES.into_iter().chain(all).filter(|id| is_connected(id));
-    candidates.find_map(|id| of(id).first())
+    candidates.find_map(|id| of(id).first().cloned())
 }
 
 /// What came out when a key was tried.

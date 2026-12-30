@@ -1,5 +1,7 @@
 //! Before the first lesson: who should answer. The learner signs in with their account, or pastes a key.
 
+use std::sync::Arc;
+
 use gpui::{
     AnyElement, AppContext as _, Context, Entity, EventEmitter, IntoElement, Render, SharedString, Subscription, Task,
     WeakEntity, Window, base::input::InputEvent, component::input::InputState, div, prelude::*, relative,
@@ -24,7 +26,7 @@ enum With {
 
 pub(crate) struct Connect {
     with: With,
-    provider: &'static Provider,
+    provider: Arc<Provider>,
     key: Entity<InputState>,
     /// The field for an invite, once the learner says that they have one.
     invite: Option<Entity<InputState>>,
@@ -55,15 +57,28 @@ impl Connect {
         let keating = cx.keating();
         let is_signed_in = keating.connected.as_ref().is_some_and(|connected| connected.account.is_some());
         let may_sign_in = keating.account.is_some() && !is_signed_in;
-        Self {
-            with: if may_sign_in && wanted.is_none() { With::Keating } else { With::OwnKey },
-            provider: wanted.unwrap_or(&models::providers()[0]),
+        let with = if may_sign_in && wanted.is_none() { With::Keating } else { With::OwnKey };
+        let mut connect = Self {
+            with,
+            provider: wanted.unwrap_or_else(|| models::providers()[0].clone()),
             key,
             invite: None,
             problem: None,
             waiting: None,
             _typing: typing,
+        };
+        connect.turn_to(with, cx);
+        connect
+    }
+
+    fn turn_to(&mut self, with: With, cx: &mut Context<Self>) {
+        self.with = with;
+        self.problem = None;
+        if with == With::OwnKey {
+            // Until the key is there, the newest models are too.
+            keating_frame::models::refresh(false, cx).detach();
         }
+        self.cancel(cx);
     }
 
     fn save(&mut self, cx: &mut Context<Self>) {
@@ -165,19 +180,18 @@ impl Connect {
 
     fn own_key(&self, cx: &mut Context<Self>) -> AnyElement {
         let view = cx.weak_entity();
-        let choices = models::providers().iter().map(|provider| {
+        let choices = models::providers().into_iter().map(|provider| {
             let view = view.clone();
-            Entry::from(
-                item(provider.name.clone(), move |_, cx| {
-                    view.update(cx, |connect, cx| {
-                        connect.provider = provider;
-                        connect.problem = None;
-                        cx.notify();
-                    })
-                    .ok();
+            let (name, is_chosen) = (provider.name.clone(), provider.id == self.provider.id);
+            let choose = item(name, move |_, cx| {
+                view.update(cx, |connect, cx| {
+                    connect.provider = provider.clone();
+                    connect.problem = None;
+                    cx.notify();
                 })
-                .chosen(provider.id == self.provider.id),
-            )
+                .ok();
+            });
+            Entry::from(choose.chosen(is_chosen))
         });
         let page = self.provider.key_page.clone();
         let keeps_keys = cx.keating().connected.as_ref().is_none_or(|connected| connected.keeps_keys);
@@ -236,12 +250,7 @@ impl Render for Connect {
             let own = door(With::OwnKey, "Bring your own key", "Your provider, your choice of model");
             doors("with", "Who should answer?", [keating.room(account), own.room(own_key)], self.with, {
                 move |with, _, cx| {
-                    view.update(cx, |connect, cx| {
-                        connect.with = with;
-                        connect.problem = None;
-                        connect.cancel(cx);
-                    })
-                    .ok();
+                    view.update(cx, |connect, cx| connect.turn_to(with, cx)).ok();
                 }
             })
             .into_any_element()

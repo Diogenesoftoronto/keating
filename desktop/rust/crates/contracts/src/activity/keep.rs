@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-use super::action::{Deed, TaskWork};
+use super::action::{Attachment, Deed, TaskWork};
 use crate::{
     document::{Document, Manipulative, Node, citation::encoded, manipulative::State},
     json,
@@ -183,7 +183,18 @@ pub struct TaskDraft {
     /// What the learner noted on each step, by the name of the step.
     #[serde(default)]
     pub notes: BTreeMap<String, String>,
+    /// The web app forgets the files of a draft with its page.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attachments: Vec<Attachment>,
     pub saved_at: String,
+}
+
+impl TaskDraft {
+    /// Whether there is nothing in it.
+    pub fn is_blank(&self) -> bool {
+        let mut texts = std::iter::once(&self.submission).chain(self.notes.values());
+        self.attachments.is_empty() && texts.all(|text| text::is_blank(text))
+    }
 }
 
 fn round_number(round: Option<f64>) -> Value {

@@ -16,6 +16,7 @@ fake = []
 
 [dependencies]
 base64 = "0.23"
+flate2 = "1.2"
 getrandom = "0.4"
 jiff = "1"
 keating-contracts.workspace = true
@@ -24,7 +25,7 @@ keating-store.workspace = true
 p256 = { version = "0.14", default-features = false, features = ["ecdsa"] }
 regex = { version = "1", default-features = false, features = ["std", "unicode-perl"] }
 reqwest = { version = "0.13", default-features = false, features = ["system-proxy"] }
-serde.workspace = true
+serde = { workspace = true, features = ["rc"] }
 serde_json.workspace = true
 sha2 = "0.11"
 tokio.workspace = true
@@ -42,4 +43,8 @@ required-features = ["fake"]
 
 [[test]]
 name = "lesson"
+required-features = ["fake"]
+
+[[test]]
+name = "news"
 required-features = ["fake"]

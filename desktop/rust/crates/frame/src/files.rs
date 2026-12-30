@@ -15,16 +15,26 @@ impl gpui::Global for Chosen {}
 
 /// Asks for a file to read. `verb` stands on the button. Nothing comes back when the learner thought better of it.
 pub fn choose_file(verb: impl Into<SharedString>, cx: &mut App) -> Task<Result<Option<PathBuf>>> {
+    let choosing = choose(verb.into(), false, cx);
+    cx.background_executor().spawn(async move { Ok(choosing.await?.into_iter().next()) })
+}
+
+/// Asks for one or more files to read.
+pub fn choose_files(verb: impl Into<SharedString>, cx: &mut App) -> Task<Result<Vec<PathBuf>>> {
+    choose(verb.into(), true, cx)
+}
+
+fn choose(verb: SharedString, multiple: bool, cx: &mut App) -> Task<Result<Vec<PathBuf>>> {
     #[cfg(feature = "driver")]
     if let Some(chosen) = chosen(cx) {
-        return chosen;
+        return cx.background_executor().spawn(async move { Ok(chosen.await?.into_iter().collect()) });
     }
-    let options = PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some(verb.into()) };
+    let options = PathPromptOptions { files: true, directories: false, multiple, prompt: Some(verb) };
     let asking = cx.prompt_for_paths(options);
     cx.background_executor().spawn(async move {
         let no_window = |cause| no_window(cause, "Drop the file onto this window instead.");
         let paths = asking.await.unwrap_or_else(|gone| Err(gone.into())).map_err(no_window)?;
-        Ok(paths.and_then(|paths| paths.into_iter().next()))
+        Ok(paths.unwrap_or_default())
     })
 }
 

@@ -25,13 +25,15 @@ const isA = (kind: string) => ({ type }: Shown) => type === kind;
 
 const board = (screen: Screen) => screen.one("the board", isA("DraggableRenderer")).props;
 
-/** The boards that the web app offers to a hand that holds an item, one for each place where it can drop it. */
-function held(screen: Screen, id: string): Board[] {
+/** What the web app draws on the board. */
+function drawn(screen: Screen): any[] {
   const { draggable, state } = board(screen);
   const hand = { fixed: (board: Board) => board, dropTarget: () => null, closest: (boards: unknown[]) => ({ withFloating: () => ({ withDropTransition: () => boards.filter(Boolean) }) }) };
-  const drawn = screen.inside(() => draggable({ state, d: hand, draggedId: null }));
-  return drawn.props.children.flat().find((part: any) => part.props["data-sb-item"] === id).props.dragologyOnDrag?.() ?? [];
+  return screen.inside(() => draggable({ state, d: hand, draggedId: null })).props.children.flat(2);
 }
+
+/** The boards that it offers to a hand that holds an item, one for each place where it can drop it. */
+const held = (screen: Screen, id: string): Board[] => drawn(screen).find((part) => part.props["data-sb-item"] === id).props.dragologyOnDrag?.() ?? [];
 
 function open(config: SortBoardConfig) {
   let shared: unknown = null;
@@ -63,6 +65,7 @@ function open(config: SortBoardConfig) {
     const { z: { tray: _, ...zones }, u } = board(screen).state as Board;
     return {
       count: screen.words("sb-count")[0], hint: screen.words("sb-hint")[0], said: screen.words("sb-sr")[0],
+      check: screen.buttons().find(({ name }) => name.startsWith("Check"))?.name ?? null,
       zones, unsure: items.map(({ id }) => id).filter((id) => u.includes(id)), names: rows().map((row) => textOf(row.children[0]!)),
       buttons: screen.buttons().filter(({ name, isOpen }) => isOpen && name !== "Unsure" && name !== "Share with Keating").map(({ name }) => name),
       misses: screen.all(({ type, props }) => type === "li" && props["data-res"]).map(textOf),
@@ -72,16 +75,19 @@ function open(config: SortBoardConfig) {
   return { screen, items, step, look };
 }
 
+const trayTitle = (screen: Screen) => drawn(screen).flatMap(({ props }) => [props.children].flat()).find((part) => part?.props?.className === "sb-tray-label").props.children;
+
 /** For each game how the board looks, what changes with each step, and where each item can go in the end. */
 export function played(config: SortBoardConfig, games: Step[][]) {
   return games.map((steps) => {
     const { screen, items, step, look } = open(config);
+    const tray = trayTitle(screen);
     const looks = changes(look, steps.map((one) => () => step(one)));
     const place = (id: string) => ({ z }: Board) => {
       const [zone, there] = Object.entries(z).find(([, items]) => items.includes(id))!;
       return zone === "tray" ? zone : `${zone} ${there.indexOf(id)}`;
     };
-    return { looks, places: items.map(({ id }) => held(screen, id).map(place(id)).join(", ")) };
+    return { tray, looks, places: items.map(({ id }) => held(screen, id).map(place(id)).join(", ")) };
   });
 }
 

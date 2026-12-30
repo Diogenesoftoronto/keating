@@ -74,7 +74,7 @@ async fn a_task_is_found_again_from_the_day_it_was_given_to_the_answer_of_the_tu
     // Notes and words that were not handed in.
     let draft = json!({ "submission": "At noon it was high", "notes": {}, "savedAt": time::format(NOW + 5).unwrap() });
     let name = keep::task_draft_key(&document.id, "watch", None);
-    store.activities().set(&name, &draft.to_string()).await.unwrap();
+    store.tasks().put(&name, &draft).await.unwrap();
     let task = only(&store).await;
     assert_eq!((task.status, task.draft.unwrap().submission.as_str()), (Status::InProgress, "At noon it was high"));
 

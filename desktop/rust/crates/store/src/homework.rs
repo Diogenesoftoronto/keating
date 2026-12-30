@@ -1,14 +1,13 @@
 //! The work that lessons gave the learner, and the plans that they follow, gathered from everywhere they leave a trace.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use keating_contracts::{
     activity::{
         Deed,
-        keep::{read_handed_in, task_draft_key, task_key},
+        keep::{TaskDraft, read_handed_in, task_draft_key, task_key},
     },
     document::{Document, Node, Task},
-    json,
     learning::{
         homework::{self, Assignment, Evidence, Said},
         plans::{self, Plan},
@@ -18,6 +17,7 @@ use keating_contracts::{
 };
 use keating_core::failure::{Failure, Result};
 use serde::Deserialize as _;
+use serde_json::Value;
 
 use crate::{Store, join_all, shown::Shown};
 
@@ -29,8 +29,8 @@ impl Store {
     /// Every task that the learner was given in a lesson that is still there, and where it stands. What needs them
     /// first comes first. `local` reads the times that a tutor wrote as the learner's own.
     pub async fn homework(&self, local: LocalClock) -> Result<Vec<Assignment>> {
-        let reading = self.shown("task", local).await?.into_iter().map(|shown| self.evidence(shown));
-        let evidence = join_all(reading.collect()).await.into_iter().collect::<Result<Vec<_>>>()?;
+        let (shown, saved) = tokio::try_join!(self.shown("task", local), async { self.tasks().all().await })?;
+        let evidence: Vec<_> = shown.into_iter().map(|shown| evidence(shown, &saved)).collect();
         let was_handed_in = |entry: &&Evidence| {
             let is_work = |deed: &Deed| matches!(deed, Deed::SubmitTask(_));
             !entry.handed_in.is_empty()
@@ -68,29 +68,25 @@ impl Store {
         };
         Ok(plans::newest(shown.into_iter().map(plan).collect()))
     }
+}
 
-    /// What the learner has not handed in through the activity itself, or not handed in at all.
-    async fn evidence(&self, shown: Shown) -> Result<Evidence> {
-        let document = &shown.work.document;
-        let names = tasks(document)
-            .flat_map(|task| [task_key, task_draft_key].map(|key| key(&document.id, &task.id, task.round)));
-        let texts = self.activities().texts(names.collect::<Vec<_>>()).await?;
-        let read = |name: String| json::parse(texts.get(&name)?).ok();
-        let (mut handed_in, mut drafts) = (HashMap::new(), HashMap::new());
-        for task in tasks(document) {
-            let saved = read(task_key(&document.id, &task.id, task.round));
-            handed_in.extend(saved.and_then(|saved| Some((task.id.clone(), read_handed_in(&saved)?))));
-            let draft = read(task_draft_key(&document.id, &task.id, task.round));
-            drafts.extend(draft.and_then(|draft| Some((task.id.clone(), <_>::deserialize(&draft).ok()?))));
-        }
-        Ok(Evidence {
-            session: shown.session,
-            session_title: shown.title,
-            presented_at: shown.at,
-            work: shown.work,
-            handed_in,
-            drafts,
-        })
+/// What the learner has not handed in through the activity itself, or not handed in at all.
+fn evidence(shown: Shown, saved: &BTreeMap<String, Value>) -> Evidence {
+    let document = &shown.work.document;
+    let (mut handed_in, mut drafts) = (HashMap::new(), HashMap::new());
+    for task in tasks(document) {
+        let done = saved.get(&task_key(&document.id, &task.id, task.round)).and_then(read_handed_in);
+        handed_in.extend(done.map(|done| (task.id.clone(), done)));
+        let draft = saved.get(&task_draft_key(&document.id, &task.id, task.round));
+        drafts.extend(draft.and_then(|draft| Some((task.id.clone(), TaskDraft::deserialize(draft).ok()?))));
+    }
+    Evidence {
+        session: shown.session,
+        session_title: shown.title,
+        presented_at: shown.at,
+        work: shown.work,
+        handed_in,
+        drafts,
     }
 }
 

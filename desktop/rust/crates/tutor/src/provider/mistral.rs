@@ -10,7 +10,7 @@ use keating_contracts::{
 use keating_core::failure::Result;
 use serde_json::{Value, json};
 
-use super::{Protocol, Read, Request, cut, data, headers, history, said, url};
+use super::{Protocol, Read, Request, cut, data, headers, history, said, stopped, url};
 use crate::{answer::Answer, ask::Ask, hash::short_hash, size, sse};
 
 pub struct Conversations;
@@ -229,9 +229,7 @@ impl Read for Reader {
         }
         match answer.stop_reason() {
             StopReason::Pending => Err("Mistral stream ended without a finish reason".to_owned()),
-            StopReason::Error => {
-                Err(format!("Provider stopped with: {}", answer.message().get("rawStopReason").as_str().unwrap_or("?")))
-            }
+            StopReason::Error => Err(stopped(answer)),
             _ => Ok(()),
         }
     }

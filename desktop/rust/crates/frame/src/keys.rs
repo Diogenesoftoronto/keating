@@ -7,10 +7,11 @@ use keating_contracts::model::Model;
 use keating_core::{
     credentials::Persistence,
     failure::{Failure, Result, told},
+    folders::DataFolder,
 };
 use keating_store::{Store, providers::Provider};
 use keating_tutor::{
-    models,
+    models::{self, News},
     network::{Direct, Key, Patience},
     notorganic::{self, Account, Place},
 };
@@ -35,11 +36,11 @@ pub struct Connected {
 
 impl Services {
     /// The tutor asks the providers themselves, with the learner's keys and account.
-    pub fn new(store: &Store) -> Result<Self> {
-        Self::at(Place::default(), store)
+    pub fn new(store: &Store, data: &DataFolder) -> Result<Self> {
+        Ok(Self { news: Some(Arc::new(News::new(data.path()))), ..Self::at(Place::default(), store)? })
     }
 
-    /// The same with Not Organic at another place, for tests.
+    /// The same with Not Organic at another place, for tests. Nobody asks for new models there.
     pub fn at(place: Place, store: &Store) -> Result<Self> {
         let account = Account::at(place, Arc::new(store.clone()))?;
         let direct = Direct::new(Arc::new(store.clone()), Patience::default())?;
@@ -97,9 +98,19 @@ pub fn sign_out(cx: &mut App) -> Task<Result<()>> {
 /// Reads again who is connected, and draws what depends on it. The task is done when that is said which is known on
 /// this computer. Who has to be asked for their models comes later: a server that is off can take its time.
 pub(crate) fn refresh(cx: &mut App) -> Task<Result<()>> {
-    let (store, account) = (cx.keating().store.clone(), cx.keating().account.clone());
+    let number = cx.update_global(|keating: &mut Keating, _| {
+        keating.readings += 1;
+        keating.readings
+    });
+    let is_last = move |cx: &App| cx.keating().readings == number;
+    let keating = cx.keating();
+    let (store, account, news) = (keating.store.clone(), keating.account.clone(), keating.news.clone());
     let reading = work(
         async move {
+            // The learner's own model can be one that is newer than the app.
+            if let Some(news) = news {
+                news.restore().await;
+            }
             store.ready().await?;
             let (keys, servers) = tokio::try_join!(store.keys().ids(), store.providers().all())?;
             let account = match account {
@@ -126,10 +137,18 @@ pub(crate) fn refresh(cx: &mut App) -> Task<Result<()>> {
             keeps_keys,
         };
         cx.update(|cx| {
+            if !is_last(cx) {
+                return;
+            }
             let asking = connected.is_asking.then(|| ask(connected.clone(), servers, account, cx));
             // What was still being asked before this is out of date.
             cx.update_global(|keating: &mut Keating, _| keating.asking = asking);
+            // An account and a learner's own server say themselves which models they have.
+            let has_own_key = connected.keys.iter().any(|name| models::provider(name).is_some());
             set(connected, cx);
+            if has_own_key {
+                crate::models::refresh(false, cx).detach();
+            }
         });
         Ok(())
     })

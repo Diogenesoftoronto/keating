@@ -15,6 +15,7 @@ pub mod keyring;
 pub mod links;
 pub mod oauth;
 pub mod offline;
+pub mod picture;
 mod random;
 pub mod safe_storage;
 pub mod tree;

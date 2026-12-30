@@ -8,15 +8,15 @@
 use std::{collections::BTreeMap, time::Duration};
 
 use gpui::{
-    AnyElement, AppContext as _, Context, Entity, IntoElement, Render, Role, SharedString, Subscription, Task,
-    WeakEntity, Window,
+    AnyElement, AppContext as _, Context, Entity, ExternalPaths, IntoElement, Render, Role, SharedString, Subscription,
+    Task, WeakEntity, Window,
     component::input::{InputEvent, InputState, TextareaState},
     div,
     prelude::*,
     relative,
 };
 use keating_contracts::{
-    activity::{Deed, TaskWork, Work, keep},
+    activity::{Deed, TaskWork, Work, keep::TaskDraft},
     document::task::{SubmissionFormat, TaskItem, TaskKind},
     learning::homework::{self, Assignment},
 };
@@ -29,6 +29,7 @@ use keating_kit::{
 use crate::{
     SCREEN,
     assignments::{Names, facts, facts_row, names},
+    attached::{Attached, FilesChanged, links},
     behind::{Behind, BehindEvent},
     card_text::tutor_text,
     desk::Desk,
@@ -51,6 +52,7 @@ pub struct AssignmentView {
     line: Entity<InputState>,
     /// Notes on the steps, by the names of the steps. Only those that the learner opened.
     notes: BTreeMap<String, Entity<InputState>>,
+    files: Entity<Attached>,
     /// There is something in the fields that is not saved yet.
     is_changed: bool,
     saved_at: Option<i64>,
@@ -75,6 +77,9 @@ impl AssignmentView {
         ];
         watching.push(cx.subscribe(&lines, |this, _, event: &InputEvent, cx| this.written(event, cx)));
         watching.push(cx.subscribe(&line, |this, _, event: &InputEvent, cx| this.written(event, cx)));
+        let files = cx.new(|_| Attached::default());
+        watching.push(cx.observe(&files, |_, _, cx| cx.notify()));
+        watching.push(cx.subscribe(&files, |this, _, _: &FilesChanged, cx| this.changed(cx)));
         // The answer of the tutor arrives in the lesson, which is saved then.
         let mut list = cx.keating().store.sessions().list();
         let sessions = cx.spawn(async move |this: WeakEntity<Self>, cx| {
@@ -93,6 +98,7 @@ impl AssignmentView {
             lines,
             line,
             notes: BTreeMap::new(),
+            files,
             is_changed: false,
             saved_at: None,
             is_handing_in: false,
@@ -134,6 +140,7 @@ impl AssignmentView {
         for (item, note) in draft.notes {
             self.open_note(&item, note, window, cx);
         }
+        self.files.update(cx, |files, cx| files.show(draft.attachments, cx));
         self.is_changed = false;
         let behind = cx.new(|cx| Behind::new(&entry.session, entry.work.document.id.clone(), GONE, cx));
         self._watching.push(cx.observe(&behind, |_, _, cx| cx.notify()));
@@ -145,7 +152,6 @@ impl AssignmentView {
         match event {
             BehindEvent::Kept if self.is_handing_in => {
                 self.is_handing_in = false;
-                self.keep_copy(cx);
             }
             BehindEvent::Refused => self.is_handing_in = false,
             _ => {}
@@ -154,23 +160,13 @@ impl AssignmentView {
         cx.notify();
     }
 
-    /// The web app keeps handed-in work under a name of its own as well. An activity that is forgotten with its lesson
-    /// has it only there.
-    fn keep_copy(&self, cx: &gpui::App) {
-        let Some(entry) = self.entry(cx) else { return };
-        let Some(work) = self.lesson_work(cx) else { return };
-        let receipt = work.done(&entry.task.id, |deed| matches!(deed, Deed::SubmitTask(_)));
-        if let Some((Deed::SubmitTask(done), at)) = receipt.map(|receipt| (&receipt.action.deed, &receipt.created_at)) {
-            let name = keep::task_key(&entry.work.document.id, &entry.task.id, entry.task.round);
-            let copy = keep::handed_in(&entry.task.id, done, at).to_string();
-            drop(cx.keating().store.activities().set(&name, &copy));
+    fn written(&mut self, event: &InputEvent, cx: &mut Context<Self>) {
+        if matches!(event, InputEvent::Change) {
+            self.changed(cx);
         }
     }
 
-    fn written(&mut self, event: &InputEvent, cx: &mut Context<Self>) {
-        if !matches!(event, InputEvent::Change) {
-            return;
-        }
+    fn changed(&mut self, cx: &mut Context<Self>) {
         (self.is_changed, self.saved_at) = (true, None);
         self._saving = Some(cx.spawn(async move |this: WeakEntity<Self>, cx| {
             cx.background_executor().timer(PAUSE).await;
@@ -189,14 +185,15 @@ impl AssignmentView {
         let Some(entry) = self.entry(cx).filter(|entry| self.is_changed && entry.handed_in.is_none()) else { return };
         let now = self.desk.read(cx).now.max(cx.keating().store.learning().now());
         let notes = self.notes.iter().map(|(item, note)| (item.clone(), note.read(cx).value().to_string()));
-        let draft = keep::TaskDraft {
+        let draft = TaskDraft {
             submission: self.submission(entry, cx),
             notes: notes.collect(),
-            saved_at: keating_contracts::time::format(now).unwrap_or_default(),
+            attachments: self.files.read(cx).list().to_vec(),
+            ..TaskDraft::default()
         };
-        let name = keep::task_draft_key(&entry.work.document.id, &entry.task.id, entry.task.round);
         // A draft that the disk refuses is kept in memory and tried again, and the window says so.
-        drop(cx.keating().store.activities().set(&name, &serde_json::json!(draft).to_string()));
+        let task = &entry.task;
+        drop(cx.keating().store.tasks().keep(&entry.work.document.id, &task.id, task.round, draft));
         (self.is_changed, self.saved_at) = (false, Some(now));
         self.desk.update(cx, |desk, cx| desk.read_again(cx));
     }
@@ -229,9 +226,11 @@ impl AssignmentView {
         let Some(entry) = self.entry(cx) else { return };
         let (submission, verb) = (self.submission(entry, cx).trim().to_owned(), names(entry.task.kind).verb);
         let (round, sentence) = (entry.task.round, format!("{verb}: {}", entry.task.title));
-        if !submission.is_empty() && !self.is_handing_in {
+        let files = self.files.read(cx).list().to_vec();
+        if !(submission.is_empty() && files.is_empty()) && !self.is_handing_in {
             self.is_handing_in = true;
-            self.act(Deed::SubmitTask(TaskWork { submission, attachments: None, round }), sentence, cx);
+            let attachments = (!files.is_empty()).then_some(files);
+            self.act(Deed::SubmitTask(TaskWork { submission, attachments, round }), sentence, cx);
         }
     }
 
@@ -339,7 +338,9 @@ impl AssignmentView {
                       lesson for the same task in words.";
             return Some(panel.child(words(no)).child(self.to_lesson(entry, false)).into_any_element());
         }
-        let is_ready = self.lesson_work(cx).is_some() && !self.is_handing_in;
+        let files = self.files.read(cx);
+        let is_ready = self.lesson_work(cx).is_some() && !self.is_handing_in && !files.is_busy();
+        let is_empty = files.list().is_empty();
         let written = self.submission(entry, cx);
         let count = written.split_whitespace().count();
         let target = wanted.target_words.map(|target| format!("{count} of about {target} words"));
@@ -349,23 +350,28 @@ impl AssignmentView {
             _ => text_area(label, &self.lines),
         };
         let paper = match (&wanted.capture, wanted.format) {
-            (Some(_), _) => Some("Record it with a program of your own, and write here what you noticed."),
-            (None, SubmissionFormat::Text) if entry.task.kind != TaskKind::Draft => {
-                Some("Worked on paper? Write down what you did, so that your tutor can answer it.")
-            }
+            (Some(_), _) => Some(
+                "Record it with a program of your own and attach the file. The tutor only sees its name, so write here what \
+                          you noticed.",
+            ),
+            (None, SubmissionFormat::Text) if entry.task.kind != TaskKind::Draft => Some(
+                "Worked on paper? Attach a photo or scan of your pages. The file is kept with your submission, but \
+                     the tutor only sees its name, so add a line above about what you did.",
+            ),
             _ => None,
         };
         let saved = self.saved_at.map(|at| format!("Draft saved {}", time_of_day(at)));
         let submit = button("hand-in", if self.is_handing_in { "Saving…" } else { names.verb })
             .primary()
             .glyph(names.submit_glyph)
-            .disabled(!is_ready || entry.is_not_yet_open || written.trim().is_empty())
+            .disabled(!is_ready || entry.is_not_yet_open || (is_empty && written.trim().is_empty()))
             .on_click(cx.listener(|this, _, _, cx| this.hand_in(cx)));
         Some(
             panel
                 .child(field.disabled(self.is_handing_in))
                 .children(target.map(|target| hint(target, cx)))
                 .children(paper.map(|paper| hint(paper, cx)))
+                .child(self.files.clone())
                 .children(self.trouble(cx).map(|trouble| warning(trouble, cx)))
                 .child(div().flex().items_center().gap(rem(0.5)).child(submit).children(saved.map(|saved| {
                     named("draft-saved", Role::Status, saved.clone())
@@ -379,12 +385,10 @@ impl AssignmentView {
 
     fn handed_in(&self, entry: &Assignment, handed_in: &homework::HandedIn, cx: &Context<Self>) -> Vec<AnyElement> {
         let of = cx.colours();
-        let files = handed_in.attachments.iter().map(|file| file.name.as_str()).collect::<Vec<_>>().join(", ");
-        let mut parts = vec![
-            section(Glyph::Doc, "You handed in", Some(day_and_time(handed_in.submitted_at)), cx).into_any_element(),
-            quoted(&handed_in.text, cx).into_any_element(),
-        ];
-        parts.extend((!files.is_empty()).then(|| hint(format!("Attached: {files}"), cx).into_any_element()));
+        let when = Some(day_and_time(handed_in.submitted_at));
+        let mut parts = vec![section(Glyph::Doc, "You handed in", when, cx).into_any_element()];
+        parts.extend((!handed_in.text.is_empty()).then(|| quoted(&handed_in.text, cx).into_any_element()));
+        parts.extend(links("handed-in files", &handed_in.attachments, &self.desk).map(IntoElement::into_any_element));
         match &entry.feedback {
             Some(feedback) => {
                 parts.push(
@@ -449,7 +453,8 @@ impl AssignmentView {
             let inside = is_open.then(|| {
                 let work = round.handed_in.as_ref().map(|work| {
                     let when = format!("You handed in, {}", day_and_time(work.submitted_at));
-                    div().child(hint(when, cx)).child(quoted(&work.text, cx))
+                    let files = links(&format!("files of round {index}"), &work.attachments, &self.desk);
+                    div().child(hint(when, cx)).child(quoted(&work.text, cx)).children(files)
                 });
                 let reply = round.feedback.as_ref().map(|reply| {
                     let when = format!("Tutor's reply, {}", day_and_time(reply.at));
@@ -566,6 +571,9 @@ impl Render for AssignmentView {
             icon_button("back", Glyph::Left, "Back to what is coming up")
                 .on_click(|_, window, cx| leave(Place::new(SCREEN.path, ""), window, cx)),
         );
+        let takes_files = entry.as_ref().is_some_and(|entry| {
+            entry.handed_in.is_none() && entry.task.diagram.is_none() && entry.task.submission.is_some()
+        });
         let page = parts::page(&format!("assignment {}", self.key), &self.desk, cx).for_reading();
         let page = match (parts::not_read(&self.desk, cx), entry) {
             (Some(waiting), _) => page.child(waiting),
@@ -584,6 +592,12 @@ impl Render for AssignmentView {
                 page.child(brief).children(earlier).children(work).children(trouble)
             }
         };
-        div().size_full().flex().flex_col().child(bar).child(page).children(parts::notice(&self.desk, cx))
+        let files = self.files.clone();
+        let whole = div().size_full().flex().flex_col().child(bar).child(page).when(takes_files, |this| {
+            this.on_drop(move |dropped: &ExternalPaths, _, cx| {
+                files.update(cx, |files, cx| files.add(dropped.paths().to_vec(), cx));
+            })
+        });
+        whole.children(parts::notice(&self.desk, cx))
     }
 }

@@ -194,10 +194,6 @@ fn submission(evidence: &Evidence, task: &Task) -> Option<HandedIn> {
     })
 }
 
-fn has_content(draft: &TaskDraft) -> bool {
-    !is_blank(&draft.submission) || draft.notes.values().any(|note| !is_blank(note))
-}
-
 fn project(evidence: &Evidence, task: &Task, said: &[Said], now: i64) -> Assignment {
     let items = task.items.as_deref().unwrap_or_default();
     let is_done = |item: &str| {
@@ -216,7 +212,7 @@ fn project(evidence: &Evidence, task: &Task, said: &[Said], now: i64) -> Assignm
         said.iter().filter(|said| said.at > handed_in.submitted_at && !is_blank(&said.text)).min_by_key(|said| said.at)
     });
     let kept = evidence.drafts.get(&task.id);
-    let draft = kept.filter(|draft| handed_in.is_none() && has_content(draft));
+    let draft = kept.filter(|draft| handed_in.is_none() && !draft.is_blank());
     let wants_work = task.submission.as_ref().is_some_and(|wanted| wanted.format != SubmissionFormat::None);
     let status = match () {
         () if feedback.is_some() => Status::FeedbackReceived,

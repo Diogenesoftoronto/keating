@@ -31,3 +31,4 @@ zip = { version = "9.10.1", default-features = false, features = ["deflate-flate
 
 [dev-dependencies]
 keating-screen-review = { path = ".", features = ["driver"] }
+tempfile.workspace = true

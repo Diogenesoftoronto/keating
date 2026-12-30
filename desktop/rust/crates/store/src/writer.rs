@@ -4,7 +4,7 @@
 
 use std::{
     borrow::Cow,
-    collections::VecDeque,
+    collections::{HashMap, VecDeque},
     mem,
     path::{Path, PathBuf},
     pin::Pin,
@@ -152,9 +152,32 @@ struct Queue {
     /// On its way to the disk.
     writing: Vec<Batch>,
     waiting: VecDeque<Batch>,
+    /// How many changes were handed in for each store.
+    counts: HashMap<Cow<'static, str>, u64>,
 }
 
 impl Queue {
+    fn count(&self, store: &str) -> u64 {
+        self.counts.get(store).copied().unwrap_or_default()
+    }
+
+    /// Takes changes that belong together. More than the host takes at once is written one part after the other.
+    fn hand_in(&mut self, changes: Vec<Change>) -> Saving {
+        let (reply, saving) = Saving::new();
+        let (mut part, mut size) = (Vec::new(), 0);
+        for change in changes {
+            *self.counts.entry(change.store.clone()).or_default() += 1;
+            size += change.size();
+            if size > MAX_BATCH {
+                size = change.size();
+                self.push(Batch { changes: mem::take(&mut part), done: Vec::new() });
+            }
+            part.push(change);
+        }
+        self.push(Batch { changes: part, done: vec![reply] });
+        saving
+    }
+
     fn push(&mut self, mut batch: Batch) {
         self.waiting.retain_mut(|earlier| {
             let is_replaced = earlier.is_replaced_by(&batch);
@@ -240,23 +263,35 @@ impl Writer {
         Self(writer)
     }
 
-    /// Hands in changes that belong together. Their order is that of these
-    /// calls. More than the host takes at once is written one part after the other.
+    /// Hands in changes that belong together. Their order is that of these calls.
     pub fn write(&self, changes: Vec<Change>) -> Saving {
-        let (reply, saving) = Saving::new();
-        let mut queue = lock(&self.0.queue);
-        let (mut part, mut size) = (Vec::new(), 0);
-        for change in changes {
-            size += change.size();
-            if size > MAX_BATCH {
-                size = change.size();
-                queue.push(Batch { changes: mem::take(&mut part), done: Vec::new() });
-            }
-            part.push(change);
-        }
-        queue.push(Batch { changes: part, done: vec![reply] });
+        let saving = lock(&self.0.queue).hand_in(changes);
         self.0.signals.news.notify_one();
         saving
+    }
+
+    /// Changes something by what an entry holds now. `change` is asked again
+    /// when the learner did something in the same store in the meantime, and
+    /// this gives nothing when it finds nothing to change.
+    pub(crate) async fn change<T: DeserializeOwned>(
+        &self,
+        store: &str,
+        key: &str,
+        change: impl Fn(Option<T>) -> Result<Vec<Change>>,
+    ) -> Result<Option<Saving>> {
+        loop {
+            let before = lock(&self.0.queue).count(store);
+            let changes = change(self.read(store, key).await?)?;
+            if changes.is_empty() {
+                return Ok(None);
+            }
+            let mut queue = lock(&self.0.queue);
+            if queue.count(store) == before {
+                let saving = queue.hand_in(changes);
+                self.0.signals.news.notify_one();
+                return Ok(Some(saving));
+            }
+        }
     }
 
     /// Waits until everything that was handed in is on the disk. It does not
@@ -426,5 +461,24 @@ mod tests {
         for mut reply in replies {
             assert_eq!(reply.try_recv(), Ok(Err(told("The disk is full."))));
         }
+    }
+
+    #[cfg(feature = "fake")]
+    #[tokio::test]
+    async fn a_change_is_asked_again_when_the_entry_changed_in_the_meantime() {
+        let folder = tempfile::tempdir().unwrap();
+        let store = crate::fake::open(folder.path());
+        let (writer, seen) = (&store.0.writer, std::cell::RefCell::new(Vec::new()));
+        let add = |known: Option<u32>| {
+            seen.borrow_mut().push(known);
+            Ok(vec![Change::put("s", "a", &(known.unwrap_or_default() + 10))?])
+        };
+        // The first one reads while the second one writes.
+        let (added, _) = tokio::join!(writer.change("s", "a", add), async {
+            drop(writer.write(vec![Change::put("s", "a", &1).unwrap()]));
+        });
+        added.unwrap().unwrap().await.unwrap();
+        assert_eq!((seen.take(), writer.read("s", "a").await), (vec![None, Some(1)], Ok(Some(11))));
+        assert!(writer.change("s", "a", |_: Option<u32>| Ok(Vec::new())).await.unwrap().is_none());
     }
 }

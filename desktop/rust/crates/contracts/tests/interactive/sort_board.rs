@@ -4,7 +4,7 @@ use keating_cases::{gives, hold};
 use keating_contracts::interactive::sort_board::{Layout, Place, SortBoard, SortRun};
 use serde_json::{Map, Value, json};
 
-use crate::{accepted, changes_in};
+use crate::{accepted, changes_in, ids};
 
 struct Game {
     run: SortRun,
@@ -14,10 +14,6 @@ struct Game {
     zones: Vec<String>,
     said: String,
     shared: Value,
-}
-
-fn ids(list: &Value) -> Vec<String> {
-    list.as_array().unwrap().iter().map(|item| item["id"].as_str().unwrap().to_owned()).collect()
 }
 
 impl Game {
@@ -83,6 +79,7 @@ impl Game {
             "count": run.count(),
             "hint": run.hint(),
             "said": self.said,
+            "check": (!run.is_checked()).then(|| run.check_label()),
             "zones": zones.map(|(zone, name)| (name.clone(), ids(run.zone(zone)))).collect::<BTreeMap<_, _>>(),
             "unsure": ids(&every.clone().filter(|item| run.is_unsure(*item)).collect::<Vec<_>>()),
             "names": every.map(|item| run.name(item)).collect::<Vec<_>>(),
@@ -109,7 +106,7 @@ fn played(config: &Map<String, Value>, steps: &[Value]) -> Value {
         game.look()
     });
     let looks = changes_in(iter::once(first).chain(looks));
-    json!({"looks": looks, "places": (0..game.items.len()).map(|item| game.places(item)).collect::<Vec<_>>()})
+    json!({"tray": game.run.tray_title(), "looks": looks, "places": (0..game.items.len()).map(|item| game.places(item)).collect::<Vec<_>>()})
 }
 
 #[test]

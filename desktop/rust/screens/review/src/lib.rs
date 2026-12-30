@@ -3,6 +3,7 @@
 
 mod assignment;
 mod assignments;
+mod attached;
 mod behind;
 mod board;
 mod bookmarks;

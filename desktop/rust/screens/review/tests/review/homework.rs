@@ -13,6 +13,7 @@ use keating_contracts::{
 };
 use keating_frame::{
     ActiveKeating as _, Place,
+    files::Chosen,
     stage::{Line, Play, Theatre, last_answer},
 };
 use keating_tutor::answers::Step;
@@ -43,12 +44,12 @@ fn harbour(due: i64) -> String {
     gives("harbour", &task)
 }
 
-fn said(role: &str, text: &str, at: i64) -> Value {
+pub fn said(role: &str, text: &str, at: i64) -> Value {
     json!({ "role": role, "content": [{ "type": "text", "text": text }], "timestamp": at })
 }
 
 /// Puts a lesson into the store, with the records that it leaves of its tasks.
-fn put_lesson(theatre: &mut Theatre, id: &str, title: &str, messages: &[Value]) -> Vec<Value> {
+pub fn put_lesson(theatre: &mut Theatre, id: &str, title: &str, messages: &[Value]) -> Vec<Value> {
     let at = |message: &Value| message["timestamp"].as_i64().unwrap();
     let mut records = Vec::new();
     for (index, message) in messages.iter().enumerate().filter(|(_, message)| message["role"] == "assistant") {
@@ -72,7 +73,7 @@ fn put_lesson(theatre: &mut Theatre, id: &str, title: &str, messages: &[Value]) 
 }
 
 /// The tutor hears of every step. This is what it says to each of them.
-fn answer(step: &Step) -> Line {
+pub fn answer(step: &Step) -> Line {
     let heard: String = step.messages.last().into_iter().flat_map(Message::texts).collect();
     Line::Say(if heard.contains("submit-task") {
         "You saw it: **high at noon, low at six**. What would you expect at midnight?"
@@ -112,12 +113,12 @@ fn homework() -> Theatre {
         attachments: None,
         round: Some(1.0),
     };
-    let copy = keep::handed_in("essay", &work, &time::format(NOW - 8 * DAY).unwrap()).to_string();
+    let copy = keep::handed_in("essay", &work, &time::format(NOW - 8 * DAY).unwrap());
     let name = keep::task_key(records[0]["documentId"].as_str().unwrap(), "essay", Some(1.0));
     theatre.memory.set(
-        "local-storage/activities",
+        "keating-submissions/tasks",
         &name,
-        json!({ "id": name, "text": copy, "changedAt": NOW - 8 * DAY }),
+        json!({ "id": name, "value": copy, "changedAt": NOW - 8 * DAY }),
     );
     theatre
 }
@@ -155,6 +156,21 @@ fn a_task_is_done_step_by_step_handed_in_and_answered() {
     theatre.studio.write(&stage, "At noon the water stood at 3.1 m, at six at 0.4 m.");
     theatre.studio.wait(&stage, Duration::from_secs(1));
     sees(&mut theatre, &stage, "Draft saved");
+
+    // A file goes with the work, and one that was chosen by mistake is taken out again.
+    let files = tempfile::tempdir().unwrap();
+    let [photo, wrong] = ["harbour.png", "wrong.txt"].map(|name| files.path().join(name));
+    std::fs::write(&photo, vec![7; 40_000]).unwrap();
+    std::fs::write(&wrong, "Nothing").unwrap();
+    theatre.studio.cx.update(|cx| cx.set_global(Chosen([Some(photo), Some(wrong)].into())));
+    theatre.studio.click(&stage, "Attach files");
+    sees(&mut theatre, &stage, "harbour.png, 40 KB");
+    theatre.until(&stage, "the first file", |window, _| is_enabled(window, "Attach files"));
+    theatre.studio.click(&stage, "Attach files");
+    sees(&mut theatre, &stage, "Attached files: 2 files");
+    theatre.until(&stage, "the second file", |window, _| is_enabled(window, "Remove wrong.txt"));
+    theatre.studio.click(&stage, "Remove wrong.txt");
+    sees(&mut theatre, &stage, "Attached files: 1 file");
     theatre.studio.photograph_both(&stage, "review-31-assignment");
 
     // What is written stays when the learner looks at something else, also in the moment before it is saved.
@@ -179,6 +195,11 @@ fn a_task_is_done_step_by_step_handed_in_and_answered() {
         window.elements().iter().filter_map(|element| element.label()).any(|label| label.contains("midnight"))
     });
     theatre.studio.photograph_both(&stage, "review-32-answered");
+    let copy = files.path().join("copy.png");
+    theatre.studio.cx.update(|cx| cx.set_global(Chosen([Some(copy.clone())].into())));
+    theatre.studio.click(&stage, "Save a copy of harbour.png");
+    sees(&mut theatre, &stage, "harbour.png is saved as");
+    assert_eq!(std::fs::read(copy).unwrap().len(), 40_000);
     let lesson = theatre.memory.get("sessions", "tides").unwrap();
     let told = lesson["messages"].to_string();
     assert!(told.contains("Submit assignment: Watch the water") && told.contains("The Moon had moved on."), "{told}");
