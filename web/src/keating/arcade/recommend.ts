@@ -60,13 +60,16 @@ const MISSED: Record<GameSkill, string> = {
   ordering: "steps in order", discrimination: "telling right from nearly right", recall: "bringing back a term", transfer: "using an idea somewhere new",
 };
 
+/** What the lesson of this page is called: it is played on where it was taught. */
+export const lessonName = (lesson: GameContent | null) => lesson?.origin === "repository" ? "This repository" : lesson?.origin === "paper" ? "This paper" : "This chat";
+
 function reasonFor(id: ArcadeGameId, situation: ArcadeSituation, has: string): string {
   const [skill] = [...gameInfo(id).trains].sort((a, b) => {
     const miss = (item: GameSkill) => { const { right, missed } = skillRecord(situation.mastery, item); return missed / Math.max(1, right + missed); };
     return miss(b) - miss(a);
   });
   const { right, missed } = skillRecord(situation.mastery, skill);
-  const here = situation.lesson?.origin === "repository" ? "This repository" : "This chat";
+  const here = lessonName(situation.lesson);
   if (missed >= 1.5 && missed >= right * 0.5) return `${here} has ${has}, and ${MISSED[skill]} is what you have missed most lately.`;
   if (right + missed < 1) return `${here} has ${has}, and you have not tried ${id === "trace" ? "putting them in order" : id === "misprint" ? "telling the true ones from the wrong ones" : "playing them"} yet.`;
   return `${here} has ${has}.`;

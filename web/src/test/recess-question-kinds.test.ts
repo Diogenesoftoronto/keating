@@ -255,3 +255,9 @@ test("the analysis is memoised but every caller gets its own copy", () => {
   for (let i = 0; i < 50; i++) analyzeRecessLesson(cells);
   expect(performance.now() - start).toBeLessThan(250);
 });
+
+test("a word from the sentence and a word from a quoted phrase never make a term together", () => {
+  const options = recessQuestionCandidates(greetings).flatMap(item => item.a.map(answer => recessPlainText(answer).toLowerCase()));
+  expect(options).toContain("buenas noches");
+  expect(options.filter(option => /^(?:night buenas|say buenos)/.test(option))).toEqual([]);
+});

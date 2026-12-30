@@ -41,14 +41,13 @@ function Drawing({ pdf, page: { number, turned }, area, scale, label }: { pdf: P
 	</span>;
 }
 
-/** A figure, a table or a formula as the paper prints it. A press shows it larger. */
-export function Picture({ pdf, page, area, name, text }: { pdf: PdfPages; page: PaperPage; area: Box; name?: string; text?: string }) {
+/** A figure, a table or a formula as the paper prints it. A press shows it larger. `formula` is what the file gives as its letters, which is seldom all of it. */
+export function Picture({ pdf, page, area, name, formula }: { pdf: PdfPages; page: PaperPage; area: Box; name?: string; formula?: string }) {
 	const [open, setOpen] = useState(false);
-	const label = name ? `${name}, on page ${page.number}` : text ? `Formula: ${text}` : `Picture on page ${page.number}`;
+	const label = name ? `${name}, on page ${page.number}` : formula !== undefined ? `Formula on page ${page.number}${formula && `. Its letters, as far as the file has them: ${formula}`}` : `Picture on page ${page.number}`;
 	const drawing = (scale: number) => <Drawing pdf={pdf} page={page} area={area} scale={scale} label={label} />;
-	if (!name && text) return <span className="pp-picture" data-formula="">{drawing(SCALE * .8)}</span>;
 	return <>
-		<button type="button" className="pp-picture" aria-label={`Show ${name ?? "this picture"} larger`} onClick={() => setOpen(true)}>{drawing(SCALE)}</button>
+		<button type="button" className="pp-picture" data-formula={formula === undefined ? undefined : ""} aria-label={formula === undefined ? `Show ${name ?? "this picture"} larger` : `${label}. Show it larger`} onClick={() => setOpen(true)}>{drawing(formula === undefined ? SCALE : SCALE * .8)}</button>
 		{open && <Sheet open className="pp-larger" title={name ?? `Page ${page.number}`} onClose={() => setOpen(false)}>{drawing(Math.max(SCALE, Math.min(4, (window.innerWidth - 80) / area.width)))}</Sheet>}
 	</>;
 }

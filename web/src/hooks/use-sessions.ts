@@ -4,8 +4,7 @@ import { keatingStorage, sessions, updateSessionTitle } from "./keating-storage"
 import { sessionSearchText } from "./session-metadata";
 import type { SessionData, SessionMetadata } from "../types/session";
 import { buildSessionTree, type SessionTreeNode } from "../components/session-tree";
-import { clearDeletedChats } from "../keating/deleted-chats";
-import { deleteCheckpoint } from "../keating/flue/persistence";
+import { clearDeletedChats, hiddenCopiesOf } from "../keating/deleted-chats";
 import {
 	type ArtifactHero,
 	buildArtifactHeroMap,
@@ -44,9 +43,9 @@ export function notifySessionsChanged() {
 
 /** Delete primary session data, then what other stores kept from it, and notify UIs. */
 export async function deleteSavedSession(id: string): Promise<void> {
-	await sessions.deleteSession(id);
-	await deleteCheckpoint(id).catch(() => {});
-	await clearDeletedChats([id]);
+	const copies = hiddenCopiesOf(await sessions.getAllMetadata().catch(() => []) as SessionMetadata[], (parent) => parent === id);
+	for (const gone of [id, ...copies]) await sessions.deleteSession(gone);
+	await clearDeletedChats([id, ...copies]);
 	notifySessionsChanged();
 }
 

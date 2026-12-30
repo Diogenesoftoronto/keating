@@ -7,6 +7,7 @@ mod profile;
 use std::{collections::BTreeMap, fs, sync::Arc};
 
 use keating_contracts::{
+    activity::{Work, work},
     learning::words::Signal,
     message::{Message, Role},
     session::Session,
@@ -44,10 +45,14 @@ impl Learner {
 
     /// Puts the files there as the Electron app left them.
     fn electron(&self, state: &str) {
+        self.page("import.pack", state);
+    }
+
+    fn page(&self, pack: &str, state: &str) {
         for part in ["IndexedDB", "Local Storage"] {
             let _ = fs::remove_dir_all(self.folder.path().join(part));
         }
-        profile::unpack("import.pack", state, self.folder.path());
+        profile::unpack(pack, state, self.folder.path());
     }
 
     /// Starts the Rust app and waits until everything was taken over.
@@ -214,6 +219,42 @@ async fn what_was_done_here_stays() {
     assert_eq!(store.settings().text("theme").as_deref(), Some("light"));
     assert_eq!(store.settings().text("keating_ui_settings").as_deref(), Some(r#"{"fontFamily":"inter"}"#));
     assert_eq!(store.sessions().get("chat-picture").await, Ok(None));
+    store.close().await.unwrap();
+}
+
+/// `lessons.pack` was written by headless Chromium with the page's own `lesson-shelf.ts`.
+#[tokio::test]
+async fn a_lesson_that_the_page_saved_in_few_words_comes_along_whole() {
+    let learner = Learner::new();
+    learner.page("lessons.pack", "page");
+    let kept = |name: &str| learner.memory.get("local-storage/activities", name).map(|entry| entry["text"].clone());
+    let (store, imported) = learner.start().await;
+    assert_eq!((imported.settings, imported.unreadable), (4, 0));
+    // One was still in the page's local storage. The other had made room there.
+    for id in ["open", "moved"] {
+        let text = kept(&work::key(id)).unwrap();
+        let answers = Work::read(text.as_str().unwrap()).unwrap();
+        assert_eq!((answers.document.revision, answers.receipts().len(), answers.waiting().count()), (3, 3, 1));
+        assert_eq!(serde_json::from_str::<Value>(text.as_str().unwrap()).unwrap()["version"], 1);
+    }
+    assert_eq!(kept("keating:plan-revision-history:v1:moved").unwrap(), r#"{"version":1,"entries":[]}"#);
+    store.close().await.unwrap();
+
+    // Written out in full, an earlier state of a lesson is longer than all of it in few words.
+    let learner = Learner::new();
+    learner.page("lessons.pack", "page");
+    let mut earlier: Value = serde_json::from_str(kept(&work::key("open")).unwrap().as_str().unwrap()).unwrap();
+    let receipts = earlier["journal"]["receipts"].as_array_mut().unwrap();
+    receipts.pop();
+    let document = receipts[1]["result"]["resultingDocument"].clone();
+    earlier["document"] = document;
+    let earlier = earlier.to_string();
+    assert_eq!(Work::read(&earlier).unwrap().receipts().len(), 2);
+    let entry = json!({ "id": work::key("open"), "text": earlier, "changedAt": BEGIN });
+    learner.memory.set("local-storage/activities", &work::key("open"), entry);
+    let (store, _) = learner.start().await;
+    let text = learner.memory.get("local-storage/activities", &work::key("open")).unwrap();
+    assert_eq!(Work::read(text["text"].as_str().unwrap()).unwrap().receipts().len(), 3);
     store.close().await.unwrap();
 }
 

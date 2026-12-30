@@ -32,8 +32,9 @@ describe("a quiz covers its topic", () => {
     const cwd = await project();
     await updateLearnerState(learnerStatePath(cwd), (state) => recordQuizResult(state, "derivative", 4, 10));
     const timeline = await timelineArtifact(cwd);
-    expect(timeline.markdown).toContain("**Topics tracked:** 1");
-    expect(timeline.markdown).toMatch(/\*\*Derivative\*\* \(math\) \| today \|[^\n]*\| 40% \| 1 \|/);
+    expect(timeline.markdown).toContain("**Topics with a record:** 1");
+    expect(timeline.markdown).toMatch(/\*\*Derivative\*\* \(math\) \| today, [^|]+\| 40% \| 1 quiz, 10 questions \| perhaps 40% \|/);
+    expect(timeline.markdown).toContain("a guess, not a measurement");
     expect((await dueTopicsArtifact(cwd)).count).toBe(0);
   });
 
@@ -41,7 +42,7 @@ describe("a quiz covers its topic", () => {
     const cwd = await project({ quizResults: [quiz("derivative", 20, 0.2), quiz("derivative", 10, 0.7), quiz("Bayes Rule", 9, 0.1)] });
     const due = await dueTopicsArtifact(cwd);
     expect(due.count).toBe(2);
-    expect(due.markdown).toContain("Mastery at last review: 40%");
+    expect(due.markdown).toContain("Average then: 40%, from 2 quizzes, ");
     const { coveredTopics } = await loadLearnerState(learnerStatePath(cwd));
     expect(coveredTopics).toMatchObject([{ slug: "derivative", sessionCount: 2 }, { slug: "bayes-rule", sessionCount: 1 }]);
     expect(await loadLearnerContext(cwd)).toContain('"coveredTopics":[{"topic":"derivative"');
@@ -102,7 +103,7 @@ describe("a quiz finished in the terminal interface", () => {
     await submit(cwd, completed({ square: "2x", half: "2x", why: "Its slope is zero." }));
     const state = await loadLearnerState(learnerStatePath(cwd));
     expect(state.quizResults).toMatchObject([{ topic: "derivative", correct: 1, total: 2, score: 0.5 }]);
-    expect((await timelineArtifact(cwd)).markdown).toContain("| 50% | 1 |");
+    expect((await timelineArtifact(cwd)).markdown).toContain("| 50% | 1 quiz, 2 questions |");
   });
 
   test("counts once when the same submission is sent again", async () => {
@@ -141,9 +142,8 @@ describe("a reaction is not a grade", () => {
       recordFeedback(state, "derivative", "thumbs-up");
     });
     const { markdown } = await timelineArtifact(cwd);
-    expect(markdown).toContain("**Topics tracked:** 1");
-    expect(markdown).toMatch(/\*\*Derivative\*\* \(math\) \| today \| unknown \| not assessed \| 2 \|/);
-    expect(markdown).toContain("**Average retention:** unknown");
+    expect(markdown).toContain("**Topics with a record:** 1");
+    expect(markdown).toMatch(/\*\*Derivative\*\* \(math\) \| today, [^|]+\| nothing answered \| a reaction to a reply \| unknown \|/);
   });
 
   test("confusion comes up again until the learner says otherwise; a liked reply does not", async () => {
@@ -157,7 +157,7 @@ describe("a reaction is not a grade", () => {
   test("feedback on a quizzed topic leaves its score alone", async () => {
     const cwd = await project({ quizResults: [quiz("derivative", 0, 0.9)], feedback: [{ topic: "Derivative", signal: "thumbs-down", timestamp: daysAgo(0) }] });
     const { markdown } = await timelineArtifact(cwd);
-    expect(markdown).toContain("**Topics tracked:** 1");
+    expect(markdown).toContain("**Topics with a record:** 1");
     expect(markdown).toContain("| 90% |");
     expect(JSON.parse(await readFile(learnerStatePath(cwd), "utf8")).coveredTopics).toBeUndefined();
   });

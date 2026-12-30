@@ -22,11 +22,10 @@ import path from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import type { BrowserContext, Page, Route, TestInfo } from '@playwright/test';
 import { test, expect, HTTPS_GATEWAY } from '../fixtures/accounts';
+import { OUTPUT, POSTHOG_DIST } from '../fixtures/analytics-sdk';
 import { signIn } from '../fixtures/app';
 import { APP_URL } from '../fixtures/test';
 
-const OUTPUT = path.resolve(process.env.KEATING_E2E_OUTPUT ?? path.join(import.meta.dirname, '../../web/.output'));
-const POSTHOG_DIST = path.resolve(OUTPUT, '../node_modules/posthog-js/dist');
 const PH_TOKEN = 'phc_keating_e2e_fixture';
 const REMOTE_CONFIG = {
 	supportedCompression: ['gzip', 'gzip-js'],

@@ -4,12 +4,12 @@ import * as C from "./charts";
 import "./kit/kit.css";
 
 export default {title:"Design System/Charts",parameters:{layout:"padded"}} satisfies Meta;
-const feedback = [{label:"Confident",value:41},{label:"Confused",value:12,pattern:true},{label:"Off-track",value:5}];
+const feedback = [{label:"Helped",value:41},{label:"Confusing",value:12,pattern:true},{label:"Did not help",value:5}];
 const sessions = Array.from({length:28},(_,i) => ({label:"April "+(i+1),value:[0,1,0,2,1,3,4,0,0][i%9]}));
 const checks = [{label:"Citations",state:"ok"},{label:"Rubric coverage",state:"warn"},{label:"Verification",state:"bad"},{label:"Attribution",state:"ok"}] as const;
 const states = {ok:"Passed",warn:"Partial",bad:"Failed"};
 function Feedback() {
-  const [selected,select] = useState("Confident");
+  const [selected,select] = useState("Helped");
   return <C.StackBar data={feedback} size="lg" selected={selected} onSelect={select}/>;
 }
 function Detail() {

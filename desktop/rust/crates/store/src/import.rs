@@ -18,6 +18,7 @@ use std::{
 };
 
 use keating_contracts::{
+    activity::work,
     json,
     learning::merge::{self, Merged},
     text,
@@ -43,9 +44,11 @@ use crate::{
 
 const IMPORTS: &str = "imports";
 /// Goes up when this can read or place more than before. Then every page is read again.
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 const WORK: &str = "keating-db";
 const CHATS: &str = "keating-flue-runtime-v1";
+/// Where the page puts lessons that its local storage has no room for.
+const LESSONS: &str = "keating-lesson-shelf-v1";
 /// The cookies by which the local server knows the learner's courses.
 const COOKIES: [&str; 2] = ["keating_course_account", "keating_course_session"];
 
@@ -123,20 +126,28 @@ impl Importer {
         tokio::task::spawn_blocking(move || read(&profile)).await.map_err(Failure::hidden)
     }
 
-    async fn take(&self, page: Page, seen: &mut Seen, imported: &mut Imported) -> Result<()> {
-        let is_wanted = |database: &str, _: &str| [WORK, CHATS].contains(&database);
+    async fn take(&self, mut page: Page, seen: &mut Seen, imported: &mut Imported) -> Result<()> {
+        let is_wanted = |database: &str, _: &str| [WORK, CHATS, LESSONS].contains(&database);
         let databases = match page.origin.clone() {
             Some(origin) => self.read(move |profile| indexed_db::read(profile, &origin, is_wanted)).await?,
             None => Ok(Default::default()),
         };
         // A file that cannot be opened now may open the next time. One that is damaged stays so.
         let is_done = !matches!(databases, Err(Unreadable::File(_)));
-        let databases = databases.unwrap_or_else(|cause| {
+        let mut databases = databases.unwrap_or_else(|cause| {
             eprintln!("keating: the databases of {} were not read: {cause}", page.address);
             imported.unreadable += 1;
             Default::default()
         });
         imported.unreadable += databases.values().map(|contents| contents.unreadable).sum::<usize>();
+        for entry in
+            databases.remove(&(LESSONS.into(), "entries".into())).into_iter().flat_map(|lessons| lessons.entries)
+        {
+            if let (Some(name), Js::Text(text)) = (entry.key.text(), &entry.value) {
+                // A lesson that was moved while it was being answered is newer in the local storage.
+                page.texts.entry(name.to_owned()).or_insert_with(|| text.clone());
+            }
+        }
         imported.settings += self.take_texts(&page, seen).await?;
         let mut work = Vec::new();
         for ((database, kind), contents) in databases {
@@ -213,7 +224,11 @@ impl Importer {
                 continue;
             }
             seen.entries.insert(key, sum);
-            let entry = Entry { id: name.clone(), text: Some(text.clone()), changed_at: page.changed_at };
+            // Written out, because the lengths of two states say something only in the same form.
+            let text = work::written_out(name, text)
+                .filter(|written_out| written_out.len() <= MAX_VALUE / 2)
+                .unwrap_or_else(|| text.clone());
+            let entry = Entry { id: name.clone(), text: Some(text), changed_at: page.changed_at };
             if place(name) != ACTIVITIES {
                 settings.push(entry);
                 continue;

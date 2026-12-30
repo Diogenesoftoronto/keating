@@ -22,6 +22,7 @@ import { createTool, type KeatingToolsOptions, type OutcomeCollector, type ToolR
 import { evaluateBrowserPrompt, type BrowserPromptEvaluationOptions } from "../judgement/prompt-evaluation";
 import { promptEvaluationMarkdown } from "../../../../shared/pedagogy/prompt-judgement";
 import { evolveBrowserPrompt } from "../prompt-evolution";
+import { loadTeachingRuns } from "../teaching-runs";
 
 const POLICY_FIELDS: Array<keyof Omit<TeacherPolicy, "name">> = [
 	"analogyDensity",
@@ -136,8 +137,9 @@ export function createImprovementTools(
 
 				const benchmarks = await storage.getBenchmarks();
 				const evolutions = await storage.getEvolutions();
+				const runs = await loadTeachingRuns(storage);
 
-				if (benchmarks.length === 0 && evolutions.length === 0) {
+				if (benchmarks.length === 0 && evolutions.length === 0 && runs.length === 0) {
 					return "No traces yet. Run auto_improve or bench first.";
 				}
 
@@ -152,7 +154,11 @@ export function createImprovementTools(
 				}
 
 				if (type === "all" || type === "evolution") {
-					lines.push("## Evolutions");
+					lines.push("## Teaching runs", "Made-up conversations and prompt wording. They do not show what anyone learned.");
+					for (const run of runs.slice(0, 10)) {
+						lines.push(`- ${run.title} (${new Date(run.at).toLocaleDateString()}): ${run.outcome} ${run.basis}.`);
+					}
+					if (evolutions.length > 0) lines.push("", "## Older evolutions");
 					for (const e of evolutions.slice(0, 10)) {
 						lines.push(`- ${e.topic || "general"}: ${e.bestScore.toFixed(2)} (${new Date(e.createdAt).toLocaleDateString()})`);
 					}

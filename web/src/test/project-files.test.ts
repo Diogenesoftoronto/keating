@@ -27,7 +27,7 @@ describe("project files route", () => {
   });
 
   it("hands out no file that holds secrets by custom, whatever is ignored", () => {
-    for (const path of [".env", ".env.local", "apps/web/.env.production", ".npmrc", "home/.netrc", ".ssh/config", "deploy/id_ed25519", "certs/server.PEM", "signing.key", "node_modules/a/index.js", ".git/config"]) expect([path, isHardBlocked(path)]).toEqual([path, true]);
+    for (const path of [".env", ".env.local", "apps/web/.env.production", ".npmrc", "home/.netrc", ".ssh/config", "deploy/id_ed25519", "certs/server.PEM", "signing.key", "node_modules/a/index.js", ".git/config", ".GIT/config", "Node_Modules/a/index.js"]) expect([path, isHardBlocked(path)]).toEqual([path, true]);
     for (const path of [".env.example", "docs/.env.sample", "src/environment.ts", "keys.ts", "README.md", "src/env.d.ts", ".gitignore", "id_rsa.pub", ""]) expect([path, isHardBlocked(path)]).toEqual([path, false]);
   });
 

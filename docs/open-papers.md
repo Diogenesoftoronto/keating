@@ -6,9 +6,21 @@ Keating opens any paper by its link and helps someone read it. It also keeps an 
 
 ## Who wrote it
 
-An AI model, Claude, wrote the first twenty-nine cards in December 2026 from the text of each paper, as the script prints it. The script then checked their form and found every quote again on its page. That catches a passage that does not exist. It does not catch an explanation that goes further than its passage, or a wrong option that could be defended. No person has gone through the cards with the papers beside them yet.
+An AI model, Claude, wrote the first twenty-nine cards in December 2026 from the text of each paper, as the script prints it. The script then checked their form and found every quote again on its page. That catches a passage that does not exist. It does not catch an explanation that goes further than its passage, or a wrong option that could be defended. The same model then went over all their questions a second time beside the quoted passages, and reworded nine of them on eight cards. No person has gone through the cards with the papers beside them yet.
 
-The page says so, next to every question and under the list. When people have written or gone through a card, both places have to say that instead: `originOf` in [`practice.ts`](../web/src/keating/papers/practice.ts) and `about` in [`index.json`](../data/open-papers/index.json).
+Every card says this about itself. `writer` names who wrote it, whether that was a person or a model, and the day. `readers` lists the people who have compared it with the paper; a program that looks up quotes is no reader, and neither is a second model. The page of a paper, every question and the list of papers show what these two fields say, so nothing else has to be changed when a person has read a card. The script refuses a card without them.
+
+## Compare a card with its paper
+
+This is the most useful thing someone who knows a paper can do here, and it takes about as long as reading the paper once.
+
+1. Open the paper in Keating, read it, and answer its questions as you go.
+2. For each question ask: is it worth asking, is exactly one answer right, and does the explanation say no more than the passage does? Is the summary fair, and does it keep the result to itself?
+3. Mend what fails in `data/open-papers/<slug>.json`, or take the question out. A question that changes its meaning gets a new `id`.
+4. Add yourself to `readers`, with a name you want to be public and the day: `{ "name": "Ada Example", "on": "2027-01-15" }`.
+5. Run `bun scripts/build-paper-index.ts`, then its tests, and open a pull request.
+
+Whoever rewrites a card later empties `readers`, because nobody has compared the new text.
 
 ## Add a paper
 
@@ -56,6 +68,8 @@ A card is read before the paper. It should make someone want to know, and it mus
 
 | Field | What to write |
 | --- | --- |
+| `writer` | Who writes the card: `{ "name": "…", "is": "person", "on": "2026-12-29" }`, with `"model"` instead of `"person"` when a program wrote the text and you put it in. |
+| `readers` | `[]`. Other people add themselves once they have compared the card with the paper. |
 | `field` | The field in a word or two, such as "Ecology". Use one the index has already when it fits. |
 | `level` | 1 for a good first paper. 2 when some background helps. 3 when it is written for people of the field. |
 | `summary` | Two to four sentences: what it asks, why that is hard to know, and what the authors did. Not the result. |
@@ -103,7 +117,7 @@ Be fair to the paper. Say what it shows, how sure it is, and what it leaves open
 
 ## What the index holds
 
-`web/public/papers/index.json` lists the groups and, for each paper: title, authors, year, venue, field, summary, licence with the place and day it was read, the address of the source, the address, size and SHA-256 of the PDF, pages, words, level, what to know first, what to be able to explain after, its code, and the number of questions. `web/public/papers/<slug>/outline.json` holds who made it and why, its sections with their pages, its words, and its figures and tables. `web/public/papers/<slug>/questions.json` holds the questions, each with the passages that settle it.
+`web/public/papers/index.json` lists the groups and, for each paper: title, authors, year, venue, field, summary, licence with the place and day it was read, the address of the source, the address, size and SHA-256 of the PDF, pages, words, level, what to know first, what to be able to explain after, its code, the number of questions, who wrote the card and who has compared it with the paper. `web/public/papers/<slug>/outline.json` holds who made it and why, its sections with their pages, its words, and its figures and tables. `web/public/papers/<slug>/questions.json` holds the questions, each with the passages that settle it.
 
 The page offers all of it as one file. [`open-index.ts`](../shared/papers/open-index.ts) describes the form of each file and checks it.
 

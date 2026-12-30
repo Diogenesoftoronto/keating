@@ -105,6 +105,29 @@ export function afterUpdate(progress: CodebaseProgress, walkthrough: ChangeWalkt
   return { ...progress, sha: walkthrough.to, questions, changed: [...new Set([...progress.changed, ...touched])] };
 }
 
+/** One record out of two of the same repository, for example one from another device. The later one decides, and nothing done in only one of them is lost. */
+export function mergeProgress(one: CodebaseProgress, other: CodebaseProgress): CodebaseProgress {
+  const [late, early] = one.studiedAt >= other.studiedAt ? [one, other] : [other, one];
+  const later = Object.keys(early.questions).filter((id) => early.questions[id]!.answeredAt > (late.questions[id]?.answeredAt ?? 0));
+  const course = late.course && early.course ? {
+    ...late.course, startedAt: Math.min(late.course.startedAt, early.course.startedAt),
+    activities: { ...late.course.activities, ...Object.fromEntries(Object.entries(early.course.activities).filter(([id, { at }]) => at > (late.course!.activities[id]?.at ?? 0))) },
+    sittings: Object.fromEntries([...new Set([...Object.keys(early.course.sittings), ...Object.keys(late.course.sittings)])].map((unit) => {
+      // Of one sitting that is in both, the copy that got further stays: a checkpoint passed on one device is not taken back by the other.
+      const all = [...late.course!.sittings[unit] ?? [], ...early.course!.sittings[unit] ?? []]
+        .sort((a, b) => a.at - b.at || Number(b.endedAt !== undefined) - Number(a.endedAt !== undefined) || Object.keys(b.credits).length - Object.keys(a.credits).length);
+      return [unit, all.filter((sitting, index) => sitting.at !== all[index - 1]?.at || sitting.set !== all[index - 1]?.set)];
+    })),
+    ...(late.course.finishedAt ?? early.course.finishedAt ? { finishedAt: Math.min(late.course.finishedAt ?? Infinity, early.course.finishedAt ?? Infinity) } : {}),
+  } : late.course ?? early.course;
+  return {
+    ...late, startedAt: Math.min(late.startedAt, early.startedAt), stops: { ...early.stops, ...late.stops },
+    questions: { ...late.questions, ...Object.fromEntries(later.map((id) => [id, early.questions[id]!])) },
+    changed: late.sha === early.sha ? late.changed.filter((id) => early.changed.includes(id)) : late.changed,
+    ...(course ? { course } : {}), ...(late.films || early.films ? { films: { ...early.films, ...late.films } } : {}),
+  };
+}
+
 export function isDue(record: QuestionProgress | undefined, now: number): boolean {
   return record !== undefined && record.srs.dueAt <= now;
 }

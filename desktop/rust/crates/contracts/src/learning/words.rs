@@ -14,14 +14,17 @@ use crate::{
 };
 
 /// A message that the app wrote for the learner: the answers of a card, a
-/// finished quiz. It repeats questions and keys, and is no word of theirs.
-static REPORTS: LazyLock<[Regex; 6]> = LazyLock::new(|| {
+/// finished quiz, a request behind a button. It repeats questions and keys, and is no word of theirs.
+static REPORTS: LazyLock<[Regex; 9]> = LazyLock::new(|| {
     [
         r"^[\s\u{feff}]*<keating-learner-response\b",
         r"(?s)^I finished the quiz\b.*<keating-quiz-result json=",
         r"^I finished the quiz on [^\n]*\. Score: [0-9][^\n]* guide what to study next\.\s*$",
         r"^(?:I'm submitting my work on the interactive assignment|I finished the interactive exercise|Here is what I found in the interactive page) “[^\n]*”\.\n\nResult: ",
-        r"^I finished the [^\n]* quiz: [0-9]+/[0-9]+ correct \([0-9]+% with partial credit\)\.",
+        r"^I finished the [^\n]* quiz: [0-9]+/[0-9]+ correct(?: \([0-9]+% with partial credit\)\.|(?:, [0-9]+ for you to judge)?\.\n)",
+        r#"^I need help with "[^\n]*" level questions on "[^\n]*"\. Please generate targeted review material for this area\.\s*$"#,
+        r#"^Please reframe question "[^\n]*" in "[^\n]*" mode for "[^\n]*"\.\s*$"#,
+        r"^I'm ready for the next question\.\s*$",
         r"(?s)^Here are my answers(?: about [^\n]*)?:\n\n- .*\n\nUse these to pitch the next step at the right level\.\s*$",
     ]
     .map(|pattern| Regex::new(pattern).expect("the pattern is right"))
@@ -43,16 +46,25 @@ pub fn own_words(text: &str) -> Vec<Range<usize>> {
     text_outside(text)
 }
 
-/// The learner's own words in a saved message. Nothing for a message of
-/// someone else, or for one that another person's work was imported with.
-pub fn of_message(message: &Message) -> String {
+/// The stretches of a saved message that the learner wrote. None in a message of
+/// someone else, or in one that another person's work was imported with.
+fn stretches(message: &Message) -> impl Iterator<Item = &str> {
     let fork = message.get("keatingPrivateFork");
     let is_imported = fork["version"] == 1 && fork["kind"] == "imported-context";
-    if message.role() != Role::User || is_imported {
-        return String::new();
-    }
-    let words = message.texts().flat_map(|text| own_words(text).into_iter().map(move |range| trim(&text[range])));
-    words.collect::<Vec<_>>().join("\n")
+    let is_theirs = message.role() == Role::User && !is_imported;
+    let texts = message.texts().filter(move |_| is_theirs);
+    texts.flat_map(|text| own_words(text).into_iter().map(move |range| &text[range]))
+}
+
+/// The learner's own words in a saved message.
+pub fn of_message(message: &Message) -> String {
+    stretches(message).map(trim).collect::<Vec<_>>().join("\n")
+}
+
+/// Whether the message holds exactly this in words that the learner wrote. A
+/// quote may not run on into an attached file or a quoted passage.
+pub fn is_quoted(message: &Message, quote: &str) -> bool {
+    !trim(quote).is_empty() && stretches(message).any(|words| words.contains(quote))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

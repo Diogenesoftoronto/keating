@@ -29,7 +29,7 @@ export const Recess = (function () {
 
   function create(o) {
     const arena = o.arena, thread = o.thread, view = o.view;
-    const g = document.createElement("canvas"), c = g.getContext("2d");
+    const g = document.createElement("canvas"), under = g.getContext("2d"); // what the glow pass lays over the page
     const ge = document.createElement("canvas"), em = ge.getContext("2d"); // emissive layer: only what should glow
     let post = null;
     const shader = o.shader;
@@ -38,7 +38,8 @@ export const Recess = (function () {
       catch { shader.getContext("webgl")?.getExtension("WEBGL_lose_context")?.loseContext(); }
     }
     const v2 = view.getContext("2d");
-    if (!c || !em || !v2) throw new Error("The browser could not open a game canvas.");
+    let c = v2, glowing = null; // without the glow pass the picture is drawn once, straight onto the page
+    if (!under || !em || !v2) throw new Error("The browser could not open a game canvas.");
     // Frame governor: if play stays slow, shed the glow pass first, then canvas resolution. Never mid-flicker: one way only.
     let frameEma = 16, slowFor = 0, postOff = false, dprCap = 2;
     let AR = null, raf = 0, lastTs = 0, outT = 0, returned = false, pickN = 0, pickT = 0, bombT = 0, heap = new Float32Array(1), script = null;
@@ -105,9 +106,22 @@ export const Recess = (function () {
     function size() {
       AR = arena.getBoundingClientRect(); G.W = Math.max(240, AR.width); G.H = Math.max(240, AR.height); G.dpr = Math.min(dprCap, window.devicePixelRatio || 1);
       const w = Math.round(G.W * G.dpr), h = Math.round(G.H * G.dpr);
-      if (g.width !== w || g.height !== h) { g.width = ge.width = view.width = w; g.height = ge.height = view.height = h; if (post && !post.lost) { shader.width = w; shader.height = h; post.resize(w, h); } }
+      if (view.width !== w || view.height !== h) { view.width = w; view.height = h; fitLayers(); if (post && !post.lost) { shader.width = w; shader.height = h; post.resize(w, h); } }
       const d = o.dock.getBoundingClientRect(); G.floorY = d.top - AR.top + 4;
       const b = o.bot.getBoundingClientRect(); G.home.x = b.left - AR.left + b.width / 2; G.home.y = b.top - AR.top + b.height / 2;
+    }
+
+    /** The two layers under the glow pass take a full screen each, and nothing at all while it is off. */
+    function fitLayers() {
+      g.width = ge.width = glowing ? view.width : 1; g.height = ge.height = glowing ? view.height : 1;
+    }
+    function chooseLayers() {
+      const glow = Boolean(post && !post.lost && !G.calm && !postOff);
+      if (glow === glowing) return;
+      glowing = glow; c = G.c = glow ? under : v2;
+      if (shader) shader.hidden = !glow;
+      view.hidden = glow;
+      fitLayers();
     }
 
     // ── the chat's words: measured where they sit, lifted off the page only when knocked ──
@@ -277,6 +291,7 @@ export const Recess = (function () {
      */
     G.placeGate = function (y) {
       const Gt = G.gates; if (!Gt || Gt.mode === "targets" || Gt.st !== 0 || Gt.y >= 0) return;
+      Gt.side = 0; // the side he was on of a gate nobody could see yet means nothing
       Gt.y = clamp(y, 40, G.H * 0.6); Gt.hold = Math.max(0.6, Gt.read - Math.max(0, P.y - Gt.y) / Gt.fall);
     };
     // One answer in the results. A question asked again keeps its first answer, and notes how the second look went.
@@ -469,7 +484,7 @@ export const Recess = (function () {
       G.state = "idle"; cancelAnimationFrame(raf); raf = 0;
       for (const w of G.words) { w.el.style.visibility = ""; w.st = 0; }
       for (const el of thread.querySelectorAll(".stir")) el.classList.remove("stir");
-      for (const x of [c, em]) { x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, g.width, g.height); }
+      for (const x of [c, em]) { x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, view.width, view.height); }
       post?.clear();
       v2.clearRect(0, 0, view.width, view.height);
       unbind();
@@ -690,20 +705,13 @@ export const Recess = (function () {
       run("draw.over", env);
       c.globalAlpha = 1; em.globalAlpha = 1;
     }
-    function present() {
-      const useShader = post && !post.lost && !G.calm && !postOff;
-      if (shader) shader.hidden = !useShader;
-      view.hidden = Boolean(useShader);
-      if (useShader) post.draw(g, ge, G);
-      else { v2.setTransform(1, 0, 0, 1, 0, 0); v2.clearRect(0, 0, view.width, view.height); v2.drawImage(g, 0, 0); }
-    }
     function govern(ms, rdt) {
       if (ms <= 0 || ms > 250 || G.state !== "play") return; // a tab switch or a pause says nothing about speed
       frameEma += (ms - frameEma) * 0.1;
       slowFor = frameEma > 26 ? slowFor + rdt : Math.max(0, slowFor - rdt);
       if (slowFor < 1.5) return;
       slowFor = 0; frameEma = 16;
-      if (post && !post.lost && !G.calm && !postOff) { postOff = true; G.emit("degrade", { step: "glow" }); }
+      if (glowing) { postOff = true; G.emit("degrade", { step: "glow" }); }
       else if (dprCap > 1 && G.dpr > 1) { dprCap = 1; size(); G.emit("degrade", { step: "resolution" }); }
     }
     function frame(ts) {
@@ -732,7 +740,7 @@ export const Recess = (function () {
       run("frame", rdt);
       if (dt > 0) { G.T += dt; update(dt); }
       if (G.state === "idle") return;
-      draw(); present();
+      chooseLayers(); draw(); if (glowing) post.draw(g, ge, G);
       o.hud({ hearts: P.hearts, bombs: P.bombs, score: G.score, mult: G.mult, combo: clamp(G.comboT / 2.8, 0, 1), power: P.power, charge: G.energy, meter: G.meter / 36, label: G.label, boss: G.boss ? Math.max(0, G.boss.hp) / G.boss.max : -1, weapon: G.activeWeapon(), weaponTemp: G.tempWeaponT > 0, helpers: G.helpers.length, helperKind: G.loadout.helper });
     }
 

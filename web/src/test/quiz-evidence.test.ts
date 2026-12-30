@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { IDBFactory } from "fake-indexeddb";
+import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
 import type { UiAction, UiDocument } from "@keating/learner-contracts";
 import { artifactSourcesFromSavedWork } from "../courses/course-assembly";
 import { createAssessmentTools, createOutcomeCollector } from "../keating/browser-tools/assessment";
@@ -15,6 +15,7 @@ let storage: KeatingStorage;
 
 beforeEach(() => {
 	Object.defineProperty(globalThis, "indexedDB", { configurable: true, writable: true, value: new IDBFactory() });
+	globalThis.IDBKeyRange ??= IDBKeyRange;
 	storage = new KeatingStorage();
 	storage.setCurrentSessionId("chat");
 });

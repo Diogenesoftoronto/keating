@@ -142,7 +142,7 @@ function CourseLibrary({ account }: { account: CoursesAccount }) {
     <>
       <AppBar
         isSection
-        className="cw-bar"
+        className="cw-bar k-rows"
         title="Courses"
         subtitle={
           account.mode === "hosted"
@@ -254,10 +254,18 @@ function CourseLibrary({ account }: { account: CoursesAccount }) {
           )
         )}
         <footer data-glyph-host className="cw-row cw-library-footer">
-          <KeatingGlyph name="book" /> Just one paper or topic?
-          <ButtonLink variant="ghost" to="/learn">
-            Study it at your own pace
-          </ButtonLink>
+          <span>
+            <KeatingGlyph name="book" /> Just one paper or topic?
+            <ButtonLink variant="ghost" to="/learn">
+              Study it at your own pace
+            </ButtonLink>
+          </span>
+          <span>
+            A whole repository?
+            <ButtonLink variant="ghost" to="/code">
+              Learn its code
+            </ButtonLink>
+          </span>
           <small>Courses keep lessons, sources, notes, cards and teacher review together</small>
         </footer>
       </main>

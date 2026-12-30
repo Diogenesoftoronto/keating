@@ -82,7 +82,13 @@ export interface LearnerState {
   identifiedMisconceptions: Array<{
     topic: string;
     misconception: string;
+    /** The learner has since given a right account of it. It says nothing about later. */
     addressed: boolean;
+    /** What the learner wrote that shows it, when it was noted, and the words that put it right. */
+    evidence?: string;
+    notedAt?: string;
+    addressedEvidence?: string;
+    addressedAt?: string;
   }>;
   feedback: Array<{
     topic: string;
@@ -92,7 +98,10 @@ export interface LearnerState {
   }>;
   quizResults?: QuizResultRecord[];
   sessions: Array<{
+    /** The chat this visit was in. Rows from earlier versions have none. */
+    sessionId?: string;
     startedAt: string;
+    /** Missing while the visit runs, and when it stopped without saying so. */
     endedAt?: string;
     topicsCovered: string[];
   }>;

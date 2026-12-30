@@ -2,6 +2,7 @@
 // Owner: the sound lane. Core never plays a sound: it emits events, and the table at the
 // bottom of this file decides what each one sounds like. Notes on why: research/sound.md.
 import { machines, openFoley } from "./foley";
+import { FADE_IN } from "../../../keating/sound/onset";
 import { categoryGain, masterGain } from "../../../keating/sound/settings";
 import { loadKeatingUiSettings, subscribeKeatingUiSettings } from "../../../keating/ui-settings";
 
@@ -85,15 +86,16 @@ export const RecessAudio = (function () {
       return true;
     }
     function sample(name, gain, gap, speed = 1) {
-      const buffer = foley?.next(name, gap);
-      if (!buffer) return;
+      const take = foley?.next(name, gap);
+      if (!take) return;
+      const { buffer, onset } = take, now = ac.currentTime;
       const src = ac.createBufferSource(), level = ac.createGain();
       src.buffer = buffer;
       src.playbackRate.value = speed;
-      level.gain.value = gain;
+      level.gain.setValueAtTime(onset > 0 ? 0 : gain, now); level.gain.linearRampToValueAtTime(gain, now + FADE_IN);
       src.connect(level); level.connect(bus);
-      src.start(ac.currentTime);
-      track(src, ac.currentTime + buffer.duration / speed + 0.01, [src, level]);
+      src.start(now, onset);
+      track(src, now + (buffer.duration - onset) / speed + 0.01, [src, level]);
     }
     // Every source counts itself live until it ends, then lets go of its nodes.
     function track(src, t1, nodes) {

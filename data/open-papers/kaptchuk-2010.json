@@ -1,5 +1,7 @@
 {
   "key": "doi:10.1371/journal.pone.0015591",
+  "writer": { "name": "Claude", "is": "model", "on": "2026-12-29" },
+  "readers": [],
   "field": "Medicine",
   "level": 1,
   "summary": "People given a dummy pill often report feeling better, and it is widely believed that this works only if they think the pill may be real. That would leave a doctor to choose between the effect and honesty. Testing it is awkward, because a person who is told the truth cannot be kept from knowing it. This trial gave people with irritable bowel syndrome either pills openly called placebo or no pills, for three weeks.",
@@ -169,7 +171,7 @@
       "kind": "claims",
       "ask": "Match each claim with the evidence the paper gives for it.",
       "pairs": [
-        ["The pill takers knew there was no drug in the pills", "Asked what was inside, most who answered named sugar, the like, or nothing"],
+        ["In general the pill takers understood that the pills held no drug", "Asked what was inside, most who answered wrote sugar, flour or nothing"],
         ["Disappointment in the other group is unlikely to explain the gap", "Three in four who answered said they were not let down"],
         ["The gain is large enough to matter to a patient", "A symptom score fell by more than the 50 points that mark real change"],
         ["Which of the two providers a patient saw made no clear difference", "The main score did not differ significantly between the two"],

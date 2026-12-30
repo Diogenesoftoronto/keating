@@ -9,7 +9,7 @@ import {
 } from "@keating/learner-contracts";
 import type { StorageLike } from "./event-store";
 import { keatingLifecycle } from "./lifecycle";
-import { loadSharedUiActionState, sharedUiActionStateKey } from "./openui/shared-actions";
+import { loadSharedUiActionState, packSharedUiActionState, sharedUiActionStateKey } from "./openui/shared-actions";
 import { overlayPlanStorage, savePlanWrites, type PlanStorage } from "./plan-pending-saves";
 import { appendPlanHistory, describePlanChange, loadPlanHistory, planHistoryKey } from "./plan-revision-history";
 import type { OpenUiPresentationRecord } from "./storage";
@@ -124,7 +124,7 @@ async function commitRevision(
 	});
 	const revised: PlanRevisedDetail = { documentId: next.id, revision: next.revision, ...detail };
 	return savePlanWrites(storage, next.id, {
-		[sharedUiActionStateKey(next.id)]: JSON.stringify({ ...state, document: next }),
+		[sharedUiActionStateKey(next.id)]: packSharedUiActionState({ ...state, document: next }),
 		[planHistoryKey(next.id)]: JSON.stringify(history),
 		...extraWrites,
 	}, async () => {

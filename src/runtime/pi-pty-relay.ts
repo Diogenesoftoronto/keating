@@ -22,7 +22,12 @@ const pty = spawnPty(process.env.KEATING_NODE_BINARY ?? "node", [entryPath, ...e
 });
 const dataSubscription = pty.onData((data) => socket.write(data));
 const onInput = (chunk: Buffer | string) => pty.write(chunk.toString());
+let terminated = false;
 const terminate = () => {
+  // Pi saves the session on the first hangup and dies of a second. The terminal closing its socket and
+  // stopping this process ask for the same thing twice.
+  if (terminated) return;
+  terminated = true;
   try { pty.kill(); } catch { /* already exited */ }
 };
 socket.on("data", onInput);

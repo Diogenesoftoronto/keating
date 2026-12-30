@@ -22,11 +22,11 @@ function StageReport({ stage }: { stage: OpenStage }) {
 
 /** What Keating is doing while the learner waits. */
 export function OpeningPage({ address, stage }: { address: PaperRef; stage: OpenStage }) {
-	return <div className="pp-opening"><ShaderSurface effect="ink" /><div>
+	return <main className="pp-opening"><ShaderSurface effect="ink" /><div>
 		<h2>Opening {describePaperRef(address)}</h2>
 		<StageReport stage={stage} />
 		<p>The file stays on this device, so the next time it opens at once.</p>
-	</div></div>;
+	</div></main>;
 }
 
 /** Why a paper did not open, and every way there is to open it all the same. */
@@ -35,7 +35,7 @@ export function FailurePage({ failure, retry }: { failure: OpenFailure; retry(op
 	const [over, setOver] = useState(false);
 	const asks = failure.problem === "ask";
 	const host = failure.source && new URL(failure.source).host;
-	return <div className="pp-opening" data-over={over || undefined} onDragOver={(event) => { event.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
+	return <main className="pp-opening" data-over={over || undefined} onDragOver={(event) => { event.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
 		onDrop={(event) => { event.preventDefault(); setOver(false); const [file] = event.dataTransfer.files; if (file) retry({ file }); }}>
 		<div role={asks ? undefined : "alert"}>
 			<h2>{failure.title}</h2>
@@ -50,5 +50,5 @@ export function FailurePage({ failure, retry }: { failure: OpenFailure; retry(op
 			</div>
 			<input ref={input} type="file" accept="application/pdf,.pdf" hidden aria-label="PDF of this paper" onChange={(event) => { const [file] = event.currentTarget.files ?? []; event.currentTarget.value = ""; if (file) retry({ file }); }} />
 		</div>
-	</div>;
+	</main>;
 }

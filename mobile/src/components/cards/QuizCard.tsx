@@ -4,7 +4,7 @@ import { Button } from "@/components/Buttons";
 import { MarkdownText } from "@/components/MarkdownText";
 import { radii, spacing, useKeatingTheme } from "@/constants/theme";
 import type { Quiz, QuizQuestion } from "@/lib/interactive-tags";
-import { buildQuizReport, isCorrect, isOpenEnded, scoreQuiz } from "@/lib/quiz-grading";
+import { buildQuizReport, questionCredit, scoreQuiz } from "@/lib/quiz-grading";
 import { readCardState, writeCardState } from "@/state/card-state";
 
 interface QuizCardState {
@@ -91,11 +91,11 @@ export function QuizCard({
       {score ? (
         <View style={styles.scoreBox}>
           <Text style={styles.scoreValue}>
-            {score.correct}/{score.total} correct · {score.percent}%
+            {score.graded ? `${score.correct}/${score.graded} correct` : "Waiting for Keating"}
           </Text>
           <Text style={styles.scoreNote}>
-            {score.hasOpenEnded
-              ? "Written answers are scored loosely here — Keating gives the real verdict below."
+            {score.pending
+              ? `${score.pending === 1 ? "1 answer has" : `${score.pending} answers have`} no grade yet. Keating reads ${score.pending === 1 ? "it" : "them"} below.`
               : "Answers sent to Keating for review."}
           </Text>
         </View>
@@ -125,7 +125,8 @@ function QuizQuestionRow({
   const theme = useKeatingTheme();
   const { colors } = theme;
   const styles = createStyles(theme);
-  const correct = submitted && isCorrect(question, answer);
+  const credit = submitted ? questionCredit(question, answer) : undefined;
+  const correct = credit === 1;
   const options = question.type === "true_false" ? (question.options ?? ["True", "False"]) : question.options;
 
   return (
@@ -152,7 +153,7 @@ function QuizQuestionRow({
         </View>
       ) : (
         <TextInput
-          style={[styles.input, submitted && (correct ? styles.inputCorrect : styles.inputWrong)]}
+          style={[styles.input, credit !== undefined && (correct ? styles.inputCorrect : styles.inputWrong)]}
           value={answer}
           editable={!submitted}
           multiline
@@ -164,8 +165,8 @@ function QuizQuestionRow({
 
       {submitted ? (
         <View style={styles.feedback}>
-          <Text style={[styles.verdict, correct ? styles.verdictCorrect : styles.verdictWrong]}>
-            {correct ? "Correct" : isOpenEnded(question) ? "Awaiting Keating's verdict" : "Not quite"}
+          <Text style={[styles.verdict, correct ? styles.verdictCorrect : credit === 0 && styles.verdictWrong]}>
+            {correct ? "Correct" : credit === undefined ? "Awaiting Keating's verdict" : "Not quite"}
           </Text>
           {!correct && !options ? <Text style={styles.reference}>Reference: {question.correctAnswer}</Text> : null}
           {question.explanation ? <MarkdownText content={question.explanation} /> : null}

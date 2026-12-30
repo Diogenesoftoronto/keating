@@ -1,6 +1,6 @@
 import type { ChangeWalkthrough, CodebaseCourse, CodebaseIndex, CodebaseStory, CodebaseTour, LocatedRepo, QuestionBank, RepoIdentity } from "../../../../shared/codebase/index.js";
 import type { AskedFilm } from "./films";
-import type { CodebaseProgress } from "./progress";
+import { mergeProgress, type CodebaseProgress } from "./progress";
 
 /**
  * Repositories opened in this browser: their index, tour and questions, the
@@ -285,4 +285,46 @@ export async function deleteFilm(key: string, id: string): Promise<void> {
 	const transaction = db.transaction(FILMS, "readwrite");
 	transaction.objectStore(FILMS).delete([key, id]);
 	await finished(transaction);
+}
+
+/** Everything the learner made here, for a file that is taken along. The repositories themselves can be opened again. */
+export async function exportLearning(): Promise<{ progress: CodebaseProgress[]; films: { key: string; film: AskedFilm }[] }> {
+	const db = await open();
+	const transaction = db.transaction([PROGRESS, FILMS], "readonly");
+	const [progress, keys, films] = await Promise.all([
+		settle<CodebaseProgress[]>(transaction.objectStore(PROGRESS).getAll()),
+		settle(transaction.objectStore(FILMS).getAllKeys()), settle<AskedFilm[]>(transaction.objectStore(FILMS).getAll()),
+	]);
+	return { progress, films: films.map((film, position) => ({ key: (keys[position] as [string, string])[0], film })) };
+}
+
+/** Adds what such a file holds to what is here, all of it or nothing. The returned function takes it back. */
+export async function importLearning(file: Awaited<ReturnType<typeof exportLearning>>): Promise<() => Promise<void>> {
+	const db = await open();
+	const before: { store: string; key: IDBValidKey; row: unknown }[] = [];
+	const inOneGo = async (run: (transaction: IDBTransaction) => Promise<void>) => {
+		const transaction = db.transaction([PROGRESS, FILMS], "readwrite");
+		const done = finished(transaction);
+		try { await run(transaction); } catch (error) { try { transaction.abort(); } catch { /* It has ended. */ } await done.catch(() => undefined); throw error; }
+		await done;
+	};
+	await inOneGo(async (transaction) => {
+		const progress = transaction.objectStore(PROGRESS);
+		const films = transaction.objectStore(FILMS);
+		for (const record of file.progress) {
+			const row = await settle<CodebaseProgress | undefined>(progress.get(record.key));
+			before.push({ store: PROGRESS, key: record.key, row });
+			progress.put(row ? mergeProgress(row, record) : record);
+		}
+		for (const { key, film } of file.films) {
+			before.push({ store: FILMS, key: [key, film.id], row: await settle(films.get([key, film.id])) });
+			films.put(film, [key, film.id]);
+		}
+	});
+	return () => inOneGo(async (transaction) => {
+		for (const { store: name, key, row } of before.reverse()) {
+			const store = transaction.objectStore(name);
+			if (row === undefined) store.delete(key); else if (name === FILMS) store.put(row, key); else store.put(row);
+		}
+	});
 }

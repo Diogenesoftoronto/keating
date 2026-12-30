@@ -8,6 +8,8 @@ import { KeatingStorage } from "../keating/storage";
 beforeEach(() => { Object.defineProperty(globalThis, "indexedDB", { configurable: true, writable: true, value: new IDBFactory() }); });
 
 const belief = (value: string) => ({ category: "interest" as const, value, source: "explicit" as const, evidence: `I like ${value}.` });
+/** What the learner wrote in the chat a note is made in. */
+const chat = [{ role: "user", content: "I like baking. I like cycling. I like chess. How hot does an oven get?", timestamp: 7 }];
 const priority = { targetId: "ratios", targetType: "topic" as const, priority: "focus" as const };
 const review = { deckId: "deck", cardId: "card", topic: "ratios", slug: "ratios", rating: 2 as const, appliedIntervalDays: 1, easeAfter: 2.5 };
 
@@ -19,9 +21,9 @@ for (const tabs of ["one tab", "two tabs"] as const) {
 		await Promise.all([
 			a.recordCardReview(review),
 			b.setStudyPriority(priority),
-			a.rememberLearnerProfileBelief(belief("baking")),
+			a.rememberLearnerProfileBelief(belief("baking"), chat),
 			b.recordQuestionCheck({ topic: "levers", question: "Why?", answer: "Because", score: 1, grading: "auto" }),
-			b.rememberLearnerProfileBelief(belief("cycling")),
+			b.rememberLearnerProfileBelief(belief("cycling"), chat),
 			a.recordFeedback("tides", "thumbs-up"),
 			b.recordSessionStart(),
 		]);
@@ -87,8 +89,8 @@ test("a step ticked on the card an old chat shows keeps the steps finished since
 
 test("the learner's own words stay the evidence when the tutor observes the same thing", async () => {
 	const storage = new KeatingStorage();
-	await storage.rememberLearnerProfileBelief(belief("baking"));
-	const again = await storage.rememberLearnerProfileBelief({ category: "interest", value: "Baking", source: "observed", evidence: "Asked about ovens twice." });
+	await storage.rememberLearnerProfileBelief(belief("baking"), chat);
+	const again = await storage.rememberLearnerProfileBelief({ category: "interest", value: "Baking", source: "observed", evidence: "How hot does an oven get?" }, chat);
 	expect(again).toMatchObject({ source: "explicit", confidence: 1, evidence: "I like baking." });
 	expect((await storage.getLearnerState()).profileBeliefs).toEqual([again]);
 });
@@ -96,8 +98,8 @@ test("the learner's own words stay the evidence when the tutor observes the same
 test("importing a file adds to what this browser knows about the learner", async () => {
 	const other = new KeatingStorage();
 	other.setCurrentSessionId("chat");
-	await other.rememberLearnerProfileBelief(belief("cycling"));
-	await other.rememberLearnerProfileBelief({ ...belief("baking"), source: "observed", evidence: "Asked about ovens." });
+	await other.rememberLearnerProfileBelief(belief("cycling"), chat);
+	await other.rememberLearnerProfileBelief({ ...belief("baking"), source: "observed", evidence: "How hot does an oven get?" }, chat);
 	await other.recordSessionStart();
 	await other.recordSessionEnd();
 	const file = structuredClone(await other.exportPortableData());
@@ -105,8 +107,8 @@ test("importing a file adds to what this browser knows about the learner", async
 	(globalThis as unknown as { indexedDB: IDBFactory }).indexedDB = new IDBFactory();
 	const here = new KeatingStorage();
 	here.setCurrentSessionId("chat");
-	await here.rememberLearnerProfileBelief(belief("baking"));
-	await here.rememberLearnerProfileBelief(belief("chess"));
+	await here.rememberLearnerProfileBelief(belief("baking"), chat);
+	await here.rememberLearnerProfileBelief(belief("chess"), chat);
 	await Bun.sleep(2);
 	for (let visit = 0; visit < 2; visit += 1) {
 		await here.recordSessionStart();

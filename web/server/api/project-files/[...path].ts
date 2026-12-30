@@ -62,7 +62,8 @@ async function buildIgnoreFilter(root: string): Promise<ignore.Ignore> {
 
 export function isHardBlocked(relPath: string): boolean {
     const segments = relPath.split(sep);
-    return segments.some((segment) => HARD_BLOCKED_DIRS.has(segment)) || SECRET_FILE.test(segments.at(-1) ?? "");
+    // A disk that takes upper and lower case for the same also finds `.git` as `.GIT`.
+    return segments.some((segment) => HARD_BLOCKED_DIRS.has(segment.toLowerCase())) || SECRET_FILE.test(segments.at(-1) ?? "");
 }
 
 function toPosix(p: string): string {

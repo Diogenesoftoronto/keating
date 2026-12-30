@@ -32,7 +32,7 @@ const MAX_ANSWER: usize = 8192;
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "type", rename_all = "kebab-case", rename_all_fields = "camelCase")]
 pub enum Deed {
-    /// The answer to one question that has no choices.
+    /// The answer to one question that has no choices, or the learner's own words instead of a choice.
     SubmitAnswer {
         answer: Submitted,
     },
@@ -521,6 +521,9 @@ impl From<Answer> for Deed {
     /// The deed that hands in the answer to a question which stands alone.
     fn from(answer: Answer) -> Self {
         let answer = match answer {
+            Answer::Choice { option_ids, text: Some(text) } if option_ids.is_empty() && !text::is_blank(&text) => {
+                Submitted::Text(text)
+            }
             Answer::Choice { option_ids, .. } => return Self::ChooseOption { option_ids },
             Answer::Text { answer } => Submitted::Text(answer),
             Answer::Blanks { answers } => Submitted::Texts(answers),
@@ -537,6 +540,9 @@ impl Deed {
         Some(match self {
             Self::ChooseOption { option_ids } => Answer::Choice { option_ids: option_ids.clone(), text: None },
             Self::SubmitAnswer { answer } => match answer.clone() {
+                Submitted::Text(answer) if question.choices.is_some() => {
+                    Answer::Choice { option_ids: vec![], text: Some(answer) }
+                }
                 Submitted::Text(answer) => Answer::Text { answer },
                 Submitted::Rows(rows) => Answer::Rows { rows },
                 Submitted::Texts(items) if question.kind == Some(Kind::Ordering) => Answer::Order { items },
@@ -794,9 +800,9 @@ fn is_answer_to(answer: &Answer, question: &Question) -> bool {
             question.blanks.as_ref().is_none_or(|blanks| blanks.len() == answers.len())
         }
         (_, Some(Ordering | Classification | Matching | Blanks | FillIn)) => false,
-        (answer, kind) => {
-            let has_choices = question.choices.is_some()
-                || matches!(kind, Some(Choice | MultipleChoice | MultiSelect | TrueFalse | Dropdown));
+        // One that offers nothing to choose can only be answered in words, whatever its kind says.
+        (answer, _) => {
+            let has_choices = question.choices.is_some();
             match answer {
                 Answer::Text { .. } => !has_choices,
                 Answer::Choice { option_ids, text } => {
@@ -848,7 +854,7 @@ impl Action {
                 (Submitted::Texts(items), Some(Ordering)) => is_rearranged(items, question),
                 (Submitted::Rows(rows), Some(Classification | Matching)) => are_rows_of(rows, question),
                 (_, Some(Blanks | FillIn | Ordering | Classification | Matching)) => false,
-                (Submitted::Text(_), _) => question.choices.is_none(),
+                (Submitted::Text(_), _) => question.choices.is_none() || question.allow_text == Some(true),
                 _ => false,
             },
             _ => false,

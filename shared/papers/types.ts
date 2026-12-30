@@ -36,6 +36,8 @@ export interface Box { x: number; y: number; width: number; height: number }
 
 export const BLOCK_KINDS = [
   "title", "byline", "heading", "paragraph", "item", "caption", "reference",
+  // Lines of a program, each on a line of its own in `text`.
+  "listing",
   // Shown as a picture of the page.
   "figure", "table", "equation",
   // Footnotes, margins and imprint.
@@ -55,6 +57,8 @@ export interface Block {
   /** Letters of `text` set above or below the line, as `[from, to]`. */
   raised?: Array<[number, number]>;
   lowered?: Array<[number, number]>;
+  /** Lines of the page with a formula that `text` gets wrong: a fraction, a root, a sign the file has no letter for. The reader shows them as printed. */
+  formulas?: Box[];
   /** The paragraph began on the page before. */
   continues?: true;
 }

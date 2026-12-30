@@ -1,7 +1,7 @@
 {
 	"version": 1,
 	"title": "Open papers worth learning from",
-	"about": "Each paper here may be read, copied and shared by anyone. For each we say what it asks, what to know first and what you can explain afterwards, and we ask questions that its own words settle. An AI model wrote the descriptions and questions from the text of each paper, and a script found every passage they quote again on its page. No person has gone through them yet. The papers stay with their sources; the index holds only what was written about them.",
+	"about": "Each paper here may be read, copied and shared by anyone. For each we say what it asks, what to know first and what you can explain afterwards, and we ask questions that its own words settle. Each paper says who wrote these descriptions and questions, and which people have compared them with the paper. A script found every passage they quote again on its page. The papers stay with their sources; the index holds only what was written about them.",
 	"licence": {
 		"id": "cc-by-4.0",
 		"name": "CC BY 4.0",
@@ -154,7 +154,13 @@
 				"Why dual coding is a different idea from learning styles"
 			],
 			"code": [],
-			"questions": 10
+			"questions": 10,
+			"writer": {
+				"name": "Claude",
+				"is": "model",
+				"on": "2026-12-29"
+			},
+			"readers": []
 		},
 		{
 			"slug": "murre-2015",
@@ -186,7 +192,7 @@
 				"sha256": "2407f0f32f73ae944fd57736d6f825b787719f3c0fd6487f07392833ceee9120"
 			},
 			"pages": 23,
-			"words": 9627,
+			"words": 9625,
 			"level": 1,
 			"before": [
 				"What a mean and an error bar say",
@@ -199,7 +205,13 @@
 				"Why a bump after one day is no proof that sleep helps memory"
 			],
 			"code": [],
-			"questions": 10
+			"questions": 10,
+			"writer": {
+				"name": "Claude",
+				"is": "model",
+				"on": "2026-12-29"
+			},
+			"readers": []
 		},
 		{
 			"slug": "karpicke-2016",
@@ -232,7 +244,7 @@
 				"sha256": "43717b184f19d7d2f1b02c7589b2641c69e01cddbffcf4116fde7c79e7237b8d"
 			},
 			"pages": 9,
-			"words": 5020,
+			"words": 4972,
 			"level": 1,
 			"before": [
 				"What it means to compare two conditions within the same person",
@@ -245,7 +257,13 @@
 				"How a skill can raise test scores without changing what a method adds"
 			],
 			"code": [],
-			"questions": 9
+			"questions": 9,
+			"writer": {
+				"name": "Claude",
+				"is": "model",
+				"on": "2026-12-29"
+			},
+			"readers": []
 		},
 		{
 			"slug": "settles-2016",
@@ -274,7 +292,7 @@
 				"sha256": "99ca9c26aebbaaf449ccdbccb062114bec484ee48a22e679f9b827eab0e1dcd2"
 			},
 			"pages": 11,
-			"words": 5080,
+			"words": 5046,
 			"level": 2,
 			"before": [
 				"What a half-life is, and how something decays by halves",
@@ -290,7 +308,13 @@
 			"code": [
 				"https://github.com/duolingo/halflife-regression"
 			],
-			"questions": 10
+			"questions": 10,
+			"writer": {
+				"name": "Claude",
+				"is": "model",
+				"on": "2026-12-29"
+			},
+			"readers": []
 		},
 		{
 			"slug": "newton-2017",
@@ -322,7 +346,7 @@
 				"sha256": "5073856693b5f4cfe902b1233c9fdce99ff8976980176d23ea301d065b7fdf89"
 			},
 			"pages": 9,
-			"words": 6187,
+			"words": 6140,
 			"level": 1,
 			"before": [
 				"The difference between liking a way of learning and learning more from it",
@@ -335,7 +359,13 @@
 				"What an answer given at the end of a survey can and cannot show"
 			],
 			"code": [],
-			"questions": 10
+			"questions": 10,
+			"writer": {
+				"name": "Claude",
+				"is": "model",
+				"on": "2026-12-29"
+			},
+			"readers": []
 		},
 		{
 			"slug": "grinschgl-2021",
@@ -382,7 +412,13 @@
 				"What forcing one way of working can show that free choice cannot"
 			],
 			"code": [],
-			"questions": 10
+			"questions": 10,
+			"writer": {
+				"name": "Claude",
+				"is": "model",
+				"on": "2026-12-29"
+			},
+			"readers": []
 		},
 		{
 			"slug": "wang-2024",
@@ -414,7 +450,7 @@
 				"sha256": "90274f5c23ea01d4c3c4921b4abb6b369665a1d23deabb0dd4fb255cd09bfa7f"
 			},
 			"pages": 53,
-			"words": 14253,
+			"words": 13823,
 			"level": 2,
 			"before": [
 				"What a randomized controlled trial is",
@@ -431,7 +467,13 @@
 				"https://github.com/anatrindaderibeiro/tutorcopilot_analysis",
 				"https://github.com/rosewang2008/tutor-copilot"
 			],
-			"questions": 10
+			"questions": 10,
+			"writer": {
+				"name": "Claude",
+				"is": "model",
+				"on": "2026-12-29"
+			},
+			"readers": []
 		},
 		{
 			"slug": "becker-2025",
@@ -462,7 +504,7 @@
 				"sha256": "e34c776c8fd1bf644a549f082f9b4e01190e5c22c9da2226fae6d1b5fb62d7ac"
 			},
 			"pages": 51,
-			"words": 18900,
+			"words": 18769,
 			"level": 2,
 			"before": [
 				"What random assignment does in an experiment",
@@ -476,7 +518,13 @@
 				"Which settings the result can and cannot be carried over to"
 			],
 			"code": [],
-			"questions": 10
+			"questions": 10,
+			"writer": {
+				"name": "Claude",
+				"is": "model",
+				"on": "2026-12-29"
+			},
+			"readers": []
 		},
 		{
 			"slug": "carey-2020",
@@ -522,7 +570,13 @@
 				"How to carry what you read into your own work"
 			],
 			"code": [],
-			"questions": 10
+			"questions": 10,
+			"writer": {
+				"name": "Claude",
+				"is": "model",
+				"on": "2026-12-29"
+			},
+			"readers": []
 		},
 		{
 			"slug": "ioannidis-2005",
@@ -553,7 +607,7 @@
 				"sha256": "ffc1005680cb620eec4c913437dfabbf311b535cfe16cbaeb2faec1f92afc362"
 			},
 			"pages": 6,
-			"words": 4416,
+			"words": 4409,
 			"level": 2,
 			"before": [
 				"What it means to call a result significant at a p-value below 0.05",
@@ -567,7 +621,13 @@
 				"What researchers and readers can do about it"
 			],
 			"code": [],
-			"questions": 9
+			"questions": 9,
+			"writer": {
+				"name": "Claude",
+				"is": "model",
+				"on": "2026-12-29"
+			},
+			"readers": []
 		},
 		{
 			"slug": "head-2015",
@@ -602,7 +662,7 @@
 				"sha256": "769d967609d464d2079e92a0c968ce8eb9d895bcfefd51256e097584eb050a4a"
 			},
 			"pages": 15,
-			"words": 4617,
+			"words": 4616,
 			"level": 2,
 			"before": [
 				"What a p-value is, and what the usual cut-off of 0.05 does",
@@ -616,7 +676,13 @@
 				"What counting p-values from many papers cannot tell you"
 			],
 			"code": [],
-			"questions": 10
+			"questions": 10,
+			"writer": {
+				"name": "Claude",
+				"is": "model",
+				"on": "2026-12-29"
+			},
+			"readers": []
 		},
 		{
 			"slug": "jonas-2017",
@@ -662,7 +728,13 @@
 				"How far a test on a chip says anything about the brain"
 			],
 			"code": [],
-			"questions": 10
+			"questions": 10,
+			"writer": {
+				"name": "Claude",
+				"is": "model",
+				"on": "2026-12-29"
+			},
+			"readers": []
 		},
 		{
 			"slug": "sender-2016",
@@ -695,7 +767,7 @@
 				"sha256": "23a547d8c8c95a665e6d2f8b7bdea4d1b0369b8273db5b13fd2b01a3f2b2f09b"
 			},
 			"pages": 14,
-			"words": 5023,
+			"words": 5022,
 			"level": 1,
 			"before": [
 				"What a power of ten is, so that a million million makes sense",
@@ -708,7 +780,13 @@
 				"Where these estimates could still be wrong"
 			],
 			"code": [],
-			"questions": 10
+			"questions": 10,
+			"writer": {
+				"name": "Claude",
+				"is": "model",
+				"on": "2026-12-29"
+			},
+			"readers": []
 		},
 		{
 			"slug": "mora-2011",
@@ -743,7 +821,7 @@
 				"sha256": "d4f53cb333623b0f6e4c5ea3288e753abfbc2ff2efbdef262c64b9d1fb67b51b"
 			},
 			"pages": 8,
-			"words": 4406,
+			"words": 4403,
 			"level": 2,
 			"before": [
 				"That living things are sorted into nested ranks: species, genus, family, order, class, phylum",
@@ -757,7 +835,13 @@
 				"Why the answer depends on what is meant by a species"
 			],
 			"code": [],
-			"questions": 10
+			"questions": 10,
+			"writer": {
+				"name": "Claude",
+				"is": "model",
+				"on": "2026-12-29"
+			},
+			"readers": []
 		},
 		{
 			"slug": "shattock-2024",
@@ -808,7 +892,7 @@
 				"sha256": "6cff17e4f290ae476869f008a6845e4bb190db82b17c234d9b8bfe74d0a89be2"
 			},
 			"pages": 10,
-			"words": 5652,
+			"words": 6068,
 			"level": 2,
 			"before": [
 				"What a model is in this sense: rules and data used to work out what would happen",
@@ -824,7 +908,13 @@
 			"code": [
 				"https://github.com/WorldHealthOrganization/epi50-vaccine-impact"
 			],
-			"questions": 10
+			"questions": 10,
+			"writer": {
+				"name": "Claude",
+				"is": "model",
+				"on": "2026-12-29"
+			},
+			"readers": []
 		},
 		{
 			"slug": "prior-2008",
@@ -857,7 +947,7 @@
 				"sha256": "2e606eeaebe7dbc0d85557f2684be5698803297a771a0f69869408a2f5060eb1"
 			},
 			"pages": 9,
-			"words": 4383,
+			"words": 5280,
 			"level": 1,
 			"before": [
 				"That apes and birds are only distantly related",
@@ -871,7 +961,13 @@
 				"What passing would and would not say about an animal’s mind"
 			],
 			"code": [],
-			"questions": 10
+			"questions": 10,
+			"writer": {
+				"name": "Claude",
+				"is": "model",
+				"on": "2026-12-29"
+			},
+			"readers": []
 		},
 		{
 			"slug": "kohda-2019",
@@ -922,7 +1018,13 @@
 				"How the authors read their own observations, and why"
 			],
 			"code": [],
-			"questions": 10
+			"questions": 10,
+			"writer": {
+				"name": "Claude",
+				"is": "model",
+				"on": "2026-12-29"
+			},
+			"readers": []
 		},
 		{
 			"slug": "ashton-2014",
@@ -964,7 +1066,7 @@
 				"sha256": "919c977f184c71432c317c4d429f4405a435e76100ea3d2c21f5022d58c8fd40"
 			},
 			"pages": 13,
-			"words": 3629,
+			"words": 3652,
 			"level": 1,
 			"before": [
 				"What a sediment is: sand or mud that settles in layers",
@@ -978,7 +1080,13 @@
 				"Where the evidence stops"
 			],
 			"code": [],
-			"questions": 10
+			"questions": 10,
+			"writer": {
+				"name": "Claude",
+				"is": "model",
+				"on": "2026-12-29"
+			},
+			"readers": []
 		},
 		{
 			"slug": "abbott-2016",
@@ -1009,7 +1117,7 @@
 				"sha256": "e5e864c23d015b69be17e5b5d51b5b462d2829353a867513414b6728f54589c4"
 			},
 			"pages": 16,
-			"words": 5298,
+			"words": 5294,
 			"level": 2,
 			"before": [
 				"What the frequency and the amplitude of a wave are",
@@ -1023,7 +1131,13 @@
 				"How one recorded signal can be used to test a theory"
 			],
 			"code": [],
-			"questions": 10
+			"questions": 10,
+			"writer": {
+				"name": "Claude",
+				"is": "model",
+				"on": "2026-12-29"
+			},
+			"readers": []
 		},
 		{
 			"slug": "kaptchuk-2010",
@@ -1063,7 +1177,7 @@
 				"sha256": "daf3b9a4bf28c1c01a644f5a8ee8494932472558ea45337e344351c359fa1502"
 			},
 			"pages": 7,
-			"words": 4270,
+			"words": 4269,
 			"level": 1,
 			"before": [
 				"What a placebo is",
@@ -1077,7 +1191,13 @@
 				"What a small trial of three weeks can and cannot settle"
 			],
 			"code": [],
-			"questions": 10
+			"questions": 10,
+			"writer": {
+				"name": "Claude",
+				"is": "model",
+				"on": "2026-12-29"
+			},
+			"readers": []
 		},
 		{
 			"slug": "recovery-2021",
@@ -1108,7 +1228,7 @@
 				"sha256": "a9adcf10ad4b184c4741a7588f8044883f46450223dec24df3cbe7ac9cf95468"
 			},
 			"pages": 9,
-			"words": 4502,
+			"words": 4521,
 			"level": 2,
 			"before": [
 				"Why a trial lets chance decide who gets a treatment",
@@ -1122,7 +1242,13 @@
 				"Why some patients were kept out of the comparison, and what that means for them"
 			],
 			"code": [],
-			"questions": 10
+			"questions": 10,
+			"writer": {
+				"name": "Claude",
+				"is": "model",
+				"on": "2026-12-29"
+			},
+			"readers": []
 		},
 		{
 			"slug": "bartos-2023",
@@ -1201,7 +1327,7 @@
 				"sha256": "96b8f3990b5123c069b97cad02aa0f55ab39a1a40cdd92b41f5a43b72bc6176c"
 			},
 			"pages": 23,
-			"words": 9489,
+			"words": 9198,
 			"level": 2,
 			"before": [
 				"Why a small difference from half and half needs very many trials to show",
@@ -1215,7 +1341,13 @@
 				"What could have misled this experiment, and what the authors did about it"
 			],
 			"code": [],
-			"questions": 10
+			"questions": 10,
+			"writer": {
+				"name": "Claude",
+				"is": "model",
+				"on": "2026-12-29"
+			},
+			"readers": []
 		},
 		{
 			"slug": "dingemanse-2013",
@@ -1248,7 +1380,7 @@
 				"sha256": "3e8934ff39b8e1093494b86dd94978777352552873139301e0d4943269a5e4b1"
 			},
 			"pages": 10,
-			"words": 6426,
+			"words": 6427,
 			"level": 2,
 			"before": [
 				"That the sound of a word usually has no natural link to what it means",
@@ -1262,7 +1394,13 @@
 				"What kinds of explanation there are when unrelated languages sound alike"
 			],
 			"code": [],
-			"questions": 10
+			"questions": 10,
+			"writer": {
+				"name": "Claude",
+				"is": "model",
+				"on": "2026-12-29"
+			},
+			"readers": []
 		},
 		{
 			"slug": "hallmann-2017",
@@ -1304,7 +1442,7 @@
 				"sha256": "888c929659a8841dea7ea6c8a884ad2e5cf0ecc1501b996cad17c5474f038266"
 			},
 			"pages": 21,
-			"words": 6170,
+			"words": 6226,
 			"level": 2,
 			"before": [
 				"What biomass means",
@@ -1318,7 +1456,13 @@
 				"What such a test can settle, and what it leaves open"
 			],
 			"code": [],
-			"questions": 10
+			"questions": 10,
+			"writer": {
+				"name": "Claude",
+				"is": "model",
+				"on": "2026-12-29"
+			},
+			"readers": []
 		},
 		{
 			"slug": "sennrich-2015",
@@ -1348,7 +1492,7 @@
 				"sha256": "f4e5a6bbbe0d87459997fffe892f8be485e33903cc71f923c2884639fbf96401"
 			},
 			"pages": 11,
-			"words": 4739,
+			"words": 4692,
 			"level": 2,
 			"before": [
 				"That a neural network handles words as numbers and is given a fixed list of them",
@@ -1364,7 +1508,13 @@
 			"code": [
 				"https://github.com/rsennrich/subword-nmt"
 			],
-			"questions": 10
+			"questions": 10,
+			"writer": {
+				"name": "Claude",
+				"is": "model",
+				"on": "2026-12-29"
+			},
+			"readers": []
 		},
 		{
 			"slug": "wei-2022",
@@ -1414,7 +1564,13 @@
 				"What a better score does and does not show about whether a model reasons"
 			],
 			"code": [],
-			"questions": 10
+			"questions": 10,
+			"writer": {
+				"name": "Claude",
+				"is": "model",
+				"on": "2026-12-29"
+			},
+			"readers": []
 		},
 		{
 			"slug": "wilson-2017",
@@ -1450,7 +1606,7 @@
 				"sha256": "ed60d4b71c36d650757c7adfe1d52afb5b6b125b7b747f74f79d5ad80e94c017"
 			},
 			"pages": 20,
-			"words": 9115,
+			"words": 9031,
 			"level": 1,
 			"before": [
 				"That research data is usually kept in files and processed by programs",
@@ -1463,7 +1619,13 @@
 				"Why advice that suits large software teams may not suit a newcomer"
 			],
 			"code": [],
-			"questions": 10
+			"questions": 10,
+			"writer": {
+				"name": "Claude",
+				"is": "model",
+				"on": "2026-12-29"
+			},
+			"readers": []
 		},
 		{
 			"slug": "harris-2020",
@@ -1519,7 +1681,7 @@
 				"sha256": "6728d4ba00fcb73e7872b1cb4b05a7a51482a152da6a9464a15d8f6dcdeb8a3d"
 			},
 			"pages": 6,
-			"words": 3627,
+			"words": 3557,
 			"level": 2,
 			"before": [
 				"A little Python: variables, functions and importing a library",
@@ -1533,7 +1695,13 @@
 				"What it means for another kind of array to work with NumPy’s functions"
 			],
 			"code": [],
-			"questions": 10
+			"questions": 10,
+			"writer": {
+				"name": "Claude",
+				"is": "model",
+				"on": "2026-12-29"
+			},
+			"readers": []
 		},
 		{
 			"slug": "jinek-2013",
@@ -1569,7 +1737,7 @@
 				"sha256": "a5d01a11b07d50a0fc4f2c11b15cf044c3385c21e588b01c732a3fb39eb7e5f2"
 			},
 			"pages": 9,
-			"words": 3669,
+			"words": 3678,
 			"level": 3,
 			"before": [
 				"That DNA is a double strand whose letters pair up, and that RNA can pair with it",
@@ -1583,7 +1751,13 @@
 				"Why a tool aimed by RNA is easier to aim anew than one built from protein"
 			],
 			"code": [],
-			"questions": 10
+			"questions": 10,
+			"writer": {
+				"name": "Claude",
+				"is": "model",
+				"on": "2026-12-29"
+			},
+			"readers": []
 		}
 	]
 }

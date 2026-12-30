@@ -20,6 +20,7 @@ use crate::{
 const MAX_RECEIPTS: usize = 1024;
 /// Where versions before the shared documents kept notes and finished steps.
 const OLD: &str = "keating:openui-state:v1:";
+const NAME: &str = "keating:openui-shared-actions:v1:";
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Work {
@@ -78,7 +79,82 @@ impl std::error::Error for Refusal {}
 
 /// Under which name the work in a document is kept.
 pub fn key(document_id: &str) -> String {
-    format!("keating:openui-shared-actions:v1:{}", encoded(document_id))
+    format!("{NAME}{}", encoded(document_id))
+}
+
+/// Saved work as this app keeps it, when the web app saved it in its short form.
+/// Nothing for any other text, which stays as it is.
+pub fn written_out(name: &str, text: &str) -> Option<String> {
+    let saved = json::parse(text).ok().filter(|saved| name.starts_with(NAME) && saved["version"] == 2)?;
+    in_full(&saved).map(|saved| json::text(&saved))
+}
+
+/// The web app has little room. In its version 2 it saves every document as what
+/// differs from the lesson's current one, with a number for a node that is the
+/// same as the one at that place there. This writes them all out, as version 1 did.
+fn in_full(saved: &Value) -> Option<Value> {
+    let current = saved["document"].as_object()?;
+    let document = |short: &Value| {
+        let mut whole = current.clone();
+        whole.extend(short.as_object()?.iter().map(|(name, value)| (name.clone(), value.clone())));
+        if let Some(nodes) = short.get("nodes") {
+            let node = |node: &Value| match node.as_u64() {
+                Some(place) => current.get("nodes")?.get(place as usize).cloned(),
+                None => Some(node.clone()),
+            };
+            whole.insert("nodes".into(), nodes.as_array()?.iter().map(node).collect::<Option<Vec<_>>>()?.into());
+        }
+        for name in whole.shift_remove("without").iter().filter_map(Value::as_array).flatten() {
+            whole.shift_remove(name.as_str()?);
+        }
+        Some(Value::from(whole))
+    };
+    let receipt = |receipt: &Value| {
+        let action = Action::read(receipt["action"].clone())?;
+        let mut whole = receipt.as_object()?.clone();
+        whole.insert("schemaVersion".into(), 1.into());
+        whole.insert("actionFingerprint".into(), action.fingerprint().into());
+        if let Some(after) = whole.shift_remove("after") {
+            whole.insert("result".into(), completed(&action, &document(&after)?));
+        }
+        Some(Value::from(whole))
+    };
+    let delivery = |delivery: &Value| {
+        let mut whole = delivery.as_object()?.clone();
+        let before = document(&whole.shift_remove("from")?)?;
+        whole.insert("sourceDocument".into(), before);
+        Some(Value::from(whole))
+    };
+    let receipts = saved["receipts"].as_array()?.iter().map(receipt).collect::<Option<Vec<_>>>()?;
+    let deliveries = saved["deliveries"].as_array()?.iter().map(delivery).collect::<Option<Vec<_>>>()?;
+    Some(json!({
+        "version": 1,
+        "document": current,
+        "journal": journal(current.get("id")?, receipts),
+        "deliveries": deliveries,
+    }))
+}
+
+fn journal(document_id: &Value, receipts: Vec<Value>) -> Value {
+    json!({
+        "kind": "keating-ui-action-journal",
+        "schemaVersion": 1,
+        "documentId": document_id,
+        "receipts": receipts,
+    })
+}
+
+/// What a receipt says of a deed that was done.
+fn completed(action: &Action, document: &Value) -> Value {
+    json!({
+        "schemaVersion": 1,
+        "documentId": action.document_id,
+        "sourceRevision": action.document_revision,
+        "actionIdempotencyKey": action.key,
+        "status": "completed",
+        "documentLifecycle": document["lifecycle"],
+        "resultingDocument": document,
+    })
 }
 
 impl Work {
@@ -134,7 +210,10 @@ impl Work {
     }
 
     pub fn read(saved: &str) -> Option<Self> {
-        let saved = json::parse(saved).ok()?;
+        let mut saved = json::parse(saved).ok()?;
+        if saved["version"] == 2 {
+            saved = in_full(&saved)?;
+        }
         if saved["version"] != 1 {
             return None;
         }
@@ -156,12 +235,10 @@ impl Work {
         json!({
             "version": 1,
             "document": self.document.json(),
-            "journal": {
-                "kind": "keating-ui-action-journal",
-                "schemaVersion": 1,
-                "documentId": self.document.id,
-                "receipts": self.receipts.iter().map(|receipt| &receipt.json).collect::<Vec<_>>(),
-            },
+            "journal": journal(
+                &self.document.id.as_str().into(),
+                self.receipts.iter().map(|receipt| receipt.json.clone()).collect(),
+            ),
             "deliveries": self.deliveries.iter().map(|delivery| &delivery.0).collect::<Vec<_>>(),
         })
     }
@@ -199,15 +276,7 @@ impl Work {
             "state": "completed",
             "createdAt": now,
             "updatedAt": now,
-            "result": {
-                "schemaVersion": 1,
-                "documentId": action.document_id,
-                "sourceRevision": action.document_revision,
-                "actionIdempotencyKey": action.key,
-                "status": "completed",
-                "documentLifecycle": document.lifecycle,
-                "resultingDocument": document.json(),
-            },
+            "result": completed(&action, document.json()),
         }));
         let mut work = self.clone();
         work.deliveries.extend(tutor.map(|(session_id, sentence)| {

@@ -13,7 +13,7 @@ const SKILLS: Record<CodebaseQuestion["kind"], GameSkill> = {
 const sourceOf = (cited: Citation | undefined) => cited ? { source: { path: cited.path, lines: [cited.startLine, cited.endLine] as const } } : {};
 
 function itemsFrom({ id, kind, question, citations, code, mutation }: CodebaseQuestion): GameItem[] {
-  const base = { id: `repo_${id}`, skill: question.kind === "ordering" ? "ordering" : SKILLS[kind], ...sourceOf(citations[0]) } as const;
+  const base = { id: `repo_${id}`, skill: question.kind === "ordering" ? "ordering" : SKILLS[kind], ...sourceOf(citations[0]), ...(question.explanation ? { why: question.explanation } : {}) } as const;
   if (code && mutation) {
     return [{ ...base, type: "fault", format: "code", lines: code.text.split("\n"), wrong: mutation.line - code.startLine, fix: mutation.original, firstLine: code.startLine }];
   }

@@ -21,7 +21,9 @@ import {
 } from "../../core/project.js";
 import { promptEvolutionSummary } from "../../core/prompt-evolution.js";
 import { learnerStatePath } from "../../core/paths.js";
-import { feedbackOnlyTopics, loadLearnerState, recordFeedback, recordSessionStart, updateLearnerState } from "../../core/learner-state.js";
+import { resolveTopic } from "../../core/topics.js";
+import { loadLearnerState, recordFeedback, recordSessionEnd, recordSessionStart, updateLearnerState } from "../../core/learner-state.js";
+import { learnerReportLines } from "../../core/learner-report.js";
 import { DEFAULT_PI_PROVIDER, loadKeatingConfig } from "../../core/config.js";
 import {
   envWithProviderAliases,
@@ -52,6 +54,9 @@ function topicFromArgs(args: string | string[]): string {
   return (Array.isArray(args) ? args.join(" ") : String(args ?? "")).trim();
 }
 
+/** Tools whose topic is something the session worked on, not only looked up. */
+const LESSON_TOOLS = new Set(["plan", "map", "animate", "verify", "quiz", "grade_quiz", "feedback", "note_misconception"]);
+
 let greetingShown = false;
 
 export default function hyperteacher(pi: any): void {
@@ -78,7 +83,17 @@ export default function hyperteacher(pi: any): void {
     memoryAdmission?.reset();
     return { controller: memoryAdmission, epoch: memoryRetrievalEpoch };
   };
-  pi.on("session_shutdown", () => {
+  /** The running visit: whose learner file it is in, which chat, and which topics its tools worked on. */
+  let visit: { statePath: string; sessionId?: string; topics: Set<string> } | undefined;
+  const workedOn = (topic: unknown) => {
+    if (typeof topic !== "string" || !topic.trim() || topic.trim() === "general") return;
+    visit?.topics.add(resolveTopic(topic).slug);
+  };
+  pi.on("session_shutdown", async () => {
+    const ended = visit;
+    visit = undefined;
+    // A visit that cannot be closed stays without an end, which is what is known about it.
+    if (ended) await updateLearnerState(ended.statePath, (state) => recordSessionEnd(state, [...ended.topics], ended.sessionId)).catch(() => {});
     memoryRetrievalEpoch++;
     memoryAdmission?.dispose();
     memoryAdmission = undefined;
@@ -86,7 +101,10 @@ export default function hyperteacher(pi: any): void {
   });
   if (typeof pi.registerProvider === "function") registerKeatingProviders(pi);
   registerPiUiActionCommand(pi, async (action, document, ctx) => {
-    try { await recordTerminalQuiz(ctx.cwd, action, document); }
+    try {
+      const topic = await recordTerminalQuiz(ctx.cwd, action, document);
+      workedOn(topic);
+    }
     catch { info(ctx, "Your answers are saved, but this quiz could not be added to your learner record."); }
   });
 
@@ -99,6 +117,7 @@ export default function hyperteacher(pi: any): void {
         return;
       }
       const artifact = await planTopicArtifact(ctx.cwd, topic);
+      workedOn(topic);
       ctx.ui.setEditorText(`read ${relative(ctx.cwd, artifact.planPath)}`);
       info(ctx, `Wrote ${relative(ctx.cwd, artifact.planPath)}`);
     }
@@ -113,6 +132,7 @@ export default function hyperteacher(pi: any): void {
         return;
       }
       const artifact = await mapTopicArtifact(ctx.cwd, topic);
+      workedOn(topic);
       const outputs = [relative(ctx.cwd, artifact.mmdPath)];
       ctx.ui.setEditorText(`read ${outputs[0]}`);
       info(ctx, `Generated ${outputs.join(" and ")}`);
@@ -128,6 +148,7 @@ export default function hyperteacher(pi: any): void {
         return;
       }
       const artifact = await animateTopicArtifact(ctx.cwd, topic);
+      workedOn(topic);
       ctx.ui.setEditorText(`read ${relative(ctx.cwd, artifact.storyboardPath)}`);
       info(
         ctx,
@@ -253,6 +274,7 @@ export default function hyperteacher(pi: any): void {
         return;
       }
       const result = await verifyTopicArtifact(ctx.cwd, topic);
+      workedOn(topic);
       if (result.alreadyVerified) {
         info(ctx, `Already verified: ${relative(ctx.cwd, result.checklistPath)}`);
       } else {
@@ -285,6 +307,7 @@ export default function hyperteacher(pi: any): void {
         return true;
       });
       const topic = filtered.slice(1).join(" ") || "general";
+      workedOn(topic);
       const state = await updateLearnerState(learnerStatePath(ctx.cwd), (saved) => recordFeedback(saved, topic, signal, comment));
       await captureCliFeedback(ctx.cwd, ctx.sessionManager, state.feedback.at(-1)!).catch(() => {
         info(ctx, "Feedback saved; its training-event reference could not be recorded.");
@@ -350,26 +373,10 @@ export default function hyperteacher(pi: any): void {
   });
 
   pi.registerCommand("learner-state", {
-    description: "Show the learner's profile and session history.",
+    description: "Show what is on record about you: answers, reactions, misconceptions and sessions.",
     handler: async (_args: string[], ctx: any) => {
-      const statePath = learnerStatePath(ctx.cwd);
-      const state = await loadLearnerState(statePath);
-      const upCount = state.feedback.filter((f) => f.signal === "thumbs-up").length;
-      const downCount = state.feedback.filter((f) => f.signal === "thumbs-down").length;
-      const confusedCount = state.feedback.filter((f) => f.signal === "confused").length;
-      const feedbackTopics = feedbackOnlyTopics(state);
-      const lines = [
-        `Sessions: ${state.sessions?.length ?? 0}`,
-        `Topics covered: ${state.coveredTopics.length}`,
-        ...state.coveredTopics.slice(-10).map((t) => ` - ${t.slug} (${t.domain})`),
-        ...(feedbackTopics.length > 0
-          ? [`Feedback-only topics: ${feedbackTopics.length}`, ...feedbackTopics.slice(-10).map((topic) => ` - ${topic.slug} (${topic.domain})`)]
-          : []),
-        `Feedback: 👍${upCount} 👎${downCount} 🤔${confusedCount}`,
-        `Misconceptions identified: ${state.identifiedMisconceptions.length}`,
-      ];
-      ctx.ui.setEditorText(lines.join("\n"));
-      info(ctx, "Learner profile loaded.");
+      const state = await loadLearnerState(learnerStatePath(ctx.cwd));
+      info(ctx, learnerReportLines(state).join("\n"));
     }
   });
 
@@ -377,8 +384,7 @@ export default function hyperteacher(pi: any): void {
     description: "Show the engagement timeline for all covered topics, sorted by review urgency.",
     handler: async (_args: string[], ctx: any) => {
       const artifact = await timelineArtifact(ctx.cwd);
-      ctx.ui.setEditorText(artifact.markdown);
-      info(ctx, `Engagement timeline saved to ${relative(ctx.cwd, artifact.reportPath)}`);
+      info(ctx, `${artifact.markdown}\nSaved to ${relative(ctx.cwd, artifact.reportPath)}`);
     }
   });
 
@@ -386,12 +392,7 @@ export default function hyperteacher(pi: any): void {
     description: "Show topics that are due for review based on spaced repetition.",
     handler: async (_args: string[], ctx: any) => {
       const artifact = await dueTopicsArtifact(ctx.cwd);
-      ctx.ui.setEditorText(artifact.markdown);
-      if (artifact.count === 0) {
-        info(ctx, "All topics are up to date! No reviews needed.");
-      } else {
-        info(ctx, `${artifact.count} topic${artifact.count === 1 ? "" : "s"} due for review.`);
-      }
+      info(ctx, artifact.markdown);
     }
   });
 
@@ -409,7 +410,9 @@ export default function hyperteacher(pi: any): void {
     if (!priorRevision && typeof pi.appendEntry === "function") {
       pi.appendEntry("keating-teaching-revision", { revisionId: pinnedTeaching.revisionId, experimentId: pinnedTeaching.experimentId });
     }
-    await updateLearnerState(learnerStatePath(ctx.cwd), recordSessionStart).catch(() => {
+    visit = { statePath: learnerStatePath(ctx.cwd), sessionId: ctx.sessionManager?.getSessionId?.(), topics: new Set() };
+    const { statePath, sessionId } = visit;
+    await updateLearnerState(statePath, (state) => recordSessionStart(state, sessionId)).catch(() => {
       info(ctx, "This session could not be added to the learner profile.");
     });
     const config = await loadKeatingConfig(ctx.cwd);
@@ -452,6 +455,7 @@ export default function hyperteacher(pi: any): void {
     });
   });
   pi.on("tool_result", async (event: any, ctx: any) => {
+    if (!event.isError && LESSON_TOOLS.has(event.toolName)) workedOn(event.input?.topic ?? event.details?.quiz?.topic);
     if (event.toolName !== "quiz" || event.isError) return;
     await captureCliQuiz(ctx.cwd, ctx.sessionManager, event.details?.resultId).catch(() => {
       info(ctx, "Quiz saved; its training-event reference could not be recorded.");

@@ -4,6 +4,7 @@
  */
 import { test, expect } from "../fixtures/test";
 import { reachComposer, settled } from "../fixtures/app";
+import { pdfFile } from "../fixtures/pdf-files";
 
 const READY = "/code/karpathy/micrograd";
 
@@ -64,5 +65,13 @@ test.describe("papers", () => {
 		const response = await page.goto("/papers/arxiv/2201.11903");
 		expect(response?.status()).toBe(200);
 		await expect(page.getByRole("heading").first()).toBeVisible();
+	});
+
+	test("a Japanese PDF that only names the table of its characters can be read", async ({ page, network }) => {
+		await page.goto("/papers");
+		await page.getByLabel("A PDF from this device").setInputFiles(pdfFile("kiroku.pdf", [{ japanese: ["人は問いを立てることで深く学ぶ。", "答えを先に見ると、記憶に残りにくい。", "間をあけて思い出すと、長く覚えていられる。"] }]));
+		await page.getByRole("tab", { name: /^Read/ }).click();
+		await expect(page.getByRole("main")).toContainText("間をあけて思い出すと、長く覚えていられる。", { timeout: 30_000 });
+		expect(network.blocked).toEqual([]);
 	});
 });

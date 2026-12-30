@@ -2,17 +2,18 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
-  applyReview,
   canonicalUiAction,
   compareContractTimestamps,
   formatDueIn,
-  initialSrsState,
   UI_CONTRACT_VERSION,
   validateUiAction,
+  gradeQuestionResponse,
+  responseForQuestionAction,
   validateUiActionCorrelation,
   validateUiActionAgainstDocument,
   validateUiActionResult,
   validateUiDocument,
+  type SrsRating,
   type UiAction,
   type UiActionDispatcher,
   type UiActionResult,
@@ -21,9 +22,9 @@ import {
   type UiStudyPlanItem,
 } from "../learner-contracts.js";
 
+import { rateLessonCards } from "../review-schedule.js";
 import { answerMarkdown } from "./answers.js";
 import { TUI_SUBMISSION_MESSAGE } from "./assistant-documents.js";
-import { gradeTerminalAnswer } from "./grading.js";
 import { FileUiActionJournalStorage } from "./filesystem-journal.js";
 import { UiActionJournalStore } from "./journal.js";
 
@@ -200,6 +201,18 @@ async function saveArtifactNode(cwd: string, node: Extract<UiDocument["nodes"][n
   return path;
 }
 
+/** Rated cards go on the review schedule. When they cannot, the lesson goes on and says so. */
+async function scheduleLessonCards(cwd: string, deck: Extract<UiDocument["nodes"][number], { type: "deck" }>, ratings: ReadonlyArray<{ cardId: string; rating: SrsRating }>, action: UiAction, now: string): Promise<string> {
+  const rated = ratings.flatMap(({ cardId, rating }) => deck.cards.filter((card) => card.id === cardId).map((card) => ({ card, rating })));
+  if (!rated.length) return "";
+  try {
+    const due = [...(await rateLessonCards(cwd, deck.topic || deck.title, rated, `${action.documentId}:${action.idempotencyKey}`, now)).values()].sort();
+    return `Next review: ${formatDueIn(due[0]!, now)}${rated.length > 1 ? " at the earliest" : ""}`;
+  } catch (error) {
+    return `${rated.length > 1 ? "These cards" : "This card"} could not be added to your reviews. ${error instanceof Error ? error.message : "The review schedule could not be saved."}`;
+  }
+}
+
 async function materializeUiAction(action: UiAction, sourceDocument: UiDocument, cwd: string): Promise<UiActionResult> {
   const resultingDocument = structuredClone(sourceDocument);
   let changed = false;
@@ -218,12 +231,12 @@ async function materializeUiAction(action: UiAction, sourceDocument: UiDocument,
     changed = updatePlanItems(node.items, action.itemId, action.completed);
   } else if ((action.type === "submit-answer" || action.type === "choose-option") && node?.type === "question") {
     const answer = action.type === "choose-option" ? action.optionIds : action.answer;
-    const correct = gradeTerminalAnswer(node, answer);
+    const credit = gradeQuestionResponse(node, responseForQuestionAction(action, node));
     const expected: UiAnswer = node.correctMatches?.map((optionId, index) => ({ item: node.items?.[index] ?? "", optionId }))
       ?? node.correctAnswers ?? (node.correctAnswer !== undefined ? [node.correctAnswer] : []);
-    appendResultCallout(resultingDocument, node.id, correct === null ? "Answer recorded" : `Answer recorded: ${correct ? "correct" : "not quite"}`, [
+    appendResultCallout(resultingDocument, node.id, credit === undefined ? "Answer recorded" : `Answer recorded: ${credit === 1 ? "correct" : "not quite"}`, [
       labelled("Your answer", answerMarkdown(node, answer)),
-      correct === null ? "This response requires tutor review." : correct ? "" : labelled("Expected", answerMarkdown(node, expected)),
+      credit === undefined ? "This response requires tutor review." : credit === 1 ? "" : labelled("Expected", answerMarkdown(node, expected)),
       node.explanation ?? "",
     ]);
     changed = true;
@@ -247,21 +260,23 @@ async function materializeUiAction(action: UiAction, sourceDocument: UiDocument,
     const card = node.cards.find((candidate) => candidate.id === action.cardId);
     if (card) {
       const reviewedAt = new Date().toISOString();
-      const outcome = applyReview(initialSrsState(reviewedAt), action.rating, reviewedAt);
+      const next = await scheduleLessonCards(cwd, node, [{ cardId: card.id, rating: action.rating }], action, reviewedAt);
       node.cards = node.cards.filter((candidate) => candidate.id !== action.cardId);
       resultingDocument.nodes.push({
         type: "callout",
         id: `${action.cardId}-rating-${resultingDocument.revision + 1}`,
         tone: "check",
         title: `Card rated ${action.rating}`,
-        markdown: `${card.front}\n\nNext review: ${formatDueIn(outcome.next.dueAt, reviewedAt)}`,
+        markdown: `${card.front}\n\n${next}`,
       });
       changed = true;
     }
   } else if (action.type === "complete-deck" && node?.type === "deck") {
     const { reviewed, lapses } = action.summary;
+    const next = await scheduleLessonCards(cwd, node, action.ratings, action, new Date().toISOString());
     appendResultCallout(resultingDocument, node.id, "Deck completed", [
       `${reviewed} card${reviewed === 1 ? "" : "s"} reviewed${lapses ? ` · ${lapses} did not come back` : ""}`,
+      reviewed ? next : "",
     ]);
     changed = true;
   } else if (action.type === "save-artifact") {

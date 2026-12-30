@@ -7,6 +7,7 @@ import type { AgentMessage, ThinkingLevel } from "@earendil-works/pi-agent-core"
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { PortableAgentInstance } from "@keating/agent-runtime";
 import { FlueConversation } from "../../keating/flue/conversation";
+import { dropCheckpoint, helperSessionId } from "../../keating/flue/persistence";
 import { toModelMessages } from "../../keating/flue/model-messages";
 import type { DelegationRequest } from "../../keating/portable-agent";
 import { getProviderApiKey } from "../../lib/provider-models";
@@ -22,6 +23,7 @@ export async function runPortableBrowserDelegate(
     id: `browser-delegate-${crypto.randomUUID()}`,
   });
   const frame = instance.render(request.subagent.agent);
+  const sessionId = helperSessionId();
   const child = new FlueConversation({
     initialState: {
       model,
@@ -32,7 +34,7 @@ export async function runPortableBrowserDelegate(
     },
     convertToLlm: toModelMessages,
     streamFn: hybridStreamFn,
-    sessionId: `delegate-${crypto.randomUUID()}`,
+    sessionId,
   }, flueRuntimeUrl);
   child.getApiKey = (provider: string) => getProviderApiKey(provider);
   const abort = () => child.cancel();
@@ -42,6 +44,8 @@ export async function runPortableBrowserDelegate(
   } finally {
     signal?.removeEventListener("abort", abort);
     await child.dispose();
+    // It holds what the chat asked, and nobody can open or delete it.
+    await dropCheckpoint(sessionId).catch(() => {});
   }
   const output = lastAssistantText(child.context.messages);
   if (!output) throw new Error(`Portable subagent ${request.subagent.name} returned no text.`);

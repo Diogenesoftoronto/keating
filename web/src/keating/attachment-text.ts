@@ -4,26 +4,9 @@
  * `<pdf>`/`<page>` tags). That wrapper is for the model. A reader should see
  * the attachment, not the markup; the saved text stays the raw source.
  */
-import { ATTACHMENT_BLOCK, decodeAttachmentMarkup } from "../../../shared/attachment-markup.js";
+import { ATTACHMENT_BLOCK, attachmentText, decodeAttachmentMarkup, escapeAttachmentMarkup } from "../../../shared/attachment-markup.js";
 
-/** The model text for one attached file; `attachmentMarkdown` reads it back for display. */
-export function attachmentText(name: string, type: string, body: string, encoding?: "xml"): string {
-	// A PDF already contains escaped page data. Keep ordinary text literal
-	// unless its name or content could be read as part of the file envelope.
-	const escapeBody = !encoding && /<\/attachment>|<attachment name="/i.test(body);
-	const escapeAttributes = /["<>&]/.test(name + type);
-	const format = encoding ?? (escapeBody ? "xml" : escapeAttributes ? "attributes" : undefined);
-	const attributes = format ? `name="${escapeAttachmentMarkup(name)}" type="${escapeAttachmentMarkup(type)}" encoding="${format}"`
-		: `name="${name}" type="${type}"`;
-	const fileText = escapeBody ? escapeAttachmentMarkup(body) : body;
-	return `<attachment ${attributes}>\n${fileText}\n</attachment>`;
-}
-
-const markupEntities = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" } as const;
-
-export function escapeAttachmentMarkup(text: string): string {
-	return text.replace(/[&<>"]/g, character => markupEntities[character as keyof typeof markupEntities]);
-}
+export { attachmentText, escapeAttachmentMarkup };
 
 /**
  * A small picture of an attachment's first page, rendered on this device when

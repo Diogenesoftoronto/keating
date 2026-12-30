@@ -6,7 +6,7 @@ import { useKeatingAgent } from "../../hooks/useKeatingAgent";
 import { withMark, type PaperProgress } from "../../keating/papers/progress";
 import { questionIn, sectionOfQuote } from "../../keating/papers/reading";
 import { conversationOf, PAPER_KEEPS, paperPrompt, paperTools, type PaperSight, type PaperTutorHost } from "../../keating/papers/tutor";
-import { parseQuotedTurn, passageQuoteDisplayText, serializeQuotedTurn } from "../../keating/passage-quote";
+import { parseQuotedTurn, serializeQuotedTurn } from "../../keating/passage-quote";
 import { addDraftQuote } from "../../keating/passage-quote-draft";
 import { playCue } from "../../keating/sound/cue";
 import type { StarterPrompt } from "../../keating/starter-prompts";
@@ -29,7 +29,6 @@ export interface PaperTutorProps {
 	sight: PaperSight;
 	pose(question: PaperQuestion): void;
 	onProvider(name: string): void;
-	keepReading(): void;
 	chat?: string;
 	onChat(id: string | undefined): void;
 	/** The head of the pane, where the menu of chats goes. */
@@ -47,9 +46,9 @@ function starters({ paper }: PaperDesk): StarterPrompt[] {
 }
 
 /** Carries requests from the page into the conversation, and what came of it back into the record. */
-function Exchange({ turn, request, count, sight, switchModel, keepReading }: { turn: Turn; request?: PaperRequest; count: number; sight: PaperSight; switchModel(): void; keepReading(): void }) {
+function Exchange({ turn, request, count, sight }: { turn: Turn; request?: PaperRequest; count: number; sight: PaperSight }) {
 	const { paper, progress, change } = usePaperDesk();
-	const { session, busy, failed, reply, draft, send, retry } = turn;
+	const { session, busy, failed, reply, draft, send } = turn;
 	const taken = useRef(0);
 	const [full, setFull] = useState(false);
 	const [checking, setChecking] = useState<{ text: string; section: string }>();
@@ -92,12 +91,8 @@ function Exchange({ turn, request, count, sight, switchModel, keepReading }: { t
 		if (checking && draft === checking.text) { setChecking(undefined); playCue("reader.section.complete"); }
 	}, [session, busy, failed, reply, draft]);
 
-	if (busy) return null;
-	if (failed) return <section className="pp-recovery" role="alert">
-		<strong>Keating couldn't reply. Your draft is still here.</strong>
-		<p>{passageQuoteDisplayText(draft)}</p>
-		<div className="pp-actions"><button type="button" onClick={() => void (retry ? retry() : send(draft))}>Retry</button><button type="button" onClick={switchModel}>Switch model</button><button type="button" onClick={keepReading}>Keep reading</button></div>
-	</section>;
+	// The failed reply says so itself, and offers to try again.
+	if (busy || failed) return null;
 	return <>
 		{full && <p role="alert" className="pp-faint">Remove a quote before adding another.</p>}
 		{question && <div className="pp-chips">
@@ -108,7 +103,7 @@ function Exchange({ turn, request, count, sight, switchModel, keepReading }: { t
 }
 
 /** The conversation about this paper. It keeps its own saved chat, apart from the main one. */
-export default function PaperTutor({ access, request, count, sight, pose, onProvider, keepReading, chat, onChat, head }: PaperTutorProps) {
+export default function PaperTutor({ access, request, count, sight, pose, onProvider, chat, onChat, head }: PaperTutorProps) {
 	const desk = usePaperDesk();
 	const { paper, progress, change, goTo } = desk;
 	const { intent } = progress;
@@ -130,7 +125,7 @@ export default function PaperTutor({ access, request, count, sight, pose, onProv
 	return <>
 		<AssistantChatPanel ref={agent.chatPanelRef} className="chat-page-panel" initialPrompts={prompts} teachingAdjustment={agent.teachingAdjustment}
 			emptyStateTitle="What do you want to understand here?" emptyStateDescription="Ask in your own words, quote a passage, or pick a starting point."
-			reader={{ cite: pageCitations(paper.pages.length, (page) => goTo({ page }, true)), footer: (turn) => <Exchange turn={turn} request={request} count={count} sight={sight} switchModel={agent.openModelSelector} keepReading={keepReading} /> }} />
+			reader={{ cite: pageCitations(paper.pages.length, (page) => goTo({ page }, true)), footer: (turn) => <Exchange turn={turn} request={request} count={count} sight={sight} /> }} />
 		<div className="pp-stance"><Segmented size="sm" label="I'm reading this to" value={intent} onChange={(next) => change((current) => ({ ...current, intent: next }))}
 			options={[{ value: "learn", label: "Learn it" }, { value: "use", label: "Use it" }]} /><span>{intent === "learn" ? "Keating asks first" : "Keating answers first, with pages"}</span></div>
 		<ChatsAbout agent={agent} about={about} label="this paper" place={head} onChat={onChat} />

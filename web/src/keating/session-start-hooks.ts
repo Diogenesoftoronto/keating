@@ -1,3 +1,4 @@
+import { topicRecordText } from "./learner-profile";
 import type {
 	CardReviewRecord,
 	FlashcardDeck,
@@ -149,6 +150,20 @@ export async function loadCompleteLearnerStartupContext(
 	};
 }
 
+/** The record as a tutor reads it: averages with what they rest on, and no estimate that could pass for knowledge. */
+function recordForTutor({ learnerState, ...profile }: CompleteLearnerStartupContext) {
+	const { topicProfiles, strengths, weaknesses, ...state } = learnerState;
+	return {
+		...profile,
+		learnerState: {
+			...state,
+			topics: topicProfiles.map((topic) => ({ topic: topic.topic, onRecord: topicRecordText(topic.record), reportedChallenges: topic.reportedChallenges })),
+			topicsAnsweredWell: strengths,
+			topicsToReview: weaknesses,
+		},
+	};
+}
+
 export const DEFAULT_SESSION_START_HOOKS: SessionStartHook[] = [{
 	id: "complete-learner-profile",
 	async run(storage) {
@@ -158,8 +173,10 @@ export const DEFAULT_SESSION_START_HOOKS: SessionStartHook[] = [{
 				"### Complete durable learner profile",
 				"All stored learner-related records are included below without top-N truncation. `coverageGaps` identifies absent evidence; it is not a diagnosis and should not trigger an opening interview.",
 				"Stored goals are standing plans from earlier work, not the subject of this session. Do not steer an unrelated opening back to them or ask the learner to restate a goal before helping. Follow what the learner raises now.",
+				"A profile belief quotes the learner in `evidence`, from the message in `quotedFrom`. One without `quotedFrom` was noted before that was checked: whatever its source says, treat it as a guess until the learner says so.",
+				"Topics carry what is on record: an average of answers, how many, how many with help, and the last date. Seeing something, doing it with help, doing it alone, remembering it at least twelve hours later and using it in a new case are five different things. None of these records shows mastery, so never tell the learner that they have mastered or understood a topic because of them.",
 				"User-set `studyPriorities` are explicit learner intent: prefer Focus work when choosing optional practice, then Maintain, then Low. Never change or misrepresent the evidence-based flashcard due dates, and do not hide overdue work because its priority is Low.",
-			`Complete learner profile payload (JSON): ${JSON.stringify(profile)}`,
+			`Complete learner profile payload (JSON): ${JSON.stringify(recordForTutor(profile))}`,
 		].join("\n");
 	},
 }];

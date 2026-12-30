@@ -9,6 +9,7 @@ import {
   appendQuizResult,
   ensureLearnerGoal,
   recordCardReview,
+  removeGoal,
   setStudyPriority,
   updateGoalStep,
 } from "../src/lib/learner-mutations";
@@ -69,6 +70,16 @@ describe("portable learner semantic mutations", () => {
     expect(next.artifacts).toEqual(data.artifacts);
     expect(next.decks).toEqual(data.decks);
     expect(validatePortableLearnerData(next)).toBe(true);
+  });
+
+  test("removes one goal with its place in the queue, and keeps the rest of the record", () => {
+    const data = source();
+    const chosen = setStudyPriority(data, "goal", "goal-1", "focus", "priority-goal", NOW).data;
+    const next = removeGoal(chosen, "goal-1", NOW);
+    expect(next.goals).toEqual(data.goals.slice(1));
+    expect(next.studyPriorities).toEqual(data.studyPriorities);
+    expect(next.decks).toEqual(data.decks);
+    expect(removeGoal(next, "goal-1", NOW)).toEqual(next);
   });
 
   test("fails closed for missing or stale targets without mutating its input", () => {

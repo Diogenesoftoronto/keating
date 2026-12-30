@@ -33,7 +33,7 @@ export interface CheckRow { id: string; topic: string; question: string; answer:
  * the item and the day, so an idea met in three games in an afternoon is one piece of evidence and not three.
  */
 export function checkRows(summary: Played, content: PlayedOn, context: { sessionId?: string; day: string }): CheckRow[] {
-  if (content.origin !== "chat" && content.origin !== "repository") return [];
+  if (content.origin === "deck" || content.origin === "demo") return [];
   return summary.checks.map(check => ({
     id: `arcade:${context.sessionId ?? content.id}:${check.itemId}:${context.day}`, topic: summary.topic, question: check.prompt,
     answer: check.picked ?? "Ran out of time", score: check.credit, grading: "auto", ...(context.sessionId ? { sessionId: context.sessionId } : {}),

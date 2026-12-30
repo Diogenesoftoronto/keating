@@ -402,12 +402,16 @@ export function createSkillProposer(complete: ExperimentCompletion): SkillPropos
 async function inspectWithWiki<T>(complete: ExperimentCompletion, wiki: WikiAccess, signal: AbortSignal,
   instructions: string, context: unknown): Promise<T> {
   const readings: { path: string; content: string }[] = [];
+  const setAside: string[] = [];
   for (let round = 0; round < 6; round++) {
     signal.throwIfAborted();
-    const prompt = JSON.stringify({ context, wikiIndex: JSON.parse(wiki.index), readings });
+    const request = () => JSON.stringify({ context, wikiIndex: JSON.parse(wiki.index), readings, ...(setAside.length ? { setAside } : {}) });
+    let prompt = request();
+    // What was read first makes room for what was asked for last.
+    while (prompt.length > 180_000 && readings.length > 1) { setAside.push(readings.shift()!.path); prompt = request(); }
     if (prompt.length > 180_000) throw new Error("wiki_inspection_budget");
     const result = parseObject<T & { read?: unknown }>(await complete({
-      systemPrompt: `${instructions} To inspect evidence, return ONLY {"read":["exact path from index"]}, at most 3 paths per round. Otherwise return the requested final JSON object. You have ${6 - round} calls remaining. Every read is bounded to the wiki and registered training traces; no validation or holdout access.`,
+      systemPrompt: `${instructions} To inspect evidence, return ONLY {"read":["exact path from index"]}, at most 3 paths per round. Otherwise return the requested final JSON object. You have ${6 - round} calls remaining. Every read is bounded to the wiki and registered training traces; no validation or holdout access.${setAside.length ? " Documents in setAside were read and left out again to make room, so rely on what you noted or read one again." : ""}`,
       prompt, signal,
     }));
     if (!result || typeof result !== "object") throw new Error("invalid_wiki_response");
@@ -416,6 +420,8 @@ async function inspectWithWiki<T>(complete: ExperimentCompletion, wiki: WikiAcce
       || result.read.some(path => typeof path !== "string")) throw new Error("wiki_inspection_budget");
     for (const path of result.read as string[]) {
       if (readings.some(r => r.path === path)) continue;
+      const again = setAside.indexOf(path);
+      if (again >= 0) setAside.splice(again, 1);
       const content = await wiki.read(path);
       if (content.length > 80_000) throw new Error("wiki_document_budget");
       readings.push({ path, content });
