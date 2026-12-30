@@ -11,6 +11,8 @@ export interface Heard {
 	loudness: number;
 	/** Highest sample, in dBFS. */
 	peak: number;
+	/** From being asked for until it comes within 20 dB of its loudest moment, which is when it can be heard. In ms. */
+	begins: number;
 }
 export interface MeasuredCue extends Heard { id: string; category: SoundCategory; mix: number }
 
@@ -27,6 +29,16 @@ function biquad(input: Float32Array | Float64Array, [b0, b1, b2, a1, a2]: number
 	return out;
 }
 
+/** When a cue is asked for: Chrome's compressor takes a tenth of a second to settle after a context starts. */
+const ASKED = 0.25;
+/** The first millisecond after `ASKED` that is within 20 dB of the loudest one. */
+function beginning(samples: Float32Array): number {
+	const moment = RATE / 1000;
+	const levels = Array.from({ length: Math.floor(samples.length / moment) }, (_, at) => samples.subarray(at * moment, (at + 1) * moment).reduce((sum, sample) => sum + sample ** 2, 0));
+	const loudest = Math.max(...levels);
+	return levels.findIndex((level) => level > 0 && level >= loudest / 100) - ASKED * 1000;
+}
+
 function hear(samples: Float32Array): Heard {
 	// ITU-R BS.1770 K-weighting at 48 kHz.
 	const weighted = biquad(biquad(samples, [1.53512485958697, -2.69169618940638, 1.19839281085285, -1.69065929318241, 0.73248077421585]), [1, -2, 1, -1.99004745483398, 0.99007225036621]);
@@ -37,7 +49,7 @@ function hear(samples: Float32Array): Heard {
 		most = Math.max(most, sum);
 		peak = Math.max(peak, Math.abs(samples[i]));
 	}
-	return { loudness: -0.691 + 10 * Math.log10(Math.max(most / window, 1e-12)), peak: db(peak) };
+	return { loudness: -0.691 + 10 * Math.log10(Math.max(most / window, 1e-12)), peak: db(peak), begins: beginning(samples) };
 }
 
 /** Plays cues through the player into an offline context, all at once, and measures the result. */
@@ -54,8 +66,7 @@ async function render(ids: readonly string[], settings: SoundSettings, seconds =
 		now: () => 0, random: () => 0.5, later: () => () => {},
 	}, settings);
 	player.unlock();
-	// Chrome's compressor takes a tenth of a second to settle after a context starts, so play once it has.
-	const played = context.suspend(0.25).then(async () => {
+	const played = context.suspend(ASKED).then(async () => {
 		for (const id of ids) player.play(id);
 		// Every file is fetched and then decoded, and a cue starts when all of its own are there.
 		for (let settled = -1; settled < loads.length;) {
