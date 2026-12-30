@@ -316,6 +316,8 @@ export function filePage(index: CodebaseIndex, lines: ShownLines, focus?: { star
 // --- its story --------------------------------------------------------------------------------------------
 
 const BASIS: Readonly<Record<StoryBasis, string>> = { stated: "", linked: "", inferred: "Keating's guess, since nobody wrote it down: " };
+/** That no reason was found is not a guess at one. */
+const reasonWords = (basis: StoryBasis, text: string) => (text.startsWith("Keating found no reason") ? text : `${BASIS[basis]}${text}`);
 const monthOf = (date: string) => new Date(date).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
 
 export function storyPage(story: CodebaseStory): StudyPage {
@@ -355,7 +357,7 @@ export function momentPage(story: CodebaseStory, moment: StoryMoment): StudyPage
     blocks: apart(
       [words(moment.title, { bold: true }), quiet([dayOf(moment.date), who].filter(Boolean).join(" · "))],
       moment.problem ? [heading("What led to it"), quoteFrom(story, moment.problem)] : [],
-      moment.reasons.length ? [heading("Why it was done"), ...moment.reasons.flatMap((reason) => [words(`${BASIS[reason.basis]}${reason.text}`), ...reason.quotes.map((quote) => quoteFrom(story, quote))])] : [],
+      moment.reasons.length ? [heading("Why it was done"), ...moment.reasons.flatMap((reason) => [words(reasonWords(reason.basis, reason.text)), ...reason.quotes.map((quote) => quoteFrom(story, quote))])] : [],
       moment.turnedDown.length ? [heading("What was turned down"), ...moment.turnedDown.map((quote) => quoteFrom(story, quote))] : [],
       moment.paths.length ? [heading("What it changed"), ...moment.paths.slice(0, 6).map((path) => words(`\`${path}\``, { mark: "·", markInk: "border" }))] : [],
     ),
@@ -448,7 +450,7 @@ export function stepHead(lesson: CourseLesson, activity: CodeActivity, record: C
 
 export function accountBlocks({ title, text, basis, quotes, people }: AccountActivity): PageBlock[] {
   return apart(
-    [words(title, { bold: true }), words(`${BASIS[basis]}${text}`)],
+    [words(title, { bold: true }), words(reasonWords(basis, text))],
     quotes.map((quote): PageBlock => ({ kind: "quote", text: quote.text, from: quoteWords(quote) })),
     people?.length ? people.map((one) => words(`${one.name}${one.roles.length ? ` ${listed(one.roles.map((role) => ROLES[role]))}` : ""}.`, { mark: "·", markInk: "border" })) : [],
   );

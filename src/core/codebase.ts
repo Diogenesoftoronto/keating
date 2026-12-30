@@ -217,7 +217,7 @@ export async function read(cwd: string, place: Place, { ref = null, isNew = fals
       },
     });
     if (found && found.index.repo.sha !== result.index.repo.sha) replaced?.(built(found));
-    if (!result.index.files.length) throw new Error(`There is nothing in ${place.name} that Keating can read.`);
+    if (!result.index.files.length) throw new Error(`There is nothing in ${place.folder ?? place.name} that Keating can read.`);
     await hold(path, { at: now(), index: result.index, repository: result.repository, files: [...result.files], blobs: [...result.blobs] });
     return result;
   } finally { progress(null); }

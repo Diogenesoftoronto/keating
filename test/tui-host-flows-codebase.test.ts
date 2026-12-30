@@ -450,6 +450,7 @@ describe("a checkpoint", () => {
     expect(sent).toContain("without giving the answer");
     await switchCodebase(one.x.ctx);
     expect(one.x.state.studying).toBe(true);
+    expect(one.words()).toContain("so this one is practice now");
     for (const activity of set.activities) { await one.at(`check:${activity.id}`); await answerRight(one, activity); }
     await one.at("sitting:");
     expect(one.words()).toContain("this shows nothing yet");

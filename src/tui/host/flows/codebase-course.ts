@@ -42,8 +42,8 @@ interface Asking {
   /** Names the question, so that it keeps its place while it is put again. */
   readonly id: string;
   readonly title: string;
-  /** Above the question: where the learner is. */
-  readonly head: readonly PageBlock[];
+  /** Above the question: where the learner is. Made anew where it can change while the question waits. */
+  readonly head: readonly PageBlock[] | (() => readonly PageBlock[]);
   /** Under it: the code it is about. */
   readonly code: readonly PageBlock[];
   readonly question: string;
@@ -74,7 +74,7 @@ class Board {
       const answer = await session.show(() => ({
         id: asking.id, title: asking.title, question: asking.question,
         ...(undo ? { sides: { back: true, ahead: false, undoes: "take it back" } } : asking.sides ? { sides: asking.sides } : {}),
-        blocks: apart(asking.head, [words(prompt, { bold: true }), ...(this.hinted && hint ? [words(`Hint: ${hint}`, { ink: "warning" })] : [])], more, asking.code),
+        blocks: apart(typeof asking.head === "function" ? asking.head() : asking.head, [words(prompt, { bold: true }), ...(this.hinted && hint ? [words(`Hint: ${hint}`, { ink: "warning" })] : [])], more, asking.code),
         rows: [
           ...rows, ...last,
           { id: UNKNOWN, label: "I don't know", ink: "muted" },
@@ -667,9 +667,9 @@ async function checkpoint(session: StudySession, unitId: string): Promise<"onwar
     studied.asks(activity.id);
     const answer = await ask(session, activity, {
       id: `check:${activity.id}`, title: `${open.purpose === "recall" ? "From memory" : "Checkpoint"}: ${withoutCodeSpans(unit.title)}`,
-      head: [
+      head: () => [
         trail(set.activities.map((one) => (open.credits[one.id] === undefined ? null : "done")), position), quiet(`Question ${position + 1} of ${set.activities.length}`),
-        ...(open.helped ? [words("You looked something up, so this one is practice now. Finish it to see what to work on.", { ink: "warning" })] : []), ...(set.brief ? [words(set.brief)] : []),
+        ...(standing()?.open?.helped ? [words("You looked something up, so this one is practice now. Finish it to see what to work on.", { ink: "warning" })] : []), ...(set.brief ? [words(set.brief)] : []),
       ],
     });
     // What was answered is kept, and the unit offers to go on from here.

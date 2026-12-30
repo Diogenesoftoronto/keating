@@ -20,6 +20,7 @@ import type { PageBlock } from "../../codebase/blocks.js";
 import {
   changePage, changeStepPage, filePage, foundPage, momentPage, OPEN_ANOTHER, overviewPage, partsPage, pickPage, plural, readingPage, storyPage, troublePage, type KnownCodebase, type StudyPage,
 } from "../../codebase/pages.js";
+import { sacredTruncateText } from "../../sacred.js";
 import type { QuotedPage } from "../../codebase/quoting.js";
 import type { StudyAnswer, StudyPageMaker } from "../codebase-screen.js";
 import { isProject, type CodebaseDeps, type Study } from "./codebase.js";
@@ -29,6 +30,8 @@ import { StudiedCodebase } from "./codebase-study.js";
 class Left extends Error {}
 
 const LATEST = 12;
+/** Cells of the header for the name of a repository, where the name of a page follows it. */
+const LONGEST_NAME = 32;
 
 function deferred<T>(): { promise: Promise<T>; resolve(value: T): void; reject(reason: unknown): void } {
   let settle!: { resolve(value: T): void; reject(reason: unknown): void };
@@ -50,7 +53,9 @@ export class StudySession implements Study {
 
   get title(): string {
     const page = this.deps.view.codebase.current?.title ?? "";
-    return [this.studied?.title ?? "", page].filter(Boolean).join(" · ") || "Learn a codebase";
+    const name = this.studied?.title ?? "";
+    // The end of the line is cut first, and that is where the page stands.
+    return [page ? sacredTruncateText(name, LONGEST_NAME, this.deps.theme.profile.design.glyphMode) : name, page].filter(Boolean).join(" · ") || "Learn a codebase";
   }
 
   askHint(): string {
