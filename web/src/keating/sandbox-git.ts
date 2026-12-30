@@ -359,7 +359,10 @@ export function createSandboxGit(options: { fs: SandboxGitFs; dir?: string }): S
 				mkdir(p: string): Promise<void>;
 			};
 
-			for (const [relative, encoded] of Object.entries(payload.objects)) {
+			// Objects first: until the branches move, an import that stops half way leaves the history here as it was.
+			const files = Object.entries(payload.objects).map(([relative, encoded]) => [relative, base64ToBytes(encoded)] as const)
+				.sort(([left], [right]) => Number(right.startsWith("objects/")) - Number(left.startsWith("objects/")));
+			for (const [relative, bytes] of files) {
 				const segments = relative.split("/");
 				segments.pop();
 				let current = `${dir}/.git`;
@@ -371,7 +374,7 @@ export function createSandboxGit(options: { fs: SandboxGitFs; dir?: string }): S
 						// already exists
 					}
 				}
-				await promises.writeFile(`${dir}/.git/${relative}`, base64ToBytes(encoded));
+				await promises.writeFile(`${dir}/.git/${relative}`, bytes);
 			}
 
 			await flush();

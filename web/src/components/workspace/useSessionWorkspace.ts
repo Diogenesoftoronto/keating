@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { StorageLike } from "../../keating/event-store";
+import { readLessonEntry } from "../../keating/lesson-shelf";
 import { sharedUiActionStateKey } from "../../keating/openui/shared-actions";
 import { PLAN_SAVE_STATUS_EVENT, listPendingPlanSaves, type PendingPlanSave } from "../../keating/plan-pending-saves";
 import { loadPlanHistory, type PlanRevisionHistoryEntry } from "../../keating/plan-revision-history";
@@ -69,7 +70,7 @@ export function useSessionWorkspace(sessionId: string, source: PlanRevisionSourc
 	const journalSnapshot = useRef("");
 	const watched = useRef(watchDocumentIds);
 	watched.current = watchDocumentIds;
-	const snapshotOf = useCallback((ids: readonly string[]) => [...ids, ...watched.current].map((id) => storage?.getItem(sharedUiActionStateKey(id)) ?? "").join("\u0000"), [storage]);
+	const snapshotOf = useCallback((ids: readonly string[]) => [...ids, ...watched.current].map((id) => readLessonEntry(storage, sharedUiActionStateKey(id)) ?? "").join("\u0000"), [storage]);
 
 	const readSide = useCallback((ids: readonly string[]) => {
 		setProposals(listPlanRevisionProposals(ids, storage));

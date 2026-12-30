@@ -260,7 +260,3 @@ export async function openProgress(paper: Pick<OpenPaper, "key" | "keys" | "ref"
 	if (old) await saveProgress(complete).then(() => forgetLegacy(storage!)).catch(() => undefined);
 	return complete;
 }
-
-export async function keepProgress(progress: PaperProgress): Promise<void> {
-	try { await saveProgress(progress); } catch { /* Reading goes on; it is remembered for this visit. */ }
-}

@@ -11,11 +11,15 @@ export async function openBrowserPage(name: string, source: string, { files = {}
 	const stands = Object.fromEntries(Object.entries(files).map(([path, contents]) => [resolve(import.meta.dir, "../..", path), contents]));
 	const built = await Bun.build({
 		entrypoints: [entry], target: "browser", files: { ...stands, [entry]: source },
-		external: ["@huggingface/transformers", "onnxruntime-web/*", "*?url", "/textures/*", "/games/*"],
+		external: ["@huggingface/transformers", "onnxruntime-web/*", "/textures/*", "/games/*"],
 		define: { "process.env.NODE_ENV": '"production"', "import.meta.env": "{}" },
 		plugins: [{ name: "raw-text", setup(build) {
 			build.onResolve({ filter: /\?raw$/ }, ({ path, importer }) => ({ path: resolve(importer, "..", path.slice(0, -"?raw".length)), namespace: "raw-text" }));
 			build.onLoad({ filter: /.*/, namespace: "raw-text" }, async ({ path }) => ({ loader: "text", contents: await Bun.file(path).text() }));
+		} }, { name: "addresses", setup(build) {
+			// Files that Vite would serve beside the page. Nothing here fetches them.
+			build.onResolve({ filter: /\?url$/ }, ({ path }) => ({ path, namespace: "address" }));
+			build.onLoad({ filter: /./, namespace: "address" }, () => ({ contents: 'export default ""', loader: "js" }));
 		} }],
 	});
 	if (!built.success) throw new AggregateError(built.logs, `The ${name} fixture did not build`);
@@ -29,7 +33,7 @@ export async function openBrowserPage(name: string, source: string, { files = {}
 	await page.route("**/*", (route: { abort(): Promise<void> }) => route.abort());
 	await page.route("http://localhost/", (route: { fulfill(reply: object): Promise<void> }) => route.fulfill({ contentType: "text/html", body: `<!doctype html><meta name="viewport" content="width=device-width"><main></main>` }));
 	await page.goto("http://localhost/");
-	await page.addStyleTag({ content: style });
+	if (style) await page.addStyleTag({ content: style });
 	await page.addScriptTag({ type: "module", content: script });
 	return { page, errors, close: (): Promise<void> => browser.close() };
 }

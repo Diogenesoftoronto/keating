@@ -1,8 +1,10 @@
 import { validateUiDocument, type UiDocument, type UiDocumentNode, type UiStudyPlanItem } from "@keating/learner-contracts";
 import type { StorageLike } from "../event-store";
+import { readLessonEntry, writeLessonEntry } from "../lesson-shelf";
 import {
 	emptySharedUiActionJournal,
 	loadSharedUiActionState,
+	packSharedUiActionState,
 	sharedUiActionStateKey,
 	type StoredSharedUiActionState,
 } from "./shared-actions";
@@ -187,7 +189,7 @@ export function migrateOpenUISourceStateToSharedDocument(
 		return { document: sourceDocument, migrated: false };
 	}
 	const sharedKey = sharedUiActionStateKey(sourceDocument.id);
-	if (storage.getItem(sharedKey)) {
+	if (readLessonEntry(storage, sharedKey)) {
 		const existing = loadSharedUiActionState(storage, sourceDocument, metadata.legacyIds);
 		return { document: existing.document, migrated: false };
 	}
@@ -217,7 +219,7 @@ export function migrateOpenUISourceStateToSharedDocument(
 		journal: emptySharedUiActionJournal(document.id),
 		deliveries: [],
 	};
-	storage.setItem(sharedKey, JSON.stringify(sharedState));
+	writeLessonEntry(storage, sharedKey, packSharedUiActionState(sharedState));
 	return { document, migrated: true, provenance: loaded.provenance };
 }
 

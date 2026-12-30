@@ -76,15 +76,17 @@ export function useLearnerDelivery({
     if (!agent || agent.context.isStreaming) return false;
     onSendStarted();
     if (credentialMode !== "existing-only") playCue("chat.send");
+    let admitted = false;
     try {
       await agent.sendPrepared(userMessage, async (signal) => {
         // The turn is in the saved transcript now. Durable deliveries settle
         // here, not when the reply finishes: a reload mid-reply must not
-        // submit the same learner response a second time.
-        await callbacks.onLocalMessagesChanged?.();
+        // submit the same learner response a second time. When nothing can be
+        // saved the turn goes on, the page says so, and the delivery stays open.
+        admitted = await Promise.resolve(callbacks.onLocalMessagesChanged?.()).then(() => true, () => false);
         // If the page goes away before a reply is saved, this tab resumes the turn when it returns.
         if (agent.sessionId && "timestamp" in userMessage && typeof userMessage.timestamp === "number") noteSentChatTurn(agent.sessionId, userMessage.timestamp);
-        onAdmitted?.();
+        if (admitted) onAdmitted?.();
         const provider = agent.context.model.provider;
         if (callbacks.onApiKeyRequired) {
           const admitted = await callbacks.onApiKeyRequired(provider, signal, credentialMode);
@@ -101,7 +103,8 @@ export function useLearnerDelivery({
       agent.context.messages.push(makePromptErrorMessage(agent, error));
       onLocalMessagesShown();
     }
-    await callbacks.onLocalMessagesChanged?.();
+    try { await callbacks.onLocalMessagesChanged?.(); }
+    catch (error) { if (onAdmitted && !admitted) throw error; }
     return true;
   }, [agent, callbacks, posthog]);
 
@@ -161,7 +164,7 @@ export function useLearnerDelivery({
         return onNew(userTextMessage(serialized), onAdmitted, observation ? "existing-only" : undefined);
       },
       () => callbacks.onLearnerResponseDelivered?.(next),
-    ).then((outcome) => { if (outcome === "delivered") drain(); });
+    ).then((outcome) => { if (outcome === "delivered") drain(); }, () => { /* It could not be saved. It is delivered again after a reload. */ });
   }, []);
 
   const queueLearnerResponse = useCallback((pending: PendingLearnerResponse) => {

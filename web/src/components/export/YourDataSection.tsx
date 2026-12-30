@@ -26,11 +26,9 @@ export function YourDataSection() {
 		try {
 			const portable = await import("../../keating/portable-data");
 			if (file) {
-				const bundle = portable.parseKeatingPortableDataBundle(JSON.parse(await file.text()));
+				const bundle = await portable.readKeatingPortableDataFile(file);
 				const imported = await portable.importKeatingPortableDataBundle(bundle);
-				const artifacts = imported.lessonPlans + imported.lessonMaps + imported.animations + imported.verifications
-					+ imported.benchmarks + imported.evolutions + imported.promptEvolutions + imported.improvements + imported.quizResults;
-				setStatus(`Imported ${format(imported.sessions)} sessions, ${format(imported.feedback)} feedback records, ${format(artifacts)} artifacts, ${format(imported.goals)} goals, and ${format(imported.sandboxCommitsImported)} sandbox commits.`);
+				setStatus(portable.describeKeatingPortableImport(imported));
 				posthog?.capture("portable_data_imported", { success: true, session_count: imported.sessions, feedback_count: imported.feedback, sandbox_commit_count: imported.sandboxCommitsImported });
 			} else {
 				const bundle = await portable.buildKeatingPortableDataBundle({ includeSandbox: true });
@@ -47,7 +45,7 @@ export function YourDataSection() {
 	return <section className="export-data" aria-labelledby="export-data-title">
 		<h3 id="export-data-title">Your data</h3>
 		<ul>
-			<DataRow name="Everything on this device" detail="Sessions, learner state, materials, goals and sandbox history" format="JSON">
+			<DataRow name="Everything on this device" detail="Sessions, learner state, materials, goals, progress in papers, codebases and courses, and sandbox history" format="JSON">
 				<Button variant="ghost" disabled={!!busy} busy={busy === "export"} onClick={() => { setError(""); setExportOpen(true); }}>{busy === "export" ? <Loading size="inline" label="Exporting"/> : "Export"}</Button>
 			</DataRow>
 			<DataRow name="A session review" detail="Session turns, notes, rubric scores and rewrites" format="ZIP"><ButtonLink href="/review" variant="ghost">Open reviews</ButtonLink></DataRow>
@@ -60,8 +58,8 @@ export function YourDataSection() {
 			</DataRow>
 		</ul>
 		{exportOpen && <ExportSheet open title="Export your data" onClose={() => { if (!busy) setExportOpen(false); }}
-			included="Sessions, learner state, feedback, materials, goals and available sandbox history on this device."
-			excluded="Data saved only in another browser and account sign-in settings."
+			included="Sessions with their lessons and answers, learner state, feedback, materials, goals, progress in papers, codebases and courses, films you asked for, and available sandbox history on this device."
+			excluded="The files of papers and repositories, your settings, saved memories, what your bot owns, and data saved only in another browser. Sign-ins and model keys are never in it."
 			format="Portable Keating JSON" destination="Your downloads folder. Nothing is uploaded."
 			confirmLabel="Export" busyLabel="Exporting…" busy={busy === "export"} error={error || undefined} onConfirm={() => transfer()}/>}
 		<input hidden type="file" aria-label="Import portable JSON" accept=".json,application/json" ref={fileInput} onChange={event => {

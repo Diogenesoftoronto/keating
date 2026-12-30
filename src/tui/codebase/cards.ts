@@ -9,7 +9,8 @@ import { flashcardsToMarkdown, type FlashCard } from "../../core/flashcards.js";
 import { flashcardsDir } from "../../core/paths.js";
 import { replaceFile } from "../../core/state-file.js";
 import { resolveTopic } from "../../core/topics.js";
-import { loadTuiReviewDashboard, parseTuiFlashcardDeck } from "../review.js";
+import { loadTuiReviewDashboard } from "../review.js";
+import { parseTuiFlashcardDeck } from "../review-schedule.js";
 
 const deckOf = (cwd: string, repo: RepoIdentity) => {
   // The deck is named as the topic is, so that a topic with cards is not offered for new ones.

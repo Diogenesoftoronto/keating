@@ -99,6 +99,8 @@ export interface KeatingStoragePortableData {
 	decks: FlashcardDeck[];
 	cardReviews: CardReviewRecord[];
 	questionChecks: QuestionCheckRecord[];
+	/** Plans, assignments and other lessons as they were shown. Absent in files from 4.2.28 and before. */
+	presentations?: OpenUiPresentationRecord[];
 }
 
 export interface KeatingStorageImportResult {
@@ -117,7 +119,28 @@ export interface KeatingStorageImportResult {
 	decks: number;
 	cardReviews: number;
 	questionChecks: number;
+	presentations: number;
 }
+
+/** Where each part of an exported file belongs. */
+const IMPORTED_STORES: Record<keyof KeatingStorageImportResult, string> = {
+	lessonPlans: STORES.LESSON_PLANS,
+	lessonMaps: STORES.LESSON_MAPS,
+	animations: STORES.ANIMATIONS,
+	verifications: STORES.VERIFICATIONS,
+	benchmarks: STORES.BENCHMARKS,
+	evolutions: STORES.EVOLUTIONS,
+	policies: STORES.POLICIES,
+	feedback: STORES.FEEDBACK,
+	promptEvolutions: STORES.PROMPT_EVOLUTIONS,
+	improvements: STORES.IMPROVEMENTS,
+	goals: STORES.GOALS,
+	quizResults: STORES.QUIZ_RESULTS,
+	decks: STORES.DECKS,
+	cardReviews: STORES.CARD_REVIEWS,
+	questionChecks: STORES.QUESTION_CHECKS,
+	presentations: STORES.OPENUI_PRESENTATIONS,
+};
 
 export interface LessonPlan {
 	id: string;
@@ -768,6 +791,8 @@ export class KeatingStorage {
 					this.db = null;
 					this.dbPromise = null;
 				};
+				// The browser closed it, for example because the site's data was cleared. The next access opens it again.
+				this.db.onclose = () => { this.db = null; this.dbPromise = null; };
 				resolve(this.db);
 			};
 
@@ -839,12 +864,21 @@ export class KeatingStorage {
 		return await committed(store, store.put(data)) as string;
 	}
 
-	private async putMany<T>(storeName: string, records: T[] | undefined): Promise<number> {
-		if (!records?.length) return 0;
-		for (const record of records) {
-			await this.put(storeName, record);
+	/** Every write inside `run` is kept, or none is. */
+	private async inOneTransaction(storeNames: string[], run: (transaction: IDBTransaction) => Promise<void>): Promise<void> {
+		await this.init();
+		if (!this.db) throw new Error("Database not initialized");
+		if (!storeNames.length) return;
+		const transaction = this.db.transaction(storeNames, "readwrite");
+		const complete = transactionCompletion(transaction);
+		try {
+			await run(transaction);
+		} catch (error) {
+			try { transaction.abort(); } catch { /* transaction already ended */ }
+			await complete.catch(() => undefined);
+			throw error;
 		}
-		return records.length;
+		await complete;
 	}
 
 	/** Change one record in a single transaction, so writers that overlap cannot drop each other's change. `missing` stands in for a record nobody has saved yet. */
@@ -1449,45 +1483,66 @@ export class KeatingStorage {
 			decks,
 			cardReviews,
 			questionChecks: await this.getQuestionChecks(),
+			presentations: await this.getOpenUiPresentations(),
 		};
 	}
 
 	async importPortableData(data: Partial<KeatingStoragePortableData>): Promise<KeatingStorageImportResult> {
-		const notify = (phase: "begin" | "end") => {
-			if (this.databaseName === DB_NAME && typeof window !== "undefined") window.dispatchEvent(new CustomEvent(LEARNING_HISTORY_REPLACEMENT_EVENT, { detail: { phase } }));
+		return (await this.importRecords(data)).result;
+	}
+
+	/** Brings in all of a file or none of it. `undo` puts back what was here before, for an import that fails in another store afterwards. */
+	async importRecords(data: Partial<KeatingStoragePortableData>): Promise<{ result: KeatingStorageImportResult; undo: () => Promise<void> }> {
+		const replacing = async <T>(run: () => Promise<T>): Promise<T> => {
+			const notify = (phase: "begin" | "end") => {
+				if (this.databaseName === DB_NAME && typeof window !== "undefined") window.dispatchEvent(new CustomEvent(LEARNING_HISTORY_REPLACEMENT_EVENT, { detail: { phase } }));
+			};
+			notify("begin");
+			try { return await run(); } finally { notify("end"); }
 		};
-		notify("begin");
-		try {
-		const result: KeatingStorageImportResult = {
-			lessonPlans: await this.putMany(STORES.LESSON_PLANS, data.lessonPlans),
-			lessonMaps: await this.putMany(STORES.LESSON_MAPS, data.lessonMaps),
-			animations: await this.putMany(STORES.ANIMATIONS, data.animations),
-			verifications: await this.putMany(STORES.VERIFICATIONS, data.verifications),
-			benchmarks: await this.putMany(STORES.BENCHMARKS, data.benchmarks),
-			evolutions: await this.putMany(STORES.EVOLUTIONS, data.evolutions),
-			policies: await this.putMany(STORES.POLICIES, data.policies),
-			feedback: await this.putMany(STORES.FEEDBACK, data.feedback),
-			promptEvolutions: await this.putMany(STORES.PROMPT_EVOLUTIONS, data.promptEvolutions),
-			improvements: await this.putMany(STORES.IMPROVEMENTS, data.improvements),
-			goals: await this.putMany(STORES.GOALS, data.goals),
-			quizResults: await this.putMany(STORES.QUIZ_RESULTS, data.quizResults),
-			decks: await this.putMany(STORES.DECKS, data.decks),
-			cardReviews: await this.putMany(STORES.CARD_REVIEWS, data.cardReviews),
-			questionChecks: await this.putMany(STORES.QUESTION_CHECKS, data.questionChecks),
-		};
-		if (data.learnerState) {
-			const imported = this.normalizeLearnerState(data.learnerState);
-			await this.updateLearnerState((state) => {
-				state.topicsExplored.push(...imported.topicsExplored);
-				state.feedbackHistory = mergeFeedbackById(state.feedbackHistory, imported.feedbackHistory);
-				state.sessions = mergeLearnerVisits(state.sessions, imported.sessions);
-				state.lastSessionAt = Math.max(state.lastSessionAt ?? 0, imported.lastSessionAt ?? 0) || undefined;
-				state.profileBeliefs = mergeProfileBeliefs(state.profileBeliefs, imported.profileBeliefs);
-				state.studyPriorities = mergeStudyPriorities(state.studyPriorities, imported.studyPriorities);
+		return replacing(async () => {
+			const before: { storeName: string; id: string; record?: unknown }[] = [];
+			const result = {} as KeatingStorageImportResult;
+			const imported = data.learnerState && this.normalizeLearnerState(data.learnerState);
+			const id = "learner-state";
+			await this.inOneTransaction([...Object.values(IMPORTED_STORES), STORES.LEARNER_STATE], async (transaction) => {
+				for (const [name, storeName] of Object.entries(IMPORTED_STORES) as [keyof KeatingStorageImportResult, string][]) {
+					const store = transaction.objectStore(storeName);
+					const records = data[name] ?? [];
+					for (const record of records) {
+						before.push({ storeName, id: record.id, record: await requestValue(store.get(record.id)) });
+						await requestValue(store.put(record));
+					}
+					result[name] = records.length;
+				}
+				if (!imported) return;
+				const store = transaction.objectStore(STORES.LEARNER_STATE);
+				const saved = await requestValue(store.get(id));
+				before.push({ storeName: STORES.LEARNER_STATE, id, record: saved });
+				const state = this.normalizeLearnerState(saved);
+				await requestValue(store.put({
+					...state, id,
+					topicsExplored: [...topicLabels([...state.topicsExplored, ...imported.topicsExplored]).values()],
+					feedbackHistory: mergeFeedbackById(state.feedbackHistory, imported.feedbackHistory),
+					sessions: mergeLearnerVisits(state.sessions, imported.sessions),
+					lastSessionAt: Math.max(state.lastSessionAt ?? 0, imported.lastSessionAt ?? 0) || undefined,
+					profileBeliefs: mergeProfileBeliefs(state.profileBeliefs, imported.profileBeliefs),
+					studyPriorities: mergeStudyPriorities(state.studyPriorities, imported.studyPriorities),
+				}));
 			});
-		} else await this.refreshDerivedLearnerProfile();
-		return result;
-		} finally { notify("end"); }
+			// Estimates are worked out again on every read, so failing here loses nothing.
+			await this.refreshDerivedLearnerProfile().catch((error) => console.warn("Could not refresh the learner profile after an import:", error));
+			return {
+				result,
+				undo: () => replacing(() => this.inOneTransaction([...new Set(before.map((entry) => entry.storeName))], async (transaction) => {
+					// Newest first: a file can name one record twice.
+					for (const entry of before.reverse()) {
+						const store = transaction.objectStore(entry.storeName);
+						await (entry.record === undefined ? requestValue(store.delete(entry.id)) : requestValue(store.put(entry.record)));
+					}
+				})),
+			};
+		});
 	}
 
 	// Lesson Plans
@@ -1584,12 +1639,7 @@ export class KeatingStorage {
 	}
 
 	async setVerificationCompleted(id: string, completed: boolean): Promise<Verification | null> {
-		const verifications = await this.getVerifications();
-		const current = verifications.find((verification) => verification.id === id);
-		if (!current) return null;
-		const updated = { ...current, completed };
-		await this.put(STORES.VERIFICATIONS, updated);
-		return updated;
+		return this.updateRecord<Verification>(STORES.VERIFICATIONS, id, (current) => ({ ...current, completed }));
 	}
 
 	// Benchmarks
@@ -2237,12 +2287,32 @@ export class KeatingStorage {
 	}
 
 	/** Saved turn judgements and reviewer labels go with their conversation. Pass no session to delete all of them. */
-	async deleteSessionJudgements(sessionId?: string): Promise<void> {
+	async deleteSessionJudgements(sessionId?: string | ReadonlySet<string>): Promise<void> {
+		const gone = (id: string) => sessionId === undefined || (typeof sessionId === "string" ? sessionId === id : sessionId.has(id));
 		for (const storeName of [STORES.TURN_JUDGEMENTS, STORES.JUDGEMENT_LABELS, STORES.TEACHING_DRAFT_RECEIPTS]) {
 			if (sessionId === undefined && storeName === STORES.TEACHING_DRAFT_RECEIPTS) continue;
 			const records = await this.getAll<{ id: string; sessionId: string }>(storeName);
-			for (const record of records) if (sessionId === undefined || record.sessionId === sessionId) await this.deleteById(storeName, record.id);
+			for (const record of records) if (gone(record.sessionId)) await this.deleteById(storeName, record.id);
 		}
+	}
+
+	/** Every chat that judgements, draft receipts and shown lessons belong to. */
+	async sessionsWithTraces(): Promise<Set<string>> {
+		const records = await Promise.all([STORES.TURN_JUDGEMENTS, STORES.JUDGEMENT_LABELS, STORES.TEACHING_DRAFT_RECEIPTS, STORES.OPENUI_PRESENTATIONS]
+			.map((storeName) => this.getAll<{ sessionId?: string }>(storeName)));
+		return new Set(records.flat().flatMap((record) => record.sessionId ? [record.sessionId] : []));
+	}
+
+	/**
+	 * Drops the copies of lessons shown in these chats and returns the ids of those lessons.
+	 * Study plans and assignments are the learner's own work and are still offered without their chat, so they stay.
+	 */
+	async deleteSessionPresentations(sessionIds: ReadonlySet<string>): Promise<Set<string>> {
+		const records = await this.getAll<OpenUiPresentationRecord>(STORES.OPENUI_PRESENTATIONS);
+		const own = new Set(records.filter((record) => record.component === "study-plan" || record.component === "task").map((record) => record.documentId));
+		const gone = records.filter((record) => record.sessionId && sessionIds.has(record.sessionId) && !own.has(record.documentId));
+		for (const record of gone) await this.deleteById(STORES.OPENUI_PRESENTATIONS, record.id);
+		return new Set(gone.map((record) => record.documentId));
 	}
 
 	async gradeQuestionCheck(id: string, grade: { score: number; misconception?: string }, expected?: SubmittedGradeTarget): Promise<QuestionCheckRecord | null> {

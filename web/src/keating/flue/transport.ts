@@ -1,7 +1,7 @@
 import type { Nodepod, NodepodProcess } from "@scelar/nodepod";
 import {
   readCheckpoint,
-  writeCheckpoint,
+  tryCheckpoint,
   type FlueCheckpoint,
 } from "./persistence";
 
@@ -158,7 +158,7 @@ export class FlueTransport {
     this.send({ kind: "configure", value: config });
   }
   async beginTurn(): Promise<void> {
-    await writeCheckpoint(this.config.sessionId, {
+    await tryCheckpoint(this.config.sessionId, {
       bytes: this.checkpoint?.bytes ?? new Uint8Array(),
       savedAt: Date.now(),
       interrupted: true,
@@ -177,7 +177,7 @@ export class FlueTransport {
       interrupted: false,
       legacyMessages: this.legacyMessages,
     };
-    await writeCheckpoint(this.config.sessionId, this.checkpoint);
+    await tryCheckpoint(this.config.sessionId, this.checkpoint);
   }
   readonly fetch = (async (
     input: RequestInfo | URL,

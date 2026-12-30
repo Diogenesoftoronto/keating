@@ -78,13 +78,14 @@ export function emptyProgress(key: string, keys: readonly string[], title: strin
 	return { key, keys: [...new Set([key, ...keys])], title, sections: 0, startedAt: now, studiedAt: now, read: {}, marks: {}, passages: [], notes: "", intent: "learn", answers: {}, made: [] };
 }
 
-/** One record out of two of the same paper, for example one begun from a file and one from its address. The later one decides. */
+/** One record out of two of the same paper, for example one begun from a file and one from its address. The later one decides, and of each question the later answer. */
 export function mergeProgress(one: PaperProgress, other: PaperProgress): PaperProgress {
 	const [late, early] = one.studiedAt >= other.studiedAt ? [one, other] : [other, one];
+	const later = Object.entries(early.answers).filter(([id, { answeredAt }]) => answeredAt > (late.answers[id]?.answeredAt ?? 0));
 	const same = (a: SavedPassage) => (b: SavedPassage) => a.kind === b.kind && a.quote.exact === b.quote.exact && a.answer === b.answer;
 	return {
 		...early, ...late, keys: [...new Set([...late.keys, ...early.keys])], startedAt: Math.min(late.startedAt, early.startedAt),
-		read: { ...early.read, ...late.read }, marks: { ...early.marks, ...late.marks }, answers: { ...early.answers, ...late.answers },
+		read: { ...early.read, ...late.read }, marks: { ...early.marks, ...late.marks }, answers: { ...late.answers, ...Object.fromEntries(later) },
 		passages: [...early.passages.filter((passage) => !late.passages.some(same(passage))), ...late.passages],
 		notes: late.notes.includes(early.notes) ? late.notes : [early.notes, late.notes].filter(Boolean).join("\n\n"),
 		made: [...late.made, ...early.made.filter((question) => !late.made.some((kept) => kept.id === question.id))],

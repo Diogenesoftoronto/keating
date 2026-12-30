@@ -11,6 +11,7 @@ import {
 	dispatchSharedUiAction,
 	loadSharedUiActionState,
 	sharedUiActionStateKey,
+	unpackSharedUiActionState,
 } from "../keating/openui/shared-actions";
 
 const AT = "2026-08-11T00:00:00.000Z";
@@ -71,7 +72,7 @@ describe("durable shared web OpenUI actions", () => {
 		expect(validateUiActionResult(dispatched.result)).toBe(true);
 		expect(validateUiActionReceipt(dispatched.receipt)).toBe(true);
 		expect(validateUiActionJournal(dispatched.journal)).toBe(true);
-		expect(JSON.parse(storage.data.get(sharedUiActionStateKey(source.id)) ?? "null")).toMatchObject({
+		expect(unpackSharedUiActionState(storage.data.get(sharedUiActionStateKey(source.id)) ?? "null")).toMatchObject({
 			version: 1,
 			document: { revision: 1 },
 			journal: { receipts: [{ state: "completed" }] },
