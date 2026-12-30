@@ -5,14 +5,17 @@
 //! one setting. Each section is a view of its own.
 
 mod account;
+mod developer;
 mod getting_around;
 pub mod groups;
+mod health;
 mod interface;
 mod jobs;
 mod memory;
 mod own_models;
 mod parts;
 mod picker;
+mod privacy;
 mod profile;
 mod providers;
 mod reading;
@@ -21,6 +24,7 @@ mod screen;
 mod servers;
 mod teaching;
 mod web_search;
+mod your_data;
 mod zoom;
 
 use gpui::AppContext as _;

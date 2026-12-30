@@ -5,9 +5,9 @@ use gpui::{AnyView, App, Window};
 use keating_kit::Glyph;
 
 use crate::{
-    account, getting_around, interface, jobs, memory, profile, providers,
+    account, developer, getting_around, health, interface, jobs, memory, privacy, profile, providers,
     rows::{ROWS, Setting},
-    teaching, web_search,
+    teaching, web_search, your_data,
 };
 
 pub struct Group {
@@ -30,7 +30,7 @@ pub struct Section {
     pub status: Option<fn(&App) -> Option<String>>,
 }
 
-pub static GROUPS: &[Group] = &[INTERFACE, LEARNING, MODELS];
+pub static GROUPS: &[Group] = &[INTERFACE, LEARNING, MODELS, DATA];
 
 const INTERFACE: Group = Group {
     id: "interface",
@@ -135,6 +135,55 @@ const MODELS: Group = Group {
             aliases: &[],
             keywords: "",
             open: web_search::open,
+            status: None,
+        },
+    ],
+};
+
+const DATA: Group = Group {
+    id: "data",
+    title: "Data and support",
+    glyph: Glyph::Lock,
+    summary: "Privacy, exports and health",
+    sections: &[
+        Section {
+            id: "privacy",
+            title: "What leaves this device",
+            aliases: &[
+                "ui-share",
+                "ui-privacy",
+                "app-privacy",
+                "app-share",
+                "app-ui-share",
+                "app-ui-privacy",
+                "extraction-privacy",
+            ],
+            keywords: "Appearance & Privacy",
+            open: privacy::open,
+            status: None,
+        },
+        Section {
+            id: "your-data",
+            title: "Your data",
+            aliases: &[],
+            keywords: "Diagnostics export import backups",
+            open: your_data::open,
+            status: None,
+        },
+        Section {
+            id: "health",
+            title: "Health",
+            aliases: &["diagnostics"],
+            keywords: "Diagnostics health checks report",
+            open: health::open,
+            status: None,
+        },
+        Section {
+            id: "developer",
+            title: "Developer tools",
+            aliases: &["developer-tools", "diagnostics-developer", "app-developer", "interface-use"],
+            keywords: "Diagnostics Developer chat details",
+            open: developer::open,
             status: None,
         },
     ],

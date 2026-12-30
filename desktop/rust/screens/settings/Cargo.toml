@@ -22,9 +22,12 @@ keating-kit.workspace = true
 keating-store.workspace = true
 keating-tutor.workspace = true
 serde_json.workspace = true
+url = "2"
 
 [dev-dependencies]
+keating-screen-lesson.workspace = true
 keating-screen-settings = { path = ".", features = ["driver"] }
 keating-tutor = { workspace = true, features = ["fake"] }
+tempfile.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
