@@ -1,0 +1,32 @@
+{
+  "about": "How far a learner came in the welcome, as it is kept in the local storage.",
+  "module": "desktop/test/support/welcome.ts",
+  "cases": [
+    {"call":"isOver","args":[null],"result":false},
+    {"call":"isOver","args":["completed"],"result":false},
+    {"call":"isOver","args":[["completed"]],"result":false},
+    {"call":"isOver","args":[{"version":1,"outcome":"completed"}],"result":true},
+    {"call":"isOver","args":[{"version":2,"outcome":"skipped","step":1}],"result":true},
+    {"call":"isOver","args":[{"version":2,"outcome":"in-progress","step":3}],"result":false},
+    {"call":"isOver","args":[{"version":3,"outcome":"completed"}],"result":false},
+    {"call":"isOver","args":[{"version":"2","outcome":"completed"}],"result":false},
+    {"call":"resumed","args":[null],"result":"question"},
+    {"call":"resumed","args":[{"version":2,"outcome":"in-progress","step":2,"stepId":"you","access":"keating","mode":"form"}],"result":"you"},
+    {"call":"resumed","args":[{"version":2,"outcome":"in-progress","step":3,"stepId":"ready"}],"result":"ready"},
+    {"call":"resumed","args":[{"version":1,"outcome":"in-progress","step":3,"stepId":"ready"}],"result":"question"},
+    {"call":"resumed","args":[{"version":2,"outcome":"skipped","step":3,"stepId":"ready"}],"result":"question"},
+    {"call":"resumed","args":[{"version":2,"outcome":"in-progress","step":0,"stepId":"accessibility"}],"result":"you"},
+    {"call":"resumed","args":[{"version":2,"outcome":"in-progress","step":1}],"result":"model"},
+    {"call":"resumed","args":[{"version":2,"outcome":"in-progress","step":4}],"result":"you"},
+    {"call":"resumed","args":[{"version":2,"outcome":"in-progress","step":4,"mode":"conversation"}],"result":"ready"},
+    {"call":"resumed","args":[{"version":2,"outcome":"in-progress","step":99}],"result":"ready"},
+    {"call":"resumed","args":[{"version":2,"outcome":"in-progress","step":-4}],"result":"question"},
+    {"call":"resumed","args":[{"version":2,"outcome":"in-progress","step":2.5}],"result":"question"},
+    {"call":"resumed","args":[{"version":2,"outcome":"in-progress","step":3,"stepId":"elsewhere"}],"result":"you"},
+    {"call":"resumed","args":[{"version":2,"outcome":"in-progress","step":3,"stepId":7}],"result":"you"},
+    {"call":"marked","args":["in-progress",1,"keating"],"result":{"version":2,"outcome":"in-progress","step":1,"stepId":"model","access":"keating","mode":"form","completedAt":null}},
+    {"call":"marked","args":["in-progress",2,"byok"],"result":{"version":2,"outcome":"in-progress","step":2,"stepId":"you","access":"byok","mode":"form","completedAt":null}},
+    {"call":"marked","args":["completed",3],"result":{"version":2,"outcome":"completed","step":3,"completedAt":"2027-01-02T03:04:05.000Z"}},
+    {"call":"marked","args":["skipped",2],"result":{"version":2,"outcome":"skipped","step":2,"completedAt":"2027-01-02T03:04:05.000Z"}}
+  ]
+}

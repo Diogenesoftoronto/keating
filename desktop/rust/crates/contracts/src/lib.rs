@@ -16,6 +16,7 @@ pub mod learning;
 pub mod message;
 pub mod model;
 pub mod number;
+pub mod onboarding;
 pub mod openui;
 pub mod passage_quote;
 pub mod profile;
