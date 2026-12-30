@@ -23,7 +23,7 @@ export async function openBrowserPage(name: string, source: string) {
 	await page.route("**/*", (route: { abort(): Promise<void> }) => route.abort());
 	await page.route("http://localhost/", (route: { fulfill(reply: object): Promise<void> }) => route.fulfill({ contentType: "text/html", body: "<!doctype html><main></main>" }));
 	await page.goto("http://localhost/");
-	await page.addStyleTag({ content: style });
+	if (style) await page.addStyleTag({ content: style });
 	await page.addScriptTag({ type: "module", content: script });
 	return { page, errors, close: (): Promise<void> => browser.close() };
 }
