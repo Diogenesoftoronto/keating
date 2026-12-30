@@ -24,7 +24,7 @@ import {
 } from "../../../shared/codebase/index.js";
 import { languageName } from "../../../shared/codebase/tour.js";
 import { createLocalSource } from "../../../src/core/codebase-source.js";
-import { readLines } from "../../contract/host/lines.js";
+import { readLines } from "../host/lines.js";
 
 /** Longer files are shown up to here. */
 const MOST_TEXT = 512 * 1024;

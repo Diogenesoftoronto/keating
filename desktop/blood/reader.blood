@@ -1,5 +1,6 @@
-/// Reading a codebase, away from the main loop and in a process of its own. That process runs `reader/reader.ts`: the
-/// code with which every Keating app reads a codebase. It asks no model and no network.
+/// Reading a codebase, away from the main loop and in a process of its own. That process runs the reader that the desktop
+/// apps share (`desktop/contract/reader`): the code with which every Keating app reads a codebase. For a folder it asks no
+/// model and no network.
 namespace keating
 
 /// The most the reader says in one line. A map of a very large codebase is far below that.

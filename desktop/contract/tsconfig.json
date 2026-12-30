@@ -4,5 +4,5 @@
     "rootDir": "../..",
     "noEmit": true
   },
-  "include": ["host/**/*.ts", "../src/*.d.ts"]
+  "include": ["host/**/*.ts", "reader/**/*.ts", "../src/*.d.ts"]
 }
