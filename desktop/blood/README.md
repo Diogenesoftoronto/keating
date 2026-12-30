@@ -9,7 +9,8 @@ It runs on Linux. macOS and Windows are not part of it yet; only `native/` would
 - Paste a key. Keating finds out whose it is (Anthropic, OpenAI, OpenRouter, Google, Groq or xAI), asks which models there are, and picks one. Another can be chosen in the settings.
 - Ask, read the answer while it arrives, stop it, and ask again.
 - Read Markdown with tables, highlighted code, links, and sums that are typeset.
-- Work on the cards a tutor writes: questions, quizzes with every kind of answer, plans, maps and flashcards. What has one right answer is marked at once. The tutor judges the rest.
+- Work on the cards a tutor writes: questions, quizzes and exams with every kind of answer, one question at a time, and against a clock where the tutor has set one. What has one right answer is checked at once, or after an exam. The tutor judges the rest. Plans, maps, notes and flashcards can be read.
+- Open a folder with code and read it: what is in it, a map of how its parts hang together, a tour from stop to stop, every file, and a search. Mark lines and ask about them. The lesson leads back to them.
 - Close the app and find the lesson again, with every answer and mark, here or in the Electron app.
 - Use everything with the keyboard alone, or with a screen reader, in light or dark.
 
@@ -17,7 +18,10 @@ It runs on Linux. macOS and Windows are not part of it yet; only `native/` would
 
 - **Cards that only the web app draws.** Simulations, practice of a language, films, games and the like are named and kept in the lesson. Pages that a tutor writes in HTML need a browser engine, and this app has none.
 - **Answers given here look unanswered on the card in the web app**, although the lesson shows the learner's message with them. The web app keeps its own journal of answered cards in the browser, not in the shared store.
-- **No clock in quizzes.** The time a learner took is told to the tutor, and nothing runs out.
+- **Closing the app ends an exam.** Answers that were not handed in are gone. The web app keeps those of an exam.
+- **Only one clock runs at a time**, and none while a reply is on its way or the learner looks at something else, so nobody loses time to a second quiz. An exam goes on whatever happens.
+- **Steps of a plan cannot be ticked, notes cannot be written and flashcards cannot be rated.**
+- **A folder with code has to be on this computer.** Repositories on the web, their stories and courses are for the web app.
 - **Sums inside of a sentence are plain text**, as in "x² ≈ (a + b)/2". Only those on a line of their own are typeset.
 - **No signing in** with a Keating account or a subscription. A key is needed.
 - **No models on this computer**, no speech, no web search, no courses, rooms or games.
@@ -38,12 +42,16 @@ replies.blood     one task for each reply: asks, listens, uses tools
 tutor.blood       the two ways of asking (Anthropic's and OpenAI's) and what a reply is made of
 web.blood         native/net.h: libcurl
 lesson.blood      a lesson as every Keating app keeps it
-documents.blood   cards inside of a reply, read by source.blood
-grading.blood     marks
+documents.blood   cards inside of a reply, read by source.blood and held against contract.blood
+cards.blood       what a learner does on a card; card_screens.blood draws it
+rounds.blood      the way through a quiz or an exam, and its clocks
+grading.blood     marks, with exact.blood for sums
+sending.blood     what the tutor hears of a card, in the words of the web app
+desk.blood        reading code; desk_screens.blood draws it, codebase.blood asks reader/reader.ts in a Node process
 markdown.blood    Markdown, with drawings.blood for maps and sums
 credentials.blood the learner's keys: native/keyring.h, the Electron app's file, older places
 host.blood        a Node process with the store that all Keating apps share
-workspace_*.blood files and programs in the learner's workspace, for a tutor's tools
+workspace_*.blood files and programs in the learner's workspace. No screen uses them yet
 ```
 
 One thread draws. Everything that waits runs in tasks of its own and tells the main loop with `News`. The screens never see a pointer, and the C layer never decides anything.
@@ -70,7 +78,7 @@ bun run --cwd packages/p2p-core build
 bun desktop/scripts/stage-host.mjs desktop/dist/host
 ```
 
-Then here:
+Then here, with Bun on the `PATH`, which puts the reader of code into one file:
 
 ```
 scripts/build.sh                                  # out/keating; --dev is faster to build
@@ -85,7 +93,7 @@ blood check && blood lint && blood test           # after scripts/build.sh, whic
 scripts/test-app.sh ../dist/host "$(which node)"  # the finished app on a screen that nobody sees
 ```
 
-The unit tests hold the app to `desktop/contract`: the cases that every desktop app shares, the rules recorded from the web app, and recorded answers of providers. The app tests start the real program under Xvfb with a home folder and a keyring of its own and without a network. They find its parts by role and name through the accessibility tree, and a small local server plays the provider. `PHOTOS=<folder>` keeps photographs.
+The unit tests hold the app to `desktop/contract`: the cases that every desktop app shares, the rules recorded from the web app, and recorded answers of providers. The app tests start the real program under Xvfb with a home folder and a keyring of its own and without a network. They find its parts by role and name through the accessibility tree, and a small local server plays the provider. One of them holds what the app sends against `packages/learner-contracts` and needs Bun for it. `PHOTOS=<folder>` keeps photographs.
 
 ## Package it
 
