@@ -21,3 +21,4 @@ pub mod session_list;
 pub mod srs;
 pub mod text;
 pub mod time;
+pub mod topic;

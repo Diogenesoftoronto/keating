@@ -1,9 +1,12 @@
 //! What the tutor can do besides talking.
 
-use std::sync::Arc;
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
 
 use keating_contracts::message::Part;
-use keating_core::failure::Result;
+use keating_core::failure::{Result, told};
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
@@ -14,8 +17,45 @@ pub trait Tool: Send + Sync {
     /// What the model learns about it.
     fn text(&self) -> &ToolText;
 
-    /// Does it. A failure goes back to the model as the result of the call, and the lesson goes on.
+    fn risk(&self) -> Risk;
+
+    /// Does it. The arguments fit the schema. A failure goes back to the model
+    /// as the result of the call, and the lesson goes on.
     fn run(self: Arc<Self>, call: Call) -> Boxed<'static, Result<Outcome>>;
+}
+
+/// What a tool could do at worst.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Risk {
+    /// It only tells or shows something.
+    Informational,
+    /// It reads what belongs to the learner.
+    SensitiveRead,
+    StateChange,
+    /// Something outside of this computer happens.
+    SideEffect,
+    CodeExecution,
+    Destructive,
+}
+
+/// Whether a turn has read what strangers wrote on the web. Such a text can
+/// ask for things, and only the learner may do that.
+#[derive(Debug, Clone, Default)]
+pub struct Trust(Arc<AtomicBool>);
+
+impl Trust {
+    /// From now on until the learner's next message nothing runs that could do harm.
+    pub fn has_read_the_web(&self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+
+    /// Refuses a tool that must not follow an instruction from the web.
+    pub fn allows(&self, risk: Risk) -> Result<()> {
+        if self.0.load(Ordering::Relaxed) && matches!(risk, Risk::CodeExecution | Risk::Destructive) {
+            return Err(told("Untrusted web content cannot trigger code execution or destructive actions."));
+        }
+        Ok(())
+    }
 }
 
 /// One use of a tool.
@@ -25,8 +65,20 @@ pub struct Call {
     pub arguments: Value,
     /// The id of the conversation.
     pub session: String,
+    pub trust: Trust,
     /// The learner has stopped the tutor. What a tool does on a thread of its own must end then.
     pub stop: CancellationToken,
+}
+
+impl Call {
+    /// A text among the arguments, without blanks around it. Empty when it is missing.
+    pub fn text(&self, name: &str) -> &str {
+        keating_contracts::text::trim(self.arguments[name].as_str().unwrap_or_default())
+    }
+
+    pub fn list(&self, name: &str) -> &[Value] {
+        self.arguments[name].as_array().map_or(&[], Vec::as_slice)
+    }
 }
 
 /// What a tool gives back.
