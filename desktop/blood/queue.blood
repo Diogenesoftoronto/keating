@@ -1,0 +1,134 @@
+/// What comes back to a learner, the most urgent first: decks, open checks, and topics that need another look
+/// (`web/src/keating/coming-up.ts`).
+namespace keating
+
+/// How much something matters to the learner.
+@derive(Copy, Eq, Show)
+pub enum Priority { Focus, Maintain, Low }
+
+pub const PRIORITIES: [Priority; 3] = [.Focus, .Maintain, .Low]
+
+/// Its name in the learner's record.
+pub fn Priority.key(p: Priority) -> str { match p { .Focus => "focus", .Maintain => "maintain", .Low => "low" } }
+
+/// What an entry stands for.
+@derive(Copy, Eq, Show)
+pub enum Target { Deck, Check, Topic }
+
+pub fn Target.key(t: Target) -> str { match t { .Deck => "deck", .Check => "verification", .Topic => "topic" } }
+
+pub struct QueueItem {
+    kind: Target,
+    /// The name of the record, or the topic.
+    target: str,
+    priority: Priority,
+    /// Whether the learner put it there. Otherwise Keating suggests it.
+    chosen: bool,
+    title: str,
+    topic: str,
+    about: str,
+    due: u64,
+    overdue: u64,
+    /// When the next card is due, `.None` when there is none.
+    next: Option<f64>,
+    minutes: u64,
+    /// What the learner finds hard in it.
+    weak: Vec<str>,
+    cards: u64,
+    made: f64,
+}
+
+pub struct Queue {
+    items: Vec<QueueItem> = [],
+    due: u64 = 0,
+    overdue: u64 = 0,
+    minutes: u64 = 0,
+    /// The decks to go through now, in the order in which to do it.
+    decks: Vec<str> = [],
+}
+
+/// Where the learner put things, and what they find hard.
+struct Placed { levels: std.Map<str, str>, troubles: std.Map<str, Vec<str>> }
+
+priv fn Placed.priority(p: Placed, kind: Target, target: str, usual: Priority) -> (Priority, bool) {
+    let saved = p.levels.lookup_str(priority_key(kind.key(), target)) ?? ""
+    for one in PRIORITIES { if one.key() == saved { return (one, true) } }
+    (usual, false)
+}
+
+/// The first thing that a check asks, without the sign in front of it.
+priv fn first_question(checklist: str) -> str {
+    for line in js_trim(checklist).split("\n") {
+        if line.is_empty() { continue }
+        let bytes = std.bytes.of_str(line)
+        let at: u64 = 0
+        while at < bytes.len() {
+            let space = space_len(bytes, at)
+            if space == 0 && !std.text.is_ascii_digit(bytes[at]) && !one_of(line[at..at + 1], ["-", "*", ".", ")"]) { break }
+            at += std.num.max(space, 1)
+        }
+        return line[at..].clone()
+    }
+    ""
+}
+
+priv fn deck_entry(deck: SavedDeck, placed: Placed, now: f64) -> QueueItem {
+    let due = deck.due(now)
+    let (priority, chosen) = placed.priority(.Deck, deck.id, if due.is_empty() { .Maintain } else { .Focus })
+    let next: Option<f64> = .None
+    for card in deck.cards { next = .Some(std.num.min(card.schedule.due, next ?? card.schedule.due)) }
+    QueueItem {
+        kind: .Deck, target: deck.id.clone(), priority, chosen, title: deck.title.clone(), topic: deck.topic.clone(), about: if deck.about.is_empty() { "Spaced-repetition deck" } else { deck.about.clone() },
+        due: due.len(), overdue: due.count({ card => card.schedule.due < now - DAY_MS }), next,
+        // Five minutes for four cards.
+        minutes: std.num.max((due.len() * 5 + 3) / 4, 1), weak: placed.troubles.lookup_str(topic_key(deck.topic)) ?? [], cards: deck.cards.len(), made: deck.created,
+    }
+}
+
+priv fn check_entry(check: std.json.Value, placed: Placed, now: f64) -> QueueItem {
+    let (id, topic, made) = (text_at(check, "id"), text_at(check, "topic"), number_at(check, "createdAt"))
+    let (priority, chosen) = placed.priority(.Check, id, if now - made >= 7.0 * DAY_MS { .Focus } else { .Maintain })
+    let first = first_question(text_at(check, "checklist"))
+    QueueItem {
+        kind: .Check, target: id, priority, chosen, title: "$topic check", topic: topic.clone(), about: if first.is_empty() { "Open knowledge check" } else { first }, due: 0, overdue: 0, next: .None, minutes: 5,
+        weak: placed.troubles.lookup_str(topic_key(topic)) ?? [], cards: 0, made,
+    }
+}
+
+priv fn topic_entry(profile: std.json.Value, placed: Placed) -> QueueItem {
+    let topic = text_at(profile, "topic")
+    let (priority, chosen) = placed.priority(.Topic, topic, .Focus)
+    QueueItem {
+        kind: .Topic, target: topic.clone(), priority, chosen, title: topic.clone(), topic, about: "Needs a fresh retrieval check", due: 0, overdue: 0, next: .None, minutes: 8,
+        weak: texts_at(profile, "reportedChallenges"), cards: 0, made: number_at(profile, "lastEvidenceAt"),
+    }
+}
+
+priv fn more_urgent(one: QueueItem, other: QueueItem) -> Ordering {
+    if one.overdue != other.overdue { return other.overdue.cmp(one.overdue) }
+    if one.due != other.due { return other.due.cmp(one.due) }
+    let (first, second) = (one.next ?? 1e300, other.next ?? 1e300)
+    if first < second { .Less } else if first > second { .Greater } else { name_order(one.title, other.title) }
+}
+
+/// `checks` are the saved verifications, and `state` is the learner's own record.
+pub fn queue_of(decks: Vec<SavedDeck>, checks: Vec<std.json.Value>, state: std.json.Value, now: f64) -> Queue {
+    let placed = Placed { levels: std.Map.new(), troubles: std.Map.new() }
+    for one in values_at(state, "studyPriorities") { placed.levels.insert(priority_key(text_at(one, "targetType"), text_at(one, "targetId")), text_at(one, "priority")) }
+    let profiles = values_at(state, "topicProfiles")
+    for one in profiles { placed.troubles.insert(topic_key(text_at(one, "topic")), texts_at(one, "reportedChallenges")) }
+    let items = [deck_entry(deck, placed, now) for deck in decks]
+    for check in checks { if !is_on(check, "completed") { items.push(check_entry(check, placed, now)) } }
+    let worked = [topic_key(item.topic) for item in items]
+    for one in profiles { if text_at(one, "status") == "needs-review" && !worked.contains(topic_key(text_at(one, "topic"))) { items.push(topic_entry(one, placed)) } }
+    items.sort_by { one, other => more_urgent(one, other) }
+    let queue = Queue {}
+    for item in items {
+        queue.due += item.due
+        queue.overdue += item.overdue
+        if item.due > 0 { queue.minutes += item.minutes }
+    }
+    for level in PRIORITIES { for item in items { if item.kind == .Deck && item.due > 0 && item.priority == level { queue.decks.push(item.target.clone()) } } }
+    queue.items = items
+    queue
+}

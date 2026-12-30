@@ -1,0 +1,183 @@
+/// Holds what Keating remembers of a learner's work to what the web app's modules do with it: names of topics, dates of
+/// flashcards, records, the queue of what comes next (`desktop/contract/rules`).
+namespace keating
+
+test "topics are filed under the same names as in the web app" {
+    provide { std.sys.SystemFs } {
+        let problems = other_words("topic-slug", "topicSlug", topic_slug)
+        problems.append_move(other_words("topic-slug", "topicKey", topic_key))
+        expect_none(problems)
+        assert topic_labels(["bayes-rule", "Tides", "Bayes' Rule", "bayes rule", "tides"]) == [("bayes-rule", "Bayes' Rule"), ("tides", "Tides")]
+    }
+}
+
+/// The arguments and the result of every recorded case of one function, whatever their number.
+priv fn all_cases(name: str, call: str) -> Vec<(std.json.Value, std.json.Value)> needs { std.sys.Fs } {
+    let list = field_of(recorded("rules", name), "cases")
+    let all: Vec<(std.json.Value, std.json.Value)> = []
+    for i in 0..list.len() {
+        let one = list.at(i) ?? std.json.Value.Null
+        if text_of(one, "call") == call { all.push((field_of(one, "args"), field_of(one, "result"))) }
+    }
+    all
+}
+
+priv fn arg(args: std.json.Value, at: u64) -> std.json.Value { args.at(at) ?? NO_VALUE }
+
+priv fn count_of(args: std.json.Value, at: u64) -> f64 { arg(args, at).as_f64() ?? 0.0 }
+
+test "a flashcard comes back when the web app says" {
+    provide { std.sys.SystemFs } {
+        let problems: Vec<str> = []
+        for (args, wanted) in all_cases("flashcards", "initialSrsState") { compare(mut problems, "initialSrsState", args, wanted, fields_json(Schedule.new(count_of(args, 0)).fields())) }
+        let all = all_cases("flashcards", "applyReview")
+        assert all.len() > 20
+        for (args, wanted) in all {
+            let done = read_schedule(arg(args, 0)).review(read_rating(arg(args, 1)) ?? .Again, count_of(args, 2))
+            compare(mut problems, "applyReview", args, wanted, "{\"next\":${with_fields(arg(args, 0), done.next.fields())},\"appliedIntervalDays\":${number_text(done.days)},\"isLapse\":${done.lapse}}")
+        }
+        for (args, wanted) in all_cases("srs", "formatInterval") {
+            let days = count_of(args, 0)
+            if days >= 0.0 { compare(mut problems, "formatInterval", args, wanted, json_text(interval_words(days))) }
+        }
+        for (args, wanted) in all_cases("srs", "formatDueInMillis") { compare(mut problems, "formatDueInMillis", args, wanted, json_text(due_words(count_of(args, 0), count_of(args, 1)))) }
+        expect_none(problems)
+    }
+}
+
+/// The learner's records as the shared store would have them, by store and name.
+struct Shelf { records: std.Map<str, std.json.Value> }
+
+priv fn Shelf.get(s: Shelf, store: str, id: str) -> std.json.Value { s.records.lookup_str("$store|$id") ?? .Null }
+
+priv fn Shelf.all(s: Shelf, store: str) -> Vec<std.json.Value> {
+    let names = s.records.keys()
+    names.retain { name => name.starts_with("$store|") }
+    names.sort()
+    [s.records.lookup_str(name) ?? .Null for name in names]
+}
+
+priv fn Shelf.put(mut s: Shelf, store: str, id: str, json: str) { s.records.insert("$store|$id", std.json.Value.parse(json) ?? .Null) }
+
+/// A list of records in the order of their names.
+priv fn by_name(list: std.json.Value) -> std.json.Value {
+    let all = [(text_at(arg(list, i), "id"), arg(list, i).encode()) for i in 0..list.len()]
+    all.sort_by { one, other => one.0.cmp(other.0) }
+    std.json.Value.parse(json_list([json.clone() for (_, json) in all])) ?? .Null
+}
+
+test "what a learner does on a card leaves the records of the web app" {
+    provide { std.sys.SystemFs } {
+        let problems: Vec<str> = []
+        let all = all_cases("learning-deeds", "lesson")
+        assert all.len() == 21
+        for number in 0..all.len() {
+            // Goals and simulations are drawn by Keating's other apps only.
+            if (number >= 5 && number <= 7) || number >= 12 { continue }
+            let (args, wanted) = all[number].clone()
+            let about = DocumentHeader { id: text_at(arg(args, 0), "id"), revision: 0, retention: "ephemeral" }
+            let document = read_document(arg(args, 0), about)
+            let shelf = Shelf { records: std.Map.new() }
+            let fresh = normal_state(.Null)
+            let state = fresh.clone()
+            let steps = arg(args, 1)
+            let counted = [one.as_u64() ?? 0 for one in values_at(wanted, "done")]
+            for i in 0..steps.len() {
+                let step = arg(steps, i)
+                let (at, lesson, what) = (count_of(step, 0), arg(step, 1).as_str() ?? "", arg(step, 2))
+                let id = "openui:deck:${document.about.id}:cards"
+                let saved = shelf.get(DECKS, id)
+                let deck: Option<SavedDeck> = if saved.is_object() { .Some(read_deck(saved)) } else { .None }
+                if what.as_str() == .Some("reviewDeckCard") {
+                    let mine = deck ?? { continue }
+                    let (card, rating) = (text_at(arg(step, 4), "id"), read_rating(arg(step, 5)) ?? .Again)
+                    let known = mine.cards.find({ one => one.id == card }) ?? { continue }
+                    let name = "made at ${at.to_u64()}"
+                    shelf.put(CARD_REVIEWS, name, mine.take_review(card, name, rating, known.schedule.review(rating, at), lesson, at))
+                    shelf.put(DECKS, id, mine.json())
+                    state = LearnerWork { checks: shelf.all(QUESTION_CHECKS), reviews: shelf.all(CARD_REVIEWS) }.refresh(state)
+                    continue
+                }
+                if !counted.contains(i) { continue }
+                let deed = recorded_deed(what, "Did it.").done(document, at.to_u64())
+                let after = std.json.Value.parse(deed.after)?
+                let plan = shelf.get(LESSON_PLANS, "openui:lesson-plan:${document.about.id}:projection")
+                for record in records_of(document, std.json.Value.parse(deed.action)?, after, lesson, at, deck, plan) { shelf.put(record.store, record.id, record.json) }
+                document = read_document(after, DocumentHeader { revision: document.about.revision + 1, ..about.clone() })
+                state = LearnerWork { checks: shelf.all(QUESTION_CHECKS), reviews: shelf.all(CARD_REVIEWS) }.refresh(state)
+            }
+            let want = field_of(wanted, "saved")
+            for name in ["question-checks", "decks", "card-reviews", "lesson-plans"] { compare(mut problems, "$number $name", .Null, by_name(field_of(want, name)), json_list([one.encode() for one in shelf.all("keating-db/$name")])) }
+            let got = if sorted_json(state) == sorted_json(fresh) { "[]" } else { json_list([with_fields(state, [("id", "\"learner-state\"")])]) }
+            compare(mut problems, "$number learner-state", .Null, field_of(want, "learner-state"), got)
+        }
+        expect_none(problems)
+    }
+}
+
+priv fn read_evidence(value: std.json.Value) -> Evidence {
+    Evidence {
+        topic: text_at(value, "topic"), kind: match text_at(value, "kind") { "feedback" => .Remark, "quiz" => .Quiz, "review" => .Review, _ => .Check }, score: number_at(value, "score"),
+        at: number_at(value, "createdAt"), weight: number_at(value, "weight"), note: text_at(value, "note"), lost: field_of(value, "confused").as_bool(),
+    }
+}
+
+priv fn those_of(profiles: Vec<TopicProfile>, status: str) -> str { json_texts([one.topic.clone() for one in profiles if one.status == status]) }
+
+/// The recording names a record after the time at which it was made, and two of them were made at once.
+priv fn with_own_names(remarks: Vec<std.json.Value>) -> Vec<std.json.Value> {
+    [std.json.Value.parse(with_fields(one, [("id", json_text("${text_at(one, "id")}, ${number_at(one, "createdAt")}"))])) ?? .Null for one in remarks]
+}
+
+test "what a learner's work says about a topic" {
+    provide { std.sys.SystemFs } {
+        let problems: Vec<str> = []
+        for (args, wanted) in all_cases("learner-profile", "deriveLearnerProfile") {
+            let list = arg(args, 0)
+            let profiles = derive_profiles([read_evidence(arg(list, i)) for i in 0..list.len()])
+            compare(mut problems, "profile", args, wanted, "{\"topics\":${json_list([one.json() for one in profiles])},\"strengths\":${those_of(profiles, "strong")},\"weaknesses\":${those_of(profiles, "needs-review")}}")
+        }
+        for (args, wanted) in all_cases("quiz-evidence", "quizEvidenceScore") { compare(mut problems, "quizEvidenceScore", args, wanted, if quiz_credit(arg(args, 0)) is .Some(credit) { number_text(credit) } else { "null" }) }
+        for (args, wanted) in all_cases("learner-state", "normalizeStudyPriorities") {
+            let state = std.json.Value.parse("{\"studyPriorities\":${arg(args, 0).encode()}}") ?? .Null
+            compare(mut problems, "normalizeStudyPriorities", args, wanted, json_list(study_priorities(state)))
+        }
+        // A record that is up to date stays as it is.
+        for (args, wanted) in all_cases("learning-store", "run") {
+            let saved = field_of(wanted, "saved")
+            let work = LearnerWork { feedback: with_own_names(values_at(saved, "feedback")), quizzes: values_at(saved, "quiz-results"), checks: values_at(saved, "question-checks"), reviews: values_at(saved, "card-reviews") }
+            let kept = arg(field_of(saved, "learner-state"), 0)
+            let state = std.json.Value.parse(with_fields(kept, [("feedbackHistory", json_list([one.encode() for one in with_own_names(values_at(kept, "feedbackHistory"))]))]))?
+            compare(mut problems, "learner-state", .Null, state, work.refresh(normal_state(state)).encode())
+        }
+        expect_none(problems)
+    }
+}
+
+priv fn QueueItem.json(q: QueueItem) -> str {
+    let kind = q.kind.key()
+    fields_json([
+        ("id", json_text("$kind:${q.target}")), ("targetId", json_text(q.target)), ("targetType", json_text(kind)), ("priority", json_text(q.priority.key())), ("prioritySource", if q.chosen { "\"learner\"" } else { "\"recommended\"" }),
+        ("title", json_text(q.title)), ("topic", json_text(q.topic)), ("description", json_text(q.about)), ("dueCount", "${q.due}"), ("overdueCount", "${q.overdue}"),
+        ("nextDueAt", if q.next is .Some(at) { number_text(at) } else { "null" }), ("estimatedMinutes", "${q.minutes}"), ("weakConcepts", json_texts(q.weak)), ("cardCount", "${q.cards}"), ("createdAt", number_text(q.made)),
+    ])
+}
+
+test "what comes back to a learner stands in the order of the web app" {
+    provide { std.sys.SystemFs } {
+        let problems: Vec<str> = []
+        let all = all_cases("coming-up", "buildComingUpQueue")
+        assert all.len() == 7
+        for (args, wanted) in all {
+            let given = arg(args, 0)
+            let queue = queue_of(each_at(given, "decks", read_deck), values_at(given, "verifications"), field_of(given, "learnerState"), number_at(given, "now"))
+            let lanes = [("${one.key()}", json_list([item.json() for item in queue.items if item.priority == one])) for one in PRIORITIES]
+            let got: Vec<(str, str)> = [
+                ("items", json_list([item.json() for item in queue.items])), ("lanes", fields_json(lanes)), ("dueCardCount", "${queue.due}"), ("overdueCardCount", "${queue.overdue}"),
+                ("estimatedMinutes", "${queue.minutes}"), ("dueDeckIds", json_texts(queue.decks)),
+            ]
+            compare(mut problems, "queue", args, wanted, fields_json(got))
+        }
+        expect_none(problems)
+    }
+}

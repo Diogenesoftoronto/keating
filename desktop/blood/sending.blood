@@ -244,9 +244,19 @@ priv fn marked_steps(steps: std.json.Value, id: str, done: bool) -> str {
     json_list(all)
 }
 
-/// The message to the tutor. `document` is how it was before the deed, and `lesson` the lesson in which it stands.
-pub fn Deed.message(d: Deed, document: Document, lesson: str, at: u64) -> str {
-    let when = iso_time(at)
+/// A deed as the shared contract writes it, all in JSON.
+pub struct DoneDeed {
+    /// The same deed has the same name, so that it counts once wherever it arrives twice.
+    key: str,
+    /// What is only true of this deed, and then the whole action.
+    params: str,
+    action: str,
+    /// The document as the deed leaves it.
+    after: str,
+}
+
+/// `document` is how it was before the deed.
+pub fn Deed.done(d: Deed, document: Document, at: u64) -> DoneDeed {
     let revision = document.about.revision
     let id = json_text(document.about.id)
     let intent = JsonObject.new()
@@ -255,13 +265,21 @@ pub fn Deed.message(d: Deed, document: Document, lesson: str, at: u64) -> str {
     for (name, value) in d.fields { intent.put(name, value) }
     let params = intent.finish()
     let named = std.json.Value.parse("{\"documentId\":$id,\"documentRevision\":$revision,\"intent\":$params}") ?? .Null
-    // The same deed has the same name, so that it counts once wherever it arrives twice.
     let key = "web-ui-${short_hash(sorted_json(named))}"
     for (name, value) in [("schemaVersion", "1"), ("documentId", id.clone()), ("documentRevision", "$revision"), ("idempotencyKey", json_text(key))] { intent.put(name, value) }
-    let action = intent.finish()
     let before = std.json.Value.parse(document.json) ?? .Null
-    let nodes = [d.leaves(node) for node in each_at(before, "nodes", { node => node.clone() })]
-    let after = with_fields(before, [("revision", "${revision + 1}"), ("nodes", json_list(nodes)), ("updatedAt", json_text(later_time(text_at(before, "updatedAt"), when)))])
+    let nodes = [d.leaves(node) for node in values_at(before, "nodes")]
+    let after = with_fields(before, [("revision", "${revision + 1}"), ("nodes", json_list(nodes)), ("updatedAt", json_text(later_time(text_at(before, "updatedAt"), iso_time(at))))])
+    DoneDeed { key, params, action: intent.finish(), after }
+}
+
+/// The message to the tutor. `document` is how it was before the deed, and `lesson` the lesson in which it stands.
+pub fn Deed.message(d: Deed, document: Document, lesson: str, at: u64) -> str {
+    let when = iso_time(at)
+    let revision = document.about.revision
+    let id = json_text(document.about.id)
+    let before = std.json.Value.parse(document.json) ?? .Null
+    let DoneDeed { key, params, action, after } = d.done(document, at)
     let result = "{\"schemaVersion\":1,\"documentId\":$id,\"sourceRevision\":$revision,\"actionIdempotencyKey\":${json_text(key)},\"status\":\"completed\",\"documentLifecycle\":${json_text(text_at(before, "lifecycle"))},\"resultingDocument\":$after}"
     let receipt = "{\"schemaVersion\":1,\"action\":$action,\"actionFingerprint\":${json_text(js_sorted_json(std.json.Value.parse(action) ?? .Null))},\"state\":\"completed\",\"createdAt\":\"$when\",\"updatedAt\":\"$when\",\"result\":$result}"
     let payload = "{\"kind\":\"canonical\",\"type\":${json_text(d.kind)},\"humanFriendlyMessage\":${json_text(d.words)},\"params\":$params,\"document\":${document_words(document.about, lesson)},"

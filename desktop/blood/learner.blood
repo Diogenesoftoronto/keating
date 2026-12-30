@@ -1,0 +1,280 @@
+/// What a learner's work says about each topic, and the record in which every Keating app keeps it
+/// (`web/src/keating/learner-profile.ts`, `quiz-evidence.ts`, and the rules around `learner-state` in `storage.ts`).
+/// It is made anew from the answers, reviews and remarks themselves, and it is careful: a remark is not knowledge.
+namespace keating
+
+/// The learner's work, as the lists of saved records.
+pub struct LearnerWork { feedback: Vec<std.json.Value> = [], quizzes: Vec<std.json.Value> = [], checks: Vec<std.json.Value> = [], reviews: Vec<std.json.Value> = [] }
+
+@derive(Copy, Eq)
+enum EvidenceKind { Remark, Quiz, Check, Review }
+
+/// One thing that says something about a topic. `score` is from 0 to 1.
+pub struct Evidence {
+    topic: str,
+    kind: EvidenceKind,
+    score: f64,
+    at: f64,
+    weight: f64,
+    note: str = "",
+    /// For something the learner told of a reply: whether it says that they are lost.
+    lost: Option<bool> = .None,
+}
+
+pub struct TopicProfile {
+    topic: str,
+    /// `.None` until the learner has answered or reviewed something.
+    mastery: Option<f64>,
+    retention: Option<f64>,
+    confidence: f64,
+    count: u64,
+    last: f64,
+    /// Trouble that the learner told of or the tutor found, never guessed from a score.
+    troubles: Vec<str>,
+    status: str,
+}
+
+/// The places of some things in the order of their times. What has the same time stays as it came.
+pub fn in_time_order(times: Vec<f64>) -> Vec<u64> {
+    let all = [(times[i], i) for i in 0..times.len()]
+    all.sort_by { one, other => if one.0 < other.0 { Ordering.Less } else if one.0 > other.0 { .Greater } else { one.1.cmp(other.1) } }
+    [i for (_, i) in all]
+}
+
+priv fn to_one(number: f64) -> f64 { std.num.clamp(number, 0.0, 1.0) }
+
+/// The mean of some scores, each as heavy as it counts.
+priv fn mean_score(all: Vec<Evidence>) -> Option<f64> {
+    let weight: f64 = 0.0
+    let score: f64 = 0.0
+    for one in all {
+        weight += one.weight
+        score += one.score * one.weight
+    }
+    if weight > 0.0 { .Some(to_one(score / weight)) } else { .None }
+}
+
+priv fn profile_of(name: str, all: Vec<Evidence>) -> TopicProfile {
+    let remarks = all.filter({ one => one.kind == .Remark })
+    let checks = all.filter({ one => one.kind == .Quiz || one.kind == .Check })
+    let reviews = all.filter({ one => one.kind == .Review })
+    let retention = mean_score(reviews)
+    // A review says something about knowledge while nothing else does, but it must not drown out a direct check.
+    let shown = if checks.is_empty() { reviews } else { checks }
+    let mastery: Option<f64> = .None
+    if !shown.is_empty() {
+        let together = remarks.clone()
+        together.append_move(shown)
+        mastery = mean_score(together)
+    }
+    let weight: f64 = 0.0
+    let last: f64 = 0.0
+    let lost = false
+    let troubles: Vec<str> = []
+    for one in all {
+        weight += one.weight
+        last = std.num.max(last, one.at)
+        if one.kind == .Remark && one.lost is .Some(is_lost) { lost = is_lost }
+        let note = js_trim(one.note)
+        if (one.kind == .Remark || one.kind == .Check) && one.score <= 0.5 && !note.is_empty() && !troubles.contains(note) { troubles.push(note) }
+    }
+    let confidence = to_one(weight / 5.0)
+    let status = if mastery is .Some(known) {
+        if known < 0.45 || (retention ?? 1.0) < 0.45 { "needs-review" } else if confidence >= 0.35 && known >= 0.75 && (retention ?? 1.0) >= 0.65 { "strong" } else { "developing" }
+    } else if lost { "needs-review" } else { "insufficient" }
+    TopicProfile { topic: name.clone(), mastery, retention, confidence, count: all.len(), last, troubles: troubles[troubles.len() - std.num.min(troubles.len(), 3)..].to_vec(), status }
+}
+
+/// What is known about each topic, the one that was worked on last first.
+pub fn derive_profiles(all: Vec<Evidence>) -> Vec<TopicProfile> {
+    let usable = all.filter({ one => !js_trim(one.topic).is_empty() && one.score.is_finite() && one.weight > 0.0 })
+    let ordered = [Evidence { score: to_one(usable[i].score), ..usable[i].clone() } for i in in_time_order([one.at for one in usable])]
+    // A quiz files its topic under a short name, a deck under a title, a remark under the tutor's words.
+    let keys: std.Map<str, str> = std.Map.new()
+    let names: Vec<str> = []
+    for one in ordered {
+        if keys.contains_str(one.topic) { continue }
+        keys.insert(one.topic.clone(), topic_key(one.topic))
+        names.push(one.topic.clone())
+    }
+    let labels = topic_labels(names)
+    let places: std.Map<str, u64> = std.Map.new()
+    for i in 0..labels.len() { places.insert(labels[i].0.clone(), i) }
+    let shares: Vec<Vec<Evidence>> = [[] for _ in labels]
+    for one in ordered { shares[places.lookup_str(keys.lookup_str(one.topic) ?? "") ?? 0].push(one.clone()) }
+    let profiles = [profile_of(labels[i].1, shares[i]) for i in 0..labels.len()]
+    [profiles[i].clone() for i in in_time_order([-one.last for one in profiles])]
+}
+
+priv fn share_json(share: Option<f64>) -> str { if share is .Some(number) { number_text(number) } else { "null" } }
+
+pub fn TopicProfile.json(p: TopicProfile) -> str {
+    fields_json([
+        ("topic", json_text(p.topic)), ("mastery", share_json(p.mastery)), ("retention", share_json(p.retention)), ("confidence", number_text(p.confidence)), ("evidenceCount", "${p.count}"),
+        ("lastEvidenceAt", number_text(p.last)), ("reportedChallenges", json_texts(p.troubles)), ("status", json_text(p.status)),
+    ])
+}
+
+/// The credit for the graded part of a quiz. `.None` while nothing is graded, and for numbers that no quiz gives.
+pub fn quiz_credit(quiz: std.json.Value) -> Option<f64> {
+    let checked = field_of(quiz, "mathVerification")
+    let questions = field_of(quiz, "totalQuestions").as_f64() ?? { return .None }
+    let points: Option<f64> = .None
+    for name in ["partialCreditPoints", "score"] {
+        let .Some(number) = field_of(quiz, name).as_f64() else { continue }
+        if points.is_none() && number >= 0.0 && number <= questions + 0.000001 { points = .Some(number) }
+    }
+    let credit = points ?? { return .None }
+    let graded = questions
+    for grade in values_at(quiz, "openEndedGrades") {
+        // An exact check has the last word.
+        if checked.get_view(text_at(grade, "questionId")).is_some() { continue }
+        graded += 1.0
+        credit += match text_at(grade, "verdict") { "correct" => 1.0, "partial" => 0.5, _ => 0.0 }
+    }
+    if graded > 0.0 { .Some(std.num.min(credit / graded, 1.0)) } else { .None }
+}
+
+/// Everything that a learner did, as evidence.
+priv fn LearnerWork.evidence(w: LearnerWork, feedback: Vec<std.json.Value>) -> Vec<Evidence> {
+    let all: Vec<Evidence> = []
+    for entry_ in feedback {
+        let (signal, source) = (text_at(entry_, "signal"), text_at(entry_, "source"))
+        all.push(Evidence {
+            topic: text_at(entry_, "topic"), kind: .Remark, at: number_at(entry_, "createdAt"), note: text_at(entry_, "evidence"), weight: if source == "explicit" { 0.25 } else { 0.1 },
+            score: match signal { "thumbs-up" => 0.85, "confused" => 0.35, _ => 0.15 }, lost: if source == "turn-analysis" { .None } else { .Some(signal == "confused") },
+        })
+    }
+    for quiz in w.quizzes { if quiz_credit(quiz) is .Some(score) { all.push(Evidence { topic: text_at(quiz, "topic"), kind: .Quiz, score, at: number_at(quiz, "createdAt"), weight: 1.2 }) } }
+    for check in w.checks {
+        let .Some(score) = field_of(check, "score").as_f64() else { continue }
+        all.push(Evidence { topic: text_at(check, "topic"), kind: .Check, score, at: number_at(check, "createdAt"), weight: if is_on(check, "assisted") { 0.3 } else { 0.8 }, note: text_at(check, "misconception") })
+    }
+    for review in w.reviews {
+        let .Some(rating) = read_rating(field_of(review, "rating")) else { continue }
+        // What was remembered for longer says more. A card that was hard was not forgotten.
+        let weight = 0.3 + std.num.min(0.7, std.num.max(0.0, number_at(review, "previousIntervalDays")) / 21.0)
+        all.push(Evidence { topic: text_at(review, "topic"), kind: .Review, score: match rating { .Again => 0.05, .Hard => 0.45, .Good => 0.75, .Easy => 0.9 }, at: number_at(review, "createdAt"), weight })
+    }
+    all
+}
+
+// ---- The learner's own record ----
+
+const STATE_VERSION: u64 = 3
+const BELIEFS: [str; 4] = ["motivation", "communication-preference", "learning-preference", "interest"]
+
+/// The entries of a list that can be used, as JSON.
+priv fn usable_at(value: std.json.Value, name: str, fits: std.json.Value -> bool) -> str { json_list([one.encode() for one in values_at(value, name) if fits(one)]) }
+
+priv fn is_record(value: std.json.Value) -> bool { value.is_object() || value.is_array() }
+
+priv fn is_belief(value: std.json.Value) -> bool { ["id", "value", "evidence"].all({ name => field_of(value, name).is_str() }) && one_of(text_at(value, "category"), BELIEFS) }
+
+/// The record in the shape of this version. What cannot be used is left out, and what only another version knows stays.
+pub fn normal_state(saved: std.json.Value) -> std.json.Value {
+    let given = if saved.is_object() { saved.clone() } else { std.json.Value.parse("{}") ?? .Null }
+    let fields: Vec<(str, str)> = [
+        ("schemaVersion", "$STATE_VERSION"), ("topicsExplored", json_texts(texts_at(given, "topicsExplored"))), ("feedbackHistory", usable_at(given, "feedbackHistory", is_record)),
+        ("strengths", json_texts(texts_at(given, "strengths"))), ("weaknesses", json_texts(texts_at(given, "weaknesses"))),
+        ("topicProfiles", usable_at(given, "topicProfiles", { one => field_of(one, "topic").is_str() })), ("sessionsCount", number_text(number_at(given, "sessionsCount"))),
+        ("sessions", usable_at(given, "sessions", is_record)), ("profileBeliefs", usable_at(given, "profileBeliefs", is_belief)), ("studyPriorities", json_list(study_priorities(given))),
+    ]
+    std.json.Value.parse(with_fields(given, fields)) ?? .Null
+}
+
+/// A topic keeps its place however its name is written.
+pub fn priority_key(kind: str, target: str) -> str { "$kind:${if kind == "topic" { topic_key(target) } else { target }}" }
+
+/// What the learner wants to see more or less of, as JSON. The last word on each thing counts.
+pub fn study_priorities(state: std.json.Value) -> Vec<str> {
+    let kept: Vec<(str, f64, str)> = []
+    for one in values_at(state, "studyPriorities") {
+        let (target, kind, level) = (text_at(one, "targetId"), text_at(one, "targetType"), text_at(one, "priority"))
+        let .Some(at) = field_of(one, "updatedAt").as_f64() else { continue }
+        if js_trim(target).is_empty() || !one_of(kind, ["deck", "verification", "topic"]) || !one_of(level, ["focus", "maintain", "low"]) { continue }
+        let key = priority_key(kind, target)
+        let json = fields_json([("targetId", json_text(target)), ("targetType", json_text(kind)), ("priority", json_text(level)), ("updatedAt", number_text(at))])
+        if kept.find_index({ known => known.0 == key }) is .Some(place) { if at >= kept[place].1 { kept[place] = (key, at, json) } } else { kept.push((key, at, json)) }
+    }
+    [kept[i].2.clone() for i in in_time_order([one.1 for one in kept])]
+}
+
+/// The record after the learner has put something into another lane.
+pub fn prioritize(state: std.json.Value, kind: str, target: str, level: str, now: f64) -> std.json.Value {
+    let kept = [one.encode() for one in values_at(state, "studyPriorities") if priority_key(text_at(one, "targetType"), text_at(one, "targetId")) != priority_key(kind, target)]
+    kept.push(fields_json([("targetId", json_text(target)), ("targetType", json_text(kind)), ("priority", json_text(level)), ("updatedAt", number_text(now))]))
+    std.json.Value.parse(with_fields(state, [("studyPriorities", json_list(kept))])) ?? .Null
+}
+
+/// The last rating of a reply stands: a learner who changes their mind does not count twice.
+priv fn standing(feedback: Vec<std.json.Value>) -> Vec<std.json.Value> {
+    let last: std.Map<str, u64> = std.Map.new()
+    let replies: Vec<str> = []
+    for i in 0..feedback.len() {
+        let message = text_at(feedback[i], "messageId")
+        let reply = if message.is_empty() || text_at(feedback[i], "source") == "turn-analysis" { "" } else { "${field_of(feedback[i], "sessionId").encode()} $message" }
+        replies.push(reply.clone())
+        if reply.is_empty() { continue }
+        let known = last.lookup_str(reply) ?? i
+        if number_at(feedback[known], "createdAt") <= number_at(feedback[i], "createdAt") { last.insert(reply, i) }
+    }
+    [feedback[i].clone() for i in 0..feedback.len() if replies[i].is_empty() || last.lookup_str(replies[i]) == .Some(i)]
+}
+
+/// Remarks in the order of time, each once. Of two with the same name the later one in the list counts.
+priv fn all_remarks(list: Vec<std.json.Value>) -> Vec<std.json.Value> {
+    let places: std.Map<str, u64> = std.Map.new()
+    let all: Vec<std.json.Value> = []
+    for one in list {
+        let id = field_of(one, "id").encode()
+        if places.lookup_str(id) is .Some(at) { all[at] = one.clone() } else {
+            places.insert(id, all.len())
+            all.push(one.clone())
+        }
+    }
+    [all[i].clone() for i in in_time_order([number_at(one, "createdAt") for one in all])]
+}
+
+/// Something a learner worked on in a lesson.
+struct WorkedOn { lesson: str, at: f64, topic: str }
+
+priv fn worked_on(list: Vec<std.json.Value>) -> Vec<WorkedOn> {
+    [WorkedOn { lesson: text_at(one, "sessionId"), at: number_at(one, "createdAt"), topic: text_at(one, "topic") } for one in list if !text_at(one, "sessionId").is_empty() && !text_at(one, "topic").is_empty()]
+}
+
+/// A visit covered what the learner answered or reviewed in that lesson while it was open.
+priv fn with_topics(visit: std.json.Value, work: Vec<WorkedOn>) -> str {
+    let (lesson, start, end) = (text_at(visit, "id"), number_at(visit, "startedAt"), field_of(visit, "endedAt").as_f64())
+    let during = work.filter({ one => one.lesson == lesson && one.at >= start && one.at <= (end ?? one.at) })
+    let topics = [one.encode() for one in values_at(visit, "topicsCovered")]
+    topics.append_move([json_text(during[i].topic) for i in in_time_order([one.at for one in during])])
+    let once: Vec<str> = []
+    for topic in topics { if !once.contains(topic) { once.push(topic.clone()) } }
+    with_fields(visit, [("topicsCovered", json_list(once))])
+}
+
+/// The record with everything that follows from the work made anew.
+pub fn LearnerWork.refresh(w: LearnerWork, state: std.json.Value) -> std.json.Value {
+    let feedback = standing(w.feedback)
+    let profiles = derive_profiles(w.evidence(feedback))
+    let remarks = feedback.clone()
+    remarks.append_move(values_at(state, "feedbackHistory"))
+    let history = all_remarks(remarks)
+    let topics = texts_at(state, "topicsExplored")
+    for one in history { if !text_at(one, "topic").is_empty() { topics.push(text_at(one, "topic")) } }
+    for one in profiles { topics.push(one.topic.clone()) }
+    let visits = values_at(state, "sessions")
+    let work: Vec<WorkedOn> = []
+    if !visits.is_empty() {
+        work = worked_on(w.quizzes)
+        work.append_move(worked_on(w.checks))
+        work.append_move(worked_on(w.reviews))
+    }
+    let fields: Vec<(str, str)> = [
+        ("topicsExplored", json_texts([name.clone() for (_, name) in topic_labels(topics)])), ("topicProfiles", json_list([one.json() for one in profiles])),
+        ("strengths", json_texts([one.topic.clone() for one in profiles if one.status == "strong"])), ("weaknesses", json_texts([one.topic.clone() for one in profiles if one.status == "needs-review"])),
+        ("sessionsCount", "${visits.len()}"), ("sessions", json_list([with_topics(visit, work) for visit in visits])), ("feedbackHistory", json_list([one.encode() for one in history])),
+    ]
+    std.json.Value.parse(with_fields(state, fields)) ?? .Null
+}

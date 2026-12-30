@@ -50,7 +50,7 @@ pub struct Question {
     citations: Vec<Citation>,
 }
 
-pub struct Card { id: str, front: str, back: str }
+pub struct Card { id: str, front: str, back: str, tags: Vec<str> }
 
 /// One step of a plan. `depth` counts the steps it is part of.
 pub struct PlanStep { id: str, title: str, detail: str, after: Vec<str>, minutes: f64, outcomes: Vec<str>, depth: u64 }
@@ -397,7 +397,7 @@ priv fn read_node(node: std.json.Value) -> Node {
             id, title, questions: each_at(node, "questions", read_question), limit: field_of(node, "timeLimit").as_f64(),
             exam: if text_at(node, "mode") == "exam" { .Some(field_of(node, "examTimeLimit").as_f64() ?? USUAL_EXAM_SECONDS) } else { .None },
         },
-        "deck" => .Deck { id, title, topic: text_at(node, "topic"), cards: each_at(node, "cards", { one => Card { id: text_at(one, "id"), front: text_at(one, "front"), back: text_at(one, "back") } }) },
+        "deck" => .Deck { id, title, topic: text_at(node, "topic"), cards: each_at(node, "cards", { one => Card { id: text_at(one, "id"), front: text_at(one, "front"), back: text_at(one, "back"), tags: texts_at(one, "tags") } }) },
         "study-plan" => {
             let steps: Vec<PlanStep> = []
             add_steps(mut steps, node, "items", 0)

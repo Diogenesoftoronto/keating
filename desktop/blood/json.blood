@@ -20,6 +20,9 @@ pub fn number_at(value: std.json.Value, name: str) -> f64 {
     if value.get_view(name) is .Some(found) { found.as_f64() ?? 0.0 } else { 0.0 }
 }
 
+/// The entries of a list in an object, none when there is no list.
+pub fn values_at(value: std.json.Value, name: str) -> Vec<std.json.Value> { each_at(value, name, { one => one.clone() }) }
+
 /// Whether an object says `true` under this name.
 pub fn is_on(value: std.json.Value, name: str) -> bool {
     if value.get_view(name) is .Some(found) { found.as_bool() ?? false } else { false }
@@ -95,6 +98,9 @@ pub fn with_fields(value: std.json.Value, changes: Vec<(str, str)>) -> str {
     for (name, json) in changes { if value.get_view(name).is_none() { out.put(name, json) } }
     out.finish()
 }
+
+/// Fields as an object. They are JSON already.
+pub fn fields_json(fields: Vec<(str, str)>) -> str { "{${std.text.join(["${json_text(name)}:$json" for (name, json) in fields], ",")}}" }
 
 /// The same JSON whatever the order in which its fields were written.
 pub fn sorted_json(value: std.json.Value) -> str { json_in_order(value, false) }
