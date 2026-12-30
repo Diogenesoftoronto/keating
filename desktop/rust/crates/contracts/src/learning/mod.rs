@@ -26,6 +26,8 @@ pub const DECKS: &str = "decks";
 pub const CARD_REVIEWS: &str = "card-reviews";
 pub const FEEDBACK: &str = "feedback";
 pub const LEARNER_STATE: &str = "learner-state";
+/// What a learner has done with each paper: `crate::paper`.
+pub const PAPERS: &str = "papers";
 /// Which deeds have left their records already.
 pub const META: &str = "_meta";
 

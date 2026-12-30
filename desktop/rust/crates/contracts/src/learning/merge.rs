@@ -3,7 +3,8 @@
 
 use serde_json::{Value, json};
 
-use super::{list, number, state, text};
+use super::{PAPERS, list, number, state, text};
+use crate::paper::Progress;
 
 /// What becomes of a record that comes from elsewhere.
 #[derive(Debug, Clone, PartialEq)]
@@ -25,6 +26,13 @@ pub fn records(kind: &str, ours: &Value, theirs: &Value) -> Merged {
     match kind {
         "learner-state" => Merged::One(state::merge(ours, theirs)),
         "decks" => decks(ours, theirs),
+        PAPERS => match (Progress::read(ours.clone()), Progress::read(theirs.clone())) {
+            (Some(mine), Some(theirs)) => {
+                let both = Progress::merged(mine, theirs).value().clone();
+                if both == *ours { Merged::Ours } else { Merged::One(both) }
+            }
+            _ => Merged::Ours,
+        },
         // The first time that something was shown counts.
         "openui-presentations" => by(number(theirs, "createdAt"), number(ours, "createdAt"), theirs),
         "quiz-results" => {

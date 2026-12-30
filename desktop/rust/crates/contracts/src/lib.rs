@@ -16,6 +16,7 @@ pub mod message;
 pub mod model;
 pub mod number;
 pub mod openui;
+pub mod paper;
 pub mod passage_quote;
 pub mod question;
 pub mod quote_draft;
