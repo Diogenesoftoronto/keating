@@ -2,6 +2,7 @@
 import { createRequire } from "node:module";
 import { createElement, type ReactNode } from "react";
 import * as ReactWeb from "react";
+import { untilReactIsIdle } from "./react-idle";
 
 type HostNode = { type: string; props: Record<string, unknown>; children: HostNode[]; text?: string };
 type HostContainer = { children: HostNode[] };
@@ -70,13 +71,7 @@ const hostConfig = {
 };
 
 const reconciler = createReconciler(hostConfig);
-const scheduler = createRequire(reconcilerRequire.resolve("react-reconciler"))("scheduler") as {
-  unstable_IdlePriority: number;
-  unstable_scheduleCallback: (priority: number, callback: () => void) => unknown;
-};
-
-/** Time for timers and promises of the test, and then until React has nothing left to render or to run, however busy the machine is. */
-const settled = () => new Promise<void>(resolve => setTimeout(() => scheduler.unstable_scheduleCallback(scheduler.unstable_IdlePriority, resolve), 20));
+export const settle = untilReactIsIdle(reconcilerRequire.resolve("react-reconciler"));
 
 export function createReactMountHarness() {
   const container: HostContainer = { children: [] };
@@ -85,11 +80,11 @@ export function createReactMountHarness() {
   return {
     render(children: ReactNode) {
       reconciler.updateContainer(children, root, null);
-      return settled();
+      return settle();
     },
     unmount() {
       reconciler.updateContainer(null, root, null);
-      return settled();
+      return settle();
     },
   };
 }
