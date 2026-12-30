@@ -1,0 +1,28 @@
+[package]
+name = "keating-frame"
+description = "What every screen of Keating's desktop app shares: the learner's store, the open lessons, and the way from place to place."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# Lets tests open screens without a window, with a store in memory and a tutor who reads from a script.
+driver = ["dep:tempfile", "keating-kit/driver", "keating-store/fake", "keating-tutor/fake"]
+
+[dependencies]
+gpui.workspace = true
+jiff = "1"
+keating-contracts.workspace = true
+keating-core.workspace = true
+keating-kit.workspace = true
+keating-store.workspace = true
+keating-tutor.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tempfile = { workspace = true, optional = true }
+tokio.workspace = true

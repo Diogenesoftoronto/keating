@@ -4164,6 +4164,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "keating-activities"
+version = "0.0.0"
+dependencies = [
+ "keating-activities",
+ "keating-contracts",
+ "keating-kit",
+ "serde_json",
+]
+
+[[package]]
 name = "keating-cases"
 version = "0.0.0"
 dependencies = [
