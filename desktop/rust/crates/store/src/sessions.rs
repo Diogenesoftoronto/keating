@@ -125,6 +125,11 @@ impl Sessions {
         self.writer.read(SESSIONS, id).await
     }
 
+    /// The entries of all conversations with everything that was written in them, which the list leaves out.
+    pub(crate) async fn summaries(&self) -> Result<Vec<SessionSummary>> {
+        self.writer.read_all(SUMMARIES).await
+    }
+
     /// Saves a conversation as it is now. The order of saves is that of these
     /// calls. A title that was given in the meantime stays.
     pub fn save(&self, session: Session) -> Saving {
@@ -158,7 +163,7 @@ impl Sessions {
         let texts = &mut *self.texts.lock().await;
         let list = self.list.borrow().clone();
         if texts.is_empty() && !query.is_empty() {
-            let entries: Vec<SessionSummary> = self.writer.read_all(SUMMARIES).await?;
+            let entries = self.summaries().await?;
             texts.extend(entries.into_iter().filter_map(Text::of));
         }
         let mut found = Vec::new();

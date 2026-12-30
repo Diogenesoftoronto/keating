@@ -50,6 +50,7 @@ pub mod providers;
 pub mod sessions;
 pub mod settings;
 mod shown;
+pub mod sources;
 mod start;
 pub mod tasks;
 pub mod writer;
