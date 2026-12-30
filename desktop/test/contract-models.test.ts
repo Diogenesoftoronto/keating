@@ -1,9 +1,15 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { modelsOnServer, modelsPath, offeredProviders, serversPath, writeProviders } from "./support/models.js";
+import {
+  modelsOnServer, modelsPath, offeredProviders, offlineModelsPath, serversPath, writeOfflineModels, writeProviders,
+} from "./support/models.js";
 
 test("the recorded models are those of the web app (else run desktop/scripts/record-models.ts)", async () => {
   expect(writeProviders(await offeredProviders()) === readFileSync(modelsPath, "utf8")).toBe(true);
+});
+
+test("the recorded offline models are those of the web app (else run desktop/scripts/record-models.ts)", async () => {
+  expect(await writeOfflineModels()).toBe(readFileSync(offlineModelsPath, "utf8"));
 });
 
 test("the web app finds the recorded models on a learner's own servers", async () => {

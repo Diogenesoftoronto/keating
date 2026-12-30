@@ -5,12 +5,17 @@
 //! Records stay the JSON they were read from. A field that this version does
 //! not know is saved again as it was.
 
+pub mod anki;
 pub mod cards;
 pub mod deeds;
 pub mod forget;
 pub mod goals;
+pub mod homework;
 pub mod merge;
+pub mod plans;
 pub mod profile;
+pub mod queue;
+pub mod round;
 pub mod state;
 pub mod words;
 

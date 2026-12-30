@@ -13,7 +13,7 @@ use keating_contracts::{
     pursuit, time,
 };
 use keating_frame::{
-    ActiveKeating as _, Draft, Lessons, Place, Screen, change_profile, go_on, models, now, place, profile,
+    ActiveKeating as _, Draft, Lessons, Place, Screen, change_profile, leave, models, now, place, profile,
 };
 use keating_kit::{
     ActiveLook as _, Dress as _, Glyph, button, chip, dress, eyebrow, facts, heading, hint, icon, named, pattern, rem,
@@ -171,7 +171,7 @@ impl FirstStart {
                 String::new()
             }
         };
-        go_on(Place::new(cx.keating().screens[0].path, lesson), window, cx);
+        leave(Place::new(cx.keating().screens[0].path, lesson), window, cx);
     }
 
     // What stands on the page.

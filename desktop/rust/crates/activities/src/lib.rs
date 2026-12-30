@@ -22,6 +22,7 @@ mod frame;
 mod goal;
 mod group;
 mod handoff;
+mod interactive;
 mod map;
 mod notes;
 mod parts;
@@ -177,6 +178,7 @@ impl Part {
             Node::Notes(notes) => Self::live(cx.new(|cx| NotesView::new(notes.clone(), known, window, cx)), cx),
             Node::Handoff(handoff) => Self::live(cx.new(|_| HandoffView::new(handoff.clone(), known)), cx),
             Node::ConceptMap(map) => Self::looked_at(cx.new(|cx| MapView::new(map.clone(), cx))),
+            Node::Interactive(activity) => interactive::part(activity, known, cx),
             _ => ResourceView::new(node, known).map_or(Self::Still, |view| Self::live(cx.new(|_| view), cx)),
         }
     }

@@ -78,11 +78,6 @@ impl Shell {
         self.show(window, cx);
     }
 
-    pub(crate) fn go_on(&mut self, place: Place, window: &mut Window, cx: &mut Context<Self>) {
-        self.place = place;
-        self.show(window, cx);
-    }
-
     pub(crate) fn stay(&mut self, detail: SharedString) {
         self.place.detail = detail;
     }
@@ -95,6 +90,11 @@ impl Shell {
             self.place = place;
             self.show(window, cx);
         }
+    }
+
+    pub(crate) fn leave(&mut self, otherwise: Place, window: &mut Window, cx: &mut Context<Self>) {
+        self.place = self.before.pop().unwrap_or(otherwise);
+        self.show(window, cx);
     }
 
     fn show(&mut self, window: &mut Window, cx: &mut Context<Self>) {

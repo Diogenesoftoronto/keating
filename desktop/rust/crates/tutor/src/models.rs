@@ -15,7 +15,7 @@ use reqwest::{Client, Method, StatusCode};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::{network::Key, notorganic, provider, search::Hosted};
+use crate::{network::Key, notorganic, offline, provider, search::Hosted};
 
 mod news;
 
@@ -119,8 +119,10 @@ pub fn provider(id: &str) -> Option<Arc<Provider>> {
 
 /// The models of a provider. The one for a new learner comes first.
 pub fn of(provider: &str) -> Arc<[Model]> {
-    if provider == notorganic::ID {
-        return notorganic::all_models().into();
+    match provider {
+        notorganic::ID => return notorganic::all_models().into(),
+        offline::ID => return offline::models(),
+        _ => {}
     }
     self::provider(provider).map(|provider| provider.models.clone()).unwrap_or_default()
 }

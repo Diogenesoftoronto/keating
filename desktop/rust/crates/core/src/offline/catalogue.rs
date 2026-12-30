@@ -26,7 +26,6 @@ pub struct LiteRtModel {
 pub struct BonsaiFiles {
     pub id: String,
     pub runtime: String,
-    pub endpoint: String,
     pub minimum_memory_bytes: u64,
     pub model: Asset,
     pub projector: Asset,
@@ -34,20 +33,20 @@ pub struct BonsaiFiles {
     pub runtimes: BTreeMap<String, Asset>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 pub struct Runner {
     pub identity: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 pub struct Julia {
     pub id: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Catalogue {
-    /// The first one is used when none is named.
+    /// The first one is the smallest.
     pub tutors: Vec<String>,
     pub judges: Vec<String>,
     pub runner: Runner,

@@ -20,10 +20,11 @@ use keating_contracts::{
     document::Document,
     json,
     learning::{
-        cards::{Deck, Outcome},
+        cards::{Deck, Outcome, Schedule},
         deeds,
         forget::{self, Thing},
         goals,
+        homework::{self, PRESENTATIONS},
         merge::{self, Merged},
         state::{self, Belief},
         words::{self, Signal},
@@ -45,6 +46,9 @@ use crate::{
 
 pub(crate) const PREFIX: &str = "keating-db/";
 
+/// Checks that a lesson left open.
+pub const VERIFICATIONS: &str = "verifications";
+
 /// The stores of `keating-db`.
 pub const KINDS: [&str; 21] = [
     GOALS,
@@ -57,13 +61,13 @@ pub const KINDS: [&str; 21] = [
     LESSON_PLANS,
     "lesson-maps",
     "animations",
-    "verifications",
+    VERIFICATIONS,
     "benchmarks",
     "evolutions",
     "policies",
     "prompt-evolutions",
     "improvements",
-    "openui-presentations",
+    PRESENTATIONS,
     "teaching-draft-receipts",
     "turn-judgements",
     "judgement-labels",
@@ -94,6 +98,8 @@ pub struct Learning {
     clock: Clock,
     /// Held while a deed is taken, so that the same one is not taken twice at once.
     taking: Arc<Mutex<()>>,
+    /// Whether a change is done as soon as it holds here, before it is on the disk.
+    is_at_once: bool,
 }
 
 pub(crate) type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
@@ -262,7 +268,20 @@ pub struct Reaction<'a> {
 
 impl Learning {
     pub(crate) fn new(writer: Writer, clock: Clock) -> Self {
-        Self { shelves: Arc::default(), writer, changes: watch::Sender::default(), clock, taking: Arc::default() }
+        Self {
+            shelves: Arc::default(),
+            writer,
+            changes: watch::Sender::default(),
+            clock,
+            taking: Arc::default(),
+            is_at_once: false,
+        }
+    }
+
+    /// The same records, for a screen that does not wait for the disk. What cannot be written now is kept and tried
+    /// again, and the window says so for as long as it lasts. So a learner must not be asked to do it a second time.
+    pub fn at_once(&self) -> Self {
+        Self { is_at_once: true, ..self.clone() }
     }
 
     /// Counts the changes, for whoever shows something of it.
@@ -301,13 +320,20 @@ impl Learning {
             }
         }
         self.changes.send_modify(|count| *count += 1);
-        written.await?;
+        if !self.is_at_once {
+            written.await?;
+        }
         Ok(result)
     }
 
     /// Gives back the memory of everything that was read. It is read again when it is needed.
     pub(crate) async fn rest(&self) {
         self.shelves.lock().await.clear();
+    }
+
+    /// What the clock of the learner's work says, in milliseconds since 1970.
+    pub fn now(&self) -> i64 {
+        (self.clock)()
     }
 
     /// All records of a kind.
@@ -548,6 +574,66 @@ impl Learning {
             desk.put(DECKS, json!(deck));
             desk.put(CARD_REVIEWS, review);
             Ok(outcome)
+        })
+        .await
+    }
+
+    /// Takes back the learner's last rating of a card, which had led to `after`. The card gets the schedule `before`
+    /// again, and the review is no evidence any more. Not when the card was reviewed since.
+    pub async fn undo_review(
+        &self,
+        deck: &str,
+        card: &str,
+        before: &Schedule,
+        updated_at: i64,
+        after: &Schedule,
+    ) -> Result<()> {
+        self.change_evidence(&[DECKS], |desk| {
+            let gone = || told("This card does not exist any more.");
+            let mut deck = Deck::deserialize(desk.get(DECKS, deck).ok_or_else(gone)?).map_err(Failure::hidden)?;
+            let known = deck.cards.iter_mut().find(|known| known.id == card).ok_or_else(gone)?;
+            if known.srs != *after {
+                return Err(told("This card was reviewed again in the meantime, so the rating stays."));
+            }
+            (known.srs, known.updated_at) = (before.clone(), updated_at);
+            deck.updated_at = desk.now;
+            let is_it = |review: &&Value| {
+                review["deckId"] == deck.id.as_str()
+                    && review["cardId"] == card
+                    && review["createdAt"] == after.last_reviewed_at
+            };
+            let mut reviews = desk.all(CARD_REVIEWS).into_iter().filter(is_it);
+            let review = reviews.next_back().and_then(|review| name_of(CARD_REVIEWS, review));
+            desk.put(DECKS, json!(deck));
+            if let Some(review) = review {
+                desk.remove(CARD_REVIEWS, &review);
+            }
+            Ok(())
+        })
+        .await
+    }
+
+    /// Remembers that a lesson showed this, so that the learner finds it again without the chat. The first time counts.
+    pub async fn present(&self, document: &Document, session: &str) -> Result<()> {
+        self.change(&[PRESENTATIONS], |desk| {
+            for record in homework::presentations(document, session, desk.now) {
+                if name_of(PRESENTATIONS, &record).is_some_and(|id| desk.get(PRESENTATIONS, &id).is_none()) {
+                    desk.put(PRESENTATIONS, record);
+                }
+            }
+            Ok(())
+        })
+        .await
+    }
+
+    /// The learner went through an open check, or wants to do it again.
+    pub async fn complete_check(&self, id: &str, is_done: bool) -> Result<()> {
+        self.change(&[VERIFICATIONS], |desk| {
+            let check = desk.get(VERIFICATIONS, id).cloned();
+            let mut check = check.ok_or_else(|| told("This check does not exist any more."))?;
+            check["completed"] = is_done.into();
+            desk.put(VERIFICATIONS, check);
+            Ok(())
         })
         .await
     }

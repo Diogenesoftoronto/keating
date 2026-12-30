@@ -71,13 +71,6 @@ pub fn go(place: Place, window: &mut Window, cx: &mut App) {
     }
 }
 
-/// Takes the learner on from a page that is over, such as the welcome. No way back leads there.
-pub fn go_on(place: Place, window: &mut Window, cx: &mut App) {
-    if let Some(shell) = cx.keating().shell.upgrade() {
-        window.defer(cx, move |window, cx| shell.update(cx, |shell, cx| shell.go_on(place, window, cx)));
-    }
-}
-
 /// Takes the learner back to where they were before.
 pub fn go_back(window: &mut Window, cx: &mut App) {
     if let Some(shell) = cx.keating().shell.upgrade() {
@@ -91,5 +84,13 @@ pub fn stay(detail: impl Into<SharedString>, cx: &mut App) {
         let detail = detail.into();
         // The caller may be drawn by the shell just now.
         cx.defer(move |cx| shell.update(cx, |shell, _| shell.stay(detail)));
+    }
+}
+
+/// Leaves a page that the learner is done with: back to where they came from, or to this place when they came from
+/// nowhere.
+pub fn leave(otherwise: Place, window: &mut Window, cx: &mut App) {
+    if let Some(shell) = cx.keating().shell.upgrade() {
+        window.defer(cx, move |window, cx| shell.update(cx, |shell, cx| shell.leave(otherwise, window, cx)));
     }
 }

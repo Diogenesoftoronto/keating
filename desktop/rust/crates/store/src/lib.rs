@@ -38,6 +38,7 @@ pub mod chromium;
 #[cfg(feature = "fake")]
 pub mod fake;
 pub mod files;
+mod homework;
 pub mod import;
 pub mod keeper;
 mod keys;
@@ -46,6 +47,7 @@ pub mod portable;
 pub mod providers;
 pub mod sessions;
 pub mod settings;
+mod shown;
 mod start;
 pub mod tasks;
 pub mod writer;

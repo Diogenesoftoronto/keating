@@ -104,6 +104,26 @@ What an activity is, what can be done in it and what the tutor hears of it is de
 emits an `Act` when the learner does something, and shows a thing as done only when `show` brings it back. The lesson saves the
 deed, writes it into the learner's records and tells the tutor.
 
+## What comes back to a learner
+
+`screens/review` is the page "Coming up". One `Desk` reads everything that is due and follows the store; all pages look at it.
+
+| Page | Its place | What a learner does there |
+| --- | --- | --- |
+| What is due | `review` | sees how much is due and how long that takes, begins a round, and moves the board of what matters most |
+| A round | `review/round`, `review/round/<deck>` | recalls one card after the other, rates it, undoes the last answer, stops at any point |
+| Decks | `review/decks`, `review/deck/<id>` | looks through cards, changes them, and brings decks in and out as Anki packages and text files, like the web app |
+| An assignment | `review/assignment/<key>` | ticks off its steps, writes, attaches files, hands in, reads the answer and earlier rounds |
+| An open check | `review/check/<id>` | answers what a lesson left open, in that lesson |
+| Goals and plans | `review/goals`, `review/plan/<document>` | moves a goal, follows a study plan, and agrees to a change of it or not |
+
+- When a card returns, what the board shows first and what a file holds is decided in `keating_contracts::learning`, as in the web app
+  to the day: `cards`, `queue`, `round`, `anki`. The package around an Anki collection is read and written in the screen itself.
+- `Store::homework` and `Store::plans` find what lessons gave a learner, without opening the chats. For that each lesson notes what
+  it showed, under the names that the web app uses.
+- What is done with a task or a plan goes the way it would go in the chat: `Behind` opens the lesson, which keeps the deed and tells
+  the tutor. So a page never says that something is done when its lesson does not know of it.
+
 ## Test it and photograph it
 
 `keating_frame::stage::Theatre` opens a screen without a window, with an empty data folder and a tutor that reads from a script:
@@ -165,8 +185,11 @@ The app starts one Node process (`desktop/contract/host`) for what is not writte
 
 ## What is not there yet
 
-- The screens for review, courses, codebases, papers, memory, progress, settings and games.
+- The screens for courses, codebases, papers, memory, progress, settings and games.
 - Most activities. A lesson shows questions, quizzes and remarks, and says so where it cannot show something.
+- On the page "Coming up": what is due from codebases and papers, printing an assignment, recording an answer, and tasks that want a diagram.
+  The forecasts of the web app (how ready a learner is, what a review is worth) need a judging model and are not shown.
+  A round has no sounds and no swipes; the keyboard and the buttons do the same.
 - A way of teaching that the learner adopted from Keating's own trials. The tutor teaches in the usual one.
 - Pages that the tutor writes in HTML. They cannot be drawn without a browser; they are meant to open in the learner's own.
 - Speech, and the sounds of the web app.
