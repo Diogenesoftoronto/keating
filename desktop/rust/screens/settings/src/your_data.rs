@@ -62,6 +62,10 @@ fn told_in(added: Added) -> String {
     if added.has_sandbox {
         told.push_str(" The files of the code sandbox stayed in the file, because only the web app has one.");
     }
+    if let Some(rest) = added.not_shown {
+        told.push(' ');
+        told.push_str(&rest);
+    }
     told
 }
 

@@ -17,16 +17,13 @@ use std::{
     time::UNIX_EPOCH,
 };
 
-use keating_contracts::{
-    activity::{Attachment, work},
-    text,
-};
+use keating_contracts::{activity::Attachment, text};
 use keating_core::failure::{Failure, Result};
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use crate::{
-    activities::{ACTIVITIES, is_of_activity},
+    activities::{self, ACTIVITIES, is_of_activity},
     checkpoint::Checkpoint,
     chromium::{
         Unreadable, cookies,
@@ -274,10 +271,7 @@ impl Importer {
         let mut settings = Vec::new();
         let mut written = Vec::new();
         for (name, text) in page.texts.iter().filter(|(name, _)| is_ours(name)) {
-            let entry = |text| Entry { id: name.clone(), text: Some(text), changed_at: page.changed_at };
-            // Written out, because the lengths of two states say something only in the same form.
-            let mut forms = work::written_out(name, text).into_iter().chain([text.clone()]).map(entry);
-            let Some(entry) = forms.find(|entry| takes(name, &json!(entry))) else {
+            let Some(entry) = activities::taken(name, text, page.changed_at) else {
                 imported.unreadable += 1;
                 continue;
             };
