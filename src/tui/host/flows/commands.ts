@@ -5,6 +5,7 @@
 import type { OpenTuiExitResult } from "../../shell-handoff.js";
 import { type TuiCommand } from "../../view-model.js";
 import type { HostContext } from "../context.js";
+import { showCodebase } from "./codebase.js";
 import { showCourses } from "./courses.js";
 import { showLibrary } from "./library.js";
 import { beginOnboarding } from "./onboarding.js";
@@ -17,7 +18,7 @@ import { showDebug, showSettings } from "./settings.js";
 import { showSetupWizard } from "./setup.js";
 import { showShareSession } from "./share.js";
 
-export type CommandDeps = Pick<HostContext, "client" | "controller" | "cwd" | "dialogs" | "listSessions" | "openExternalUrl" | "promptRecovery" | "renderer" | "sidebar" | "state" | "surface" | "theme" | "view">;
+export type CommandDeps = Pick<HostContext, "client" | "codebases" | "controller" | "cwd" | "dialogs" | "listSessions" | "openExternalUrl" | "promptRecovery" | "renderer" | "sidebar" | "state" | "surface" | "theme" | "view">;
 
 /** Give the terminal back, and say to whom. */
 async function leave({ client, state, renderer }: CommandDeps, result: OpenTuiExitResult): Promise<void> {
@@ -51,6 +52,9 @@ export async function runCommand(deps: CommandDeps, command: TuiCommand): Promis
       return;
     case "courses":
       await showCourses(deps);
+      return;
+    case "codebase":
+      await showCodebase(deps);
       return;
     case "share":
       await showShareSession(deps);

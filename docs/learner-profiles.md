@@ -34,7 +34,7 @@ The same flag works with local commands, for example `keating learner-state --pr
 
 With no profile selected, Keating continues using `.keating/state/learner.json`, `.keating/state/`, `.keating/outputs/` and `.keating/sessions/`. Named profiles do not import that history automatically. The project configuration and provider credentials remain shared under their existing paths; profile selection separates learner records, not filesystem permissions or account access.
 
-`keating profile --name=...` remains the command for the display name/avatar. Combining it with `--profile=ada` edits that named learner's TUI identity; it does not rename the learner file.
+`keating profile --name=...` sets the name that stands beside the learner's messages in the terminal interface. With `--profile=ada` it sets the name for that learner; it does not rename the learner file.
 
 For programmatic callers, `withLearnerProfile(cwd, name, async () => ...)` from `src/core/learner-profile-selection.ts` scopes path helpers to one async operation. Wrap parent-side scaffolding and file inspection in the same scope. `launchShell` and `launchRpcClient` also consume a `--profile` argument and propagate the selection to the Pi child. Concurrent scoped calls do not modify the host environment or select one another's learner.
 

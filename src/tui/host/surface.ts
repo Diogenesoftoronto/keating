@@ -32,6 +32,8 @@ export function createHostSurface(deps: HostSurfaceDeps): HostSurface {
       // What the learner sent while the tutor was starting comes after what was saved.
       const sent = state.starting ? [...state.entries] : [];
       state.entries.splice(0, state.entries.length, ...next, ...sent);
+      // Another conversation was opened, and that is what the learner wants to see.
+      if (!state.starting) view.setStudying(false);
       view.followTranscript();
       view.renderTranscript();
     },
@@ -55,7 +57,8 @@ export function createHostSurface(deps: HostSurfaceDeps): HostSurface {
       view.refreshSidebarIdentity();
       view.renderHeader();
       view.renderTranscript();
-      view.status.content = state.busy ? BUSY_STATUS : view.idleStatus();
+      // A page about a codebase goes on being read while the tutor answers; the composer's frame says that it does.
+      view.status.content = state.busy && !state.studying ? BUSY_STATUS : wasBusy && !state.busy && state.studying && answered() ? "Keating has answered · ^G conversation" : view.idleStatus();
       view.renderActivity();
       const earned = wasBusy && !state.busy && answered() ? countToday(state) : null;
       if (earned) view.celebrate(earned);

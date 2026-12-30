@@ -19,6 +19,7 @@ import { tuiOnboardingPages } from "../onboarding.js";
 import { COMPOSER_ROWS, sidePanelFits, sidePanelWidth, tuiPage, type TuiPage } from "../page.js";
 import type { TuiPromptRecovery } from "../prompt-recovery.js";
 import { NO_MODEL, type TranscriptEntry } from "../view-model.js";
+import type { CodebaseScreen } from "./codebase-screen.js";
 import type { TuiFocusArea } from "./interaction.js";
 import type { TuiShell } from "./shell.js";
 import { dispatchInteraction, type HostState } from "./state.js";
@@ -64,12 +65,20 @@ export interface HostView {
   /** Apply a Vim normal-mode edit to the composer. */
   vimEdit(action: VimInputAction): void;
   renderOnboarding(): void;
+  /** True while a page about a codebase is up and the composer is empty, so its keys are the page's. */
+  studyHasKeys(): boolean;
   /** True while the home screen stands where the conversation will be. */
   atHome(): boolean;
   /** True while the home screen is up and the composer is empty, so its keys are the home screen's. */
   homeHasKeys(): boolean;
   /** Whether nothing has been begun yet: home is up, no dialog, and at most blanks in the composer. */
   untouched(): boolean;
+  /** True once there is something to go back to in the transcript, whether or not it is on screen. */
+  hasConversation(): boolean;
+  /** The page about a codebase. */
+  readonly codebase: CodebaseScreen;
+  /** Put the page about a codebase up in place of what is there, or take it down again. */
+  setStudying(up: boolean): void;
   /** Tell the home screen something more about the learner. */
   learnHome(facts: Partial<HomeFacts>): void;
   /** A command has run: if the home screen is up, have it look again at what there is to do. */
@@ -109,7 +118,7 @@ const STREAM_REPAINT_MS = 40;
 
 export function createHostView(deps: HostViewDeps): HostView {
   const { renderer, theme, parts, state, cwd, promptRecovery } = deps;
-  const { page, header, tour, home, workspace, scroll, below, transcript, composer, inputFrame, inputPrompt, input, signal, celebration } = parts;
+  const { page, header, tour, home, codebase, workspace, scroll, below, transcript, composer, inputFrame, inputPrompt, input, signal, celebration } = parts;
   const { marks } = theme.profile;
   const place = placeName(cwd, homedir());
   let layout: TuiPage = tuiPage(renderer.terminalWidth, renderer.terminalHeight);
@@ -130,21 +139,26 @@ export function createHostView(deps: HostViewDeps): HostView {
   };
 
   const touring = () => state.interaction.onboarding.active;
-  const atHome = () => !touring() && state.streaming === null && state.entries.every(isAside);
-  const readsAside = () => atHome() && statusText === aside;
+  const nothingSaid = () => state.streaming === null && state.entries.every(isAside);
+  const studying = () => !touring() && state.studying;
+  const atHome = () => !touring() && !state.studying && nothingSaid();
+  const readsAside = () => (atHome() || studying()) && statusText === aside;
   const untouched = () => atHome() && state.interaction.modal === null && state.interaction.focusArea === "composer" && input.value.trim() === "";
   const homeHasKeys = () => untouched() && input.value === "";
+  const studyHasKeys = () => studying() && state.interaction.modal === null && state.interaction.focusArea === "composer" && input.value === "";
 
   // --- which surface is up ----------------------------------------------------
   const showSurface = () => {
     const resting = atHome();
     tour.root.visible = touring();
     home.visible = resting;
-    workspace.visible = !touring() && !resting;
+    codebase.visible = studying();
+    workspace.visible = !touring() && !studying() && !resting;
     header.visible = !touring() && layout.header > 0;
     composer.visible = !touring();
     parts.status.visible = !touring();
     home.armed = homeHasKeys();
+    codebase.armed = studyHasKeys();
     home.stage.watched = resting && windowFocused && state.interaction.modal === null;
   };
 
@@ -154,7 +168,7 @@ export function createHostView(deps: HostViewDeps): HostView {
     const { model } = state.headerState;
     if (model !== "") home.learn({ hasModel: model !== NO_MODEL });
     header.content = chromeText(theme, headerSpans({
-      title: resting ? place : state.headerLabel || sessionTitle(state.headerState.session, state.entries),
+      title: studying() ? state.study?.title ?? "" : resting ? place : state.headerLabel || sessionTitle(state.headerState.session, state.entries),
       model,
       thinking: state.headerState.thinking,
       mark: !resting,
@@ -168,14 +182,18 @@ export function createHostView(deps: HostViewDeps): HostView {
   /** The idle hints as last given out: a status line that still says so is showing them. */
   let hintsShown = "";
   const idleStatus = () => {
+    if (studying()) return hintsShown = statusLine((input.value === ""
+      ? [...codebase.hints(), nothingSaid() ? ":p commands" : `^G conversation${state.study?.isAtStake ? ", which counts as help" : ""}`]
+      : [state.study?.askHint() ?? "↵ ask", "^J new line", "^P commands"]).join(" · "));
     if (state.starting && state.heldActivity === null && !atHome()) return hintsShown = statusLine("Starting the tutor… · :p commands");
     const actions = state.activeUiControls.filter(({ aside }) => !aside).length;
     return hintsShown = statusLine([
       ...(promptRecovery.draft === null ? [] : ["^R retry"]),
       ...(state.activeUiDocument && actions > 0 ? [`^U ${actions} action${actions === 1 ? "" : "s"}`] : []),
       ...(homeHasKeys() ? ["↑/↓ choose", "↵ open"] : []),
+      ...(state.study && input.value === "" ? ["^G codebase"] : []),
       // A colon only calls a command while there is nothing in front of it.
-      ...(input.value === "" ? [":p commands", ":m model", ":s sessions", ...(atHome() ? [] : [":n new"])] : ["↵ ask", "^J new line", "@ attach a file", "^P commands"]),
+      ...(input.value === "" ? [":p commands", ":m model", ":s sessions", ...(atHome() ? [] : [":n new"])] : [state.study?.isAtStake ? state.study.askHint() : "↵ ask", "^J new line", "@ attach a file", "^P commands"]),
       "^B panel",
       ...(atHome() ? [] : ["PgUp earlier"]),
     ].join(" · "));
@@ -223,6 +241,7 @@ export function createHostView(deps: HostViewDeps): HostView {
     dispatchInteraction(state, { type: "focus-observed", area: next });
     paintComposer();
     home.armed = homeHasKeys();
+    codebase.armed = studyHasKeys();
     if (next === "composer") {
       if (!state.busy && !readsAside()) status.content = idleStatus();
     } else if (next === "transcript") {
@@ -250,7 +269,7 @@ export function createHostView(deps: HostViewDeps): HostView {
       type: "focus-request",
       area: next,
       sidebarVisible: state.sidebar?.visible === true,
-      transcriptVisible: !atHome(),
+      transcriptVisible: !atHome() && !studying(),
     });
     applyFocusArea(resolved.focusArea);
   };
@@ -262,6 +281,7 @@ export function createHostView(deps: HostViewDeps): HostView {
   });
   input.on(InputRenderableEvents.INPUT, () => {
     home.armed = homeHasKeys();
+    codebase.armed = studyHasKeys();
     home.stage.hurry();
     home.stage.stir();
     earned.length = 0;
@@ -318,11 +338,13 @@ export function createHostView(deps: HostViewDeps): HostView {
   };
   const appendEntry = (entry: TranscriptEntry, arrived = false) => {
     state.entries.push(entry);
+    // What the learner has just asked for is printed in the conversation, so that is where they go to see it.
+    if (state.studying && !arrived && !isAside(entry)) state.studying = false;
     if (arrived) below.added();
     else scroll.toEnd();
     renderTranscript();
     renderHeader();
-    if (atHome()) status.content = aside = [entry.title, entry.body.trim()].filter(Boolean).join(" · ");
+    if (atHome() || (studying() && isAside(entry))) status.content = aside = [entry.title, entry.body.trim()].filter(Boolean).join(" · ");
   };
   const revealEntry = (index: number, phrases: readonly string[] = []) => {
     const { id } = state.entries[index]!;
@@ -370,6 +392,7 @@ export function createHostView(deps: HostViewDeps): HostView {
     fitCelebration();
     input.rows = layout.lines;
     home.setPage(layout);
+    codebase.setPage(layout);
     renderOnboarding();
     renderTranscript();
     status.content = statusText || idleStatus();
@@ -386,11 +409,28 @@ export function createHostView(deps: HostViewDeps): HostView {
     updateResponsiveLayout();
     if (!state.busy && state.interaction.modal === null) status.content = idleStatus();
   };
+  const setStudying = (up: boolean) => {
+    if (state.studying === up) return;
+    state.studying = up;
+    // What the tutor has said comes into view, and may well be about the question that is waiting.
+    if (!up && !nothingSaid()) state.study?.asked();
+    if (up && state.interaction.focusArea !== "composer" && state.interaction.modal === null) setFocusArea("composer");
+    paintTranscript();
+    renderHeader();
+    if (!state.busy || up) status.content = idleStatus();
+    // Home has been away, and what there is to do may be something else by now.
+    if (!up && atHome()) home.recheck();
+  };
+  codebase.onChange = () => {
+    if (!studying()) return;
+    renderHeader();
+    if (state.interaction.modal === null && !readsAside()) status.content = idleStatus();
+  };
   updateHints();
   renderer.on(CliRenderEvents.RESIZE, updateHints);
   renderer.on(CliRenderEvents.FOCUS, () => { windowFocused = true; showSurface(); });
   renderer.on(CliRenderEvents.BLUR, () => { windowFocused = false; showSurface(); });
-  renderer.on(CliRenderEvents.DESTROY, () => { if (repaint !== null) clearTimeout(repaint); });
+  renderer.on(CliRenderEvents.DESTROY, () => { state.study?.end(); if (repaint !== null) clearTimeout(repaint); });
 
   return {
     composer: input,
@@ -399,7 +439,7 @@ export function createHostView(deps: HostViewDeps): HostView {
     synchronizeFocusArea, applyFocusArea, setFocusArea, paintVimMode, setVimState,
     vimEdit: (action) => applyVimEdit(input, action),
     renderOnboarding, updateResponsiveLayout, updateHints, modalChanged,
-    atHome, homeHasKeys, untouched, readsAside,
+    atHome, homeHasKeys, studyHasKeys, untouched, readsAside, hasConversation: () => !nothingSaid(), codebase, setStudying,
     learnHome: (facts) => home.learn(facts),
     recheckHome: () => home.recheck(),
     moveHomeSelection(direction) {

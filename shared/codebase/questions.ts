@@ -141,7 +141,8 @@ function choose(project: Project, candidates: readonly Candidate[], tour: Codeba
     let best = -1;
     let most = -Infinity;
     pool.forEach(({ one, id, stop, keys }, at) => {
-      const isBeside = stop !== null && !one.code;
+      // Beside the code it was made from, a changed line would be found by comparing.
+      const isBeside = stop !== null && !one.mutation;
       const inModule = times(keys.module);
       let onSubject = 0;
       for (const subject of keys.subjects) onSubject = Math.max(onSubject, times(subject));
@@ -154,7 +155,7 @@ function choose(project: Project, candidates: readonly Candidate[], tour: Codeba
     });
     const [{ one, id, stop, module, keys }] = pool.splice(best, 1) as [typeof pool[number]];
     if (!pool.length) left.delete(kind);
-    for (const key of [keys.kind, keys.form, keys.answer, keys.module, keys.file, ...keys.subjects, ...(stop === null ? [] : [keys.stop, ...(one.code ? [] : [keys.beside])])]) taken.set(key, times(key) + 1);
+    for (const key of [keys.kind, keys.form, keys.answer, keys.module, keys.file, ...keys.subjects, ...(stop === null ? [] : [keys.stop, ...(one.mutation ? [] : [keys.beside])])]) taken.set(key, times(key) + 1);
     last = { kind, file: one.place.file };
     chosen.push({
       id, kind, difficulty: one.difficulty, question: { id, ...one.question }, citations: one.citations, stopId: stop, module: index.modules[module]!.path,
