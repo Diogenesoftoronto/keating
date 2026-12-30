@@ -30,8 +30,21 @@ fn practice_begins_with_what_to_ask_about() {
             .find(|name| name.starts_with("Bug hunt"))
             .expect("a kind")
     });
+    // The selected kind changes immediately. The reader sends the new count
+    // and the corresponding start button together on a later frame.
+    let all = theatre.studio.act(&stage, |window, _| {
+        window
+            .elements()
+            .iter()
+            .filter_map(|element| element.label())
+            .find(|name| name.ends_with("not asked yet"))
+            .expect("the number of questions before filtering")
+            .to_owned()
+    });
     press(&mut theatre, &stage, Role::Button, &chip);
-    wait(&mut theatre, &stage, "only that kind", |window, _| there(window, "not asked yet") && !there(window, "A mix"));
+    wait(&mut theatre, &stage, "only that kind", |window, _| {
+        !there(window, "A mix") && !has(window, &all) && there(window, "not asked yet")
+    });
     theatre.studio.photograph(&stage, "code-practice-one-kind");
     let start = theatre.studio.act(&stage, |window, _| {
         let names = window.find_all_by_role(Role::Button).into_iter();
