@@ -21,7 +21,8 @@
 :is([data-t=operator], [data-t=punctuation]) { color: var(--cb-quiet); }
 
 /* ── Frame ─────────────────────────────────────────────────────────────── */
-.cb { height: 100dvh; display: flex; flex-direction: column; overflow: hidden; background: var(--paper); color: var(--ink); font: .673rem/1.5 var(--font-ui); }
+/* Code is read sign by sign here, as in the arcade, so `===` is never drawn as one. */
+.cb { --code-features: "liga" 0; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; background: var(--paper); color: var(--ink); font: .673rem/1.5 var(--font-ui); }
 .cb > .k-top .k-title { flex: 0 1 auto; }
 .cb-tabs { flex: none; background: var(--paper); scrollbar-width: none; }
 .cb-tabs > button { flex: none; }
