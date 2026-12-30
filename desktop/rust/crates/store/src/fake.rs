@@ -65,11 +65,14 @@ impl Memory {
         let data = DataFolder::open(folder).expect("the folder can be used");
         let mut plan = Plan::new(&Resources::new(folder.to_owned()), data, Environment::new());
         plan.fake = Some(self.clone());
-        // The reader of codebases is the real one, as it was built. It calls no model, and tests have no network.
+        // Use the built reader and the repositories that come with it.
         let built = Resources::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../dist").into());
         let environment = ["PATH"].into_iter().filter_map(|name| Some((name.into(), std::env::var_os(name)?)));
         let environment = environment.chain([("HOME".into(), folder.into())]).collect();
         plan.reader = Reader::new(&built, &plan.data, &environment);
+        // The reader serves the gallery from disk. Give it and its workers an offline fetch for everything else.
+        let offline = "--import=data:text/javascript,globalThis.fetch=()=>Promise.reject(TypeError('offline'))";
+        plan.reader.environment.insert("NODE_OPTIONS".into(), offline.into());
         Store::open(plan, KeyringChoice::Fixed(Some(Key::linux(b"fake"))))
     }
 
