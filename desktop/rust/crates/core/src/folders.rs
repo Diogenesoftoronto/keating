@@ -37,6 +37,19 @@ impl Resources {
         self.0.join("host/host.js")
     }
 
+    /// The program that reads codebases.
+    pub fn reader(&self) -> PathBuf {
+        self.0.join("reader/reader.js")
+    }
+
+    /// The public repositories that Keating has already read.
+    pub fn codebases(&self) -> PathBuf {
+        let folder = self.0.join("codebases");
+        // While Keating is developed, those of the web app will do.
+        let of_web = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../../web/public/codebases");
+        if cfg!(debug_assertions) && !folder.exists() { of_web.into() } else { folder }
+    }
+
     pub fn server(&self) -> PathBuf {
         self.0.join("nitro/server/index.mjs")
     }

@@ -188,6 +188,10 @@ impl Answers for Script {
 impl Answers for Play {
     fn answer<'a>(&'a self, step: Step, live: &'a mut dyn Live) -> Boxed<'a, Message> {
         Box::pin(async move {
+            // A question beside the lesson, such as the one for a title, is not in the script.
+            if step.session.is_empty() {
+                return say(&step, None, live).await;
+            }
             let turn = turn(&step);
             let decided = match self.0.get(turn) {
                 Some(Line::Then(decide)) => Some(decide(&step)),
@@ -217,7 +221,6 @@ fn turn(step: &Step) -> usize {
 
 async fn say(step: &Step, text: Option<&str>, live: &mut dyn Live) -> Message {
     let mut message = Message::answer(&step.model, crate::now());
-    // A question beside the lesson, such as the one for a title, is not in the script.
     let text = if step.session.is_empty() { "" } else { text.unwrap_or("I have nothing more to say.") };
     let mut tell = |change: Change| {
         change.apply(&mut message);
