@@ -4321,6 +4321,7 @@ dependencies = [
  "keating-core",
  "keating-frame",
  "keating-kit",
+ "keating-screen-codebase-map",
  "keating-screen-codebases",
  "keating-screen-lesson",
  "keating-screen-review",
@@ -4435,6 +4436,24 @@ dependencies = [
  "ratex-types",
  "serde_json",
  "smallvec",
+]
+
+[[package]]
+name = "keating-screen-codebase-map"
+version = "0.0.0"
+dependencies = [
+ "gpui-kit",
+ "keating-activities",
+ "keating-contracts",
+ "keating-core",
+ "keating-frame",
+ "keating-kit",
+ "keating-screen-codebase-map",
+ "keating-screen-codebases",
+ "keating-store",
+ "keating-tutor",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

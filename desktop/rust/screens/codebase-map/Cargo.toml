@@ -1,0 +1,30 @@
+[package]
+name = "keating-screen-codebase-map"
+description = "Codebases, drawn: the map of a repository, films about it, and its changes."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+driver = ["keating-activities/driver", "keating-frame/driver", "keating-screen-codebases/driver"]
+
+[dependencies]
+gpui.workspace = true
+keating-activities.workspace = true
+keating-contracts.workspace = true
+keating-core.workspace = true
+keating-frame.workspace = true
+keating-kit.workspace = true
+keating-screen-codebases.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+keating-screen-codebase-map = { path = ".", features = ["driver"] }
+keating-store.workspace = true
+keating-tutor.workspace = true

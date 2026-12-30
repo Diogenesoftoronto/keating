@@ -17,6 +17,7 @@ keating-contracts = { path = "crates/contracts" }
 keating-core = { path = "crates/core" }
 keating-frame = { path = "crates/frame" }
 keating-kit = { path = "crates/kit" }
+keating-screen-codebase-map = { path = "screens/codebase-map" }
 keating-screen-codebases = { path = "screens/codebases" }
 keating-screen-lesson = { path = "screens/lesson" }
 keating-screen-review = { path = "screens/review" }
