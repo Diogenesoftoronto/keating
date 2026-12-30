@@ -3,6 +3,7 @@
 use std::{
     path::{Path, PathBuf},
     process::ExitCode,
+    sync::{Arc, OnceLock},
     time::Duration,
 };
 
@@ -12,8 +13,9 @@ use keating_core::{
     failure::{Failure, Result, told},
     folders::{self, DataFolder, Resources},
     keyring::SystemKeyring,
+    workspace::Workspace,
 };
-use keating_frame::{CloseWindow, Place, Quit, keys, shell};
+use keating_frame::{CloseWindow, Place, Quit, Services, shell};
 use keating_kit::{Assets, Choices};
 use keating_store::{KeyringChoice, Store, keeper::Plan};
 use tokio::runtime::Runtime;
@@ -81,15 +83,18 @@ fn open() -> Result<()> {
     let plan = Plan::new(&Resources::new(resources()), data.clone(), environment::own());
     let keyring = KeyringChoice::System(SystemKeyring::new(APP, data.path().to_owned()));
     let store = Store::open(plan, keyring);
+    let workspace = Arc::new(Workspace::open(&data.path().join("workspace"), environment::own())?);
     drop(guard);
-    let answers = keys::answers(&store)?;
+    let services = Services { workspace: Some(workspace.clone()), ..Services::new(&store)? };
     let handle = runtime.handle().clone();
     let closing = store.clone();
+    let last = Arc::new(OnceLock::new());
+    let last_things = last.clone();
 
     let app = gpui::platform::application().with_assets(Assets);
     app.run(move |cx| {
         keating_kit::init(Choices::default(), cx);
-        keating_frame::init(store, answers, SCREENS, handle, cx);
+        last_things.set(keating_frame::init(store, services, SCREENS, handle, cx)).ok();
         cx.on_action(|_: &Quit, cx| cx.quit());
         cx.on_action(|_: &CloseWindow, cx| {
             if let Some(window) = cx.active_window() {
@@ -128,7 +133,14 @@ fn open() -> Result<()> {
     });
 
     // The window is closed. What the learner did last must be saved before the program ends.
-    let saved = runtime.block_on(async { tokio::time::timeout(LAST_SAVES, closing.close()).await });
+    let ending = async {
+        workspace.stop().await;
+        if let Some(last) = last.get() {
+            last.done().await;
+        }
+        closing.close().await
+    };
+    let saved = runtime.block_on(async { tokio::time::timeout(LAST_SAVES, ending).await });
     let failure = match saved {
         Ok(Ok(())) => None,
         Ok(Err(failure)) => Some(failure),

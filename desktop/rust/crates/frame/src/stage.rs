@@ -1,12 +1,12 @@
 //! Opens screens in tests, without a window: with a store in memory and a tutor
 //! whose answers come from the test. For tests only.
 
-use std::{path::Path, sync::Arc, time::Duration};
+use std::{cell::RefCell, path::Path, rc::Rc, sync::Arc, time::Duration};
 
-use gpui::{App, Pixels, Size, Window};
+use gpui::{App, Pixels, Size, Task, Window};
 use keating_contracts::message::{Message, Role};
 use keating_kit::studio::{Stage, Studio};
-use keating_store::fake::Memory;
+use keating_store::{Store, fake::Memory};
 use keating_tutor::{
     answer::Change,
     answers::{Answers, Boxed, Live, Step},
@@ -14,45 +14,57 @@ use keating_tutor::{
 use serde_json::Value;
 use tokio::runtime::Runtime;
 
-use crate::{ActiveKeating as _, Place, Screen, Shell, keys, shell};
+use crate::{ActiveKeating as _, Place, Screen, Services, Shell, keys, shell};
 
 /// The app of a test, with its own empty data folder.
 pub struct Theatre {
     pub studio: Studio,
     pub memory: Arc<Memory>,
+    /// The pages that the app opened in the learner's browser.
+    pub visited: Rc<RefCell<Vec<String>>>,
     folder: tempfile::TempDir,
-    runtime: Runtime,
+    pub runtime: Runtime,
 }
 
 impl Theatre {
     /// Prepares the app. `answers` is the tutor: [`Script`] reads its answers from a list.
     pub fn new(answers: impl Answers + 'static, screens: &'static [Screen]) -> Self {
-        let folder = tempfile::tempdir().expect("a folder for the test");
-        let theatre = Self {
-            studio: Studio::new(),
-            memory: Arc::new(Memory::default()),
-            folder,
-            runtime: Runtime::new().expect("a runtime for the test"),
-        };
-        theatre.start(Arc::new(answers), screens)
+        Self::with(|_| Services::only(Arc::new(answers)), screens)
     }
 
-    fn start(mut self, answers: Arc<dyn Answers>, screens: &'static [Screen]) -> Self {
-        let handle = self.runtime.handle().clone();
-        let _guard = handle.enter();
+    /// The same with more than a tutor: an account, a search of the web, a workspace.
+    pub fn with(services: impl FnOnce(&Store) -> Services, screens: &'static [Screen]) -> Self {
+        let theatre = Self {
+            studio: Studio::new(),
+            memory: Arc::default(),
+            visited: Rc::default(),
+            folder: tempfile::tempdir().expect("a folder for the test"),
+            runtime: Runtime::new().expect("a runtime for the test"),
+        };
+        theatre.start(services, screens)
+    }
+
+    fn start(mut self, services: impl FnOnce(&Store) -> Services, screens: &'static [Screen]) -> Self {
+        let runtime = self.runtime.handle().clone();
+        let _guard = runtime.enter();
         let store = self.memory.store(self.folder.path());
         self.runtime.block_on(store.ready()).expect("the store in memory opens");
-        let runtime = handle.clone();
-        self.studio.cx.update(move |cx| crate::init(store, answers, screens, runtime, cx));
-        drop(_guard);
+        let visited = self.visited.clone();
+        let browser = Rc::new(move |page: &str, _: &mut App| visited.borrow_mut().push(page.to_owned()));
+        let (services, handle) = (Services { browser, ..services(&store) }, runtime.clone());
+        self.studio.cx.update(move |cx| crate::init(store, services, screens, handle, cx));
         self
     }
 
     /// Closes the app and starts it again on the same folder, as on the next day.
     pub fn restart(self, answers: impl Answers + 'static, screens: &'static [Screen]) -> Self {
-        let Self { studio, memory, folder, runtime } = self;
+        self.restart_with(|_| Services::only(Arc::new(answers)), screens)
+    }
+
+    pub fn restart_with(self, services: impl FnOnce(&Store) -> Services, screens: &'static [Screen]) -> Self {
+        let Self { studio, memory, visited, folder, runtime } = self;
         drop(studio);
-        Self { studio: Studio::new(), memory, folder, runtime }.start(Arc::new(answers), screens)
+        Self { studio: Studio::new(), memory, visited, folder, runtime }.start(services, screens)
     }
 
     pub fn folder(&self) -> &Path {
@@ -63,7 +75,8 @@ impl Theatre {
     pub fn connect(&mut self) {
         let store = self.studio.cx.update(|cx| cx.keating().store.clone());
         self.runtime.block_on(store.keys().set("anthropic", "not-a-real-key")).expect("the key is saved");
-        self.studio.cx.update(|cx| keys::refresh(cx).detach());
+        let refreshing = self.studio.cx.update(keys::refresh);
+        self.finish(refreshing).expect("the keys are read");
     }
 
     pub fn open(&mut self, place: Place, size: Size<Pixels>) -> Stage<Shell> {
@@ -83,6 +96,26 @@ impl Theatre {
         let picture = self.studio.photograph(stage, "what-is-there-instead");
         let there = self.studio.names(stage).join("\n  ");
         panic!("this did not happen in ten seconds: {what}\nOn the page ({}):\n  {there}", picture.display());
+    }
+}
+
+impl Theatre {
+    /// Waits for something that a screen would wait for. Fails after ten seconds.
+    #[track_caller]
+    pub fn finish<T: 'static>(&mut self, task: Task<T>) -> T {
+        let done = Rc::new(RefCell::new(None));
+        let place = done.clone();
+        self.studio.cx.update(|cx| {
+            cx.spawn(async move |_| *place.borrow_mut() = Some(task.await)).detach();
+        });
+        for _ in 0..1_000 {
+            self.studio.cx.run_until_parked();
+            if let Some(done) = done.borrow_mut().take() {
+                return done;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        panic!("the task was not done in ten seconds");
     }
 }
 
