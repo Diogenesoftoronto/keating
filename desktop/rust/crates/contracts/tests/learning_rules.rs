@@ -295,6 +295,28 @@ fn decks_from_anki_and_for_anki() {
     });
 }
 
+#[test]
+fn both_sides_of_a_card_from_anki() {
+    let of = |fields: &[String], sides: &dyn Fn(&[&str]) -> Option<cards::Sides>| {
+        gives(sides(&fields.iter().map(String::as_str).collect::<Vec<_>>()))
+    };
+    hold("anki-card", |call, args, _| match call {
+        "gapNumbers" => gives(anki::gap_numbers(&args.get::<String>(0))),
+        "plainSides" => {
+            of(&args.get::<Vec<_>>(0), &|fields| anki::plain_sides(fields, args.get(1), anki::html_to_text))
+        }
+        "templateSides" => {
+            let templates = args.get::<Vec<Value>>(1).into_iter().map(|template| {
+                let side = |name: &str| template[name].as_str().unwrap().to_owned();
+                (side("question"), side("answer"))
+            });
+            let kind = anki::NoteType::new(args.get(0), &templates.collect::<Vec<_>>());
+            of(&args.get::<Vec<_>>(2), &|fields| kind.sides(fields, args.get(3)))
+        }
+        _ => panic!("{call} is not written in Rust"),
+    });
+}
+
 /// What the web app gives for one document of a lesson.
 fn evidence(from: &Value) -> homework::Evidence {
     let work = json!({ "version": 1, "document": from["document"], "deliveries": [], "journal": {

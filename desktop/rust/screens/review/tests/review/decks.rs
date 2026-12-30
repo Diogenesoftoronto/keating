@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use gpui::{ExternalPaths, FileDropEvent, InputEvent as _, point, px, size};
+use keating_contracts::learning::cards::NEVER_DUE;
 use keating_core::failure::told;
 use keating_frame::{Place, files::Chosen};
 use keating_kit::{Choices, TextScale};
@@ -147,11 +148,16 @@ fn files_of_anki() {
     let window = size(px(1200.0), px(860.0));
     let stage = theatre.open(Place::new("review", "decks"), window);
     sees(&mut theatre, &stage, "Your data");
-    let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/files/old.apkg");
+    // The real Anki wrote it. The tests of the web app have it too.
+    let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../web/src/test/fixtures/anki/older.apkg");
     choose(&mut theatre, &stage, &[&from]);
     theatre.studio.click(&stage, "Import Anki");
-    sees(&mut theatre, &stage, "Imported 4 cards across 2 decks · 4 added · 0 updated · 0 kept · 1 card was skipped");
-    sees(&mut theatre, &stage, "Biology::Cells. 2 cards");
+    sees(
+        &mut theatre,
+        &stage,
+        "Imported 25 cards across 3 decks · 25 added · 0 updated · 0 kept · 4 cards were skipped",
+    );
+    sees(&mut theatre, &stage, "Biology. 13 cards · 5 due now · 6 new · 2 paused. Imported from Anki");
     theatre.studio.photograph_both(&stage, "review-25-imported");
 
     // The same file again, dropped on the page, changes nothing.
@@ -162,28 +168,44 @@ fn files_of_anki() {
         window.dispatch_event(FileDropEvent::Pending { position }.to_platform_input(), cx);
         window.dispatch_event(FileDropEvent::Submit { position }.to_platform_input(), cx);
     });
-    sees(&mut theatre, &stage, "Imported 4 cards across 2 decks · 0 added · 0 updated · 4 kept");
+    sees(&mut theatre, &stage, "Imported 25 cards across 3 decks · 0 added · 0 updated · 25 kept");
 
     let to = theatre.folder().join("out.apkg");
     let text = theatre.folder().join("out.tsv");
     choose(&mut theatre, &stage, &[&to, &text]);
     theatre.studio.click(&stage, "Export .apkg");
-    sees(&mut theatre, &stage, "Exported 8 cards as a native Anki package, out.apkg.");
+    sees(&mut theatre, &stage, "Exported 29 cards as a native Anki package, out.apkg.");
     theatre.studio.click(&stage, "TSV fallback");
-    sees(&mut theatre, &stage, "Exported 8 cards as tab-separated text");
+    sees(&mut theatre, &stage, "Exported 29 cards as tab-separated text");
     let lines = std::fs::read_to_string(&text).unwrap();
-    assert!(lines.starts_with("Front\tBack\tTags\tDeck\n") && lines.contains("What is slack water?\tThe moment"));
+    assert!(lines.starts_with("#separator:tab\n") && lines.contains("What is slack water?\tThe moment"));
 
-    // What Keating wrote comes back as the same cards. Anki counts from today, so the one that waited is due today.
+    // What Keating wrote comes back as the same cards.
     choose(&mut theatre, &stage, &[&to]);
     theatre.studio.click(&stage, "Import Anki");
-    sees(&mut theatre, &stage, "Imported 8 cards across 3 decks · 4 added · 1 updated · 3 kept");
+    sees(&mut theatre, &stage, "Imported 29 cards across 4 decks · 4 added · 0 updated · 25 kept");
 
     let other = theatre.folder().join("notes.apkg");
     std::fs::write(&other, "not a package").unwrap();
     choose(&mut theatre, &stage, &[&other]);
     theatre.studio.click(&stage, "Import Anki");
     sees(&mut theatre, &stage, "This file is not an Anki package. Export it from Anki again, as an .apkg file.");
+}
+
+#[test]
+fn a_card_that_is_suspended_in_anki() {
+    let asleep = deck("quiet", "Quiet words", vec![card("asleep", "hush", "be still", seen(NEVER_DUE, 9, 2))]);
+    let mut theatre = theatre(&[asleep]);
+    let window = size(px(1200.0), px(860.0));
+    let stage = theatre.open(Place::at("review"), window);
+    sees(&mut theatre, &stage, "Quiet words. Spaced-repetition deck. No scheduled cards");
+    theatre.studio.click(&stage, "Decks");
+    let label = label_on(&mut theatre, &stage, "Quiet words. 1 card · 1 paused");
+    assert!(!label.contains("next card"), "{label}");
+    theatre.studio.click(&stage, &label);
+    sees(&mut theatre, &stage, "hush. be still. paused. Card 1 of 1");
+    let stage = theatre.open(Place::new("review", "round/quiet"), window);
+    sees(&mut theatre, &stage, "The cards here are suspended in Anki, so none of them comes back.");
 }
 
 #[test]

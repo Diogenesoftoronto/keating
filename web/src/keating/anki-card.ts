@@ -52,7 +52,7 @@ function decodeHtmlEntities(value: string): string {
 		return textarea.value;
 	}
 	const named: Record<string, string> = {
-		amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ",
+		amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: "\u00a0",
 	};
 	return value.replace(/&(#x[\da-f]+|#\d+|[a-z]+);/gi, (match, entity: string) => {
 		if (entity[0] !== "#") return named[entity.toLowerCase()] ?? match;
@@ -115,7 +115,8 @@ function gapField(text: string, number: number, isAnswer: boolean): string {
 }
 
 const isGapFilter = (filter: string) => filter.startsWith("cloze");
-const isGapName = (name: string) => name.split(":").some(isGapFilter);
+/** {{cloze:Text}} asks for a gap. The last part is the name of the field, whatever that begins with. */
+const isGapName = (name: string) => name.split(":").slice(0, -1).some((filter) => isGapFilter(filter.trim()));
 
 /** 漢字[かんじ] is a word with its reading, and a template can ask for one of the two. */
 const WORD_WITH_READING = / ?([^ >[\]]{1,60})\[(?!sound:)([^[\]]+)\]/g;

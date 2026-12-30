@@ -14,6 +14,9 @@ use crate::{
     text::{length, trim},
 };
 
+/// A due date that no review can reach, for a card that is suspended in Anki. It has its place in the deck, and nothing
+/// asks for it.
+pub const NEVER_DUE: i64 = 32_503_680_000_000;
 const MILLIS_PER_DAY: f64 = 86_400_000.0;
 const AGAIN_MILLIS: i64 = 600_000;
 const MIN_EASE: f64 = 1.3;
@@ -79,6 +82,11 @@ impl Schedule {
 
     pub fn is_due(&self, now: i64) -> bool {
         self.due_at <= now
+    }
+
+    /// The card is not asked for until the learner takes it up again.
+    pub fn is_paused(&self) -> bool {
+        self.due_at >= NEVER_DUE
     }
 
     pub fn review(&self, rating: Rating, now: i64) -> Outcome {
@@ -223,6 +231,11 @@ impl Deck {
             } += 1;
         }
         stats
+    }
+
+    /// When the first of its cards comes back. Nothing when none is scheduled: a paused card is not.
+    pub fn next_due(&self) -> Option<i64> {
+        self.cards.iter().filter(|card| !card.srs.is_paused()).map(|card| card.srs.due_at).min()
     }
 
     /// Gives a card its new schedule, and makes the record of the review.

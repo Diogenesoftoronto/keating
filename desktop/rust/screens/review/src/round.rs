@@ -630,10 +630,14 @@ impl RoundView {
 
     fn nothing_due(&self, cx: &Context<Self>) -> AnyElement {
         let desk = self.desk.read(cx);
-        let decks = desk.decks.iter().filter(|deck| self.only.as_ref().is_none_or(|only| *only == deck.id));
-        let next = decks.flat_map(|deck| &deck.cards).map(|card| card.srs.due_at).min();
-        let words = match next {
+        let mut decks = desk.decks.iter().filter(|deck| self.only.as_ref().is_none_or(|only| *only == deck.id));
+        let words = match decks.clone().filter_map(Deck::next_due).min() {
             Some(next) => format!("No card is due now. The next one comes back {}.", until(next, desk.now)),
+            None if decks.any(|deck| !deck.cards.is_empty()) => {
+                "The cards here are suspended in Anki, so none of them \
+                comes back. Unsuspend them there and import the deck again."
+                    .to_owned()
+            }
             None => "There are no cards here.".to_owned(),
         };
         keating_kit::empty("Review runway is clear")
