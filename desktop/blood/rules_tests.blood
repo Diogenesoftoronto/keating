@@ -46,6 +46,20 @@ test "replies are cut as in the web app" {
     }
 }
 
+test "what older versions and other tools have left in a text" {
+    provide { std.sys.SystemFs } {
+        let problems: Vec<str> = []
+        for (text, _, wanted) in cases_of("interactive-tags", "parseInteractiveSegments") {
+            let got = [match one {
+                .Plain { text: words } => "{\"type\":\"text\",\"content\":${json_text(words)}}",
+                .Tag { kind, payload } => if kind == "scene" { "{\"type\":\"scene\",\"markdown\":${json_text((std.json.Value.parse(payload) ?? std.json.Value.Null).as_str() ?? payload)}}" } else { "{\"type\":${json_text(kind)},\"json\":${json_text(payload)}}" },
+            } for one in read_tags(text.as_str() ?? "")]
+            compare(mut problems, "tags", text, wanted, json_list(got))
+        }
+        expect_none(problems)
+    }
+}
+
 /// Of these this app reads a little more than the web app.
 const READS_MORE: [str; 4] = ["{\"a\":\"\\q\"", "{\"a\":\"\\u12G4\"}", "{\"a\":\"x\ny", "[1x,2]"]
 

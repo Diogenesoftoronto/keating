@@ -1,0 +1,119 @@
+/// What older versions of Keating wrote into a reply, and what tools of the web app still write into their results, such
+/// as `<keating-image json="…" />`. This app draws none of it, and tells the learner what is there.
+namespace keating
+
+/// A name that begins like another stands before it.
+const TAG_KINDS: [str; 12] = ["quiz-result", "quiz-grade", "quiz", "scene", "question", "goal", "image", "animation", "code-explainer", "deck", "plan-revision", "interactive"]
+const TAG_START: str = "<keating-"
+
+/// A piece of a text with such tags. `payload` is as it stands in the tag, with its quotation marks.
+pub enum Tagged { Plain { text: str }, Tag { kind: str, payload: str } }
+
+priv fn past_space(bytes: [u8], from: u64) -> u64 {
+    let at = from
+    while at < bytes.len() {
+        let len = space_len(bytes, at)
+        if len == 0 { break }
+        at += len
+    }
+    at
+}
+
+/// Whether a line ends at `at`, as JavaScript sees it.
+priv fn ends_line(bytes: [u8], at: u64) -> bool {
+    if at >= bytes.len() { return false }
+    bytes[at] == '\n' || bytes[at] == '\r' || (at + 2 < bytes.len() && bytes[at] == 0xe2 && bytes[at + 1] == 0x80 && (bytes[at + 2] == 0xa8 || bytes[at + 2] == 0xa9))
+}
+
+/// What a tag holds from `from` on, and where the tag ends. A JSON text can hold any letter. The oldest tags have no
+/// quotation marks, and hold no ">".
+priv fn payload_at(text: str, from: u64) -> Option<(str, u64)> {
+    let bytes = std.bytes.of_str(text)
+    if from < bytes.len() && bytes[from] == '"' {
+        let at = from + 1
+        while at < bytes.len() && bytes[at] != '"' {
+            // A line that ends behind a backslash is no part of a JSON text.
+            if bytes[at] == '\\' && ends_line(bytes, at + 1) { at = bytes.len() } else { at += if bytes[at] == '\\' { 2 } else { 1 } }
+        }
+        if at < bytes.len() {
+            let end = past_space(bytes, at + 1)
+            if text[end..].starts_with("/>") { return .Some((text[from..at + 1].clone(), end + 2)) }
+        }
+    }
+    let close = place_of(text, ">", from)?
+    if close < from + 2 || bytes[close - 1] != '/' { return .None }
+    .Some((text[from..close - 1].clone(), close + 1))
+}
+
+/// The tag that starts at `start`, and where it ends.
+priv fn tag_from(text: str, start: u64) -> Option<(Tagged, u64)> {
+    let name = start + TAG_START.len()
+    for kind in TAG_KINDS {
+        if !text[name..].starts_with(kind) { continue }
+        let field = past_space(std.bytes.of_str(text), name + kind.len())
+        if field == name + kind.len() { return .None }
+        let value = if text[field..].starts_with("json=") { field + 5 } else if text[field..].starts_with("markdown=") { field + 9 } else { return .None }
+        let (payload, end) = payload_at(text, value)?
+        return .Some((.Tag { kind: kind.clone(), payload }, end))
+    }
+    .None
+}
+
+/// Takes a text apart, as `parseInteractiveSegments` of the web app does.
+pub fn read_tags(text: str) -> Vec<Tagged> {
+    let all: Vec<Tagged> = []
+    let done: u64 = 0
+    let from: u64 = 0
+    while place_of(text, TAG_START, from) is .Some(start) {
+        from = start + TAG_START.len()
+        let .Some((tag, end)) = tag_from(text, start) else { continue }
+        if start > done { all.push(.Plain { text: text[done..start].clone() }) }
+        all.push(tag)
+        done = end
+        from = end
+    }
+    if done < text.len() || all.is_empty() { all.push(.Plain { text: text[done..].clone() }) }
+    all
+}
+
+/// What a learner calls the thing in a tag. Empty for a mark that only programs read.
+priv fn tag_name(kind: str) -> str {
+    match kind {
+        "quiz" => "Quiz",
+        "quiz-result" => "Quiz result",
+        "question" => "Question",
+        "goal" => "Goal",
+        "image" => "Picture",
+        "animation" => "Animation",
+        "code-explainer" => "Explained code",
+        "deck" => "Flashcards",
+        "plan-revision" => "Change to the plan",
+        "interactive" => "Interactive page",
+        _ => "",
+    }
+}
+
+priv fn first_text(value: std.json.Value, names: [str]) -> str {
+    for name in names { if !js_trim(text_at(value, name)).is_empty() { return js_trim(text_at(value, name)) } }
+    ""
+}
+
+/// A text with everything in it that this app can only name. `prose` tells whether the words around it are for the
+/// learner: those in the result of a tool are for the tutor.
+pub fn tagged_segments(text: str, prose: bool) -> Vec<Segment> {
+    let all: Vec<Segment> = []
+    for piece in read_tags(text) {
+        match piece {
+            .Plain { text: words } => if prose && !words.trim().is_empty() { all.push(.Prose { text: words.clone() }) },
+            .Tag { kind, payload } => {
+                let inside: str = (std.json.Value.parse(payload) ?? .Null).as_str() ?? payload.clone()
+                if kind == "scene" { all.push(.Prose { text: inside.clone() }) }
+                let name = tag_name(kind)
+                if name.is_empty() { continue }
+                let about = std.json.Value.parse(inside) ?? .Null
+                all.push(.Named { kind: name, title: first_text(about, ["title", "topic", "name"]), about: first_text(about, ["description", "summary", "subtitle", "alt"]) })
+            },
+        }
+    }
+    all
+}

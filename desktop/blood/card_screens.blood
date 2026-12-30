@@ -55,8 +55,15 @@ pub fn App.node_card(a: App, document: Document, node: Node, live: bool) -> Part
         .Deck { .. } => if node.deck(document) is .Some(deck) { a.deck_card(deck, live) } else { row("", []) },
         .Picture { title, alt, address, .. } => frame(.Image, title, "Image", [], [text(alt, "soft")], [button("Open the picture", "quiet", .Browse { address: address.clone() })]),
         .Notes { title, words, .. } => frame(.Note, title, "Notes", [], [markdown(words, a.sums)], []),
-        .Elsewhere { component, title, .. } => frame(.Shapes, title, component, [], [text("This desktop app cannot show this kind of activity yet. It is kept in the lesson, and Keating's web app shows it.", "small soft")], []),
+        .Elsewhere { component, title, .. } => elsewhere_card(component, title, ""),
     }
+}
+
+/// Something that this app can only name.
+pub fn elsewhere_card(kind: str, title: str, about: str) -> Part {
+    let body: Vec<Part> = if about.is_empty() { [] } else { [text(about, "")] }
+    body.push(text("This desktop app cannot show this. It is kept in the lesson, and Keating's web app shows it.", "small soft"))
+    frame(.Shapes, title, kind, [], body, [])
 }
 
 priv fn App.plan_card(a: App, title: str, overview: str, steps: Vec<PlanStep>) -> Part {

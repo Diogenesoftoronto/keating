@@ -18,6 +18,7 @@ priv fn kinds(segments: Vec<Segment>) -> Vec<str> {
             .Prose { text } => "prose ${text.trim()}",
             .Activity { document, whole } => "${document.nodes.len()} ${if whole { "whole" } else { "coming" }}",
             .Broken { message, .. } => "broken: $message",
+            .Named { kind, title, about } => "$kind: $title, $about",
         })
     }
     all
@@ -31,6 +32,15 @@ test "a reply is split into words and cards" {
     assert kinds(split_reply("```js\nlet a = 1\n```", SCOPE, AT, false)) == ["prose ```js\nlet a = 1\n```"]
     assert kinds(split_reply("```openui\nroot = LearningSurface([gone])\n```", SCOPE, AT, false)) == ["broken: OpenUI binding gone is unresolved."]
     assert kinds(split_reply("```openui\nroot = LearningSurface([x])\nx = Explanation(fetch)\n```", SCOPE, AT, false)) == ["broken: OpenUI identifier fetch is not allowed."]
+}
+
+test "what a tool of the web app has made is named" {
+    let page = "Rendered it.\n\n<keating-interactive json=\"{\\\"id\\\":\\\"page-1\\\",\\\"title\\\":\\\"Tides\\\",\\\"description\\\":\\\"Drag the Moon.\\\",\\\"html\\\":\\\"<b>x</b>\\\"}\" />"
+    // The words in the result of a tool are for the tutor.
+    assert kinds(tagged_segments(page, false)) == ["Interactive page: Tides, Drag the Moon."]
+    assert kinds(tagged_segments("Look: $page and go on.", true)) == ["prose Look: Rendered it.", "Interactive page: Tides, Drag the Moon.", "prose and go on."]
+    assert kinds(tagged_segments("<keating-goal json={\"title\":\"Old\"}/><keating-quiz-grade json=\"x\" /><keating-image json=\"broken />", true)) == ["Goal: Old, ", "Picture: , "]
+    assert kinds(tagged_segments("<keating-scene markdown=\"# One\" />", false)) == ["prose # One"]
 }
 
 test "a card grows while it arrives" {
@@ -47,6 +57,7 @@ test "a card grows while it arrives" {
                 },
                 .Prose { text } => assert "```openui id=q".starts_with(text.trim()),
                 .Broken { message, .. } => std.test.fail_msg(message),
+                .Named { kind, .. } => std.test.fail_msg(kind),
             }
         }
     }

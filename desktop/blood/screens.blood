@@ -117,7 +117,7 @@ priv fn App.thread(a: App, lesson: Lesson, painter: Painter) -> Part {
     for i in 0..lesson.messages.len() {
         let message = lesson.messages[i]
         let key = "${lesson.id}:$i"
-        let has_card = i < pieces.len() && pieces[i].any({ one => !(one is .Prose { .. }) })
+        let has_card = i < pieces.len() && pieces[i].any({ one => one is .Activity { .. } || one is .Broken { .. } })
         // Words stay as they are once they are said. A card changes while a learner works on it.
         if !has_card && painter.has(key, 1) {
             parts.push(Part { kind: .Kept, key })
@@ -125,8 +125,8 @@ priv fn App.thread(a: App, lesson: Lesson, painter: Painter) -> Part {
         }
         let part: Option<Part> = match message.from {
             .Learner => a.learner_part(message),
-            .Tutor => a.tutor_part(if i < pieces.len() { pieces[i].clone() } else { [] }, true, running.is_none() && i + 1 == lesson.messages.len()),
-            .Tool | .Other => .None,
+            .Tutor | .Tool => a.tutor_part(if i < pieces.len() { pieces[i].clone() } else { [] }, true, running.is_none() && i + 1 == lesson.messages.len()),
+            .Other => .None,
         }
         if part is .Some(shown) { parts.push(Part { key, version: if has_card { 0 } else { 1 }, ..shown.clone() }) }
     }
@@ -201,7 +201,8 @@ priv fn App.draws(a: App, document: str) -> bool {
     false
 }
 
-/// What a tutor said. `live` when its cards can be used, and `last` when nothing came after it.
+/// What a tutor said, or what a tool of the web app has left. `live` when its cards can be used, and `last` when nothing
+/// came after it.
 priv fn App.tutor_part(a: App, segments: Vec<Segment>, live: bool, last: bool) -> Option<Part> {
     let parts: Vec<Part> = []
     for segment in segments {
@@ -213,6 +214,7 @@ priv fn App.tutor_part(a: App, segments: Vec<Segment>, live: bool, last: bool) -
                 if last && fault != "unsafe" { whole.push(row("", [labelled_button(.Refresh, "Ask for this part again", "plain", .Card { wish: .Rebuild { problem: message.clone(), fault: fault.clone(), about: about.clone() } })])) }
                 parts.push(column("gap8", whole).with_key("broken:${about.id}"))
             },
+            .Named { kind, title, about } => parts.push(elsewhere_card(kind, title, about)),
             .Activity { document, whole } => {
                 if !document.title.is_empty() { parts.push(heading(document.title, "heading2", 2)) }
                 if !document.description.is_empty() { parts.push(text(document.description, "reading soft")) }

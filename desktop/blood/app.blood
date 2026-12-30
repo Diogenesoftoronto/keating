@@ -286,8 +286,13 @@ pub fn App.change(mut a: App, changes: Vec<str>, place: str) -> Vec<Act> {
 
 priv fn App.split(l: Lesson, at: u64) -> Vec<Segment> {
     let message = l.messages[at]
+    if message.from == .Tool { return tagged_segments(message.text, false) }
     if message.from != .Tutor { return [] }
-    split_reply(message.text, "${l.id}:assistant-$at-${message.at}", iso_time(message.at), false)
+    let all: Vec<Segment> = []
+    for one in split_reply(message.text, "${l.id}:assistant-$at-${message.at}", iso_time(message.at), false) {
+        if one is .Prose { text } { all.append_move(tagged_segments(text, true)) } else { all.push(one.clone()) }
+    }
+    all
 }
 
 /// Adds a message to a lesson, and gives what keeps it. `records` are what a deed in it leaves.
