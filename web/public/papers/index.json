@@ -292,7 +292,7 @@
 				"sha256": "99ca9c26aebbaaf449ccdbccb062114bec484ee48a22e679f9b827eab0e1dcd2"
 			},
 			"pages": 11,
-			"words": 5074,
+			"words": 5047,
 			"level": 2,
 			"before": [
 				"What a half-life is, and how something decays by halves",
@@ -450,7 +450,7 @@
 				"sha256": "90274f5c23ea01d4c3c4921b4abb6b369665a1d23deabb0dd4fb255cd09bfa7f"
 			},
 			"pages": 53,
-			"words": 13838,
+			"words": 13823,
 			"level": 2,
 			"before": [
 				"What a randomized controlled trial is",
@@ -504,7 +504,7 @@
 				"sha256": "e34c776c8fd1bf644a549f082f9b4e01190e5c22c9da2226fae6d1b5fb62d7ac"
 			},
 			"pages": 51,
-			"words": 18820,
+			"words": 18769,
 			"level": 2,
 			"before": [
 				"What random assignment does in an experiment",
@@ -1327,7 +1327,7 @@
 				"sha256": "96b8f3990b5123c069b97cad02aa0f55ab39a1a40cdd92b41f5a43b72bc6176c"
 			},
 			"pages": 23,
-			"words": 9173,
+			"words": 9198,
 			"level": 2,
 			"before": [
 				"Why a small difference from half and half needs very many trials to show",

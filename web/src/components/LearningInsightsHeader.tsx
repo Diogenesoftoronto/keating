@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { css, cx } from "../../styled-system/css";
 
-import { AppBar, AppMenu, SubBar } from "../design-system/kit";
+import { AppBar, SubBar } from "../design-system/kit";
 import { KeatingGlyph } from "../design-system/glyphs";
 import "../pages/learning.css";
 
@@ -32,7 +32,6 @@ export function LearningShell({ current, controls, actions, children }: {
       {controls && <div className="lr-controls">{controls}</div>}
     </SubBar>
     {children}
-    {current === "benchmark" && <div className="lr-phone-menu"><AppMenu/></div>}
   </>;
 }
 

@@ -379,7 +379,7 @@ describe("readLayout", () => {
     test("a fraction inside a paragraph is pointed out, with the place of its line and of no other", () => {
       const lines = ["We solve this for the half-life of every word that a learner has met, which gives us", "and use that in the rest of the paper, where the same letters always mean the same thing."];
       const [block] = readLayout([page(1, [
-        run(lines[0]!, 60, 100), run("the value h =", 60, 112), run("days", 131, 107.5, 7), { ...run("weeks", 131, 116, 7), width: 14 }, run("for each of them,", 152, 112), run(lines[1]!, 60, 124),
+        run(lines[0]!, 60, 100), run("the value h =", 60, 112), run("days", 131, 107.5, 7), { ...run("2 weeks", 131, 116, 7), width: 14 }, run("for each of them,", 152, 112), run(lines[1]!, 60, 124),
       ])])[0]!.blocks;
       expect(block!.formulas).toHaveLength(1);
       const [{ y, height }] = block!.formulas!;
@@ -392,6 +392,39 @@ describe("readLayout", () => {
     test("an index and a power on one letter, and a plain paragraph, need no picture", () => {
       const read = readLayout([page(1, [run("We write x", 60, 100), { ...run("2", 110, 96, 6), width: 3 }, { ...run("i", 110, 102, 6), width: 3 }, run("for the square of each of these many numbers.", 116, 100), ...set(prose(62, 4), 60, 130, 460).runs])]);
       expect(read[0]!.blocks.filter((block) => block.formulas)).toEqual([]);
+    });
+
+    /** A line of text with something in its middle, between two others. */
+    const within = (parts: TextRun[], right: number) => {
+      const lines = ["We solve this for the half-life of every word that a learner has met, which gives us", "and use that in the rest of the paper, where the same letters always mean the same thing."];
+      return readLayout([page(1, [run(lines[0]!, 60, 100), run("the scale of it is", 60, 112), ...parts, run("for each of them,", right, 112), run(lines[1]!, 60, 124)])])[0]!.blocks[0]!;
+    };
+    const small = (text: string, x: number, y: number, width: number) => ({ ...run(text, x, y, 7), width });
+
+    test("a small fraction over one line is read with a stroke, and the sign of its root stands before what it covers", () => {
+      const block = within([small("1", 160.5, 108.1, 4), small("√", 155, 110.8, 6.5), small("d", 161.5, 116.2, 4.1), { ...run("k", 165.6, 117.3, 5), width: 3.8 }], 173);
+      expect(block.text).toContain("the scale of it is 1/√dk for each of them");
+      expect(block.formulas).toBeUndefined();
+    });
+
+    test("a root hangs from its top, far above the line it is in", () => {
+      const block = within([{ ...run("√", 155, 104, 10), width: 8 }, run("d", 163, 112), { ...run("k", 168, 113.5, 7), width: 3 }, run(",", 171, 112)], 178);
+      expect(block.text).toContain("the scale of it is √dk, for each of them");
+      expect(block.formulas).toBeUndefined();
+    });
+
+    test("one that the letters do not settle is shown as it is printed", () => {
+      // Where the root ends cannot be told from the letters.
+      const block = within([{ ...run("√", 155, 104, 10), width: 8 }, run("d", 163, 112), run("k + 1", 168, 112)], 196);
+      expect(block.text).toContain("the scale of it is √dk + 1 for each of them");
+      expect(block.formulas).toHaveLength(1);
+    });
+
+    test("brackets and bars as tall as a fraction, which are drawn in pieces, do not break a displayed one apart", () => {
+      const bar = (x: number) => [218, 224, 230, 236, 242].map((y) => run("∥", x, y));
+      const blocks = around([...bar(150), ...bar(330), run("1", 160, 224), run("L", 100, 230), run("= E", 110, 230), run("2s", 158, 237), run("(x − √a) − b(x, t)", 175, 230), run("(9)", 500, 230)]);
+      expect(blocks.filter((block) => block.kind === "equation")).toHaveLength(1);
+      expect(blocks.map((block) => block.kind)).toEqual(["paragraph", "paragraph", "equation", "paragraph"]);
     });
 
     test("a paragraph that ends in a formula keeps it", () => {
@@ -410,6 +443,77 @@ describe("readLayout", () => {
     const read = readLayout(pages);
     expect(read[0]!.blocks.at(-1)).toMatchObject({ kind: "note", text: expect.stringContaining("Sent to all") });
     expect(read[1]!.blocks).toMatchObject([{ kind: "heading" }, { kind: "paragraph", text: small }]);
+  });
+
+  test("a footnote with its sign is a note, whatever it holds", () => {
+    const note = [run("3", 60, 697, 5), run("Let q and k have mean 0. Then q · k =", 64, 700, 8), run("q", 220, 700, 8), { ...run("i", 224, 702, 5), width: 2 }, run("k", 226, 700, 8), { ...run("i", 230, 702, 5), width: 2 }, run("has mean 0.", 236, 700, 8)];
+    for (const [heading, size] of [["Results", 10], ["Methods", 8]] as const) {
+      const read = readLayout([page(1, [run("Introduction", 60, 60, 12, "bold"), ...set(prose(190, 30), 60, 80, 460).runs]), page(2, [run(heading, 60, 80, 12, "bold"), ...set(prose(191, 12), 60, 100, 460, { size }).runs, ...note])]);
+      expect(read[1]!.blocks.at(-1)).toMatchObject({ kind: "note", text: "3 Let q and k have mean 0. Then q · k = qiki has mean 0." });
+      expect(kinds(read.slice(1))).toEqual(["heading1", "paragraph", "note"]);
+    }
+  });
+
+  describe("headings", () => {
+    const bold = (text: string, x: number, y: number, size = 12) => run(text, x, y, size, "bold");
+    /** The headings below two plain sections, with their levels. Each part is drawn under the one before. */
+    const shown = (...parts: Array<(y: number) => TextRun[]>) => {
+      const text = (seed: number) => (y: number) => set(prose(seed, 4), 60, y, 460).runs;
+      const runs: TextRun[] = [run("A paper about memory", 60, 50, 18, "bold")];
+      for (const part of [(y: number) => [bold("1 Introduction", 60, y)], text(200), (y: number) => [bold("2 Method", 60, y)], text(201), ...parts.flatMap((part, at) => [part, text(202 + at)])]) runs.push(...part(Math.max(...runs.map((one) => one.y)) + 24));
+      return readLayout([page(1, runs)])[0]!.blocks.filter((block) => block.kind === "heading").slice(2).map((block) => `${block.level} ${block.text}`);
+    };
+
+    test("a number may stand far from its name", () => {
+      expect(shown((y) => [bold("3", 60, y), bold("Results", 90, y)])).toEqual(["1 3 Results"]);
+    });
+
+    test("a part right under its section has a line and a level of its own", () => {
+      expect(shown((y) => [bold("7 Extensions", 60, y), bold("7.1 AdaMax", 60, y + 14, 10)])).toEqual(["1 7 Extensions", "2 7.1 AdaMax"]);
+    });
+
+    test("a name with a version or a formula in it is a name behind its number", () => {
+      expect(shown((y) => [bold("4.2 SQuAD v1.1", 60, y, 10)], (y) => [bold("5 H → γγ channel", 60, y)])).toEqual(["2 4.2 SQuAD v1.1", "1 5 H → γγ channel"]);
+    });
+
+    test("something quoted, and the name under it, are none", () => {
+      expect(shown((y) => [bold("Robinson cried out. Nobody came to the shore. Then it rained.", 60, y, 10)], (y) => [run("Ada Example", 465, y, 10, "italic")])).toEqual([]);
+    });
+  });
+
+  describe("a printed list of contents", () => {
+    const entry = (text: string, on: number, y: number, dots = true) => [run(text, 60, y, 10, "bold"), ...(dots ? [run(" . . . . . . . . . . . . . . . .", 200, y)] : []), run(String(on), 510, y)];
+    const names = ["1 Introduction", "2 Approach", "2.1 Model", "2.2 Data", "3 Results", "4 Limits", "5 Impact", "6 Conclusion"];
+    const later = ["A Details", "B Training", "C Tests", "D Compute", "E Quality", "F Samples"];
+    const text = names.filter((name) => /^\d /.test(name)).flatMap((name, at) => page(at + 4, [run(name, 60, 60, 12, "bold"), ...set(prose(210 + at, 9), 60, 80, 460).runs]));
+    const read = readLayout([
+      page(1, [run("A long paper about memory", 60, 60, 18, "bold"), run("Abstract", 60, 100, 12, "bold"), ...set(prose(208, 9), 60, 120, 460).runs]),
+      page(2, [run("Contents", 60, 60, 12, "bold"), ...names.flatMap((name, at) => entry(name, at + 4, 90 + at * 16, at % 3 > 0))]),
+      page(3, later.flatMap((name, at) => entry(name, at + 40, 60 + at * 16))),
+      ...text,
+    ]);
+
+    test("is a picture, also where it goes on on the next page", () => {
+      expect(kinds(read.slice(1, 3))).toEqual(["heading1", "figure", "figure"]);
+      const { box } = read[1]!.blocks[1]!;
+      expect([box.x, box.x + box.width]).toEqual([60, 520]);
+    });
+
+    test("is no part of the paper, and does not name the others twice", () => {
+      expect(readSections(read).map(({ title, page: on }) => `${title} ${on}`)).toEqual(["Abstract 1", "Introduction 4", "Approach 5", "Results 6", "Limits 7", "Impact 8", "Conclusion 9"]);
+    });
+
+    test("does not take the text that stands under it", () => {
+      const both = readLayout([page(1, [run("Contents", 60, 60, 12, "bold"), ...names.flatMap((name, at) => entry(name, at + 1, 90 + at * 16)), run("1 Introduction", 60, 260, 12, "bold"), ...set(prose(220, 9), 60, 280, 460).runs]), page(2, [run("2 Approach", 60, 60, 12, "bold"), ...set(prose(221, 9), 60, 80, 460).runs])]);
+      expect(kinds(both.slice(0, 1))).toEqual(["heading1", "figure", "heading1", "paragraph"]);
+    });
+  });
+
+  test("a word that only begins like two is put together again", () => {
+    const line = (text: string, y: number) => ({ ...run(text, 60, y), width: 460 });
+    const [block] = readLayout([page(1, [line("The rule for how much of it a person keeps after so many days is a multi-", 100), line("plicative one, and we have tried it on one person after another in a single-", 112), line("subject study, where each subject is asked the same things again and again until", 124), run("the end.", 60, 136)])])[0]!.blocks;
+    expect(block!.text).toContain("is a multiplicative one, and");
+    expect(block!.text).toContain("in a single-subject study");
   });
 
   test("uses the file's own table of contents for the level of a heading", () => {

@@ -7,6 +7,7 @@
 .pp-tabs > button { flex: none; }
 .pp-work { flex: 1; min-height: 0; position: relative; display: grid; grid-template-columns: minmax(0, 1fr); }
 .pp-work[data-aside] { grid-template-columns: minmax(0, 1fr) clamp(17rem, 31vw, 25rem); }
+.pp-desk { min-width: 0; min-height: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
 .pp-main { position: relative; min-width: 0; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
 .pp-main[data-view=read] { grid-template-columns: auto minmax(0, 1fr); }
 .pp-page { min-height: 0; overflow: auto; overscroll-behavior: contain; }
@@ -392,7 +393,7 @@ html[data-reduce-motion=true] .pp * { transition: none !important; animation: no
   .pp-end, .pp-moves, .pp-mention-card { border-color: CanvasText; }
 }
 @media print {
-  .pp, .pp-work, .pp-main, .pp-read, .pp-scroll { display: block; height: auto; overflow: visible; }
+  .pp, .pp-work, .pp-desk, .pp-main, .pp-read, .pp-scroll { display: block; height: auto; overflow: visible; }
   .pp > :is(.k-top, .k-tabs), .pp-rail, .pp-bar, .pp-find, .pp-resume, .pp-notice, .pp-aside, .pp-moves, .pp-mention-card, .pp-end, .pp-layer { display: none !important; }
   .pp-text { max-width: none; padding: 0; font-size: 11pt; }
   .pp-figure { break-inside: avoid; }

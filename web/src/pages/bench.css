@@ -95,8 +95,7 @@
 .bench-interval .kc-row > :first-child:not(.kc-axis),.bench-interval .kc-row:first-child,.bench-interval .kc-plot > small:not(:last-of-type) {display:none}
 .bench-interval .kc-row > b {position:absolute;left:clamp(0px,calc(var(--score) + .32rem),calc(100% - 3ch));top:-.45rem;font:.5rem var(--mono-body);background:var(--card);color:var(--ink)}
 .bench-interval .kc-row {margin-top:.3rem}
-@media(max-width:760px){.bench-verdict > :is(.bench-chips,small,.k-eyebrow),.bench-verdict > p:not(.bench-mobile){display:none}.bench-verdict p.bench-mobile,.bench-verdict .k-note .bench-mobile {display:block}.bench-verdict .bench-desktop{display:none}
-.bench-page .lr-appbar > a > span {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}.bench-page .lr-appbar .k-actions > :last-child:not(.bench-export-mobile){display:none}}
+@media(max-width:760px){.bench-verdict > :is(.bench-chips,small,.k-eyebrow),.bench-verdict > p:not(.bench-mobile){display:none}.bench-verdict p.bench-mobile,.bench-verdict .k-note .bench-mobile {display:block}.bench-verdict .bench-desktop{display:none}}
 
 @media(pointer:fine) {
  .bench-page .bench-export-mobile {min-width:1.3462rem;min-height:1.3462rem;width:1.3462rem;height:1.3462rem;padding:0}

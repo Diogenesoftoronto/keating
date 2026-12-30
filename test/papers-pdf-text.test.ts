@@ -84,6 +84,31 @@ describe("signs that a file stores as other letters", () => {
     expect(await textOf([{ items }], { fonts: { f1: "XYZABC+Courier" } })).toEqual(["the loss `(p, h)"]);
   });
 
+  test("the letters and large signs of a formula are the ones that are printed", async () => {
+    const items = [says("∆", 72, 700), says("/", 80, 700, { font: "ams" }), says("α", 88, 700), says("P", 96, 700, { font: "large" }), says("\u000f", 104, 700, { font: "maths" }), says("\u000f", 112, 700, { font: "bold" })];
+    expect(await textOf([{ items }], { fonts: { ams: "ABCDEF+MSAM10", large: "ABCDEF+CMEX9", maths: "ABCDEF+CMMI10", bold: "ABCDEF+CMMIB7" } })).toEqual(["∆⪅α∑ϵϵ"]);
+    // In a font of plain letters each of them is what it says.
+    expect(await textOf([{ items: items.slice(0, 4) }], { fonts: { ams: "ABCDEF+Times-Roman", large: "ABCDEF+Times-Roman" } })).toEqual(["∆/αP"]);
+  });
+
+  test("a sign that is struck out does not say the opposite", async () => {
+    const stroke = (x: number) => ({ ...says("6", x, 700, { font: "f1" }), width: 0 });
+    const items = [says("a", 72, 700), stroke(80), says(" ", 76, 700), says("= b, c", 80, 700), stroke(112), says("∈ S, and 6 = 6", 112, 700)];
+    expect(await textOf([{ items }], { fonts: { f1: "ABCDEF+CMSY10" } })).toEqual(["a ≠ b, c∉ S, and 6 = 6"]);
+  });
+
+  test("a hat that is drawn first belongs to the letter after it, and in other files to the letter before", async () => {
+    const hat = (x: number, font: string) => ({ ...says("\u0302", x, 700, { font }), width: 0 });
+    const items = (font: string) => [says("the ratio", 72, 700), hat(121, font), says(" ", 117, 700), says("m", 120, 700, { font: "f2" }), says("t", 125, 698, { font: "f2" }), says("/", 130, 700, { font: "f2" }), says("√\u0302", 135, 700, { font }), says("v", 145, 700, { font: "f2" })];
+    expect(await textOf([{ items: items("f1") }], { fonts: { f1: "ABCDEF+CMEX10" } })).toEqual(["the ratio m\u0302t/√v\u0302"]);
+    expect(await textOf([{ items: items("f3").slice(0, 4) }], { fonts: { f3: "ABCDEF+AdvPSHN" } })).toEqual(["the ratio\u0302 m"]);
+  });
+
+  test("a tall bracket in pieces is one bracket", async () => {
+    const pieces = (codes: string, x: number) => [...codes].map((code, at) => says(code, x, 720 - at * 10, { font: "f1" }));
+    expect(await textOf([{ items: [...pieces("\uf8ee\uf8ef\uf8f0", 72), says("1 × 1", 80, 710), ...pieces("\uf8f9\uf8fa\uf8fb", 106)] }])).toEqual(["[1 × 1]"]);
+  });
+
   test("fonts are loaded only for the pages that need their names", async () => {
     const { pdf, loaded } = file([{ items: [says("Only words here.", 72, 700)] }, { items: [says("6", 72, 700, { font: "f1" })] }, { items: [says("Words, and 26 of them.", 72, 700)] }], { fonts: { f1: "AdvPi1" } });
     expect((await readText(pdf)).pages[1]!.runs[0]!.text).toBe("×");

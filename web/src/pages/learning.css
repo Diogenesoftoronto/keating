@@ -96,9 +96,6 @@
 @media(max-width:760px){.lr-long,.lr-comparison {display:none}.lr-short {display:inline}.lr-session .lr-time {max-width:5rem}.lr-tiles .lr-tile {min-width:0}}
 @media(prefers-reduced-motion:no-preference){html:not([data-reduce-motion=true]) .lr-calendar .kc-cell[data-selected=true]{animation:lr-select .4s ease-out}@keyframes lr-select{from{transform:scale(.82)}to{transform:scale(1)}}}
 
-.lr-phone-menu {display:none}
-@media(max-width:760px){.lr-phone-menu {display:flex;justify-content:flex-end;padding:.4rem .6rem}}
-
 .lr-calendar .kc-grid .kc-cell {min-height:0!important;height:auto!important;aspect-ratio:1;padding:0!important;margin:0;max-width:100%}
 /* The names under the bar are the targets for a finger. The bar itself stays thin, or it covers them. */
 .lr-card .kc-stack > button {min-height:0!important;padding:0!important}
