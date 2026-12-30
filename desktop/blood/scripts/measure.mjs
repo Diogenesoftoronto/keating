@@ -1,13 +1,13 @@
 // Measures how fast a program can be used and how much memory it takes, with everything it starts:
 //
-//   scripts/screen.sh node scripts/measure.mjs <program> [arguments...] [-- <another program> [arguments...]]
+//   scripts/alone.sh scripts/screen.sh node scripts/measure.mjs <program> [arguments...] [-- <another program> [arguments...]]
 //
 // Several programs take turns, so that a busy computer slows all of them alike. Each of five starts has a home folder
 // of its own, so none finds anything from the one before. Two times count from the start: until a window can be seen,
 // and until it shows what it still shows ten seconds later. The memory is the proportional share (PSS) of all
 // processes after these ten seconds.
 import { execFileSync, spawn } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 
@@ -47,25 +47,31 @@ async function start([program, ...args]) {
 	const env = { ...process.env, HOME: home, XDG_CONFIG_HOME: join(home, "config"), XDG_DATA_HOME: join(home, "data"), XDG_CACHE_HOME: join(home, "cache") };
 	const began = performance.now();
 	const child = spawn(program, args, { env, stdio: "ignore", detached: true });
-	while (!windows()) {
-		if (performance.now() - began > 60_000) throw new Error(`${program} shows no window.`);
-		await pause(5);
+	const ended = new Promise((resolve) => child.once("exit", resolve));
+	try {
+		while (!windows()) {
+			if (performance.now() - began > 60_000) throw new Error(`${program} shows no window.`);
+			await pause(5);
+		}
+		const seen = performance.now() - began;
+		const pictures = [];
+		while (performance.now() - began < seen + WATCHED_MS) {
+			const at = performance.now() - began;
+			pictures.push({ at, shown: picture() });
+			await pause(20);
+		}
+		const last = pictures.at(-1).shown;
+		const changing = pictures.findLastIndex(({ shown }) => difference(shown, last) > SAME);
+		const all = processes(child.pid, home);
+		const memory = all.reduce((sum, pid) => sum + Number(/^Pss:\s+(\d+)/m.exec(readFileSync(`/proc/${pid}/smaps_rollup`, "utf8"))?.[1] ?? 0), 0) / 1024;
+		return { seen, ready: pictures[Math.min(changing + 1, pictures.length - 1)].at, memory, count: all.length };
+	} finally {
+		try { process.kill(-child.pid, "SIGTERM"); } catch { /* It has ended. */ }
+		await Promise.race([ended, pause(10_000)]);
+		for (const pid of processes(child.pid, home)) try { process.kill(pid, "SIGKILL"); } catch { /* It has ended. */ }
+		// Electron alone writes some 200 MB into it.
+		rmSync(home, { recursive: true, force: true, maxRetries: 5 });
 	}
-	const seen = performance.now() - began;
-	const pictures = [];
-	while (performance.now() - began < seen + WATCHED_MS) {
-		const at = performance.now() - began;
-		pictures.push({ at, shown: picture() });
-		await pause(20);
-	}
-	const last = pictures.at(-1).shown;
-	const changing = pictures.findLastIndex(({ shown }) => difference(shown, last) > SAME);
-	const all = processes(child.pid, home);
-	const memory = all.reduce((sum, pid) => sum + Number(/^Pss:\s+(\d+)/m.exec(readFileSync(`/proc/${pid}/smaps_rollup`, "utf8"))?.[1] ?? 0), 0) / 1024;
-	process.kill(-child.pid, "SIGTERM");
-	await Promise.race([new Promise((resolve) => child.once("exit", resolve)), pause(10_000)]);
-	for (const pid of processes(child.pid, home)) try { process.kill(pid, "SIGKILL"); } catch { /* It has ended. */ }
-	return { seen, ready: pictures[Math.min(changing + 1, pictures.length - 1)].at, memory, count: all.length };
 }
 
 const programs = [[]];

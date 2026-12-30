@@ -159,6 +159,6 @@ This makes `out/keating-blood-<version>-linux-x86_64.tar.xz`, one folder that ru
 | Unpacked | 203 MB | 554 MB | |
 | Packed with `xz -6` | 52 MB | 163 MB | |
 
-Taken on 30 December 2026 with `scripts/measure.mjs`: the middle of five starts, the three apps in turns, each time with an empty home folder. All ran in one container with Fedora 44, X11, no network and no graphics card, on a computer that was busy with other work, so the times are good for comparing and for nothing else. The Electron app was put together from its source of that day, Electron 44.5.1 and a web build of the day before. The Rust app had no build for release yet, and it needs Vulkan, which was done by the processor and takes memory for that.
+Taken on 30 December 2026 with `scripts/alone.sh scripts/screen.sh node scripts/measure.mjs`: the middle of five starts, the three apps in turns, each time with an empty home folder. All ran in one container with Fedora 44, X11, no network and no graphics card, on a computer that was busy with other work, so the times are good for comparing and for nothing else. The Electron app was put together from its source of that day, Electron 44.5.1 and a web build of the day before. The Rust app had no build for release yet, and it needs Vulkan, which was done by the processor and takes memory for that.
 
-Of this app's 203 MB, 127 are Node and 74 the shared store with what it brings along. The app itself has 5.
+Of this app's 203 MB, 127 are Node and 74 the shared store with what it brings along. The app itself has 5. With a network the shared store looks for other devices, and this app takes some 20 MB of memory more. The other two were not measured that way.
