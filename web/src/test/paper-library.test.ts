@@ -1,12 +1,13 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { IDBFactory } from "fake-indexeddb";
+import { IDBFactory, IDBObjectStore } from "fake-indexeddb";
 import { createHash } from "node:crypto";
 import { parsePaperRef, type OpenPaperIndex, type PaperOutline, type PaperQuestion, type PaperQuestions, type PaperRef } from "../../../shared/papers/index.js";
 import { forgetLegacy, readLegacy } from "../keating/papers/legacy";
 import { explainFailure, holdFile, openPaper, openProgress, resetIndex } from "../keating/papers/library";
-import { dueQuestions, emptyProgress, mergeProgress, sectionId, summarise, withAnswer, withMark, withPassage, withPlace, withRead } from "../keating/papers/progress";
+import { dueQuestions, emptyProgress, mergeProgress, sectionId, summarise, withAnswer, withMark, withPassage, withPlace, withRead, type PaperProgress } from "../keating/papers/progress";
+import { RecordKeeper, type KeptRecord } from "../keating/record-keeper";
 import { PaperSourceError } from "../keating/papers/sources";
-import { deletePaper, listPapers, listProgress, loadPaper, loadProgress, resetPaperStore, savePaper, saveProgress, type ShelvedPaper } from "../keating/papers/store";
+import { changeProgress, deletePaper, listPapers, listProgress, loadPaper, loadProgress, resetPaperStore, savePaper, saveProgress, type ShelvedPaper } from "../keating/papers/store";
 import { createPassageQuote } from "../keating/passage-quote";
 
 const PDF = await Bun.file(new URL("../../public/keating-metaharness.pdf", import.meta.url)).bytes();
@@ -212,6 +213,30 @@ describe("the store", () => {
 		expect((await listPapers()).map((paper) => paper.key)).toEqual(Array.from({ length: 12 }, (_, at) => `p${13 - at}`));
 		expect(await loadPaper(["p0"])).toBeUndefined();
 		expect(await listProgress()).toHaveLength(14);
+	});
+
+	test("two pages on one paper keep what was done in both, and what cannot be kept is said and goes along later", async () => {
+		const known = { ...emptyProgress("arxiv:1", ["file:x"], "One", 1), sections: 3 };
+		const page = () => {
+			let shown!: KeptRecord<PaperProgress>;
+			const keeper = new RecordKeeper<PaperProgress>(known, (change) => changeProgress(known, change), (now) => { shown = now; });
+			return { keeper, now: () => shown };
+		};
+		const [first, second] = [page(), page()];
+		await first.keeper.change((progress) => withRead(progress, "1-start", 10));
+		await second.keeper.change((progress) => ({ ...progress, notes: "From the other tab" }));
+		expect(second.now().progress).toMatchObject({ read: { "1-start": 10 }, notes: "From the other tab", sections: 3 });
+		expect(await listProgress()).toEqual([second.now().progress]);
+
+		// A place that changes with every scroll is shown, and stored when the page asks for it.
+		expect(first.keeper.note((progress) => withRead(progress, "2-middle", 11))).toBe(true);
+		const { put } = IDBObjectStore.prototype;
+		IDBObjectStore.prototype.put = () => { throw new DOMException("No room", "QuotaExceededError"); };
+		try { await first.keeper.keep(); } finally { IDBObjectStore.prototype.put = put; }
+		expect(first.now()).toMatchObject({ isKept: false, progress: { read: { "1-start": 10, "2-middle": 11 } } });
+		await first.keeper.change((progress) => withRead(progress, "3-end", 12));
+		expect(first.now().isKept).toBe(true);
+		expect(await loadProgress(["file:x"])).toMatchObject([{ key: "arxiv:1", read: { "1-start": 10, "2-middle": 11, "3-end": 12 }, notes: "From the other tab" }]);
 	});
 
 	test("a record saved under more names takes the place of the others", async () => {

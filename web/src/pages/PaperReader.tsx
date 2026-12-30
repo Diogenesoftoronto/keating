@@ -167,6 +167,7 @@ function Workspace({ paper, opened, state, search, go }: { paper: OpenPaper; ope
 		<AppBar className="pp-top" back={own ? { label: "Paper", to: "/paper" } : { label: "Papers", to: "/papers" }} title={meta.title} isHeading={view !== "about"} subtitle={[authorLine(meta.authors, 2), meta.year, meta.licence?.name].filter(Boolean).join(" · ") || undefined}>
 			<Button ref={toggle} glyph="message" variant={asideOpen ? "primary" : "outline"} aria-expanded={asideOpen} onClick={() => setPanel(!asideOpen)} data-collapse="">Keating</Button>
 		</AppBar>
+		{!state.isKept && <p role="alert" className="pp-notice"><b>What you do here is not being kept.</b> This browser has no room left for it, or does not let Keating store anything. It lasts until you close this page. Keating tries again each time you do something here.</p>}
 		<Tabs className="pp-tabs" label="Ways to work with this paper" value={view} onChange={(next) => show(next as PaperView)} items={[
 			{ id: "about", label: "About", glyph: "doc" }, { id: "read", label: "Read", glyph: "book", count: summary.read ? `${summary.read}/${summary.sections}` : undefined },
 			{ id: "check", label: "Check yourself", glyph: "quiz", count: summary.due ? `${summary.due} due` : undefined },

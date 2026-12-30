@@ -1,5 +1,5 @@
 import type { PaperMeta, PaperRef } from "../../../../shared/papers/index.js";
-import type { PaperProgress } from "./progress";
+import { mergeProgress, type PaperProgress } from "./progress";
 
 /**
  * Papers opened in this browser: the file, what is known about it, and what the
@@ -153,6 +153,25 @@ export async function saveProgress(progress: PaperProgress): Promise<void> {
 	for (const other of await sharing<PaperProgress>(records, progress.keys)) if (other.key !== progress.key) records.delete(other.key);
 	records.put(progress);
 	await done;
+}
+
+/**
+ * Changes what is stored now, in one go: of two pages on one paper, neither takes the place of the other.
+ * `opened` is the record as the page found it, which is all there is when nothing was stored.
+ */
+export async function changeProgress(opened: PaperProgress, change: (progress: PaperProgress) => PaperProgress): Promise<PaperProgress> {
+	const db = await open();
+	const transaction = db.transaction(PROGRESS, "readwrite");
+	const done = finished(transaction);
+	const records = transaction.objectStore(PROGRESS);
+	const stored = await sharing<PaperProgress>(records, opened.keys);
+	const { title, sections } = opened;
+	const changed = change(stored.length ? { ...stored.reduce(mergeProgress), title, sections } : opened);
+	const next = { ...changed, keys: [...new Set([...changed.keys, ...opened.keys])] };
+	for (const other of stored) if (other.key !== next.key) records.delete(other.key);
+	records.put(next);
+	await done;
+	return next;
 }
 
 export async function listProgress(): Promise<PaperProgress[]> {
