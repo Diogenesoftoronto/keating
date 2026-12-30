@@ -113,7 +113,7 @@ export function TutorNotes({
 	if (!notes)
 		return (
 			<section aria-label="Notes from your chats">
-				<h5>Notes from your chats</h5>
+				<h5 id="pf-notes" tabIndex={-1}>Notes from your chats</h5>
 				<p role="alert">They could not be read. There may be some.</p>
 				{onRetry && (
 					<Button size="sm" onClick={onRetry}>
@@ -125,7 +125,7 @@ export function TutorNotes({
 	if (!notes.length) return null;
 	return (
 		<section aria-label="Notes from your chats">
-			<h5>Notes from your chats</h5>
+			<h5 id="pf-notes" tabIndex={-1}>Notes from your chats</h5>
 			<p className="pf-help">Keating is told these too.</p>
 			<ul className="pf-notes">
 				{(all ? notes : notes.slice(0, 8)).map((note) => (
@@ -468,7 +468,7 @@ export function LearnerProfileTab({
 				open={summaryOpen}
 				onToggle={(e) => setSummaryOpen(e.currentTarget.open)}
 			>
-				<summary>What Keating is told</summary>
+				<summary id="pf-told">What Keating is told</summary>
 				{reading ? (
 					<Prose>
 						<p>{reading}</p>
@@ -494,6 +494,13 @@ export function LearnerProfileTab({
 								setNotice("The note could not be removed. Try again.");
 							}
 							await readTutorNotes();
+							// The button that had the focus is gone with its note.
+							requestAnimationFrame(() =>
+								(
+									document.getElementById("pf-notes") ??
+									document.getElementById("pf-told")
+								)?.focus(),
+							);
 						})();
 					}}
 					onRetry={() => void readTutorNotes()}
