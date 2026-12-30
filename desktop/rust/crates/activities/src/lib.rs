@@ -56,7 +56,7 @@ use handoff::HandoffView;
 use map::MapView;
 use notes::NotesView;
 use plan::PlanView;
-pub use question::QuestionView;
+pub use question::{QuestionEvent, QuestionView};
 pub use quiz::QuizView;
 use resource::ResourceView;
 pub use spans::with_code;
