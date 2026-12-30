@@ -8,11 +8,10 @@ use keating_contracts::{
     model::{Model, ThinkingLevel},
 };
 use keating_core::failure::Result;
-use reqwest::header::AUTHORIZATION;
 use serde_json::{Map, Value, json};
 
-use super::{Protocol, Read, Request, cut, data, headers, is_there, refusal, said, sign, url};
-use crate::{answer::Answer, ask::Ask, hash::short_hash, history, size, sse};
+use super::{Protocol, Read, Request, cut, data, headers, history, is_there, openai_refusal, said, url};
+use crate::{answer::Answer, ask::Ask, hash::short_hash, size, sse};
 
 mod dialect;
 
@@ -36,7 +35,7 @@ impl Protocol for Completions {
             _ => &[("x-client-request-id", ask.session), ("x-session-affinity", ask.session)],
         };
         let mut headers = headers(model, affinity);
-        sign(&mut headers, AUTHORIZATION, "Bearer ", key)?;
+        self.sign(&mut headers, key)?;
         Ok(Request { url: url(model, "chat/completions"), headers, body: body(ask, &dialect) })
     }
 
@@ -129,7 +128,7 @@ fn messages(ask: &Ask, dialect: &Dialect) -> Vec<Value> {
     }
     let bridge = || json!({ "role": "assistant", "content": "I have processed the tool results." });
     let picture = |mime_type: &str, data: &str| json!({ "type": "image_url", "image_url": { "url": format!("data:{mime_type};base64,{data}") } });
-    let history = history::for_provider(ask.messages, model, |id| call_id(id, model));
+    let history = history::for_provider(ask.messages, model, |id, _| call_id(id, model));
     let mut after_result = false;
     let mut history = history.iter().map(Cow::as_ref).peekable();
     while let Some(message) = history.next() {
@@ -411,14 +410,8 @@ impl Read for Reader {
     }
 
     fn refusal(&self, status: u16, body: &str) -> String {
-        let whole: Value = serde_json::from_str(body).unwrap_or_default();
-        let error = &whole["error"];
-        let text = if whole.is_null() { body } else { "" };
-        let said = refusal(status, error, text);
-        let all = error.to_string();
-        let is_object = error.as_object().is_some_and(|fields| !fields.is_empty());
-        let said = if is_object && !said.contains(&all) { format!("{status}: {}", cut(&all)) } else { said };
-        with_details(said, error)
+        let (said, error) = openai_refusal(status, body, "");
+        with_details(said, &error)
     }
 }
 
@@ -443,7 +436,7 @@ impl Reader {
         let choice = &chunk["choices"][0];
         // Moonshot puts the usage into the choice.
         if let Some(usage) = [&chunk["usage"], &choice["usage"]].into_iter().find(|usage| usage.is_object()) {
-            answer.spend(&self.model, usage_of(usage));
+            answer.spend(&self.model, usage_of(usage), 1.0);
         }
         if let Some(word) = choice["finish_reason"].as_str().filter(|word| !word.is_empty()) {
             self.has_reason = true;
@@ -476,7 +469,7 @@ impl Reader {
             } else {
                 field
             };
-            let at = *self.thinking.get_or_insert_with(|| answer.start_thinking(field));
+            let at = self.start_thinking(answer, field);
             answer.thinking(at, thoughts);
         }
         for call in delta["tool_calls"].as_array().into_iter().flatten() {
@@ -484,9 +477,18 @@ impl Reader {
         }
         let details = delta["reasoning_details"].as_array().into_iter().flatten();
         for detail in details.filter(|detail| is_reasoning_detail(detail)) {
-            self.thinking.get_or_insert_with(|| answer.start_thinking(""));
+            self.start_thinking(answer, "");
             self.add_reasoning(detail);
         }
+    }
+
+    /// The signature is the name of the field in which this server sends thoughts and wants them back.
+    fn start_thinking(&mut self, answer: &mut Answer, signature: &str) -> usize {
+        *self.thinking.get_or_insert_with(|| {
+            let at = answer.start_thinking();
+            answer.set(at, "thinkingSignature", signature);
+            at
+        })
     }
 
     fn tool_call(&mut self, answer: &mut Answer, call: &Value) {

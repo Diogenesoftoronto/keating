@@ -4164,6 +4164,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "keating-activities"
+version = "0.0.0"
+dependencies = [
+ "keating-activities",
+ "keating-contracts",
+ "keating-kit",
+ "serde_json",
+]
+
+[[package]]
 name = "keating-cases"
 version = "0.0.0"
 dependencies = [
@@ -4219,6 +4229,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "keating-frame"
+version = "0.0.0"
+dependencies = [
+ "jiff 1.1.1",
+ "keating-contracts",
+ "keating-core",
+ "keating-kit",
+ "keating-store",
+ "keating-tutor",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "keating-kit"
 version = "0.0.0"
 dependencies = [
@@ -4231,8 +4257,10 @@ dependencies = [
 name = "keating-store"
 version = "0.0.0"
 dependencies = [
+ "getrandom 0.4.4",
  "keating-contracts",
  "keating-core",
+ "keating-store",
  "serde",
  "serde_json",
  "tempfile",
@@ -4243,9 +4271,11 @@ dependencies = [
 name = "keating-tutor"
 version = "0.0.0"
 dependencies = [
+ "jiff 1.1.1",
  "keating-cases",
  "keating-contracts",
  "keating-core",
+ "regex",
  "reqwest 0.13.6",
  "serde",
  "serde_json",

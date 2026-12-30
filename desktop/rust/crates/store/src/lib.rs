@@ -1,3 +1,243 @@
 //! Everything a learner has in Keating.
+//!
+//! It lies in the learner's store, in the data folder of the Electron app. A
+//! Node program opens it (`keeper`), every change goes through one queue
+//! (`writer`), and what a screen shows is in memory. Provider keys and sign-ins
+//! are not in the store: `keating_core::credentials` keeps them.
 
+#[cfg(feature = "fake")]
+pub mod fake;
 pub mod keeper;
+mod keys;
+pub mod providers;
+pub mod sessions;
+pub mod settings;
+mod start;
+pub mod writer;
+
+use std::{
+    borrow::Cow,
+    sync::{Arc, Mutex, PoisonError},
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+
+use keating_contracts::time;
+use keating_core::{
+    failure::{Failure, Result, told},
+    folders::DataFolder,
+};
+use serde_json::json;
+use tokio::sync::watch;
+
+pub use keys::{KeyringChoice, Keys};
+
+use crate::{
+    keeper::{Keeper, Plan, Service, Stats},
+    providers::Providers,
+    sessions::{SUMMARIES, Sessions},
+    settings::{SETTINGS, Settings},
+    start::Start,
+    writer::Writer,
+};
+
+/// So long nothing must have changed before the next start is prepared.
+const QUIET: Duration = Duration::from_secs(1);
+
+/// How the store was found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Found {
+    Whole,
+    /// There is less in it than the last time, although it only grows. Damaged
+    /// files open like an empty store, without a word. The learner should read `LESS`.
+    Less,
+}
+
+pub const LESS: &str = "Some of your saved lessons are missing. The files in Keating's data folder are damaged or were \
+                        replaced. If you have a backup of the folder \"p2p\", close Keating and put it back.";
+
+/// Everything the learner has. A handle that can be cloned and used from everywhere.
+#[derive(Clone)]
+pub struct Store(Arc<Inner>);
+
+struct Inner {
+    data: DataFolder,
+    keeper: Keeper,
+    writer: Writer,
+    sessions: Sessions,
+    settings: Settings,
+    providers: Providers,
+    keys: Keys,
+    /// How often the store had been written when the last run ended.
+    last_length: u64,
+    opening: Mutex<watch::Receiver<Option<Result<Found>>>>,
+}
+
+impl Store {
+    /// Opens what the learner has. This does not wait: the list and the
+    /// settings are at once what they were when Keating was closed, and
+    /// `ready` tells when the store is open. Must be called in a Tokio runtime.
+    pub fn open(plan: Plan, keyring: KeyringChoice) -> Self {
+        let data = plan.data.clone();
+        let start = Start::read(&data);
+        let keeper = Keeper::new(plan);
+        let writer = Writer::new(keeper.clone(), data.store());
+        let store = Self(Arc::new(Inner {
+            sessions: Sessions::new(writer.clone(), start.sessions),
+            settings: Settings::new(writer.clone(), start.settings),
+            providers: Providers::new(writer.clone()),
+            keys: Keys::new(data.credentials(), keyring, keeper.clone()),
+            last_length: start.length,
+            opening: Mutex::new(watch::channel(None).1),
+            data,
+            keeper,
+            writer,
+        }));
+        store.start_opening();
+        tokio::spawn(prepare_next_start(Arc::downgrade(&store.0)));
+        store
+    }
+
+    fn start_opening(&self) -> watch::Receiver<Option<Result<Found>>> {
+        let (result, opening) = watch::channel(None);
+        *self.0.opening.lock().unwrap_or_else(PoisonError::into_inner) = opening.clone();
+        let inner = self.0.clone();
+        tokio::spawn(async move { result.send(Some(inner.load().await)) });
+        opening
+    }
+
+    /// Waits until the store is open and the list is the one of the store. After
+    /// a failure this tries again, so it can be asked whenever the learner says so.
+    pub async fn ready(&self) -> Result<Found> {
+        let opening = self.0.opening.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let has_failed = matches!(&*opening.borrow(), Some(Err(_)));
+        let mut opening = if has_failed { self.start_opening() } else { opening };
+        let result = opening.wait_for(Option::is_some).await.map(|result| result.clone());
+        result.ok().flatten().unwrap_or_else(|| Err(told("Keating is closing.")))
+    }
+
+    pub fn sessions(&self) -> &Sessions {
+        &self.0.sessions
+    }
+
+    pub fn settings(&self) -> &Settings {
+        &self.0.settings
+    }
+
+    /// Model providers that the learner added.
+    pub fn providers(&self) -> &Providers {
+        &self.0.providers
+    }
+
+    /// Provider keys and sign-ins.
+    pub fn keys(&self) -> &Keys {
+        &self.0.keys
+    }
+
+    /// The host behind the store, for the parts of Keating that are still JavaScript.
+    pub fn keeper(&self) -> &Keeper {
+        &self.0.keeper
+    }
+
+    /// Why the last changes are not saved, in a sentence for the learner. Nothing when all is well.
+    pub fn trouble(&self) -> watch::Receiver<Option<Cow<'static, str>>> {
+        self.0.writer.trouble()
+    }
+
+    pub fn stats(&self) -> watch::Receiver<Stats> {
+        self.0.keeper.stats()
+    }
+
+    /// Saves everything and closes the store. When something cannot be saved
+    /// this says why, and the store stays open: the learner can make space on the
+    /// disk and close again, or leave all the same with `leave`.
+    pub async fn close(&self) -> Result<()> {
+        self.0.writer.flush().await?;
+        self.0.prepare_start().await;
+        self.0.keeper.close().await;
+        Ok(())
+    }
+
+    /// Closes the store without what could not be saved.
+    pub async fn leave(&self) {
+        self.0.keeper.close().await;
+    }
+}
+
+impl Inner {
+    /// Opens the store and reads what it holds, unless nothing was written since the last run.
+    async fn load(&self) -> Result<Found> {
+        self.keeper.open(Service::Store).await?;
+        let length = self.keeper.stats().borrow().writable_length;
+        if length != self.last_length || length == 0 {
+            let (summaries, settings) = tokio::try_join!(self.read_all(SUMMARIES), self.read_all(SETTINGS))?;
+            self.sessions.load(summaries);
+            self.settings.load(settings);
+        }
+        Ok(if length < self.last_length { Found::Less } else { Found::Whole })
+    }
+
+    async fn read_all<T: serde::de::DeserializeOwned>(&self, store: &str) -> Result<Vec<T>> {
+        self.keeper.ask(Service::Store, "getAllFromIndex", &json!({ "storeName": store, "indexName": "id" })).await
+    }
+
+    /// Writes down what the next start shows. A failure only makes that start slower.
+    async fn prepare_start(&self) {
+        let sessions = self.sessions.list().borrow().to_vec();
+        let start = |length| Start::new(length, sessions, self.settings.entries());
+        // After this the store has at least what is written down here, and nobody was faster in between.
+        let written = self.writer.flush().await;
+        let stats = self.keeper.ask::<Stats>(Service::Store, "stats", &json!({})).await;
+        let kept = match (written, stats) {
+            (Ok(()), Ok(stats)) => start(stats.writable_length).write(&self.data).map_err(Failure::hidden),
+            (Err(failure), _) | (_, Err(failure)) => Err(failure),
+        };
+        if let Err(cause) = kept {
+            eprintln!("keating: the next start was not prepared: {cause}");
+        }
+    }
+}
+
+/// Prepares the next start whenever the list or a setting has changed and then stayed the same for a moment.
+async fn prepare_next_start(store: std::sync::Weak<Inner>) {
+    let Some((mut list, mut settings)) = store.upgrade().map(|store| (store.sessions.list(), store.settings.changes()))
+    else {
+        return;
+    };
+    loop {
+        tokio::select! {
+            changed = list.changed() => if changed.is_err() { return },
+            changed = settings.changed() => if changed.is_err() { return },
+        }
+        loop {
+            list.mark_unchanged();
+            settings.mark_unchanged();
+            tokio::time::sleep(QUIET).await;
+            if !list.has_changed().unwrap_or(false) && !settings.has_changed().unwrap_or(false) {
+                break;
+            }
+        }
+        let Some(store) = store.upgrade() else { return };
+        store.prepare_start().await;
+    }
+}
+
+/// In milliseconds since 1970.
+pub(crate) fn now_millis() -> i64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_millis() as i64)
+}
+
+/// The moment as the web app writes it.
+pub fn now() -> String {
+    time::format(now_millis()).unwrap_or_default()
+}
+
+/// A name for something new, like `crypto.randomUUID()`.
+pub fn new_id() -> String {
+    let mut bytes = [0_u8; 16];
+    getrandom::fill(&mut bytes).expect("the system gives random bytes");
+    bytes[6] = bytes[6] & 0x0f | 0x40;
+    bytes[8] = bytes[8] & 0x3f | 0x80;
+    let number = u128::from_be_bytes(bytes);
+    let part = |from: u32, digits: usize| format!("{:0digits$x}", number >> from & ((1 << (digits * 4)) - 1));
+    [part(96, 8), part(80, 4), part(64, 4), part(48, 4), part(0, 12)].join("-")
+}

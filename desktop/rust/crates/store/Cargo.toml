@@ -10,12 +10,18 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+# A store in memory, for tests and photographs. Never part of a released app.
+fake = []
+
 [dependencies]
 keating-contracts.workspace = true
 keating-core.workspace = true
+getrandom = "0.4"
 serde.workspace = true
 serde_json.workspace = true
+tempfile.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
-tempfile.workspace = true
+keating-store = { workspace = true, features = ["fake"] }

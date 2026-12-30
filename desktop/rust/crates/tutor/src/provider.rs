@@ -5,6 +5,7 @@
 use keating_contracts::{
     message::{Message, Part, StopReason},
     model::Model,
+    text,
 };
 use keating_core::failure::{Result, told};
 use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderName, HeaderValue, USER_AGENT};
@@ -18,6 +19,9 @@ use crate::{
 
 mod anthropic;
 mod completions;
+mod google;
+mod history;
+mod responses;
 
 /// What goes over the network. The key is in the headers, marked so that no
 /// debug output shows it.
@@ -29,6 +33,11 @@ pub struct Request {
 }
 
 trait Protocol: Sync {
+    /// The headers that say who asks.
+    fn sign(&self, headers: &mut HeaderMap, key: Option<&str>) -> Result<()> {
+        sign(headers, AUTHORIZATION, "Bearer ", key)
+    }
+
     fn request(&self, ask: &Ask, key: Option<&str>) -> Result<Request>;
 
     fn reader(&self, ask: &Ask) -> Box<dyn Read>;
@@ -53,6 +62,8 @@ fn protocol(model: &Model) -> Result<&'static dyn Protocol> {
     Ok(match model.api() {
         "openai-completions" => &completions::Completions,
         "anthropic-messages" => &anthropic::Messages,
+        "google-generative-ai" => &google::Gemini,
+        "openai-responses" => &responses::Responses,
         _ => return Err(told("Keating cannot speak with this model's provider yet. Choose another model.")),
     })
 }
@@ -70,6 +81,18 @@ pub fn request(ask: &Ask, key: Option<&str>) -> Result<Request> {
         ));
     }
     protocol(ask.model)?.request(ask, key)
+}
+
+/// Whether this app knows the model's protocol and its whole address.
+pub fn speaks(model: &Model) -> bool {
+    protocol(model).is_ok() && !model.base_url().is_empty() && !model.base_url().contains('{')
+}
+
+/// Only the headers of a request to this provider, to ask it something else than for an answer.
+pub(crate) fn key_headers(model: &Model, key: &str) -> Result<HeaderMap> {
+    let mut headers = headers(model, &[]);
+    protocol(model)?.sign(&mut headers, Some(key))?;
+    Ok(headers)
 }
 
 /// Whether the model's provider takes recordings of this kind.
@@ -114,11 +137,6 @@ impl Incoming {
         self.answer.take_changes()
     }
 
-    /// The answer as far as it arrived.
-    pub fn so_far(&self) -> Message {
-        self.answer.so_far()
-    }
-
     pub fn refusal(&self, status: u16, body: &str) -> String {
         self.reader.refusal(status, body)
     }
@@ -159,8 +177,7 @@ fn sign(headers: &mut HeaderMap, name: HeaderName, scheme: &str, key: Option<&st
     let Some(key) = key.map(str::trim).filter(|key| !key.is_empty()) else {
         return if is_signed { Ok(()) } else { Err(told(NO_KEY)) };
     };
-    let mut value = HeaderValue::try_from(format!("{scheme}{key}"))
-        .map_err(|_| told("The key for this provider holds letters that no key has. Enter it again in Settings."))?;
+    let mut value = HeaderValue::try_from(format!("{scheme}{key}")).map_err(|_| told(BROKEN_KEY))?;
     value.set_sensitive(true);
     headers.insert(name, value);
     Ok(())
@@ -168,6 +185,8 @@ fn sign(headers: &mut HeaderMap, name: HeaderName, scheme: &str, key: Option<&st
 
 const NO_KEY: &str = "Authentication error: there is no key or sign-in for this provider. Open Settings, connect it, \
                       then try this message again.";
+const BROKEN_KEY: &str = "Authentication error: the key for this provider holds letters that no key has. Enter it \
+                          again in Settings.";
 
 /// The provider's own address with the path of a request.
 fn url(model: &Model, path: &str) -> String {
@@ -176,11 +195,29 @@ fn url(model: &Model, path: &str) -> String {
 
 /// What a provider said when it refused, in the form of the OpenAI and
 /// Anthropic libraries, from which the rest of Keating reads the kind of failure.
-fn refusal(status: u16, error: &Value, text: &str) -> String {
-    match said(error).or_else(|| (error.is_null() && !text.trim().is_empty()).then(|| cut(text))) {
+fn refusal(status: u16, error: &Value, page: &str) -> String {
+    match said(error).or_else(|| (error.is_null() && !page.trim().is_empty()).then(|| cut(page))) {
         Some(said) => format!("{status} {said}"),
         None => format!("{status} status code (no body)"),
     }
+}
+
+/// The same for OpenAI, whose error is one field of the body. All of the error is shown when its sentence is not
+/// all it says. Gives the error too.
+fn openai_refusal(status: u16, body: &str, prefix: &str) -> (String, Value) {
+    let mut whole: Value = serde_json::from_str(body).unwrap_or_default();
+    let error = whole.get_mut("error").map(Value::take).unwrap_or_default();
+    let said = refusal(status, &error, if whole.is_null() { body } else { "" });
+    let all = error.to_string();
+    let is_object = error.as_object().is_some_and(|fields| !fields.is_empty());
+    let has_more = is_object && !said.contains(&all);
+    let said = match (prefix, has_more) {
+        ("", true) => format!("{status}: {}", cut(&all)),
+        ("", false) => said,
+        (_, true) => format!("{prefix} ({status}): {}", cut(&all)),
+        (_, false) => format!("{prefix} ({status}): {said}"),
+    };
+    (said, error)
 }
 
 /// The sentence in a provider's error, or all of it when it has none.
@@ -201,17 +238,16 @@ fn is_there(value: &Value) -> bool {
 /// Providers sometimes answer with whole pages.
 fn cut(text: &str) -> String {
     const MOST: usize = 4000;
-    let length = text.encode_utf16().count();
-    if length <= MOST {
-        return text.to_owned();
+    match text::length(text).checked_sub(MOST) {
+        Some(more @ 1..) => format!("{}... [truncated {more} chars]", text::cut(text, MOST)),
+        _ => text.to_owned(),
     }
-    let mut units = 0;
-    let end = text.char_indices().find(|(_, letter)| {
-        units += letter.len_utf16();
-        units > MOST
-    });
-    let kept = end.map_or(text, |(end, _)| &text[..end]);
-    format!("{kept}... [truncated {} chars]", length - MOST)
+}
+
+/// An id of plain letters, as most providers want it, and not too long.
+fn plain_id(id: &str, most: usize) -> String {
+    let plain = |letter: char| if letter.is_ascii_alphanumeric() || "_-".contains(letter) { letter } else { '_' };
+    id.chars().map(plain).take(most).collect()
 }
 
 /// Reads one event as JSON.

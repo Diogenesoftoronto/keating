@@ -20,6 +20,8 @@ use crate::{
 
 const MAX_TITLE_UNITS: usize = 80;
 const MAX_PREVIEW_UNITS: usize = 8_192;
+/// More than a list ever shows of a preview.
+const MAX_SHOWN_UNITS: usize = 400;
 const MESSAGES: &str = "messages";
 /// What a session and its entry in the list both say, before and after the numbers of the entry.
 const SHARED: [&str; 8] = [
@@ -282,6 +284,16 @@ impl SessionSummary {
         let unknown = earlier.0.iter().filter(|(name, _)| !known.contains(&name.as_str()));
         for (name, value) in unknown {
             self.0.entry(name).or_insert_with(|| value.clone());
+        }
+        self
+    }
+
+    /// The entry without the text to search and with only the beginning of its
+    /// preview, for a list that stays in memory.
+    pub fn without_texts(mut self) -> Self {
+        self.0.shift_remove("searchText");
+        if let Some(Value::String(preview)) = self.0.get_mut("preview") {
+            *preview = cut(preview, MAX_SHOWN_UNITS).to_owned();
         }
         self
     }

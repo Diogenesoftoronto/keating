@@ -7,11 +7,11 @@ use keating_contracts::{
     model::{Model, ThinkingLevel},
 };
 use keating_core::failure::{Result, told};
-use reqwest::header::HeaderName;
+use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use serde_json::{Value, json};
 
-use super::{Protocol, Read, Request, data, headers, refusal, sign, url};
-use crate::{answer::Answer, ask::Ask, history, json, size, sse};
+use super::{Protocol, Read, Request, data, headers, history, plain_id, refusal, sign, url};
+use crate::{answer::Answer, ask::Ask, json, size, sse};
 
 /// Lets the arguments of a tool arrive piece by piece where a tool cannot ask for it itself.
 const STREAMED_TOOLS: &str = "fine-grained-tool-streaming-2025-05-14";
@@ -21,15 +21,22 @@ const FALLBACK_MODELS: &str = "server-side-fallback-2026-07-01";
 
 pub struct Messages;
 
+const VERSION: (&str, &str) = ("anthropic-version", "2023-06-01");
+
 impl Protocol for Messages {
-    fn request(&self, ask: &Ask, key: Option<&str>) -> Result<Request> {
+    fn sign(&self, headers: &mut HeaderMap, key: Option<&str>) -> Result<()> {
         // Claude's own apps get such tokens, and only they may use them.
         if key.is_some_and(|key| key.contains("sk-ant-oat")) {
             return Err(told(
-                "Keating cannot use a Claude subscription. Add an API key from console.anthropic.com in Settings, or \
-                 choose another model.",
+                "Authentication error: Keating cannot use a Claude subscription. Add an API key from \
+                 console.anthropic.com in Settings, or choose another model.",
             ));
         }
+        headers.insert(VERSION.0, HeaderValue::from_static(VERSION.1));
+        sign(headers, HeaderName::from_static("x-api-key"), "", key)
+    }
+
+    fn request(&self, ask: &Ask, key: Option<&str>) -> Result<Request> {
         let model = ask.model;
         let own = model.get("compat");
         let extras = [
@@ -39,7 +46,7 @@ impl Protocol for Messages {
         ];
         let extras: Vec<_> = extras.into_iter().filter_map(|(is_needed, name)| is_needed.then_some(name)).collect();
         let extras = extras.join(",");
-        let mut fields = vec![("anthropic-version", "2023-06-01")];
+        let mut fields: Vec<(&str, &str)> = Vec::new();
         if !extras.is_empty() {
             fields.push(("anthropic-beta", &extras));
         }
@@ -47,7 +54,7 @@ impl Protocol for Messages {
             fields.push(("x-session-affinity", ask.session));
         }
         let mut headers = headers(model, &fields);
-        sign(&mut headers, HeaderName::from_static("x-api-key"), "", key)?;
+        self.sign(&mut headers, key)?;
         Ok(Request { url: url(model, "v1/messages"), headers, body: body(ask) })
     }
 
@@ -161,7 +168,7 @@ fn is_filled(text: &str) -> bool {
 fn messages(ask: &Ask, kept: &Value) -> Vec<Value> {
     let takes_unsigned = ask.model.get("compat")["allowEmptySignature"] == true;
     let mut messages = Vec::new();
-    let history = history::for_provider(ask.messages, ask.model, call_id);
+    let history = history::for_provider(ask.messages, ask.model, |id, _| plain_id(id, 64));
     let mut history = history.iter().map(Cow::as_ref).peekable();
     while let Some(message) = history.next() {
         match message.role() {
@@ -262,12 +269,6 @@ fn tool_result(message: &Message) -> Value {
     json!({ "type": "tool_result", "tool_use_id": id, "content": content, "is_error": message.is_tool_error() })
 }
 
-/// Anthropic takes only plain letters in an id, and at most 64 of them.
-fn call_id(id: &str) -> String {
-    let plain = |letter: char| if letter.is_ascii_alphanumeric() || "_-".contains(letter) { letter } else { '_' };
-    id.chars().map(plain).take(64).collect()
-}
-
 struct Reader {
     asked: Model,
     /// The model that answers, when it is another one, has its own prices.
@@ -349,7 +350,7 @@ impl Reader {
             ),
             ..Usage::default()
         };
-        answer.spend(&self.prices, self.usage);
+        answer.spend(&self.prices, self.usage, 1.0);
     }
 
     fn open_part(&mut self, answer: &mut Answer, value: &Value) {
@@ -362,12 +363,14 @@ impl Reader {
                 at
             }
             "thinking" => {
-                let at = answer.start_thinking(text("signature"));
+                let at = answer.start_thinking();
+                answer.set(at, "thinkingSignature", text("signature"));
                 answer.extend(at, "thinking", text("thinking"));
                 at
             }
             "redacted_thinking" => {
-                let at = answer.start_thinking(text("data"));
+                let at = answer.start_thinking();
+                answer.set(at, "thinkingSignature", text("data"));
                 answer.extend(at, "thinking", "[Reasoning redacted]");
                 answer.set(at, "redacted", true);
                 at
@@ -429,7 +432,7 @@ impl Reader {
         update("cache_creation_input_tokens", &mut self.usage.cache_write);
         let thought = &usage["output_tokens_details"]["thinking_tokens"];
         self.usage.reasoning = thought.as_u64().or(self.usage.reasoning);
-        answer.spend(&self.prices, self.usage);
+        answer.spend(&self.prices, self.usage, 1.0);
         Ok(())
     }
 }

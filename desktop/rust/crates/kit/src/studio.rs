@@ -6,7 +6,7 @@
 //! fn a_learner_can_open_the_menu() {
 //!     let mut studio = Studio::new();
 //!     let page = studio.open(size(px(900.0), px(700.0)), |window, cx| cx.new(|cx| Page::new(window, cx)));
-//!     studio.act(&page, |window, cx| window.click("more", cx));
+//!     studio.click(&page, "More");
 //!     studio.photograph(&page, "page-menu");
 //! }
 //! ```
@@ -19,8 +19,9 @@ use std::{
 };
 
 use gpui::{
-    AnyWindowHandle, App, Bounds, Entity, HeadlessAppContext, Pixels, Render, Size, Task, Window, WindowBounds,
-    WindowOptions, test::TestWindowExt as _,
+    AnyWindowHandle, App, Bounds, Entity, HeadlessAppContext, MouseButton, Pixels, Render, Size, Task, Window,
+    WindowBounds, WindowOptions,
+    test::{TestEventExt as _, TestQueryExt as _, TestWindowExt as _},
 };
 
 use crate::{Assets, Choices, Scheme, set_look};
@@ -80,6 +81,31 @@ impl Studio {
         let result = self.cx.update_window(stage.window, |_, window, cx| act(window, cx)).expect("the window is open");
         self.settle(stage);
         result
+    }
+
+    /// Whether something with this name is on the page, as a screen reader would find it.
+    pub fn has<V>(&mut self, stage: &Stage<V>, name: &str) -> bool {
+        self.act(stage, |window, _| !window.find_all_by_label(name).is_empty())
+    }
+
+    /// Presses the button, the choice or the field with this name.
+    #[track_caller]
+    pub fn click<V>(&mut self, stage: &Stage<V>, name: &str) {
+        self.act(stage, |window, cx| {
+            let place = window.find_by_label(name).bounds().center();
+            window.pointer_move(place, None, cx);
+            window.pointer_down(place, MouseButton::Left, cx);
+            window.pointer_up(place, MouseButton::Left, cx);
+        });
+    }
+
+    /// Types into whatever has the keyboard.
+    pub fn write<V>(&mut self, stage: &Stage<V>, text: &str) {
+        self.act(stage, |window, cx| window.input(text, cx));
+    }
+
+    pub fn press<V>(&mut self, stage: &Stage<V>, key: &str) {
+        self.act(stage, |window, cx| window.press(key, cx));
     }
 
     /// Lets tasks and timers go on for this long.

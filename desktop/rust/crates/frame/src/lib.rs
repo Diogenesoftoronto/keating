@@ -1,0 +1,47 @@
+//! What every screen of Keating's desktop app shares: the learner's store, the
+//! open lessons, and the way from place to place.
+//!
+//! ## A new screen
+//!
+//! A screen is a crate in `screens`. It has an ordinary GPUI view and one constant:
+//!
+//! ```ignore
+//! pub const SCREEN: Screen = Screen {
+//!     path: "library",
+//!     name: "Library",
+//!     glyph: Glyph::Book,
+//!     keys: Some("secondary-l"),
+//!     open: |detail, window, cx| cx.new(|cx| Library::new(detail, window, cx)).into(),
+//! };
+//! ```
+//!
+//! The app knows it after one line in `crates/app/src/screens.rs`. From there on
+//! `go(Place::new("library", id), window, cx)` leads to it. It reads and writes through
+//! `cx.keating().store`, waits with [`work`], and draws with `keating_kit`.
+//! `keating_frame::stage` opens it in a test, without a window.
+
+mod clock;
+mod keating;
+pub mod keys;
+mod lesson;
+mod look;
+pub mod models;
+mod place;
+mod reply;
+mod shell;
+#[cfg(feature = "driver")]
+pub mod stage;
+mod work;
+
+pub use clock::{day_or_time, now};
+pub use keating::{ActiveKeating, Keating, init};
+pub use keys::Connected;
+pub use lesson::{Lesson, LessonEvent, Lessons, Mood, Row, sentence};
+pub use look::{PROFILE, Theme};
+pub use place::{Place, Screen, go, go_back};
+pub use reply::{Reply, Shown, ToolUse};
+pub use shell::{Back, CloseWindow, Larger, Open, Quit, Shell, Smaller, UsualSize, everywhere, shell};
+pub use work::work;
+
+/// Whether something was saved, and if not, why.
+pub type Saved = keating_core::failure::Result<()>;

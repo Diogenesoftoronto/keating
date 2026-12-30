@@ -1,7 +1,9 @@
 //! How many tokens a request takes, near enough to leave room for the answer.
 
-use keating_contracts::message::{Message, Part, Role, StopReason};
-use keating_core::json::units;
+use keating_contracts::{
+    message::{Message, Part, Role, StopReason},
+    text::length,
+};
 
 use crate::ask::Ask;
 
@@ -36,8 +38,9 @@ fn question(ask: &Ask) -> u64 {
         latest = latest.max(time);
     }
     let (from, size) = known.unwrap_or_else(|| {
-        let tools = if ask.tools.is_empty() { 0 } else { units(&serde_json::to_string(ask.tools).unwrap_or_default()) };
-        (0, tokens(units(ask.system)) + tokens(tools))
+        let tools =
+            if ask.tools.is_empty() { 0 } else { length(&serde_json::to_string(ask.tools).unwrap_or_default()) };
+        (0, tokens(length(ask.system)) + tokens(tools))
     });
     size + ask.messages[from..].iter().map(|message| tokens(letters(message))).sum::<u64>()
 }
@@ -48,8 +51,8 @@ fn tokens(letters: usize) -> u64 {
 
 fn letters(message: &Message) -> usize {
     let of_part = |part| match part {
-        Part::Text(text) | Part::Thinking(text) => units(text),
-        Part::ToolCall(call) => units(call.name) + units(&call.arguments.to_string()),
+        Part::Text(text) | Part::Thinking(text) => length(text),
+        Part::ToolCall(call) => length(call.name) + length(&call.arguments.to_string()),
         Part::Image(_) | Part::Audio(_) | Part::Other(_) => LETTERS_PER_PICTURE,
     };
     message.parts().map(of_part).sum()
