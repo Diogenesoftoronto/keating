@@ -23,8 +23,9 @@ use crate::{
     screens::SCREENS,
 };
 
-/// The name of the data folder, and the name under which the Electron app keeps its key in the system's keyring.
-const APP: &str = "Keating";
+/// What Electron calls the released app: the name in its package. Its data folder is called like this, and so is the
+/// entry with its key in the system's keyring.
+const APP: &str = "@keating/desktop";
 /// So long the app waits for what is not saved yet when it closes.
 const LAST_SAVES: Duration = Duration::from_secs(10);
 

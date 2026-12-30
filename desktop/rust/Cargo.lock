@@ -4291,6 +4291,7 @@ dependencies = [
  "keating-core",
  "keating-frame",
  "keating-kit",
+ "keating-screen-codebases",
  "keating-screen-lesson",
  "keating-screen-papers",
  "keating-store",
@@ -4302,6 +4303,20 @@ dependencies = [
 name = "keating-cases"
 version = "0.0.0"
 dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "keating-chat"
+version = "0.0.0"
+dependencies = [
+ "gpui-kit",
+ "keating-activities",
+ "keating-contracts",
+ "keating-frame",
+ "keating-kit",
+ "keating-tutor",
  "serde",
  "serde_json",
 ]
@@ -4386,17 +4401,37 @@ dependencies = [
 ]
 
 [[package]]
-name = "keating-screen-lesson"
+name = "keating-screen-codebases"
 version = "0.0.0"
 dependencies = [
  "gpui-kit",
  "keating-activities",
  "keating-contracts",
+ "keating-core",
+ "keating-frame",
+ "keating-kit",
+ "keating-screen-codebases",
+ "keating-store",
+ "keating-tutor",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "keating-screen-lesson"
+version = "0.0.0"
+dependencies = [
+ "gpui-kit",
+ "keating-chat",
+ "keating-contracts",
+ "keating-core",
  "keating-frame",
  "keating-kit",
  "keating-screen-lesson",
  "keating-tutor",
  "serde_json",
+ "tokio",
 ]
 
 [[package]]

@@ -5,13 +5,14 @@ use std::sync::Arc;
 use gpui::App;
 use keating_contracts::model::{Model, ThinkingLevel};
 use keating_tutor::{
-    conversation::{Brief, Desk},
+    conversation::Desk,
     models,
+    prompt::{self, Surroundings},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::{ActiveKeating as _, clock};
+use crate::{ActiveKeating as _, Subject, clock};
 
 const PREFERENCES: &str = "keating_model_prefs";
 /// The web app remembers so many.
@@ -92,10 +93,8 @@ pub fn remember(model: &Model, thinking: ThinkingLevel, cx: &App) {
     drop(settings.set(PREFERENCES, &preferences));
 }
 
-/// What the tutor brings to each turn: who it is, and its tools.
-pub(crate) fn desk(_: &App) -> Arc<dyn Desk> {
-    Arc::new(Brief {
-        system: "You are Keating, a tutor. Ask before you explain. Use short sentences.".to_owned(),
-        tools: Vec::new(),
-    })
+/// What the tutor brings to each turn of a lesson: who it is, what it knows of the learner, and its tools.
+pub(crate) fn desk(session: &str, beside: Option<&Subject>, cx: &App) -> Arc<dyn Desk> {
+    let here = Surroundings { beside: beside.map(|subject| subject.tutor.clone()), ..Surroundings::default() };
+    prompt::desk(cx.keating().store.clone(), session, here)
 }

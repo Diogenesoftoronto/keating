@@ -1,9 +1,0 @@
-{
-  "extends": "../../../web/tsconfig.json",
-  "compilerOptions": {
-    "rootDir": "../../..",
-    "types": ["node", "bun"]
-  },
-  "include": ["*.ts", "../../../web/src/keating/oauth.ts", "../../../web/src/**/*.d.ts", "../../../web/node_modules/vite/client.d.ts", "../../../packages/p2p-core/src/ambient.d.ts"],
-  "exclude": []
-}

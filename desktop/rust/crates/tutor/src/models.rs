@@ -11,7 +11,7 @@ use reqwest::{Client, Method, StatusCode};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::{network::Key, notorganic, provider};
+use crate::{network::Key, notorganic, provider, search::Hosted};
 
 /// Someone who offers models and wants a key for it.
 #[derive(Debug, Clone, Deserialize)]
@@ -24,6 +24,7 @@ pub struct Provider {
     pub key_page: String,
     /// The model for a learner who has just connected this provider.
     default: String,
+    pub(crate) search: Option<Hosted>,
     models: Vec<Model>,
 }
 

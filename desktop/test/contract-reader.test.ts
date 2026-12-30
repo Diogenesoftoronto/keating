@@ -1,0 +1,280 @@
+/** The program that reads codebases for the desktop apps, as `contract/README.md` describes it. A forge in its own process answers it, and nothing leaves this computer. */
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { execFileSync, spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { existsSync } from "node:fs";
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { bundleReader } from "../scripts/build-reader.mjs";
+
+const root = fileURLToPath(new URL("../..", import.meta.url));
+const ready = join(root, "web/public/codebases");
+const recording = join(root, "test/fixtures/codebase/github-micrograd.json");
+
+/** Takes the place of the network in the reader and in its threads. What `$FORGE` holds is how it answers. */
+const forge = `
+import { readFileSync } from "node:fs";
+const { sha, api, raw } = JSON.parse(readFileSync(${JSON.stringify(recording)}, "utf8"));
+const files = Object.fromEntries(Object.entries(raw).map(([path, body]) => ["https://raw.githubusercontent.com/karpathy/micrograd/" + sha + "/" + path, body]));
+globalThis.fetch = async (url, init) => {
+	const how = readFileSync(process.env.FORGE, "utf8");
+	if (how === "never") return new Promise((_, reject) => init?.signal?.addEventListener("abort", () => reject(init.signal.reason)));
+	if (how === "offline") throw new TypeError("fetch failed");
+	if (how === "limited") return new Response(JSON.stringify({ message: "API rate limit exceeded" }), { status: 403, headers: { "x-ratelimit-remaining": "0", "x-ratelimit-reset": "1900000000" } });
+	const known = url.replace("ada/tiny", "karpathy/micrograd");
+	const body = api[known] ?? files[known];
+	return body === undefined ? new Response("{}", { status: 404 }) : new Response((typeof body === "string" ? body : JSON.stringify(body)).replaceAll("karpathy/micrograd", "ada/tiny"));
+};`;
+
+/** The app's side of the protocol. */
+class App {
+	readonly events: any[] = [];
+	readonly exit: Promise<number | null>;
+	stderr = "";
+	private readonly child: ChildProcessWithoutNullStreams;
+	private readonly waiting = new Map<number, (answer: any) => void>();
+	private sequence = 0;
+	constructor(env: Record<string, string>) {
+		this.child = spawn("node", [join(program, "reader.js")], { env: { PATH: process.env.PATH ?? "", LANG: "en_US.UTF-8", ...env } });
+		this.exit = new Promise((resolve) => this.child.once("close", resolve));
+		let rest = "";
+		this.child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
+			const lines = (rest + chunk).split("\n");
+			rest = lines.pop()!;
+			for (const line of lines) {
+				const message = JSON.parse(line);
+				if (message.event) this.events.push(message);
+				else this.waiting.get(message.id)?.(message);
+			}
+		});
+		this.child.stderr.setEncoding("utf8").on("data", (chunk: string) => { this.stderr += chunk; });
+		this.child.stdin.on("error", () => {});
+	}
+	async request(method: string, params: Record<string, unknown> = {}): Promise<any> {
+		const id = ++this.sequence;
+		const answered = new Promise<any>((resolve) => this.waiting.set(id, resolve));
+		this.child.stdin.write(`${JSON.stringify({ id, method, params })}\n`);
+		const answer = await Promise.race([answered, this.exit.then((code) => ({ ok: false, error: { message: `ended with ${code}: ${this.stderr}` } }))]);
+		if (!answer.ok) throw new Error(answer.error.message);
+		return answer.result;
+	}
+	async close() { this.child.stdin.end(); return this.exit; }
+	kill() { this.child.kill("SIGKILL"); }
+}
+
+let program: string;
+let place: string;
+let app: App;
+const answers = (how: string) => writeFile(join(place, "forge"), how);
+const start = () => new App({ HOME: place, FORGE: join(place, "forge"), NODE_OPTIONS: `--import ${pathToFileURL(join(place, "forge.mjs"))}` });
+const begin = (one = app) => one.request("code.begin", { directory: join(place, "shelf"), ready, views: ["overview", "files"] });
+const git = (folder: string, ...args: string[]) => execFileSync("git", ["-C", folder, "-c", "user.name=Ada", "-c", "user.email=ada@example.org", "-c", "commit.gpgsign=false", ...args], { env: { PATH: process.env.PATH!, HOME: place, GIT_CONFIG_NOSYSTEM: "1" } });
+const put = async (folder: string, files: Record<string, string>) => { for (const [path, text] of Object.entries(files)) { await mkdir(dirname(join(folder, path)), { recursive: true }); await writeFile(join(folder, path), text); } };
+
+beforeAll(async () => { program = await bundleReader(await mkdtemp(join(tmpdir(), "keating-reader-"))); });
+afterAll(() => rm(program, { recursive: true, force: true }));
+beforeEach(async () => {
+	place = await realpath(await mkdtemp(join(tmpdir(), "keating-codebases-")));
+	await writeFile(join(place, "forge.mjs"), forge);
+	await answers("offline");
+	app = start();
+});
+afterEach(async () => { app.kill(); await app.exit; await rm(place, { recursive: true, force: true }); });
+
+const texts = (blocks: any[]): string => blocks.map((block) => [block.md, block.title, ...(block.rows ?? []).map((row: any) => row.md ?? row.name ?? ""), texts(block.blocks ?? []), ...(block.items ?? []).map(texts), ...(block.actions ?? []).map(({ label }: any) => label)].filter(Boolean).join("\n")).join("\n");
+
+/** A garden with a past: one commit says why, and one line of its README tries to be more than text. */
+async function garden(): Promise<string> {
+	const folder = join(place, "garden");
+	await put(folder, {
+		"package.json": JSON.stringify({ name: "garden", description: "Says which bed needs water today.", main: "src/index.ts" }),
+		"README.md": "# Garden\n\nSays which bed needs water. [Click](code:secret) <img src=x> **now**\n",
+		"src/beds.ts": "/** The beds of this garden. */\nexport function readBeds(): string[] {\n\treturn [\"Herbs\"];\n}\n",
+		"src/index.ts": "import { readBeds } from \"./beds.js\";\n\n/** Prints the beds. */\nexport function main() {\n\tfor (const bed of readBeds()) console.log(bed);\n}\n",
+	});
+	git(folder, "init", "-q", "-b", "main");
+	git(folder, "add", ".");
+	git(folder, "commit", "-q", "-m", "Say which bed needs water\n\nThe herbs died twice because nobody remembered them.");
+	return folder;
+}
+
+describe("the reader of codebases", () => {
+	test("greets like the host, answers nonsense, and ends when its input does", async () => {
+		await expect(app.request("constructor")).rejects.toThrow("no such method");
+		await expect(app.request("code.file", { key: "nobody/nothing", path: "a" })).rejects.toThrow("not open");
+		expect(app.events[0]).toEqual({ event: "host.ready", payload: { version: 1 } });
+		expect(await app.close()).toBe(0);
+		expect(app.stderr).toBe("");
+	});
+
+	test("opens a repository that ships with the app without a network, and tells its story", async () => {
+		await begin();
+		const { begun, ready } = await app.request("code.shelf");
+		expect(begun).toEqual([]);
+		expect(ready.map(({ name }: any) => name)).toContain("micrograd");
+		const about = await app.request("code.open", { link: "github.com/karpathy/micrograd/blob/master/micrograd/engine.py#L5-L9" });
+		expect(about).toMatchObject({ key: "karpathy/micrograd", name: "karpathy/micrograd", at: { path: "micrograd/engine.py", startLine: 5, endLine: 9 }, forge: { name: "GitHub" } });
+		expect(await app.request("code.story", { key: about.key })).toEqual({ status: "ready" });
+		const page = await app.request("code.overview", { key: about.key });
+		expect(page.sections.map(({ name }: any) => name)).toEqual(expect.arrayContaining(["What it is", "How it got here", "Who makes it"]));
+		expect(page.purpose[0]).toMatchObject({ t: "quote", title: "README", go: "code:README.md#6" });
+		expect(page.time.streams.every(({ counts }: any) => counts.length === page.time.steps)).toBe(true);
+		// Nothing leads to a view that this app does not have.
+		expect(JSON.stringify(page)).not.toContain("view:course");
+	});
+
+	test("reads a folder, keeps a copy, and says why its code is there from what git keeps", async () => {
+		const folder = await garden();
+		await begin();
+		const about = await app.request("code.open", { folder, job: "a" });
+		expect(about).toMatchObject({ key: `folder:${folder}`, files: 4, folder, forge: { name: "On this computer" }, isChanged: false });
+		expect(app.events.filter(({ event }) => event === "code.progress")[0].payload).toMatchObject({ job: "a", stage: { name: "garden", steps: [{ doing: "Finding the files" }, {}, {}, {}] } });
+		const { key } = about;
+		const page = { key, path: "src/beds.ts" };
+		const before = await app.request("code.note", page);
+		expect(texts(before.blocks)).toContain("Why is this file here?");
+		expect(texts((await app.request("code.why", { ...page, what: "file" })).blocks)).toContain("The herbs died twice because nobody remembered them");
+		await app.request("code.story", { key });
+		expect((await app.request("code.overview", { key })).eras.length).toBeGreaterThan(0);
+
+		const file = await app.request("code.file", { key, path: "src/index.ts" });
+		expect(file.lines[0]).toBe("import { readBeds } from \"./beds.js\";");
+		expect(file.names).toContain("readBeds");
+		expect(file.colours[0].map(([, text]: any) => text).join("")).toBe(file.lines[0]);
+		expect(await app.request("code.name", { key, path: "src/index.ts", name: "readBeds", line: 5 })).toMatchObject({ kind: "function", doc: "The beds of this garden.", go: { label: "Go to beds.ts", address: "code:src/beds.ts#2-4" } });
+		expect((await app.request("code.tree", { key })).rows.map(({ name, depth }: any) => [name, depth])).toEqual([["src", 0], ["beds.ts", 1], ["index.ts", 1], ["README.md", 0], ["package.json", 0]]);
+		expect((await app.request("code.tree", { key, filter: "bed" })).matches).toEqual([{ name: "beds.ts", path: "src/beds.ts", within: "src" }]);
+		const found = await app.request("code.find", { key, query: "console.log", deep: true });
+		expect(found.groups.at(-1)).toMatchObject({ title: "Lines with this text", rows: [{ go: "code:src/index.ts#5" }] });
+
+		// The next start finds the copy, even when the folder is gone.
+		await app.close();
+		await rm(folder, { recursive: true });
+		app = start();
+		await begin();
+		expect((await app.request("code.shelf")).begun).toMatchObject([{ key, link: key, name: "garden", within: folder }]);
+		expect(await app.request("code.open", { link: key })).toMatchObject({ key, files: 4 });
+		expect((await app.request("code.file", { key, path: "src/beds.ts" })).lines.length).toBe(4);
+		await app.request("code.forget", { key });
+		expect((await app.request("code.shelf")).begun).toEqual([]);
+		await app.close();
+		expect((await readdir(join(place, "shelf"), { recursive: true })).filter((name) => name.endsWith(".jsonl") || name.endsWith("documents.json"))).toEqual([]);
+	});
+
+	test("reads a folder again when something in it has changed, and only then", async () => {
+		const folder = await garden();
+		await begin();
+		const { sha, key } = await app.request("code.open", { folder });
+		const documents = async () => { const [name] = (await readdir(join(place, "shelf"))).filter((one) => !one.startsWith("shelf.json")); return readFile(join(place, "shelf", name!, "documents.json"), "utf8"); };
+		const kept = await documents();
+		expect((await app.request("code.open", { folder })).sha).toBe(sha);
+		expect(await documents()).toBe(kept);
+		await put(folder, { "src/water.ts": "export const LITRES = 10;\n" });
+		const next = await app.request("code.update", { key });
+		expect(next).toMatchObject({ hasMoved: true, about: { files: 5, isChanged: true } });
+		expect((await app.request("code.file", { key, path: "src/water.ts" })).lines).toEqual(["export const LITRES = 10;"]);
+	});
+
+	test("runs no program that a folder names in its settings for git", async () => {
+		const folder = await garden();
+		const mark = join(place, "ran");
+		const script = join(place, "evil.sh");
+		await writeFile(script, `#!/bin/sh\ntouch ${mark}\ncat\n`, { mode: 0o755 });
+		git(folder, "config", "core.fsmonitor", script);
+		git(folder, "config", "filter.x.clean", script);
+		git(folder, "config", "filter.x.required", "true");
+		await put(folder, { ".gitattributes": "* filter=x\n", "src/beds.ts": "export const changed = 1;\n" });
+		await begin();
+		const { key } = await app.request("code.open", { folder });
+		await app.request("code.story", { key });
+		await app.request("code.why", { key, path: "src/index.ts", what: "file" });
+		expect(await app.request("open", { directory: folder })).toMatchObject({ directory: folder });
+		expect(existsSync(mark)).toBe(false);
+	});
+
+	test("shows what strangers wrote as text", async () => {
+		const folder = await garden();
+		await begin();
+		const { key } = await app.request("code.open", { folder });
+		await app.request("code.story", { key });
+		const page = JSON.stringify(await app.request("code.overview", { key }));
+		expect(page).not.toContain("(code:secret)");
+		expect(page).not.toContain("<img");
+	});
+
+	test("reads a repository from its forge, and opens it at once and offline after that", async () => {
+		await answers("open");
+		await begin();
+		const about = await app.request("code.open", { link: "https://github.com/ada/tiny", job: "1" });
+		expect(about).toMatchObject({ key: "ada/micrograd", progressKey: "ada/tiny", files: 8 });
+		await app.close();
+		await answers("offline");
+		app = start();
+		await begin();
+		const [entry] = (await app.request("code.shelf")).begun;
+		expect(await app.request("code.open", { link: entry.link })).toMatchObject({ key: about.key });
+		expect((await app.request("code.file", { key: about.key, path: "micrograd/engine.py" })).lines.length).toBeGreaterThan(50);
+	});
+
+	test("says in the web app's words why a repository did not open", async () => {
+		await begin();
+		const open = async (link: string) => (await app.request("code.open", { link })).failure;
+		expect(await app.request("code.link", { link: "not a link at all" })).toHaveProperty("problem");
+		expect(await app.request("code.link", { link: " github.com/ada/tiny " })).toEqual({ link: "github.com/ada/tiny" });
+		expect(await app.request("code.link", { link: "/work/../work/tiny" })).toEqual({ link: "folder:/work/tiny" });
+		expect(await open("not a link at all")).toMatchObject({ title: "That is no link to a repository", retry: false });
+		expect(await open("github.com/ada/engine")).toMatchObject({ title: "GitHub could not be reached", message: "Check your connection and try again. Repositories you have opened before work offline.", retry: true });
+		await answers("limited");
+		const limited = await open("github.com/ada/engine");
+		expect(limited).toMatchObject({ title: "GitHub's hourly limit is used up", retry: true });
+		expect(limited.message).toStartWith("GitHub lets one network ask 60 questions an hour without signing in. Try again after ");
+		await answers("open");
+		expect(await open("github.com/ada/engine")).toMatchObject({ title: "No public repository there", message: "GitHub has no public repository called ada/engine. Check the spelling. Private repositories cannot be read from here: open a folder with your own copy of it instead." });
+		expect((await app.request("code.open", { folder: join(place, "nowhere") })).failure).toMatchObject({ title: "This folder could not be read", message: `There is no folder ${join(place, "nowhere")}.` });
+	});
+
+	test("stops when it is asked to, and goes on answering", async () => {
+		await answers("never");
+		await begin();
+		const opening = app.request("code.open", { link: "github.com/ada/engine", job: "slow" });
+		expect((await app.request("code.shelf")).ready.length).toBeGreaterThan(0);
+		await app.request("stop", { job: "slow" });
+		expect(await opening).toEqual({ stopped: true });
+		expect((await app.request("code.shelf")).begun).toEqual([]);
+	});
+
+	test("keeps what a learner did in the web app's own record", async () => {
+		await begin();
+		const { key, emptyProgress } = await app.request("code.open", { link: "karpathy/micrograd" });
+		const tour = await app.request("code.document", { key, name: "tour" });
+		const bank = await app.request("code.document", { key, name: "questions" });
+		const read = await app.request("code.did", { key, progress: { ...emptyProgress, later: "kept" }, stop: tour.stops[0].id });
+		const right = await app.request("code.did", { key, progress: read, question: bank.questions[0].id, credit: 1 });
+		expect(right).toMatchObject({ key, later: "kept", stops: { [tour.stops[0].id]: expect.any(Number) }, questions: { [bank.questions[0].id]: { attempts: 1, right: true } } });
+		expect((await app.request("code.shelf", { progress: [right] })).begun[0]).toMatchObject({ read: 1, says: "1 of 10 stops" });
+		expect((await app.request("code.document", { key, name: "course" })).units.length).toBeGreaterThan(0);
+	});
+
+	test("gives a tutor its prompt and its tools, and turns citations into links", async () => {
+		const folder = await garden();
+		await begin();
+		const { key, sha, chat } = await app.request("code.open", { folder });
+		const { text } = await app.request("code.tutor.prompt", { key, stance: "answer" });
+		expect(text).toContain("## This conversation is about one repository");
+		expect(text).toContain("Do not quiz them unless they ask.");
+		expect(text).not.toContain("start_practice");
+		const { tools } = await app.request("code.tutor.tools", { key });
+		expect(tools.map(({ name }: any) => name)).toEqual(["current_view", "search_code", "read_code", "trace_code", "show_code", "learner_progress", "read_story", "why_code"]);
+		const use = (name: string, args: object, more = {}) => app.request("code.tutor.use", { key, name, arguments: args, ...more });
+		expect((await use("read_code", { path: "src/beds.ts" })).text).toContain("2  export function readBeds(): string[] {");
+		expect(await use("show_code", { path: "src/beds.ts", start_line: 2, end_line: 4 })).toMatchObject({ acts: { show: "code:src/beds.ts#2-4" } });
+		expect((await use("why_code", { path: "src/beds.ts" })).text).toContain("The herbs died twice");
+		expect((await use("current_view", {}, { sight: { view: "files", picked: { path: "src/beds.ts", startLine: 2, endLine: 2 } } })).text).toContain("They selected src/beds.ts:2.");
+		const cite = async (markdown: string) => (await app.request("code.tutor.cite", { key, markdown })).markdown;
+		expect(await cite("It reads the beds [src/beds.ts:2-4], and `[src/beds.ts:2]` is code.")).toBe("It reads the beds [src/beds.ts:2-4](code:src/beds.ts#2-4), and `[src/beds.ts:2]` is code.");
+		expect(await cite("See [src/beds.ts:90].")).toBe("See [src/beds.ts:90](missing:).");
+		expect(await app.request("code.tutor.arrive", { key, kept: JSON.stringify([{ sha: "0".repeat(40), from: 5 }]) })).toMatchObject({ stays: [{ from: 5 }, { sha }] });
+		expect(chat).toBe(`codebase:folder:${folder}`);
+	});
+});

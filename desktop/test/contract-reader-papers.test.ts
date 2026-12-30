@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { paperMethods } from "../contract/reader/paper.js";
-import { stageReader } from "../scripts/stage-reader.mjs";
+import { bundleReader } from "../scripts/build-reader.mjs";
 
 const bundled = fileURLToPath(new URL("../../web/public", import.meta.url));
 const OWN_FILE = join(bundled, "keating-metaharness.pdf");
@@ -159,7 +159,7 @@ describe("what cannot be opened says what to do next", () => {
 });
 
 test("the program speaks JSON lines and needs nothing but Node", async () => {
-	const program = await stageReader(join(folder, "reader"));
+	const program = await bundleReader(join(folder, "reader"));
 	const child = spawn("node", [join(program, "reader.js")], { env: { PATH: process.env.PATH ?? "", KEATING_PAPERS: join(folder, "papers") } });
 	child.stdin.end(`${JSON.stringify({ id: 1, method: "paper.recognise", params: { text: "arXiv:2201.11903" } })}\n${JSON.stringify({ id: 2, method: "paper.sell" })}\n`);
 	const lines = (await new Response(child.stdout as never).text()).trim().split("\n").map((line) => JSON.parse(line));

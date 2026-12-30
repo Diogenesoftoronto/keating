@@ -21,10 +21,10 @@ fn resources() -> Resources {
     let dist = desktop().join("dist");
     BUILT.call_once(|| {
         if !dist.join("reader/reader.js").exists() {
-            let built = Command::new("bun").arg("scripts/stage-reader.mjs").current_dir(desktop()).status();
+            let built = Command::new("bun").arg("scripts/build-reader.mjs").current_dir(desktop()).status();
             assert!(
                 built.is_ok_and(|status| status.success()),
-                "run `bun scripts/stage-reader.mjs` in `desktop` first"
+                "run `bun scripts/build-reader.mjs` in `desktop` first"
             );
         }
     });

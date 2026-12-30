@@ -42,6 +42,7 @@ pub fn init(store: Store, answers: Arc<dyn Answers>, screens: &'static [Screen],
     let lessons = cx.new(|_| Lessons::default());
     let shell = WeakEntity::new_invalid();
     cx.set_global(Keating { store, answers, lessons, connected: None, screens, runtime, shell });
+    cx.on_app_quit(Lessons::leave_all).detach();
     crate::look::follow_settings(cx);
     crate::shell::bind_keys(cx);
     keys::refresh(cx).detach_and_log_err(cx);

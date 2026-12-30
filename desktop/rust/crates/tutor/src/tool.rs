@@ -24,11 +24,12 @@ pub trait Tool: Send + Sync {
     fn run(self: Arc<Self>, call: Call) -> Boxed<'static, Result<Outcome>>;
 }
 
-/// A tool made of its words and a function that answers with a text. `on` is what the function works with.
-pub fn from_function<T, R>(text: ToolText, risk: Risk, on: T, run: fn(T, Call) -> R) -> Arc<dyn Tool>
+/// A tool made of its words and a function, which mostly answers with a text. `on` is what the function works with.
+pub fn from_function<T, R, O>(text: ToolText, risk: Risk, on: T, run: fn(T, Call) -> R) -> Arc<dyn Tool>
 where
     T: Clone + Send + Sync + 'static,
-    R: Future<Output = Result<String>> + Send + 'static,
+    R: Future<Output = Result<O>> + Send + 'static,
+    O: Into<Outcome>,
 {
     Arc::new(Function { text, risk, on, run })
 }
@@ -40,10 +41,11 @@ struct Function<T, R> {
     run: fn(T, Call) -> R,
 }
 
-impl<T, R> Tool for Function<T, R>
+impl<T, R, O> Tool for Function<T, R>
 where
     T: Clone + Send + Sync + 'static,
-    R: Future<Output = Result<String>> + Send + 'static,
+    R: Future<Output = Result<O>> + Send + 'static,
+    O: Into<Outcome>,
 {
     fn text(&self) -> &ToolText {
         &self.text
@@ -55,11 +57,13 @@ where
 
     fn run(self: Arc<Self>, call: Call) -> Boxed<'static, Result<Outcome>> {
         Box::pin(async move {
-            let text = (self.run)(self.on.clone(), call).await?;
-            if text.trim().is_empty() {
+            let mut outcome: Outcome = (self.run)(self.on.clone(), call).await?.into();
+            let is_blank = |piece: &Value| piece["text"].as_str().is_some_and(|text| text.trim().is_empty());
+            if outcome.content.iter().all(is_blank) {
                 return Err(told("Tool returned an empty result."));
             }
-            Ok(Outcome::text(&text).with_details(json!({ "tool": self.text.name })))
+            outcome.details["tool"] = self.text.name.as_str().into();
+            Ok(outcome)
         })
     }
 }
@@ -139,5 +143,11 @@ impl Outcome {
 
     pub fn with_details(self, details: Value) -> Self {
         Self { details, ..self }
+    }
+}
+
+impl From<String> for Outcome {
+    fn from(text: String) -> Self {
+        Self::text(&text)
     }
 }
