@@ -3,7 +3,10 @@
 use gpui::{AnyView, App, Context, IntoElement, Render, SharedString, Window, div, prelude::*};
 use keating_frame::{Place, go};
 
-use crate::{RESULTS, SCREEN, activity::Activity, desk::Desk, results::Results, topic::TopicPage};
+use crate::{
+    RESULTS, SCREEN, TEACHING, activity::Activity, desk::Desk, results::Results, run::RunPage, teaching::Teaching,
+    topic::TopicPage,
+};
 
 pub struct ProgressScreen {
     page: AnyView,
@@ -17,6 +20,11 @@ impl ProgressScreen {
             (RESULTS, key) => {
                 let key = key.to_owned();
                 cx.new(|cx| TopicPage::new(desk, key, cx)).into()
+            }
+            (TEACHING, "") => cx.new(|cx| Teaching::new(desk, cx)).into(),
+            (TEACHING, id) => {
+                let id = id.to_owned();
+                cx.new(|cx| RunPage::new(desk, id, cx)).into()
             }
             _ => cx.new(|cx| Activity::new(desk, cx)).into(),
         };

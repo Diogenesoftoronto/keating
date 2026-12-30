@@ -7,6 +7,7 @@ use jiff::civil::Date;
 use keating_contracts::{
     learning::{
         CARD_REVIEWS, FEEDBACK, LESSON_PLANS, QUESTION_CHECKS, QUIZ_RESULTS,
+        evolution::{Change, Run},
         shown::{self, Topic},
         usage::{ASSIGNMENTS, Range},
     },
@@ -17,11 +18,27 @@ use keating_frame::{ActiveKeating as _, sentence, work};
 use keating_store::learning::VERIFICATIONS;
 use serde_json::Value;
 
-use crate::results::Filter;
+use crate::{
+    results::Filter,
+    teaching::{BENCHMARKS, EVOLUTIONS, IMPROVEMENTS},
+};
 
 /// The records that the pages count, by the names of their lists.
-const READ: [&str; 8] =
-    [LESSON_PLANS, "lesson-maps", "animations", VERIFICATIONS, FEEDBACK, QUIZ_RESULTS, QUESTION_CHECKS, CARD_REVIEWS];
+const READ: [&str; 11] = [
+    LESSON_PLANS,
+    "lesson-maps",
+    "animations",
+    VERIFICATIONS,
+    FEEDBACK,
+    QUIZ_RESULTS,
+    QUESTION_CHECKS,
+    CARD_REVIEWS,
+    EVOLUTIONS,
+    BENCHMARKS,
+    IMPROVEMENTS,
+];
+/// Other wordings of the tutor's instructions that were proposed.
+const PROMPTS: &str = "prompt-evolutions";
 /// Those that a lesson makes about a topic. A learner who met one has only seen it.
 const MADE: [&str; 3] = [LESSON_PLANS, "lesson-maps", "animations"];
 
@@ -53,6 +70,10 @@ pub struct Desk {
     pub lessons: Vec<Value>,
     /// What the learner has shown, topic by topic.
     pub topics: Vec<Topic>,
+    /// The attempts to teach better, once somebody asked for them.
+    pub tried: Option<Arc<Vec<Run>>>,
+    /// Why the last choice about one was not kept, or why they could not be read.
+    pub trouble: Option<SharedString>,
     /// Topics that the web app had filed by a model.
     pub filed: Value,
     pub range: Range,
@@ -63,6 +84,7 @@ pub struct Desk {
     /// How far down the learner was on each page.
     scrolls: HashMap<String, ScrollHandle>,
     _reading: Option<Task<()>>,
+    _trying: Option<Task<()>>,
     _watching: Vec<Task<()>>,
 }
 
@@ -122,7 +144,67 @@ impl Desk {
                 }
             }
         });
-        self._watching = vec![records, sessions];
+        let mut choices = store.teaching().changes();
+        let teaching = cx.spawn(async move |this: WeakEntity<Self>, cx| {
+            while choices.changed().await.is_ok() {
+                let told = this.update(cx, |desk, cx| {
+                    if desk.tried.is_some() {
+                        desk.read_tried(cx);
+                    }
+                });
+                if told.is_err() {
+                    return;
+                }
+            }
+        });
+        self._watching = vec![records, sessions, teaching];
+    }
+
+    /// Reads the attempts to teach better. To check them takes all their records, so only their pages ask for it.
+    pub fn read_tried(&mut self, cx: &mut Context<Self>) {
+        let store = cx.keating().store.clone();
+        let reading = work(
+            async move {
+                let prompts = store.learning().all(PROMPTS).await?;
+                store.teaching().runs(&prompts, &keating_tutor::prompt::usual(store.settings())).await
+            },
+            cx,
+        );
+        self._trying = Some(cx.spawn(async move |this: WeakEntity<Self>, cx| {
+            let runs = reading.await;
+            this.update(cx, |desk, cx| {
+                match runs {
+                    Ok(runs) => desk.tried = Some(Arc::new(runs)),
+                    Err(cause) => {
+                        let general = "What was tried could not be read. Close Keating and open it again.";
+                        desk.trouble = Some(sentence(cause, general));
+                        desk.tried.get_or_insert_default();
+                    }
+                }
+                cx.notify();
+            })
+            .ok();
+        }));
+    }
+
+    /// Takes a rule back, or uses it again. What it changed is read as soon as the store says so.
+    pub fn change(&mut self, run: &Run, cx: &mut Context<Self>) {
+        self.trouble = None;
+        let (store, id, is_back) = (cx.keating().store.clone(), run.id.clone(), run.is_in_use);
+        let changing = work(
+            async move { store.teaching().change(if is_back { Change::TakeBack(&id) } else { Change::Use(&id) }).await },
+            cx,
+        );
+        cx.spawn(async move |this: WeakEntity<Self>, cx| {
+            let Err(cause) = changing.await else { return };
+            this.update(cx, |desk, cx| {
+                desk.trouble = Some(sentence(cause, "This change was not kept. Try it again."));
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
     }
 
     pub fn read_again(&mut self, cx: &mut Context<Self>) {

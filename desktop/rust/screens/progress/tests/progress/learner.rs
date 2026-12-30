@@ -207,3 +207,67 @@ pub fn answers(theatre: &Theatre) {
         [review(words, 2, 6.0, 1), review(words, 2, 4.0, 1), review(words, 0, 12.0, 1), review(words, 3, 0.0, 15)];
     put(theatre, "card-reviews", reviews);
 }
+
+/// The recorded attempts to teach better, as if they had been made with the instructions that the tutor has now. Every
+/// name of a revision comes from its content, so new ones take the place of the old ones wherever they stand.
+pub fn tried(theatre: &mut Theatre) {
+    use keating_contracts::learning::evolution::digest;
+    use keating_frame::ActiveKeating as _;
+
+    let usual = theatre.studio.cx.update(|cx| keating_tutor::prompt::usual(cx.keating().store.settings()));
+    let recorded = include_str!("../../../../../contract/teaching-evolution.json");
+    let mut records = serde_json::from_str::<Value>(recorded).unwrap()["records"].take();
+    let mut names: Vec<(String, String)> = Vec::new();
+    let renamed = |names: &[(String, String)], text: String| {
+        let hash = |name: &str| name["sha256:".len()..].to_owned();
+        names.iter().fold(text, |text, (old, new)| text.replace(&hash(old), &hash(new)))
+    };
+    loop {
+        let known = |id: &Value| id.is_null() || names.iter().any(|(old, _)| id == old);
+        let revisions = records.as_object().unwrap().iter().filter(|(key, _)| key.starts_with("revisions/"));
+        let mut next = revisions.map(|(_, revision)| revision);
+        let Some(next) = next.find(|revision| !known(&revision["id"]) && known(&revision["parentId"])) else { break };
+        let parent = names.iter().find(|(old, _)| next["parentId"] == **old).map(|(_, new)| new);
+        // The rules name the conversations that they come from, and those the revision that they were held with.
+        let skills: Value = serde_json::from_str(&renamed(&names, next["skills"].to_string())).unwrap();
+        let content = json!({ "schemaVersion": 1, "parentId": parent, "basePrompt": usual, "skills": skills });
+        names.push((next["id"].as_str().unwrap().to_owned(), digest(&content)));
+    }
+    let old_base = json!("You are a tutor.\n\nAsk before you explain.").to_string();
+    let text = records.to_string().replace(&old_base, &json!(usual).to_string());
+    records = serde_json::from_str(&renamed(&names, text)).unwrap();
+    for (key, value) in records.as_object().unwrap() {
+        theatre.memory.set("keating-teaching-evolution/records", key, json!({ "id": key, "value": value }));
+    }
+}
+
+/// What earlier versions of Keating tried.
+pub fn older_runs(theatre: &Theatre) {
+    let policy = |asks: f64, exercises: u64| {
+        json!({ "name": "gentle", "analogyDensity": 0.4, "socraticRatio": asks, "formalism": 0.3, "retrievalPractice": 0.5,
+            "exerciseCount": exercises, "diagramBias": 0.2, "reflectionBias": 0.4, "interdisciplinaryBias": 0.1,
+            "challengeRate": 0.35 })
+        .to_string()
+    };
+    let run = |topic: Option<&str>, score: f64, policy: String, days: i64| {
+        let mut run = json!({ "bestScore": score, "policy": policy, "report": "# Evolution\n\nThe best of eight.",
+            "createdAt": NOW - days * DAY });
+        if let Some(topic) = topic {
+            run["topic"] = json!(topic);
+        }
+        run
+    };
+    put(
+        theatre,
+        "evolutions",
+        [run(None, 61.2, policy(0.6, 3), 80), run(Some("Derivatives"), 64.75, policy(0.75, 4), 61)],
+    );
+    put(theatre, "benchmarks", [json!({ "score": 58.4, "report": "", "createdAt": NOW - 81 * DAY })]);
+    put(theatre, "improvements", [json!({ "accepted": true }), json!({ "accepted": false })]);
+    put(
+        theatre,
+        "prompt-evolutions",
+        [json!({ "promptName": "learn", "bestScore": 62, "bestPrompt": "Teach.",
+        "report": "# Prompt\n\nShorter.", "createdAt": NOW - 90 * DAY })],
+    );
+}

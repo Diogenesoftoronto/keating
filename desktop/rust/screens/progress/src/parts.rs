@@ -8,7 +8,7 @@ use keating_kit::{
     warning, words,
 };
 
-use crate::{RESULTS, desk::Desk, screen::show};
+use crate::{RESULTS, TEACHING, desk::Desk, screen::show};
 
 /// `1 lesson`, `1,200 lessons`.
 pub fn count(count: usize, thing: &str) -> String {
@@ -138,7 +138,7 @@ pub fn head(chosen: &'static str, cx: &mut App) -> Div {
             .glyph(Glyph::Calendar)
             .on_click(|_, window, cx| go(Place::at("review"), window, cx)),
     );
-    let parts = [choice("", "Activity"), choice(RESULTS, "What you showed")];
+    let parts = [choice("", "Activity"), choice(RESULTS, "What you showed"), choice(TEACHING, "How Keating teaches")];
     let tabs = tabs("progress parts", "Parts of Learning", parts, chosen, show);
     div()
         .flex_none()

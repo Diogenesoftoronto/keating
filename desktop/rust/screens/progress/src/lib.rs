@@ -5,8 +5,10 @@ mod days;
 mod desk;
 mod parts;
 mod results;
+mod run;
 mod said;
 mod screen;
+mod teaching;
 mod time;
 mod topic;
 mod topics;
@@ -31,3 +33,6 @@ pub const SCREEN: Screen = Screen {
 
 /// What the learner has shown, topic by topic. With the key of one behind it, `results/`, everything about that topic.
 pub const RESULTS: &str = "results";
+
+/// How the tutor tried to teach better. With the name of a run behind it, that one.
+pub const TEACHING: &str = "teaching";

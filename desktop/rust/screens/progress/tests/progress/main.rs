@@ -3,6 +3,7 @@
 mod activity;
 mod learner;
 mod results;
+mod teaching;
 
 use std::sync::Mutex;
 
