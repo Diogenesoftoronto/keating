@@ -55,7 +55,7 @@ function RoomLibrary({ account }: { account: CoursesAccount }) {
   const wide = useMediaQuery("(min-width: 64em)");
   return (
     <main className="rm-library">
-      <AppBar back={{ label: "Chat", to: "/chat" }} start={<KeatingBot state="blank-idle" size={28} label="" />} title={<h1>Study rooms</h1>} subtitle="One shared conversation for a group and Keating" menu={false}>
+      <AppBar isSection title={<h1>Study rooms</h1>} subtitle="One shared conversation for a group and Keating">
         <Button variant="primary" ref={createTrigger} glyph="plus" aria-expanded={creating} onClick={() => setCreating(true)}>New room</Button>
       </AppBar>
       <div className="rm-library-body">

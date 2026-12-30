@@ -108,7 +108,7 @@ export function Papers() {
 	const progress = (entry: IndexedPaper) => shelf.records.find((record) => [entry.key, ...entry.also].some((key) => record.keys.includes(key)));
 	const groups = (index?.groups ?? []).map((group) => ({ group, papers: group.papers.flatMap((slug) => index!.papers.find((paper) => paper.slug === slug && (!field || paper.field === field)) ?? []) })).filter(({ papers }) => papers.length > 0);
 	return <div className="pp-gallery">
-		<AppBar title="Papers" subtitle="Read research, and check what you took from it"><ButtonLink href="/chat" glyph="message" data-collapse="">Chat</ButtonLink></AppBar>
+		<AppBar isSection title="Papers" subtitle="Read research, and check what you took from it" />
 		<main>
 			<header className="pp-hero"><h1>Read any paper</h1>
 				<p>Paste a link. Keating opens the paper with its sections, sources and figures at hand. You guess what it found, read, and answer questions that its own words settle.</p>
