@@ -2,7 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 import { buildCodebaseIndex } from "../shared/codebase/build.js";
-import { carriedFrom, components, cyclesOf, layersOf, pathsFrom, rankFiles, type Graph } from "../shared/codebase/graph.js";
+import { carriedFrom, components, cyclesOf, distancesFrom, layersOf, pathsFrom, rankFiles, type Graph } from "../shared/codebase/graph.js";
 import { shortHash, utf8Length } from "../shared/codebase/hash.js";
 import { directoryNotes } from "../shared/codebase/modules.js";
 import { createMemorySource, RepoSourceError, type RepoSource } from "../shared/codebase/source.js";
@@ -143,6 +143,61 @@ describe("reading", () => {
     expect(index.stats).toMatchObject({ listedFiles: 9, analysedFiles: 2 });
   });
 
+  test("a very long file is read when it holds the work of the project, and left out when it is a table, a test or data", async () => {
+    const functions = (count: number) => Array.from({ length: count }, (_, at) => `/** Does step ${at} of the work. */\nexport function step${at}(text) {\n  const words = text.split(" ");\n  return words.length > ${at} ? words[${at}] : step${Math.max(0, at - 1)}(text);\n}\n`).join("\n");
+    const work = functions(2400);
+    const table = `export const rows = [\n${Array.from({ length: 24_000 }, (_, at) => `  [${at}, "row ${at}"],`).join("\n")}\n];\n`;
+    expect(Math.min(work.length, table.length)).toBeGreaterThan(300_000);
+    const files = { "package.json": `{ "name": "steps", "main": "steps.js" }`, "steps.js": work, "table.js": table, "test/steps.js": work, "rows.json": JSON.stringify(table), "gigantic.js": functions(9000) };
+    const { index } = await buildCodebaseIndex(createMemorySource({ name: "steps", files }));
+    expect(index.files.map(({ path }) => path)).toEqual(["package.json", "steps.js"]);
+    expect(skipped(index)["too-large"]).toEqual(["gigantic.js", "rows.json", "table.js", "test/steps.js"]);
+    expect(index.entryPoints.map(({ file: at }) => index.files[at]!.path)).toEqual(["steps.js"]);
+    // Whoever sets a limit of their own means it.
+    expect((await buildCodebaseIndex(createMemorySource({ name: "steps", files }), { limits: { maxFileBytes: 200_000 } })).index.files.map(({ path }) => path)).toEqual(["package.json"]);
+  });
+
+  test("the code of others is not the project's, whatever its folder is called", async () => {
+    const read = async (files: Record<string, string>, subpath = "") => { const { index } = await buildCodebaseIndex(createMemorySource({ name: "acme", files, subpath })); return index.files.filter(({ category }) => category === "source").map(({ path }) => path); };
+    const own = { "LICENSE": "MIT\n", "src/run.c": "int run(int a) {\n  return a;\n}\n" };
+    const zip = "int zip(int a) {\n  return a;\n}\n";
+    expect(await read({ ...own, "deps/zip/COPYING": "BSD\n", "deps/zip/zip.c": zip, "deps/Makefile": "all:\n" })).toEqual(["src/run.c"]);
+    expect(await read({ ...own, "src/external/zip/LICENSE.txt": "BSD\n", "src/external/zip/zip.c": zip })).toEqual(["src/run.c"]);
+    // A project may keep a part of its own in such a folder, or a licence with each package.
+    expect(await read({ ...own, "deps/find.c": zip })).toEqual(["deps/find.c", "src/run.c"]);
+    expect(await read({ ...own, "libs/zip/LICENSE": "MIT\n", "libs/zip/zip.c": zip, "packages/deps/LICENSE": "MIT\n", "packages/deps/a/b.c": zip })).toEqual(["libs/zip/zip.c", "packages/deps/a/b.c", "src/run.c"]);
+    expect(await read({ ...own, "deps/zip/COPYING": "BSD\n", "deps/zip/zip.c": zip }, "deps/zip")).toEqual(["deps/zip/zip.c"]);
+    // What a tool writes to start an app on each system says nothing about the app.
+    const shell = { "app/linux/main.cc": "int main() {\n  return 0;\n}\n", "app/windows/runner/win32_window.cpp": zip };
+    expect(await read({ ...own, ...shell, "app/pubspec.yaml": "name: app\n" })).toEqual(["src/run.c"]);
+    expect(await read({ ...own, ...shell })).toEqual(["app/linux/main.cc", "app/windows/runner/win32_window.cpp", "src/run.c"]);
+  });
+
+  test("a script that nothing but its first line gives away is read, and a picture marked as a program is not", async () => {
+    const memory = createMemorySource({ name: "walk", files: { "walk": "#!/bin/sh\ngo() {\n  echo on\n}\ngo\n", "notes": "Buy bread.\n", "tests/lists the 0.2.x versions": "#!/bin/sh\necho ok\n" } });
+    // Git says of the second that it can be run too, as an old computer marked everything.
+    const { source, reads } = watched(memory, { listFiles: async (signal) => (await memory.listFiles(signal)).map((entry) => ({ ...entry, runs: true as const })) });
+    const { index } = await buildCodebaseIndex(source);
+    expect(index.files.map(({ path, language, category }) => `${category} ${language} ${path}`)).toEqual(["test shell tests/lists the 0.2.x versions", "source shell walk"]);
+    expect(skipped(index)).toEqual({ asset: ["notes"] });
+    expect(reads.sort()).toEqual(["notes", "tests/lists the 0.2.x versions", "walk"]);
+  });
+
+  test("the README is found where a project keeps it", async () => {
+    const [code, readme] = ["export const a = 1;\n", "# rows\n\nReads tables of rows from any file.\n"];
+    const found = async (files: Record<string, string>, links: string[] = []) => {
+      const memory = createMemorySource({ name: "rows", files });
+      const source = { ...memory, describe: (signal?: AbortSignal) => memory.describe(signal), readText: (path: string, signal?: AbortSignal) => memory.readText(path, signal), listFiles: async (signal?: AbortSignal) => [...await memory.listFiles(signal), ...links.map((path) => ({ path, size: 20, link: true as const }))] };
+      return (await buildCodebaseIndex(source)).index.readme?.path;
+    };
+    expect(await found({ "src/a.ts": code, ".github/README.md": readme })).toBe(".github/README.md");
+    expect(await found({ "src/a.ts": code, "docs/README.md": readme })).toBe("docs/README.md");
+    // The one at the top may only lead to the one of the package that the project is.
+    const packages = { "packages/rows/package.json": `{ "name": "rows" }`, "packages/rows/README.md": readme, "packages/rows/a.ts": code, "packages/tools/README.md": "# tools\n\nMends the rows of others.\n", "packages/tools/b.ts": code };
+    expect(await found(packages, ["README.md"])).toBe("packages/rows/README.md");
+    expect(await found(packages)).toBeUndefined();
+  });
+
   test("a folder called like build output is read when somebody wrote what is in it", async () => {
     const read = async (files: Record<string, string>, subpath = "") => (await buildCodebaseIndex(createMemorySource({ name: "odd", files, subpath }))).index.files.map(({ path }) => path);
     expect(await read({ "coverage/__init__.py": "from .control import run\n", "coverage/control.py": "def run():\n    return 1\n" })).toEqual(["coverage/__init__.py", "coverage/control.py"]);
@@ -218,9 +273,25 @@ describe("what files say about each other", () => {
     } }));
     expect(index.cycles.map((cycle) => named(index, cycle))).toEqual([["x.js", "y.js"]]);
     expect(file(index, "a.ts")).toMatchObject({ layer: 0, imports: [{ names: ["B"], loose: true }] });
+    expect(file(index, "a.ts").imports[0]).not.toHaveProperty("late");
     expect(file(index, "b.ts").layer).toBe(1);
-    expect(file(index, "c.py")).toMatchObject({ layer: 0, imports: [{ names: ["run"], loose: true }] });
+    expect(file(index, "c.py")).toMatchObject({ layer: 0, imports: [{ names: ["run"], loose: true, late: true }] });
     expect(file(index, "x.js").layer).toBe(file(index, "y.js").layer);
+  });
+
+  test("a program is followed into what it brings in only when it runs, but not into types", async () => {
+    const { index } = await buildCodebaseIndex(createMemorySource({ name: "tides", files: {
+      "tides/__init__.py": "", "tides/coast.py": `def high():\n    return 3\n`,
+      "tides/show.py": `from tides.__main__ import WIDTH\nfrom tides.coast import high\n\ndef show():\n    print("~" * WIDTH * high())\n`,
+      "tides/__main__.py": `WIDTH = 4\n\ndef main():\n    from tides.show import show\n    show()\n\nif __name__ == "__main__":\n    main()\n`,
+    } }));
+    expect(index.cycles).toEqual([]);
+    expect(index.hotPaths.map((path) => named(index, path.files))).toEqual([["tides/__main__.py", "tides/show.py", "tides/coast.py"]]);
+    const typed = await buildCodebaseIndex(createMemorySource({ name: "tides", files: {
+      "package.json": `{ "name": "tides", "bin": "main.ts" }`, "main.ts": `#!/usr/bin/env node\nimport type { Coast } from "./coast.js";\nimport { show } from "./show.js";\nshow({ name: "north" } satisfies Coast);\n`,
+      "coast.ts": `import { widest } from "./widest.js";\nexport interface Coast { name: string; }\nexport const all = () => widest();\n`, "widest.ts": `export const widest = () => 9;\n`, "show.ts": `export const show = (one: { name: string }) => console.log(one.name);\n`,
+    } }));
+    expect(typed.index.hotPaths.map((path) => named(typed.index, path.files))).toEqual([["main.ts", "show.ts"]]);
   });
 
   test("a barrel passes its importance on to the files behind it", async () => {
@@ -276,6 +347,90 @@ describe("what files say about each other", () => {
     expect(await entries(files)).toEqual(["exports ckit.c: What `ckit.h` declares is written here.", "exports ckit.h: Programs that use this library write `#include \"ckit.h\"`."]);
     // A program that happens to have such a header starts where it starts.
     expect((await entries({ ...files, "start.c": "#include \"ckit.h\"\n\nint main(void) {\n  return ckit_read(\"a\");\n}\n" })).map((entry) => entry.split(":")[0])).toEqual(["main-function start.c"]);
+  });
+
+  test("of the files behind a C header, its users start in the one that they call", async () => {
+    const work = (name: string) => `int ${name}(int a) {\n  int b = a;\n  b += 1;\n  b *= 2;\n  b -= 3;\n  b /= 4;\n  return b;\n}\n`;
+    const files = {
+      "include/pool.h": "int pool_open(int a);\nint pool_run(int a);\nint pool_first(int a);\nint pool_second(int a);\nint pool_third(int a);\n",
+      // This system has none of it, and that one has all of it in one file.
+      "src/none.c": `#include "pool.h"\n${["open", "run", "first", "second", "third"].map((name) => `int pool_${name}(int a) {\n  return -1;\n}\n`).join("\n")}`,
+      "src/win/all.c": `#include "pool.h"\n${["open", "run", "first", "second", "third"].map((name) => work(`pool_${name}`)).join("\n")}`,
+      "src/unix/files.c": `#include "pool.h"\n${["first", "second", "third"].map((name) => work(`pool_${name}`)).join("\n")}`,
+      "src/unix/core.c": `#include "pool.h"\n${["open", "run"].map((name) => work(`pool_${name}`)).join("\n")}`,
+      ...Object.fromEntries(["one", "two", "three"].map((name) => [`test/${name}.c`, `#include "pool.h"\n\nint test_${name}(void) {\n  return pool_run(pool_open(1));\n}\n`])),
+    };
+    const { index } = await buildCodebaseIndex(createMemorySource({ files, name: "libpool" }));
+    expect(index.entryPoints.map(({ file: at, reason }) => `${index.files[at]!.path}: ${reason}`)).toEqual([
+      "include/pool.h: Programs that use this library write `#include \"pool.h\"`.", "src/unix/core.c: `pool_open` and `pool_run`, which `pool.h` declares, are written here.",
+    ]);
+  });
+
+  test("a shelf of small C libraries is entered through the headers that its README lists", async () => {
+    const library = (name: string) => `// ${name}.h: one file, to be put into any program.\nint ${name}_run(int a);\n#ifdef ${name.toUpperCase()}_TRY\nint main(void) {\n  return ${name}_run(1);\n}\n#endif\n`;
+    const files = {
+      "README.md": "# shelf\n\nSmall libraries of one file each for C.\n\n* [zip.h](zip.h)\n* [sort.h](sort.h)\n* [draw.h](draw.h)\n",
+      "zip.h": library("zip"), "sort.h": library("sort"), "draw.h": library("draw"), "inner.h": library("inner"), "deprecated/shelf.h": library("shelf"),
+      "tests/draw.c": "#include \"../draw.h\"\n\nint test(void) {\n  return draw_run(1);\n}\n", "deprecated/try.c": "#include \"shelf.h\"\n\nint main(void) {\n  return shelf_run(1);\n}\n",
+    };
+    const { index } = await buildCodebaseIndex(createMemorySource({ files, name: "shelf" }));
+    expect(index.entryPoints.map(({ file: at, kind }) => `${kind} ${index.files[at]!.path}`)).toEqual(["exports draw.h", "exports sort.h", "exports zip.h"]);
+  });
+
+  test("a collection of scripts starts with the command that is named after it", async () => {
+    const entries = async (files: Record<string, string>, name = "walk") => { const { index } = await buildCodebaseIndex(createMemorySource({ files, name })); return index.entryPoints.map(({ file: at, name: called, reason }) => `${called} ${index.files[at]!.path}: ${reason}`); };
+    const script = "#!/bin/sh\ngo() {\n  echo on\n}\ngo\n";
+    // Its first command runs the others by how their names begin.
+    const files = { "libexec/walk": "#!/bin/sh\ncommand=\"$1\"\nexec \"walk-$command\" \"$@\"\n", "libexec/walk-down": script, "libexec/walk-up": script, "plugins/count/bin/walk-count": script };
+    const { index } = await buildCodebaseIndex(createMemorySource({ files, name: "walk" }));
+    expect(index.hotPaths[0]!.entry).toBe(0);
+    expect(named(index, index.hotPaths[0]!.files)[0]).toBe("libexec/walk");
+    expect(await entries(files)).toEqual(["walk libexec/walk: This file is the `walk` command.", "walk-count plugins/count/bin/walk-count: This file is the `walk-count` command."]);
+    expect(await entries({ "walk.sh": script, "install.sh": script, "completions/walk": script })).toEqual(["walk walk.sh: The script named after the project is where it starts.", "install install.sh: `install.sh` is run by hand or by a container to set things up."]);
+    // One without a name of its own is known by what the README does with it, unless that is a tool everybody has.
+    const readme = "# hills\n\nWalks over hills of folders.\n\n```sh\nstroll up\npip install stroll\n```\n";
+    expect(await entries({ "README.md": readme, "src/stroll": script, "src/pip": script }, "hills")).toEqual(["stroll src/stroll: The README runs this file as the `stroll` command."]);
+  });
+
+  test("a program that the README runs by its path is where to start, and preparing the project is not", async () => {
+    const program = "import model\n\nfor step in range(9):\n    model.learn(step)\n";
+    const files = { "README.md": "# tiny\n\nLearns to write from very little text.\n\n```sh\npython setup.py install\npython data/prepare.py\npython train.py --steps=9\npython train.py --steps=90\npython sample.py\n```\n", "train.py": program, "sample.py": program, "setup.py": "from setuptools import setup\nsetup(name=\"tiny\")\n", "model.py": "def learn(step):\n    return step\n", "data/prepare.py": "text = open(\"a.txt\").read()\n\nif __name__ == \"__main__\":\n    print(text)\n" };
+    const { index } = await buildCodebaseIndex(createMemorySource({ files, name: "tiny" }));
+    expect(index.entryPoints.slice(0, 2).map(({ file: at, kind, reason }) => `${kind} ${index.files[at]!.path}: ${reason}`)).toEqual([
+      "main-function train.py: The README runs this file with `python train.py --steps=9`.", "main-function sample.py: The README runs this file with `python sample.py`.",
+    ]);
+  });
+
+  test("among the programs of a project its server is the project, and its tools stand behind it", async () => {
+    const program = (header: string) => `#include "${header}"\n\nint main(void) {\n  return serve(1);\n}\n`;
+    const files = { "src/serve.h": "int serve(int a);\n", "src/serve.c": "#include \"serve.h\"\n\nint serve(int a) {\n  return a;\n}\n", "src/cli.c": program("serve.h"), "src/server.c": program("serve.h") };
+    const first = async (readme: string) => { const { index } = await buildCodebaseIndex(createMemorySource({ files: { ...files, "README.md": `# rows\n\nKeeps rows of data in memory for others.\n\n${readme}` }, name: "rows" })); return index.entryPoints.map(({ name }) => name); };
+    expect(await first("Start `rows-server`, then talk to it with `rows-cli`.\n")).toEqual(["rows-server", "rows-cli"]);
+    expect(await first("```sh\n./rows-cli\n```\n\n```sh\n./src/rows-server rows.conf\n./src/rows-server all.conf\n```\n")).toEqual(["rows-server", "rows-cli"]);
+  });
+
+  test("a library with a command of its own starts where the README shows it first", async () => {
+    const files = { "pyproject.toml": "[project]\nname = \"flagon\"\nversion = \"1.0\"\n\n[project.scripts]\nflagon = \"flagon.cli:main\"\n", "src/flagon/__init__.py": "from .app import Flagon as Flagon\n", "src/flagon/app.py": "class Flagon:\n    def pour(self):\n        return 1\n", "src/flagon/cli.py": "def main():\n    from .app import Flagon\n    return Flagon().pour()\n" };
+    const first = async (examples: string) => { const { index } = await buildCodebaseIndex(createMemorySource({ files: { ...files, "README.md": `# flagon\n\nflagon is a small frame for pages.\n\n${examples}` }, name: "flagon" })); return index.files[index.entryPoints[0]!.file]!.path; };
+    const [taken, run] = ["```python\nfrom flagon import Flagon\n```\n", "```sh\nflagon run\n```\n"];
+    expect(await first(taken + run)).toBe("src/flagon/__init__.py");
+    expect(await first(run + taken)).toBe("src/flagon/cli.py");
+  });
+
+  test("a library that names no start is entered through what its tests use most", async () => {
+    const type = (name: string, more = "") => `namespace Acme.Rows\n{\n    public class ${name}\n    {\n        public static int Read(int row)\n        {\n            return ${more || "row"};\n        }\n    }\n}\n`;
+    const files = {
+      "Src/Acme.Rows/Table.cs": type("Table", "Column.Read(row) + Cell.Read(row)"), "Src/Acme.Rows/Column.cs": type("Column", "Cell.Read(row)"), "Src/Acme.Rows/Cell.cs": type("Cell"),
+      ...Object.fromEntries(["One", "Two", "Three", "Four", "Five", "Six"].map((name) => [`Src/Acme.Rows.Tests/${name}.cs`, `using Acme.Rows;\n\nnamespace Acme.Rows.Tests\n{\n    public class ${name}\n    {\n        public int Reads()\n        {\n            return Column.Read(1);\n        }\n    }\n}\n`])),
+    };
+    const { index } = await buildCodebaseIndex(createMemorySource({ files, name: "Acme.Rows" }));
+    expect(index.entryPoints.map(({ file: at, name, reason }) => `${name} ${index.files[at]!.path}: ${reason}`)).toEqual(["Column Src/Acme.Rows/Column.cs: More of the tests use this file than any other."]);
+  });
+
+  test("a package that is kept from the public stands behind the one that is for others", async () => {
+    const member = (name: string, more: object = {}) => ({ [`packages/${name}/package.json`]: JSON.stringify({ name: `@rows/${name}`, main: "index.js", ...more }), [`packages/${name}/index.js`]: `export function ${name}(text) {\n  return text;\n}\n` });
+    const { index } = await buildCodebaseIndex(createMemorySource({ name: "table", files: { "package.json": `{ "name": "all", "private": true, "workspaces": ["packages/*"] }`, ...member("inner", { private: true, exports: "./index.js" }), ...member("reader") } }));
+    expect(index.entryPoints.map(({ name }) => name)).toEqual(["@rows/reader", "@rows/inner"]);
   });
 
   test("a Rust file with a `fn main` is a program only where Cargo builds one", async () => {
@@ -399,8 +554,8 @@ describe("characters nobody can see", () => {
 
 describe("the file graph", () => {
   const graphs = fc.integer({ min: 1, max: 12 }).chain((size) => fc.array(
-    fc.uniqueArray(fc.tuple(fc.nat(size - 1), fc.boolean()), { maxLength: 5, selector: ([to]) => to }), { minLength: size, maxLength: size },
-  ).map((rows): Graph => rows.map((row, at) => row.filter(([to]) => to !== at).map(([to, isLoose]) => ({ to, ...(isLoose ? { loose: true as const } : {}) })))));
+    fc.uniqueArray(fc.tuple(fc.nat(size - 1), fc.constantFrom("firm", "firm", "loose", "late")), { maxLength: 5, selector: ([to]) => to }), { minLength: size, maxLength: size },
+  ).map((rows): Graph => rows.map((row, at) => row.filter(([to]) => to !== at).map(([to, how]) => ({ to, ...(how === "firm" ? {} : { loose: true as const }), ...(how === "late" ? { late: true as const } : {}) })))));
 
   test("agrees with a plain search on groups, layers, cycles and paths", () => {
     fc.assert(fc.property(graphs, (graph) => {
@@ -413,17 +568,19 @@ describe("the file graph", () => {
       graph.forEach((edges, from) => { for (const { to, loose } of edges) if (!loose && of.get(from) !== of.get(to)) expect(layers[from]!).toBeGreaterThan(layers[to]!); });
       expect(cyclesOf(graph)).toHaveLength(groups.filter((group) => group.length > 1).length);
 
-      // What a file carries is what would be out of reach without it.
+      // What a file carries is what would be out of reach without it. Where a program starts, even what is brought in late is run.
       const weights = graph.map((_, at) => 1 + at * 7);
-      const without = (gone: number) => { const seen = new Set(gone === 0 ? [] : [0]); for (const at of seen) for (const { to, loose } of graph[at]!) if (!loose && to !== gone) seen.add(to); return seen; };
-      expect([...carriedFrom(graph, 0, weights)].sort(([a], [b]) => a - b)).toEqual([...reach[0]!].sort((a, b) => a - b).map((at) => { const left = without(at); return [at, [...reach[0]!].filter((file) => !left.has(file)).reduce((sum, file) => sum + weights[file]!, 0)]; }));
+      const without = (gone: number) => { const seen = new Set(gone === 0 ? [] : [0]); for (const at of seen) for (const { to, loose, late } of graph[at]!) if ((!loose || (at === 0 && late)) && to !== gone) seen.add(to); return seen; };
+      const all = without(-1);
+      expect([...distancesFrom(graph, 0).keys()].sort((a, b) => a - b)).toEqual([...all].sort((a, b) => a - b));
+      expect([...carriedFrom(graph, 0, weights)].sort(([a], [b]) => a - b)).toEqual([...all].sort((a, b) => a - b).map((at) => { const left = without(at); return [at, [...all].filter((file) => !left.has(file)).reduce((sum, file) => sum + weights[file]!, 0)]; }));
 
       const ranks = rankFiles(graph, graph.map(() => 1));
       expect(Math.abs(ranks.reduce((sum, rank) => sum + rank, 0) - 1_000_000)).toBeLessThanOrEqual(graph.length);
       for (const { files } of pathsFrom(graph, 0, ranks.map((rank) => Math.sqrt(rank) - 200), 3, 8)) {
         expect(files[0]).toBe(0);
         expect(new Set(files).size).toBe(files.length);
-        files.slice(1).forEach((to, step) => expect(graph[files[step]!]!.some((edge) => edge.to === to && !edge.loose)).toBe(true));
+        files.slice(1).forEach((to, step) => expect(graph[files[step]!]!.some((edge) => edge.to === to && (!edge.loose || (step === 0 && edge.late === true)))).toBe(true));
       }
     }), { numRuns: 500 });
   });

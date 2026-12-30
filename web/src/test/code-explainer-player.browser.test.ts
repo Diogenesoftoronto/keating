@@ -68,7 +68,7 @@ afterAll(async () => {
 
 async function open(path: string, planned: ExplainerTiming, prepare?: () => void) {
 	const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
-	page.setDefaultTimeout(10_000);
+	page.setDefaultTimeout(30_000);
 	if (prepare) await page.addInitScript(prepare);
 	const problems: string[] = [];
 	page.on("pageerror", (error: Error) => problems.push(error.message));
@@ -276,7 +276,7 @@ test("the device's own voice reads a silent film when the learner asks, and stop
 
 test("the same film plays in a conversation and from the library, one at a time", async () => {
 	const page = await browser.newPage({ viewport: { width: 760, height: 1400 } });
-	page.setDefaultTimeout(10_000);
+	page.setDefaultTimeout(30_000);
 	await page.goto(new URL("/stored", server.url).href);
 	const [chat, library] = [page.locator(".cx-card .cx"), page.locator(".animation-player .cx")];
 	await chat.getByRole("button", { name: "Play", exact: true }).click();

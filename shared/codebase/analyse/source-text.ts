@@ -28,6 +28,8 @@ export interface ImportFact {
   typeOnly?: true;
   /** Set when the import waits until a function runs. */
   deferred?: true;
+  /** Set when the file is started as a program of its own, which shares no names with the one that starts it. */
+  runs?: true;
   /** How the target is named, which decides how it is resolved. */
   form: "module" | "path" | "name" | "wildcard";
 }

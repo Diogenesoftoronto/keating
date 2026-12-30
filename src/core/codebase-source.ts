@@ -123,7 +123,7 @@ function commitOf(repository: GitRepository, commit: string, ref: string) {
       const [, mode, blob, size, path] = /^(\d+) \w+ (\w+) +(\d+|-)\t(.*)$/s.exec(row) ?? [];
       if (!isSafeRepoPath(path)) return [];
       // 120000 is a symbolic link and 160000 a submodule.
-      return [[path, { path, size: Number(size) || 0, blob, ...(mode === "120000" || mode === "160000" ? { link: true as const } : {}) }]];
+      return [[path, { path, size: Number(size) || 0, blob, ...(mode === "120000" || mode === "160000" ? { link: true as const } : {}), ...(mode === "100755" ? { runs: true as const } : {}) }]];
     }));
   })();
   return {
@@ -263,9 +263,12 @@ async function listTracked({ run, prefix }: GitRepository, top: string): Promise
     const file = await lstat(join(top, path)).catch(() => null);
     if (!file) return [];
     // What git lists as a file and is a folder here is a submodule.
-    return [file.isFile() ? { path, size: file.size } : { path, size: 0, link: true }];
+    return [file.isFile() ? { path, size: file.size, ...canRun(file.mode) } : { path, size: 0, link: true }];
   })).flat();
 }
+
+/** Git keeps of the rights to a file only whether its owner may run it. */
+const canRun = (mode: number): Pick<RepoFileEntry, "runs"> => mode & 0o100 ? { runs: true } : {};
 
 const tooMany = (folder: string) => new RepoSourceError({ code: "too_large" }, `${folder} holds more than ${MOST_FILES.toLocaleString("en-GB")} files. Choose a folder inside it.`);
 
@@ -285,7 +288,7 @@ async function walk(top: string): Promise<RepoFileEntry[]> {
       else if (entry.isFile()) files.push(path);
       else if (entry.isSymbolicLink()) found.push({ path, size: 0, link: true });
     }
-    found.push(...(await inGroups(files, async (path) => ({ path, size: (await lstat(join(top, path)).catch(() => null))?.size ?? 0 }))));
+    found.push(...(await inGroups(files, async (path) => { const file = await lstat(join(top, path)).catch(() => null); return { path, size: file?.size ?? 0, ...canRun(file?.mode ?? 0) }; })));
     if (found.length > MOST_FILES) throw tooMany(top);
     for (const path of inner) await visit(path, ignores);
   };

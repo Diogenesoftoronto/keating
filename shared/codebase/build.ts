@@ -2,7 +2,7 @@
 import { analyseText, type Analysis } from "./analyse/index.js";
 import { describingParagraph, markdownHeadings, openingParagraph, restructuredHeadings } from "./analyse/markdown.js";
 import { clip } from "./analyse/source-text.js";
-import { baseName, classifyPath, directoryOf, homeOf, isExamplePath, looksBinary, looksGenerated } from "./classify.js";
+import { baseName, classifyPath, directoryOf, homeOf, isExamplePath, isHelperPath, looksBinary, looksGenerated } from "./classify.js";
 import { findEntryPoints } from "./entry-points.js";
 import { cyclesOf, layersOf, pathsFrom, rankFiles } from "./graph.js";
 import { compareText, normaliseNewlines, shortHash, utf8Length } from "./hash.js";
@@ -11,6 +11,7 @@ import { linkFiles, type LinkFile } from "./link.js";
 import { readManifest, type Manifest } from "./manifest.js";
 import { clusterModules } from "./modules.js";
 import { keepAnalyses } from "./project.js";
+import { ownPackage, plainName } from "./readme.js";
 import { createResolver, isStandardLibrary, type Resolver } from "./resolve.js";
 import { Budget, DEFAULT_LIMITS, SkipLog, triage, type Candidate } from "./select.js";
 import { RepoSourceError, type RepoDescription, type RepoFileEntry, type RepoSource } from "./source.js";
@@ -99,7 +100,14 @@ export async function buildCodebaseIndex(source: RepoSource, options: BuildIndex
       const text = read.get(candidate.path);
       if (text === undefined) { skipped.add("unreadable", candidate); continue; }
       if (looksBinary(text)) { skipped.add("binary", candidate); continue; }
-      if (looksGenerated(text, candidate.category === "docs")) { skipped.add("generated", candidate); continue; }
+      if (candidate.needsShebang && !text.startsWith("#!")) { skipped.add("asset", candidate); continue; }
+      // A README put together by a script still says what the project is.
+      if (looksGenerated(text, candidate.category === "docs") && !isTopReadme(candidate.path, subpath)) { skipped.add("generated", candidate); continue; }
+      if (candidate.isLong) {
+        const analysis = analyseText(candidate.path, normaliseNewlines(text));
+        if (isTable(analysis)) { skipped.add("too-large", candidate); continue; }
+        analyses.set(candidate.path, analysis);
+      }
       texts.set(candidate.path, normaliseNewlines(text));
       kept.set(candidate.path, candidate);
     }
@@ -156,7 +164,8 @@ export async function buildCodebaseIndex(source: RepoSource, options: BuildIndex
   const layers = layersOf(edges);
   const read = (path: string) => texts.get(path);
   const { of, modules } = clusterModules({ files, links, ranks, manifests, resolver, repoName: repository.name, home, read });
-  const readme = describeReadme(texts, subpath, repository.name);
+  const readmePath = findReadme(texts, entries, manifests, repository);
+  const readme = readmePath === null ? null : describeReadme(readmePath, texts.get(readmePath)!, repository.name, ownPackage(manifests, repository)?.description ?? "");
   const entryPoints = findEntryPoints({ files, graph: edges, reaches: links.reaches, resolver, manifests, repoName: repository.name, readme: readme ? texts.get(readme.path)! : "" });
   const cycles = cyclesOf(edges);
   await breathe();
@@ -210,6 +219,8 @@ export async function buildCodebaseIndex(source: RepoSource, options: BuildIndex
 }
 
 const isPlain = (text: string) => !/[\u0000-\u001f\u007f]/.test(text);
+/** A list of values as long as a program, such as icons or the letters of a font, has hardly a function in it. */
+const isTable = ({ facts, code }: Analysis) => facts.symbols.filter(({ kind }) => kind === "function" || kind === "method" || kind === "class").length * 400 < code;
 
 /** Read files side by side, in no particular order. A file that cannot be read is left out; a host that cannot be reached stops everything. */
 async function readAll(source: RepoSource, wanted: readonly Candidate[], known: ReadonlyMap<string, string> | undefined, signal: AbortSignal | undefined, done: (candidate: Candidate) => void): Promise<Map<string, string>> {
@@ -239,17 +250,35 @@ async function readAll(source: RepoSource, wanted: readonly Candidate[], known: 
 
 const atTop = (path: string, subpath: string) => directoryOf(path) === subpath;
 
-function describeReadme(texts: ReadonlyMap<string, string>, subpath: string, name: string): CodebaseIndex["readme"] {
+const README = /^readme(?:\.\w+)*$/i;
+const isTopReadme = (path: string, subpath: string) => atTop(path, subpath) && README.test(baseName(path));
+
+/**
+ * The README that speaks for the project: the one at the top, or else in one of
+ * the two folders where forges look for it too. When the one at the top is only a
+ * link, it leads to that of the package with the project's name.
+ */
+function findReadme(texts: ReadonlyMap<string, string>, entries: readonly RepoFileEntry[], manifests: readonly Manifest[], { name, subpath }: RepoDescription): string | null {
   const order = ["readme.md", "readme.markdown", "readme.rst", "readme.adoc", "readme.txt", "readme"];
   const rank = (path: string) => { const at = order.indexOf(baseName(path).toLowerCase()); return at < 0 ? order.length : at; };
-  const path = [...texts.keys()].filter((one) => atTop(one, subpath) && /^readme(?:\.\w+)*$/i.test(baseName(one)) && classifyPath(one).category === "docs").sort((a, b) => rank(a) - rank(b) || compareText(a, b))[0];
-  if (path === undefined) return null;
-  const text = texts.get(path)!;
+  const all = [...texts.keys()].filter((path) => README.test(baseName(path)) && classifyPath(path).category === "docs").sort((a, b) => rank(a) - rank(b) || compareText(a, b));
+  const isNamesake = (one: string | null) => one !== null && plainName(one) === plainName(name);
+  const folders = entries.some(({ path, link }) => link && isTopReadme(path, subpath))
+    ? [...manifests.filter((manifest) => isNamesake(manifest.name)).map(({ dir }) => dir), ...all.map(directoryOf).filter((folder) => isNamesake(folder))].sort((a, b) => a.split("/").length - b.split("/").length || compareText(a, b)) : [];
+  for (const folder of [subpath, ...folders, ...[".github", "docs"].map((one) => subpath ? `${subpath}/${one}` : one)]) {
+    const found = all.find((path) => directoryOf(path) === folder);
+    if (found) return found;
+  }
+  return null;
+}
+
+/** What it says the project is. `description` is what the project's package says, which a README often repeats. */
+function describeReadme(path: string, text: string, name: string, description: string): CodebaseIndex["readme"] {
   const headings = /\.rst$/i.test(path) ? restructuredHeadings(text) : markdownHeadings(text);
   const [first] = headings;
   // A title opens the document. A first heading further down only names a section.
   const isTitle = first?.level === 1 && !openingParagraph(text.split("\n").slice(0, first.line - 1).join("\n"));
-  return { path, title: clip(isTitle ? first.title : name, 200), summary: clip(describingParagraph(text), 400) };
+  return { path, title: clip(isTitle ? first.title : name, 200), summary: clip(describingParagraph(text, name, description), 400) };
 }
 
 function findLicense(texts: ReadonlyMap<string, string>, subpath: string): CodebaseIndex["license"] {
@@ -288,9 +317,10 @@ function findHotPaths(files: readonly LinkFile[], edges: ReadonlyArray<readonly 
     return (Math.sqrt(ranks[at]!) + 0.7 * Math.sqrt(reach[at]!)) * (0.3 + 0.7 * Math.min(1, analysis.code / 250)) * share - cost;
   });
   const found = entryPoints.slice(0, MAX_PATHS).flatMap(({ file }, entry) => entry > 0 && !isMain[file] ? [] : pathsFrom(edges, file, worth, 3, 8).map((path) => ({ entry, ...path })));
-  // An entry that hands over to a framework leads nowhere by itself; then the best path starts at the next one.
-  const best = Math.max(...found.map(({ score }) => score));
-  const main = Math.max(0, found.findIndex(({ score }) => score >= best * 0.7));
+  // An entry that hands over to a framework leads nowhere by itself; then the best path starts at the next one. A tool beside the project shows less of it than the project's own start.
+  const weight = found.map(({ entry, score }) => score > 0 && isHelperPath(files[entryPoints[entry]!.file]!.path) ? score / 2 : score);
+  const best = Math.max(...weight);
+  const main = Math.max(0, weight.findIndex((value) => value >= best * 0.7));
   return [...found.slice(main, main + 1), ...found.slice(0, main), ...found.slice(main + 1)].slice(0, MAX_PATHS).map(({ entry, files: chain }) => ({ entry, files: chain }));
 }
 

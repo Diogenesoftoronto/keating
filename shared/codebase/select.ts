@@ -1,5 +1,5 @@
 /** Decides which files are worth reading, and in what order when a repository is larger than the budget. */
-import { baseName, classifyPath, directoryOf, isExamplePath, isOutputRoot } from "./classify.js";
+import { ANALYSED_LANGUAGES, baseName, classifyPath, directoryOf, isExamplePath, isHelperPath, isOutputRoot, isPageLanguage } from "./classify.js";
 import { compareText } from "./hash.js";
 import type { RepoFileEntry } from "./source.js";
 import { ANALYSED_CATEGORIES, SKIP_REASONS, type AnalysedCategory, type IndexLimits, type SkippedGroup, type SkipReason } from "./types.js";
@@ -7,15 +7,23 @@ import { ANALYSED_CATEGORIES, SKIP_REASONS, type AnalysedCategory, type IndexLim
 /**
  * 1,500 files is about where a browser can fetch and analyse a repository in
  * under a minute, and more than a learner can take in. Hand-written files stay
- * well below 300 KB; larger ones are data or bundles.
+ * well below 300 KB; larger ones are data or bundles, but for a few that hold
+ * the work of a whole project, see `LONG`.
  */
 export const DEFAULT_LIMITS: Readonly<IndexLimits> = { maxFiles: 1500, maxFileBytes: 300_000, maxTotalBytes: 30_000_000, maxIndexBytes: 1_500_000 };
+
+/** Some projects keep their main work in a few very long files, as `imgui.cpp` and `lodash.js` are. Up to this many are read, each up to this size. */
+const LONG = { files: 8, bytes: 1_048_576 };
 
 export interface Candidate {
   path: string;
   size: number;
   blob?: string;
   category: AnalysedCategory;
+  /** Read in spite of its size, because it may be the main work of the project. It has to be code, and not a table of data. */
+  isLong?: true;
+  /** Nothing but the mark that it can be run says that this is a script. Its first line has to say so too. */
+  needsShebang?: true;
 }
 
 const MAX_SKIPPED_PATHS = 40;
@@ -54,20 +62,60 @@ function writtenFolders(entries: readonly RepoFileEntry[]): Set<string> {
   return new Set([...inside].filter(([, paths]) => !paths.some((path) => OUTPUT.test(path) || (/\.[cm]?jsx?$/.test(path) && stems.has(baseName(path).replace(/\.\w+$/, ""))))).map(([top]) => top));
 }
 
+/** Names of a folder for the code of others that a project may also give to a part of its own. */
+const BORROWED = /^(?:deps|extern(?:al)?|contrib|submodules|subprojects)$/i;
+const LICENCE = /^(?:licen[cs]e|copying|copyright|unlicense)(?:[.-][\w.-]*)?$/i;
+/** What `flutter create` writes into an app for each system it can run on. */
+const APP_SHELL = /^(.*?)(?:linux\/(?:main\.cc|my_application\.(?:cc|h))|(?:linux|windows|macos|ios)\/(?:flutter|runner(?:tests)?)\/.*)$/i;
+
+/** The folders with such a name that hold somebody else's licence further down. A project puts its own at the top, or beside each package. */
+function borrowedFolders(entries: readonly RepoFileEntry[], subpath: string): string[] {
+  const found = new Set<string>();
+  for (const { path } of entries) {
+    if (!LICENCE.test(baseName(path))) continue;
+    const steps = path.split("/");
+    const at = steps.findIndex((step, position) => position < steps.length - 2 && (BORROWED.test(step) || (/^libs?$/i.test(step) && isExamplePath(steps.slice(0, position + 1).join("/")))));
+    if (at >= 0 && steps.slice(0, at).every((step) => !/^(?:packages|crates|apps|modules)$/i.test(step))) found.add(steps.slice(0, at + 1).join("/"));
+  }
+  return [...found].filter((folder) => !subpath || !`${subpath}/`.startsWith(`${folder}/`));
+}
+
+/** The very long files that are worth a look: code that can be taken apart, of the project itself, and those nearest to the top. */
+function longFiles(entries: readonly Candidate[]): Set<string> {
+  const isCode = ({ path, size, category, needsShebang }: Candidate) => {
+    const { language } = classifyPath(path);
+    const isAnalysed = language === null ? needsShebang === true : (ANALYSED_LANGUAGES as readonly string[]).includes(language) && !isPageLanguage(language);
+    return category === "source" && size <= LONG.bytes && isAnalysed && !/\.d\.[cm]?ts$/.test(path) && !isExamplePath(path) && !isHelperPath(path);
+  };
+  const depth = ({ path }: Candidate) => path.split("/").length;
+  return new Set(entries.filter(isCode).sort((a, b) => depth(a) - depth(b) || b.size - a.size || compareText(a.path, b.path)).slice(0, LONG.files).map(({ path }) => path));
+}
+
 /** Sort the listing into files to consider and files never read, by path. */
 export function triage(entries: readonly RepoFileEntry[], limits: IndexLimits, skipped: SkipLog, subpath = ""): Candidate[] {
   const candidates: Candidate[] = [];
   const written = writtenFolders(entries);
   if (subpath) written.add(subpath.split("/")[0]!);
-  for (const { path, size, blob, link } of [...entries].sort((a, b) => compareText(a.path, b.path))) {
+  const borrowed = borrowedFolders(entries, subpath);
+  const flutter = new Set(entries.flatMap(({ path }) => baseName(path) === "pubspec.yaml" ? [path.slice(0, -"pubspec.yaml".length)] : []));
+  for (const { path, size, blob, link, runs } of [...entries].sort((a, b) => compareText(a.path, b.path))) {
     if (link) { skipped.add("link", { path, size }); continue; }
     const top = path.slice(0, Math.max(0, path.indexOf("/")));
-    const { category } = classifyPath(isOutputRoot(top) && written.has(top) ? `src${path.slice(top.length)}` : path);
+    const named = isOutputRoot(top) && written.has(top) ? `src${path.slice(top.length)}` : path;
+    const { category } = classifyPath(named, runs);
     if (!(ANALYSED_CATEGORIES as readonly string[]).includes(category)) { skipped.add(category as SkipReason, { path, size }); continue; }
-    if (size > limits.maxFileBytes) { skipped.add("too-large", { path, size }); continue; }
-    candidates.push({ path, size, ...(blob ? { blob } : {}), category: category as AnalysedCategory });
+    if (borrowed.some((folder) => path.startsWith(`${folder}/`))) { skipped.add("vendored", { path, size }); continue; }
+    if (flutter.size && flutter.has(APP_SHELL.exec(path)?.[1] ?? "\0")) { skipped.add("generated", { path, size }); continue; }
+    candidates.push({ path, size, ...(blob ? { blob } : {}), category: category as AnalysedCategory, ...(runs && classifyPath(named).category === "asset" ? { needsShebang: true as const } : {}) });
   }
-  return candidates;
+  const isLarge = ({ size }: Candidate) => size > limits.maxFileBytes;
+  const long = limits.maxFileBytes < DEFAULT_LIMITS.maxFileBytes ? new Set<string>() : longFiles(candidates.filter(isLarge));
+  return candidates.flatMap((candidate) => {
+    if (!isLarge(candidate)) return [candidate];
+    if (long.has(candidate.path)) return [{ ...candidate, isLong: true as const }];
+    skipped.add("too-large", candidate);
+    return [];
+  });
 }
 
 const MANIFEST = /(?:^|\/)(?:package\.json|cargo\.toml|go\.mod|pyproject\.toml|setup\.(?:py|cfg)|pom\.xml|(?:settings|build)\.gradle(?:\.kts)?|composer\.json|package\.swift|[^/]+\.(?:gemspec|csproj)|[jt]sconfig(?:\.\w+)?\.json)$/i;

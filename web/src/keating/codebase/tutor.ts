@@ -1,5 +1,5 @@
 import type { AgentTool } from "@earendil-works/pi-agent-core";
-import { changeName, searchCodebase, titleOf, type AtlasNode, type CodebaseIndex, type CodebaseTour, type QuestionBank, type QuestionKind } from "../../../../shared/codebase/index.js";
+import { aboutOf, changeName, searchCodebase, titleOf, type AtlasNode, type CodebaseIndex, type CodebaseTour, type QuestionBank, type QuestionKind } from "../../../../shared/codebase/index.js";
 import { createTool } from "../browser-tools/shared";
 import type { CodebaseView } from "./address";
 import type { CourseSight } from "./course-place";
@@ -95,9 +95,10 @@ const quoted = (words: string) => words.replace(/\s+/g, " ").replace(/<(?=\/?sou
 export function repositoryMap(index: CodebaseIndex, tour: CodebaseTour, taught?: Pick<CodebaseTour, "stops">): string {
 	const { stops } = taught?.stops.length ? taught : tour;
 	const { modules, files, entryPoints, readme, dependencies } = index;
+	const about = aboutOf(index);
 	const named = [...modules].sort((a, b) => b.layer - a.layer || b.lines - a.lines);
 	return [
-		readme && `README, as its authors wrote it: "${quoted(`${readme.title}. ${readme.summary}`)}"`,
+		readme?.summary ? `README, as its authors wrote it: "${quoted(`${readme.title}. ${readme.summary}`)}"` : about && `What its package says of itself: "${quoted(about)}"`,
 		entryPoints.length && `Where it starts: ${entryPoints.slice(0, 6).map((entry) => `${files[entry.file]!.path}${entry.line ? `:${entry.line}` : ""} (${entry.reason})`).join("; ")}`,
 		listing("Modules, the ones that use others first:", named.map((module) => `- ${module.path} (${module.files} files): ${quoted(module.purpose)}`), named.map((module) => `- ${module.path}`), MAP_CHARACTERS * 0.55),
 		listing(taught?.stops.length ? "Places the course reads, in order:" : "Places to read first, in order:", stops.map((stop, position) => `${position + 1}. ${quoted(stop.title)} [${stop.path}:${stop.startLine}-${stop.endLine}]`), stops.map((stop, position) => `${position + 1}. ${quoted(stop.title)}`), MAP_CHARACTERS * 0.35),

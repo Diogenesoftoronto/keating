@@ -3,7 +3,7 @@
  * that match some words, or the lines of a file. Only repositories that were
  * opened here can be asked about, and what comes back is quoted material.
  */
-import { plainText, searchCodebase, type BuiltIndex } from "../../shared/codebase/index.js";
+import { aboutOf, plainText, searchCodebase, type BuiltIndex } from "../../shared/codebase/index.js";
 import { listCodebaseRecords } from "./codebase-record.js";
 import { explain, findPlace, read, type ReadingTools } from "./codebase.js";
 
@@ -58,6 +58,6 @@ export async function lookUpCode(cwd: string, { repository, query, path, startLi
     const found = searchCodebase(index, query, { files, limit: MOST_PLACES });
     return found.length ? `${head}\n${found.map((one) => `${one.path}:${one.startLine}-${one.endLine}${one.symbol ? ` ${one.symbol}` : ""}  ${plainText(one.preview).trim()}`).join("\n")}` : `Nothing in ${record.title} matches ${query}.`;
   }
-  return `${head}\n${[index.readme?.summary, `Where it starts: ${index.entryPoints.slice(0, 5).map(({ file, line, reason }) => `${index.files[file]!.path}${line ? `:${line}` : ""} (${reason})`).join("; ")}`,
+  return `${head}\n${[aboutOf(index), `Where it starts: ${index.entryPoints.slice(0, 5).map(({ file, line, reason }) => `${index.files[file]!.path}${line ? `:${line}` : ""} (${reason})`).join("; ")}`,
     `Its parts:\n${index.modules.filter(({ kind }) => kind === "source").slice(0, 20).map((module) => `- ${module.path} (${module.files} files): ${module.purpose}`).join("\n")}`].filter(Boolean).join("\n")}`;
 }

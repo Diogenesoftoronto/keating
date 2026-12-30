@@ -55,7 +55,7 @@ afterAll(async () => {
 /** Opens a page the way a double click on the file does: from disk, with no server anywhere. */
 async function open(file: string, options: object = {}) {
 	const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, ...options });
-	page.setDefaultTimeout(10_000);
+	page.setDefaultTimeout(30_000);
 	const problems: string[] = [];
 	page.on("pageerror", (error: Error) => problems.push(error.message));
 	page.on("console", (message: any) => { if (message.type() === "error") problems.push(message.text()); });

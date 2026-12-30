@@ -6,9 +6,13 @@ export interface GraphEdge {
   reference?: true;
   /** Says nothing about which side comes first, so only `rankFiles` follows it. */
   loose?: true;
+  /** Loose because the import waits until a function runs. */
+  late?: true;
 }
 
 const isFirm = (edge: GraphEdge) => !edge.loose;
+/** Whether the program goes along it that starts in `start`. What this file brings in only when it runs counts too, because it does run. */
+const isTaken = (edge: GraphEdge, from: number, start: number) => !edge.loose || (from === start && edge.late === true);
 
 export type Graph = ReadonlyArray<ReadonlyArray<GraphEdge>>;
 
@@ -103,7 +107,7 @@ export function cyclesOf(graph: Graph): number[][] {
 /** Every file reachable from `from`, with its distance. */
 export function distancesFrom(graph: Graph, from: number): Map<number, number> {
   const distance = new Map([[from, 0]]);
-  for (const at of distance.keys()) for (const { to, loose } of graph[at]!) if (!loose && !distance.has(to)) distance.set(to, distance.get(at)! + 1);
+  for (const at of distance.keys()) for (const edge of graph[at]!) if (isTaken(edge, at, from) && !distance.has(edge.to)) distance.set(edge.to, distance.get(at)! + 1);
   return distance;
 }
 
@@ -113,7 +117,7 @@ export function distancesFrom(graph: Graph, from: number): Map<number, number> {
  * way Cooper, Harvey and Kennedy describe.
  */
 export function carriedFrom(graph: Graph, from: number, weights: readonly number[]): Map<number, number> {
-  const onwards = (at: number): number[] => graph[at]!.filter(isFirm).map(({ to }) => to);
+  const onwards = (at: number): number[] => graph[at]!.filter((edge) => isTaken(edge, at, from)).map(({ to }) => to);
   const finished: number[] = [];
   const seen = new Set([from]);
   const open = [{ at: from, ways: onwards(from), next: 0 }];
@@ -163,7 +167,7 @@ const WAYS = 12;
  * for files that would only stretch a path. A path never visits a file twice.
  */
 export function pathsFrom(graph: Graph, from: number, worth: readonly number[], limit: number, longest: number): WeighedPath[] {
-  const onwards = (at: number): number[] => [...new Set(graph[at]!.filter(isFirm).map(({ to }) => to))].filter((to) => Number.isFinite(worth[to]!));
+  const onwards = (at: number): number[] => [...new Set(graph[at]!.filter((edge) => isTaken(edge, at, from)).map(({ to }) => to))].filter((to) => Number.isFinite(worth[to]!));
   const inOrder = (a: WeighedPath, b: WeighedPath): number => {
     if (a.score !== b.score) return b.score - a.score;
     const at = a.files.findIndex((file, step) => file !== b.files[step]);

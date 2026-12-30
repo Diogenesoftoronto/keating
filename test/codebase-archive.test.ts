@@ -82,6 +82,12 @@ describe("reading an archive", () => {
     expect([...held.keys()]).toEqual(["lib/deep/a.ts"]);
   });
 
+  test("says which files may be run, and keeps those that have no ending", async () => {
+    const { files, held } = await read([{ name: "bin/tides", body: "#!/bin/sh\necho high\n", runs: true }, { name: "data/tides", body: "3 5 8\n" }, { name: "src/main.c", body: "int main(void) { return 0; }\n", runs: true }]);
+    expect(files).toEqual([{ path: "bin/tides", size: 20, runs: true }, { path: "data/tides", size: 6 }, { path: "src/main.c", size: 29, runs: true }]);
+    expect([...held.keys()].sort()).toEqual(["bin/tides", "src/main.c"]);
+  });
+
   test("lists pictures, lockfiles and files with a NUL without keeping them in memory", async () => {
     const { files, held } = await read([
       { name: "logo.png", body: "PNG" }, { name: "Cargo.lock", body: "[[package]]\n" }, { name: "node_modules/x/index.js", body: "x" },

@@ -1,6 +1,6 @@
 /** A tour, a set of questions and a change as Markdown, to read anywhere. Text that came from a repository is never taken for Markdown. */
 import {
-  asShown, languageOfPath, plainText,
+  aboutOf, asShown, languageOfPath, plainText,
   type ChangeWalkthrough, type Citation, type CodebaseIndex, type CodebaseQuestion, type CodebaseTour, type QuestionBank, type QuestionCode, type QuestionQuote,
 } from "../../shared/codebase/index.js";
 import { nameWords, type ChangeReason } from "./codebase-why.js";
@@ -62,7 +62,7 @@ export const page = (parts: ReadonlyArray<string | false | null | undefined>) =>
 export function tourToMarkdown(tour: CodebaseTour, index: CodebaseIndex, options: PageOptions): string {
   const { repo } = index;
   const order = new Map(tour.stops.map(({ id }, at) => [id, at + 1]));
-  const what = index.readme?.summary;
+  const what = aboutOf(index);
   return page([
     `# A tour of ${repo.subpath ? `${code(repo.subpath)} in ` : ""}${code(repo.name)}`,
     what && prose(what),

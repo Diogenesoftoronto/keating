@@ -149,7 +149,7 @@
         "heading": "What is read, and what stays on your device",
         "bullets": [
           "Keating opens public repositories only. Your browser asks GitHub, Tangled or Radicle for the files itself. They do not pass through a Keating server.",
-          "It reads at most 1,500 files, the most important first. It leaves out generated files, lock files, libraries that were copied in, images, and files over 300 KB.",
+          "It reads at most 1,500 files, the most important first. It leaves out generated files, lock files, libraries that were copied in, images, and most files over 300 KB.",
           "The copy of the code, your answers and your place in the course are kept in this browser. They are not part of your account, and you do not find them on another device.",
           "The twelve repositories that you opened last keep their code here. An older one is fetched again when you open it, and your answers are still there.",
           "When you ask Keating, your question and the code it looks up go to the model that you chose.",

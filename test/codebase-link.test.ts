@@ -6,10 +6,10 @@ import { readManifest } from "../shared/codebase/manifest.js";
 import { createResolver } from "../shared/codebase/resolve.js";
 import type { AnalysedCategory } from "../shared/codebase/types.js";
 
-/** Link a small repository and write each edge as "from -> to: names", with `~` for a use without an import. */
-function link(repository: Record<string, string>) {
+/** Link a small repository and write each edge as "from -> to: names", with `~` for a use without an import. `scripts` may be run, as the forge says. */
+function link(repository: Record<string, string>, scripts: readonly string[] = []) {
   const paths = Object.keys(repository).sort();
-  const files: LinkFile[] = paths.map((path) => ({ path, category: classifyPath(path).category as AnalysedCategory, analysis: analyseText(path, repository[path]!) }));
+  const files: LinkFile[] = paths.map((path) => ({ path, category: classifyPath(path, scripts.includes(path)).category as AnalysedCategory, analysis: analyseText(path, repository[path]!) }));
   const resolver = createResolver({
     paths, read: (path) => repository[path],
     manifests: paths.flatMap((path) => readManifest(path, repository[path]!) ?? []),
@@ -193,5 +193,25 @@ test("Shell: sourced files, scripts that are run, and functions only where a com
     "bin/start-all.sh": `#!/bin/sh\necho start`,
     "lib/log.sh": `say_hello() { echo hello; }\nstart() { :; }`,
   });
-  expect(edges).toEqual(["bin/run.sh -> lib/log.sh: say_hello", "bin/run.sh ~ bin/start-all.sh"]);
+  expect(edges).toEqual(["bin/run.sh -> lib/log.sh: say_hello", "bin/run.sh -> bin/start-all.sh"]);
+});
+
+test("Shell: a script leads to those it starts, also to all of which it runs the one it is asked for", () => {
+  const { edges, unresolved } = link({
+    // Only what is read into the script shares its functions. What it starts keeps its own.
+    "src/walk": `#!/bin/sh\nhere="$(dirname "$0")"\nroot="$("$here/find-root")"\n. "$here/lib/say"\nsay_it "$root"\n"$here/walk-$1" "$@"\npython3 "$here/tools/count.py"\n"$here/not-there/at-all"\n`,
+    "src/find-root": `#!/bin/sh\nsay_it() { :; }\npwd\n`,
+    "src/lib/say": `#!/bin/sh\nsay_it() { echo "$1"; }\n`,
+    "src/walk-home": `#!/bin/sh\nsay_it() { :; }\ncd\n`,
+    "src/walk-on": `#!/bin/sh\necho on\n`,
+    "src/walk-notes.md": "# Notes\n",
+    "src/tools/count.py": "print(1)\n",
+    // As many of them lie in another folder, but those beside the script are meant.
+    "old/walk-away": `#!/bin/sh\necho away\n`, "old/walk-back": `#!/bin/sh\necho back\n`, "old/walk-in": `#!/bin/sh\necho in\n`,
+  }, ["src/walk", "src/find-root", "src/lib/say", "src/walk-home", "src/walk-on", "old/walk-away", "old/walk-back", "old/walk-in"]);
+  expect(edges).toEqual(["src/walk -> src/find-root", "src/walk -> src/lib/say: say_it", "src/walk -> src/walk-home", "src/walk -> src/walk-on", "src/walk -> src/tools/count.py"]);
+  expect(unresolved).toEqual([]);
+  // One alone may be anything, and a folder further away is taken when it holds them.
+  expect(link({ "bin/tool": `#!/bin/sh\n"$here/tool-$1"\n`, "libexec/tool-add": "#!/bin/sh\necho\n", "libexec/tool-list": "#!/bin/sh\necho\n" }, ["bin/tool", "libexec/tool-add", "libexec/tool-list"]).edges).toEqual(["bin/tool -> libexec/tool-add", "bin/tool -> libexec/tool-list"]);
+  expect(link({ "bin/tool": `#!/bin/sh\n"$here/tool-$1"\n`, "libexec/tool-add": "#!/bin/sh\necho\n" }, ["bin/tool", "libexec/tool-add"]).edges).toEqual([]);
 });

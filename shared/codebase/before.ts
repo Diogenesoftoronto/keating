@@ -70,7 +70,7 @@ export function sourceBefore(change: RepoChange, newer: BuiltIndex, older: RepoS
         // Moved, and not a line of it changed.
         : status === "renamed" && !file.additions && !file.deletions ? newer.files.get(path) ?? null : null;
     const link = now?.link || (status === "removed" && wasLink(file, (target) => entries.has(target) || newer.entries.some((entry) => entry.path.startsWith(`${target}/`))));
-    before.push({ entry: { path: status === "renamed" ? previousPath ?? path : path, size, ...(link ? { link: true as const } : {}) }, text, isGuess: !facts });
+    before.push({ entry: { path: status === "renamed" ? previousPath ?? path : path, size, ...(link ? { link: true as const } : {}), ...(now?.runs ? { runs: true as const } : {}) }, text, isGuess: !facts });
   }
   for (const { path, status } of change.files) if (status !== "removed") { entries.delete(path); texts.delete(path); }
   for (const { entry, text, isGuess } of before) {
@@ -92,7 +92,7 @@ export function sourceBefore(change: RepoChange, newer: BuiltIndex, older: RepoS
           const text = await readText(path, signal).catch(() => signal?.throwIfAborted());
           if (typeof text !== "string") continue;
           texts.set(path, text);
-          entries.set(path, { path, size: utf8Length(text) });
+          entries.set(path, { path, size: utf8Length(text), ...(entries.get(path)?.runs ? { runs: true as const } : {}) });
         }
       };
       await Promise.all(Array.from({ length: READS_AT_ONCE }, next));

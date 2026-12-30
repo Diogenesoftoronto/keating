@@ -136,7 +136,7 @@ export function linkFiles(files: readonly LinkFile[], resolver: Resolver): Links
     if (users) users.add(by); else usedBy[declared.file]!.set(declared.symbol, new Set([by]));
   };
 
-  interface Draft { line: number; names: string[]; reference: boolean; loose: boolean; deferred: boolean }
+  interface Draft { line: number; names: string[]; reference: boolean; loose: boolean; deferred: boolean; late?: true }
   const drafts = files.map(() => new Map<number, Draft>());
   const reaches = files.map(() => new Map<number, number>());
   const connect = (from: number, to: number, line: number, names: readonly string[], reference: boolean, loose = false, deferred = false) => {
@@ -198,7 +198,7 @@ export function linkFiles(files: readonly LinkFile[], resolver: Resolver): Links
       }
       for (const { to, names } of targets) {
         // Headers, `require` and `source` name no names: what the file goes on to use of the target is what it takes.
-        const wanted = names.length || !["c", "cpp", "ruby", "shell", "php"].includes(kind)
+        const wanted = fact.runs ? [] : names.length || !["c", "cpp", "ruby", "shell", "php"].includes(kind)
           ? kind === "rust" && fact.form === "path" ? [{ name: "*", local: fact.specifier }] : kind === "python" ? names.map((name) => name.name === "*" && fact.specifier.includes(".") && name.local === fact.specifier.split(".")[0] ? { ...name, local: fact.specifier } : name) : names
           : [{ name: "*", local: "*" }];
         // A Rust path written out in full reaches a module; the crate root that merely declares it is not a dependency.
@@ -391,10 +391,10 @@ export function linkFiles(files: readonly LinkFile[], resolver: Resolver): Links
   // Putting an import off until it is needed is how a program gets out of a circle of imports.
   const circle = new Map<number, number>();
   components(drafts.map((targets) => [...targets].map(([to, { loose }]) => loose ? { to, loose } : { to }))).forEach((group, at) => { for (const file of group) circle.set(file, at); });
-  drafts.forEach((targets, from) => { for (const [to, draft] of targets) if (draft.deferred && circle.get(from) === circle.get(to)) draft.loose = true; });
+  drafts.forEach((targets, from) => { for (const [to, draft] of targets) if (draft.deferred && !draft.loose && circle.get(from) === circle.get(to)) draft.loose = draft.late = true; });
 
-  const edges = drafts.map((targets) => [...targets].map(([to, { line, names, reference, loose }]): FileEdge => ({
-    to, line, ...(names.length ? { names: names.slice(0, MAX_NAMES).map((name) => name.slice(0, 200)) } : {}), ...(reference ? { reference: true as const } : {}), ...(loose ? { loose: true as const } : {}),
+  const edges = drafts.map((targets) => [...targets].map(([to, { line, names, reference, loose, late }]): FileEdge => ({
+    to, line, ...(names.length ? { names: names.slice(0, MAX_NAMES).map((name) => name.slice(0, 200)) } : {}), ...(reference ? { reference: true as const } : {}), ...(loose ? { loose: true as const } : {}), ...(late ? { late: true as const } : {}),
   })).sort((a, b) => a.line - b.line || a.to - b.to));
 
   return {

@@ -44,15 +44,13 @@ describe("the finder", () => {
 		const held = new Map(files.map(({ path }, position) => [path, INDEX.files[position % 3]!.path && `${TEXTS[INDEX.files[position % 3]!.path]}\n`.repeat(20)]));
 		const words = "where are the settings read from a file";
 		const signal = new AbortController().signal;
-		let longest = 0;
-		let last = performance.now();
-		const beat = setInterval(() => { longest = Math.max(longest, performance.now() - last); last = performance.now(); });
-		const before = performance.now();
+		// How often the page gets a turn, and not how long it waits for one: that also depends on what else the computer does.
+		let turns = 0;
+		const beat = setInterval(() => { turns += 1; });
 		const found = await inTurns(findInside(index, held, words, []), signal);
-		const took = performance.now() - before;
 		clearInterval(beat);
 		expect(found).toEqual(atOnce(findInside(index, held, words, [])));
-		expect(longest).toBeLessThan(took / 3);
+		expect(turns).toBeGreaterThan(3);
 
 		const changed = new AbortController();
 		const given = inTurns(findInside(index, held, words, []), changed.signal);

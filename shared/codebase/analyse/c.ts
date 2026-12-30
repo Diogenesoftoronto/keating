@@ -13,15 +13,18 @@ const TYPE_HEAD = new RegExp(String.raw`^(?:(?:static|const|constexpr|inline|ext
 
 interface Scope { parent?: string; member?: boolean; hidden?: boolean }
 
+/** A side of a conditional that is only for Windows, of which most readers of C know the other one better. */
+const FOR_WINDOWS = /^(?:(?:n?def)?\s*|\s*(?:defined\s*)?\(?\s*)(?:_?_?WIN(?:32|64)_?_?|_MSC_VER|__MINGW(?:32|64)?__|WIN32_LEAN_AND_MEAN)\b/;
+
 /**
- * Blank preprocessor lines, and the `#else` side of a conditional whose sides
- * do not balance on their own: both sides open the same function, and keeping
- * the two would leave a bracket over.
+ * Blank preprocessor lines, and all sides but one of a conditional whose sides
+ * do not balance on their own: both open the same function, and keeping the two
+ * would leave a bracket over. The first side stays, unless it is for Windows.
  */
 function withoutPreprocessor(source: SourceText, onDirective: (name: string, rest: string, at: number) => void): SourceText {
   const { code, lineStarts } = source;
   const blanks: Array<[number, number]> = [];
-  const open: Array<{ from: number; elses: Array<[number, number]>; at: number }> = [];
+  const open: Array<{ from: number; elses: Array<[number, number]>; at: number; isWindows: boolean }> = [];
   const depthOf = (from: number, to: number) => { let depth = 0; for (let at = from; at < to; at += 1) { if (code[at] === "{") depth += 1; else if (code[at] === "}") depth -= 1; } return depth; };
   for (let line = 0; line < lineStarts.length; line += 1) {
     const start = lineStarts[line]!;
@@ -34,13 +37,14 @@ function withoutPreprocessor(source: SourceText, onDirective: (name: string, res
     onDirective(name, source.text.slice(start + directive[0].length, end), start);
     blanks.push([start, end]);
     const current = open[open.length - 1];
-    if (/^if/.test(name)) open.push({ from: end, elses: [], at: end });
+    if (/^if/.test(name)) open.push({ from: end, elses: [], at: end, isWindows: name !== "ifndef" && FOR_WINDOWS.test(source.text.slice(start + directive[0].length, end)) });
     else if (current && /^el/.test(name)) { if (current.elses.length || current.at !== current.from) current.elses.push([current.at, start]); else current.elses.push([current.from, start]); current.at = end; }
     else if (current && name === "endif") {
       open.pop();
       if (current.elses.length) {
         const sides = [...current.elses, [current.at, start] as [number, number]];
-        if (sides.some(([from, to]) => depthOf(from, to) !== 0)) blanks.push(...sides.slice(1));
+        const kept = current.isWindows ? 1 : 0;
+        if (sides.some(([from, to]) => depthOf(from, to) !== 0)) blanks.push(...sides.filter((_, at) => at !== kept));
       }
     }
     line = last;

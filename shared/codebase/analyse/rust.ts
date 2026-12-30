@@ -84,7 +84,7 @@ export function analyseRust(source: SourceText): FileFacts {
           // Macros such as pin_project! and cfg_if! wrap ordinary items.
           if (code[open] === "{" && !scope.member) scan(open + 1, afterPair(source, open) - 1, scope);
           at = skipSpace(code, afterPair(source, open));
-        } else at = skipSpace(code, "([{".includes(code[at] ?? " ") ? afterPair(source, at) : at + (matchAt(/\w+/y, code, at)?.[0].length ?? 1));
+        } else at = skipSpace(code, "([{".includes(code[at] ?? " ") ? afterPair(source, at) : at + (matchAt(/[\w:]+/y, code, at)?.[0].length ?? 1));
         continue;
       }
       const start = at;

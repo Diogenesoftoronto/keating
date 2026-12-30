@@ -6,6 +6,7 @@
  */
 import { baseName, directoryOf, isHelperPath } from "./classify.js";
 import { compareText } from "./hash.js";
+import { aboutOf } from "./readme.js";
 import type { CodebaseIndex, EntryPoint, FileEdge, IndexedFile } from "./types.js";
 
 export type AtlasKind = "repository" | "package" | "folder" | "group" | "file";
@@ -334,7 +335,7 @@ export function buildAtlas(index: CodebaseIndex): Atlas {
 
   const tree = readFolders(files);
   const root: AtlasNode = {
-    id: "", kind: "repository", name: index.repo.subpath ? index.repo.subpath : index.repo.name, path: "", purpose: index.readme?.summary ?? "", parent: null, children: [], role: "code",
+    id: "", kind: "repository", name: index.repo.subpath ? index.repo.subpath : index.repo.name, path: "", purpose: aboutOf(index), parent: null, children: [], role: "code",
     files: files.map((_, position) => position), lines: tree.lines, rank: tree.rank,
   };
   nodes.set("", root);

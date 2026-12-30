@@ -22,6 +22,7 @@ const cases: Array<[string, string, string | null]> = [
   ["node_modules/x/index.js", "vendored", "javascript"], ["vendor/github.com/x/y.go", "vendored", "go"], ["third_party/zlib/inflate.c", "vendored", "c"],
   ["dist/index.js", "generated", "javascript"], ["packages/a/dist/index.js", "generated", "javascript"], ["api/user.pb.go", "generated", "go"], ["app.min.js", "generated", "javascript"],
   ["target/debug/x.rs", "generated", "rust"], ["src/target/mod.rs", "source", "rust"],
+  ["3rdparty/zip/zip.c", "vendored", "c"], ["externals/json/json.hpp", "vendored", "cpp"], ["Src/Acme.Rows.Tests/RowTest.cs", "test", "csharp"], ["Src/Acme.Rows.TestConsole/Program.cs", "test", "csharp"], ["packages/rows/test-dts/rows.ts", "test", "typescript"],
   ["logo.png", "asset", null], ["data/rows.csv", "asset", null], ["lib/native.so", "binary", null], ["model.onnx", "binary", null],
 ];
 
@@ -35,6 +36,11 @@ describe("classifyPath", () => {
       expect(classifyPath(path)).toEqual(first);
     }), { numRuns: 500 });
   });
+  test("a file with no ending is code where scripts lie, or when it is marked as a program", () => {
+    for (const [path, plain, marked] of [["bin/walk", "source", "source"], ["src/walk", "asset", "source"], ["walk", "asset", "source"], ["tests/walk", "asset", "test"], ["checks/lists the 0.2.x versions", "asset", "source"], ["LICENSE", "docs", "docs"], ["logo.png", "asset", "asset"]] as const) {
+      expect([path, classifyPath(path).category, classifyPath(path, true).category]).toEqual([path, plain, marked]);
+    }
+  });
   test("a dependency directory wins over everything inside it", () => {
     fc.assert(fc.property(fc.constantFrom(...cases), ([path]) => expect(classifyPath(`node_modules/pkg/${path}`).category).toBe("vendored")));
   });
@@ -44,7 +50,7 @@ describe("classifyPath", () => {
 });
 
 test("examples and documentation sites are recognised as peripheral", () => {
-  for (const path of ["examples/auth/index.js", "_examples/rest/main.go", "docs/conf.py", "benches/run.rs", "benchmark_build_times.sh", "bench.js"]) expect(isExamplePath(path)).toBe(true);
+  for (const path of ["examples/auth/index.js", "_examples/rest/main.go", "docs/conf.py", "docs_src/first/run.py", "benches/run.rs", "benchmark_build_times.sh", "bench.js", "metrics/src/main/java/org/acme/ReadBenchmark.java"]) expect(isExamplePath(path)).toBe(true);
   for (const path of ["src/examples.ts", "src/benchmark.ts", "src/bench_rows.rs", "lib/index.js", "src/main/java/org/acme/samples/App.java"]) expect(isExamplePath(path)).toBe(false);
 });
 

@@ -12,8 +12,9 @@ import { carriedFrom, distancesFrom } from "./graph.js";
 import { compareText, shortHash } from "./hash.js";
 import { lineAt } from "./lex.js";
 import { aboutSymbol, lower, sentenceList, tick } from "./modules.js";
+import { plainText } from "./plain.js";
 import { doing, doingIt, fullName, isCallable, isType, parametersOf, projectOf, sameSymbol, spanOf, stemOf, type Declared, type Project, type Reference } from "./project.js";
-import { rootOf, talkOf, wordsOf, type Talk } from "./readme.js";
+import { aboutOf, ownPackage, rootOf, talkOf, wordsOf, type Talk } from "./readme.js";
 import { CODEBASE_SCHEMA_VERSION, type CodebaseIndex, type CodebaseTour, type FileTexts, type IndexedSymbol, type IndexReference, type TourEdge, type TourStop, type TourStopKind } from "./types.js";
 import { MAX_EXCERPT_LINES, MAX_EXCERPT_TEXT } from "./validate.js";
 
@@ -174,19 +175,26 @@ function planWith(guide: Guide, programs: readonly Program[], size: Room, extra:
 function orient(project: Project): Draft | null {
   const { index } = project;
   const { readme, repo, stats, license } = index;
-  const file = readme ? project.at(readme.path) : undefined;
-  if (!readme || file === undefined) return null;
+  const own = ownPackage(index.packages, repo);
+  // A README that only tells how to get and use the project leaves it to the package to say what it is.
+  const place = readme?.summary || !own ? readme : own;
+  const file = place ? project.at(place.path) : undefined;
+  if (!place || file === undefined) return null;
   const lines = project.lines(file);
   if (!lines.length) return null;
-  const title = Math.max(0, lines.findIndex((line) => /\S/.test(line)));
-  const said = describingParagraphs(project.text(file));
+  const isPackage = place === own;
+  const title = Math.max(0, lines.findIndex((line) => isPackage ? NAMING_LINE.test(line) : /\S/.test(line)));
+  const words = own?.description?.slice(0, 40) ?? "";
+  const row = isPackage ? lines.findIndex((line) => plainText(line).includes(words)) : -1;
+  const said = isPackage ? row < 0 ? [] : [{ startLine: row + 1, endLine: row + 1 }] : describingParagraphs(project.text(file), repo.name, own?.description ?? "");
   const from = said.length ? said[0]!.startLine - 1 : title;
   // Badges, a table of contents or a poem may come first.
   const between = lines.slice(title + 1, from).filter((line) => /\S/.test(line));
   const start = from - title > 20 || between.length > 3 ? from : title;
   const end = said.length ? said.at(-1)!.endLine - 1 : start;
   const first = stats.languages.find(({ language }) => !/^(?:css|scss|sass|less|html|xml|json|yaml|toml|markdown|restructuredtext|svg|template)$/.test(language)) ?? stats.languages[0];
-  const summary = readme.summary.endsWith("…") ? readme.summary.replace(/(?<=[.!?]) [^.!?]*…$/, "") : readme.summary;
+  const about = aboutOf(index);
+  const summary = about.endsWith("…") ? about.replace(/(?<=[.!?]) [^.!?]*…$/, "") : about;
   const size = first ? `Most of it is ${languageName(first.language)}: ${plural(first.files, "file")} and ${first.lines.toLocaleString("en-US")} lines.` : "";
   const unread = notTakenApart(index);
   return {

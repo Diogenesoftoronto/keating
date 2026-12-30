@@ -1,4 +1,18 @@
-/** What a README talks about: the names it writes as code and the words it uses most, which say better than any count of imports what a project is about. */
+/** What a project says of itself, and what its README talks about: the names it writes as code and the words it uses most, which say better than any count of imports what a project is about. */
+import { directoryOf } from "./classify.js";
+import type { CodebaseIndex, PackageManifest } from "./types.js";
+
+/** A name without its owner and its signs, to tell whether two are the same: `@acme/json-kit` and `Json.Kit`. */
+export const plainName = (text: string): string => text.toLowerCase().replace(/^.*\//, "").replace(/[^a-z\d]/g, "");
+
+/** The package that speaks for the whole project: the one in its own folder, or else the one with its name. */
+export function ownPackage<T extends PackageManifest>(packages: readonly T[], { name, subpath }: Pick<CodebaseIndex["repo"], "name" | "subpath">): T | undefined {
+  const described = packages.filter(({ description }) => description);
+  return described.find(({ path }) => directoryOf(path) === subpath) ?? described.find((one) => one.name !== null && plainName(one.name) === plainName(name));
+}
+
+/** What the project is, in the words of its README or else of its package; "" when neither says so. */
+export const aboutOf = ({ readme, packages, repo }: Pick<CodebaseIndex, "readme" | "packages" | "repo">): string => readme?.summary || (ownPackage(packages, repo)?.description ?? "");
 
 export interface Talk {
   /** Its examples and everything between backticks, a line each. */
@@ -44,4 +58,22 @@ export function talkOf(readme: string): Talk {
     for (const [word] of plain.matchAll(/[A-Za-z]{4,}/g)) { const root = rootOf(word); if (!EVERYDAY.has(root)) count(words, root, /^#{2,}\s/.test(line) ? 2 : 1); }
   }
   return { code: code.join("\n"), names, words };
+}
+
+/** How a program is started that is a file of its own: with the language it is written in, or by its path. */
+const RUNS_FILE = new RegExp(String.raw`^\s*(?:[$%>#]\s+)?(?:[A-Z_][A-Z\d_]*=\S*\s+)*(?:(?:sudo|time|exec|uv run|poetry run|pipenv run|npx)\s+)*`
+  + String.raw`(?:(?:python[\d.]*|py|node|bun(?: run)?|deno run|tsx|ts-node|ruby|perl|php|bash|sh|zsh|torchrun|accelerate launch|streamlit run)\s+(?:-(?!m\b)\S+\s+)*(?:\./)?|\./)`
+  + String.raw`([\w@+][\w@+./-]*)(?=\s|$)`);
+
+/** The files that a README runs in its examples, by path: how often, and the first command as it is written there. */
+export function commandsOf({ code }: Talk): Map<string, { count: number; line: string }> {
+  const found = new Map<string, { count: number; line: string }>();
+  for (const line of code.split("\n")) {
+    const path = RUNS_FILE.exec(line)?.[1];
+    if (!path) continue;
+    const known = found.get(path);
+    if (known) known.count += 1;
+    else { const command = line.trim().replace(/^[$%>#]\s+/, "").replace(/\s+#.*$|\s*\\$/, ""); found.set(path, { count: 1, line: command.length > 80 ? `${command.slice(0, 79)}…` : command }); }
+  }
+  return found;
 }

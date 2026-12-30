@@ -3,7 +3,7 @@ import fc from "fast-check";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { analyseFile, analyseText } from "../shared/codebase/analyse/index.js";
-import { describingParagraph } from "../shared/codebase/analyse/markdown.js";
+import { describingParagraph, describingParagraphs } from "../shared/codebase/analyse/markdown.js";
 import { firstSentence, plainWords } from "../shared/codebase/analyse/source-text.js";
 import { ANALYSED_LANGUAGES } from "../shared/codebase/classify.js";
 
@@ -80,8 +80,33 @@ test("a README is introduced by the sentence that says what the project is", () 
     ["<p align=\"center\">\n  A small and fast store for state in one file.\n</p>\n\n## Install\n", "A small and fast store for state in one file."],
     ["# Patterns\n\nWelcome to Patterns. `patterns` turns words into rules.", "`patterns` turns words into rules."],
     ["# Patterns\n\nWelcome to Patterns.\n\nThis library turns words into rules.", "This library turns words into rules."],
+    // One that leads to a list may say what the thing is before it does.
+    ["This directory contains maps drawn from the following sources:\n\n- the coast guard\n", "This directory contains maps drawn from the following sources."],
+    ["# Maps\n\nThis directory contains the following maps:\n\n- the coast\n\nEach map shows one hour of the tide.\n", "Each map shows one hour of the tide."],
   ];
   for (const [text, says] of cases) expect(describingParagraph(text)).toBe(says);
+});
+
+test("what stands around the introduction of a README is not taken for it", () => {
+  const says = "walk prints every folder below the one it is given.";
+  const cases: Array<[string, string]> = [
+    // News, notices and thanks come and go.
+    ["an announcement", `# walk\n\n**We are hiring!** Come and work on trees of folders with us.\n\n${says}`],
+    ["a dated update", `# walk\n\nUpdate Nov 2025: walk has moved to a new home with new people.\n\n${says}`],
+    ["a meeting", `# walk\n\nJoin our community meeting every first Monday of the month at noon.\n\n${says}`],
+    ["a sponsor's table", `# walk\n\n<table>\n  <tr>\n    <td align="center">\n      <a href="https://example.org">\n        Acme makes the best ladders for every kind of tree.\n      </a>\n    </td>\n  </tr>\n</table>\n\n${says}`],
+    // The first paragraph under another heading is about something else.
+    ["how to install it", `# walk\n\n## Install\n\nDownload the program for your system and put it in your path.\n\n## About\n\n${says}`],
+    ["a heading over several lines", `<h1 align="center">\n  <img src="logo.png">\n  walk\n</h1>\n\n${says}`],
+  ];
+  for (const [what, text] of cases) expect([what, describingParagraph(text, "walk")]).toEqual([what, says]);
+});
+
+test("the paragraph that a package's own description repeats is the introduction, wherever it stands", () => {
+  const text = "# fetchling\n\n> New documentation is online\n\n## Contents\n\n- Features\n\n## Overview\n\nEverything about it is explained on the pages of the manual.\n\nPromise based client for asking servers from the browser and from node\n";
+  expect(describingParagraph(text, "fetchling", "Promise based client for asking servers")).toBe("Promise based client for asking servers from the browser and from node");
+  // A README without any such words says nothing, and nothing is made up for it.
+  expect(describingParagraphs("# fetchling\n\n## Install\n\nRun the installer that belongs to your system first.\n", "fetchling")).toEqual([]);
 });
 
 test("a comment that swears is not quoted to a learner", () => {
@@ -156,6 +181,36 @@ test("code nested far deeper than anyone writes is outlined without exhausting t
     }
   }
 }, 120_000);
+
+test("text that opens brackets and never closes them is read in no time", () => {
+  const start = performance.now();
+  for (const [path, piece] of [["a.sh", "\"$(a "], ["a.sh", "A=\"$(b"], ["a.sh", "a() {\n"], ["a.rb", "\"#{a "], ["a.kt", "\"${a "], ["a.php", "<?php \"{$a "], ["a.rs", "::"], ["a.ts", "`${a "]] as const) analyseText(path, piece.repeat(Math.ceil(150_000 / piece.length)));
+  expect(performance.now() - start).toBeLessThan(20_000);
+}, 60_000);
+
+test("a Ruby class whose name is not finished yet keeps the part that is there", () => {
+  const names = (text: string) => analyseText("a.rb", text).facts.symbols.map(({ name }) => name);
+  expect([names("class Shelf::"), names("class ::Shelf::Book < Paper\nend\n"), names("module ::\nend\n")]).toEqual([["Shelf"], ["Book"], []]);
+});
+
+test("a script is asked which others it starts, by their path or by how their names begin", () => {
+  const started = (...lines: string[]) => analyseText("run.sh", lines.join("\n")).facts.imports.map(({ specifier, runs }) => `${runs ? "starts" : "reads"} ${specifier}`);
+  expect(started('. "$here/lib/log.sh"', 'folder=$("$here/where")', 'python3 -u "$here/tools/count.py" | sort', "if ! ./check.sh; then sh \"$(dirname \"$0\")/mend.sh\"; fi", 'exec env A="$A" B="${B:-1}" "$ROOT/libexec/walk" "$@"')).toEqual([
+    "reads lib/log.sh", "starts where", "starts tools/count.py", "starts ./check.sh", "starts mend.sh", "starts libexec/walk",
+  ]);
+  expect(started('case "$1" in', '  start) ./bin/start-all.sh ;;', '  "stop" | halt) "$here/bin/stop" now;;', "  (*) echo no; ./help;; esac", "echo $(sort a) ./not/this")).toEqual(["starts ./bin/start-all.sh", "starts bin/stop", "starts ./help"]);
+  // One of several, chosen when it runs.
+  expect(started('command="$here/walk-$1"', '"$command" "$@"', '"$here/_walk_$2"', 'file="report-$day"', 'cat "$file"')).toEqual(["starts walk-*", "starts _walk_*"]);
+  // What is only talked about, belongs to the system or is no command is not started.
+  expect(started("# ./later.sh does the rest", 'echo "then run ./later.sh; or tools/other.sh"', "/usr/bin/env true", "cp a/b.sh c/d.sh", "name=${path/old/new}")).toEqual([]);
+});
+
+test("of two ways to begin a C program, the one that is not for Windows is read", () => {
+  const program = (first: string, second: string) => analyseText("main.c", `static int count(int a) {\n  return a;\n}\n\n#ifdef WIN32\n${first}\n#else\n${second}\n#endif\n  return count(argc);\n}\n`).facts;
+  const facts = program("int umain(int argc, char *argv[]);\n\nint wmain(int argc, wchar_t *wargv[]) {\n  int code = umain(argc, 0);\n  return code;\n}\n\nint umain(int argc, char *argv[]) {", "int main(int argc, char *argv[]) {");
+  expect(facts.mainLine).toBe(15);
+  expect(facts.symbols.map(({ name }) => name)).toEqual(["count", "main"]);
+});
 
 test("a script without an extension is read by its first line", () => {
   expect(analyseFile("bin/run", "#!/usr/bin/env python3\ndef go():\n    pass\n")).toMatchObject({ language: "python", symbols: [{ name: "go", line: 2, endLine: 3 }] });
