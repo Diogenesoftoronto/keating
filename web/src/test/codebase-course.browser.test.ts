@@ -1,9 +1,11 @@
 /** The course of a repository, taken in a real browser from its first page to its last question. */
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import {
-	buildCodebaseIndex, buildCourse, buildQuestions, buildTour, courseLessons, createMemorySource, lessonOfStop, passMark,
-	type ArrangeActivity, type CheckedActivity, type CodeActivity, type CodebaseCourse, type CourseUnit, type QuestionActivity, type QuestionQuote,
+	buildCodebaseIndex, buildCourse, buildQuestions, buildTour, courseLessons, createMemorySource, createRepoSource, lessonOfStop, passMark, targetOf,
+	type ArrangeActivity, type CheckedActivity, type CodeActivity, type CodebaseCourse, type CourseUnit, type FetchLike, type LocatedRepo, type QuestionActivity, type QuestionQuote,
 } from "../../../shared/codebase/index.js";
+import { madeGitHub } from "../../../test/fixtures/codebase/made-github";
+import { recorded, replay } from "../../../test/fixtures/codebase/replay";
 import { RUNNABLE_NOTES } from "../../../test/fixtures/codebase/runnable-notes";
 import { repositoryKey } from "../keating/codebase/address";
 import type { CourseRecord } from "../keating/codebase/course-progress";
@@ -409,5 +411,100 @@ test("practice does not take an answer that was just shown for one that is known
 	await learner.press("Check");
 	await opened.page.getByText("You saw the answer not long ago, so this counts as answered with help.").waitFor();
 	expect((await opened.progress(key)).questions[asked[0]!.id]).toMatchObject({ right: false, helped: true, attempts: 2 });
+	await opened.close();
+});
+
+// ---- From a link to a course ----
+
+/** The change that the last unit of the course is about, and the project before it. */
+const BEFORE = { ...RUNNABLE_NOTES, "src/search/rank.ts": RUNNABLE_NOTES["src/search/rank.ts"]!.replace("hits * 10", "hits * 5") };
+/** GitHub with one small repository on it, that answers too few more questions for the past of it to be read. */
+const onGitHub = () => madeGitHub("acme/jotter", { license: "MIT", description: "Short notes", left: 20, commits: [
+	{ message: "Keep notes in one file", on: "2027-01-01T10:00:00Z", files: BEFORE },
+	{ message: "Let the number of matches count for more", on: "2027-01-02T10:00:00Z", files: RUNNABLE_NOTES },
+] });
+
+/** The course that the worker should make of what `fetch` answers, made here. */
+async function courseFrom(fetch: FetchLike, repo: Pick<LocatedRepo, "kind" | "owner" | "name">): Promise<{ course: CodebaseCourse; key: string }> {
+	const { index, files } = await buildCodebaseIndex(createRepoSource(targetOf({ sha: "", subpath: "", ...repo }, { ref: null })!, { fetch }));
+	const tour = buildTour(index, files);
+	return { course: buildCourse(index, files, { tour, questions: buildQuestions(index, files, { tour }) }), key: repositoryKey(index.repo) };
+}
+
+/** Pastes a link on the first page, as somebody does who has never opened anything here, and waits until the repository is there. */
+async function paste(link: string, forge: FetchLike, options: Partial<VisitOptions> = {}): Promise<CodebaseVisit> {
+	const opened = await site.visit({ path: "/code/", at: MONDAY, forge, ...options });
+	await opened.page.getByRole("textbox", { name: "A public repository on GitHub, Tangled or Radicle" }).fill(link);
+	await opened.page.getByRole("button", { name: "Open", exact: true }).click();
+	await opened.page.getByRole("button", { name: "Start the course" }).waitFor({ timeout: 60_000 });
+	return opened;
+}
+
+test("a pasted link to GitHub becomes a course, and the next visit asks nobody for it", async () => {
+	const { course, key } = await courseFrom(onGitHub().fetch, { kind: "github", owner: "acme", name: "jotter" });
+	const hub = onGitHub();
+	let opened = await paste("https://github.com/acme/jotter", hub.fetch);
+	let learner = learnerOn(opened);
+	expect(new URL(opened.page.url()).pathname).toBe("/code/acme/jotter");
+	// Whose it is, which commit, and what files there are. The files themselves are not counted.
+	expect(hub.since()).toMatchObject({ questions: 3, files: expect.arrayContaining(["src/cli.ts", "package.json"]) });
+
+	await learner.press("Start the course");
+	await learner.press("Start with unit 1");
+	await learner.takeLesson(course.units[0]!.lessons[0]!);
+	expect(Object.keys((await opened.progress(key)).course!.activities).sort()).toEqual(course.units[0]!.lessons[0]!.activities.map((step) => step.id).sort());
+	// The last unit asks about something that really happened to this code, and the forge knows what.
+	const { lesson, step } = courseLessons(course).flatMap(({ lesson }) => lesson.activities.flatMap((step) => step.kind === "change" ? [{ lesson, step }] : []))[0]!;
+	await opened.page.goto(new URL(page({ lesson: lesson.id, step: step.id }), opened.page.url()).href);
+	await opened.page.getByText("Let the number of matches count for more").waitFor();
+	await learner.take(step);
+	expect((await opened.progress(key)).course!.activities[step.id]).toMatchObject({ credit: 1 });
+	expect(opened.problems).toEqual([]);
+
+	hub.since();
+	opened = await opened.later("/code/", MONDAY + HOUR);
+	learner = learnerOn(opened);
+	await opened.page.getByRole("region", { name: "Carry on" }).getByRole("link", { name: /^acme\/jotter/ }).click();
+	await opened.page.getByRole("button", { name: "Go on with the course" }).click();
+	await opened.page.getByRole("navigation", { name: "The course" }).waitFor();
+	expect(hub.since()).toMatchObject({ questions: 0, files: [] });
+	expect(opened.problems).toEqual([]);
+	await opened.close();
+});
+
+test("a pasted link to Tangled becomes a course too, from one download of its files", async () => {
+	const replies = recorded("tangled-args");
+	const [name, commits] = ["did:plc:fpp3tb3sxtikwyfxt3pi7gdl", "https://api.tangled.org/xrpc/org.tangled.temp.git.listCommitsByRef"];
+	const asking = (ranges: string, limit: number) => `${commits}?repo=${encodeURIComponent(name)}&ranges=${ranges}&limit=${limit}`;
+	const small = replies[asking("1cf93e0", 1)]!;
+	const { course, key } = await courseFrom(replay(replies).fetch, { kind: "tangled", owner: "bomb.sh", name: "args" });
+	expect(key).toBe(name);
+	// The latest commits of this repository, as far as anybody asks here: one, which changed a line of its code.
+	const { fetch, asked } = replay({ ...replies, [asking("0db73d473f4eb4a0464872103641335daad5d85c", 60)]: small, [asking("1cf93e05850b6011556d3ebd314f95b3fde2b913", 1)]: small });
+	let opened = await paste("tangled.org/bomb.sh/args", fetch);
+	const learner = learnerOn(opened);
+	expect(new URL(opened.page.url()).pathname).toBe("/code/tangled.org/bomb.sh/args");
+	expect(asked.filter((url) => url.includes("getArchive"))).toHaveLength(1);
+	expect(asked.filter((url) => url.includes("getBlob"))).toEqual([]);
+
+	await learner.press("Start the course");
+	await learner.press("Start with unit 1");
+	await learner.takeLesson(course.units[0]!.lessons[0]!);
+	expect(Object.keys((await opened.progress(key)).course!.activities).sort()).toEqual(course.units[0]!.lessons[0]!.activities.map((step) => step.id).sort());
+	const { lesson, step } = courseLessons(course).flatMap(({ lesson }) => lesson.activities.flatMap((step) => step.kind === "change" ? [{ lesson, step }] : []))[0]!;
+	await opened.page.goto(new URL(`?${new URLSearchParams({ view: "course", lesson: lesson.id, step: step.id })}`, opened.page.url()).href);
+	// It touched two of the three files with code, so there would be nothing to choose from, and nobody is held up by that.
+	await opened.page.getByText("None of the latest changes is small enough to work out from its title.").waitFor();
+	await learner.press(/^(?:Next|Finish the lesson)$/);
+	expect((await opened.progress(key)).course!.activities[step.id]).toMatchObject({ kind: "exposure" });
+
+	asked.length = 0;
+	opened = await opened.later("/code/", MONDAY + HOUR);
+	await opened.page.getByRole("region", { name: "Carry on" }).getByRole("link", { name: /^bomb\.sh\/args/ }).click();
+	await opened.page.getByRole("button", { name: "Go on with the course" }).click();
+	await opened.page.getByRole("navigation", { name: "The course" }).waitFor();
+	// Its past could not be read the first time, so that is asked for again. The code is here.
+	expect(asked.filter((url) => /getArchive|getBlob/.test(url))).toEqual([]);
+	expect(opened.problems).toEqual([]);
 	await opened.close();
 });
