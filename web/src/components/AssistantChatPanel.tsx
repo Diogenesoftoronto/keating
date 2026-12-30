@@ -211,6 +211,7 @@ import type { OpenUIDocumentScope } from "../keating/openui/types";
 import { handsOnFirstLayout } from "../keating/openui/hands-on-first";
 import { HandsOnExplanation } from "./chat/HandsOnExplanation";
 import { parseLearnerResponse } from "../keating/learner-response";
+import { useEarlySends } from "./chat/useEarlySends";
 import { useLearnerDelivery } from "./chat/useLearnerDelivery";
 import { useQuizConversationEvents } from "./chat/useQuizConversationEvents";
 import { useGoogleKeyForUrls, useLoadingStep } from "./chat/thread-status";
@@ -3609,32 +3610,34 @@ function AssistantThread({
   // everything else is ordinary chat. Sends wait for an earlier check in turn.
   const [checkingTypedAnswer, setCheckingTypedAnswer] = useState(false);
   const typedAnswerQueue = useRef<Promise<unknown>>(Promise.resolve());
+  const sendFromComposer = useCallback(async (message: AppendMessage) => {
+    const turn = typedAnswerQueue.current.then(async () => {
+      setCheckingTypedAnswer(true);
+      try {
+        const routed = await answerOpenCardFromComposer({
+          sessionId: callbacks.sessionId, message, messages: agent?.context.isStreaming ? undefined : agent?.context.messages,
+          storage: quizGradeStorage,
+        });
+        if (routed === "submitted") return;
+      } finally { setCheckingTypedAnswer(false); }
+      await sendWithDraftQuotes(callbacks.sessionId, message, onNew);
+    });
+    typedAnswerQueue.current = turn.catch(() => undefined);
+    await turn;
+  }, [callbacks.sessionId, agent, onNew]);
+  const sendWhenOpen = useEarlySends(agent, isRunning, sendFromComposer);
   const storeAdapter = useMemo(
     () => ({
       messages: threadMessages,
       isRunning,
       convertMessage,
-	  onNew: async (message: AppendMessage) => {
-		const turn = typedAnswerQueue.current.then(async () => {
-		  setCheckingTypedAnswer(true);
-		  try {
-		    const routed = await answerOpenCardFromComposer({
-		      sessionId: callbacks.sessionId, message, messages: agent?.context.isStreaming ? undefined : agent?.context.messages,
-		      storage: quizGradeStorage,
-		    });
-		    if (routed === "submitted") return;
-		  } finally { setCheckingTypedAnswer(false); }
-		  await sendWithDraftQuotes(callbacks.sessionId, message, onNew);
-		});
-		typedAnswerQueue.current = turn.catch(() => undefined);
-		await turn;
-	  },
+      onNew: sendWhenOpen,
       onCancel,
       adapters: {
         attachments: keatingAttachmentAdapter,
       },
     }),
-    [threadMessages, isRunning, convertMessage, onNew, onCancel, callbacks.sessionId, agent],
+    [threadMessages, isRunning, convertMessage, sendWhenOpen, onCancel],
   );
 
   const runtime = useExternalStoreRuntime<ThreadMessageLike>(storeAdapter);
