@@ -1,0 +1,26 @@
+{
+  "about": "What a remark says about the last answer.",
+  "module": "shared/pedagogy/learner-turn-signal.ts",
+  "cases": [
+    {"call":"classifyLearnerTurnSignal","args":[""],"result":null},
+    {"call":"classifyLearnerTurnSignal","args":["ok"],"result":null},
+    {"call":"classifyLearnerTurnSignal","args":["lost"],"result":"confused"},
+    {"call":"classifyLearnerTurnSignal","args":["I'm  LOST\nhere"],"result":"confused"},
+    {"call":"classifyLearnerTurnSignal","args":["almost"],"result":null},
+    {"call":"classifyLearnerTurnSignal","args":["That's incorrect"],"result":"thumbs-down"},
+    {"call":"classifyLearnerTurnSignal","args":["correct"],"result":"thumbs-up"},
+    {"call":"classifyLearnerTurnSignal","args":["This is wrong, I'm confused"],"result":"thumbs-down"},
+    {"call":"classifyLearnerTurnSignal","args":["No that's not it"],"result":"thumbs-down"},
+    {"call":"classifyLearnerTurnSignal","args":["no, that's not it"],"result":"thumbs-down"},
+    {"call":"classifyLearnerTurnSignal","args":["I don't understand"],"result":"confused"},
+    {"call":"classifyLearnerTurnSignal","args":["Oh, got it!"],"result":"thumbs-up"},
+    {"call":"classifyLearnerTurnSignal","args":["éclost"],"result":null},
+    {"call":"classifyLearnerTurnSignal","args":["why is it so?"],"result":"confused"},
+    {"call":"classifyLearnerTurnSignal","args":["How does it work"],"result":"confused"},
+    {"call":"classifyLearnerTurnSignal","args":["forgot it"],"result":null},
+    {"call":"classifyLearnerTurnSignal","args":["Makes   sense now"],"result":"thumbs-up"},
+    {"call":"classifyLearnerTurnSignal","args":["clear"],"result":null},
+    {"call":"classifyLearnerTurnSignal","args":["unclear"],"result":"confused"},
+    {"call":"classifyLearnerTurnSignal","args":["wrongly"],"result":null}
+  ]
+}

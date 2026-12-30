@@ -11,7 +11,7 @@ use crate::{
     dress::{BOLD, Dress as _, MEDIUM, SEMIBOLD},
     glyph::{Glyph, HOST, icon},
     look::rem,
-    words::hint,
+    words::{hint, named},
 };
 
 type OnChange<T> = Rc<dyn Fn(T, &mut Window, &mut App)>;
@@ -89,10 +89,7 @@ impl RenderOnce for Chip {
                 .on_change(move |is_chosen, _, window, cx| act(is_chosen, window, cx))
                 .children(content)
                 .into_any_element(),
-            None => div()
-                .id(self.id)
-                .role(gpui::Role::Label)
-                .aria_label(self.label)
+            None => named(self.id, gpui::Role::Label, self.label)
                 .flex()
                 .items_center()
                 .flex_none()
