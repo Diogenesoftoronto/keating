@@ -1,0 +1,341 @@
+/// OpenAI's older way of asking, which most other providers and servers have taken over.
+namespace keating
+
+/// A message as it is sent. `content` and the values of `more` are JSON.
+struct Posted { role: str, content: str, more: Vec<(str, str)> = [] }
+
+/// The headers that name the lesson, so that it is answered where it is known.
+pub fn completions_headers(habits: Habits) -> Vec<str> {
+    match habits.affinity {
+        "" => [],
+        "mistral" => ["x-affinity"],
+        "openrouter" => ["x-session-id"],
+        "openai" => ["session_id", "x-client-request-id", "x-session-affinity"],
+        _ => ["x-client-request-id", "x-session-affinity"],
+    }
+}
+
+/// What a server is asked.
+pub fn completions_body(model: Model, facts: std.json.Value, brief: Brief, messages: Vec<std.json.Value>) -> str {
+    let own = field_of(facts, "compat")
+    let habits = model.habits(facts)
+    let told = heard(messages, model)
+    let turns = completions_turns(model, habits, brief, told)
+    let fields: Vec<(str, str)> = [("model", json_text(model.id)), ("stream", "true")]
+    if (model.base.contains("api.openai.com") || model.provider == "mistral") && !brief.session.is_empty() { fields.push(("prompt_cache_key", json_text(js_cut(brief.session, 64)))) }
+    if habits.counts { fields.push(("stream_options", "{\"include_usage\":true}")) }
+    if habits.stores { fields.push(("store", "false")) }
+    let room = if brief.most == 0 { 0 } else { room_for(model, brief, messages, brief.most) }
+    if room > 0 { fields.push((habits.limit.clone(), "$room")) }
+    if !brief.tools.is_empty() {
+        let tools: Vec<str> = []
+        for tool in brief.tools {
+            let strict: str = if habits.strict { ",\"strict\":false" } else { "" }
+            let mark: str = if habits.marks && tools.len() + 1 == brief.tools.len() { ",\"cache_control\":$KEPT" } else { "" }
+            tools.push("{\"type\":\"function\",\"function\":{\"name\":${json_text(tool.name)},\"description\":${json_text(tool.about)},\"parameters\":${tool.schema}$strict}$mark}")
+        }
+        fields.push(("tools", json_list(tools)))
+        if habits.streams_tools { fields.push(("tool_stream", "true")) }
+    } else if model.provider != "mistral" && told.any({ one => one.voice == .Tool || one.bits.any({ bit => bit is .Call { .. } }) }) {
+        // Some gateways refuse a lesson with calls in it when no tools are named.
+        fields.push(("tools", "[]"))
+    }
+    if habits.marks { mark_turns(mut turns) }
+    fields.push(("messages", json_list([fields_json(posted_fields(turn)) for turn in turns])))
+    fields.append_move(habits.thinking(facts, brief.thinking, room))
+    if field_of(facts, "samplingParams") is .Object { keys, values } { for i in 0..keys.len() { if !fields.any({ one => one.0 == keys[i] }) { fields.push((keys[i].clone(), values[i].encode())) } } }
+    if field_of(own, "openRouterRouting").is_object() { fields.push(("provider", field_of(own, "openRouterRouting").encode())) }
+    let routing = field_of(own, "vercelGatewayRouting")
+    let ways: Vec<(str, str)> = []
+    for name in ["only", "order"] { if !field_of(routing, name).is_null() { ways.push((name.clone(), field_of(routing, name).encode())) } }
+    if !ways.is_empty() { fields.push(("providerOptions", "{\"gateway\":${fields_json(ways)}}")) }
+    fields_json(fields)
+}
+
+priv fn posted_fields(turn: Posted) -> Vec<(str, str)> {
+    let all: Vec<(str, str)> = [("role", json_text(turn.role)), ("content", turn.content.clone())]
+    all.append_move([(name.clone(), json.clone()) for (name, json) in turn.more])
+    all
+}
+
+/// Said between the result of a tool and the learner's next words, where a server wants somebody to speak there.
+priv fn bridge() -> Posted { Posted { role: "assistant", content: "\"I have processed the tool results.\"" } }
+
+priv fn url_picture(kind: str, data: str) -> str { "{\"type\":\"image_url\",\"image_url\":{\"url\":${json_text("data:$kind;base64,$data")}}}" }
+
+priv fn completions_turns(model: Model, habits: Habits, brief: Brief, told: Vec<Utterance>) -> Vec<Posted> {
+    let turns: Vec<Posted> = []
+    if !brief.system.is_empty() { turns.push(Posted { role: if model.thinks && habits.developer { "developer" } else { "system" }, content: json_text(brief.system) }) }
+    // Pictures cannot stand in the result of a tool. They follow behind all of them.
+    let pictures: Vec<str> = []
+    let after_result = false
+    // The learner's words that came last. Models of servers at home may refuse two messages in a row, so the next one
+    // goes on with it.
+    let before = ""
+    for at in 0..told.len() {
+        let one = told[at].clone()
+        match one.voice {
+            .Learner => {
+                if one.bits.is_empty() { continue }
+                if habits.bridges && after_result { turns.push(bridge()) }
+                after_result = false
+                if one.bits.all({ bit => bit is .Words { .. } }) {
+                    let words = std.text.join(texts_of(one.bits), "\n")
+                    if !before.is_empty() {
+                        words = "$before\n\n$words"
+                        let _ = (try turns.pop()).ok()
+                    }
+                    before = words.clone()
+                    turns.push(Posted { role: "user", content: json_text(words) })
+                    continue
+                }
+                let parts: Vec<str> = []
+                for bit in one.bits { match bit { .Words { text } => parts.push(text_part(text)), .Picture { kind, data } => parts.push(url_picture(kind, data)), _ => {} } }
+                turns.push(Posted { role: "user", content: json_list(parts) })
+            },
+            .Tutor => {
+                if completions_answer(one, model, habits) is .Some(turn) {
+                    turns.push(turn.clone())
+                    after_result = false
+                }
+            },
+            .Tool => {
+                let words = std.text.join(texts_of(one.bits), "\n")
+                let found: Vec<str> = []
+                for bit in one.bits { if bit is .Picture { kind, data } { found.push(url_picture(kind, data)) } }
+                let turn = Posted { role: "tool", content: json_text(if !words.is_empty() { words } else if found.is_empty() { "(no tool output)" } else { "(see attached image)" }), more: [("tool_call_id", json_text(one.call))] }
+                if habits.names_results && !one.tool.is_empty() { turn.more.push(("name", json_text(one.tool))) }
+                turns.push(turn)
+                pictures.append_move(found)
+                after_result = true
+                if at + 1 < told.len() && told[at + 1].voice == .Tool { continue }
+                if !pictures.is_empty() {
+                    if habits.bridges { turns.push(bridge()) }
+                    let parts: Vec<str> = [text_part("Attached image(s) from tool result:")]
+                    parts.append_move(std.mem.take(mut pictures))
+                    turns.push(Posted { role: "user", content: json_list(parts) })
+                    after_result = false
+                }
+            },
+        }
+        before = ""
+    }
+    turns
+}
+
+/// The fields in which servers tell what a model thinks, and want it back.
+pub const THOUGHT_FIELDS: [str; 3] = ["reasoning_content", "reasoning", "reasoning_text"]
+
+/// The name that this provider wants for a field of thoughts.
+pub fn thought_field(provider: str, field: str) -> str { if provider == "opencode-go" && field == "reasoning" { "reasoning_content" } else { field.clone() } }
+
+/// What Google takes in the place of a seal.
+const NO_SEAL: str = "skip_thought_signature_validator"
+
+/// An earlier reply. `.None` when it is empty, which no provider would take.
+priv fn completions_answer(one: Utterance, model: Model, habits: Habits) -> Option<Posted> {
+    let texts: Vec<str> = []
+    let thoughts: Vec<str> = []
+    let field = ""
+    let details = ""
+    let hidden_details: Vec<str> = []
+    let calls: Vec<str> = []
+    for bit in one.bits {
+        match bit {
+            .Words { text } => if !js_trim(text).is_empty() { texts.push(text.clone()) },
+            .Thought { text, seal, .. } => {
+                if details.is_empty() { details = reasoning_details(seal) }
+                if js_trim(text).is_empty() { continue }
+                // The first thought says in which field this server wants its thoughts back.
+                if thoughts.is_empty() && one_of(thought_field(model.provider, seal), THOUGHT_FIELDS) { field = thought_field(model.provider, seal) }
+                thoughts.push(text.clone())
+            },
+            .Call { id, name, arguments, seal } => {
+                // Google refuses a call of its newer models without the seal that came with it. This one stands for a
+                // call that another model made.
+                let sealed: str = if model.provider != "google" { "" } else { ",\"extra_content\":{\"google\":{\"thought_signature\":${json_text(if seal.is_empty() { NO_SEAL } else { seal })}}}" }
+                calls.push("{\"id\":${json_text(id)},\"type\":\"function\",\"function\":{\"name\":${json_text(name)},\"arguments\":${json_text(arguments)}}$sealed}")
+                // Older lessons have them with the calls.
+                let detail = std.json.Value.parse(seal) ?? .Null
+                if is_reasoning_detail(detail) && text_at(detail, "type") == "reasoning.encrypted" && !text_at(detail, "id").is_empty() && !text_at(detail, "data").is_empty() { hidden_details.push(detail.encode()) }
+            },
+            .Picture { .. } => {},
+        }
+    }
+    if details.is_empty() && !hidden_details.is_empty() { details = json_list(hidden_details) }
+    let turn = Posted { role: "assistant", content: if !texts.is_empty() { json_text(std.text.join(texts, "")) } else if habits.bridges { "\"\"" } else { "null" } }
+    let spoken = habits.thinks_in_text && !thoughts.is_empty()
+    if calls.is_empty() && texts.is_empty() && !spoken { return .None }
+    if spoken {
+        let thought = text_part(std.text.join(thoughts, "\n\n"))
+        let parts: Vec<str> = [if habits.form == "mistral" { "{\"type\":\"thinking\",\"thinking\":[$thought]}" } else { thought }]
+        parts.append_move([text_part(text) for text in texts])
+        turn.content = json_list(parts)
+        field = ""
+    }
+    if !field.is_empty() && details.is_empty() { turn.more.push((field.clone(), json_text(std.text.join(thoughts, "\n")))) } else { field = "" }
+    if !calls.is_empty() { turn.more.push(("tool_calls", json_list(calls))) }
+    if !details.is_empty() { turn.more.push(("reasoning_details", details)) }
+    if habits.rereads && model.thinks && field != "reasoning_content" { turn.more.push(("reasoning_content", "\"\"")) }
+    .Some(turn)
+}
+
+/// Whether this is a piece of the reasoning that OpenRouter wants back as it was.
+pub fn is_reasoning_detail(detail: std.json.Value) -> bool {
+    if !detail.is_object() { return false }
+    let id = field_of(detail, "id")
+    if !(id.is_null() || id.as_str().is_some()) { return false }
+    if detail.get_view("format") is .Some(format) { if format.as_str().is_none() { return false } }
+    if detail.get_view("index") is .Some(index) { if !index.is_number() { return false } }
+    match text_at(detail, "type") {
+        "reasoning.summary" => field_of(detail, "summary").as_str().is_some(),
+        "reasoning.encrypted" => field_of(detail, "data").as_str().is_some(),
+        "reasoning.text" => field_of(detail, "text").as_str().is_some() && (field_of(detail, "signature").is_null() || field_of(detail, "signature").as_str().is_some()),
+        _ => false,
+    }
+}
+
+/// The record of the reasoning in a seal, or nothing when that is something else.
+priv fn reasoning_details(seal: str) -> str {
+    if !seal.starts_with("[") { return "" }
+    let list = std.json.Value.parse(seal) ?? .Null
+    if list.len() == 0 { return "" }
+    for i in 0..list.len() { if !is_reasoning_detail(list.at(i) ?? .Null) { return "" } }
+    list.encode()
+}
+
+/// Marks what a model of Anthropic's should keep: the instructions, and the lesson so far.
+priv fn mark_turns(mut turns: Vec<Posted>) {
+    let marked_ = false
+    for i in 0..turns.len() {
+        let at = turns.len() - 1 - i
+        let told_ = one_of(turns[at].role, ["system", "developer"])
+        if !told_ && marked_ { continue }
+        let content = std.json.Value.parse(turns[at].content) ?? .Null
+        if content.as_str() is .Some(text) {
+            if text.is_empty() { continue }
+            turns[at].content = "[${with_mark(text_part(text))}]"
+        } else {
+            let parts: Vec<str> = []
+            let last: Option<u64> = .None
+            for place in 0..content.len() {
+                let part = content.at(place) ?? .Null
+                if text_at(part, "type") == "text" { last = .Some(place) }
+                parts.push(part.encode())
+            }
+            let .Some(place) = last else { continue }
+            parts[place] = with_mark(parts[place])
+            turns[at].content = json_list(parts)
+        }
+        if !told_ { marked_ = true }
+    }
+}
+
+// ---- The reply ----
+
+/// A piece of OpenRouter's record of what a model thought. `more` is JSON.
+struct Detail { kind: str, words: str, more: Vec<(str, str)> }
+
+/// Adds words to the piece of this kind. In this way of asking there is one of each.
+priv fn Draft.write(mut d: Draft, kind: PieceKind, words: str, seal: str) {
+    let at = d.pieces.find_index { piece => piece.kind == kind } ?? d.pieces.len()
+    if at == d.pieces.len() { d.pieces.push(Piece { kind, seal: seal.clone() }) }
+    d.pieces[at].text.push(words)
+}
+
+pub fn Draft.take_completions(mut d: Draft, chunk: std.json.Value) {
+    let problem = field_of(chunk, "error")
+    if is_told(problem) {
+        d.fail_with(problem)
+        return
+    }
+    if d.id.is_empty() { d.id = text_at(chunk, "id") }
+    if d.writer.is_empty() && text_at(chunk, "model") != d.model.id { d.writer = text_at(chunk, "model") }
+    let choice = field_of(chunk, "choices").at(0) ?? std.json.Value.Null
+    // Moonshot counts inside of the choice.
+    let usage = field_of(chunk, "usage")
+    d.count_openai(if usage.is_object() { usage } else { field_of(choice, "usage") })
+    if !text_at(choice, "finish_reason").is_empty() { d.end = text_at(choice, "finish_reason") }
+    let delta = field_of(choice, "delta")
+    let words = text_at(delta, "content")
+    if !words.is_empty() { d.write(.Text, words, "") }
+    // Mistral sends a list when a model thinks.
+    for part in values_at(delta, "content") {
+        if part.as_str() is .Some(text) { d.write(.Text, text, "") }
+        if !text_at(part, "text").is_empty() { d.write(.Text, text_at(part, "text"), "") }
+        for thought in values_at(part, "thinking") { if !text_at(thought, "text").is_empty() { d.write(.Thought, text_at(thought, "text"), "") } }
+    }
+    // Some send the same thoughts in two fields.
+    for name in THOUGHT_FIELDS {
+        let thought = text_at(delta, name)
+        if thought.is_empty() { continue }
+        d.write(.Thought, thought, thought_field(d.model.provider, name))
+        break
+    }
+    for call in values_at(delta, "tool_calls") { d.take_call(call) }
+    for detail in values_at(delta, "reasoning_details") {
+        if !is_reasoning_detail(detail) { continue }
+        d.write(.Thought, "", "")
+        d.note_detail(detail)
+    }
+}
+
+/// Takes a part of a call. A call is known by its number, or else by its id.
+priv fn Draft.take_call(mut d: Draft, call: std.json.Value) {
+    let asked = field_of(call, "function")
+    let id = text_at(call, "id")
+    // Mistral writes that when there is none.
+    if id == "null" { id = "" }
+    let number: u64 = if field_of(call, "index").is_number() { count_at(call, "index") + 1 } else { 0 }
+    let by_number = d.pieces.find_index { piece => piece.kind == .Call && number > 0 && piece.number == number }
+    let at = by_number ?? d.pieces.find_index({ piece => piece.kind == .Call && !id.is_empty() && piece.id == id }) ?? d.pieces.len()
+    if at == d.pieces.len() { d.pieces.push(Piece { kind: .Call }) }
+    if d.pieces[at].number == 0 { d.pieces[at].number = number }
+    if d.pieces[at].id.is_empty() { d.pieces[at].id = id }
+    if d.pieces[at].name.is_empty() { d.pieces[at].name = text_at(asked, "name") }
+    let given = field_of(asked, "arguments")
+    d.pieces[at].arguments.push(if given.is_object() { given.encode() } else { given.as_str() ?? "" })
+    // Google wants this back with the call.
+    if d.pieces[at].seal.is_empty() { d.pieces[at].seal = text_at(field_of(field_of(call, "extra_content"), "google"), "thought_signature") }
+}
+
+/// Joins texts of the record that follow each other. What is encrypted stays as it came.
+priv fn Draft.note_detail(mut d: Draft, detail: std.json.Value) {
+    let kind = text_at(detail, "type")
+    let own: str = match kind { "reasoning.text" => "text", "reasoning.summary" => "summary", _ => "" }
+    let .Object { keys, values } = detail else { return }
+    let joins = !own.is_empty() && !d.record.is_empty() && d.record[d.record.len() - 1].kind == kind
+    if !joins { d.record.push(Detail { kind: kind.clone(), words: "", more: [] }) }
+    let last = d.record.len() - 1
+    d.record[last].words.push(text_at(detail, own))
+    for i in 0..keys.len() {
+        if keys[i] == "type" || keys[i] == own { continue }
+        let known = d.record[last].more.find_index { one => one.0 == keys[i] }
+        if known is .Some(at) {
+            if one_of(d.record[last].more[at].1, ["null", "\"\""]) { d.record[last].more[at].1 = values[i].encode() }
+        } else { d.record[last].more.push((keys[i].clone(), values[i].encode())) }
+    }
+}
+
+pub fn Detail.json(one: Detail) -> str {
+    let fields: Vec<(str, str)> = [("type", json_text(one.kind))]
+    if one.kind == "reasoning.text" { fields.push(("text", json_text(one.words))) }
+    if one.kind == "reasoning.summary" { fields.push(("summary", json_text(one.words))) }
+    fields.append_move([(name.clone(), json.clone()) for (name, json) in one.more])
+    fields_json(fields)
+}
+
+priv fn Draft.count_openai(mut d: Draft, usage: std.json.Value) {
+    if !usage.is_object() { return }
+    let details = field_of(usage, "prompt_tokens_details")
+    // Everybody has a word of their own for what the provider had kept.
+    let read = count_at(details, "cached_tokens") + count_at(field_of(usage, "prompt_token_details"), "cached_tokens")
+    for name in ["prompt_cache_hit_tokens", "cached_tokens", "num_cached_tokens"] { read = std.num.max(read, count_at(usage, name)) }
+    if d.model.provider == "mistral" { read = std.num.min(read, count_at(usage, "prompt_tokens")) }
+    let written = count_at(details, "cache_write_tokens")
+    let input = count_at(usage, "prompt_tokens")
+    d.usage = Usage {
+        input: input - std.num.min(read + written, input), output: count_at(usage, "completion_tokens"), read, written,
+        thought: .Some(count_at(field_of(usage, "completion_tokens_details"), "reasoning_tokens")),
+    }
+}

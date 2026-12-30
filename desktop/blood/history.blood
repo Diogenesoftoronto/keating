@@ -18,6 +18,10 @@ pub enum Bit {
 pub struct Utterance {
     voice: Voice,
     bits: Vec<Bit>,
+    /// What the tutor's words are known by to their provider, one for each.
+    seals: Vec<str> = [],
+    /// Another model of the same provider wrote it.
+    sibling: bool = false,
     /// Of a tool: the call that it answers, its name, and whether it failed.
     call: str = "",
     tool: str = "",
@@ -45,24 +49,32 @@ pub fn heard(messages: Vec<std.json.Value>, model: Model) -> Vec<Utterance> {
             "user" => all.push(Utterance { voice: .Learner, bits: bits_of(message, model.sees, NO_PICTURE) }),
             "assistant" if is_whole(message) => {
                 let own = model.wrote(message)
+                let foreign = text_at(message, "provider") != model.provider || text_at(message, "api") != model.dialect.api()
                 let bits: Vec<Bit> = []
+                let seals: Vec<str> = []
                 for part in parts_of(message) {
                     match text_at(part, "type") {
-                        "text" => bits.push(.Words { text: text_at(part, "text") }),
+                        "text" => {
+                            bits.push(.Words { text: text_at(part, "text") })
+                            seals.push(if own { text_at(part, "textSignature") } else { "" })
+                        },
                         "thinking" => {
                             let (text, seal, hidden) = (text_at(part, "thinking"), text_at(part, "thinkingSignature"), is_on(part, "redacted"))
                             let blank = js_trim(text).is_empty()
                             // Thoughts mean something only to the model that had them. For another they are words.
                             if own { if hidden || !seal.is_empty() || !blank { bits.push(.Thought { text, seal, hidden }) } }
-                            else if !blank && !hidden { bits.push(.Words { text }) }
+                            else if !blank && !hidden {
+                                bits.push(.Words { text })
+                                seals.push("")
+                            }
                         },
                         "toolCall" => {
                             let (id, name) = (text_at(part, "id"), text_at(part, "name"))
-                            let new: str = if own { id.clone() } else { model.call_id(id, 0) }
+                            let new: str = if own { id.clone() } else { model.call_id(id, foreign, 0) }
                             // Two short ids must not be the same.
                             for attempt in 1..10 {
                                 if own || !(renamed.keys().any({ other => other != id && renamed.lookup_str(other) == .Some(new.clone()) })) { break }
-                                new = model.call_id(id, attempt)
+                                new = model.call_id(id, foreign, attempt)
                             }
                             renamed.insert(id, new.clone())
                             waiting.push((new.clone(), name.clone()))
@@ -72,7 +84,7 @@ pub fn heard(messages: Vec<std.json.Value>, model: Model) -> Vec<Utterance> {
                         _ => {},
                     }
                 }
-                all.push(Utterance { voice: .Tutor, bits })
+                all.push(Utterance { voice: .Tutor, bits, seals, sibling: !own && !foreign })
             },
             "toolResult" => {
                 let given = text_at(message, "toolCallId")
@@ -145,10 +157,11 @@ pub fn message_text(message: std.json.Value) -> str {
     std.text.join([text_at(part, "text") for part in parts_of(message) if text_at(part, "type") == "text"], "\n")
 }
 
-/// The id of a call that another model made, as this one's provider takes it. `attempt` is above 0 when the one before
-/// was taken.
-priv fn Model.call_id(m: Model, id: str, attempt: u64) -> str {
+/// The id of a call that another model made, as this one's provider takes it. `foreign` when that one was asked
+/// elsewhere, or in another way. `attempt` is above 0 when the one before was taken.
+priv fn Model.call_id(m: Model, id: str, foreign: bool, attempt: u64) -> str {
     if m.dialect == .Anthropic { return plain_id(id, 64) }
+    if m.dialect == .Responses { return responses_id(m.provider, id, foreign) }
     if m.provider == "mistral" {
         let letters = ""
         for char in id.chars() { if char < 128 && std.text.is_ascii_alnum(char.to_u8()) { letters.push_char(char) } }

@@ -92,6 +92,8 @@ priv fn asked_problems(name: str) -> Vec<str> needs { std.sys.Fs } {
 
 test "Anthropic is asked as the web app asks it" { provide { std.sys.SystemFs } { expect_none(asked_problems("anthropic-messages")) } }
 
+test "OpenAI is asked as the web app asks it" { provide { std.sys.SystemFs } { expect_none(asked_problems("openai-responses")) } }
+
 test "servers of OpenAI's older way are asked as the web app asks them" { provide { std.sys.SystemFs } { expect_none(asked_problems("openai-completions")) } }
 
 /// A kept reply without what may differ: the words of a problem, and seals that seal nothing.
@@ -139,6 +141,7 @@ test "replies are kept as the web app keeps them" {
     provide { std.sys.SystemFs } {
         let problems = answer_problems("anthropic-messages")
         problems.append_move(answer_problems("openai-completions"))
+        problems.append_move(answer_problems("openai-responses"))
         expect_none(problems)
     }
 }
@@ -227,7 +230,7 @@ test "costs and thinking are counted as in the web app" {
         for (model, usage, wanted) in costs {
             let hour: Option<u64> = if field_of(usage, "cacheWrite1h").is_null() { .None } else { .Some(count_at(usage, "cacheWrite1h")) }
             let u = Usage { input: count_at(usage, "input"), output: count_at(usage, "output"), read: count_at(usage, "cacheRead"), written: count_at(usage, "cacheWrite"), an_hour: hour }
-            let got = cost_json(field_of(model, "cost"), u)
+            let got = cost_json(field_of(model, "cost"), u, 1.0)
             if !same(std.json.Value.parse(got) ?? .Null, wanted, true) { problems.push("${short(model.encode())} ${short(usage.encode())}\n    wanted ${wanted.encode()}\n    got    $got") }
         }
         for (model, level, wanted) in levels {

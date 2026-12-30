@@ -48,7 +48,7 @@ test "every provider that can be asked comes from the catalogue of all Keating a
             ["http://127.0.0.1:9", "https://groq.example/v1", "https://api.openai.com/v1", "https://generativelanguage.googleapis.com/v1beta/openai"]
         assert [provider_named(known, id).models[0].id.clone() for id in ["anthropic", "openai", "openrouter", "groq", "deepseek"]] == ["claude-sonnet-4-6", "gpt-5.5", "openrouter/auto", "openai/gpt-oss-120b", "deepseek-v4-flash"]
         let openai = provider_named(known, "openai")
-        assert !openai.models.any({ one => one.id.ends_with("-pro") || one.id.contains("codex") || one.id.contains("realtime") })
+        assert openai.models.all({ one => one.dialect == .Responses }) && openai.models.any({ one => one.id.ends_with("-pro") })
         let thinker = provider_named(known, "deepseek").models[0].clone()
         assert thinker.thinks && !thinker.sees && thinker.context == 1_000_000 && thinker.longest == LONGEST_REPLY
         // One provider can speak both ways.
@@ -89,7 +89,7 @@ test "newer models are found in a provider's list" {
         assert anthropic.models.len() == count + 1 && anthropic.models[count].id == "claude-opus-9"
         assert read_model(std.json.Value.parse(models[0].kept)?, known) == .Some(models[0].clone())
         let list = read_models("{\"data\":[{\"id\":\"gpt-5\",\"created\":5},{\"id\":\"gpt-9-sol\",\"created\":9},{\"id\":\"gpt-image-2\",\"created\":10},{\"id\":\"text-embedding-3\",\"created\":3},{\"id\":\"gpt-9-pro\",\"created\":11}]}", provider_named(known, "openai").probe("k").like)
-        assert [one.id.clone() for one in list] == ["gpt-9-sol", "gpt-5"]
+        assert [one.id.clone() for one in list] == ["gpt-9-pro", "gpt-9-sol", "gpt-5"] && list.all({ one => one.dialect == .Responses })
         // A list that anybody may read does not vouch for a key.
         let open = provider_named(known, "huggingface").probe("k")
         assert open.key.is_none() && open.list.is_some()

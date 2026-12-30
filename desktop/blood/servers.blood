@@ -5,12 +5,13 @@ namespace keating
 pub const SERVERS: str = "custom-providers"
 
 /// The kinds, in the words of the web app, and where such a server usually is.
-pub const SERVER_KINDS: [(str, str, str); 8] = [
+pub const SERVER_KINDS: [(str, str, str); 9] = [
     ("ollama", "Ollama", "http://localhost:11434"),
     ("lmstudio", "LM Studio", "http://localhost:1234"),
     ("llama.cpp", "llama.cpp", "http://localhost:8080"),
     ("vllm", "vLLM", "http://localhost:8000"),
     ("openai-completions", "Compatible with OpenAI", ""),
+    ("openai-responses", "OpenAI Responses", ""),
     ("anthropic-messages", "Compatible with Anthropic", ""),
     ("gateway", "Gateway", "http://localhost:4000"),
     ("synthetic", "Synthetic", "https://api.synthetic.new/openai/v1"),

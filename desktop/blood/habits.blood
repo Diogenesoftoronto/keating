@@ -38,7 +38,7 @@ pub struct Habits {
 const ROOM_FOR_ANSWER: u64 = 1024
 
 /// Whether a model belongs to one of these providers or answers at one of these places.
-priv fn Model.is_at(m: Model, names: [str], places: [str]) -> bool {
+pub fn Model.is_at(m: Model, names: [str], places: [str]) -> bool {
     let base = m.base.lower()
     one_of(m.provider, names) || places.any({ place => base.contains(place) })
 }

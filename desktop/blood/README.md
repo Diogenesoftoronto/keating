@@ -8,7 +8,7 @@ It runs on Linux. macOS and Windows are not part of it yet; only `native/` would
 
 - Paste a key. Keating finds out whose it is, tries it, asks which models there are, and picks one. Another can be found by a part of its name. The 33 providers and their models come from the catalogue that all Keating apps share (`desktop/contract/models.json`).
 - Say how long the tutor thinks before it answers. Only the levels that the model has are offered, and each lesson keeps its own.
-- Add servers of their own: Ollama, LM Studio, llama.cpp, vLLM, gateways, and whatever else speaks like OpenAI's chat completions or like Anthropic. Keating asks them which models they have. The web and Electron apps find the same servers.
+- Add servers of their own: Ollama, LM Studio, llama.cpp, vLLM, gateways, and whatever else speaks like OpenAI or like Anthropic. Keating asks them which models they have. The web and Electron apps find the same servers.
 - Ask, read the answer while it arrives, stop it, and ask again.
 - Read Markdown with tables, highlighted code, links, and sums that are typeset.
 - Work on the cards a tutor writes: questions, quizzes and exams with every kind of answer, one question at a time, and against a clock where the tutor has set one. What has one right answer is checked at once, or after an exam. The tutor judges the rest. Plans, maps and notes can be read.
@@ -28,7 +28,7 @@ It runs on Linux. macOS and Windows are not part of it yet; only `native/` would
 - **A folder with code has to be on this computer.** Repositories on the web, their stories and courses are for the web app.
 - **Sums inside of a sentence are plain text**, as in "x² ≈ (a + b)/2". Only those on a line of their own are typeset.
 - **No signing in** with a Keating account or a subscription. A key is needed, or a server that wants none.
-- **Seven providers are missing.** ChatGPT's and GitHub Copilot's want a sign-in. Amazon Bedrock, Azure, Vertex AI and Cloudflare's two need an account in their address or a way of asking of their own. Models that only OpenAI's newer interface has, such as its `-pro` ones, are missing too, and so are servers that were kept as "OpenAI Responses".
+- **Seven providers are missing.** ChatGPT's and GitHub Copilot's want a sign-in. Amazon Bedrock, Azure, Vertex AI and Cloudflare's two need an account in their address or a way of asking of their own.
 - **The key of a server** that was added here is not seen by the web and Electron apps. They keep it in the shared store, beside the server; here it goes to the keyring. A key that they have left there is used.
 - **The settings are only those of the tutor**: no voices, pictures, films, web search, budget or devices.
 - **No speech**, no web search, no courses, rooms or games.
@@ -47,9 +47,9 @@ parts.blood       a painter that compares two screens and gives the few changes
 window.blood      native/window.h: GTK 4 behind functions without GTK names
 replies.blood     one task for each reply: asks, listens, uses tools
 history.blood     a lesson as a provider takes it, and the room it leaves for the answer
-habits.blood      how each server wants to be asked in OpenAI's older way, and how a model is told to think
-asking.blood      the questions themselves, in Anthropic's way and in OpenAI's older one
-tutor.blood       what a reply is made of while it arrives, what it cost, and how it is kept
+asking.blood      what a provider is asked, and tutor.blood what its reply is made of while it arrives, what it cost,
+                  and how it is kept. The three ways of asking and answering have a file each: anthropic.blood,
+                  responses.blood and completions.blood, with habits.blood for the servers of the last
 web.blood         native/net.h: libcurl
 models.blood      providers and their models, from the shared catalogue; servers.blood has the learner's own servers
 settings.blood    who teaches, keys and servers; settings_screens.blood draws them
@@ -108,7 +108,7 @@ blood check && blood lint && blood test           # after scripts/build.sh, whic
 scripts/test-app.sh ../dist/host "$(which node)"  # the finished app on a screen that nobody sees
 ```
 
-The unit tests hold the app to `desktop/contract`: the cases that every desktop app shares, the rules recorded from the web app, and all recorded questions and answers of Anthropic's and OpenAI's older protocol. Those of Mistral are compared as far as the two ways of asking are the same. The app tests start the real program under Xvfb with a home folder and a keyring of its own and without a network. They find its parts by role and name through the accessibility tree, and a small local server plays the provider. One of them holds what the app sends against `packages/learner-contracts` and needs Bun for it. `PHOTOS=<folder>` keeps photographs.
+The unit tests hold the app to `desktop/contract`: the cases that every desktop app shares, the rules recorded from the web app, and all recorded questions and answers of Anthropic's protocol and of both of OpenAI's. Those of Mistral are compared as far as the two ways of asking are the same. The app tests start the real program under Xvfb with a home folder and a keyring of its own and without a network. They find its parts by role and name through the accessibility tree, and a small local server plays the provider. One of them holds what the app sends against `packages/learner-contracts` and needs Bun for it. `PHOTOS=<folder>` keeps photographs.
 
 ## Package it
 

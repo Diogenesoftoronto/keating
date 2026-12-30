@@ -186,7 +186,12 @@ step("the lesson leads back to the lines, and goes on with the next question", a
 	await app.type("And as a whole?");
 	await app.press("Return");
 	await app.reads(/The parts hang together in one line\./);
-	assert.equal(models.asked[1].messages.filter(({ role }) => role === "user").length, 2);
+	// The first question goes along, behind a note about the time.
+	const earlier = models.asked[1].messages.filter(({ role }) => role === "user").map(({ content }) => content.at(-1).text);
+	assert.equal(earlier.length, 3);
+	assert.match(earlier[0], /^\[Keating time note: /);
+	assert.match(earlier[1], /Why the subtraction\?$/);
+	assert.match(earlier[2], /And as a whole\?$/);
 	assert.match(asked(1), /Garden: 8 files, .*\n(?:.*\n)*.*`src\/plan\.ts`/);
 });
 

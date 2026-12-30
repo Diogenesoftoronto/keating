@@ -1,0 +1,236 @@
+/// OpenAI's newer way of asking. A lesson is a list of items, and a model gets its own thoughts back as it sent them,
+/// sealed.
+namespace keating
+
+/// Below this OpenAI refuses the question.
+const LEAST_REPLY: u64 = 16
+/// Their calls have ids of their own beside those that the results name.
+const WITH_ITEM_IDS: [str; 3] = ["openai", "openai-codex", "opencode"]
+/// Asks for the seal of what the model thinks.
+const SEALED_THOUGHTS: str = "[\"reasoning.encrypted_content\"]"
+
+/// The headers that name the lesson, so that it is answered where it is known.
+pub fn responses_headers(model: Model, own: std.json.Value) -> Vec<str> {
+    match word_or(own, "sessionAffinityFormat", if model.is_at(["openrouter"], ["openrouter.ai"]) { "openrouter" } else { "openai" }) {
+        "openrouter" => ["x-session-id"],
+        "openai" => ["session_id", "x-client-request-id"],
+        _ => ["x-client-request-id"],
+    }
+}
+
+/// What a server is asked.
+pub fn responses_body(model: Model, facts: std.json.Value, brief: Brief, messages: Vec<std.json.Value>) -> str {
+    let own = field_of(facts, "compat")
+    let fields: Vec<(str, str)> = [("model", json_text(model.id)), ("input", json_list(responses_items(model, own, brief, messages))), ("stream", "true"), ("store", "false")]
+    if !brief.session.is_empty() { fields.push(("prompt_cache_key", json_text(js_cut(brief.session, 64)))) }
+    if brief.most > 0 { fields.push(("max_output_tokens", "${std.num.max(room_for(model, brief, messages, brief.most), LEAST_REPLY)}")) }
+    if !brief.tools.is_empty() {
+        let strict: str = if is_on(own, "supportsStrictMode") { ",\"strict\":false" } else { "" }
+        fields.push(("tools", json_list(["{\"type\":\"function\",\"name\":${json_text(tool.name)},\"description\":${json_text(tool.about)},\"parameters\":${tool.schema}$strict}" for tool in brief.tools])))
+    }
+    if model.thinks {
+        let level: str = if brief.thinking == "off" { "off" } else { nearest_level(facts, brief.thinking) }
+        let named: str = level_name(facts, level) ?? ""
+        if level != "off" {
+            fields.push(("reasoning", "{\"effort\":${json_text(if named.is_empty() { level.clone() } else { named })},\"summary\":\"auto\"}"))
+        } else if level_name(facts, "off") != .Some("") { fields.push(("reasoning", "{\"effort\":${json_text(if named.is_empty() { "none" } else { named })}}")) }
+        if level != "off" || model.provider == "xai" { fields.push(("include", SEALED_THOUGHTS)) }
+    }
+    if field_of(facts, "samplingParams") is .Object { keys, values } { for i in 0..keys.len() { fields.push((keys[i].clone(), values[i].encode())) } }
+    fields_json(fields)
+}
+
+priv fn input_picture(kind: str, data: str) -> str { "{\"type\":\"input_image\",\"detail\":\"auto\",\"image_url\":${json_text("data:$kind;base64,$data")}}" }
+
+priv fn input_text(text: str) -> str { "{\"type\":\"input_text\",\"text\":${json_text(text)}}" }
+
+priv fn responses_items(model: Model, own: std.json.Value, brief: Brief, messages: Vec<std.json.Value>) -> Vec<str> {
+    let all: Vec<str> = []
+    if !brief.system.is_empty() { all.push("{\"role\":\"${if model.thinks && said_or(own, "supportsDeveloperRole", true) { "developer" } else { "system" }}\",\"content\":${json_text(brief.system)}}") }
+    // Counts the messages, for texts that came without an id.
+    let number: u64 = 0
+    for one in heard(messages, model) {
+        let before = all.len()
+        match one.voice {
+            .Learner => {
+                let parts: Vec<str> = []
+                for bit in one.bits { match bit { .Words { text } => parts.push(input_text(text)), .Picture { kind, data } => parts.push(input_picture(kind, data)), _ => {} } }
+                if !parts.is_empty() { all.push("{\"role\":\"user\",\"content\":${json_list(parts)}}") }
+            },
+            .Tutor => all.append_move(responses_answer(one, number)),
+            .Tool => all.push(responses_result(one)),
+        }
+        if all.len() > before { number += 1 }
+    }
+    all
+}
+
+/// The id of a text and its place in the reply, as they were kept with it.
+priv fn text_seal(seal: str) -> (str, str) {
+    let value = std.json.Value.parse(seal) ?? .Null
+    if number_at(value, "v") != 1.0 { return (seal.clone(), "") }
+    let phase = text_at(value, "phase")
+    (text_at(value, "id"), if one_of(phase, ["commentary", "final_answer"]) { phase } else { "" })
+}
+
+/// An earlier reply as the items that it was.
+priv fn responses_answer(one: Utterance, number: u64) -> Vec<str> {
+    let all: Vec<str> = []
+    let texts: u64 = 0
+    for bit in one.bits {
+        match bit {
+            .Thought { seal, .. } => if (std.json.Value.parse(seal) ?? std.json.Value.Null).is_object() { all.push(seal.clone()) },
+            .Words { text } => {
+                let (id, phase) = text_seal(if texts < one.seals.len() { one.seals[texts] } else { "" })
+                if id.is_empty() { id = if texts == 0 { "msg_pi_$number" } else { "msg_pi_${number}_$texts" } }
+                if js_len(id) > 64 { id = "msg_${id_hash(id)}" }
+                texts += 1
+                let more: str = if phase.is_empty() { "" } else { ",\"phase\":\"$phase\"" }
+                all.push("{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":${json_text(text)},\"annotations\":[]}],\"status\":\"completed\",\"id\":${json_text(id)}$more}")
+            },
+            .Call { id, name, arguments, .. } => {
+                let halves = id.split("|")
+                // OpenAI remembers which call followed which thought, and refuses a pair with one half missing.
+                let own: str = if halves.len() > 1 && halves[1].starts_with("fc_") && !one.sibling { "\"id\":${json_text(halves[1])}," } else { "" }
+                all.push("{\"type\":\"function_call\",$own\"call_id\":${json_text(halves[0])},\"name\":${json_text(name)},\"arguments\":${json_text(arguments)}}")
+            },
+            .Picture { .. } => {},
+        }
+    }
+    all
+}
+
+priv fn responses_result(one: Utterance) -> str {
+    let words = std.text.join(texts_of(one.bits), "\n")
+    let pictures: Vec<str> = []
+    for bit in one.bits { if bit is .Picture { kind, data } { pictures.push(input_picture(kind, data)) } }
+    let output: str = if pictures.is_empty() { json_text(if words.is_empty() { "(no tool output)" } else { words }) } else {
+        let parts: Vec<str> = if words.is_empty() { [] } else { [input_text(words)] }
+        parts.append_move(pictures)
+        json_list(parts)
+    }
+    "{\"type\":\"function_call_output\",\"call_id\":${json_text(one.call.split("|")[0])},\"output\":$output}"
+}
+
+/// An id without the letters and the length that OpenAI refuses.
+priv fn id_part(id: str) -> str {
+    let plain_ = plain_id(id, 64)
+    while plain_.ends_with("_") { plain_ = plain_[..plain_.len() - 1].clone() }
+    plain_
+}
+
+/// The id of a call that another model made. `foreign` when it came from another provider, or in another way.
+pub fn responses_id(provider: str, id: str, foreign: bool) -> str {
+    let halves = id.split("|")
+    if halves.len() < 2 || !one_of(provider, WITH_ITEM_IDS) { return id_part(id) }
+    let item: str = if foreign { "fc_${id_hash(halves[1])}" } else { id_part(halves[1]) }
+    "${id_part(halves[0])}|${if item.starts_with("fc_") { item } else { id_part("fc_$item") }}"
+}
+
+// ---- The reply ----
+
+pub fn Draft.take_responses(mut d: Draft, event: std.json.Value) {
+    let problem = field_of(event, "error")
+    if is_told(problem) {
+        d.fail_with(problem)
+        return
+    }
+    let delta = text_at(event, "delta")
+    match text_at(event, "type") {
+        "response.created" => { d.id = text_at(field_of(event, "response"), "id") },
+        "response.output_item.added" => { let _ = d.open_item(event) },
+        "response.reasoning_summary_text.delta" | "response.reasoning_text.delta" => d.add_words(event, .Thought, delta),
+        "response.reasoning_summary_part.done" => d.add_words(event, .Thought, "\n\n"),
+        "response.output_text.delta" | "response.refusal.delta" => d.add_words(event, .Text, delta),
+        "response.function_call_arguments.delta" => { if d.open_at(event, .Call) is .Some(at) { d.pieces[at].arguments.push(delta) } },
+        "response.function_call_arguments.done" => { if d.open_at(event, .Call) is .Some(at) { d.pieces[at].arguments = text_at(event, "arguments") } },
+        "response.output_item.done" => d.close_item(event),
+        "response.completed" | "response.incomplete" => d.end_response(field_of(event, "response")),
+        "error" => d.fail_with(event),
+        "response.failed" => {
+            let response = field_of(event, "response")
+            d.end = text_at(response, "status")
+            d.fail_with(field_of(response, "error"))
+            if d.problem.is_empty() { d.problem = BROKE_OFF }
+        },
+        _ => {},
+    }
+}
+
+/// The place of the piece that an event is about, if it is of this kind.
+priv fn Draft.open_at(d: Draft, event: std.json.Value, kind: PieceKind) -> Option<u64> {
+    let number = count_at(event, "output_index") + 1
+    d.pieces.find_index { piece => piece.number == number && piece.kind == kind }
+}
+
+priv fn Draft.add_words(mut d: Draft, event: std.json.Value, kind: PieceKind, words: str) {
+    if d.open_at(event, kind) is .Some(at) { d.pieces[at].text.push(words) }
+}
+
+/// Begins the piece that an item becomes. `.None` when it is something else.
+priv fn Draft.open_item(mut d: Draft, event: std.json.Value) -> Option<u64> {
+    let item = field_of(event, "item")
+    let number = count_at(event, "output_index") + 1
+    let piece: Piece = match text_at(item, "type") {
+        "reasoning" => Piece { kind: .Thought, number },
+        "message" => Piece { number },
+        "function_call" => Piece { kind: .Call, number, id: "${text_at(item, "call_id")}|${text_at(item, "id")}", name: text_at(item, "name"), arguments: text_at(item, "arguments") },
+        _ => { return .None },
+    }
+    for at in 0..d.pieces.len() { if d.pieces[at].number == number { d.pieces[at].number = 0 } }
+    d.pieces.push(piece)
+    .Some(d.pieces.len() - 1)
+}
+
+/// The words of an item's parts.
+priv fn part_words(item: std.json.Value, name: str, between: str) -> str {
+    std.text.join([if field_of(part, "text").as_str() is .Some(text) { text.clone() } else { text_at(part, "refusal") } for part in values_at(item, name)], between)
+}
+
+/// OpenAI sends each item once more as a whole. That is what counts.
+priv fn Draft.close_item(mut d: Draft, event: std.json.Value) {
+    let item = field_of(event, "item")
+    let kind = text_at(item, "type")
+    let number = count_at(event, "output_index") + 1
+    let at = d.pieces.find_index({ piece => piece.number == number }) ?? (d.open_item(event) ?? { return })
+    match (kind, d.pieces[at].kind) {
+        ("reasoning", .Thought) => {
+            let whole = part_words(item, "summary", "\n\n")
+            if whole.is_empty() { whole = part_words(item, "content", "\n\n") }
+            if !whole.is_empty() { d.pieces[at].text = whole }
+            d.pieces[at].seal = item.encode()
+        },
+        ("message", .Text) => {
+            d.pieces[at].text = part_words(item, "content", "")
+            let phase = field_of(item, "phase")
+            d.pieces[at].seal = "{\"v\":1,\"id\":${field_of(item, "id").encode()}${if is_told(phase) { ",\"phase\":${phase.encode()}" } else { "" }}}"
+        },
+        ("function_call", .Call) => if !text_at(item, "arguments").is_empty() { d.pieces[at].arguments = text_at(item, "arguments") },
+        _ => return,
+    }
+    d.pieces[at].number = 0
+}
+
+/// The end of the reply, with what it took.
+priv fn Draft.end_response(mut d: Draft, response: std.json.Value) {
+    d.over = true
+    // Azure sends the seals of thoughts only here.
+    for item in values_at(response, "output") {
+        if text_at(item, "encrypted_content").is_empty() { continue }
+        for at in 0..d.pieces.len() {
+            let kept = std.json.Value.parse(d.pieces[at].seal) ?? .Null
+            if d.pieces[at].kind != .Thought || text_at(kept, "id") != text_at(item, "id") || !text_at(kept, "encrypted_content").is_empty() { continue }
+            d.pieces[at].seal = with_fields(kept, [("encrypted_content", field_of(item, "encrypted_content").encode())])
+        }
+    }
+    if !text_at(response, "id").is_empty() { d.id = text_at(response, "id") }
+    let usage = field_of(response, "usage")
+    if usage.is_object() {
+        let details = field_of(usage, "input_tokens_details")
+        let (read, written, input) = (count_at(details, "cached_tokens"), count_at(details, "cache_write_tokens"), count_at(usage, "input_tokens"))
+        d.usage = Usage { input: input - std.num.min(read + written, input), output: count_at(usage, "output_tokens"), read, written, thought: .Some(count_at(field_of(usage, "output_tokens_details"), "reasoning_tokens")) }
+        d.rate = match text_at(response, "service_tier") { "flex" => 0.5, "priority" => if d.model.id == "gpt-5.5" { 2.5 } else { 2.0 }, _ => 1.0 }
+    }
+    let why = text_at(field_of(response, "incomplete_details"), "reason")
+    d.end = "${text_at(response, "status")}${if why.is_empty() { "" } else { ".$why" }}"
+}
