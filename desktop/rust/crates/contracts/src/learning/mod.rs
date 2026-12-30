@@ -18,6 +18,7 @@ pub mod profile;
 pub mod queue;
 pub mod round;
 pub mod state;
+pub mod usage;
 pub mod words;
 
 use std::collections::HashMap;

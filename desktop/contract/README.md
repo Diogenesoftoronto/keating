@@ -224,13 +224,14 @@ The app in `desktop/rust` draws everything itself, so it also has to do what the
 | `models.json`, `servers.json`, `offline-models.json` | the providers and models to choose from, the models found on a learner's own server, and those that run on the computer | `record-models.ts` |
 | `not-organic.json` | addresses, permissions and models of Not Organic | `record-not-organic.ts` |
 | `art.json` | the drawings for sort boards | `record-art.ts` |
+| `topic-categories.json` | the subjects that the learning page sorts topics into, and the words by which it knows them | `record-topic-categories.ts` |
 | `page/` | the page that goes around one that a tutor wrote, for the learner's own browser. `page.html` and `page.ts` are its source, `made.html` is made of them with the web app's own code, and `policies.json` says what each page may load | `record-page.ts` |
 
 To add a case to `rules/` or `exchanges/`, write it without a result and run the script: it fills in what is missing. After a change that was made on purpose, `--all` records every case again. Read the difference before you commit it, because what is recorded becomes the promise.
 
 ```sh
 bun desktop/scripts/record-rules.ts srs
-cd desktop && bun test ./test/contract-{rules,exchanges,prompts,tools,models,not-organic,art,page}.test.ts
+cd desktop && bun test ./test/contract-{rules,exchanges,prompts,tools,models,not-organic,art,topic-categories,page}.test.ts
 ```
 
 Neither the scripts nor the tests ask a real provider.
