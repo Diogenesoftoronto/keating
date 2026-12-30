@@ -1,5 +1,6 @@
 /// What older versions of Keating wrote into a reply, and what tools of the web app still write into their results, such
-/// as `<keating-image json="…" />`. This app draws none of it, and tells the learner what is there.
+/// as `<keating-image json="…" />`. This app draws none of it. It tells the learner what is there, and opens pages in the
+/// learner's browser.
 namespace keating
 
 /// A name that begins like another stands before it.
@@ -98,8 +99,8 @@ priv fn first_text(value: std.json.Value, names: [str]) -> str {
     ""
 }
 
-/// A text with everything in it that this app can only name. `prose` tells whether the words around it are for the
-/// learner: those in the result of a tool are for the tutor.
+/// A text with everything in it that this app can only name, or open in a browser. `prose` tells whether the words around
+/// it are for the learner: those in the result of a tool are for the tutor.
 pub fn tagged_segments(text: str, prose: bool) -> Vec<Segment> {
     let all: Vec<Segment> = []
     for piece in read_tags(text) {
@@ -111,6 +112,10 @@ pub fn tagged_segments(text: str, prose: bool) -> Vec<Segment> {
                 let name = tag_name(kind)
                 if name.is_empty() { continue }
                 let about = std.json.Value.parse(inside) ?? .Null
+                if read_page(kind, about) is .Some(page) {
+                    all.push(.Page { page: page.clone() })
+                    continue
+                }
                 all.push(.Named { kind: name, title: first_text(about, ["title", "topic", "name"]), about: first_text(about, ["description", "summary", "subtitle", "alt"]) })
             },
         }

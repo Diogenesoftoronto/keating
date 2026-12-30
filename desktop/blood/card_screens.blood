@@ -8,7 +8,8 @@ pub fn frame(glyph: Glyph, title: str, kind: str, move tools: Vec<Part>, move bo
     head.push(Part { down: .Centre, lines: 1, ..label(kind, "meta") })
     head.push(space())
     head.append_move(tools)
-    let parts: Vec<Part> = [row("frame-head gap8", head), column("frame-body gap12", body)]
+    let parts: Vec<Part> = [row("frame-head gap8", head)]
+    if !body.is_empty() { parts.push(column("frame-body gap12", body)) }
     if !foot.is_empty() { parts.push(row("frame-foot gap4", foot)) }
     column("frame", parts)
 }
@@ -64,6 +65,12 @@ pub fn elsewhere_card(kind: str, title: str, about: str) -> Part {
     let body: Vec<Part> = if about.is_empty() { [] } else { [text(about, "")] }
     body.push(text("This desktop app cannot show this. It is kept in the lesson, and Keating's web app shows it.", "small soft"))
     frame(.Shapes, title, kind, [], body, [])
+}
+
+/// A page that a tutor wrote in HTML.
+pub fn page_card(page: TutorPage) -> Part {
+    let body: Vec<Part> = if page.about.is_empty() { [] } else { [text(page.about, "")] }
+    frame(.Shapes, page.title, if page.is_animation() { "Animation" } else { "Interactive page" }, [], body, [Part { name: "Open in your browser: ${page.title}", ..labelled_button(.Ext, "Open in your browser", "plain", .OpenPage { name: page.name.clone() }) }])
 }
 
 priv fn App.plan_card(a: App, title: str, overview: str, steps: Vec<PlanStep>) -> Part {

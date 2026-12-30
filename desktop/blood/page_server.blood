@@ -1,0 +1,52 @@
+/// Gives the learner's browser the pages that this app sends it to. `pages.blood` says what it gets.
+namespace keating
+
+/// More than any browser says to ask for a page.
+const MAX_QUESTION: u64 = 65_536
+/// Time for a browser to ask, and to take the next part of its answer. Some open a line that they never use.
+const VISIT_NS: u64 = 2_000_000_000
+
+/// Opens a door that only programs on this computer can come to, and gives its number.
+pub fn open_page_door(doors: std.sync.Channel<std.os.Fd>) -> u16 needs { std.sys.Net } fails { std.sys.IoError } {
+    let door = std.sys.Net.listen(std.sys.SocketAddr.v4(std.sys.Ipv4Addr.LOCALHOST, 0), std.sys.ListenOptions {})?
+    errdefer std.sys.Net.close_quiet(move door)
+    let number = std.sys.Net.local_port(door)?
+    match move doors.send(move door) {
+        .Ok(_) => number,
+        // The app is closing.
+        .Err(.Full { item } | .Closed { item }) => {
+            std.sys.Net.close_quiet(move item)
+            0
+        },
+    }
+}
+
+/// Answers at the first door that comes, one visitor after the other, until `stop` closes or no door can come any more.
+pub fn serve_pages(doors: std.sync.Channel<std.os.Fd>, stop: std.os.Fd, shown: std.sync.Mutex<Vec<ShownPage>>) needs { std.sys.Net, std.sys.Poll } {
+    let .Some(door) = move (try doors.recv()).ok() else { return }
+    defer std.sys.Net.close_quiet(move door)
+    while wait_ready(door, stop, .Readable, .None) {
+        let .Some(visitor) = move (try std.sys.Net.accept_nonblocking(door)).ok() else { continue }
+        // Nobody misses an answer that a browser has not waited for.
+        answer_visitor(visitor, stop, shown) ?? ()
+        std.sys.Net.close_quiet(move visitor)
+    }
+}
+
+priv fn answer_visitor(visitor: std.os.Fd, stop: std.os.Fd, shown: std.sync.Mutex<Vec<ShownPage>>) needs { std.sys.Net, std.sys.Poll } fails { std.sys.IoError } {
+    let got = std.bytes.Bytes.new()
+    let question = ""
+    while !is_whole_question(question) {
+        if got.len() > MAX_QUESTION || !wait_ready(visitor, stop, .Readable, .Some(VISIT_NS)) { return }
+        if std.sys.Net.recv_upto(visitor, mut got, 4_096)? == 0 { return }
+        question = std.text.from_utf8_lossy(got.view_of())
+    }
+    let answer = std.bytes.Bytes.new()
+    answer.push_str(shown.with { all => page_answer(question, all) })
+    let sent: u64 = 0
+    while sent < answer.len() {
+        if !wait_ready(visitor, stop, .Writable, .Some(VISIT_NS)) { return }
+        sent += std.sys.Net.send_from(visitor, answer, sent)?
+    }
+    std.sys.Net.shutdown_write(visitor)?
+}

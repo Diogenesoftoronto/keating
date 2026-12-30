@@ -65,6 +65,8 @@ pub enum Act {
     ChooseFolder,
     /// Open an address in the system's browser.
     Browse { address: str },
+    /// Open a page that a tutor wrote there.
+    ShowPage { page: TutorPage, dark: bool },
     Copy { text: str },
     Announce { text: str },
     /// Put the keyboard into the part with this key.
@@ -104,6 +106,8 @@ pub enum Wish {
     Setting { wish: SettingWish },
     ChooseTheme { theme: Theme },
     Browse { address: str },
+    /// Open a page of the lesson on the screen in the browser.
+    OpenPage { name: str },
     Copy { text: str },
     /// Something with a card of the lesson.
     Card { wish: CardWish },
@@ -213,10 +217,9 @@ pub fn App.window_title(a: App) -> str {
     if a.lessons.get_view_str(a.open) is .Some(lesson) { "${lesson.title} · Keating" } else { "Keating" }
 }
 
-pub fn App.colours(a: App) -> Colours {
-    let dark = a.theme == .Dark || (a.theme == .System && a.dark)
-    if dark { Colours.dark() } else { Colours.light() }
-}
+priv fn App.is_dark(a: App) -> bool { a.theme == .Dark || (a.theme == .System && a.dark) }
+
+pub fn App.colours(a: App) -> Colours { if a.is_dark() { Colours.dark() } else { Colours.light() } }
 
 /// The model that answers in the lesson on the screen.
 pub fn App.current_model(a: App) -> Option<Model> {
@@ -449,6 +452,7 @@ priv fn App.on_wish(mut a: App, move wish: Wish, moment: Moment) -> Vec<Act> {
             [.Colours, .Remember]
         },
         .Browse { address } => browse(address),
+        .OpenPage { name } => a.open_page(name),
         .Copy { text } => [.Copy { text }],
         .Card { wish: about } => a.on_card_wish(move about, moment),
         .Code { wish: about } => a.on_code_wish(move about, moment),
@@ -466,6 +470,14 @@ priv fn App.stop(mut a: App, id: str) -> Vec<Act> {
         }
     }
     acts
+}
+
+/// Opens a page of the lesson on the screen in the learner's browser.
+pub fn App.open_page(a: App, name: str) -> Vec<Act> {
+    for segments in a.pieces.lookup_str(a.open) ?? [] {
+        for segment in segments { if segment is .Page { page } { if page.name == name { return [.ShowPage { page: page.clone(), dark: a.is_dark() }] } } }
+    }
+    []
 }
 
 /// Only addresses that a browser can show safely, or a letter.

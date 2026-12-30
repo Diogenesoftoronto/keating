@@ -1,0 +1,87 @@
+/// Pages that a tutor of the web app wrote in HTML, on their way to the learner's browser.
+namespace keating
+
+const TIDES_PAGE: str = "<p>High & low</p></script><!--<script>{{policy}} {{page}}$$"
+
+/// A page as it stands in a lesson.
+priv fn page_with(libraries: str) -> TutorPage needs { std.test.Asserts } {
+    let about = std.json.Value.parse(fields_json([
+        ("id", "\"page-1\""), ("title", "\"Tides\""), ("description", "\"Drag the Moon.\""), ("html", json_text(TIDES_PAGE)), ("libraries", libraries.clone()), ("purpose", "\"exercise\""),
+    ])) ?? .Null
+    read_page("interactive", about) ?? {
+        std.test.fail_msg("The page was not read.")
+        TutorPage { name: "", title: "", about: "", policy: "", json: "{}" }
+    }
+}
+
+test "pages and animations of a lesson are read as in the web app" {
+    provide { std.sys.SystemFs } {
+        let problems: Vec<str> = []
+        let all = cases_of("tutor-page", "inTags")
+        assert all.len() > 50
+        for (text, _, wanted) in all {
+            let got: Vec<str> = []
+            for one in tagged_segments(text.as_str() ?? "", false) { if one is .Page { page } { got.push(page.json.clone()) } }
+            compare(mut problems, "inTags", text, wanted, json_list(got))
+        }
+        expect_none(problems)
+    }
+}
+
+test "a page is locked in by the policy that fits it, and does not get out of its place" {
+    provide { std.sys.SystemFs } {
+        let (made, policies) = (std.sys.Fs.read_text("../contract/page/made.html")?, std.sys.Fs.read_text("../contract/page/policies.json")?)
+        let scene = fields_json([("topic", "\"Tides\""), ("kind", "\"hyperframes\""), ("body", json_text(TIDES_PAGE))])
+        let .Some(film) = read_page("animation", std.json.Value.parse(scene) ?? .Null) else { return std.test.fail_msg("The animation was not read.") }
+        // A library that Keating does not know stands in the page, and the page says so. Its policy lets nothing in.
+        for (page, name, asked) in [(page_with("[]"), "page", ""), (page_with("[\"three\",\"d3\",\"d3\"]"), "page", "d3 three"), (page_with("[\"jquery\"]"), "page", ""), (film, "animation", "animation")] {
+            let .Some((document, policy)) = page.document(made, policies, true) else { return std.test.fail_msg("There is no page for \"$asked\".") }
+            assert page.policy == asked && policy == text_at(std.json.Value.parse(policies) ?? .Null, asked) && policy.starts_with("default-src 'none'; ")
+            assert document.contains("<meta http-equiv=\"Content-Security-Policy\" content=\"$policy\">")
+            let inside = std.text.split_once(std.text.split_once(document, "<script type=\"application/json\" id=\"page\">")?.after, "</script>")?.before
+            let given = std.json.Value.parse(inside) ?? std.json.Value.Null
+            assert is_on(given, "dark") && !is_on(given, "still") && field_of(given, name).encode() == (std.json.Value.parse(page.json) ?? std.json.Value.Null).encode()
+            assert text_at(field_of(given, name), if name == "page" { "html" } else { "body" }) == TIDES_PAGE
+            assert !document.contains("{{policy}}\"")
+        }
+        assert page_with("[]").document("no place in here", policies, true).is_none() && page_with("[]").document(made, "{}", true).is_none()
+    }
+}
+
+test "only who knows the name of a page gets it" {
+    let shown: Vec<ShownPage> = []
+    show_page(mut shown, ShownPage { address: "5f", document: "<p>é</p>", policy: "default-src 'none'" })
+    let got = page_answer("GET /5f HTTP/1.1\r\nHost: 127.0.0.1:4\r\n\r\n", shown)
+    assert got.starts_with("HTTP/1.1 200 OK\r\n") && got.ends_with("\r\n\r\n<p>é</p>")
+    assert got.contains("\r\ncontent-length: 9\r\n") && got.contains("\r\ncontent-security-policy: default-src 'none'\r\n")
+    let problems: Vec<str> = []
+    for first in ["GET / HTTP/1.1", "GET /5 HTTP/1.1", "GET /5f0 HTTP/1.1", "GET /5f?a HTTP/1.1", "POST /5f HTTP/1.1", "GET //5f HTTP/1.1", "5f", ""] {
+        let answer = page_answer("$first\r\nHost: 127.0.0.1:4\r\n\r\n", shown)
+        if !answer.starts_with("HTTP/1.1 404 ") || answer.contains("é") { problems.push(first.clone()) }
+    }
+    expect_none(problems)
+    // The oldest go, so that they do not fill the memory.
+    for i in 0..25 { show_page(mut shown, ShownPage { address: "n$i", document: "", policy: "" }) }
+    assert shown.len() == 20 && shown[0].address == "n5" && shown[19].address == "n24"
+}
+
+test "a page of the lesson opens in the browser, as dark as the app" {
+    provide { std.sys.SystemFs } {
+        let a = settings_with(["anthropic"])
+        a.model = .Some(provider_named(a.known, "anthropic").models[0].clone())
+        let _ = a.say("", "Show me the tides.", after(0))
+        let tag = json_text(fields_json([("id", "\"page-1\""), ("title", "\"Tides\""), ("description", "\"Drag the Moon.\""), ("html", "\"<b>x</b>\"")]))
+        let result = fields_json([("role", "\"toolResult\""), ("toolCallId", "\"1\""), ("toolName", "\"interactive_page\""), ("content", "[{\"type\":\"text\",\"text\":${json_text("Rendered.\n\n<keating-interactive json=$tag />")}}]")])
+        let _ = a.add(a.open, read_message(std.json.Value.parse(result) ?? .Null), [])
+        let pieces = a.pieces.lookup_str(a.open) ?? []
+        let .Page { page } = pieces[pieces.len() - 1][0] else { return std.test.fail_msg("no page") }
+        let problems: Vec<str> = []
+        for (theme, wanted) in [(Theme.Dark, true), (Theme.Light, false)] {
+            a.theme = theme
+            let acts = a.open_page(page.name)
+            if !(acts.len() == 1 && acts[0] is .ShowPage { page: found, dark } && found.title == "Tides" && dark == wanted) { problems.push("dark $wanted") }
+        }
+        expect_none(problems)
+        assert a.open_page("other").is_empty()
+    }
+}

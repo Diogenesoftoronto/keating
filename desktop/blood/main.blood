@@ -105,6 +105,9 @@ priv fn run() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Net, std
     let lookups: std.sync.Channel<ReadOrder> = std.sync.Channel.unbounded()
     let child = std.sync.Mutex.new(ReaderChild.none())
     let reader: Vec<str> = [std.path.join(places.resources, "node"), std.path.join(places.resources, "reader/reader.js")]
+    let doors: std.sync.Channel<std.os.Fd> = std.sync.Channel.unbounded()
+    let pages: Vec<ShownPage> = []
+    let shown = std.sync.Mutex.new(move pages)
     scope {
         let doorman = fork { answer_bell(bell, stopped, news) }
         let listener = fork { Host.listen(line, news) }
@@ -114,6 +117,9 @@ priv fn run() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Net, std
         let runners = [fork { run_programs(orders, programs, news) } for _ in 0..MAX_RUNNING]
         let messengers = [fork { run_web(questions, news) } for _ in 0..WEB_TASKS]
         let librarian = fork { run_reader(reader, host_environment(parent), lookups, child, news) }
+        let porter = fork { serve_pages(doors, stopped, shown) }
+        // Where the browser finds the pages. There is no door before the first one.
+        let door: u16 = 0
         let running = true
         let closed_at: Option<u64> = .None
         while running {
@@ -140,6 +146,7 @@ priv fn run() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Net, std
                     .StopReading { codebase } => child.with { one => one.want(codebase) },
                     .ChooseFolder => Window.choose(),
                     .Browse { address } => open_in_browser(address),
+                    .ShowPage { page, dark } => show_in_browser(places.resources, page, dark, mut door, doors, shown),
                     .Copy { text } => Window.copy(text),
                     .Announce { text } => Window.announce(text),
                     .Focus { key } => {
@@ -183,6 +190,8 @@ priv fn run() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Net, std
         for task in move messengers { std.tasks.Task.join_ok(move task) }
         std.sys.Net.shutdown_write(stop) ?? ()
         std.tasks.Task.join_ok(move doorman)
+        std.sync.Channel.close(doors)
+        std.tasks.Task.join_ok(move porter)
         Keyring.stop()
         std.sync.Channel.close(credentials)
         std.sync.Channel.close(answers)
@@ -202,6 +211,8 @@ priv fn run() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Net, std
     std.sync.Channel.release(move answers)
     std.sync.Channel.release(move questions)
     std.sync.Channel.release(move lookups)
+    std.sync.Channel.close_drain(move doors, { move one => std.sys.Net.close_quiet(move one) })
+    let _ = std.sync.Mutex.into_inner(move shown)
     let _ = std.sync.Mutex.into_inner(move child)
     let _ = std.sync.Mutex.into_inner(move programs)
     remember(places.data, app, remembered.size, size)
@@ -214,6 +225,25 @@ priv fn remember(data: str, app: App, before: Size, size: Size) needs { std.sys.
     try { write_remembered(data, Remembered { size: kept, model: app.kept_model(), thinking: app.thinking.clone(), theme: app.theme, folders: app.desk.recent.clone() })? } catch {
         std.sys.IoError { kind, .. } => std.sys.Stdio.eprintln("keating: the choices could not be kept: $kind."),
     }
+}
+
+/// Opens a page that a tutor wrote in the system's browser. This app gives it to the browser itself, because some browsers
+/// may not read the files of other programs.
+priv fn show_in_browser(resources: str, page: TutorPage, dark: bool, mut door: u16, doors: std.sync.Channel<std.os.Fd>, shown: std.sync.Mutex<Vec<ShownPage>>) needs { std.sys.Fs, std.sys.Net, std.sys.Random, std.sys.Process, std.sys.Stdio } {
+    let problem = try {
+        let .Some((document, policy)) = page.document(resource(resources, "page.html")?, resource(resources, "page-policies.json")?, dark) else { fail CannotStart { message: "Keating's own page is damaged. Install the app again." } }
+        if door == 0 { door = open_page_door(doors)? }
+        let address = std.enc.hex_str(std.sys.Random.bytes(16)?)
+        let place = "http://127.0.0.1:$door/$address"
+        shown.with { all => show_page(mut all, ShownPage { address: address.clone(), document: document.clone(), policy: policy.clone() }) }
+        open_in_browser(place)
+        return
+    } catch {
+        CannotStart { message } => message,
+        std.sys.IoError { kind, .. } => "the page could not be given to the browser: $kind.",
+        std.os.Errno { code } => "the page could not be given to the browser: error $code.",
+    }
+    std.sys.Stdio.eprintln("keating: $problem")
 }
 
 /// Hands an address to the system's browser. The shell in between ends at once, so nothing stays with the app,

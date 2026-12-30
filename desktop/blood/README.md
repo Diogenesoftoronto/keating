@@ -13,6 +13,7 @@ It runs on Linux. macOS and Windows are not part of it yet; only `native/` would
 - Read Markdown with tables, highlighted code, links, and sums that are typeset.
 - Work on the cards a tutor writes: questions, quizzes and exams with every kind of answer, one question at a time, and against a clock where the tutor has set one. What has one right answer is checked at once, or after an exam. The tutor judges the rest. Plans, maps and notes can be read.
 - Turn flashcards over, say how easily the answer came, and get them back when they are due. "Coming up" shows what is due, how long it takes, open checks and topics that need another look, and lets the learner say what matters most. A review goes from deck to deck, brings back what was missed, and takes back a rating that was a slip.
+- Open pages and animations that a tutor of the web app wrote in HTML. They open in the learner's own browser, locked in by the page that Keating's native apps share (`desktop/contract/page`). What a learner hands in there is ready to be copied into the next message.
 - Open a folder with code and read it: what is in it, a map of how its parts hang together, a tour from stop to stop, every file, and a search. Mark lines and ask about them. The lesson leads back to them.
 - Close the app and find the lesson again, with every answer and mark, here or in the Electron app.
 - Use everything with the keyboard alone, in light or dark. Every part has a role and a name for screen readers.
@@ -21,14 +22,13 @@ It runs on Linux. macOS and Windows are not part of it yet; only `native/` would
 
 In a lesson:
 
-- **Cards of other kinds**, such as simulations, practice of a language, films and games. They are kept in the lesson, and a card names them. So are pictures, films and pages that tools of the web app have made, with the words that describe them.
-- **Pages that a tutor writes in HTML.** They need a browser engine, and this app has none. They could open in the learner's own browser. Before that, somebody has to write the page around them that keeps them away from the network and from the learner's data, and that answers what such pages ask of Keating.
+- **Cards of other kinds**, such as simulations, practice of a language, films and games. They are kept in the lesson, and a card names them. So are pictures and films that tools of the web app have made, with the words that describe them.
 - **Files and pictures cannot be sent**, and no picture is shown. Only lines of a program go along with a question.
 - **Steps of a plan cannot be ticked, and notes cannot be written.**
 - **Sums inside of a sentence are plain text**, as in "x² ≈ (a + b)/2". Only those on a line of their own are typeset.
 - **Answers given here look unanswered on the card in the web app**, although the lesson shows the learner's message with them. The web app keeps its own journal of answered cards in the browser, not in the shared store.
 - **Closing the app ends an exam.** Answers that were not handed in are gone. The web app keeps those of an exam.
-- **The tutor has one tool**, the one that gives marks. It cannot search the web or look into the open folder by itself.
+- **The tutor has one tool**, the one that gives marks. It cannot make a page or an animation, search the web or look into the open folder by itself.
 - **No speech** and no sounds.
 
 Around it:
@@ -59,6 +59,7 @@ What the apps do not see of each other:
 
 - **A real provider.** What the app asks and what it makes of the answers is held to recorded exchanges, and in the tests a small server on the same computer plays the provider. No test may reach a real one.
 - **Wayland, an input method, a screen reader and a screen with very fine dots.** The tests run under X11 and read what a screen reader would be given.
+- **Another browser than Chromium** for the pages of a tutor.
 - **Another system than Fedora 44.** Which versions the app needs, below, is read from its files.
 
 `KNOWN_GAPS.md` lists what the language could not do, with the smallest program for each.
@@ -89,6 +90,7 @@ study.blood       flashcards, answers and the learner's own record, in the store
 review.blood      what is due and a review of it, with recall.blood for the round; review_screens.blood draws it
 grading.blood     marks, with exact.blood for sums
 sending.blood     what the tutor hears of a card, in the words of the web app
+pages.blood       pages that a tutor wrote in HTML; page_server.blood gives them to the learner's browser
 desk.blood        reading code; desk_screens.blood draws it, codebase.blood asks reader/reader.ts in a Node process
 markdown.blood    Markdown, with drawings.blood for maps and sums
 credentials.blood the learner's keys: native/keyring.h, the Electron app's file, older places
@@ -101,6 +103,8 @@ One thread draws. Everything that waits runs in tasks of its own and tells the m
 Blood's own packages `md`, `syntax`, `mermaid` and `math.tex` read Markdown and programs and lay out maps and sums. They are pure Blood, pinned to one commit and one hash each in `package.lock`.
 
 The TLS to the providers is libcurl's. Blood's own cryptography is unaudited by its authors' statement, so it protects nothing here. A key goes to the system's keyring. When that is locked or missing, a key stays in memory until the app ends, and the settings say so.
+
+Some browsers may not read the files of other programs, so the app hands them a tutor's page over HTTP. It answers on this computer only and under names that cannot be guessed, and it does not listen before a learner opens the first page.
 
 ## Build it
 
@@ -135,7 +139,7 @@ blood check && blood lint && blood test           # after scripts/build.sh, whic
 scripts/test-app.sh ../dist/host "$(which node)"  # the finished app on a screen that nobody sees
 ```
 
-The unit tests hold the app to `desktop/contract`: the cases that every desktop app shares, the rules recorded from the web app, and all recorded questions and answers of Anthropic's protocol and of both of OpenAI's. Those of Mistral are compared as far as the two ways of asking are the same. One test waits for `learning-deeds.json`, which comes with the Rust app, and is skipped until then. The app tests start the real program under Xvfb with a home folder and a keyring of its own and without a network. They find its parts by role and name through the accessibility tree, and a small local server plays the provider. `keyboard.test.mjs` goes around every page with the Tab key and expects to meet everything that can be used. `quizzes.test.mjs` and `review.test.mjs` hold what the app sends against `packages/learner-contracts` and need Bun for it. `PHOTOS=<folder>` keeps photographs.
+The unit tests hold the app to `desktop/contract`: the cases that every desktop app shares, the rules recorded from the web app for what this app does, and all recorded questions and answers of Anthropic's protocol and of both of OpenAI's. Those of Mistral are compared as far as the two ways of asking are the same. One test waits for `learning-deeds.json`, which comes with the Rust app, and is skipped until then. The app tests start the real program under Xvfb with a home folder and a keyring of its own and without a network. They find its parts by role and name through the accessibility tree, and a small local server plays the provider. `keyboard.test.mjs` goes around every page with the Tab key and expects to meet everything that can be used. `quizzes.test.mjs` and `review.test.mjs` hold what the app sends against `packages/learner-contracts` and need Bun for it. `PHOTOS=<folder>` keeps photographs.
 
 ## Package it
 

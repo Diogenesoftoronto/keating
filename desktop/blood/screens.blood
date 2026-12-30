@@ -215,6 +215,7 @@ priv fn App.tutor_part(a: App, segments: Vec<Segment>, live: bool, last: bool) -
                 parts.push(column("gap8", whole).with_key("broken:${about.id}"))
             },
             .Named { kind, title, about } => parts.push(elsewhere_card(kind, title, about)),
+            .Page { page } => parts.push(page_card(page)),
             .Activity { document, whole } => {
                 if !document.title.is_empty() { parts.push(heading(document.title, "heading2", 2)) }
                 if !document.description.is_empty() { parts.push(text(document.description, "reading soft")) }

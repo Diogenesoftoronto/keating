@@ -92,6 +92,8 @@ pub enum Segment {
     Broken { about: DocumentHeader, message: str, fault: str },
     /// Something that a tool of the web app has made. `kind` and `about` say in words what it is.
     Named { kind: str, title: str, about: str },
+    /// A page that the learner's browser can show.
+    Page { page: TutorPage },
 }
 
 /// The hash that Keating's documents are named with (FNV-1a over the units of a JavaScript text), in base 36.
