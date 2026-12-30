@@ -226,8 +226,8 @@ export function dueTopicsToMarkdown(topics: readonly TopicEngagement[]): string 
       `- Domain: ${topic.domain}`,
       `- ${URGENCY_WORDS[topic.urgencyLabel]}: last record ${formatDaysAgo(topic.daysSinceLastSeen)}, ${dateText(topic.lastSeenAt)}`,
       ...(topic.masteryEstimate === null
-        ? ["- Nothing answered yet; the learner last said this was confusing"]
-        : [`- Average then: ${averageText(topic.masteryEstimate)}, from ${basisText(topic)}`, `- Still known: ${keptText(topic.estimatedRetention)}, a guess from that average and the time since`]),
+        ? ["- Nothing answered yet; the last reaction was that this was confusing"]
+        : [`- Average then: ${averageText(topic.masteryEstimate)}, from ${topic.basis ?? "answers that were not kept"}`, `- Still known: ${keptText(topic.estimatedRetention)}, a guess from that average and the time since`]),
       "",
     );
   }

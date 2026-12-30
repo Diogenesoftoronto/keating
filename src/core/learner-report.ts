@@ -16,7 +16,8 @@ const averageText = (value: unknown) => typeof value === "number" && value >= 0 
 export function learnerReportLines(state: LearnerState): string[] {
   const feedback = usable(state.feedback, "topic");
   const reactions = (signal: LearnerState["feedback"][number]["signal"]) => feedback.filter((entry) => entry.signal === signal).length;
-  const topics = usable(state.coveredTopics, "slug");
+  // The latest last, as the other lists are; the file keeps topics in the order they were first met.
+  const topics = usable(state.coveredTopics, "slug").sort((left, right) => (Date.parse(left.lastSeen) || 0) - (Date.parse(right.lastSeen) || 0));
   const reacted = feedbackOnlyTopics({ feedback, coveredTopics: topics }).slice(-10).reverse();
   // The open ones first: they are what there is to come back to.
   const noted = usable(state.identifiedMisconceptions, "topic", "misconception").reverse();

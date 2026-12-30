@@ -35,12 +35,12 @@ test("an empty record claims nothing", () => {
 
 test("rows written by hand or by an earlier version are read as far as they go, and nothing listed is cut in silence", () => {
   const state = empty();
-  state.coveredTopics = [{ slug: "tides", domain: "science", lastSeen: "someday" }, { domain: "math" }, null] as unknown as LearnerState["coveredTopics"];
+  state.coveredTopics = [{ slug: "tides", domain: "science", lastSeen: "someday" }, { slug: "optics", domain: "science", lastSeen: "2026-12-20T10:00:00.000Z" }, { slug: "heat", domain: "science", lastSeen: "2026-12-02T10:00:00.000Z" }, { domain: "math" }, null] as unknown as LearnerState["coveredTopics"];
   state.identifiedMisconceptions = [null, { topic: "ratios" }, ...Array.from({ length: 11 }, (_, index) => ({ topic: "levers", misconception: `Idea ${index}`, addressed: index > 0 }))] as unknown as LearnerState["identifiedMisconceptions"];
   state.feedback = [null, { signal: "confused" }] as unknown as LearnerState["feedback"];
   const report = learnerReportLines(state).join("\n");
   expect(report).toContain("- tides: no usable average, from answers that were not kept, last at an unknown time");
-  expect(report).toContain("Topics you answered questions on: 1");
+  expect(report).toMatch(/Topics you answered questions on: 3\n - optics.*\n - heat.*\n - tides/);
   expect(report).toContain("1 open, 10 put right\n - levers: Idea 0 (open)");
   expect(report).toContain("and 1 more");
   expect(report).not.toMatch(/NaN|undefined|null/);
