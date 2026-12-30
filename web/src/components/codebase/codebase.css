@@ -21,7 +21,8 @@
 :is([data-t=operator], [data-t=punctuation]) { color: var(--cb-quiet); }
 
 /* ── Frame ─────────────────────────────────────────────────────────────── */
-.cb { height: 100dvh; display: flex; flex-direction: column; overflow: hidden; background: var(--paper); color: var(--ink); font: .673rem/1.5 var(--font-ui); }
+/* Code is read sign by sign here, as in the arcade, so `===` is never drawn as one. */
+.cb { --code-features: "liga" 0; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; background: var(--paper); color: var(--ink); font: .673rem/1.5 var(--font-ui); }
 .cb > .k-top .k-title { flex: 0 1 auto; }
 .cb-tabs { flex: none; background: var(--paper); scrollbar-width: none; }
 .cb-tabs > button { flex: none; }
@@ -197,6 +198,7 @@ div.cb-problem { display: grid; justify-items: start; gap: .5rem; }
 .cb-question .shared-sort__text { overflow-wrap: break-word; }
 .cb-question .shared-activity__choice { border: 1px solid var(--line); border-inline-start-width: 3px; border-radius: .1923rem; background: var(--card); overflow-wrap: anywhere; }
 .cb-question .shared-activity__choice:has(input:checked) { border-color: var(--green-deep); background: var(--k-wash); }
+.cb-question .shared-activity__choice[data-state=wrong]:has(input:checked) { border: 1px solid var(--line); border-inline-start: 3px dashed var(--destructive); background: var(--card); }
 .cb-question .lesson-verdict { flex: none; }
 .cb-prompt, :is(.cb, .sp-main) .cb-question :is(.activity-prompt, legend) { font: var(--margin-weight) .8173rem/1.38 var(--font-margin); letter-spacing: var(--keating-type-tracking); font-synthesis: none; }
 :is(.cb, .sp-main) .cb-question :is(.activity-prompt, legend, .cb-prompt) code, .cb-prompt code { font-size: .8em; padding: 0 .2em; background: var(--paper-deep); border-radius: 3px; overflow-wrap: anywhere; }

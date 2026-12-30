@@ -123,6 +123,11 @@ export function createOracle(index: CodebaseIndex, files: FileTexts): (question:
         const near = lines(path).slice(Number(number) - 1, Number(number) + 3).join("\n").replace(/`/g, "'");
         const said = spans(right[0]!)[0];
         must(near.includes(condition!) && (said === undefined || near.includes(said)), "the lines do not say so");
+        if (code) {
+          // Word for word the lines of the file, but for the gap, which holds no other than the right answer.
+          const [shown, real] = [code.text.split("\n"), lines(code.path).slice(code.startLine - 1)];
+          must(shown.at(-1)!.includes("______") && shown.slice(0, -1).every((line, row) => line === real[row]) && shown.at(-1)!.split("______").every((part) => real[shown.length - 1]!.includes(part)), "the lines shown are not those of the file");
+        }
         break;
       }
       case "receives": case "arguments": case "returns": { const target = form === "receives" ? prompt.split(" called inside ")[1]!.replace(/[`?]/g, "") : first!; must([...named(target), ...named(`${target}.constructor`), ...named(`${target}.__init__`), ...named(`${target}#initialize`), ...named(`${target}::__construct`)].some(({ path, symbol }) => spans(right[0]!).every((part) => lines(path).slice(symbol.line - 1, symbol.line + 24).join(" ").replace(/\s+/g, " ").includes(part.replace(/\s+/g, " ")))), "the declaration does not say so"); break; }

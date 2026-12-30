@@ -7,7 +7,7 @@
 	},
 	"sections": [
 		{
-			"title": "Opening",
+			"title": "Abstract",
 			"page": 1,
 			"says": "Says what array programming is and how NumPy came out of two earlier packages."
 		},

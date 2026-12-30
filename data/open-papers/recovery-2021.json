@@ -1,5 +1,7 @@
 {
   "key": "doi:10.1016/s0140-6736(21)00149-5",
+  "writer": { "name": "Claude", "is": "model", "on": "2026-12-29" },
+  "readers": [],
   "field": "Medicine",
   "level": 2,
   "summary": "During the COVID-19 pandemic many patients in hospital were given azithromycin, a common antibiotic that was also thought to calm the immune system. Whether it helped was hard to say: patients recover or die for many reasons, and earlier trials were small. This trial in the United Kingdom let chance decide which patients got it on top of their usual care, and followed them for 28 days.",

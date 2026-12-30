@@ -84,6 +84,13 @@ test("a README is introduced by the sentence that says what the project is", () 
   for (const [text, says] of cases) expect(describingParagraph(text)).toBe(says);
 });
 
+test("a comment that swears is not quoted to a learner", () => {
+  const [symbol] = analyseFile("term.c", "/* Raw mode: 1960 magic shit. */\nint raw(int fd) {\n  return fd;\n}\n").symbols;
+  expect(symbol).toMatchObject({ name: "raw" });
+  expect(symbol!.doc).toBeUndefined();
+  expect(analyseFile("dam.c", "/* Opens the dam and measures the scraps. */\nint dam(int fd) {\n  return fd;\n}\n").symbols[0]!.doc).toBe("Opens the dam and measures the scraps.");
+});
+
 test("the header of a file is what it says about the file", () => {
   const summary = (path: string, text: string) => analyseFile(path, text).summary;
   // What a script needs to run, who wrote the types, and what a setting for the compiler is for, are about something else.

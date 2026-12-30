@@ -6,8 +6,6 @@
   .lr-tabs,.lr-controls {width:100%}
   .lr-tabs a {flex:1;justify-content:center;padding-inline:0}
 }
-.lr-logo {width:1.875rem;height:1.06rem;object-fit:contain}
-.lr-appbar .k-title b [role=heading] {font:inherit;color:inherit}
 .lr-dashboard {display:grid;gap:.577rem;margin:auto;padding:.77rem 1.058rem .96rem;max-width:72rem;color:var(--ink);font: .625rem/1.45 var(--font-ui)}
 .lr-dashboard :is(button,summary,a,label:has(input[type=file])) {cursor:pointer}
 .lr-dashboard :focus-visible,.lr-tabs :focus-visible,.lr-file:focus-within {outline:2px solid var(--ink);outline-offset:2px}
@@ -64,7 +62,7 @@
  .lr-sub.k-sub > .lr-tabs {flex:1 0 100%}
  .lr-controls,.lr-controls .k-seg {width:100%}
  .lr-controls .k-seg button {flex:1}
- .lr-controls .lr-period-label,.lr-tabs svg,.lr-appbar .lr-logo,.lr-appbar .k-title > span {display:none}
+ .lr-controls .lr-period-label,.lr-tabs svg,.lr-appbar .k-title > span {display:none}
  .lr-footer a {margin-left:0}
 }
 .lr-card header.k-halftone {--k-halftone-strength:.32}

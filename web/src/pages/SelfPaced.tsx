@@ -137,7 +137,7 @@ export function SelfPacedIndex() {
 	const hasCourses = (courses?.length ?? 0) + repositories.length > 0;
 	const canDraft = !link || copy !== undefined;
 	return <div className="self-paced-page">
-		<AppBar title="Self-paced courses" />
+		<AppBar isSection title="Self-paced courses" />
 		<main className="sp-main">
 			<header className="sp-intro k-halftone k-green">
 				<KeatingBot size={40} state="greeting" label="" />
@@ -311,7 +311,7 @@ export function SelfPacedCourse() {
 	}, [progress, course]);
 	const act = (work: Promise<unknown>) => { setActionError(""); void work.then(reload).catch((problem) => setActionError(errorText(problem, "That change could not be saved. Nothing was lost; try again."))); };
 
-	if (!loaded || error || !course) return <div className="self-paced-page"><AppBar title="Self-paced courses" /><main className="sp-main">
+	if (!loaded || error || !course) return <div className="self-paced-page"><AppBar isSection title="Self-paced courses" /><main className="sp-main">
 		<Card as="section" className="sp-empty">
 			{loaded ? <><KeatingBot size={40} state="greeting" label="" /><div role="alert">
 				<h1>{error ? "This course could not be opened" : "Course not found"}</h1>

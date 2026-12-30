@@ -1,6 +1,6 @@
 {
   "title": "Open papers worth learning from",
-  "about": "Each paper here may be read, copied and shared by anyone. For each we say what it asks, what to know first and what you can explain afterwards, and we ask questions that its own words settle. An AI model wrote the descriptions and questions from the text of each paper, and a script found every passage they quote again on its page. No person has gone through them yet. The papers stay with their sources; the index holds only what was written about them.",
+  "about": "Each paper here may be read, copied and shared by anyone. For each we say what it asks, what to know first and what you can explain afterwards, and we ask questions that its own words settle. Each paper says who wrote these descriptions and questions, and which people have compared them with the paper. A script found every passage they quote again on its page. The papers stay with their sources; the index holds only what was written about them.",
   "licence": "https://creativecommons.org/licenses/by/4.0/",
   "groups": [
     {

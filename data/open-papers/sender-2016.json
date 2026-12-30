@@ -1,5 +1,7 @@
 {
   "key": "doi:10.1371/journal.pbio.1002533",
+  "writer": { "name": "Claude", "is": "model", "on": "2026-12-29" },
+  "readers": [],
   "field": "Human biology",
   "level": 1,
   "summary": "How many cells are you made of, and how many bacteria live with them? Published totals differ by orders of magnitude, and few rest on any measurement. Nobody can count them one by one. Three researchers rebuild both numbers for a standard adult man from published data, showing each step and how unsure it is.",
