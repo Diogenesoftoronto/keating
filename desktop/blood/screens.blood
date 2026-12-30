@@ -181,7 +181,7 @@ priv fn attached_part(file: AttachedFile) -> Part {
 /// Whether a card of the open lesson is one that this app draws.
 priv fn App.draws(a: App, document: str) -> bool {
     for segments in a.pieces.lookup_str(a.open) ?? [] {
-        for segment in segments { if segment is .Activity { document: found, .. } { if found.id == document { return true } } }
+        for segment in segments { if segment is .Activity { document: found, .. } { if found.about.id == document { return true } } }
     }
     false
 }
@@ -195,7 +195,7 @@ priv fn App.tutor_part(a: App, lesson: Lesson, segments: Vec<Segment>) -> Option
             .Activity { document, whole } => {
                 if !document.title.is_empty() { parts.push(heading(document.title, "heading2", 2)) }
                 if !document.description.is_empty() { parts.push(text(document.description, "reading soft")) }
-                for node in document.nodes { parts.push(a.node_part(lesson, document, node, whole).with_key("${document.id}:${node.id()}")) }
+                for node in document.nodes { parts.push(a.node_part(lesson, document, node, whole).with_key("${document.about.id}:${node.id()}")) }
                 if !whole { parts.push(Part { kind: .Busy, across: .Start, name: "More is coming" }) }
             },
         }
@@ -266,31 +266,31 @@ priv fn App.answer_to(a: App, document: str, q: Question, done: Option<Submissio
 }
 
 priv fn App.questions_card(a: App, lesson: Lesson, document: Document, node: str, topic: str, intro: str, questions: Vec<Question>, whole: bool) -> Part {
-    let done = lesson.submission(document.id, node)
+    let done = lesson.submission(document.about.id, node)
     let parts: Vec<Part> = [label(if topic.is_empty() { "QUESTION" } else { topic.upper() }, "eyebrow")]
     if !intro.is_empty() { parts.push(inline_text(intro, "reading soft")) }
     let answered = false
     for q in questions {
-        let answer = a.answer_to(document.id, q, done)
+        let answer = a.answer_to(document.about.id, q, done)
         answered = answered || answer.is_begun()
         let mark: Option<Mark> = if done.is_some() && (q.is_judged() || q.credit(q.response(answer)).is_some()) { .Some(q.mark(q.response(answer))) } else { .None }
-        parts.push(question_part(q, answer_key(document.id, q.id), answer, done.is_some(), mark, "").with_key(q.id))
+        parts.push(question_part(q, answer_key(document.about.id, q.id), answer, done.is_some(), mark, "").with_key(q.id))
     }
     if done.is_none() {
         let busy = a.reply_in(lesson.id).is_some()
-        parts.push(row("", [Part { off: !answered || !whole || busy, ..button(if questions.len() == 1 { "Send your answer" } else { "Send your answers" }, "accent", .HandIn { document: document.id.clone(), node: node.clone() }) }]))
+        parts.push(row("", [Part { off: !answered || !whole || busy, ..button(if questions.len() == 1 { "Send your answer" } else { "Send your answers" }, "accent", .HandIn { document: document.about.id.clone(), node: node.clone() }) }]))
     }
     column("card gap16", parts)
 }
 
 priv fn App.quiz_card(a: App, lesson: Lesson, document: Document, node: str, title: str, questions: Vec<Question>, whole: bool) -> Part {
-    let done = lesson.submission(document.id, node)
+    let done = lesson.submission(document.about.id, node)
     let verdicts = if done is .Some(sent) { lesson.verdicts(sent.result) } else { [] }
     let parts: Vec<Part> = [label("QUIZ", "eyebrow"), heading(title, "heading3", 3)]
     let (right, waiting, begun) = (0u64, 0u64, false)
     for i in 0..questions.len() {
         let q = questions[i]
-        let answer = a.answer_to(document.id, q, done)
+        let answer = a.answer_to(document.about.id, q, done)
         begun = begun || answer.is_begun()
         let mark: Option<Mark> = .None
         let note = ""
@@ -307,11 +307,11 @@ priv fn App.quiz_card(a: App, lesson: Lesson, document: Document, node: str, tit
         }
         if mark == .Some(.Right) { right += 1 }
         if mark == .Some(.Waiting) { waiting += 1 }
-        parts.push(column("gap4", [label("${i + 1} of ${questions.len()}", "hint"), question_part(q, answer_key(document.id, q.id), answer, done.is_some(), mark, note)]).with_key(q.id))
+        parts.push(column("gap4", [label("${i + 1} of ${questions.len()}", "hint"), question_part(q, answer_key(document.about.id, q.id), answer, done.is_some(), mark, note)]).with_key(q.id))
     }
     if done.is_none() {
         let busy = a.reply_in(lesson.id).is_some()
-        parts.push(row("", [Part { off: !begun || !whole || busy, ..button("Hand in", "accent", .HandIn { document: document.id.clone(), node: node.clone() }) }]))
+        parts.push(row("", [Part { off: !begun || !whole || busy, ..button("Hand in", "accent", .HandIn { document: document.about.id.clone(), node: node.clone() }) }]))
     } else {
         let rest = if waiting == 0 { "" } else if waiting == 1 { " One answer waits for your tutor." } else { " $waiting answers wait for your tutor." }
         parts.push(text("$right of ${questions.len()} right.$rest", "note strong").with_key("result"))

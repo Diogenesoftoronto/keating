@@ -26,6 +26,11 @@ pub enum SourceFault {
     Unsupported,
 }
 
+/// As the shared contract calls it.
+pub fn SourceFault.word(f: SourceFault) -> str {
+    match f { .Partial => "partial", .Invalid => "invalid", .Unsafe => "unsafe", .Unsupported => "unsupported" }
+}
+
 @derive(Eq, Show)
 pub struct BadSource { kind: SourceFault, message: str }
 

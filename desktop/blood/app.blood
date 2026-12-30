@@ -350,14 +350,18 @@ priv fn App.hand_in(mut a: App, document: str, node: str, moment: Moment) -> Vec
     for segments in a.pieces.lookup_str(id) ?? [] {
         for segment in segments {
             let .Activity { document: found, .. } = segment else { continue }
-            if found.id != document { continue }
+            if found.about.id != document { continue }
             for one in found.nodes {
                 if one.id() != node { continue }
                 let text = match one {
-                    .Questions { topic, questions, .. } => questions_message(found, node, topic, questions, a.answers_of(document, questions), moment.at),
+                    .Questions { topic, questions, .. } => questions_deed(node, topic, questions, a.answers_of(document, questions)).message(found, id, moment.at),
                     .Quiz { title, questions, .. } => {
                         let begun = a.touched.lookup_str(answer_key(document, node)) ?? moment.at
-                        quiz_message(found, node, title, questions, a.answers_of(document, questions), moment.at - std.num.min(begun, moment.at), moment.at)
+                        let round = Round.new(questions, .None, .None)
+                        round.take(.LookBack, begun)
+                        round.run(true, begun)
+                        round.skipped = [q.id.clone() for q in questions if !q.response(a.answers_of(document, questions).lookup_str(q.id) ?? Answer {}).says()]
+                        quiz_deed(document, node, title, questions, a.answers_of(document, questions), round, moment.at).message(found, id, moment.at)
                     },
                     _ => return [],
                 }
@@ -407,7 +411,7 @@ priv fn App.touch(mut a: App, key: str, at: u64) {
     for segments in a.pieces.lookup_str(a.open) ?? [] {
         for segment in segments {
             let .Activity { document: found, .. } = segment else { continue }
-            if found.id != document { continue }
+            if found.about.id != document { continue }
             for node in found.nodes {
                 let .Quiz { id, questions, .. } = node else { continue }
                 let card = answer_key(document, id)
@@ -530,7 +534,7 @@ priv fn App.question_items(a: App, key: str) -> Vec<str> {
             let .Activity { document, .. } = segment else { continue }
             for node in document.nodes {
                 let questions = match node { .Quiz { questions, .. } | .Questions { questions, .. } => questions.clone(), _ => [] }
-                for q in questions { if answer_key(document.id, q.id) == key { return q.items.clone() } }
+                for q in questions { if answer_key(document.about.id, q.id) == key { return q.items.clone() } }
             }
         }
     }

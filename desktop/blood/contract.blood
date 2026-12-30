@@ -3,7 +3,6 @@
 /// nothing to choose from. Of the parts that this app only names, no more than the names are checked.
 namespace keating
 
-const MAX_WORDS: u64 = 16_384
 const MAX_MARKDOWN: u64 = 65_536
 const MAX_RESOURCE: u64 = 131_072
 const MAX_PER_LIST: u64 = 32
@@ -23,7 +22,6 @@ const QUESTION_KINDS: [str; 14] = [
     "choice", "text", "blanks", "classification", "matching", "multiple_choice", "multi_select", "true_false", "fill_in", "short_answer", "transfer", "slider",
     "dropdown", "ordering",
 ]
-const SURFACES: [str; 4] = ["web", "desktop", "mobile", "terminal"]
 
 /// A name that every app can use.
 priv fn is_contract_name(value: std.json.Value) -> bool { if value.as_str() is .Some(text) { is_document_id(text) } else { false } }

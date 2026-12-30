@@ -73,8 +73,7 @@ pub enum Node {
 }
 
 pub struct Document {
-    id: str,
-    revision: u64,
+    about: DocumentHeader,
     title: str,
     description: str,
     nodes: Vec<Node>,
@@ -87,8 +86,8 @@ pub enum Segment {
     Prose { text: str },
     /// `whole` when nothing more of it is to come.
     Activity { document: Document, whole: bool },
-    /// The tutor made a mistake in it. `message` is for the tutor.
-    Broken { message: str },
+    /// The tutor made a mistake in it. `message` and `fault` are for the tutor.
+    Broken { about: DocumentHeader, message: str, fault: str },
 }
 
 /// The hash that Keating's documents are named with (FNV-1a over the units of a JavaScript text), in base 36.
@@ -269,11 +268,11 @@ pub fn split_reply(text: str, scope: str, at: str, running: bool) -> Vec<Segment
 
 priv fn read_block(block: Block, at: str, running: bool) -> Segment {
     let Block { header, source: program, is_json, whole } = block
-    let coming = Document { id: header.id.clone(), revision: header.revision, title: "", description: "", nodes: [], json: "" }
+    let coming = Document { about: header.clone(), title: "", description: "", nodes: [], json: "" }
     if is_json {
         if !whole && running { return .Activity { document: coming, whole: false } }
         let given = std.json.Value.parse(program.trim()) ?? .Null
-        if !fits_contract(given) { return .Broken { message: "The OpenUI JSON document is invalid." } }
+        if !fits_contract(given) { return .Broken { about: header.clone(), message: "The OpenUI JSON document does not satisfy the learner contract.", fault: "invalid" } }
         return .Activity { document: read_document(given, header), whole: true }
     }
     // A reply that ended without closing the document may still have said everything.
@@ -281,7 +280,7 @@ priv fn read_block(block: Block, at: str, running: bool) -> Segment {
     let source = if whole { program.trim_end() } else if lenient { committed(program) } else { program.trim_end() }
     match try compile_source(source, header, at, lenient) {
         .Ok(json) => .Activity { document: read_document(std.json.Value.parse(json) ?? .Null, header), whole: !lenient },
-        .Err(problem) => if lenient { .Activity { document: coming, whole: false } } else { .Broken { message: problem.message.clone() } },
+        .Err(problem) => if lenient { .Activity { document: coming, whole: false } } else { .Broken { about: header.clone(), message: problem.message.clone(), fault: problem.kind.word() } },
     }
 }
 
@@ -413,8 +412,8 @@ priv fn read_node(node: std.json.Value) -> Node {
 /// Reads a document that is written as JSON. Its name and revision are those of the reply it stands in.
 pub fn read_document(value: std.json.Value, header: DocumentHeader) -> Document {
     Document {
-        id: header.id.clone(), revision: header.revision, title: text_at(value, "title"), description: text_at(value, "description"),
-        nodes: each_at(value, "nodes", read_node), json: value.encode(),
+        about: header.clone(), title: text_at(value, "title"), description: text_at(value, "description"), nodes: each_at(value, "nodes", read_node),
+        json: with_fields(value, [("id", json_text(header.id)), ("revision", "${header.revision}")]),
     }
 }
 

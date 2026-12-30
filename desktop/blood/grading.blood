@@ -305,15 +305,15 @@ pub fn Question.label(q: Question, id: str) -> str {
 /// An answer in words, for a person to read.
 pub fn Response.words(r: Response, q: Question) -> str {
     match r {
-        .Text { answer } => answer.trim(),
+        .Text { answer } => js_trim(answer),
         .Choice { chosen, text } => {
             let all = [q.label(id) for id in chosen]
-            if text is .Some(words) { if !words.trim().is_empty() { all.push(words.trim()) } }
+            if text is .Some(words) { if !js_trim(words).is_empty() { all.push(js_trim(words)) } }
             std.text.join(all, "; ")
         },
         .Blanks { answers } => std.text.join(answers, ", "),
         .Order { items } => std.text.join(["${i + 1}. ${items[i]}" for i in 0..items.len()], "; "),
-        .Rows { rows } => std.text.join(["${row.item}: ${q.label(row.choice)}${if row.has_reason() { " (${(row.reason ?? "").trim()})" } else { "" }}" for row in rows], "; "),
+        .Rows { rows } => std.text.join(["${row.item}: ${q.label(row.choice)}${if row.has_reason() { " (${js_trim(row.reason ?? "")})" } else { "" }}" for row in rows], "; "),
     }
 }
 

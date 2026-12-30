@@ -7,7 +7,7 @@ const AT: str = "2026-08-25T10:00:00.000Z"
 /// The document in a reply, which has to have one.
 priv fn document_in(reply: str) -> Document {
     for segment in split_reply(reply, SCOPE, AT, false) { if segment is .Activity { document, .. } { return document.clone() } }
-    Document { id: "none", revision: 0, title: "", description: "", nodes: [], json: "{}" }
+    Document { about: document_header(.None, SCOPE, 0), title: "", description: "", nodes: [], json: "{}" }
 }
 
 /// Each segment in a word or two.
@@ -17,7 +17,7 @@ priv fn kinds(segments: Vec<Segment>) -> Vec<str> {
         all.push(match segment {
             .Prose { text } => "prose ${text.trim()}",
             .Activity { document, whole } => "${document.nodes.len()} ${if whole { "whole" } else { "coming" }}",
-            .Broken { message } => "broken: $message",
+            .Broken { message, .. } => "broken: $message",
         })
     }
     all
@@ -46,7 +46,7 @@ test "a card grows while it arrives" {
                     most = document.nodes.len()
                 },
                 .Prose { text } => assert "```openui id=q".starts_with(text.trim()),
-                .Broken { message } => std.test.fail_msg(message),
+                .Broken { message, .. } => std.test.fail_msg(message),
             }
         }
     }
@@ -215,9 +215,15 @@ test "a quiz goes to the tutor, into the lesson and back" {
     answers.insert(questions[1].id.clone(), Answer { text: "It pulls the water." })
     let lesson = Lesson.new("lesson-1", 1_787_616_000_000)
     lesson.add(learner_message("Explain   the\ntides", 1_787_616_000_000))
-    lesson.add(learner_message(quiz_message(document, id, title, questions, answers, 61_400, 1_787_616_100_000), 1_787_616_100_000))
-    let .Some(done) = lesson.submission(document.id, "quiz") else { return std.test.fail_msg("not found again") }
-    assert done.title == "Quiz submitted" && done.items[0] == ("Total time", "1 min 1 s") && done.items[1] == ("Auto-scored", "1 of 2")
+    let round = Round.new(questions, .None, .None)
+    round.run(true, 10_000)
+    round.take(.Onward, 14_250)
+    round.take(.Onward, 60_000)
+    let deed = quiz_deed(document.about.id, id, title, questions, answers, round, 71_400)
+    lesson.add(learner_message(deed.message(document, "lesson-1", 1_787_616_100_000), 1_787_616_100_000))
+    let .Some(done) = lesson.submission(document.about.id, "quiz") else { return std.test.fail_msg("not found again") }
+    assert done.title == "Quiz submitted" && done.items[..2].to_vec() == [("Total time", "1:01.400"), ("Auto-scored", "1 of 2")]
+    assert done.took == .Some(61_400) && done.times.lookup_str("q-moon") == .Some(4_250) && done.times.lookup_str("q-why") == .Some(45_750)
     assert done.result.starts_with("quiz-") && done.result.ends_with("-result")
     assert questions[1].restore(done.answers.lookup_str("q-why") ?? .Null).text == "It pulls the water."
     // The tutor's verdicts are found again too, and only those for this quiz.

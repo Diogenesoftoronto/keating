@@ -408,3 +408,142 @@ test "a part of a lesson may hold what it may hold in the web app" {
         expect_none(problems)
     }
 }
+
+/// What this app never tells, because it does not draw the parts that are for it.
+const TOLD_ELSEWHERE: [str; 9] = [
+    "complete-goal-step", "complete-task-item", "submit-task", "observe-lab", "run-coding-challenge", "complete-language-practice", "share-simulation", "share-manipulative", "share-interactive",
+]
+
+/// A deed as a recorded case describes it.
+priv fn recorded_deed(intent: std.json.Value, words: str) -> Deed {
+    let fields: Vec<(str, str)> = []
+    if intent is .Object { keys, values } { for i in 0..keys.len() { if !one_of(keys[i], ["type", "nodeId"]) { fields.push((keys[i].clone(), values[i].encode())) } } }
+    Deed { node: text_at(intent, "nodeId"), kind: text_at(intent, "type"), fields, words: words.clone() }
+}
+
+priv fn payload_of(message: str) -> std.json.Value { field_of(std.json.Value.parse(between_tags(message) ?? "") ?? .Null, "payload") }
+
+/// An object without some of its fields.
+priv fn without(value: std.json.Value, names: [str]) -> std.json.Value {
+    let out = JsonObject.new()
+    if value is .Object { keys, values } { for i in 0..keys.len() { if !one_of(keys[i], names) { out.put(keys[i], values[i].encode()) } } }
+    std.json.Value.parse(out.finish()) ?? .Null
+}
+
+/// A message without the documents in it, as the recorded cases have it.
+priv fn in_brief(message: str) -> std.json.Value {
+    let payload = payload_of(message)
+    let lines = message.split("\n")
+    let revisions = [field_of(payload, "sourceDocument"), field_of(field_of(field_of(payload, "receipt"), "result"), "resultingDocument")]
+    let extra: Vec<(str, str)> = [
+        ("payload", without(payload, ["action", "sourceDocument", "receipt"]).encode()), ("opening", json_text(lines[0])), ("closing", json_text(lines[lines.len() - 1])),
+        ("revisions", json_list([field_of(one, "revision").encode() for one in revisions])),
+    ]
+    std.json.Value.parse(with_fields(std.json.Value.parse(between_tags(message) ?? "") ?? .Null, extra)) ?? .Null
+}
+
+/// A recorded message as this app writes it, which gives no document another name than its first one.
+priv fn with_one_name(message: std.json.Value) -> std.json.Value fails { std.json.Bad } {
+    let document = without(field_of(field_of(message, "payload"), "document"), ["legacyIds"]).encode()
+    std.json.Value.parse(with_fields(message, [("payload", with_fields(field_of(message, "payload"), [("document", document)]))]))?
+}
+
+/// 2026-08-25T10:05:00Z, when all of this happens.
+const TOLD_AT: u64 = 1_787_652_300_000
+
+test "the tutor hears of a deed in the words of the web app" {
+    provide { std.sys.SystemFs } {
+        let problems: Vec<str> = []
+        let told: u64 = 0
+        let list = field_of(recorded("rules", "learner-message"), "cases")
+        for i in 0..list.len() {
+            let one = plain(list.at(i)?)
+            let args = field_of(one, "args")
+            let wanted = field_of(one, "result")
+            if text_at(one, "call") == "askedAgain" {
+                let about = args.at(3)?
+                let header = DocumentHeader { id: text_at(about, "id"), revision: count_at(about, "revision"), retention: text_at(about, "lifecycle") }
+                let got = in_brief(repair_message(args.at(0)?.as_str() ?? "", args.at(1)?.as_str() ?? "", header, text_at(about, "sessionId"), "repair-1", TOLD_AT))
+                // Here a learner asks for it, so every time is the first. The web app asks by itself and counts.
+                if args.at(2)?.as_f64() == .Some(1.0) { compare(mut problems, "askedAgain", args, with_one_name(wanted)?, got.encode()) }
+                continue
+            }
+            let (intent, about) = (args.at(1)?, args.at(3)?)
+            // Nobody types an answer into the chat of this app.
+            if one_of(text_at(intent, "type"), TOLD_ELSEWHERE) || args.at(4)?.as_bool() == .Some(true) { continue }
+            told += 1
+            let header = DocumentHeader { id: text_at(about, "id"), revision: count_at(about, "revision"), retention: text_at(about, "lifecycle") }
+            let message = recorded_deed(intent, args.at(2)?.as_str() ?? "").message(read_document(args.at(0)?, header), text_at(about, "sessionId"), TOLD_AT)
+            compare(mut problems, "told", intent, with_one_name(wanted)?, in_brief(message).encode())
+        }
+        assert told > 25
+        expect_none(problems)
+    }
+}
+
+test "a deed changes its document as in the web app" {
+    provide { std.sys.SystemFs } {
+        let problems: Vec<str> = []
+        let done: u64 = 0
+        for (whole, steps, result) in cases_of("ui-action", "worked") {
+            let went = field_of(result, "went")
+            let kinds = [text_at(field_of(steps.at(i)?, "intent"), "type") for i in 0..steps.len() if went.at(i)?.as_bool() == .Some(true)]
+            if kinds.any({ kind => one_of(kind, TOLD_ELSEWHERE) || kind == "retry" }) { continue }
+            let receipts = field_of(field_of(field_of(result, "saved"), "journal"), "receipts")
+            let document = read_document(whole, DocumentHeader { id: text_at(whole, "id"), revision: count_at(whole, "revision"), retention: "resumable" })
+            for i in 0..steps.len() {
+                let step = steps.at(i)?
+                if went.at(i)?.as_bool() != .Some(true) || step.get_view("intent").is_none() { continue }
+                let at = std.time.parse_rfc3339(text_at(step, "now"))?.ns / 1_000_000
+                let message = recorded_deed(field_of(step, "intent"), "Did it.").message(document, "session", at.to_u64())
+                compare(mut problems, "receipt", field_of(step, "intent"), receipts.at(done)?, field_of(payload_of(message), "receipt").encode())
+                let .Some(sent) = read_submission(message) else { return std.test.fail_msg("not read") }
+                let after = std.json.Value.parse(sent.after)?
+                document = read_document(after, DocumentHeader { id: text_at(after, "id"), revision: count_at(after, "revision"), retention: "resumable" })
+                done += 1
+            }
+            compare(mut problems, "document", whole, field_of(field_of(result, "saved"), "document"), document.json)
+            done = 0
+        }
+        expect_none(problems)
+    }
+}
+
+test "an exam is handed in as in the web app" {
+    provide { std.sys.SystemFs } {
+        let problems: Vec<str> = []
+        let list = field_of(recorded("rules", "activity-use"), "cases")
+        let examined: u64 = 0
+        for i in 0..list.len() {
+            let one = plain(list.at(i)?)
+            if text_at(one, "call") != "examined" { continue }
+            examined += 1
+            let args = field_of(one, "args")
+            let .Quiz { id, title, questions, limit, exam } = read_node(args.at(0)?) else { return std.test.fail_msg("no quiz") }
+            let round = Round.new(questions, limit, exam)
+            assert round.stage == .Ready && round.left(1) == .Some(60_000) && round.next_change(1).is_none()
+            round.take(.Begin, 1000)
+            let answers: std.Map<str, Answer> = std.Map.new()
+            let steps = args.at(1)?
+            for k in 0..steps.len() {
+                let step = steps.at(k)?
+                let at = count_at(step, "at")
+                if step.get_view("go") is .Some(go) { round.take(if go.as_u64() is .Some(question) { .To { question } } else { .LookBack }, at) }
+                let answer = field_of(step, "answer")
+                if read_response(answer) is .Some(response) { answers.insert(text_at(answer, "questionId"), response.answer()) }
+                if is_on(step, "flag") { round.take(.Flag, at) }
+            }
+            let end = args.at(2)?.as_u64() ?? 0
+            let _ = round.keep_time(end)
+            assert round.stage == .LookingBack || !round.is_over(end)
+            let deed = quiz_deed("lesson", id, title, questions, answers, round, end)
+            let fields = JsonObject.new()
+            fields.put("type", json_text(deed.kind))
+            fields.put("nodeId", json_text(deed.node))
+            for (name, value) in deed.fields { fields.put(name, value) }
+            compare(mut problems, "examined", steps, field_of(one, "result"), fields.finish())
+        }
+        assert examined == 8
+        expect_none(problems)
+    }
+}

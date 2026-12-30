@@ -84,6 +84,47 @@ pub fn JsonObject.put_number(mut o: JsonObject, name: str, value: Option<f64>) {
 
 pub fn JsonObject.finish(o: JsonObject) -> str { "{${std.text.join(o.fields, ",")}}" }
 
+/// An object with some of its fields replaced, as JSON. The changes are JSON too, and what was not there is added.
+pub fn with_fields(value: std.json.Value, changes: Vec<(str, str)>) -> str {
+    let .Object { keys, values } = value else { return value.encode() }
+    let out = JsonObject.new()
+    for i in 0..keys.len() {
+        let new = changes.find { one => one.0 == keys[i] }
+        out.put(keys[i], if new is .Some(change) { change.1.clone() } else { values[i].encode() })
+    }
+    for (name, json) in changes { if value.get_view(name).is_none() { out.put(name, json) } }
+    out.finish()
+}
+
+/// The same JSON whatever the order in which its fields were written.
+pub fn sorted_json(value: std.json.Value) -> str { json_in_order(value, false) }
+
+/// The same as JavaScript writes it, which puts names that are whole numbers first.
+pub fn js_sorted_json(value: std.json.Value) -> str { json_in_order(value, true) }
+
+priv fn json_in_order(value: std.json.Value, numbers_first: bool) -> str {
+    match value {
+        .List { items } => json_list([json_in_order(items[i], numbers_first) for i in 0..items.len()]),
+        .Object { keys, values } => {
+            let all = [(if numbers_first { index_name(keys[i]) } else { NO_INDEX }, keys[i].clone(), i) for i in 0..keys.len()]
+            all.sort_by { one, other => if one.0 == other.0 { one.1.cmp(other.1) } else { one.0.cmp(other.0) } }
+            let out = JsonObject.new()
+            for (_, name, i) in all { out.put(name, json_in_order(values[i], numbers_first)) }
+            out.finish()
+        },
+        other => other.encode(),
+    }
+}
+
+/// What a name that is no number counts as.
+const NO_INDEX: u64 = 4_294_967_295
+
+/// The number that JavaScript takes a name for.
+priv fn index_name(name: str) -> u64 {
+    if name.is_empty() || name.len() > 10 || (name.len() > 1 && name.starts_with("0")) || !std.bytes.of_str(name).all({ byte => std.text.is_ascii_digit(byte) }) { return NO_INDEX }
+    std.num.min(std.num.parse_u64(name) ?? NO_INDEX, NO_INDEX)
+}
+
 pub fn json_texts(texts: Vec<str>) -> str { json_list([json_text(text) for text in texts]) }
 
 /// A number as JavaScript writes it into JSON.
