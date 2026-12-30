@@ -156,6 +156,14 @@ impl Reply {
         cx.notify();
     }
 
+    /// Asks for the links in its texts again, because the screen beside it knows more of them now.
+    pub(crate) fn cite_again(&mut self, cx: &mut Context<Self>) {
+        for at in 0..self.pieces.len() {
+            self.show(at, cx);
+        }
+        cx.notify();
+    }
+
     /// Takes the whole answer in the place of what arrived.
     pub fn finish(&mut self, message: Message, cx: &mut Context<Self>) {
         self.is_arriving = false;

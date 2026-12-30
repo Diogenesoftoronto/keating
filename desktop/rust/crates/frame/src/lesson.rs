@@ -238,6 +238,16 @@ impl Lesson {
         known == Some(News::Saved)
     }
 
+    /// Asks for the links in every answer again. A screen that looks references up somewhere else calls it when it
+    /// has found them, and gives the text back as it is until then.
+    pub fn cite_again(&self, cx: &mut Context<Self>) {
+        for row in &self.rows {
+            if let Row::Reply(reply) = row {
+                reply.update(cx, |reply, cx| reply.cite_again(cx));
+            }
+        }
+    }
+
     /// From now on this desk prepares the tutor. The screen beside the lesson was opened anew, and its tools with it.
     fn change_desk(&mut self, desk: Arc<dyn Desk>, citations: Option<Rc<dyn Citations>>) {
         *self.desk.0.lock().unwrap_or_else(PoisonError::into_inner) = desk;
