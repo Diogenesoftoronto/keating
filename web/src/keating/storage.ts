@@ -1524,7 +1524,7 @@ export class KeatingStorage {
 					// Newest first: a file can name one record twice.
 					for (const entry of before.reverse()) {
 						const store = transaction.objectStore(entry.storeName);
-						await requestValue<unknown>(entry.record === undefined ? store.delete(entry.id) : store.put(entry.record));
+						await (entry.record === undefined ? requestValue(store.delete(entry.id)) : requestValue(store.put(entry.record)));
 					}
 				})),
 			};
