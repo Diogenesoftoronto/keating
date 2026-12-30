@@ -197,7 +197,7 @@ function shelvedFolder(directory: string, { index, tour, questions, course }: No
 	const now = Date.now();
 	return {
 		key: FOLDER + directory, folder: directory, repo: index.repo as LocatedRepo, ref: null, defaultBranch: null, description: index.packages.find(({ path, description }) => description && !path.includes("/"))?.description ?? null, origin: "indexed",
-		languages: index.stats.languages.map(({ language }) => language), files: index.stats.analysedFiles, lines: index.stats.lines, stops: tour.stops.length, questions: questions.questions.length,
+		languages: index.stats.languages.map(({ language }) => language), files: index.stats.analysedFiles, lines: index.stats.lines, units: course.units.map(({ id }) => id), questions: questions.questions.length,
 		savedAt: now, openedAt: now, checkedAt: now, documents: { index, tour, questions, course, updates: [], blobs: {} },
 	};
 }
@@ -292,7 +292,7 @@ export function about({ codebase, ref, progressKey, at, story }: Study) {
 	return {
 		key: codebase.key, link: linkOf(codebase), name: repositoryName(repo), title: index.readme?.title || repo.name, commit: repo.sha.slice(0, 7), sha: repo.sha, isChanged: repo.dirty === true,
 		place: folder ?? repo.subpath ?? "", folder: folder ?? null, branch: codebase.ref, forge: { ...forgeMark(repo), url }, description: codebase.description ?? index.readme?.summary ?? "",
-		languages: codebase.languages.slice(0, 2).map(languageName), files: codebase.files, lines: codebase.lines, stops: codebase.stops, questions: codebase.questions, updates: updates.length,
+		languages: codebase.languages.slice(0, 2).map(languageName), files: codebase.files, lines: codebase.lines, stops: codebase.units?.length ?? 0, questions: codebase.questions, updates: updates.length,
 		analyser: CODEBASE_ANALYSER_VERSION, progressKey, emptyProgress: emptyProgress(progressKey, repo.sha, Date.now()), at: at ?? null,
 		first: codebase.documents.tour.stops[0]?.path ?? index.files[index.entryPoints[0]?.file ?? 0]?.path ?? null, hasStory: story.current().story !== undefined, canUpdate: ref !== null || folder !== undefined || targetOf(repo) !== null,
 		chat: `codebase:${folder ? codebase.key : repositoryKey(repo)}`,

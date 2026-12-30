@@ -255,7 +255,7 @@ describe("the reader of codebases", () => {
 		const read = await app.request("code.did", { key, progress: { ...emptyProgress, later: "kept" }, stop: tour.stops[0].id });
 		const right = await app.request("code.did", { key, progress: read, question: bank.questions[0].id, credit: 1 });
 		expect(right).toMatchObject({ key, later: "kept", stops: { [tour.stops[0].id]: expect.any(Number) }, questions: { [bank.questions[0].id]: { attempts: 1, right: true } } });
-		expect((await app.request("code.shelf", { progress: [right] })).begun[0]).toMatchObject({ read: 1, says: "1 of 10 stops" });
+		expect((await app.request("code.shelf", { progress: [right] })).begun[0]).toMatchObject({ read: 0, says: "0 of 3 units shown" });
 		expect((await app.request("code.document", { key, name: "course" })).units.length).toBeGreaterThan(0);
 	});
 
