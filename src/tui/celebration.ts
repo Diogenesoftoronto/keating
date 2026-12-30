@@ -28,7 +28,7 @@ export interface Celebration {
   readonly finale?: boolean;
 }
 
-/** The share of right answers from which `core/mastery.ts` calls a learner proficient. */
+/** From this share of right answers on, a round is worth a small celebration. It is no pass mark. */
 const PASS = 0.7;
 
 /** `null` for a round that did not go well enough to make something of. */
@@ -39,7 +39,7 @@ export function roundCelebration(label: string, results: readonly boolean[], aft
 }
 
 const quizCelebration = (results: readonly boolean[]) => (
-  roundCelebration(results.length > 1 && results.every(Boolean) ? "Every one right" : "Passed", results)
+  roundCelebration(results.length > 1 && results.every(Boolean) ? "Every one right" : "Quiz done", results)
 );
 
 /** Days in a row, today being the newest. Null on a first day, which has nothing to be compared with. */

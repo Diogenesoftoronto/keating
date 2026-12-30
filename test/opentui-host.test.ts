@@ -221,7 +221,7 @@ describe("OpenTUI host controller", () => {
     h.emit(graded("incorrect"));
     expect(earned).toHaveLength(1);
     h.emit(graded("correct"));
-    expect(earned.at(-1)).toBe("Passed · 1 of 1");
+    expect(earned.at(-1)).toBe("Quiz done · 1 of 1");
     // A host that makes nothing of it loses nothing.
     const plain = harness();
     plain.emit(graded("correct"));
