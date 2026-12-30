@@ -84,8 +84,8 @@ export function ReadView({ side, onSide, zoom, onZoom, at, onAt, place, going, c
 	/** Everything on screen that has a place, in order. */
 	const nodes = useRef<HTMLElement[]>([]);
 	const frame = useRef(0);
-	/** Until then the scrolling is ours, and the section we went to is the one shown. */
-	const settled = useRef(0);
+	/** Where we scrolled to ourselves. As long as the text stands there, the section we went to is the one shown. */
+	const ours = useRef<number | undefined>(undefined);
 	const latest = useRef({ at, onAt });
 	latest.current = { at, onAt };
 
@@ -93,17 +93,21 @@ export function ReadView({ side, onSide, zoom, onZoom, at, onAt, place, going, c
 	const scrollTo = useCallback((page: number, block: number | undefined, from: number) => {
 		const box = scroller.current!;
 		const inText = side === "text";
-		const node = document.getElementById(inText && block !== undefined ? blockId(page, block) : pageId(page));
+		const paragraph = inText && block !== undefined ? document.getElementById(blockId(page, block)) : null;
+		const node = paragraph ?? document.getElementById(pageId(page));
 		if (!node) return;
+		// A place kept from before the text was laid out anew may name a paragraph that is gone. Its page is still there.
+		if (inText && block !== undefined && !paragraph) from = 8;
 		const down = !inText && block !== undefined ? node.getBoundingClientRect().height * depthOf(pages[page - 1]!, block) : 0;
-		settled.current = performance.now() + 200;
 		box.scrollTop += node.getBoundingClientRect().top + down - box.getBoundingClientRect().top - from;
+		ours.current = box.scrollTop;
 	}, [side, pages]);
 
 	const track = useCallback(() => {
 		const box = scroller.current;
 		const all = nodes.current;
-		if (!box || !all.length || performance.now() < settled.current) return;
+		if (!box || !all.length || box.scrollTop === ours.current) return;
+		ours.current = undefined;
 		const frameBox = box.getBoundingClientRect();
 		const line = frameBox.top + box.clientHeight * LINE;
 		let [low, high] = [0, all.length - 1];
@@ -163,7 +167,7 @@ export function ReadView({ side, onSide, zoom, onZoom, at, onAt, place, going, c
 		// A place that was asked for comes first; then the one where reading stopped.
 		if (!(going && going.count !== went.current) && place.current) scrollTo(place.current.page, place.current.block || undefined, place.current.block ? line - 2 : 8);
 		if (side === "text" && nodes.current[0]) stop(nodes.current[0]);
-		settled.current = 0;
+		ours.current = undefined;
 		track();
 	}, [side, paper]);
 	useLayoutEffect(() => {
@@ -174,8 +178,8 @@ export function ReadView({ side, onSide, zoom, onZoom, at, onAt, place, going, c
 			const section = sections[to.section]!;
 			const anchor = document.getElementById(sectionAnchor(to.section));
 			const box = scroller.current!;
-			settled.current = performance.now() + 200;
 			if (anchor) box.scrollTop += anchor.getBoundingClientRect().top - box.getBoundingClientRect().top - 8;
+			ours.current = box.scrollTop;
 			place.current = { section: section.id, page: section.page, block: section.block };
 			onAt({ page: section.page, section: to.section });
 			change((current) => withPlace(current, place.current!, Date.now()), true);

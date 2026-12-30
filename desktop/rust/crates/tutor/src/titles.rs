@@ -12,7 +12,7 @@ use keating_contracts::{
 
 use crate::{
     answers::{Answers, Boxed, Step},
-    clock,
+    clock, offline,
 };
 
 const TASK: &str = "\
@@ -21,6 +21,10 @@ You rename learning chat sessions. Return only a concise, specific title. No quo
 /// Asks a model for a title. Nothing comes back when it gives none, for whatever reason:
 /// the lesson keeps the title that it has, and the learner need not hear of it.
 pub fn suggest(answers: &Arc<dyn Answers>, session: &Session, model: &Model) -> Boxed<'static, Option<String>> {
+    // A tutor on this computer does one thing at a time, and the learner's next question would wait for the title.
+    if model.provider() == offline::ID {
+        return Box::pin(async { None });
+    }
     let (answers, step) = (answers.clone(), step(session, model));
     Box::pin(async move {
         let answer = answers.answer(step, &mut ()).await;
@@ -95,14 +99,16 @@ mod tests {
     #[tokio::test]
     async fn an_answer_that_failed_is_no_title() {
         let session: Session = serde_json::from_value(json!({ "title": "Why are there" })).unwrap();
-        let ask = async |reason: &str, text: &str| {
-            let mut answer = Message::answer(&model(), 1);
+        let ask = async |model: &Model, reason: &str, text: &str| {
+            let mut answer = Message::answer(model, 1);
             answer.set("stopReason", reason);
             answer.content_mut().push(json!({ "type": "text", "text": text }));
-            suggest(&(Arc::new(Always(answer)) as _), &session, &model()).await
+            suggest(&(Arc::new(Always(answer)) as _), &session, model).await
         };
-        assert_eq!(ask("stop", "\"Title: Why tides rise\"").await.as_deref(), Some("Why tides rise"));
-        assert_eq!(ask("error", "Why ti").await, None);
-        assert_eq!(ask("stop", " \n").await, None);
+        let title = "\"Title: Why tides rise\"";
+        assert_eq!(ask(&model(), "stop", title).await.as_deref(), Some("Why tides rise"));
+        assert_eq!(ask(&model(), "error", "Why ti").await, None);
+        assert_eq!(ask(&model(), "stop", " \n").await, None);
+        assert_eq!(ask(&offline::models()[0], "stop", title).await, None);
     }
 }

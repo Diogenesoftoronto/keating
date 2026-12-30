@@ -1,5 +1,7 @@
 {
   "key": "doi:10.1371/journal.pone.0088329",
+  "writer": { "name": "Claude", "is": "model", "on": "2026-12-29" },
+  "readers": [],
   "field": "Archaeology",
   "level": 1,
   "summary": "Footprints of early humans almost never survive. In 2013 the sea stripped the sand from a beach in eastern England and laid bare old river silts dotted with hollows, which the tides wiped out within weeks. The authors recorded the surface while they could, and ask what made the hollows and what they can tell.",

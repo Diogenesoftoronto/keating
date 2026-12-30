@@ -257,7 +257,8 @@ pub static ROWS: &[Setting] = &[
         "privacy",
         "sd-fetched",
         "What you ask Keating to fetch",
-        "A picture or a page from the web comes from where it lies. That place sees that somebody asked, and nothing of your lessons.",
+        "A picture, a page or an offline tutor comes from where it lies on the web. That place sees that somebody asked, \
+         and nothing of your lessons.",
         "web picture page link address download",
         DEVICE,
     ),

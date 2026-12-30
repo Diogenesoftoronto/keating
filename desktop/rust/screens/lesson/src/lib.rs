@@ -1,5 +1,6 @@
 //! The first screen of the app: a lesson, and the list of all lessons beside it.
 
+mod first_run;
 mod list;
 mod screen;
 

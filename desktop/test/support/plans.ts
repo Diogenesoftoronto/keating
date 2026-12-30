@@ -4,13 +4,14 @@
  * version must say the same and keep the same.
  */
 import { createTeachingTools } from "../../../web/src/keating/browser-tools/teaching";
+import { unpackSharedUiActionState } from "../../../web/src/keating/openui/shared-actions";
 import { resolvePlanRevisionProposal } from "../../../web/src/keating/plan-revisions";
 import { read } from "./lesson-tools";
 
 /** A use of the tool, or whether the learner agrees to the proposal with this number. */
 type Step = Record<string, unknown> | { proposal: number; agrees: boolean };
 
-/** `kept` is what lies in the browser: the plan as the learner has it, and the settings. */
+/** `kept` is what lies in the browser: the plan as the learner has it, and the settings. The plan comes back written out. */
 export async function change(kept: Record<string, unknown>, steps: Step[]) {
   const [plan] = Object.values(kept) as Array<{ document: { id: string } }>;
   const texts = new Map(Object.entries(kept).map(([name, value]) => [name, JSON.stringify(value)]));
@@ -39,7 +40,7 @@ export async function change(kept: Record<string, unknown>, steps: Step[]) {
         answers.push({ error: (error as Error).message });
       }
     }
-    const saved = Object.fromEntries([...texts].map(([name, text]) => [name, JSON.parse(text)]));
+    const saved = Object.fromEntries([...texts].map(([name, text]) => [name, unpackSharedUiActionState(text)]));
     return JSON.parse(JSON.stringify({ answers, saved }).replace(/\bplan-rev-[a-z0-9]+-[a-z0-9]+\b/g, "plan-rev-new"));
   } finally {
     if (original) Object.defineProperty(globalThis, "localStorage", original);

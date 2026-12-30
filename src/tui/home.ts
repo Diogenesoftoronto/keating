@@ -19,6 +19,14 @@ export interface HomeSession {
   readonly modified: Date;
 }
 
+export interface HomeCodebase {
+  /** What opens it. */
+  readonly name: string;
+  readonly title: string;
+  /** Questions to answer again. */
+  readonly due: number;
+}
+
 export interface HomeFacts {
   readonly now: Date;
   /** False when no provider is connected; null while that is still unknown. */
@@ -29,18 +37,22 @@ export interface HomeFacts {
   /** Topics the due cards are about, or topics that are fading when no card is due. */
   readonly dueTopics: readonly string[];
   readonly courses: readonly string[];
+  /** The project the learner is in, when it can be studied and has not been, and the codebases they study, the latest first. */
+  readonly codebases: { readonly here: string | null; readonly studied: readonly HomeCodebase[] };
   /** Days on which something was studied, as `dayKey` strings. */
   readonly studied: ReadonlySet<string>;
 }
 
 export const NO_HOME_FACTS: Omit<HomeFacts, "now"> = {
-  hasModel: null, sessions: [], dueCards: 0, dueTopics: [], courses: [], studied: new Set(),
+  hasModel: null, sessions: [], dueCards: 0, dueTopics: [], courses: [], codebases: { here: null, studied: [] }, studied: new Set(),
 };
 
 export type HomeAction =
   | { readonly kind: "resume"; readonly path: string }
   | { readonly kind: "review" }
   | { readonly kind: "courses" }
+  /** Study a codebase: the one named, or choose one. */
+  | { readonly kind: "codebase"; readonly name?: string }
   | { readonly kind: "connect" }
   /** Put a question in the composer, for the learner to change or send. */
   | { readonly kind: "ask"; readonly question: string };
@@ -94,7 +106,7 @@ const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ?
 
 /** At most `limit` rows, the most useful first to be kept, in the order they are read. */
 export function homeRows(facts: HomeFacts, limit: number): HomeRow[] {
-  const { now, sessions, dueCards, dueTopics, courses } = facts;
+  const { now, sessions, dueCards, dueTopics, courses, codebases } = facts;
   const resume = sessions.slice(0, 3).map(({ path, title, modified }): HomeRow => ({
     group: "Continue", label: title, hint: relativeAge(modified, now), action: { kind: "resume", path },
   }));
@@ -106,12 +118,17 @@ export function homeRows(facts: HomeFacts, limit: number): HomeRow[] {
   const course: HomeRow[] = courses.length === 0 ? [] : [{
     group: "Courses", label: names(courses), action: { kind: "courses" },
   }];
+  const [studied] = codebases.studied;
+  const code: HomeRow[] = [
+    ...(studied ? [{ group: "Code", label: studied.title, detail: "go on studying it", ...(studied.due > 0 ? { hint: `${studied.due} due` } : {}), action: { kind: "codebase", name: studied.name } } as const] : []),
+    ...(codebases.here ? [{ group: "Code", label: `Learn ${codebases.here}`, detail: "the project you are in", action: { kind: "codebase", name: "." } } as const] : []),
+  ];
   const ask = openersFor(now, 3).map((question): HomeRow => ({ group: "Start", label: question, action: { kind: "ask", question } }));
   const connect: HomeRow[] = facts.hasModel === false
     ? [{ group: "First", label: "Connect a model", detail: "nothing can answer until one is", action: { kind: "connect" } }]
     : [];
-  const order = [connect, resume, review, course, ask];
-  const priority = [connect[0], resume[0], review[0], ask[0], course[0], resume[1], ask[1], ask[2], resume[2]];
+  const order = [connect, resume, review, code, course, ask];
+  const priority = [connect[0], resume[0], review[0], code[0], ask[0], course[0], resume[1], code[1], ask[1], ask[2], resume[2]];
   const kept = new Set(priority.filter((row) => row !== undefined).slice(0, Math.max(1, limit)));
   return order.flat().filter((row) => kept.has(row));
 }

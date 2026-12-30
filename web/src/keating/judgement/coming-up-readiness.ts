@@ -4,7 +4,8 @@ import { validateUiActionJournal, validateUiDocument, type UiStudyPlanItem, type
 import { benchmarkTopics } from "../core";
 import { buildComingUpQueue, type ComingUpItem } from "../coming-up";
 import type { CardReviewRecord, FlashcardDeck, LearnerState, LessonPlan, QuestionCheckRecord, Verification } from "../storage";
-import { sharedUiActionStateKey } from "../openui/shared-actions";
+import { readLessonEntry } from "../lesson-shelf";
+import { sharedUiActionStateKey, unpackSharedUiActionState } from "../openui/shared-actions";
 import type { JudgementModelSettings } from "../judgement-model";
 import { createWebJudgementRuntime, type WebJudgementRuntime } from "./runtime";
 import { createJudgementOperationCaller } from "./operation";
@@ -63,7 +64,7 @@ function boundPlanGraph(topic: string, plans: LessonPlan[], states: Record<strin
   const raw = states[documentId];
   if (!raw || raw.length > 200_000) return null;
   try {
-    const saved = JSON.parse(raw) as { version?: unknown; document?: unknown; journal?: unknown };
+    const saved = unpackSharedUiActionState(raw) as { version?: unknown; document?: unknown; journal?: unknown };
     if (saved.version !== 1 || !validateUiDocument(saved.document) || !validateUiActionJournal(saved.journal)) return null;
     const document = saved.document, journal = saved.journal;
     if (document.id !== documentId || journal.documentId !== documentId || topicKey(document.title ?? "") !== topicKey(topic)
@@ -145,7 +146,7 @@ export async function loadComingUpReadiness(source: ComingUpReadinessSource, now
     const id = plan.metadata?.source === "openui" ? plan.metadata.documentId : null;
     if (typeof id !== "string" || id.length > 512 || Object.hasOwn(planStates, id)) continue;
     try { planStates[id] = source.readStudyPlanState ? source.readStudyPlanState(id)
-      : typeof localStorage === "undefined" ? null : localStorage.getItem(sharedUiActionStateKey(id)); }
+      : typeof localStorage === "undefined" ? null : readLessonEntry(localStorage, sharedUiActionStateKey(id)); }
     catch { planStates[id] = null; }
   }
   const raw = { decks, verifications, learnerState, checks, reviews, plans, planStates };

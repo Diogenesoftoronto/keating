@@ -29,7 +29,8 @@ export function responseForQuestionAction(
   const questionId = question.id;
   if (action.type === "choose-option") return { questionId, type: "choice", optionIds: action.optionIds };
   const { answer } = action;
-  if (typeof answer === "string") return { questionId, type: "text", answer };
+  // The learner wrote their own answer instead of taking one of the choices.
+  if (typeof answer === "string") return question.choices ? { questionId, type: "choice", optionIds: [], text: answer } : { questionId, type: "text", answer };
   if (question.kind === "classification" || question.kind === "matching") return { questionId, type: "rows", rows: answer as UiRowAnswer[] };
   if (question.kind === "ordering") return { questionId, type: "order", items: answer as string[] };
   return { questionId, type: "blanks", answers: answer as string[] };

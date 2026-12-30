@@ -1,4 +1,4 @@
-import { OPEN_TUI_TOOL_POLICY, type RuntimeToolPolicy } from "../runtime/tool-policy.js";
+import { OPEN_TUI_TOOL_POLICY, TEACHING_TOOLS, type RuntimeToolPolicy } from "../runtime/tool-policy.js";
 import type { SacredMenuRow } from "./sacred-menu.js";
 import { PI_UI_ACTION_COMMAND } from "./ui/rpc-action-transport.js";
 import { NO_MODEL } from "./view-model.js";
@@ -60,6 +60,7 @@ export function tuiSettingsMarkdown(settings: TuiRuntimeSettings): string {
     `- Follow-up queue: **${settings.followUpMode}**`,
     `- Canonical OpenUI receiver: **${settings.openUiReceiver ? "available" : "unavailable"}**`,
     `- Agent tools: **${settings.toolPolicy.tools.join(", ")}**`,
+    `- Teaching tools: **${TEACHING_TOOLS.join(", ")}**`,
     "",
     "### Capability boundary",
     "",

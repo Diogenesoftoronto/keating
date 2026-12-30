@@ -45,9 +45,6 @@ pub fn split(detail: &str) -> (&str, Option<&str>) {
     detail.split_once(LESSON).map_or((detail, None), |(detail, lesson)| (detail, Some(lesson)))
 }
 
-/// The page of the first start. It stands in no menu.
-pub const WELCOME: &str = "welcome";
-
 /// What the app knows of a screen. The screen is an ordinary GPUI view that fills the window.
 #[derive(Clone, Copy)]
 pub struct Screen {

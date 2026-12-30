@@ -11,13 +11,15 @@ export type GameSkill = "recall" | "ordering" | "discrimination" | "transfer";
 
 /**
  * Where an item was taught, so a result can point back at it. A chat lesson cites the tutor turn and a
- * verbatim plain excerpt; a repository lesson cites a file and an inclusive, 1-based line range.
+ * verbatim plain excerpt; a repository lesson cites a file and an inclusive, 1-based line range; a paper cites
+ * a page and the words on it.
  */
 export interface GameSource {
   turn?: number;
   quote?: string;
   path?: string;
   lines?: readonly [number, number];
+  page?: number;
 }
 
 interface GameItemBase {
@@ -25,6 +27,8 @@ interface GameItemBase {
   id: string;
   skill: GameSkill;
   source?: GameSource;
+  /** Why the right answer is right, where the question came with a reason. A miss shows it. */
+  why?: string;
   /** How the item's text is drawn: Markdown with $maths$ (the default) or verbatim code. */
   format?: "markdown" | "code";
 }
@@ -91,7 +95,7 @@ export interface GameContent {
   title: string;
   /** Plain text; the topic results are recorded under in the learner record. */
   topic: string;
-  origin: "chat" | "deck" | "repository" | "demo";
+  origin: "chat" | "deck" | "repository" | "paper" | "demo";
   items: readonly GameItem[];
 }
 
@@ -114,17 +118,20 @@ export function textKey(text: string): string {
   return text.replace(/\*+|`|[“”"]/g, "").replace(/\s+/g, " ").trim().replace(/[.,;:]+$/, "").toLowerCase();
 }
 
+/** The key of a statement, to tell whether two of them say the same: one cut short with an ellipsis is still the one it was cut from. */
+export const statementKey = (text: string): string => textKey(text.replace(/^\s*…|…(?=["”’)\s]*$)/g, ""));
+
 /** In quotation marks, with any that the words already hold turned into single ones. */
 export const quoted = (text: string): string => `“${text.replace(/“/g, "‘").replace(/”/g, "’")}”`;
 
-/** "src/auth/login.ts:12–18", or the quoted words, for a results list. */
+/** "src/auth/login.ts:12–18", "p. 4", or the quoted words, for a results list. */
 export function gameSourceLabel(source: GameSource | undefined): string | null {
   if (!source) return null;
   if (source.path) {
     const lines = source.lines;
     return lines ? `${source.path}:${lines[0]}${lines[1] > lines[0] ? `–${lines[1]}` : ""}` : source.path;
   }
-  return source.quote?.trim() || null;
+  return source.page ? `p. ${source.page}` : source.quote?.trim() || null;
 }
 
 const SKILLS: readonly GameSkill[] = ["recall", "ordering", "discrimination", "transfer"];
@@ -144,6 +151,7 @@ function cleanSource(value: unknown): GameSource | undefined {
   const quote = text(raw.quote, 400), path = text(raw.path, 400);
   if (quote) source.quote = quote;
   if (path) source.path = path;
+  if (Number.isInteger(raw.page) && (raw.page as number) >= 1) source.page = raw.page as number;
   if (Array.isArray(raw.lines) && raw.lines.length === 2 && raw.lines.every(line => Number.isInteger(line) && line >= 1) && raw.lines[1] >= raw.lines[0]) {
     source.lines = [raw.lines[0], raw.lines[1]];
   }
@@ -179,9 +187,9 @@ function cleanItem(value: unknown): GameItem | null {
   const raw = value as Record<string, unknown>;
   const id = text(raw.id, 200);
   if (!id || !SKILLS.includes(raw.skill as GameSkill)) return null;
-  const source = cleanSource(raw.source);
+  const source = cleanSource(raw.source), why = text(raw.why);
   const base = {
-    id, skill: raw.skill as GameSkill, ...(source ? { source } : {}),
+    id, skill: raw.skill as GameSkill, ...(source ? { source } : {}), ...(why ? { why } : {}),
     ...(raw.format === "code" ? { format: "code" as const } : {}),
   };
   const distinct = (items: readonly string[]) => new Set(items.map(item => item.trim().toLowerCase())).size === items.length;
@@ -235,7 +243,7 @@ export function checkGameContent(value: unknown): GameContent | null {
   const id = text(raw.id, 200), title = text(raw.title, 200), topic = text(raw.topic, 200);
   const origin = raw.origin;
   if (!id || !title || !topic || !Array.isArray(raw.items)) return null;
-  if (origin !== "chat" && origin !== "deck" && origin !== "repository" && origin !== "demo") return null;
+  if (origin !== "chat" && origin !== "deck" && origin !== "repository" && origin !== "paper" && origin !== "demo") return null;
   const seen = new Set<string>();
   const items = raw.items.map(cleanItem).filter((item): item is GameItem => {
     if (!item || seen.has(item.id)) return false;

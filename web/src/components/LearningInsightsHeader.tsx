@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { css, cx } from "../../styled-system/css";
 
-import { AppBar, AppMenu, SubBar } from "../design-system/kit";
+import { AppBar, SubBar } from "../design-system/kit";
 import { KeatingGlyph } from "../design-system/glyphs";
 import "../pages/learning.css";
 
@@ -19,8 +19,7 @@ export function LearningShell({ current, controls, actions, children }: {
   children: ReactNode;
 }) {
   return <>
-    <AppBar className="lr-appbar" title={<span role="heading" aria-level={1}>Learning</span>} subtitle="From sessions on this device"
-      back={{ label: "Chat", to: "/chat" }} start={<img className="lr-logo" src="/brand/logo-lockup-compact.avif" alt="Keating" />}>
+    <AppBar isSection className="lr-appbar" title="Learning" isHeading subtitle="From sessions on this device">
       {actions}
     </AppBar>
     <SubBar className="lr-sub">
@@ -33,7 +32,6 @@ export function LearningShell({ current, controls, actions, children }: {
       {controls && <div className="lr-controls">{controls}</div>}
     </SubBar>
     {children}
-    {current === "benchmark" && <div className="lr-phone-menu"><AppMenu/></div>}
   </>;
 }
 

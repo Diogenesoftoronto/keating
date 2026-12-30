@@ -1,10 +1,10 @@
 /**
- * The profile & setup wizard: display name, portrait, provider/model, thinking
+ * The profile & setup wizard: display name, provider/model, thinking
  * effort and recommended runtime defaults.
  */
 import { KEATING_VERSION } from "../../../core/version.js";
 import { markTuiOnboardingSeen } from "../../onboarding.js";
-import { type TuiProfile, loadTuiProfile, saveTuiProfile, validateCustomAvatarPath } from "../../profile.js";
+import { type TuiProfile, loadTuiProfile, saveTuiProfile } from "../../profile.js";
 import { sanitizeDiagnostic } from "../../view-model.js";
 import type { HostContext } from "../context.js";
 import { busySurfaceNotice } from "./common.js";
@@ -30,7 +30,7 @@ export async function showSetupWizard(deps: SetupDeps, options: { confirm?: bool
   if (options.confirm !== false) {
     const begin = await surface.presentConfirm(
       "Profile & setup · about one minute",
-      "Your name and image, the model that answers, and how it runs. A key you paste is not shown.",
+      "Your name, the model that answers, and how it runs. A key you paste is not shown.",
     );
     if (!begin) return;
   }
@@ -41,45 +41,8 @@ export async function showSetupWizard(deps: SetupDeps, options: { confirm?: bool
     "Display name…",
   );
   const displayName = displayNameResponse?.trim() || state.tuiProfile.displayName;
-  const avatarChoice = await presentSelect(
-    "Choose your profile image\nKept with your name. Change it later with /setup.",
-    ["Built-in learner portrait", "Use my initials", "Choose local image…", "Keep current image"],
-    { selected: "Keep current image" },
-  );
-  let avatar: TuiProfile["avatar"] = state.tuiProfile.avatar;
-  if (avatarChoice === "Built-in learner portrait") {
-    avatar = { kind: "learner" };
-  } else if (avatarChoice === "Use my initials") {
-    const initials = await presentTextInput(
-      "Initials · one or two characters",
-      state.tuiProfile.avatar.initials ?? displayName.slice(0, 2).toUpperCase(),
-      "ME",
-    );
-    if (initials !== undefined) avatar = { kind: "initials", initials };
-  } else if (avatarChoice === "Choose local image…") {
-    let customPath: string | undefined;
-    while (customPath === undefined) {
-      const supplied = await presentTextInput(
-        "Local profile image path\nPNG, JPEG, GIF, BMP, or TIFF · 5 MiB max · read locally",
-        state.tuiProfile.avatar.kind === "custom" ? state.tuiProfile.avatar.path : undefined,
-        "./portrait.png",
-        { breaks: "drop" },
-      );
-      if (supplied === undefined) break;
-      try {
-        customPath = await validateCustomAvatarPath(cwd, supplied);
-      } catch (error) {
-        const retry = await surface.presentConfirm(
-          "That portrait could not be read",
-          `${sanitizeDiagnostic(error)}\n\nChoose another local image?`,
-        );
-        if (!retry) break;
-      }
-    }
-    if (customPath) avatar = { kind: "custom", path: customPath };
-  }
   try {
-    const nextProfile: TuiProfile = { schemaVersion: 1, displayName, avatar };
+    const nextProfile: TuiProfile = { schemaVersion: 1, displayName };
     await saveTuiProfile(cwd, nextProfile);
     state.tuiProfile = await loadTuiProfile(cwd);
     refreshSidebarIdentity();
@@ -87,8 +50,8 @@ export async function showSetupWizard(deps: SetupDeps, options: { confirm?: bool
     appendEntry({
       id: `setup-profile-error-${Date.now()}`,
       kind: "error",
-      title: "Name and image not saved",
-      body: `${sanitizeDiagnostic(error)}\n\nThe ones you had stay. The rest of setup goes on.`,
+      title: "Name not saved",
+      body: `${sanitizeDiagnostic(error)}\n\nThe one you had stays. The rest of setup goes on.`,
     });
   }
 
@@ -145,7 +108,7 @@ export async function showSetupWizard(deps: SetupDeps, options: { confirm?: bool
       id: `setup-runtime-error-${Date.now()}`,
       kind: "error",
       title: "Setup paused safely",
-      body: `${sanitizeDiagnostic(error)}\n\nYour name and image are saved; the rest is not finished. /login repairs a provider, and /setup begins again.`,
+      body: `${sanitizeDiagnostic(error)}\n\nYour name is saved; the rest is not finished. /login repairs a provider, and /setup begins again.`,
     });
     status.content = "Setup paused · /login repairs a provider · /setup begins again";
     setFocusArea("composer");

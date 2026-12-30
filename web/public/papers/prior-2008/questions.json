@@ -119,7 +119,7 @@
 		{
 			"id": "share",
 			"kind": "passage",
-			"section": 2,
+			"section": 3,
 			"question": {
 				"id": "share",
 				"prompt": "Say a mirror made a bird so restless that it touched itself twice as often everywhere, throat included. What would the throat’s share of touches do?",
@@ -156,7 +156,7 @@
 		{
 			"id": "few-tests",
 			"kind": "passage",
-			"section": 2,
+			"section": 3,
 			"question": {
 				"id": "few-tests",
 				"prompt": "Why did the authors give each bird only a small number of mark tests?",
@@ -197,7 +197,7 @@
 		{
 			"id": "some-only",
 			"kind": "passage",
-			"section": 2,
+			"section": 3,
 			"question": {
 				"id": "some-only",
 				"prompt": "A critic says that a real ability of magpies would show in every bird. What is the paper’s answer?",
@@ -238,7 +238,7 @@
 		{
 			"id": "cortex",
 			"kind": "passage",
-			"section": 2,
+			"section": 3,
 			"question": {
 				"id": "cortex",
 				"prompt": "What do the authors draw from finding this behaviour in a bird, for theories about brains?",

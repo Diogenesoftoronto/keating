@@ -1,4 +1,5 @@
-//! Before the first lesson: who should answer. The learner signs in with their account, or pastes a key.
+//! Before the first lesson: who should answer. The learner signs in with their account, pastes a key, or downloads a
+//! tutor for their computer.
 
 use std::sync::Arc;
 
@@ -6,32 +7,34 @@ use gpui::{
     AnyElement, AppContext as _, Context, Entity, EventEmitter, IntoElement, Render, SharedString, Subscription, Task,
     WeakEntity, Window, base::input::InputEvent, component::input::InputState, div, prelude::*, relative,
 };
+use keating_contracts::model::Model;
 use keating_core::{failure::Result, offline::size_in_words};
-use keating_frame::{ActiveKeating as _, browse, keys, offline, sentence};
+use keating_frame::{
+    ActiveKeating as _, browse, keys,
+    offline::{self, OfflineTutors, UseTutor},
+    sentence,
+};
 use keating_kit::{
-    Dress as _, Entry, Glyph, button, card, door, doors, eyebrow, hint, item, loading, menu, rem, text_field, warning,
-    words,
+    Dress as _, Entry, Glyph, button, card, door, doors, eyebrow, hint, icon_button, item, loading, menu, rem,
+    text_field, warning, words,
 };
 use keating_tutor::{
     models::{self, Provider},
     notorganic,
+    offline::ID as OFFLINE,
 };
-
-use crate::OfflineTutors;
 
 /// With whom the learner wants to talk.
 #[derive(Clone, Copy, PartialEq)]
 enum With {
     Keating,
     OwnKey,
-    /// A tutor that runs on this computer.
-    Offline,
+    ThisComputer,
 }
 
-/// Lets the learner say who should answer, and connects them. It tells with [`ConnectedNow`] that somebody can.
+/// Asks who should answer, and connects them. The lesson shows this as a card.
 pub struct Connect {
-    /// It stands on a page that says already what it is about.
-    is_bare: bool,
+    is_card: bool,
     with: With,
     provider: Arc<Provider>,
     key: Entity<InputState>,
@@ -44,10 +47,14 @@ pub struct Connect {
     _typing: Subscription,
 }
 
-/// Somebody can answer now.
-pub struct ConnectedNow;
+pub enum ConnectEvent {
+    /// This model can answer now.
+    Connected(Model),
+    /// The learner stays with whom they have.
+    Closed,
+}
 
-impl EventEmitter<ConnectedNow> for Connect {}
+impl EventEmitter<ConnectEvent> for Connect {}
 
 const NOT_SIGNED_IN: &str =
     "Sign-in didn’t finish, so you’re not signed in yet. Try again, or choose your own provider.";
@@ -65,47 +72,49 @@ fn left_behind<'a>(keys: impl IntoIterator<Item = &'a String>) -> Option<String>
 }
 
 impl Connect {
-    /// `wanted` is the provider whose key is missing, when there is one.
-    pub fn new(wanted: Option<&str>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    /// `wanted` is the model that cannot answer yet, when there is one: it needs a key, or it has to be downloaded.
+    pub fn new(wanted: Option<Model>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let key = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder("Paste your key"));
         let typing = cx.subscribe(&key, |connect, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::PressEnter { .. }) {
                 connect.save(cx);
             }
         });
-        let wanted = wanted.and_then(models::provider);
+        let provider = wanted.as_ref().and_then(|model| models::provider(model.provider()));
+        let tutor = wanted.filter(|model| model.provider() == OFFLINE);
         let keating = cx.keating();
         let is_signed_in = keating.connected.as_ref().is_some_and(|connected| connected.account.is_some());
         let may_sign_in = keating.account.is_some() && !is_signed_in;
-        let with = if may_sign_in && wanted.is_none() { With::Keating } else { With::OwnKey };
+        // A learner who began with a download comes back to it.
+        let is_downloading = offline::tutors(cx).iter().any(|(_, status)| status.downloading);
+        let with = if tutor.is_some() || (is_downloading && provider.is_none()) {
+            With::ThisComputer
+        } else if may_sign_in && provider.is_none() {
+            With::Keating
+        } else {
+            With::OwnKey
+        };
+        let offline = cx.new(|cx| OfflineTutors::new(tutor, |_, _| Some("Use this tutor"), cx));
+        cx.subscribe(&offline, |_, _, UseTutor(model), cx| cx.emit(ConnectEvent::Connected(model.clone()))).detach();
         let mut connect = Self {
-            is_bare: false,
+            is_card: true,
             with,
-            provider: wanted.unwrap_or_else(|| models::providers()[0].clone()),
+            provider: provider.unwrap_or_else(|| models::providers()[0].clone()),
             key,
             invite: None,
             problem: None,
             waiting: None,
-            offline: cx.new(|_| OfflineTutors::default()),
+            offline,
             _typing: typing,
         };
         connect.turn_to(with, cx);
         connect
     }
 
-    /// For a page that says already what it is about: without a card and a title, and with the learner's account first.
-    pub fn on_a_page(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let mut connect = Self::new(None, window, cx);
-        connect.is_bare = true;
-        if cx.keating().account.is_some() {
-            connect.with = With::Keating;
-        }
-        connect
-    }
-
-    /// Whether the learner wants Keating's own model, and not one with a key of theirs.
-    pub fn is_with_keating(&self) -> bool {
-        self.with == With::Keating
+    /// Only the ways to connect, for a page that has a heading of its own.
+    pub fn without_card(mut self) -> Self {
+        self.is_card = false;
+        self
     }
 
     fn turn_to(&mut self, with: With, cx: &mut Context<Self>) {
@@ -125,7 +134,7 @@ impl Connect {
             return cx.notify();
         }
         let saving = keys::connect(&self.provider.id, key, cx);
-        self.wait_for(saving, "The key could not be saved. Try again.", cx);
+        self.wait_for(saving, self.provider.id.clone(), "The key could not be saved. Try again.", cx);
     }
 
     /// Opens the page for it in the learner's browser, and waits until they are back.
@@ -133,18 +142,20 @@ impl Connect {
         self.with = With::Keating;
         let invite = self.invite.as_ref().map(|invite| invite.read(cx).value().trim().to_owned());
         let signing = keys::sign_in(invite.filter(|invite| !invite.is_empty()), cx);
-        self.wait_for(signing, NOT_SIGNED_IN, cx);
+        self.wait_for(signing, notorganic::ID.to_owned(), NOT_SIGNED_IN, cx);
     }
 
-    fn wait_for(&mut self, task: Task<Result<()>>, or_else: &'static str, cx: &mut Context<Self>) {
+    /// Then the first model of this provider can answer.
+    fn wait_for(&mut self, task: Task<Result<()>>, provider: String, or_else: &'static str, cx: &mut Context<Self>) {
         self.problem = None;
         self.waiting = Some(cx.spawn(async move |this: WeakEntity<Self>, cx| {
             let result = task.await;
             this.update(cx, |connect, cx| {
                 connect.waiting = None;
-                match result {
-                    Ok(()) => cx.emit(ConnectedNow),
-                    Err(failure) => connect.problem = Some(sentence(failure, or_else)),
+                match (result, models::of(&provider).first()) {
+                    (Ok(()), Some(model)) => cx.emit(ConnectEvent::Connected(model.clone())),
+                    (Ok(()), None) => cx.emit(ConnectEvent::Closed),
+                    (Err(failure), _) => connect.problem = Some(sentence(failure, or_else)),
                 }
                 cx.notify();
             })
@@ -153,6 +164,7 @@ impl Connect {
         cx.notify();
     }
 
+    /// Whether it saves a key, or waits until the learner is back from their browser.
     pub fn is_waiting(&self) -> bool {
         self.waiting.is_some()
     }
@@ -281,39 +293,48 @@ impl Connect {
 
 impl Render for Connect {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let has_account = cx.keating().account.is_some();
-        let usual = models::of(notorganic::ID).first().map(|model| model.name().to_owned()).unwrap_or_default();
-        let smallest = offline::tutors(cx).and_then(|tutors| Some(size_in_words(tutors.first()?.1.total_bytes)));
-        let ways = if has_account || smallest.is_some() {
-            let keating = has_account.then(|| {
-                door(With::Keating, "Use Keating", format!("{usual} · Hosted · Needs an account"))
-                    .room(self.account(cx))
-            });
-            let own = door(With::OwnKey, "Bring your own key", "Your provider, your choice of model");
-            let own = own.room(self.own_key(cx));
-            let here = smallest.map(|size| {
-                let about = format!("A download of {size} or more · No account needed");
-                door(With::Offline, "Use an offline tutor", about).room(self.offline.clone())
-            });
+        let keating = cx.keating().account.is_some().then(|| {
+            let usual = models::of(notorganic::ID).first().map(|model| model.name().to_owned()).unwrap_or_default();
+            let door = door(With::Keating, "Use Keating", format!("{usual} · Hosted · Needs an account"));
+            door.room(self.account(cx))
+        });
+        let own = door(With::OwnKey, "Bring your own key", "Your provider, your choice of model");
+        let offline = self.offline.read(cx).tutor(cx).map(|(_, status)| {
+            let what = if status.installed {
+                "On this computer".to_owned()
+            } else {
+                format!("Optional {} download", size_in_words(status.total_bytes))
+            };
+            let door = door(With::ThisComputer, "Use an offline tutor", format!("{what} · No account needed"));
+            door.room(self.offline.clone())
+        });
+        let own_key = self.own_key(cx);
+        let ways = if keating.is_some() || offline.is_some() {
             let view = cx.weak_entity();
-            doors("with", "Who should answer?", keating.into_iter().chain([own]).chain(here), self.with, {
-                move |with, _, cx| {
-                    view.update(cx, |connect, cx| connect.turn_to(with, cx)).ok();
-                }
+            let all = keating.into_iter().chain([own.room(own_key)]).chain(offline);
+            doors("with", "Who should answer?", all, self.with, move |with, _, cx| {
+                view.update(cx, |connect, cx| connect.turn_to(with, cx)).ok();
             })
             .into_any_element()
         } else {
-            self.own_key(cx)
+            own_key
         };
         let problem = self.problem.clone().map(|problem| warning(problem, cx));
-        if self.is_bare {
-            return div().w_full().flex().flex_col().gap(rem(0.5)).child(ways).children(problem).into_any_element();
+        if !self.is_card {
+            return div().flex().flex_col().gap(rem(0.5)).child(ways).children(problem).into_any_element();
         }
+        let has_somebody = keating_frame::models::chosen(cx).is_some();
+        let close = has_somebody.then(|| {
+            let close = icon_button("close-connect", Glyph::X, "Not now").small();
+            close.on_click(cx.listener(|_, _, _, cx| cx.emit(ConnectEvent::Closed)))
+        });
         card()
             .hard()
             .w_full()
             .gap(rem(0.5))
-            .child(eyebrow("Who should answer?", cx))
+            .child(
+                div().flex().items_center().justify_between().child(eyebrow("Who should answer?", cx)).children(close),
+            )
             .child(
                 words("Keating asks a language model for you. You can choose another one later.")
                     .ui(0.625, cx)

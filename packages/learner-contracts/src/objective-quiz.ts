@@ -9,7 +9,8 @@ export function isOpenEndedQuestion(question: UiQuestion): boolean {
 	return question.kind === "short_answer"
 		|| question.kind === "transfer"
 		|| question.kind === "text"
-		|| (question.kind === undefined && !question.choices?.length)
+		|| (!question.choices?.length && (question.kind === undefined || question.kind === "choice" || question.kind === "multiple_choice"
+			|| question.kind === "multi_select" || question.kind === "dropdown"))
 		|| (question.kind === "fill_in" && !question.blanks?.length);
 }
 

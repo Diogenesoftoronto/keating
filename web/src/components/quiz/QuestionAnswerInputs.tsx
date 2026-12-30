@@ -8,7 +8,6 @@ import type { ReactNode } from "react";
 import type { QuizQuestion } from "../../keating/core";
 import { AnswerTile } from "./ActivityGame";
 import { Select } from "../Select";
-import { isOpenEnded } from "./quiz-scoring";
 
 type OptionStatus = "correct" | "wrong" | "neutral" | undefined;
 
@@ -106,13 +105,13 @@ export function RevealedAnswerNote({ q, afterAnswer, afterExplanation }: {
 	);
 }
 
-export function TextAnswer({ q, answer, revealed, correct, wrong, credit, onChange }: {
+export function TextAnswer({ q, answer, revealed, correct, wrong, pending, onChange }: {
 	q: QuizQuestion;
 	answer: string;
 	revealed: boolean;
 	correct: boolean;
 	wrong: boolean;
-	credit: number;
+	pending: boolean;
 	onChange: (val: string) => void;
 }) {
 	const result = revealed && q.type === "fill_in" ? wrong ? "wrong" : correct ? "correct" : undefined : undefined;
@@ -130,11 +129,7 @@ export function TextAnswer({ q, answer, revealed, correct, wrong, credit, onChan
 			{revealed && !(q.type === "fill_in" && q.blanks && q.blanks.length > 0) && (
 				<RevealedAnswerNote
 					q={q}
-					afterAnswer={isOpenEnded(q) && (
-						<small>
-							Teacher review pending{credit > 0 ? ` · ${credit >= 0.6 ? "close match" : "partial match"}` : ""}.
-						</small>
-					)}
+					afterAnswer={pending && <small>Teacher review pending.</small>}
 					afterExplanation={q.rubric && <small>{q.rubric}</small>}
 				/>
 			)}

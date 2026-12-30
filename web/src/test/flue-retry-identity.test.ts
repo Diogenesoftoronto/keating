@@ -579,3 +579,29 @@ test.each([
     else Reflect.deleteProperty(globalThis, "indexedDB");
   }
 }, 15_000);
+
+test("a lesson keeps the id its answers are kept under while it is written, when it is done and on the next visit", async () => {
+  const lesson = "Look first.\n\n```openui lifecycle=workspace id=tides\nroot = LearningSurface([q])\nq = Question(\"Why two bulges?\")\n```";
+  const fixture = await openRetryFixture([{ text: lesson, stopReason: "stop" }]);
+  let conversation = fixture.chat();
+  const lessonIds = () => projectThreadMessages(conversation, conversation.context.messages, conversation.getSnapshot().running, false, undefined)
+    .filter(row => row.role === "assistant" && JSON.stringify(row.content).includes("Look first.")).map(row => row.metadata?.custom?.keatingLessonMessageId);
+  const seen = new Set<unknown>();
+  let running = 0;
+  try {
+    fixture.ready(conversation);
+    const stop = conversation.subscribe(() => { for (const id of lessonIds()) { seen.add(id); if (conversation.getSnapshot().running) running++; } });
+    await conversation.sendPrepared({ role: "user", content: [fauxText("Teach me tides")], timestamp: Date.now() }, async () => {});
+    stop();
+    expect(running).toBeGreaterThan(0);
+    const done = lessonIds();
+    expect(done).toEqual([`assistant-1-${(conversation.context.messages[1] as { timestamp: number }).timestamp}`]);
+    expect([...seen]).toEqual(done);
+    conversation = await fixture.reload(conversation);
+    expect(conversation.getSnapshot().conversation).toBeUndefined();
+    expect(lessonIds()).toEqual(done);
+  } finally {
+    await conversation.dispose();
+    await fixture.runtime.stop();
+  }
+}, 15_000);

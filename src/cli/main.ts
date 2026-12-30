@@ -7,7 +7,8 @@ import { readFile } from "node:fs/promises";
 import { DEFAULT_KEATING_CONFIG, configPath, loadKeatingConfig, writeKeatingConfig } from "../core/config.js";
 import { learnerStatePath } from "../core/paths.js";
 import { learnerProfileEnvironment, withLearnerProfileArgs } from "../core/learner-profile-selection.js";
-import { feedbackOnlyTopics, loadLearnerState, recordFeedback, updateLearnerState } from "../core/learner-state.js";
+import { learnerReportLines } from "../core/learner-report.js";
+import { loadLearnerState, recordFeedback, updateLearnerState } from "../core/learner-state.js";
 import {
   animateTopicArtifact,
   autoImproveArtifact,
@@ -81,7 +82,7 @@ function printUsage(): void {
   console.log(`  ${color.sepia}--profile=name${color.reset}  Select .keating/profiles/name.json with separate learner history`);
   console.log(`  ${color.sepia}--list-models, --continue, --model …${color.reset}  Whatever begins with a dash and stands in place of a command goes to Pi, which runs the shell`);
   console.log("");
-  console.log("--help works after sync, login, logout, web, profile, explain, codebase, openui-diagnostics, teaching-bench, auto-improve and learning-check.");
+  console.log("--help works after tui, sync, login, logout, web, profile, explain, codebase, openui-diagnostics, teaching-bench, auto-improve and learning-check.");
   console.log("Most other commands take it as their input.");
   console.log("");
 }
@@ -917,6 +918,11 @@ async function runSelectedCommand(rawArgs: string[]): Promise<void> {
       return;
     }
     case "tui": {
+      if (args.includes("--help") || args.includes("-h")) {
+        const { TUI_HELP } = await import("../tui/help.js");
+        console.log(TUI_HELP);
+        return;
+      }
       const result = await launchAccountSyncedShell(cwd, [], async (selectedCwd, sessionArgs) => {
         const directoryIndex = sessionArgs.lastIndexOf("--session-dir");
         const accountDirectory = directoryIndex >= 0 ? sessionArgs[directoryIndex + 1] : undefined;
@@ -1107,22 +1113,9 @@ async function runSelectedCommand(rawArgs: string[]): Promise<void> {
     }
     case "learner-state": {
       await ensureProjectScaffold(cwd);
-      const statePath = learnerStatePath(cwd);
-      const state = await loadLearnerState(statePath);
-      const upCount = state.feedback.filter((f) => f.signal === "thumbs-up").length;
-      const downCount = state.feedback.filter((f) => f.signal === "thumbs-down").length;
-      const confusedCount = state.feedback.filter((f) => f.signal === "confused").length;
-      console.log(`${bold("primary", "Learner Profile")}`);
-      console.log(`  Sessions: ${state.sessions?.length ?? 0}`);
-      console.log(`  Topics covered: ${state.coveredTopics.length}`);
-      for (const t of state.coveredTopics.slice(-10)) console.log(`    - ${t.slug} (${t.domain})`);
-      const feedbackTopics = feedbackOnlyTopics(state);
-      if (feedbackTopics.length > 0) {
-        console.log(`  Feedback-only topics: ${feedbackTopics.length}`);
-        for (const topic of feedbackTopics.slice(-10)) console.log(`    - ${topic.slug} (${topic.domain})`);
-      }
-      console.log(`  Feedback: 👍${upCount} 👎${downCount} 🤔${confusedCount}`);
-      console.log(`  Misconceptions identified: ${state.identifiedMisconceptions.length}`);
+      const state = await loadLearnerState(learnerStatePath(cwd));
+      console.log(bold("primary", "Learner record"));
+      for (const line of learnerReportLines(state)) console.log(line && `  ${line}`);
       return;
     }
     case "timeline": {

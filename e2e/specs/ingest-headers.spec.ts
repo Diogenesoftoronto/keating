@@ -14,6 +14,7 @@ import path from 'node:path';
 import { gzipSync } from 'node:zlib';
 import type { Page, Response } from '@playwright/test';
 import { test, expect } from '../fixtures/accounts';
+import { OUTPUT, POSTHOG_DIST } from '../fixtures/analytics-sdk';
 import { signIn } from '../fixtures/app';
 import { APP_URL } from '../fixtures/test';
 
@@ -139,8 +140,6 @@ for (const account of ['signed out', 'signed in'] as const) {
 	});
 }
 
-const OUTPUT = path.resolve(process.env.KEATING_E2E_OUTPUT ?? path.join(import.meta.dirname, '../../web/.output'));
-const SDK_DIST = path.join(OUTPUT, '../node_modules/posthog-js/dist');
 const REFUSED: Record<string, string> = {
 	'set-cookie': 'keating_course_session=planted; Path=/', 'clear-site-data': '"cookies", "storage"',
 	'content-security-policy': "default-src 'none'", 'content-security-policy-report-only': "default-src 'none'",
@@ -204,7 +203,7 @@ test('KQ-024: what the analytics host answers cannot act on this origin, and ana
 			text = JSON.stringify(REMOTE_CONFIG);
 		} else if (route.startsWith('/static/') && route.endsWith('.js')) {
 			type = 'application/javascript';
-			const file = path.join(SDK_DIST, path.basename(route));
+			const file = path.join(POSTHOG_DIST, path.basename(route));
 			text = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
 		} else if (route.startsWith('/flags')) {
 			text = JSON.stringify({ flags: { 'kq-relay-flag': { key: 'kq-relay-flag', enabled: true, reason: { code: 'condition_match' }, metadata: { id: 1, version: 1 } } }, errorsWhileComputingFlags: false, requestId: 'kq' });

@@ -1,7 +1,6 @@
-import { Menu, IconButton, Sheet } from "../../design-system/kit";
+import { Button, IconButton, Menu, Sheet } from "../../design-system/kit";
 import { SaveTaskToCourse } from "../courses/SaveTaskToCourse";
 import { useId, useState } from "react";
-import { KeatingGlyph } from "../../design-system/glyphs";
 import type { UiTaskNode } from "@keating/learner-contracts";
 import { css } from "../../../styled-system/css";
 import { downloadTextFile } from "../../lib/browser-download";
@@ -9,16 +8,6 @@ import { assignmentFileName, buildAssignmentMarkdown, buildAssignmentPrintHtml, 
 import { printHtmlDocument } from "./print-frame";
 
 const group = css({ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.5rem", minWidth: 0 });
-const control = css({
-	display: "inline-flex", alignItems: "center", justifyContent: "center", gap: "0.375rem",
-	minHeight: "2.75rem", maxWidth: "100%", border: "1px solid var(--border)", borderRadius: "{radii.keating}",
-	background: "var(--background)", color: "var(--foreground)", paddingInline: "0.75rem",
-	fontFamily: "inherit", fontSize: "0.8125rem", fontWeight: 600, lineHeight: 1.3, cursor: "pointer",
-	_hover: { borderColor: "var(--primary)" },
-	_focusVisible: { outline: "3px solid var(--primary)", outlineOffset: "2px" },
-	_disabled: { opacity: 0.55, cursor: "not-allowed" },
-	"& svg": { width: "1rem", height: "1rem", flexShrink: 0 },
-});
 
 function hasAnswers(answers: AssignmentAnswers | undefined): boolean {
 	return !!answers && (!!answers.submission?.trim() || Object.values(answers.notes ?? {}).some((note) => note.trim()));
@@ -65,15 +54,9 @@ export function PrintAssignmentButton({ node, answers, sessionTitle, menu = fals
 		<span role="status">{status}</span>
 	</>;
 	return <div className={group} role="group" aria-label={`Print or save ${node.title}`} aria-describedby={status ? statusId : undefined} data-print-assignment={node.id}>
-		<button type="button" className={control} onClick={() => run("blank")}>
-			<KeatingGlyph name="print" size={24} />{written ? "Print blank" : "Print"}
-		</button>
-		{written ? <button type="button" className={control} onClick={() => run("answers")}>
-			<KeatingGlyph name="print" size={24} />Print with my answers
-		</button> : null}
-		<button type="button" className={control} onClick={download}>
-			<KeatingGlyph name="export" size={24} />Download as Markdown
-		</button>
-		<span id={statusId} role="status" aria-live="polite" className={css({ fontSize: "0.75rem", color: "var(--muted-foreground)" })}>{status}</span>
+		<Button glyph="print" onClick={() => run("blank")}>{written ? "Print blank" : "Print"}</Button>
+		{written ? <Button glyph="print" onClick={() => run("answers")}>Print with my answers</Button> : null}
+		<Button glyph="export" onClick={download}>Download as Markdown</Button>
+		<span id={statusId} role="status" aria-live="polite" className={css({ fontSize: "0.5769rem", color: "var(--muted-foreground)" })}>{status}</span>
 	</div>;
 }

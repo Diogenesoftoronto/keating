@@ -59,7 +59,7 @@ fn shared(one: &Area, two: &Area) -> f32 {
 
 impl Canvas {
     /// The area of a state with some room around it.
-    fn around(&self, state: usize, room: f32) -> Area {
+    pub fn around(&self, state: usize, room: f32) -> Area {
         let (Point { x, y }, Size { width, height }) = (self.states[state], self.state);
         Area {
             x: x - width / 2.0 - room,

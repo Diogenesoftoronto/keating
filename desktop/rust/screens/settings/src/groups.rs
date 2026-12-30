@@ -128,15 +128,15 @@ const MODELS: Group = Group {
             open: providers::open,
             status: None,
         },
+        Section { id: "account", title: "Your account", aliases: &[], keywords: "", open: account::open, status: None },
         Section {
             id: "offline",
             title: "Offline tutor",
             aliases: &["offline-tutor"],
-            keywords: "on this device local download without connection internet no account MiniCPM Gemma Bonsai",
+            keywords: "download model without internet connection private pause resume remove MiniCPM Gemma Bonsai",
             open: offline::open,
             status: None,
         },
-        Section { id: "account", title: "Your account", aliases: &[], keywords: "", open: account::open, status: None },
         Section {
             id: "web-search",
             title: "Web search",

@@ -6,7 +6,6 @@
 
 mod account;
 mod developer;
-pub mod first_start;
 mod getting_around;
 pub mod groups;
 mod health;
@@ -33,7 +32,6 @@ use gpui::AppContext as _;
 use keating_frame::Screen;
 use keating_kit::Glyph;
 
-pub use first_start::WELCOME;
 pub use screen::SettingsScreen;
 
 pub const SCREEN: Screen = Screen {

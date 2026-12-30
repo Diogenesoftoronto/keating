@@ -26,6 +26,9 @@
 //! about the same thing. From the page it asks with [`Chat::ask`], and hands
 //! over a passage or some lines with [`Chat::quote`].
 //!
+//! [`Connect`] asks who should answer, and says who does from now on. A lesson
+//! shows it by itself when nobody can.
+//!
 //! The tutor's tools run beside the window, on Tokio. One that shows something
 //! sends that to the screen through a channel, and the screen reads it in a task
 //! of its own (`cx.spawn`).
@@ -33,11 +36,10 @@
 mod chat;
 mod composer;
 mod connect;
-mod offline;
+mod plan_change;
 mod transcript;
 mod welcome;
 
 pub use chat::{Chat, ChatEvent, Way, Ways};
-pub use connect::{Connect, ConnectedNow};
-pub use offline::OfflineTutors;
-pub use welcome::{Starter, Welcome};
+pub use connect::{Connect, ConnectEvent};
+pub use welcome::{Starter, Welcome, starters_about};

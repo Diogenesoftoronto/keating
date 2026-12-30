@@ -143,6 +143,10 @@ export function questionResponseHasWork(question: UiQuestion, response: UiQuesti
 	return response.rows.some((row) => row.optionId !== "" || (row.reason ?? "").trim() !== "");
 }
 
+/** What the tutor is told. The recorded answer is the choice; what was written beside it would otherwise reach nobody. */
+export const answeredMessage = (question: UiQuestion, besideChoice: string): string =>
+	`Answered: ${question.prompt}${question.allowText && besideChoice.trim() ? `\nIn my own words: ${besideChoice.trim()}` : ""}`;
+
 export function Question({ node, receipt, disabled, onAction, groupResponse, hideSubmit = false, completed: completedOverride = false, onResponseChange, onHint, checked = false, onAdvance }: { node: UiQuestion; receipt?: UiActionReceipt; disabled: boolean; onAction?: (event: SharedUiActionEvent) => boolean; groupResponse?: UiQuestionGroupResponse; hideSubmit?: boolean; completed?: boolean; onResponseChange?: (response: UiQuestionGroupResponse, ready: boolean) => void; onHint?: () => void; checked?: boolean; onAdvance?: () => void }) {
 	const savedAction = receipt?.action;
 	const savedAnswer = savedAction?.type === "submit-answer" ? savedAction.answer : undefined;
@@ -171,7 +175,9 @@ export function Question({ node, receipt, disabled, onAction, groupResponse, hid
 		? order
 		: rows
 			? (node.items ?? []).map((item, index) => ({ item, optionId: rowSelections[index] ?? "", ...(node.requireReasons ? { reason: rowReasons[index] ?? "" } : {}) }))
-			: blanks ? blankAnswers : node.choices ? selected : answer;
+			: blanks ? blankAnswers : answer;
+	// Their own words, where the question takes them, instead of one of its choices.
+	const choosing = !!node.choices && !rows && !ordering && (selected.length > 0 || !node.allowText);
 	const ready = responseReady(node, answer, selected, blankAnswers, rowSelections, rowReasons, order);
 	const completed = receipt?.state === "completed" || completedOverride;
 	const groupValue = responseForQuestion(node, answer, selected, blankAnswers, rowSelections, rowReasons, order);
@@ -179,10 +185,10 @@ export function Question({ node, receipt, disabled, onAction, groupResponse, hid
 		onResponseChange?.(groupValue, ready);
 	}, [groupValue, onResponseChange, ready]);
 	const submit = () => onAction?.({
-		intent: node.choices && !rows && !ordering
+		intent: choosing
 			? { type: "choose-option", nodeId: node.id, optionIds: selected }
 			: { type: "submit-answer", nodeId: node.id, answer: payload },
-		humanFriendlyMessage: `Answered: ${node.prompt}`,
+		humanFriendlyMessage: answeredMessage(node, choosing ? answer : ""),
 	});
 	// A cloze question carries its prompt inside the inline blanks, so repeating
 	// it above would show the sentence twice.
@@ -224,7 +230,7 @@ export function Question({ node, receipt, disabled, onAction, groupResponse, hid
 			: blanks ? inlineBlanks
 				? <InlineBlanks node={node} values={blankAnswers} disabled={disabled || completed} onChange={(index, value) => setBlankAnswers((current) => current.map((entry, entryIndex) => entryIndex === index ? value : entry))} />
 				: <ol className="shared-blanks">{blankAnswers.map((value, index) => <li key={`${node.id}-blank-${index}`}><span className="lesson-index" aria-hidden="true">{index + 1}</span><input disabled={disabled || completed} aria-label={`Blank ${index + 1}`} value={value} onChange={(event) => setBlankAnswers((current) => current.map((entry, entryIndex) => entryIndex === index ? event.currentTarget.value : entry))} placeholder={node.blanks?.[index]?.placeholder ?? `Blank ${index + 1}`} /></li>)}</ol>
-				: node.choices ? <div className="shared-activity__choices">{multiple ? <small className="shared-activity__meta">Choose all that fit</small> : null}{node.choices.map((choice, choiceIndex) => <label key={choice.id} className="shared-activity__choice" data-state={checked ? (node.correctAnswers ?? [node.correctAnswer]).includes(choice.id) ? "correct" : selected.includes(choice.id) ? "wrong" : undefined : undefined}><input disabled={disabled || completed} type={multiple ? "checkbox" : "radio"} name={node.id} checked={selected.includes(choice.id)} onChange={() => setSelected((current) => multiple ? current.includes(choice.id) ? current.filter((id) => id !== choice.id) : [...current, choice.id] : [choice.id])} /><span className="shared-activity__letter" aria-hidden="true">{String.fromCharCode(65 + choiceIndex)}</span><span><CodeSpans text={choice.label} /></span>{checked && ((node.correctAnswers ?? [node.correctAnswer]).includes(choice.id) || selected.includes(choice.id)) ? <span className="lesson-verdict"><KeatingGlyph name={(node.correctAnswers ?? [node.correctAnswer]).includes(choice.id) ? "check" : "x"} size={13}/>{(node.correctAnswers ?? [node.correctAnswer]).includes(choice.id) ? "Correct" : "Your answer"}</span> : null}</label>)}{node.allowText ? <textarea aria-label="Your own answer" disabled={disabled || completed} value={answer} onChange={(event) => setAnswer(event.currentTarget.value)} placeholder="Or explain your own answer" /> : null}</div>
+				: node.choices ? <div className="shared-activity__choices">{multiple ? <small className="shared-activity__meta">Choose all that fit</small> : null}{node.choices.map((choice, choiceIndex) => <label key={choice.id} className="shared-activity__choice" data-state={checked ? (node.correctAnswers ?? [node.correctAnswer]).includes(choice.id) ? "correct" : selected.includes(choice.id) ? "wrong" : undefined : undefined}><input disabled={disabled || completed} type={multiple ? "checkbox" : "radio"} name={node.id} checked={selected.includes(choice.id)} onChange={() => setSelected((current) => multiple ? current.includes(choice.id) ? current.filter((id) => id !== choice.id) : [...current, choice.id] : [choice.id])} /><span className="shared-activity__letter" aria-hidden="true">{String.fromCharCode(65 + choiceIndex)}</span><span><CodeSpans text={choice.label} /></span>{checked && ((node.correctAnswers ?? [node.correctAnswer]).includes(choice.id) || selected.includes(choice.id)) ? <span className="lesson-verdict"><KeatingGlyph name={(node.correctAnswers ?? [node.correctAnswer]).includes(choice.id) ? "check" : "x"} size={13}/>{(node.correctAnswers ?? [node.correctAnswer]).includes(choice.id) ? "Correct" : "Your answer"}</span> : null}</label>)}{node.allowText ? <textarea aria-label="Your own answer" disabled={disabled || completed} value={answer} onChange={(event) => setAnswer(event.currentTarget.value)} placeholder="Your own answer, or why you chose that" /> : null}</div>
 					: node.kind === "slider" ? <LessonSlider className="shared-activity__slider" label="Your answer" disabled={disabled || completed} min={node.min ?? 0} max={node.max ?? 100} step={node.step ?? 1} start={node.min ?? 0} value={Number(answer || node.min || 0)} format={formatSliderValue} onChange={(value) => setAnswer(String(value))} />
 						: <textarea aria-label="Your answer" disabled={disabled || completed} value={answer} onChange={(event) => setAnswer(event.currentTarget.value)} placeholder="Type your answer" />}
 		{node.hint ? <details className="shared-activity__hint" onToggle={(event) => { if (event.currentTarget.open) onHint?.(); }}><summary onClick={onHint}><KeatingGlyph name="bulb" size={15} />Hint</summary><p>{node.hint}</p></details> : null}
@@ -506,7 +512,8 @@ function Quiz({ documentId, documentRevision, node, receipt, disabled, onAction 
 			setSkipped((current) => current.includes(response.questionId) ? current.filter((id) => id !== response.questionId) : current);
 		}
 	};
-	const answers = node.questions.flatMap((question) => responses[question.id] ? [{ questionId: question.id, answer: answerForQuizResponse(responses[question.id]!) }] : []);
+	// A question reports its empty answer as soon as it is shown. One that was skipped has none.
+	const answers = node.questions.flatMap((question) => responses[question.id] && !skipped.includes(question.id) ? [{ questionId: question.id, answer: answerForQuizResponse(responses[question.id]!) }] : []);
 	const answerText = Object.fromEntries(answers.map((answer) => [answer.questionId, answer.answer]));
 	const resolved = node.questions.filter((question) => ready[question.id] || skipped.includes(question.id)).length;
 	const canSubmit = resolved === node.questions.length;

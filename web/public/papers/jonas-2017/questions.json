@@ -389,7 +389,7 @@
 					"Common methods, simply applied, missed how this chip works",
 					"That no experiments could ever explain the chip",
 					"That newer analysis tools would do no better",
-					"A strong tuning curve can belong to an unrelated part",
+					"A part can follow the brightness closely although its job is something else",
 					"Activity in a chip can look much like activity in a brain",
 					"That these methods fail in just the same way on brains"
 				],
@@ -411,7 +411,7 @@
 					"a",
 					"b"
 				],
-				"correctAnswer": "Common methods, simply applied, missed how this chip works:a; That no experiments could ever explain the chip:b; That newer analysis tools would do no better:b; A strong tuning curve can belong to an unrelated part:a; Activity in a chip can look much like activity in a brain:a; That these methods fail in just the same way on brains:b"
+				"correctAnswer": "Common methods, simply applied, missed how this chip works:a; That no experiments could ever explain the chip:b; That newer analysis tools would do no better:b; A part can follow the brightness closely although its job is something else:a; Activity in a chip can look much like activity in a brain:a; That these methods fail in just the same way on brains:b"
 			},
 			"passages": [
 				{

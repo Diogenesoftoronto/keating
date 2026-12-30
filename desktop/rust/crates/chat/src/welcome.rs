@@ -46,6 +46,11 @@ static POOL: LazyLock<Vec<Starter>> = LazyLock::new(|| {
     serde_json::from_str(include_str!("../../../../contract/prompts/starters.json")).expect("the starters are a list")
 });
 
+/// The first suggestion about each of these fields of knowledge.
+pub fn starters_about(domains: &[&str]) -> impl Iterator<Item = &'static Starter> {
+    domains.iter().filter_map(|domain| POOL.iter().find(|starter| starter.domain == *domain))
+}
+
 impl Welcome {
     /// The page of an ordinary lesson, with suggestions from all over the world of learning.
     pub(crate) fn of_a_lesson() -> Self {

@@ -1,4 +1,5 @@
 import { learningSourceHash, LEARNING_EXTRACTION_KINDS, type LearningEvidenceAnchor, type LearningExtractionKind } from "@keating/learner-contracts";
+import { readLessonEntry, writeLessonEntry } from "../lesson-shelf";
 
 /**
  * Passages Clairic grounded in this conversation, offered to the tutor under a
@@ -11,7 +12,8 @@ type ReferenceStorage = Pick<Storage, "getItem" | "setItem">;
 const MAX_REFERENCES = 200;
 const REFERENCE_ID = /^ref-[0-9a-f]{10}$/;
 export const LEARNING_REFERENCES_CHANGED_EVENT = "keating:learning-references-changed";
-const storageKey = (sessionId: string) => `keating:learning-references:v1:${sessionId}`;
+export const learningReferencesKey = (sessionId: string) => `keating:learning-references:v1:${sessionId}`;
+const storageKey = learningReferencesKey;
 /** Where one conversation keeps its latest extracted passages. */
 export const learningEvidenceKey = (sessionId: string) => `keating:learning-evidence:v1:${sessionId}`;
 
@@ -38,7 +40,7 @@ function validReference(value: unknown, sessionId: string): value is LearningRef
 
 function read(sessionId: string, storage: ReferenceStorage | undefined): LearningReference[] {
   try {
-    const text = storage?.getItem(storageKey(sessionId));
+    const text = readLessonEntry(storage, storageKey(sessionId));
     const value: unknown = text && text.length <= 1_000_000 ? JSON.parse(text) : null;
     return Array.isArray(value) ? value.filter((item): item is LearningReference => validReference(item, sessionId)) : [];
   } catch {
@@ -57,7 +59,7 @@ export function rememberLearningReferences(sessionId: string, references: readon
   const added = references.filter(reference => !ids.has(reference.id) && Boolean(ids.add(reference.id)));
   if (!added.length) return;
   try {
-    storage?.setItem(storageKey(sessionId), JSON.stringify([...known, ...added].slice(-MAX_REFERENCES)));
+    if (storage) writeLessonEntry(storage, storageKey(sessionId), JSON.stringify([...known, ...added].slice(-MAX_REFERENCES)));
     if (typeof window !== "undefined") window.dispatchEvent(new Event(LEARNING_REFERENCES_CHANGED_EVENT));
   } catch { /* The reply still reads as plain text when its citation cannot resolve. */ }
 }

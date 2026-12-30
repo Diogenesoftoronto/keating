@@ -38,7 +38,7 @@ fn choose(verb: SharedString, multiple: bool, cx: &mut App) -> Task<Result<Vec<P
     })
 }
 
-/// Asks where a new file goes, and offers a name for it.
+/// Asks where a new file goes, and offers a name for it. The name can come from a stranger, so only its last part counts.
 pub fn choose_new_file(name: &str, cx: &mut App) -> Task<Result<Option<PathBuf>>> {
     #[cfg(feature = "driver")]
     if let Some(chosen) = chosen(cx) {
@@ -47,11 +47,15 @@ pub fn choose_new_file(name: &str, cx: &mut App) -> Task<Result<Option<PathBuf>>
     let home = std::env::home_dir().unwrap_or_default();
     let downloads = home.join("Downloads");
     let folder: &Path = if downloads.is_dir() { &downloads } else { &home };
-    let asking = cx.prompt_for_new_path(folder, Some(name));
+    let asking = cx.prompt_for_new_path(folder, last_part(name));
     cx.background_executor().spawn(async move {
         let path = asking.await.unwrap_or_else(|gone| Err(gone.into()));
         path.map_err(|cause| no_window(cause, "Install the file portal of your desktop, then try again."))
     })
+}
+
+fn last_part(name: &str) -> Option<&str> {
+    name.rsplit(['/', '\\']).next().filter(|name| !["", ".", ".."].contains(name))
 }
 
 fn no_window(cause: impl std::fmt::Display, way_out: &str) -> Failure {
@@ -62,4 +66,15 @@ fn no_window(cause: impl std::fmt::Display, way_out: &str) -> Failure {
 #[cfg(feature = "driver")]
 fn chosen(cx: &mut App) -> Option<Task<Result<Option<PathBuf>>>> {
     cx.has_global::<Chosen>().then(|| Task::ready(Ok(cx.global_mut::<Chosen>().0.pop_front().flatten())))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_name_leads_to_no_other_folder() {
+        let names = ["my notes.txt", "../../.bashrc", r"C:\\Windows\\system.ini", "..", "photos/"].map(last_part);
+        assert_eq!(names, [Some("my notes.txt"), Some(".bashrc"), Some("system.ini"), None, None]);
+    }
 }

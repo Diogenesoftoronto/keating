@@ -8,6 +8,7 @@ use keating_contracts::{
         anki,
         cards::{self, Card, Deck, Outcome, Schedule},
         goals, homework,
+        materials::{Saved, SavedKind},
         merge::{self, Merged},
         plans, profile,
         queue::{Priority, Queue},
@@ -106,25 +107,43 @@ fn a_belief_about_the_learner() {
         (&record["later"], &record["sessionsCount"], &record["topicsExplored"]),
         (&json!(1), &json!(0), &json!(["a"]))
     );
+    let said = |text: &str| Message::typed(text, 1);
+    let tutor: Message = serde_json::from_value(
+        json!({ "role": "assistant", "content": [{ "type": "text", "text": "I am the tutor" }] }),
+    )
+    .unwrap();
+    let conversation = [said("I asked twice"), said("A guess, yes. I sail"), tutor];
     let belief = |value, is_explicit, evidence, confidence| Belief {
         category: "interest",
         value,
         is_explicit,
         evidence,
         confidence,
+        conversation: &conversation,
     };
-    let mut remember = |belief, now| state::remember(&mut record, belief, &format!("id{now}"), now);
-    assert!(remember(belief("  ", true, "I said so", None), 1).is_err());
+    let from = |now| json!({ "sessionId": "s", "messageAt": now });
+    let mut remember = |belief, now| state::remember(&mut record, belief, Some("s"), &format!("id{now}"), now);
+    assert!(remember(belief("  ", true, "I sail", None), 1).is_err());
+    assert!(remember(belief("Sailing", true, "They sail", None), 1).is_err(), "only what the learner wrote counts");
+    assert!(remember(belief("Sailing", true, "I am the tutor", None), 1).is_err());
     assert_eq!(remember(belief("Sailing", false, "asked twice", Some(0.9)), 2).unwrap()["confidence"], 0.65);
-    assert_eq!(remember(belief("Birds", false, "a guess", None), 3).unwrap()["confidence"], 0.45);
+    assert_eq!(remember(belief("Birds", false, "A guess", None), 3).unwrap()["confidence"], 0.45);
     let said = remember(belief(" sailing ", true, " I sail ", Some(0.1)), 4).unwrap();
     assert_eq!(
         said,
-        json!({ "id": "id2", "category": "interest", "value": "Sailing", "source": "explicit", "confidence": 1, "evidence": "I sail", "createdAt": 2, "updatedAt": 4 })
+        json!({ "id": "id2", "category": "interest", "value": "Sailing", "source": "explicit", "confidence": 1, "evidence": "I sail", "createdAt": 2, "updatedAt": 4, "quotedFrom": from(1) })
     );
     // What was only observed does not take the place of what the learner said.
-    assert_eq!(remember(belief("SAILING", false, "again", None), 5).unwrap(), said);
+    assert_eq!(remember(belief("SAILING", false, "asked twice", None), 5).unwrap(), said);
     assert_eq!(record["profileBeliefs"].as_array().unwrap().len(), 2);
+    // A note of an older version, whose evidence nobody checked, gives way to one that quotes the learner.
+    record["profileBeliefs"] = json!([{ "id": "old", "category": "interest", "value": "Sailing", "source": "explicit", "confidence": 1, "evidence": "they said so", "createdAt": 1, "updatedAt": 1 }]);
+    let quoted =
+        state::remember(&mut record, belief("Sailing", false, "asked twice", None), Some("s"), "new", 6).unwrap();
+    assert_eq!(
+        (&quoted["id"], &quoted["source"], &quoted["confidence"]),
+        (&json!("old"), &json!("observed"), &json!(0.45))
+    );
 }
 
 #[test]
@@ -316,6 +335,50 @@ fn work_that_lessons_gave() {
         }
         _ => panic!("{call} is not written in Rust"),
     });
+}
+
+#[test]
+fn activities_that_were_recorded_twice() {
+    hold("presentation-twins", |_, args, _| gives(homework::without_twins(args.get(0))));
+}
+
+/// By reading `artifactDownload` in `web/src/components/ArtifactViewer.tsx`, which nothing outside can call.
+#[test]
+fn a_saved_material_as_a_file() {
+    let file = |kind, record| {
+        let file = Saved { kind, record }.file();
+        (file.name, file.content)
+    };
+    let is = |found: (String, String), name: &str, content: &str| {
+        assert_eq!((found.0.as_str(), found.1.as_str()), (name, content));
+    };
+    let plan = |topic: &str| file(SavedKind::Plan, json!({ "topic": topic, "content": "# Tides\n" }));
+    is(plan(" Ebbe & Flut: 2. Teil "), "keating-plan-ebbe-flut-2-teil.md", "# Tides\n");
+    is(plan("Überflutung"), "keating-plan-berflutung.md", "# Tides\n");
+    is(plan("../../潮汐"), "keating-plan-artifact.md", "# Tides\n");
+    is(plan(&"ab ".repeat(40)), &format!("keating-plan-{}a.md", "ab-".repeat(21)), "# Tides\n");
+    let checks = json!({ "topic": "Proof", "checklist": "- [ ] a" });
+    is(file(SavedKind::Checklist, checks), "keating-verification-proof.md", "- [ ] a");
+    let map = |svg: Value| file(SavedKind::Map, json!({ "topic": "Sea", "mmdContent": "graph TD", "svgContent": svg }));
+    is(map(Value::Null), "keating-map-sea.mmd", "graph TD");
+    is(map("<svg/>".into()), "keating-map-sea.svg", "<svg/>");
+    let deck = json!({ "title": "Sea words", "topic": "Tides", "cards": [], "later": { "ease": 2.5 } });
+    let content = "{\n  \"title\": \"Sea words\",\n  \"topic\": \"Tides\",\n  \"cards\": [],\n  \"later\": {\n    \"ease\": 2.5\n  }\n}\n";
+    is(file(SavedKind::Deck, deck), "keating-deck-sea-words.json", content);
+    let film = |manifest: &str| {
+        file(
+            SavedKind::Animation,
+            json!({ "id": "a", "topic": "Waves", "scene": "[1]", "manifest": manifest, "createdAt": 5 }),
+        )
+    };
+    is(film(r#"{"kind":"code-explainer"}"#), "keating-film-waves.json", "[1]");
+    let whole = |manifest: &str| {
+        format!(
+            "{{\n  \"topic\": \"Waves\",\n  \"scene\": \"[1]\",\n  \"manifest\": {manifest},\n  \"createdAt\": 5\n}}\n"
+        )
+    };
+    is(film(r#"{"width":3}"#), "keating-animation-waves.json", &whole("{\n    \"width\": 3\n  }"));
+    is(film("no JSON"), "keating-animation-waves.json", &whole("\"no JSON\""));
 }
 
 #[test]

@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Open a paper by its link, DOI or arXiv number, or choose a PDF, at `/papers`. Its text is set in one column, with the sections, figures and sources at hand.
 - Guess what the authors found before you read it, say a passage in your own words, and answer questions that the paper's own words settle. The tutor cites the page behind what it says.
+- Papers in Chinese and Japanese are read the same way, with their sections, tables and figures.
 - An open index of 29 papers that anyone may share, grouped by the question they help to answer. An AI model wrote its descriptions and questions, no person has gone through them yet, and the page says so.
 
 ### Courses, games and review
@@ -33,6 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Flashcards show formulas and code, and keep their schedule when a deck is rewritten.
 - Cards from Anki come in as Anki shows them: each side of a reversed card, one gap at a time, in their own decks and on the right day. Suspended cards come along without being due. Decks that you imported before stay as they are.
 - A missed answer in another language is marked word by word before it is given away.
+- A quiz can be handed in with questions skipped. It was refused every time before.
 
 ### Films about code
 
@@ -43,6 +45,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `keating tui` is rebuilt as one page in the colors of your terminal. It opens on what there is to do: sessions, cards that are due, courses and questions to start from.
 - It asks every kind of question a quiz can hold, one at a time, and keeps your answers when you leave. Formulas are drawn instead of printed as TeX.
+- Press Ctrl+G to learn the project you are in. You get its parts drawn in cells, its story, a course with checkpoints, practice, and any change explained step by step. When you ask something there, the tutor gets the lines you are looking at.
+- The tutor in the terminal can make plans, ask and grade quizzes, and save your goals and notes. Pi held Keating's own tools back until now, so it could only talk about them.
+- What you did last is saved when you close the terminal in the middle of a session.
+- Your name stays in the side panel, and the portrait beside it is gone. So are the portrait options of `keating profile`.
 
 ### What Keating remembers
 
@@ -51,7 +57,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - One rule marks an answer everywhere, and the quiz score you see is the one that is recorded.
 - Deleting a chat also deletes the memories, passages and saved judgements that came from it, on the web and on the phone.
 - Learner files that cannot be read are kept, instead of being replaced by an empty one.
+- What earlier versions left of chats you deleted is cleared from your device once. A deleted chat also takes its second replies and the lessons in it along.
 - When a chat cannot be saved, it says so under the message box until a save works again.
+- A message you send while the chat is still opening arrives. It used to vanish.
+- Keating keeps answering when your device has no room left to save the chat, and says that it is not being saved.
+- Answers in a lesson are still there after you reload the page. Until now, those given in the visit in which Keating wrote the lesson looked unanswered the next time. They come back.
+- Lessons take much less of the browser's room, and older ones make way before it is full. After some 390 lessons, new answers used to be refused.
+- An export from an early version of Keating comes in again. Its sandbox code history cannot be read any more and is left out; your chats and records are not.
+- A repository you studied stays listed at `/code` when its code is not on this device, such as after an import, and you can have what you did there forgotten.
+- An export holds your progress in papers, codebases and courses, the answers inside your lessons, and your robot with what it earned and wears. An import brings in the whole file or nothing.
+- You can delete a flashcard deck, and forget what you did with a paper or a repository, not only its files.
+- You can remove a goal you made with the tutor, in Settings → Learning → Your profile, under What Keating is told, and on the Learn page of the phone app. Until now it came up in every new chat for good.
+- Two tabs on one paper no longer undo each other's notes and answers.
+- Cards you rate inside a lesson in the terminal come back in its review.
+- Messages with files from older web chats can be read in the terminal after a sync.
 - `keating improve` bases its proposals on what was measured, and prompt revisions are compared by one rule that the report explains.
 
 ### Privacy and safety
@@ -60,11 +79,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A chat that you bring in from a file, or from a training file, goes on with the model you have under that name. A file made by somebody else could name an address of its own before, and your key for the provider would have gone there.
 - Usage analytics no longer say which repository, paper, course or public profile somebody opened.
 - The desktop app keeps long lessons. It used to refuse a lesson above 64 kB without a word.
+- The settings of the desktop app say whether your sign-ins and keys are encrypted, or are gone when you quit because the computer has no keyring. They could not find out before.
 
 ### Around the app
 
 - A chat about a repository or a paper says so in your list of chats, and opens beside it.
 - Such a chat still opens beside its repository when it comes back from a file you exported.
+- When a model provider asks for fewer requests, Keating waits and tries again, whichever words the provider uses. Some of these errors used to end the reply, or to say that the conversation was too long.
 - Decks that you export for Anki open in Anki again. Current versions refused the file. Line breaks, code and signs such as < come through, and a card is due there on the same day as here.
 - The landing page opens a repository or a paper from its address, and lets you look around Flask before you do.
 - New guides for codebases, papers, films, games, the workshop, sounds and the terminal at docs.keating.help, and new pages for developers at dev.keating.help.

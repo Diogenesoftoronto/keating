@@ -4,6 +4,7 @@
  */
 import { test, expect } from "../fixtures/test";
 import { reachComposer, settled } from "../fixtures/app";
+import { pdfFile } from "../fixtures/pdf-files";
 
 const READY = "/code/karpathy/micrograd";
 
@@ -38,8 +39,7 @@ test.describe("codebases", () => {
 	test("a question asked before signing in is put to Keating after it, and the chat is found again in the list", async ({ page, authority }) => {
 		const question = "Where does the backward pass begin?";
 		await page.goto(READY);
-		await expect(page.getByRole("heading", { level: 1 })).toContainText("micrograd");
-		await page.keyboard.press("/");
+		await page.getByRole("button", { name: /ask a question/ }).click();
 		await page.getByRole("combobox", { name: /ask a question/ }).fill(question);
 		await page.getByRole("dialog").getByRole("button", { name: "Ask Keating" }).click();
 		await page.getByRole("button", { name: "Sign in with Not Organic" }).click();
@@ -47,9 +47,9 @@ test.describe("codebases", () => {
 		await expect.poll(() => authority.exchanges, { timeout: 60_000 }).toBeGreaterThan(0);
 		await page.waitForURL((url) => url.pathname === READY, { timeout: 60_000 });
 		const pane = page.getByRole("complementary", { name: "Ask Keating" });
-		await settled(page);
 		await expect(pane).toContainText(question);
-		expect(authority.callsFor(question).length).toBeGreaterThan(0);
+		await expect.poll(() => authority.callsFor(question).length, { timeout: 30_000 }).toBeGreaterThan(0);
+		await settled(page);
 		await page.goto("/chat");
 		await reachComposer(page);
 		await page.getByRole("button", { name: /^Open session .*about karpathy\/micrograd$/ }).first().click();
@@ -65,5 +65,13 @@ test.describe("papers", () => {
 		const response = await page.goto("/papers/arxiv/2201.11903");
 		expect(response?.status()).toBe(200);
 		await expect(page.getByRole("heading").first()).toBeVisible();
+	});
+
+	test("a Japanese PDF that only names the table of its characters can be read", async ({ page, network }) => {
+		await page.goto("/papers");
+		await page.getByLabel("A PDF from this device").setInputFiles(pdfFile("kiroku.pdf", [{ japanese: ["人は問いを立てることで深く学ぶ。", "答えを先に見ると、記憶に残りにくい。", "間をあけて思い出すと、長く覚えていられる。"] }]));
+		await page.getByRole("tab", { name: /^Read/ }).click();
+		await expect(page.getByRole("main")).toContainText("間をあけて思い出すと、長く覚えていられる。", { timeout: 30_000 });
+		expect(network.blocked).toEqual([]);
 	});
 });

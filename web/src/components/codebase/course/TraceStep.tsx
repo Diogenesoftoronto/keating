@@ -10,7 +10,7 @@ import { Question } from "../../../keating/openui/shared-renderer";
 import { playCue } from "../../../keating/sound/cue";
 import { answerCue } from "../../../keating/sound/cue-ids";
 import { CodeSpans } from "../../lesson/CodeSpans";
-import { CodeExcerpt, type CodeTone } from "../code-text";
+import { GapExcerpt, type CodeTone } from "../code-text";
 import { CodeProse } from "../CodeProse";
 import { useDesk } from "../desk";
 import { AskedAgain, Verdict, type StepProps } from "./Step";
@@ -72,7 +72,7 @@ export function TraceStep({ unit, activity, next }: StepProps<TraceActivity>) {
 		{at === 0 && <p className="cb-prompt"><CodeSpans text={activity.prompt} /></p>}
 		<Trail activity={activity} reached={at} finished={false} />
 		<p className="cb-faint">{capital(inWords(at + 1))} of {inWords(steps.length)} · <code>{step.code.path}</code></p>
-		<CodeExcerpt key={at} text={step.code.text} path={step.code.path} language={step.code.language} startLine={step.code.startLine} tones={tones} label={`${step.symbol}, with the name of what it calls taken out`} />
+		<GapExcerpt key={at} code={step.code} isTold={isTold} tones={tones} label={isTold ? `${step.symbol}, with what it calls` : `${step.symbol}, with the name of what it calls taken out`} />
 		<div className="lesson-frame"><Question key={at} node={question} disabled={isTold} checked={isTold} hideSubmit onAdvance={() => { if (picked) say(picked); }} onResponseChange={(response, ready) => { const choice = ready && response.type === "choice" ? response.optionIds[0] : undefined; if (choice !== picked) setPicked(choice); }} /></div>
 		{!isTold ? <div className="cb-actions"><Button variant="primary" disabled={!picked} onClick={() => { if (picked) say(picked); }}>Check</Button><Button variant="ghost" onClick={() => say("")}>I don't know</Button></div>
 			: <div ref={told} className="cb-verdict" role="status" tabIndex={-1} data-result={right ? "correct" : "wrong"}>

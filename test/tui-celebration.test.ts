@@ -49,7 +49,7 @@ describe("what is worth a moment", () => {
     const complete = (partialCredits: Record<string, number>, pendingGradeQuestionIds: string[] = []) => (
       actionCelebration(action({ type: "complete-quiz", nodeId: "quiz", partialCredits, pendingGradeQuestionIds }), quiz)
     );
-    expect(complete({ a: 1, b: 1, c: 0.5, d: 1 })).toMatchObject({ label: "Passed", note: "3 of 4" });
+    expect(complete({ a: 1, b: 1, c: 0.5, d: 1 })).toMatchObject({ label: "Quiz done", note: "3 of 4" });
     expect(complete({ a: 1, b: 1, c: 1, d: 1 })).toMatchObject({ label: "Every one right", note: "4 of 4" });
     expect(complete({ a: 1, b: 1 })).toBeNull();
     expect(complete({ a: 1, b: 1, c: 1 }, ["d"])).toBeNull();
@@ -85,7 +85,7 @@ describe("what is worth a moment", () => {
     } });
     expect(gradedQuizCelebration("quiz", result())).toBeNull();
     expect(gradedQuizCelebration("grade_quiz", result({ q3: { verdict: "correct" } }))).toBeNull();
-    expect(gradedQuizCelebration("grade_quiz", result({ q3: { verdict: "correct" }, q4: { verdict: "partial" } }))).toMatchObject({ label: "Passed", note: "3 of 4" });
+    expect(gradedQuizCelebration("grade_quiz", result({ q3: { verdict: "correct" }, q4: { verdict: "partial" } }))).toMatchObject({ label: "Quiz done", note: "3 of 4" });
     expect(gradedQuizCelebration("plan", result({ q3: { verdict: "correct" }, q4: { verdict: "correct" } }))).toBeNull();
     // Without answers this is only a list of questions; and a tool may return anything at all.
     expect(gradedQuizCelebration("quiz", { details: { quiz: { questions: [{ id: "q1" }] }, objectiveResults: { q1: true } } })).toBeNull();
@@ -93,7 +93,7 @@ describe("what is worth a moment", () => {
   });
 });
 
-const PASSED = roundCelebration("Passed", [true, true, false, true, true])!;
+const PASSED = roundCelebration("Quiz done", [true, true, false, true, true])!;
 const DAYS = studyDaysCelebration(new Set([day(1), day(2)]), NOW)!;
 const STEP: Celebration = { label: "Step done", note: "3 of 5", marks: [{ lit: true, old: true }, { lit: true, old: true }, { lit: true }, { lit: false }, { lit: false }] };
 const FINISHED: Celebration = { label: "Plan finished", note: "5 of 5", marks: Array.from({ length: 5 }, () => ({ lit: true })), finale: true };
@@ -147,7 +147,7 @@ describe("sparks", () => {
 
   test("without motion the marks are simply there", () => {
     const [edge] = frameLines(celebrationEdge(FIELD, PASSED, null));
-    expect(edge).toStartWith("╭── Passed · 4 of 5 ");
+    expect(edge).toStartWith("╭── Quiz done · 4 of 5 ");
     expect([...edge!].filter((glyph) => glyph === "✓")).toHaveLength(4);
     expect(blank(celebrationSky(FIELD, PASSED, null))).toBe(true);
     expect(finaleShade(FIELD, FINISHED, null)).toBe(0);
@@ -204,7 +204,7 @@ async function mount(moving = true) {
     await setup.renderOnce();
     return setup.captureCharFrame().split("\n");
   };
-  const edge = async () => (await screen()).find((line) => /Passed|Step done|Plan finished|days running/.test(line))?.trim();
+  const edge = async () => (await screen()).find((line) => /Quiz done|Step done|Plan finished|days running/.test(line))?.trim();
   return { clock, view, surface, state, parts, setup, screen, edge };
 }
 
@@ -220,8 +220,8 @@ describe("a celebration on the page", () => {
     for (const step of [200, 250, 250, 300]) {
       clock.advance(step);
       const during = await screen();
-      const composer = during.findIndex((line) => line.includes("Passed"));
-      expect(during[composer]).toContain("Passed · 4 of 5");
+      const composer = during.findIndex((line) => line.includes("Quiz done"));
+      expect(during[composer]).toContain("Quiz done · 4 of 5");
       before.forEach((line, row) => {
         if (row !== composer) [...line].forEach((glyph, column) => { if (glyph !== " ") expect(during[row]![column]).toBe(glyph); });
       });
@@ -241,7 +241,7 @@ describe("a celebration on the page", () => {
     view.celebrate(PASSED);
     view.celebrate(STEP);
     clock.advance(700);
-    expect(await edge()).toContain("Passed");
+    expect(await edge()).toContain("Quiz done");
     expect(parts.signal.visible).toBe(false);
     clock.advance(1_200);
     expect(await edge()).toContain("Step done");
@@ -263,7 +263,7 @@ describe("a celebration on the page", () => {
     state.interaction = { ...state.interaction, modal: null };
     view.modalChanged();
     clock.advance(500);
-    expect(await edge()).toContain("Passed");
+    expect(await edge()).toContain("Quiz done");
   });
 
   test("ends the moment the learner types, and what was still to come is dropped", async () => {

@@ -155,7 +155,7 @@
 			"section": 4,
 			"question": {
 				"id": "carry-over",
-				"prompt": "Which case do the authors say their results leave room for a large speedup in?",
+				"prompt": "In which of these cases would a large speedup from AI still fit what the authors found?",
 				"explanation": "Deep familiarity and large, mature code seem to add to the slowdown, and a small new project has neither. The authors say their results are consistent with a speedup there, not that they showed one.",
 				"level": "comprehension",
 				"kind": "multiple_choice",

@@ -2,7 +2,7 @@
 .pf-pinned { position: sticky; top: 0; z-index: 8; background: var(--paper); }
 .pf-pinned .k-top, .pf-pinned .k-actions { flex-wrap: wrap; height: auto; min-height: 2.3rem; }
 .pf-pinned .k-actions { flex-shrink: 1; padding-block: .2rem; }
-.pf-pinned a, .pf-editor .profile-editor__publish button { font-size: .65rem; text-underline-offset: .15em; }
+.pf-pinned .k-actions a, .pf-editor .profile-editor__publish button { font-size: .65rem; text-underline-offset: .15em; }
 .pf-notice { font-size: .63rem; margin: 0; padding: .25rem .7rem; border-bottom: 1px solid var(--line); }
 .pf-notice:empty { display: none; }
 .pf-editor .profile-editor__lede { font-size: .68rem; max-width: 53rem; color: var(--ink-soft); }
@@ -32,7 +32,7 @@
 }
 
 .pf-status { display: inline-grid; }
-.pf-status > div { grid-area: 1 / 1; }
+.pf-status > div { display: flex; grid-area: 1 / 1; }
 .pf-card[data-invalid] { border-color: var(--destructive); }
 
 .pf-field-pair { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,9rem),1fr)); gap: .55rem; }

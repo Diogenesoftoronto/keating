@@ -18,7 +18,6 @@ use keating_core::{
 };
 use keating_frame::{ActiveKeating as _, CloseWindow, Place, Quit, Services, Theme, shell, work};
 use keating_kit::{Assets, Choices};
-use keating_screen_settings::{WELCOME, first_start};
 use keating_store::{KeyringChoice, START, Store, keeper::Plan};
 use tokio::runtime::Runtime;
 
@@ -88,23 +87,20 @@ fn open() -> Result<()> {
     let is_first = !data.path().join(START).exists();
     let runtime = Runtime::new().map_err(Failure::hidden)?;
     let guard = runtime.enter();
-    let resources = Resources::new(resources());
-    let plan = Plan::new(&resources, data.clone(), environment::own());
+    let parts = Resources::new(resources());
+    let plan = Plan::new(&parts, data.clone(), environment::own());
     let keyring = KeyringChoice::System(SystemKeyring::new(APP, data.path().to_owned()));
     let store = Store::open(plan, keyring);
     let workspace = Arc::new(Workspace::open(&data.path().join("workspace"), environment::own())?);
+    drop(guard);
     let offline = Offline::new(offline::Settings {
         folder: data.offline(),
-        runner: resources.offline_runner(),
-        bundled: resources.bundled_tutor(),
+        runner: parts.offline_runner(),
+        bundled: parts.bundled_tutor(),
         environment: environment::own(),
     })?;
-    drop(guard);
-    let services = Services {
-        workspace: Some(workspace.clone()),
-        offline: Some(offline.clone()),
-        ..Services::new(&store, &data)?
-    };
+    let services = Services { workspace: Some(workspace.clone()), ..Services::new(&store, &data)? };
+    let services = services.with_offline(offline.clone());
     let handle = runtime.handle().clone();
     let closing = store.clone();
     let last = Arc::new(OnceLock::new());
@@ -154,13 +150,13 @@ fn open() -> Result<()> {
     // The window is closed. What the learner did last must be saved before the program ends.
     let ending = async {
         workspace.stop().await;
-        offline.stop().await;
         if let Some(last) = last.get() {
             last.done().await;
         }
         closing.close().await
     };
-    let saved = runtime.block_on(async { tokio::time::timeout(LAST_SAVES, ending).await });
+    let ending = async { tokio::join!(tokio::time::timeout(LAST_SAVES, ending), offline.stop()).0 };
+    let saved = runtime.block_on(ending);
     let failure = match saved {
         Ok(Ok(())) => None,
         Ok(Err(failure)) => Some(failure),
@@ -197,16 +193,11 @@ fn open_window(data: DataFolder, is_first: bool, cx: &mut App) {
     };
     cx.spawn(async move |cx: &mut AsyncApp| {
         cx.background_executor().timer(input_method_pause()).await;
-        // Somebody new is welcomed, and only the open store knows who is new.
-        let may_be_new = !cx.update(|cx| first_start::is_over(cx));
-        let is_open = (is_first || may_be_new) && store_opens(cx).await;
-        know_the_look(last_was_dark, cx).await;
+        know_the_look(is_first, last_was_dark, cx).await;
         cx.update(|cx| {
-            let is_new = is_open && first_start::is_due(cx);
-            let place = Place::at(if is_new { WELCOME.path } else { "" });
             gpui::open_window(options, cx, move |window, cx| {
                 remember_bounds(data, window, cx);
-                shell(place, window, cx)
+                shell(Place::at(""), window, cx)
             })
         })
         .await
@@ -214,17 +205,17 @@ fn open_window(data: DataFolder, is_first: bool, cx: &mut App) {
     .detach_and_log_err(cx);
 }
 
-/// Waits a moment for the store, which has the learner's choices and their lessons. The choices are there at once
-/// except at the very first start. Without them the app begins as it is for everybody.
-async fn store_opens(cx: &mut AsyncApp) -> bool {
-    let store = cx.update(|cx| cx.keating().store.clone());
-    let opening = cx.update(|cx| work(async move { tokio::time::timeout(FIRST_SETTINGS, store.ready()).await }, cx));
-    matches!(opening.await, Ok(Ok(_)))
-}
-
-/// Waits a moment until it is known whether the system is dark, so that no light window opens in a dark room. Linux
-/// says that a little after the start; until then the toolkit takes it for light.
-async fn know_the_look(last_was_dark: Option<bool>, cx: &mut AsyncApp) {
+/// Waits a moment for what the first picture depends on, so that no light window opens in a dark room: the learner's
+/// choices, which are there at once except at the very first start, and whether the system is dark. Linux says that a
+/// little after the start; until then the toolkit takes it for light.
+async fn know_the_look(is_first: bool, last_was_dark: Option<bool>, cx: &mut AsyncApp) {
+    if is_first {
+        let store = cx.update(|cx| cx.keating().store.clone());
+        let reading =
+            cx.update(|cx| work(async move { tokio::time::timeout(FIRST_SETTINGS, store.ready()).await }, cx));
+        // Without them the app begins as it is for everybody.
+        drop(reading.await);
+    }
     let follows = |cx: &App| Theme::of(cx.keating().store.settings()) == Theme::System;
     if !cfg!(target_os = "linux") || last_was_dark == Some(false) || !cx.update(|cx| follows(cx)) {
         return;

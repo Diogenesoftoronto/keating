@@ -76,7 +76,7 @@ export function rankByEvidence<T extends RankInput>(rows: readonly T[], minSigna
 export function describeRanking(rows: readonly RankResult[], minSignals: number): string {
 	const placed = rows.filter((row) => row.rank !== null);
 	if (rows.length === 0) return "No sessions in this view yet.";
-	if (placed.length === 0) return `No model has enough evidence to be ranked yet. A model is ranked once it has ${minSignals} signals.`;
+	if (placed.length === 0) return `No model has enough evidence to be ranked yet. A model is ranked once it has ${minSignals} graded checks.`;
 	if (placed.length === 1) return "One model has enough evidence to be scored. Ranking needs a second one to compare it with.";
 	const tiedWithFirst = placed.filter((row) => row.tiedWithRank === 1).length;
 	if (tiedWithFirst === 0) return "The first-placed model is ahead by more than the uncertainty in its score.";

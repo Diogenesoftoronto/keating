@@ -4,7 +4,10 @@
 use std::{cell::RefCell, path::Path, rc::Rc, sync::Arc, time::Duration};
 
 use gpui::{App, Pixels, Size, Task, Window};
-use keating_contracts::message::{Message, Role};
+use keating_contracts::{
+    first_run::{End, FIRST_RUN},
+    message::{Message, Role},
+};
 use keating_kit::studio::{Stage, Studio};
 use keating_store::{Store, fake::Memory};
 use keating_tutor::{
@@ -41,7 +44,19 @@ impl Theatre {
             folder: tempfile::tempdir().expect("a folder for the test"),
             runtime: Runtime::new().expect("a runtime for the test"),
         };
-        theatre.start(services, screens)
+        let mut theatre = theatre.start(services, screens);
+        let over = End::Completed.to_value(0);
+        let saving = theatre.studio.cx.update(|cx| cx.keating().store.settings().set(FIRST_RUN, &over));
+        theatre.run(saving).expect("the store in memory takes everything");
+        theatre
+    }
+
+    /// Makes this somebody who has never opened the app. The learners of the other tests have the first run behind
+    /// them.
+    pub fn newcomer(mut self) -> Self {
+        let removing = self.studio.cx.update(|cx| cx.keating().store.settings().remove(FIRST_RUN));
+        self.run(removing).expect("the store in memory takes everything");
+        self
     }
 
     fn start(mut self, services: impl FnOnce(&Store) -> Services, screens: &'static [Screen]) -> Self {

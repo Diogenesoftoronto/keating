@@ -40,6 +40,8 @@ enum Step {
     Deed { node: String, deed: Box<Deed>, sentence: String },
     /// The tutor's lesson has it, and is saved with it.
     Heard(String),
+    /// Somebody else changed what is kept, such as the tutor a plan.
+    ReadAgain,
 }
 
 pub enum ExerciseEvent {
@@ -71,6 +73,11 @@ impl Exercise {
     /// What the tutor wrote.
     pub fn activity(&self) -> &Activity {
         &self.activity
+    }
+
+    /// The lesson that it stands in.
+    pub fn session(&self) -> &str {
+        &self.session
     }
 
     /// What the learner did. Nothing until it is read.
@@ -148,6 +155,12 @@ impl Exercise {
         }
     }
 
+    /// Shows what is kept now, after everything that the learner did before.
+    pub(crate) fn read_again(&mut self, cx: &mut Context<Self>) {
+        self.next.push_back(Step::ReadAgain);
+        self.go_on(cx);
+    }
+
     pub(crate) fn grade(&mut self, quiz: &str, grades: &[Grade], cx: &mut Context<Self>) {
         self.grades.extend(grades.iter().map(|grade| (quiz.to_owned(), grade.clone())));
         cx.emit(ExerciseEvent::Changed);
@@ -161,6 +174,26 @@ impl Exercise {
         let Some(before) = self.work.clone() else { return };
         let (after, saving) = match self.next.pop_front() {
             None => return,
+            Some(Step::ReadAgain) => {
+                let (store, activity) = (cx.keating().store.clone(), self.activity.clone());
+                let reading = work(async move { store.activities().open(&activity).await }, cx);
+                self.is_saving = true;
+                cx.spawn(async move |this, cx| {
+                    let read = reading.await;
+                    this.update(cx, |exercise, cx| {
+                        exercise.is_saving = false;
+                        // When it cannot be read, the page stays as it is. The next deed says what is wrong.
+                        if let Ok(Some(work)) = read {
+                            exercise.work = Some(work);
+                            cx.emit(ExerciseEvent::Changed);
+                        }
+                        exercise.go_on(cx);
+                    })
+                    .ok();
+                })
+                .detach();
+                return;
+            }
             Some(Step::Heard(id)) => {
                 let Some(after) = before.delivered(&id, &keating_store::now()) else { return self.go_on(cx) };
                 let saving = self.activity.is_kept().then(|| cx.keating().store.activities().keep(&after));

@@ -133,7 +133,7 @@ keating doctor                # the settings and the runtime in use
 keating login [--model=<id>] [--manual] [--tutor] [--judgement]
 keating auth status
 keating logout
-keating profile [--name=…] [--image=…|--initials=…|--learner]
+keating profile [--name=…]
 keating package list|add <source>|remove <source>|recommended
 keating sync [login|logout|status|list|open <id>|add <file>] # encrypted conversations across devices
 keating web [port]            # the web app, port 3000 unless told otherwise
@@ -380,6 +380,8 @@ The release workflow packs `node_modules` and a Bun into the archive, so that th
 ## Testing strategy
 
 Tests check laws of the system rather than exact output. They use `bun:test`.
+
+Tests at the root, in `web/` and in `mobile/` cannot spend a provider key or a sign-in: each `bunfig.toml` there loads `test/no-provider.ts` first, which takes both away, for processes a test starts as well, and refuses requests to other machines. Where the code under test starts Pi, answer for it with `standInPi` from `test/stand-in-pi.ts`.
 
 - **Property tests** (`fast-check`): whatever the policy and the topic, a lesson plan is complete, scores stay within bounds, and policies stay valid.
 - **Fuzz tests**: random topics, random policies and repeated maps do not crash.

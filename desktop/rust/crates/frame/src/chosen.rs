@@ -12,6 +12,55 @@ use serde_json::Value;
 
 use crate::{ActiveKeating as _, now};
 
+/// The languages in which Keating can explain, as far as a learner need not write them.
+pub const LANGUAGES: [&str; 33] = [
+    "Arabic",
+    "Bengali",
+    "Cantonese",
+    "Dutch",
+    "English",
+    "Farsi",
+    "French",
+    "German",
+    "Greek",
+    "Gujarati",
+    "Hebrew",
+    "Hindi",
+    "Indonesian",
+    "Italian",
+    "Japanese",
+    "Korean",
+    "Malay",
+    "Mandarin Chinese",
+    "Polish",
+    "Portuguese",
+    "Punjabi",
+    "Romanian",
+    "Russian",
+    "Somali",
+    "Spanish",
+    "Swahili",
+    "Tagalog",
+    "Tamil",
+    "Thai",
+    "Turkish",
+    "Ukrainian",
+    "Urdu",
+    "Vietnamese",
+];
+
+/// The answers to the question for the age: what the profile keeps, and the words for the learner.
+pub const AGES: [(&str, &str); 8] = [
+    ("under-13", "Under 13"),
+    ("13-17", "13–17"),
+    ("18-24", "18–24"),
+    ("25-34", "25–34"),
+    ("35-49", "35–49"),
+    ("50-64", "50–64"),
+    ("65-plus", "65 or older"),
+    ("prefer-not-to-say", "Prefer not to say"),
+];
+
 fn read(name: &str, settings: &Settings) -> Value {
     settings.get(name).unwrap_or_default()
 }

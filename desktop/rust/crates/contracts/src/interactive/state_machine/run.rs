@@ -12,6 +12,7 @@ const MOST_STEPS: usize = 31;
 pub struct MachineRun {
     pub(super) machine: Arc<StateMachine>,
     pub(super) transitions: Vec<Transition>,
+    last_id: usize,
     before: Vec<Vec<Transition>>,
     /// After a check: the input that is shown on the machine, and how many of its steps.
     shown: Option<(usize, usize)>,
@@ -101,6 +102,7 @@ impl MachineRun {
         let ends = vec![None; machine.inputs.len()];
         Self {
             transitions: machine.drawn.clone(),
+            last_id: machine.drawn.len(),
             before: vec![],
             shown: None,
             walk: Walk { input: 0, step: 0, at: machine.start, ends, slips: vec![] },
@@ -214,7 +216,7 @@ impl MachineRun {
             return format!("{start} already has an arrow to {end}. Drop an event on it.");
         }
         let mut next = self.transitions.clone();
-        next.push(Transition { event: None, from, to, is_given: false });
+        next.push(Transition { id: self.new_id(), event: None, from, to, is_given: false });
         self.change(next);
         self.note = Some(Tone::Plain.note("Now drop an event from the shelf onto the new arrow."));
         let drawn =
@@ -240,10 +242,10 @@ impl MachineRun {
         let mut next = self.transitions.clone();
         let is_here = |one: &Transition| (one.from, one.to) == (from, to);
         let bare = || self.transitions.iter().position(|one| is_here(one) && one.event.is_none());
-        let new = Transition { event: Some(event), from, to, is_given: false };
+        let new = |id: usize| Transition { id, event: Some(event), from, to, is_given: false };
         match moved.or_else(bare) {
-            Some(place) => next[place] = new,
-            None => next.push(new),
+            Some(place) => next[place] = new(next[place].id),
+            None => next.push(new(self.new_id())),
         }
         if let Some(other) = other {
             next.remove(other);
@@ -287,6 +289,11 @@ impl MachineRun {
             }
             None => "Empty arrow removed.".into(),
         }
+    }
+
+    fn new_id(&mut self) -> usize {
+        self.last_id += 1;
+        self.last_id
     }
 
     fn change(&mut self, next: Vec<Transition>) {

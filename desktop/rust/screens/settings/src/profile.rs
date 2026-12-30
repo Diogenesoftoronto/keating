@@ -21,10 +21,12 @@ use keating_contracts::{
     pursuit::{self, Status as Stage},
     time,
 };
-use keating_frame::{ActiveKeating as _, Place, change_profile, clear_profile, go, now, profile, sentence, stay, work};
+use keating_frame::{
+    AGES, ActiveKeating as _, LANGUAGES, Place, change_profile, clear_profile, go, now, profile, sentence, stay, work,
+};
 use keating_kit::{
-    ActiveLook as _, Dress as _, Glyph, Status, button, chip, choice, confirm, dress, heading, hint, icon, named, note,
-    rem, segmented, select, text_area, text_field, words,
+    ActiveLook as _, Dress as _, Glyph, Status, button, choice, confirm, dress, heading, hint, icon, named, note, rem,
+    segmented, select, text_area, text_field, words,
 };
 use keating_tutor::prompt;
 
@@ -93,83 +95,9 @@ const TEXTS: [(&str, &str); 3] = [
 ];
 
 const PRONOUNS: [&str; 7] = ["she/her", "he/him", "they/them", "she/they", "he/they", "Any pronouns", "Use my name"];
-const LANGUAGES: [&str; 33] = [
-    "Arabic",
-    "Bengali",
-    "Cantonese",
-    "Dutch",
-    "English",
-    "Farsi",
-    "French",
-    "German",
-    "Greek",
-    "Gujarati",
-    "Hebrew",
-    "Hindi",
-    "Indonesian",
-    "Italian",
-    "Japanese",
-    "Korean",
-    "Malay",
-    "Mandarin Chinese",
-    "Polish",
-    "Portuguese",
-    "Punjabi",
-    "Romanian",
-    "Russian",
-    "Somali",
-    "Spanish",
-    "Swahili",
-    "Tagalog",
-    "Tamil",
-    "Thai",
-    "Turkish",
-    "Ukrainian",
-    "Urdu",
-    "Vietnamese",
-];
 const NOT_ANSWERED: &str = "Not answered";
 /// Something that is not in the list. No answer looks like this.
 const OTHER: &str = "\u{0}other";
-/// A question of the first start about the teaching, in shorter words than in the profile.
-struct Quick {
-    id: &'static str,
-    field: &'static str,
-    label: &'static str,
-    choices: &'static [(&'static str, &'static str)],
-    set: fn(&mut Profile, &str, &mut Context<Profile>),
-}
-
-const QUICK: [Quick; 3] = [
-    Quick {
-        id: "pf-find-socratic",
-        field: "socraticIntensity",
-        label: "How much should Keating ask before it tells?",
-        choices: &[("light", "Mostly explain"), ("balanced", "A balance"), ("deep", "Keep asking")],
-        set: |page, value, cx| page.set("socraticIntensity", value, cx),
-    },
-    Quick {
-        id: "pf-find-hints",
-        field: "hintLevel",
-        label: "When you are stuck",
-        choices: &[("minimal", "Let me struggle"), ("moderate", "Nudge me"), ("generous", "Clear hint")],
-        set: |page, value, cx| page.set("hintLevel", value, cx),
-    },
-    Quick {
-        id: "pf-find-tone",
-        field: "tone",
-        label: "Tone",
-        choices: &[("warm", "Warm"), ("neutral", "Neutral"), ("direct", "Direct"), ("playful", "Playful")],
-        set: |page, value, cx| page.set("tone", value, cx),
-    },
-];
-const NEEDS: [(&str, &str); 5] = [
-    ("plainLanguage", "Plain language"),
-    ("screenReader", "Screen reader"),
-    ("dyslexiaFriendlyFont", "Dyslexia-friendly reading"),
-    ("reduceMotion", "Reduce motion"),
-    ("highContrast", "Higher contrast"),
-];
 const FLUENCIES: [(&str, &str); 4] =
     [("beginner", "Beginner"), ("intermediate", "Intermediate"), ("fluent", "Fluent"), ("native", "Native speaker")];
 
@@ -182,8 +110,6 @@ struct Language {
 }
 
 pub(crate) struct Profile {
-    /// Only the few questions of the first start.
-    is_quick: bool,
     part: Part,
     lines: BTreeMap<&'static str, Entity<InputState>>,
     texts: BTreeMap<&'static str, Entity<TextareaState>>,
@@ -252,11 +178,6 @@ fn take(profile: &mut Answers, field: &str, text: &str) -> Result<(), &'static s
 }
 
 impl Profile {
-    /// The few questions of the first start, on one page.
-    pub(crate) fn quick(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        Self { is_quick: true, ..Self::new(window, cx) }
-    }
-
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let profile = profile(cx);
         let mut typing = Vec::new();
@@ -276,7 +197,6 @@ impl Profile {
         });
         cx.on_release(|page, cx| page.save(cx)).detach();
         let mut page = Self {
-            is_quick: false,
             part: Part::Identity,
             lines: lines.into(),
             texts: texts.into(),
@@ -330,7 +250,7 @@ impl Profile {
         line.or_else(|| self.texts.get(field).map(|text| text.read(cx).value().to_string())).unwrap_or_default()
     }
 
-    pub(crate) fn save(&mut self, cx: &mut App) {
+    fn save(&mut self, cx: &mut App) {
         let written: Vec<_> =
             std::mem::take(&mut self.pending).into_iter().map(|field| (field, self.text(field, cx))).collect();
         if written.is_empty() {
@@ -561,46 +481,14 @@ impl Profile {
         } else {
             hint(NOT_ANSWERED, cx).into_any_element()
         };
-        let below = (is_answered || !self.is_quick).then(|| div().flex().justify_end().child(below));
-        div().flex().flex_col().gap(rem(0.12)).child(segments.wrapping()).children(below)
+        div().flex().flex_col().gap(rem(0.12)).child(segments.wrapping()).child(div().flex().justify_end().child(below))
     }
 
     // The parts.
 
-    /// What helps most at the first start. The rest waits in the settings.
-    fn few(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let now = |field: &str, cx: &App| profile(cx).text(field).to_owned();
-        let language = self.listed("explainInLanguage", "Explain things in", &LANGUAGES, "Another language…", cx);
-        let mut answers = vec![beside([
-            self.line("preferredName", "What should Keating call you?", "pf-find-name", "", cx),
-            answer("pf-find-explain-language", "Explain things in", language, "", cx),
-        ])];
-        for quick in QUICK {
-            let segments = self.segments(quick.field, quick.label, now(quick.field, cx), quick.choices, quick.set, cx);
-            answers.push(answer(quick.id, quick.label, segments, "", cx));
-        }
-        let needs = NEEDS.map(|(field, label)| {
-            let view = cx.weak_entity();
-            chip(field, label).chosen(profile(cx).is(field)).on_change(move |is_on, _, cx| {
-                view.update(cx, |page, cx| page.set(field, is_on, cx)).ok();
-            })
-        });
-        let sizes = [("default", "Default"), ("large", "Large"), ("larger", "Larger")];
-        let size = self.menu("textScale", "Text size", &sizes, cx);
-        let needs = named("needs", Role::Group, "Anything that would make this easier?")
-            .flex()
-            .flex_wrap()
-            .gap(rem(0.3))
-            .children(needs);
-        answers.push(answer("needs-answer", "Anything that would make this easier?", needs, "", cx));
-        answers.push(beside([answer("size-answer", "Text size", size, "", cx), self.age(cx)]));
-        answers.extend(self.for_a_child(cx));
-        answers.push(hint("Pronouns, schedule and interests are in Settings, under Learning.", cx).into_any_element());
-        answers
-    }
-
     fn identity(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let pronouns = self.listed("pronouns", "Pronouns", &PRONOUNS, "Something else…", cx);
+        let age = self.menu("ageBand", "Age range", &AGES, cx);
         let mut answers = vec![
             beside([
                 self.line(
@@ -618,37 +506,21 @@ impl Profile {
                     cx,
                 ),
             ]),
-            self.age(cx),
+            answer(
+                "pf-find-age",
+                "Age range",
+                age,
+                "A range, never a birth date. It helps pick examples and vocabulary. It never changes how much Keating \
+                 expects of you.",
+                cx,
+            ),
         ];
-        answers.extend(self.for_a_child(cx));
+        if profile(cx).text("ageBand") == "under-13" {
+            let sentence = "Keating is built for independent study. If you are under 13, please set it up with a \
+                            parent, guardian or teacher.";
+            answers.push(note(sentence, cx).into_any_element());
+        }
         answers
-    }
-
-    fn for_a_child(&self, cx: &App) -> Option<AnyElement> {
-        let sentence = "Keating is built for independent study. If you are under 13, please set it up with a parent, \
-                        guardian or teacher.";
-        (profile(cx).text("ageBand") == "under-13").then(|| note(sentence, cx).into_any_element())
-    }
-
-    fn age(&self, cx: &mut Context<Self>) -> AnyElement {
-        let ages = [
-            ("under-13", "Under 13"),
-            ("13-17", "13–17"),
-            ("18-24", "18–24"),
-            ("25-34", "25–34"),
-            ("35-49", "35–49"),
-            ("50-64", "50–64"),
-            ("65-plus", "65 or older"),
-            ("prefer-not-to-say", "Prefer not to say"),
-        ];
-        answer(
-            "pf-find-age",
-            "Age range",
-            self.menu("ageBand", "Age range", &ages, cx),
-            "A range, never a birth date. It helps pick examples and vocabulary. It never changes how much Keating \
-             expects of you.",
-            cx,
-        )
     }
 
     fn language(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
@@ -1173,12 +1045,6 @@ impl Profile {
     }
 }
 
-/// The answers about the teaching, in the words of the first start.
-pub(crate) fn taught(profile: &Answers) -> Vec<&'static str> {
-    let label = |quick: &Quick| quick.choices.iter().find(|(value, _)| *value == profile.text(quick.field));
-    QUICK.iter().filter_map(label).map(|(_, label)| *label).collect()
-}
-
 /// A button without a border begins where the text above it does.
 fn outdented(button: impl IntoElement) -> impl IntoElement {
     div().ml(rem(-0.55)).child(button)
@@ -1186,9 +1052,6 @@ fn outdented(button: impl IntoElement) -> impl IntoElement {
 
 impl Render for Profile {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if self.is_quick {
-            return div().flex().flex_col().gap(rem(0.6)).children(self.few(cx));
-        }
         self.follow(cx);
         let room = window.viewport_size().width / (window.rem_size() * 1.3 * ZOOM);
         let (has_outline, has_summary) = (room >= OUTLINE_NEEDS, room >= SUMMARY_NEEDS);

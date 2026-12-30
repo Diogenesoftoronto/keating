@@ -23,6 +23,9 @@ The robot is rigid, so its sounds start, run at one speed and stop. Nothing in i
   quite" in questions, games and Recess alike: soft, low, and quieter than the sound for a right answer.
 - **Short.** A click lasts about a tenth of a second, an answer about one at most, the end of something about two. The tune
   that closes a course is the longest, at three.
+- **At once.** A press is answered while the finger is still on it. A flicked card rustles for up to a quarter of a second
+  before it slaps, too softly to hear, so a recording is joined where it comes within 20 dB of its loudest moment
+  (`onset.ts`). The browser test measures how long after the press a cue can be heard.
 - **Never alone.** A cue repeats something the screen already says. With sound off, nothing is lost.
 - **Never uninvited.** Nothing plays before the learner has touched the page, in a hidden tab, or during a voice call.
 - **One way to silence it.** Settings, Sound turns off everything Keating plays by itself, Recess included. "Essential only"

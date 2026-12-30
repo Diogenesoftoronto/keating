@@ -17,10 +17,13 @@ use std::{
     time::UNIX_EPOCH,
 };
 
-use keating_contracts::{activity::Attachment, text};
+use keating_contracts::{
+    activity::{Attachment, work},
+    text,
+};
 use keating_core::failure::{Failure, Result};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::{
     activities::{ACTIVITIES, is_of_activity},
@@ -43,9 +46,11 @@ use crate::{
 
 const IMPORTS: &str = "imports";
 /// Goes up when this can read or place more than before. Then every page is read again.
-const VERSION: u32 = 3;
+const VERSION: u32 = 4;
 const WORK: &str = "keating-db";
 const CHATS: &str = "keating-flue-runtime-v1";
+/// Where the page puts lessons that its local storage has no room for.
+const LESSONS: &str = "keating-lesson-shelf-v1";
 const HOMEWORK: &str = "keating-submissions";
 /// The cookies by which the local server knows the learner's courses.
 const COOKIES: [&str; 2] = ["keating_course_account", "keating_course_session"];
@@ -123,21 +128,29 @@ impl Importer {
         tokio::task::spawn_blocking(move || read(&profile)).await.map_err(Failure::hidden)
     }
 
-    async fn take(&self, page: Page, seen: &mut Seen, imported: &mut Imported) -> Result<()> {
-        let is_wanted = |database: &str, _: &str| [WORK, CHATS, HOMEWORK].contains(&database);
+    async fn take(&self, mut page: Page, seen: &mut Seen, imported: &mut Imported) -> Result<()> {
+        let is_wanted = |database: &str, _: &str| [WORK, CHATS, LESSONS, HOMEWORK].contains(&database);
         let databases = match page.origin.clone() {
             Some(origin) => self.read(move |profile| indexed_db::read(profile, &origin, is_wanted)).await?,
             None => Ok(Default::default()),
         };
         // A file that cannot be opened now may open the next time. One that is damaged stays so.
         let mut is_done = !matches!(databases, Err(Unreadable::File(_)));
-        let databases = databases.unwrap_or_else(|cause| {
+        let mut databases = databases.unwrap_or_else(|cause| {
             keating_core::note!("the databases of {} were not read: {cause}", page.address);
             imported.unreadable += 1;
             Default::default()
         });
         imported.unreadable += databases.values().map(|contents| contents.unreadable).sum::<usize>();
-        imported.settings += self.take_texts(&page, seen).await?;
+        for entry in
+            databases.remove(&(LESSONS.into(), "entries".into())).into_iter().flat_map(|lessons| lessons.entries)
+        {
+            if let (Some(name), Js::Text(text)) = (entry.key.text(), &entry.value) {
+                // A lesson that was moved while it was being answered is newer in the local storage.
+                page.texts.entry(name.to_owned()).or_insert_with(|| text.clone());
+            }
+        }
+        self.take_texts(&page, seen, imported).await?;
         let mut work = Vec::new();
         for ((database, kind), contents) in databases {
             if database == CHATS {
@@ -257,16 +270,23 @@ impl Importer {
     /// Takes over texts of the page's local storage. Of two settings the later
     /// one counts. Of the states of an activity the longer one does: a page that
     /// was opened again somewhere else begins with an empty one.
-    async fn take_texts(&self, page: &Page, seen: &mut Seen) -> Result<usize> {
+    async fn take_texts(&self, page: &Page, seen: &mut Seen, imported: &mut Imported) -> Result<()> {
         let mut settings = Vec::new();
         let mut written = Vec::new();
         for (name, text) in page.texts.iter().filter(|(name, _)| is_ours(name)) {
+            let entry = |text| Entry { id: name.clone(), text: Some(text), changed_at: page.changed_at };
+            // Written out, because the lengths of two states say something only in the same form.
+            let mut forms = work::written_out(name, text).into_iter().chain([text.clone()]).map(entry);
+            let Some(entry) = forms.find(|entry| takes(name, &json!(entry))) else {
+                imported.unreadable += 1;
+                continue;
+            };
+            let text = entry.text.as_deref().unwrap_or_default();
             let sum = text::hash(text);
             let last = seen.entries.insert(format!("local-storage/{name}"), sum.clone());
             if last.as_ref() == Some(&sum) {
                 continue;
             }
-            let entry = Entry { id: name.clone(), text: Some(text.clone()), changed_at: page.changed_at };
             if !is_of_activity(name) {
                 settings.push(entry);
                 continue;
@@ -282,9 +302,10 @@ impl Importer {
             };
             written.extend(self.writer.change(ACTIVITIES, name, better).await?);
         }
-        let count = written.len();
+        imported.settings += written.len();
         join_all(written).await.into_iter().collect::<Result<Vec<_>>>()?;
-        Ok(count + self.settings.take(settings).await?)
+        imported.settings += self.settings.take(settings).await?;
+        Ok(())
     }
 
     /// The local server knows the learner by a cookie. Like every key it is kept encrypted here.
@@ -404,7 +425,7 @@ mod tests {
         let mut after = async |page: usize, text: &str, changed_at| {
             let texts = [(EXAM.to_owned(), text.to_owned())].into();
             let read = Page { address: String::new(), origin: None, state: String::new(), changed_at, texts };
-            importer.take_texts(&read, &mut seen[page]).await.unwrap();
+            importer.take_texts(&read, &mut seen[page], &mut Imported::default()).await.unwrap();
             store.activities().texts([EXAM.to_owned()]).await.unwrap().remove(EXAM)
         };
         assert_eq!(after(0, "two answers", 1).await.as_deref(), Some("two answers"));

@@ -73,6 +73,8 @@ export interface WebMemoryStore {
   override?(scope: string, change: MemoryOverride): Promise<void>;
   /** Drops what every account's bank holds from these chats. */
   forget?(sessionIds: readonly string[]): Promise<void>;
+  /** Every chat a bank holds something from. */
+  sessions?(): Promise<Set<string>>;
 }
 const OVERRIDE_LIMIT = 128;
 const noOverrides = (): MemoryOverrides => ({ rejected: [], admitted: [] });
@@ -161,6 +163,19 @@ export function createIndexedDbWebMemoryStore(factory: IDBFactory = indexedDB, n
           try { storage.put(applyMemoryOverride(record(request.result), change), scope); } catch { tx.abort(); }
         };
         tx.oncomplete = () => resolve();
+        tx.onerror = tx.onabort = () => reject(new Error("memory_storage_unavailable"));
+      });
+    },
+    async sessions() {
+      const db = await open();
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction("banks", "readonly"), request = tx.objectStore("banks").getAll();
+        tx.oncomplete = () => resolve(new Set(request.result.flatMap(value => {
+          try {
+            const { bank, reviews, overrides } = record(value);
+            return [...bank.map(row => row.candidate), ...overrides.admitted.map(row => row.candidate), ...reviews.flatMap(review => review.decisions.map(row => row.candidate))].map(row => row.sessionId);
+          } catch { return []; }
+        })));
         tx.onerror = tx.onabort = () => reject(new Error("memory_storage_unavailable"));
       });
     },
@@ -397,6 +412,7 @@ export async function applyWebMemoryOverride(scope: string, change: MemoryOverri
   await store.override(scope, change);
 }
 /** Drops everything saved from chats that were deleted, whichever account they were saved under. */
+export const webMemorySessions = async (store: WebMemoryStore = createIndexedDbWebMemoryStore()): Promise<Set<string>> => await store.sessions?.() ?? new Set();
 export async function forgetWebMemories(sessionIds: readonly string[], store: WebMemoryStore = createIndexedDbWebMemoryStore()): Promise<void> {
   if (sessionIds.length) await store.forget?.(sessionIds);
 }

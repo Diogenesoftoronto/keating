@@ -3,6 +3,7 @@ import { IDBFactory } from "fake-indexeddb";
 import { UI_CONTRACT_VERSION, type UiDocument, type UiStudyPlanNode } from "@keating/learner-contracts";
 import { presentationsFromAssistantText } from "../keating/judgement/active-work-host";
 import { loadSharedUiActionState } from "../keating/openui/shared-actions";
+import { __reloadLessonShelf, openLessonShelf } from "../keating/lesson-shelf";
 import { __resetPendingPlanSaves, dismissPendingPlanSave, getPendingPlanSave, PLAN_SAVE_STATUS_EVENT, retryPendingPlanSave } from "../keating/plan-pending-saves";
 import { appendPlanHistory, comparePlanRevisions, loadPlanHistory, MAX_PLAN_HISTORY, type PlanRevisionHistoryEntry } from "../keating/plan-revision-history";
 import { listPlanRevisionProposals, loadCurrentPlan, PLAN_REVISED_EVENT, resolvePlanRevisionProposal, revisePlan } from "../keating/plan-revisions";
@@ -54,8 +55,11 @@ const items = (doc: UiDocument | null | undefined) => (doc?.nodes[0] as UiStudyP
 
 const events: string[] = [];
 const off: Array<() => void> = [];
-beforeEach(() => {
+beforeEach(async () => {
 	__resetPendingPlanSaves();
+	// As in the app, where nothing shows a lesson before its shelf is open.
+	__reloadLessonShelf();
+	await openLessonShelf();
 	events.length = 0;
 	const previousWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
 	const target = Object.assign(new EventTarget(), { CustomEvent });

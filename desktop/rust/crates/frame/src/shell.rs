@@ -7,7 +7,7 @@ use gpui::{
 };
 use keating_kit::{ActiveLook as _, Dress as _, Entry, Glyph, dress, icon_button, item, menu, named, page, rem};
 
-use crate::{ActiveKeating as _, Keating, Place, look, place::WELCOME};
+use crate::{ActiveKeating as _, Keating, Place, look};
 
 actions!(keating, [Quit, Back, CloseWindow, Larger, Smaller, UsualSize]);
 
@@ -144,7 +144,7 @@ impl Render for Shell {
 /// The button with three dots that leads everywhere. It belongs at the end of every screen's bar.
 pub fn everywhere(cx: &App) -> impl IntoElement + use<> {
     let here = cx.keating().shell.upgrade().map(|shell| shell.read(cx).place.screen.clone());
-    let ways = cx.keating().screens.iter().filter(|screen| screen.path != WELCOME).map(|screen| {
+    let ways = cx.keating().screens.iter().map(|screen| {
         let is_here = here.as_deref() == Some(screen.path);
         let way = item(screen.name, |window, cx| crate::go(Place::at(screen.path), window, cx));
         Entry::from(way.glyph(screen.glyph).chosen(is_here))

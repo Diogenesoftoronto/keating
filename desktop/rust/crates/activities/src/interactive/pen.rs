@@ -2,8 +2,8 @@
 
 use gpui::{
     App, BorderStyle, Bounds, Font, FontWeight, Hsla, IndentAdjustment, IntoElement, LineFragment, PathBuilder,
-    PathStyle, Pixels, ShapedLine, SharedString, StrokeOptions, TextAlign, TextRun, Window, canvas, point, prelude::*,
-    px, quad, size,
+    PathStyle, Pixels, Rgba, ShapedLine, SharedString, StrokeOptions, TextAlign, TextRun, Window, canvas, point,
+    prelude::*, px, quad, size,
 };
 use keating_contracts::document::chart::{Area, Point};
 use keating_kit::{ActiveLook as _, dress, fonts};
@@ -23,9 +23,13 @@ pub(crate) fn distance(from: Point, to: Point) -> f32 {
     (from.x - to.x).hypot(from.y - to.y)
 }
 
-/// A colour with a part of another one in it.
-pub(crate) fn mix(over: Hsla, share: f32, under: Hsla) -> Hsla {
-    under.blend(over.opacity(share))
+/// A colour with a part of another one in it. As with `color-mix` on the web, it is as clear as both of them together.
+pub(crate) fn mix(one: Hsla, share: f32, other: Hsla) -> Hsla {
+    let (one, other) = (Rgba::from(one), Rgba::from(other));
+    let [much, rest] = [one.a * share, other.a * (1.0 - share)];
+    let a = much + rest;
+    let part = |one: f32, other: f32| if a > 0.0 { (one * much + other * rest) / a } else { 0.0 };
+    Rgba { r: part(one.r, other.r), g: part(one.g, other.g), b: part(one.b, other.b), a }.into()
 }
 
 /// The colours that only pictures have.

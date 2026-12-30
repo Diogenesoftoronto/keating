@@ -1,12 +1,14 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { IDBFactory } from "fake-indexeddb";
+import { IDBFactory, IDBObjectStore } from "fake-indexeddb";
 import { createHash } from "node:crypto";
 import { parsePaperRef, type OpenPaperIndex, type PaperOutline, type PaperQuestion, type PaperQuestions, type PaperRef } from "../../../shared/papers/index.js";
 import { forgetLegacy, readLegacy } from "../keating/papers/legacy";
 import { explainFailure, holdFile, openPaper, openProgress, resetIndex } from "../keating/papers/library";
-import { dueQuestions, emptyProgress, mergeProgress, sectionId, summarise, withAnswer, withMark, withPassage, withPlace, withRead } from "../keating/papers/progress";
+import { dueQuestions, emptyProgress, mergeProgress, sectionId, summarise, withAnswer, withMark, withPassage, withPlace, withRead, type PaperProgress } from "../keating/papers/progress";
+import { RecordKeeper, type KeptRecord } from "../keating/record-keeper";
+import { forgetFile, forgetPaper } from "../keating/papers/shelf";
 import { PaperSourceError } from "../keating/papers/sources";
-import { deletePaper, listPapers, listProgress, loadPaper, loadProgress, resetPaperStore, savePaper, saveProgress, type ShelvedPaper } from "../keating/papers/store";
+import { changeProgress, deletePaper, listPapers, listProgress, loadPaper, loadProgress, resetPaperStore, savePaper, saveProgress, type ShelvedPaper } from "../keating/papers/store";
 import { createPassageQuote } from "../keating/passage-quote";
 
 const PDF = await Bun.file(new URL("../../public/keating-metaharness.pdf", import.meta.url)).bytes();
@@ -34,7 +36,7 @@ const INDEX: OpenPaperIndex = {
 	papers: [{
 		slug: "example-2026", key: "arxiv:2601.00001", also: ["doi:10.1000/example"], title: "Agency-Preserving AI Instruction", authors: ["A. Example"], year: 2026, venue: "arXiv", field: "Education", summary: "What it asks.",
 		licence: { id: "cc-by-4.0", name: "CC BY 4.0", url: "https://creativecommons.org/licenses/by/4.0/", readAt: "https://arxiv.org/abs/2601.00001", checked: "2026-12-29" }, source: "https://arxiv.org/abs/2601.00001",
-		pdf: { url: "https://arxiv.org/pdf/2601.00001v1", bytes: PDF.length, sha256: SHA }, pages: 15, words: 6000, level: 2, before: [], after: ["Say what it is about"], code: [], questions: 1,
+		pdf: { url: "https://arxiv.org/pdf/2601.00001v1", bytes: PDF.length, sha256: SHA }, pages: 15, words: 6000, level: 2, before: [], after: ["Say what it is about"], code: [], questions: 1, writer: { name: "Claude", is: "model", on: "2026-12-29" }, readers: [],
 	}],
 };
 const OUTLINE: PaperOutline = { version: 1, slug: "example-2026", about: { who: "One person, on their own.", why: "To say what the tool is for." }, sections: [{ title: "Abstract", page: 1, says: "Says what the paper adds." }], terms: [], figures: [] };
@@ -187,6 +189,9 @@ describe("the record of a paper", () => {
 		const merged = mergeProgress({ ...withMark(progress, "1-abstract", "checked"), notes: "Later." }, file);
 		expect(merged).toMatchObject({ key: "arxiv:1", startedAt: 10, notes: "From the file.\n\nLater.", marks: { "1-abstract": "checked", "2-methods": "lost" } });
 		expect(merged.keys).toEqual(["arxiv:1", "doi:10.1000/a", "file:abc"]);
+		// The paper read last can still hold the older answer to a question.
+		const right = withAnswer(progress, QUESTION, 1, false, 40);
+		expect(mergeProgress({ ...withAnswer(progress, QUESTION, 0, false, 10), studiedAt: 50 }, right).answers).toEqual(right.answers);
 	});
 
 	test("a section keeps its name", () => {
@@ -212,6 +217,42 @@ describe("the store", () => {
 		expect((await listPapers()).map((paper) => paper.key)).toEqual(Array.from({ length: 12 }, (_, at) => `p${13 - at}`));
 		expect(await loadPaper(["p0"])).toBeUndefined();
 		expect(await listProgress()).toHaveLength(14);
+	});
+
+	test("forgetting a paper takes what was done with it under any of its names, and nothing of another", async () => {
+		await savePaper({ ...row("arxiv:1", 1), keys: ["arxiv:1", "file:x"] }, new Blob(["1"]));
+		await saveProgress(emptyProgress("file:x", [], "One", 1));
+		await savePaper(row("arxiv:2", 2), new Blob(["2"]));
+		await saveProgress(emptyProgress("arxiv:2", [], "Two", 1));
+		await forgetFile({ key: "arxiv:1" });
+		expect(await listProgress()).toHaveLength(2);
+		await forgetPaper({ key: "arxiv:1", keys: ["arxiv:1", "file:x"] });
+		expect((await listProgress()).map(({ key }) => key)).toEqual(["arxiv:2"]);
+		expect((await listPapers()).map(({ key }) => key)).toEqual(["arxiv:2"]);
+	});
+
+	test("two pages on one paper keep what was done in both, and what cannot be kept is said and goes along later", async () => {
+		const known = { ...emptyProgress("arxiv:1", ["file:x"], "One", 1), sections: 3 };
+		const page = () => {
+			let shown!: KeptRecord<PaperProgress>;
+			const keeper = new RecordKeeper<PaperProgress>(known, (change) => changeProgress(known, change), (now) => { shown = now; });
+			return { keeper, now: () => shown };
+		};
+		const [first, second] = [page(), page()];
+		await first.keeper.change((progress) => withRead(progress, "1-start", 10));
+		await second.keeper.change((progress) => ({ ...progress, notes: "From the other tab" }));
+		expect(second.now().progress).toMatchObject({ read: { "1-start": 10 }, notes: "From the other tab", sections: 3 });
+		expect(await listProgress()).toEqual([second.now().progress]);
+
+		// A place that changes with every scroll is shown, and stored when the page asks for it.
+		expect(first.keeper.note((progress) => withRead(progress, "2-middle", 11))).toBe(true);
+		const { put } = IDBObjectStore.prototype;
+		IDBObjectStore.prototype.put = () => { throw new DOMException("No room", "QuotaExceededError"); };
+		try { await first.keeper.keep(); } finally { IDBObjectStore.prototype.put = put; }
+		expect(first.now()).toMatchObject({ isKept: false, progress: { read: { "1-start": 10, "2-middle": 11 } } });
+		await first.keeper.change((progress) => withRead(progress, "3-end", 12));
+		expect(first.now().isKept).toBe(true);
+		expect(await loadProgress(["file:x"])).toMatchObject([{ key: "arxiv:1", read: { "1-start": 10, "2-middle": 11, "3-end": 12 }, notes: "From the other tab" }]);
 	});
 
 	test("a record saved under more names takes the place of the others", async () => {

@@ -23,7 +23,7 @@ import { chatAnswerIntent, chatAnswerItem } from "../../../web/src/keating/openu
 import { loadManipulativeState, manipulativeStateKey, saveManipulativeState } from "../../../web/src/keating/openui/manipulative-state.js";
 import {
   acknowledgeSharedUiActionDelivery, createSharedUiAction, dispatchSharedUiAction, loadSharedUiActionState, loadSimulationState, saveSimulationState,
-  sharedUiActionStateKey, simulationDefaultValues, simulationDefaultView, simulationShareIntent, simulationStateKey, type SharedUiActionIntent,
+  sharedUiActionStateKey, simulationDefaultValues, simulationDefaultView, simulationShareIntent, simulationStateKey, unpackSharedUiActionState, type SharedUiActionIntent,
 } from "../../../web/src/keating/openui/shared-actions.js";
 import { migrateOpenUISourceStateToSharedDocument } from "../../../web/src/keating/openui/source-state.js";
 import type { KeatingOpenUIAction, OpenUIDocumentMetadata, OpenUIDocumentScope } from "../../../web/src/keating/openui/types.js";
@@ -124,7 +124,7 @@ const shelf = (saved: Record<string, unknown>) => {
   return { values, getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => void values.set(key, value) };
 };
 
-/** What the web app has saved after some deeds. A step without an intent says that the tutor has heard of the first deed that waits. */
+/** What the web app has saved after some deeds, with every document written out. A step without an intent says that the tutor has heard of the first deed that waits. */
 export function worked(whole: UiDocument, steps: Array<{ intent?: SharedUiActionIntent; now: string; sentence?: string }>) {
   const storage = shelf({});
   let current = whole;
@@ -138,7 +138,8 @@ export function worked(whole: UiDocument, steps: Array<{ intent?: SharedUiAction
       return true;
     } catch { return false; }
   });
-  return { went, saved: JSON.parse(storage.getItem(sharedUiActionStateKey(whole.id)) ?? "null") };
+  const saved = storage.getItem(sharedUiActionStateKey(whole.id));
+  return { went, saved: saved && unpackSharedUiActionState(saved) };
 }
 
 /** The work with which a document opens, from what is saved under some names. */

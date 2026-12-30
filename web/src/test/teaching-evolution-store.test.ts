@@ -1,14 +1,18 @@
 import { beforeEach, expect, test } from "bun:test";
-import { IDBFactory } from "fake-indexeddb";
+import { createElement } from "react";
+import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
+import { TeachingRunDetail } from "../components/usage/TeachingRunDetail";
+import { loadTeachingRuns } from "../keating/teaching-runs";
+import { renderWithRouter } from "./course-render";
 import { BrowserEvolutionStore } from "../keating/teaching-evolution-store";
 import { KeatingStorage } from "../keating/storage";
 import { KEATING_SYSTEM_PROMPT, getActiveKeatingPrompt } from "../keating/browser-tools/prompt";
 import { TEACHING_CASES } from "../../../shared/evolution/cases";
 import { composeTeachingPrompt } from "../../../shared/evolution/benchmark";
-import { emptyEvolutionState, loadActiveTeachingRevision, runTeachingEvolution } from "../../../shared/evolution/loop";
+import { emptyEvolutionState, loadActiveTeachingRevision, runTeachingEvolution, teachingExperimentMarkdown } from "../../../shared/evolution/loop";
 import { loadWiki, wikiAccess } from "../../../shared/evolution/wiki";
 
-beforeEach(() => { globalThis.indexedDB = new IDBFactory(); });
+beforeEach(() => { globalThis.indexedDB = new IDBFactory(); globalThis.IDBKeyRange ??= IDBKeyRange; });
 
 test("browser persistence activates only the exact revision with complete evaluated evidence", async () => {
   const store = new BrowserEvolutionStore();
@@ -51,6 +55,22 @@ test("browser persistence activates only the exact revision with complete evalua
   expect(active).toBe(composeTeachingPrompt(revision));
   expect(active).not.toContain("PRIVATE_WIKI_SENTINEL");
   expect(await getActiveKeatingPrompt(new KeatingStorage(), "learn", store, "A different chosen persona")).toBe("A different chosen persona");
+  // Any page can read later what came of the run, from its own record.
+  const storage = new KeatingStorage();
+  const proposal = await storage.savePromptEvolution("learn", { bestScore: 62, bestPrompt: "Teach.", report: "# Prompt" });
+  const runs = await loadTeachingRuns(storage, reopened);
+  expect(runs.map((run) => run.id).sort()).toEqual([proposal.id, report.id].sort());
+  const run = runs.find((candidate) => candidate.id === report.id)!;
+  expect(run).toMatchObject({ kind: "experiment", at: Date.parse(report.createdAt), title: "Check understanding", outcome: "Passed both checks. In use in new chats.",
+    tried: { instructions: "fixture-procedure" }, checks: [{ passed: true, worse: 0 }, { passed: true, worse: 0 }] });
+  expect(run.report).toBe(teachingExperimentMarkdown(report));
+  // The rule was tried under other instructions than chats have now, such as after an update or with another teacher.
+  const later = await loadTeachingRuns(storage, reopened, "Other instructions");
+  expect(later.find((candidate) => candidate.id === report.id)!.outcome).toBe("Passed both checks. Not in use now.");
+  expect(runs.find((candidate) => candidate.id === proposal.id)!.outcome).toContain("not changed");
+  const page = await renderWithRouter(createElement(TeachingRunDetail, { run, onBack: () => {} }));
+  expect(page).toContain("fixture-procedure");
+  expect(page).toContain("Nothing here shows that people learn more.");
   await expect(store.put(`experiments/${report.id}`, { ...report, status: "rejected" })).rejects.toThrow("immutable");
 });
 

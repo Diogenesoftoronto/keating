@@ -1,7 +1,8 @@
 import { getAppStorage } from "../app-storage";
 import { getInitPromise, sessions } from "../../hooks/keating-storage";
 import { getNotOrganicAccount, notOrganicPublicClient } from "../../notorganic-provider";
-import { clearDeletedChats } from "../deleted-chats";
+import { clearChatsDeletedElsewhere } from "../deleted-chats";
+import { readmitChats } from "../flue/persistence";
 import { PROVIDER_CREDENTIALS_CHANGED_EVENT } from "../model-prefs";
 import { BrowserChatSyncLocalStore, CHAT_SYNC_IMPORTED_EVENT } from "./chat-sync-local";
 import { CHAT_SYNC_LOCAL_CHANGE_EVENT } from "./chat-sync-journal";
@@ -80,7 +81,8 @@ export function startBrowserChatSync(): () => void {
 				const local = new BrowserChatSyncLocalStore(backend, account.did, writer, current, (ids, deleted) => {
 					window.dispatchEvent(new CustomEvent("keating:sessions-changed"));
 					window.dispatchEvent(new CustomEvent(CHAT_SYNC_IMPORTED_EVENT, { detail: { ids } }));
-					void clearDeletedChats(deleted);
+					void clearChatsDeletedElsewhere(deleted);
+					void readmitChats(ids.filter(id => !deleted.includes(id))).catch(() => {});
 				});
 				await local.bind();
 				if (!current()) return;

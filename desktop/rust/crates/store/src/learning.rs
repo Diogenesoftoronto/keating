@@ -338,7 +338,13 @@ impl Learning {
 
     /// All records of a kind.
     pub async fn all(&self, kind: &str) -> Result<Vec<Value>> {
-        self.change(&[kind], |desk| Ok(desk.cloned(kind))).await
+        self.some(kind, |_| true).await
+    }
+
+    /// The records of a kind that are wanted.
+    pub(crate) async fn some(&self, kind: &str, is_wanted: impl Fn(&Value) -> bool) -> Result<Vec<Value>> {
+        let wanted = |desk: &mut Desk| desk.all(kind).into_iter().filter(|record| is_wanted(record)).cloned().collect();
+        self.change(&[kind], |desk| Ok(wanted(desk))).await
     }
 
     pub async fn get(&self, kind: &str, id: &str) -> Result<Option<Value>> {
@@ -729,12 +735,12 @@ impl Learning {
         .await
     }
 
-    /// Remembers something about the learner, and gives it back as it is kept.
-    pub async fn remember(&self, belief: Belief<'_>) -> Result<Value> {
+    /// Remembers something about the learner that they wrote in this conversation, and gives it back as it is kept.
+    pub async fn remember(&self, belief: Belief<'_>, session: Option<&str>) -> Result<Value> {
         self.change(&EVIDENCE, |desk| {
             let (id, now) = (desk.new_id(), desk.now);
             let mut kept = Err("Learner profile belief was not saved.");
-            desk.update_state(|state| kept = state::remember(state, belief, &id, now));
+            desk.update_state(|state| kept = state::remember(state, belief, session, &id, now));
             kept.map_err(told)
         })
         .await

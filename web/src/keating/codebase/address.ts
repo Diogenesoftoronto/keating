@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { forgeLink, parseRepoRef, RADICLE_SEEDS, repoAddress, targetOf, type LocatedRepo, type ParsedRepoRef, type RepoIdentity, type RepoRef } from "../../../../shared/codebase/index.js";
+import { repositoryKey } from "../../../../shared/codebase/progress.js";
 import type { CodeLocation } from "./navigate";
 import type { ShelfEntry } from "./store";
 
@@ -59,6 +60,8 @@ export function linkedFile(ref: Pick<RepoRef, "file" | "refPath">, holds: (path:
 	return parts.map((_, index) => parts.slice(index + 1).join("/")).find((path) => path && holds(path));
 }
 
+export { repositoryKey, repositoryName } from "../../../../shared/codebase/progress.js";
+
 /** What a link calls its file, for one that no list of files holds. `branch` is what the copy was asked for, which can have slashes in its name. */
 export function linkedPath({ file, refPath }: Pick<RepoRef, "file" | "refPath">, branch: string | null): string | undefined {
 	return branch && refPath?.startsWith(`${branch}/`) ? refPath.slice(branch.length + 1) : file ?? undefined;
@@ -91,23 +94,17 @@ export function savedSplat({ repo, ref, defaultBranch }: Pick<ShelfEntry, "repo"
 	return repositorySplat(repo, ref ?? (repo.subpath ? defaultBranch ?? "HEAD" : null));
 }
 
-/**
- * Identifies a repository, or a folder of one, across commits: progress and saved
- * copies are kept under it. On Tangled and Radicle that is the permanent id, in
- * which capitals can matter; a repository on GitHub goes by its name.
- */
-export function repositoryKey(repo: { owner: string | null; name: string; id?: string; subpath?: string }): string {
-	const folder = repo.subpath ? `/${repo.subpath}` : "";
-	return repo.id ? repo.id + folder : `${repo.owner ?? "local"}/${repo.name}${folder}`.toLowerCase();
+/** The address behind a key, for progress whose code is not on this device. A folder or a Tangled id has none that is certain to open. */
+export function splatOfKey(key: string): string | undefined {
+	if (!/^(?:rad:[^/]+|(?!local\/)[^/:]+\/[^/:]+)$/.test(key)) return undefined;
+	const parsed = parseRepoRef(key.startsWith("rad:") ? key : `github.com/${key}`);
+	return parsed.ok ? codeSplat(wholeRepository(parsed.ref)) : undefined;
 }
 
 /** What a learner's progress is kept under: the permanent id of the repository a link led to, or the name in the link where there is no such id. */
 export function progressKey(ref: Pick<RepoRef, "owner" | "repo" | "subpath">, repo: RepoIdentity): string {
 	return repositoryKey(repo.id ? repo : { owner: ref.owner, name: ref.repo, subpath: ref.subpath });
 }
-
-/** What to call a repository on screen. Radicle has no accounts, so a repository there goes by its own name. */
-export const repositoryName = (repo: Pick<RepoIdentity, "owner" | "name">) => repo.owner ? `${repo.owner}/${repo.name}` : repo.name;
 
 /** What a link to a change of a repository looks like, for whoever is asked to paste one. */
 export function changeExample(repo: LocatedRepo): string {

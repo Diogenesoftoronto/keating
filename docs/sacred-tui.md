@@ -29,15 +29,41 @@ Every surface hangs from the columns in `src/tui/page.ts`: a turn's glyph two ce
 
 A conversation longer than the page goes along with an answer only while its end is in view. Whoever has gone back to read stays where they are, whatever arrives below and however the window changes; a mark above the composer says that there is more, and when it is new. A click on it, or anything the learner sends or asks for, leads back to the end. Where text does not fit, a thumb as long as the part in view lies in the margin and can be dragged.
 
-One surface fills the page at a time: the tour on a first run, the home screen until a conversation begins, then the transcript. The composer and the status line keep their place under the last two. The side panel (`Ctrl+B`) stands beside the page on terminals of at least 88 columns by 22 rows, and its edge can be dragged.
+One surface fills the page at a time: the tour on a first run, the home screen until a conversation begins, then the transcript, or a page about a codebase in place of either. The composer and the status line keep their place under all but the tour. The side panel (`Ctrl+B`) stands beside the page on terminals of at least 88 columns by 22 rows, and its edge can be dragged.
 
 ## Home
 
-Before the first word of a session the page shows what there is to do, read from local files: sessions to continue, cards that are due or topics that are fading, courses on disk, and always a question to start from. The questions change overnight, not on every visit. Where there is room, the last seven days stand under the list with the studied ones lit; days without study are left blank and never remarked upon.
+Before the first word of a session the page shows what there is to do, read from local files: sessions to continue, cards that are due or topics that are fading, the codebase studied last and the project the learner is in, courses on disk, and always a question to start from. The questions change overnight, not on every visit. Where there is room, the last seven days stand under the list with the studied ones lit; days without study are left blank and never remarked upon.
 
 While the composer is empty the arrow keys and Enter belong to the list, and the first letter typed takes them back. Choosing a question puts it in the composer to be changed or sent; nothing is sent by choosing. A notice of one short line is an aside: it is read in the status line and leaves the home screen up.
 
 With no model connected the header says so and connecting one is the first row. A question asked anyway stays in the composer while the list of providers opens, so nothing has to be typed twice; `/login` opens the same list at any time.
+
+## A codebase
+
+![The overview of a small project: what it is, its parts in frames with a bar for how much code each holds, and what there is to do](assets/screenshots/tui-codebase.png)
+
+`Ctrl+G` or `/codebase` opens a page about a repository, and `/codebase` takes its name as well: a folder, `owner/name`, or a link. Without a name it offers the project the learner is in first, those opened before under it, and a few that are worth reading. While a repository is being read the page says which files it is at, and Esc stops it.
+
+Every page has something to read above what can be done. The composer keeps the keyboard, as on the home screen: while it is empty the arrow keys, Enter, Esc and the numbers belong to the page, and the first letter typed begins a question.
+
+| Page | What stands on it |
+| --- | --- |
+| Overview | What it is, its parts, where it starts, who makes it and why, what is due, and what is new since the last visit |
+| Its parts | One level at a time, down to a file. `▼` is what the marked part uses, `▲` what uses it, `◆` both |
+| Its story | Purpose, chapters, people and plans in the words of its makers, with where they stand. Every turning point opens |
+| The course | Units, lessons and checkpoints. A step is read, answered or put together on the page, and settled by the lines behind it |
+| Practice | Six questions, what is due first |
+| Review a change | A commit, a range, a pull request, or what is not committed yet, step by step |
+| Find something in it | Names and words, best match first |
+
+A part is a frame with its name in the edge and a bar for how much code it holds; whatever uses others stands above them. Below 26 rows of page each part is one row instead. Code stands behind its line numbers. A line that is too long goes on in the next row, with `↪` in the margin (ASCII: `\`), and none is cut.
+
+A question asked here takes along the lines that are on the page, as quoted material, and the conversation shows which. `Ctrl+G` leads from there back to the page, which has waited where it was. Asking the tutor in the middle of a checkpoint turns it into practice, and so does going back to a conversation that has begun. The status line says so before either is done.
+
+![A step of a course: a function with the name of the next call taken out, and four names to choose from](assets/screenshots/tui-codebase-course.png)
+
+What can be learned there, and what counts as shown, is in [Learn a codebase](codebase-learning.md#in-the-terminal-interface).
 
 ## Writing and answering
 
@@ -89,13 +115,15 @@ Settings stay up while their values change. Review walks through the due cards o
 | Enter | Sends the question, or finishes an answer; on the home screen opens the selected row |
 | `Ctrl+J` | Starts a new line in the composer or in an answer. So do Shift+Enter and Alt+Enter, where the terminal reports them |
 | Home, End | The ends of the line; with Ctrl, the ends of the text |
-| PgUp, PgDn | Go back and forth in the conversation without leaving the composer; in a dialog, in the text above its choices |
+| PgUp, PgDn | Go back and forth in the conversation, or on a page about a codebase, without leaving the composer; in a dialog, in the text above its choices |
 | Tab, Shift+Tab | Tab moves on to the transcript and the side panel; in a dialog both move between its parts |
 | Tab while typing | Finishes a `/command`, or browses project files for an `@reference` |
-| Esc | Closes a dialog, or leaves the side panel |
+| Esc | Closes a dialog, leaves the side panel, or goes back from a page about a codebase |
 | `Ctrl+P` or `:p` | Finds any command |
 | `Ctrl+S`, `Ctrl+N` | Sessions; a new session |
 | `Ctrl+L`, `Ctrl+O` | Library; courses |
+| `Ctrl+G` | A codebase; from its page to the conversation, and back |
+| ←, → | On a page about a codebase, the step before and the next one |
 | `Ctrl+M` or `:m` | Chooses a model. Terminals that send Enter for `Ctrl+M` have `:m` |
 | `Ctrl+T` | Cycles how long the model thinks |
 | `Ctrl+X`, `Ctrl+R` | Stops a response; sends the last failed question again |
@@ -164,10 +192,10 @@ Keating asks the terminal's environment and takes the best it can be sure of. Th
 | Generated components as Markdown | `src/tui/ui/render.ts`, `src/core/cards.ts` (`toolResultCard`) |
 | ListItem, ActionListItem, selection state | `src/tui/sacred-menu.ts` |
 | Input, TextArea | `src/tui/host/growing-input.ts` |
+| A page to read above its choices | `src/tui/codebase/pages.ts` (what stands on it), `src/tui/codebase/blocks.ts` (how it is set), `src/tui/host/codebase-screen.ts` |
 | Card, Window, Dialog, Popover behavior | `src/tui/overlay.ts` (what is said and how large), `src/tui/host/dialogs.ts`, `src/tui/host/dialog-frame.ts` |
 | SidebarLayout, draggable handle | `src/tui/sacred-sidebar.ts` |
 | TreeView | `src/tui/session-browser.ts` |
-| Badge, ActionButton, ActionBar, Avatar | `src/tui/sacred.ts`; kept as tested helpers, no surface draws them now |
 | Block loader | `src/tui/motion/signal.ts` on `src/tui/activity-signal.ts` |
 
 An answer passes through four modules on its way to the page, each of them pure and testable without a terminal: `src/tui/terminal-markdown.ts` for its blocks, `src/tui/terminal-words.ts` for the words of a line, `src/tui/math.ts` for formulas, and `src/tui/highlighter.ts` for color.
@@ -179,21 +207,11 @@ Opaque values such as session paths remain separate from bounded display labels.
 ### Adding a surface
 
 1. Decide what it shows in a pure module that takes facts and a `TuiPage` and returns rows and sizes, as `src/tui/home.ts` does. Test it at the edge sizes there.
-2. Draw it in a class that owns its renderables under one `root` and reports choices through a callback, as `src/tui/host/home-screen.ts` does. Mount the root in `createTuiShell` and let `HostView.showSurface` decide when it is up.
+2. Draw it in a class that owns its renderables under one `root` and reports choices through a callback, as `src/tui/host/home-screen.ts` does. Where one page follows another, `show` a page and wait for what is done with it, as `src/tui/host/flows/codebase-session.ts` does; then the way back is the way the learner came. Mount the root in `createTuiShell` and let `HostView.showSurface` decide when it is up.
 3. Put what its choices do in a module under `src/tui/host/flows/`, and its command in `TUI_COMMANDS`; the palette, the slash command, and Tab completion follow from that.
 4. Give it a story in `textbook/`.
 
 A flow that only asks needs none of this: hand `presentSelect` its rows, or `chooseSeveral` in `src/tui/host/flows/common.ts` its options. A new tool gets its phase and its words in `src/tui/activity.ts`, and something new worth celebrating goes in `src/tui/celebration.ts`.
-
-## Portrait assets
-
-The following original generated artwork is stored with the landing-page assets:
-
-- `web/public/avatars/keatingbot-newsprint.avif` — a style-preserving interpretation of the canonical `web/public/brand/mascot-head-v2.png`; the cream CRT housing, green screen, black bezel, side pods, and single antenna remain the identity anchors.
-- `web/public/avatars/learner-newsprint.avif` — an original fictional learner portrait.
-- `web/public/avatars/tutor-newsprint.avif` — an original fictional tutor portrait.
-
-All three were generated for Keating on 2026-08-25. They use original or project-owned reference material and contain no stock photography or real-person likeness. Setup can still reduce a learner-selected local image into a four-column by two-row Braille or ASCII avatar stored in the TUI profile (it never fetches avatar URLs), but the transcript and side panel no longer draw portraits: in a text column the glyph gutter identifies each turn more cheaply.
 
 ## Recorded proof
 
@@ -202,9 +220,9 @@ The landing-page tape deck uses two reproducible VHS recordings of the `keating 
 | Flow | Recording source | Documentation master | Landing asset |
 | --- | --- | --- | --- |
 | Messages, model picker, and complete-branch fork | `docs/tui-collaborative.tape` | `docs/assets/tui-collaborative.mp4` | `web/public/tapes/tui-collaborative.mp4` |
-| First-run tour, name, portrait from a local image, and the home screen | `docs/tui-onboarding.tape` | `docs/assets/tui-onboarding.mp4` | `web/public/tapes/tui-onboarding.mp4` |
+| First-run tour, name, and the home screen | `docs/tui-onboarding.tape` | `docs/assets/tui-onboarding.mp4` | `web/public/tapes/tui-onboarding.mp4` |
 
-The onboarding tape deliberately starts without credentials, walks through the tour, then records the real name and local-image path controls. The collaborative tape uses the loopback-only fixture in `scripts/tui-demo-provider.mjs` and `docs/fixtures/tui-demo-*.json`; it exercises the production transcript, model picker, session persistence, and fork tree without network access or operator secrets. Validate the sources with `vhs validate docs/*.tape` before recording them again.
+The onboarding tape deliberately starts without credentials, walks through the tour, then records how a name is set. The collaborative tape uses the loopback-only fixture in `scripts/tui-demo-provider.mjs` and `docs/fixtures/tui-demo-*.json`; it exercises the production transcript, model picker, session persistence, and fork tree without network access or operator secrets. Validate the sources with `vhs validate docs/*.tape` before recording them again.
 
 Without VHS, `scripts/tui-capture.py` plays a scenario against the real interface under a pseudo-terminal, with the same loopback provider and a throwaway project, and `scripts/tui-render.mjs` turns the recording into PNGs with xterm.js:
 

@@ -5,6 +5,7 @@
 import { createRequire } from "node:module";
 import type { ReactNode } from "react";
 import * as ReactWeb from "react";
+import { untilReactIsIdle } from "./react-idle";
 
 export type HostNode = { type: string; props: Record<string, any>; children: HostNode[]; text?: string; focus: () => void };
 type HostContainer = { children: HostNode[] };
@@ -98,7 +99,7 @@ function walk(target: HostNode | HostContainer, out: HostNode[] = []): HostNode[
   return out;
 }
 
-export const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 20));
+export const settle = untilReactIsIdle(reconcilerRequire.resolve("react-reconciler"));
 
 export function mountRoomUi() {
   const container: HostContainer = { children: [] };

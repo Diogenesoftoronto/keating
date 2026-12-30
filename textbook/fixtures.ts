@@ -134,6 +134,7 @@ export const returningLearner: HomeFacts = {
   dueCards: 6,
   dueTopics: ["kinetic energy", "the passé composé"],
   courses: ["Mechanics from scratch"],
+  codebases: { here: null, studied: [] },
   studied: studiedDays,
 };
 

@@ -3,6 +3,7 @@ import { CourseApiError } from "../../courses/client";
 import type { KeatingAgentRuntimeConfig } from "../agent-runtime";
 import type { BenchSessionSample, BrowserLearnerOutcome } from "../core";
 import type { WebSpeechSettings } from "../speech";
+import type { ConversationMessage } from "../storage";
 
 export interface KeatingToolsOptions {
   agentRuntime?: KeatingAgentRuntimeConfig;
@@ -22,6 +23,8 @@ export interface KeatingToolsOptions {
   runTeachingExperiment?: (options: { force?: boolean; signal?: AbortSignal }) => Promise<string>;
   /** Loads stored chat sessions so benchmarks can mine real transcripts and attribute signals to the model that taught them. */
   getSessionSamples?: () => Promise<BenchSessionSample[]>;
+  /** The messages of the running chat. A note about the learner has to quote one of theirs. */
+  getConversation?: () => readonly ConversationMessage[];
   /** A conversation about one source gets the tools that read it, and only the general tools it names. */
   source?: { tools(): AgentTool[]; keeps: readonly string[] };
 }

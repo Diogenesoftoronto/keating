@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as fc from "fast-check";
 
-import { computeTopicEngagement, buildEngagementTimeline, DEFAULT_ENGAGEMENT_POLICY, dueTopics, engagementTimelineToMarkdown, loadEngagementPolicy } from "../src/core/engagement.js";
+import { computeTopicEngagement, buildEngagementTimeline, DEFAULT_ENGAGEMENT_POLICY, dueTopics, dueTopicsToMarkdown, engagementTimelineToMarkdown, loadEngagementPolicy } from "../src/core/engagement.js";
 import type { EngagementPolicy, LearnerState } from "../src/core/types.js";
 
 const arbEngagementPolicy: fc.Arbitrary<EngagementPolicy> = fc.record({
@@ -261,6 +261,13 @@ test("a policy file that leaves settings out, or holds impossible ones, keeps th
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
-test("the timeline claims no retention where nothing was measured", () => {
-  expect(engagementTimelineToMarkdown(buildEngagementTimeline({ coveredTopics: [] }))).toContain("- **Average retention:** unknown");
+test("the timeline claims nothing where nothing is on record, and never calls an average mastery", () => {
+  const empty = engagementTimelineToMarkdown(buildEngagementTimeline({ coveredTopics: [] }));
+  expect(empty).toContain("Nothing is recorded yet.");
+  expect(empty).not.toContain("%");
+  const row = { slug: "tides", domain: "science", lastSeen: new Date(Date.now() - 20 * 86_400_000).toISOString(), masteryEstimate: 0.83, sessionCount: 1, basis: "1 quiz, 6 questions" };
+  const timeline = buildEngagementTimeline({ coveredTopics: [row] });
+  const text = engagementTimelineToMarkdown(timeline) + dueTopicsToMarkdown(timeline.topics);
+  expect(text).toContain("| 83% | 1 quiz, 6 questions | perhaps ");
+  expect(text).not.toMatch(/master|retention/i);
 });

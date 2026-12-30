@@ -45,7 +45,7 @@
 		{
 			"id": "typo",
 			"kind": "passage",
-			"section": 4,
+			"section": 3,
 			"question": {
 				"id": "typo",
 				"prompt": "You spot a typing error in a data file just as it came from a survey. What fits the advice?",
@@ -86,7 +86,7 @@
 		{
 			"id": "tidy",
 			"kind": "passage",
-			"section": 4,
+			"section": 3,
 			"question": {
 				"id": "tidy",
 				"prompt": "A table has one row for each field site and a column of bird counts for each of three years. What would tidying it do?",
@@ -123,7 +123,7 @@
 		{
 			"id": "comment-out",
 			"kind": "passage",
-			"section": 5,
+			"section": 4,
 			"question": {
 				"id": "comment-out",
 				"prompt": "To run an analysis without outliers, you turn one line of the program into a comment, and later turn it back. Why does the paper advise against this?",
@@ -160,7 +160,7 @@
 		{
 			"id": "no-license",
 			"kind": "passage",
-			"section": 6,
+			"section": 5,
 			"question": {
 				"id": "no-license",
 				"prompt": "You find a data set online with no license anywhere. May you build on it?",
@@ -197,7 +197,7 @@
 		{
 			"id": "word-files",
 			"kind": "passage",
-			"section": 8,
+			"section": 7,
 			"question": {
 				"id": "word-files",
 				"prompt": "All of these are put under version control. For which can it not show exactly what changed?",
@@ -234,7 +234,7 @@
 		{
 			"id": "two-ways",
 			"kind": "passage",
-			"section": 9,
+			"section": 8,
 			"question": {
 				"id": "two-ways",
 				"prompt": "The authors at first told everyone to write papers in plain text under version control. Why did they add online editors as a second way?",

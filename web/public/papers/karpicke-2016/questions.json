@@ -41,7 +41,7 @@
 		{
 			"id": "control",
 			"kind": "passage",
-			"section": 0,
+			"section": 1,
 			"question": {
 				"id": "control",
 				"prompt": "A teacher quizzes half a class on Monday and gives the other half nothing. On Friday the quizzed half remembers more. By the standard set here, why does this not show that retrieving helped?",
@@ -78,7 +78,7 @@
 		{
 			"id": "no-feedback",
 			"kind": "passage",
-			"section": 0,
+			"section": 1,
 			"question": {
 				"id": "no-feedback",
 				"prompt": "Feedback helps children learn, yet after the practice sheet they were shown no answers. Why did the authors leave it out?",
@@ -115,7 +115,7 @@
 		{
 			"id": "swap",
 			"kind": "passage",
-			"section": 1,
+			"section": 2,
 			"question": {
 				"id": "swap",
 				"prompt": "The words that one child completed from stems, another child saw written out in full. What explanation of a gain does this swap rule out?",
@@ -152,7 +152,7 @@
 		{
 			"id": "readers",
 			"kind": "passage",
-			"section": 2,
+			"section": 3,
 			"question": {
 				"id": "readers",
 				"prompt": "In Experiment 1, better readers scored higher on the final test. How can the authors still say that the gain from practice did not depend on reading?",
@@ -193,7 +193,7 @@
 		{
 			"id": "new-words",
 			"kind": "passage",
-			"section": 1,
+			"section": 2,
 			"question": {
 				"id": "new-words",
 				"prompt": "The recognition test mixed in 12 words that had never been studied. What could not be told apart without them?",

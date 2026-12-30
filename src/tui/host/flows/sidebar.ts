@@ -21,6 +21,7 @@ export const SIDEBAR_NAVIGATION: readonly SacredSidebarNavigationItem[] = [
   { id: "model", label: "Model", hint: ":m" },
   { id: "library", label: "Library", hint: ":l" },
   { id: "courses", label: "Courses", hint: ":o" },
+  { id: "codebase", label: "Codebase", hint: ":g" },
   { id: "review", label: "Review" },
   { id: "setup", label: "Profile" },
 ];

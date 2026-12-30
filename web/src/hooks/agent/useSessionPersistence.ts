@@ -11,13 +11,13 @@
 import { useCallback, useEffect, useRef, type MutableRefObject } from "react";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import type { FlueConversation } from "../../keating/flue/conversation";
+import { chatWasDeleted } from "../../keating/flue/persistence";
 import { savedNativePageRefs } from "../../keating/openui/native-page-evidence";
 import { diagnosticConversationId, openUIDiagnosticStore } from "../../keating/openui/turn-diagnostics";
 import { keatingLifecycle } from "../../keating/lifecycle";
 import { detectTopicCategoryShift } from "../../keating/topic-shift-hook";
 import { getProviderApiKey } from "../../lib/provider-models";
 import { useKeatingAgentStore } from "../../stores/keating-agent-store";
-import type { SessionData } from "../../types/session";
 import { keatingStorage, sessions, updateSessionTitle } from "../keating-storage";
 import { SessionSaveQueue, SessionSnapshotTracker } from "../session-switch";
 import { messagesForSessionSnapshot } from "../session-recovery";
@@ -84,25 +84,23 @@ export function useSessionPersistence(refs: AgentHostRefs): SessionPersistence {
           agent.context.streamingMessage,
         );
         const messages = snapshot.messages;
-        const existing = (await sessions.loadSession(
-          sessionId,
-        )) as SessionData | null;
-        const record = buildSessionSnapshotRecord({
-          documentId: refs.document?.id,
-          home: refs.document?.home,
-          sessionId,
-          createdAt,
-          now,
-          model,
-          thinkingLevel,
-          messages,
-          existing,
-          ancestry,
-        });
-
         const isOnScreen = () => sessionId === refs.sessionIdRef.current;
+        let record!: ReturnType<typeof buildSessionSnapshotRecord>;
         try {
-          await sessions.save(record.data, record.metadata);
+          // Another tab, or another device, deleted this chat. It stays deleted.
+          if (sessionSnapshotsRef.current.wasSaved(agent) && !(await sessions.has(sessionId)) && await chatWasDeleted(sessionId)) return;
+          await sessions.update(sessionId, (existing) => record = buildSessionSnapshotRecord({
+            documentId: refs.document?.id,
+            home: refs.document?.home,
+            sessionId,
+            createdAt,
+            now,
+            model,
+            thinkingLevel,
+            messages,
+            existing,
+            ancestry,
+          }));
         } catch (error) {
           if (isOnScreen()) useKeatingAgentStore.getState().setChatSaveFailed(true);
           throw error;

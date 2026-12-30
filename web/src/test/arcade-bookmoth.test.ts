@@ -49,6 +49,31 @@ describe("What the moth can eat", () => {
     expect(cards[0].cue).toBe("____ pulls the chromatids apart.");
   });
 
+  test("a word and its meaning are not dealt again when a question has asked them either way round", () => {
+    const cards = mothCards(content([
+      { type: "choice", id: "q", skill: "recall", kind: "meaning", prompt: "What does *hola* mean?", answer: "hello", distractors: ["goodbye"] },
+      { type: "choice", id: "r", skill: "recall", kind: "meaning", prompt: "How do you say “please”?", answer: "*por favor*", distractors: ["*hola*"] },
+      { type: "pair", id: "a", skill: "recall", cue: "*hola*", answer: "hello" },
+      { type: "pair", id: "b", skill: "recall", cue: "*por favor*", answer: "please" },
+      { type: "pair", id: "c", skill: "recall", cue: "*gracias*", answer: "thank you" },
+    ]));
+    expect(cards.map(card => card.itemId)).toEqual(["q", "r", "c"]);
+  });
+
+  test("a slip does not show by its capital or its bold that it opens a line, and a name keeps its capital", () => {
+    const cloze = (id: string, prompt: string, answer: string, distractors: string[]): GameItem => ({ type: "choice", id, skill: "recall", kind: "cloze", prompt: `Fill in: “${prompt}”`, answer, distractors });
+    const lesson = content([
+      cloze("a", "____ lines the chromosomes up in the middle.", "**Metaphase**", ["**Prophase**", "Interphase"]),
+      cloze("b", "After ____ the nuclei form.", "metaphase", ["prophase"]),
+      cloze("c", "____ blamed German ambition.", "Fritz Fischer", ["Nationalism"]),
+      cloze("d", "It was ____ that grew in the Balkans.", "nationalism", ["militarism"]),
+    ]);
+    const cards = mothCards(lesson);
+    expect(cards[0]).toMatchObject({ answer: "**Metaphase**", slip: "metaphase", decoys: ["prophase", "interphase"] });
+    expect(cards[2].slip).toBeUndefined();
+    expect(cards[2]).toMatchObject({ answer: "Fritz Fischer", decoys: ["nationalism"] });
+  });
+
   test("using an idea somewhere new weighs three times a word recalled", () => {
     const weights = new Map(mothCards(leaf).map(card => [card.skill, card.weight]));
     expect(weights.get("recall")).toBe(1);

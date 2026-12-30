@@ -141,10 +141,9 @@ function CourseLibrary({ account }: { account: CoursesAccount }) {
   return (
     <>
       <AppBar
-        className="cw-bar"
-        start={<img className="courses-wordmark" src="/brand/logo-lockup-compact.avif" alt="Keating" />}
+        isSection
+        className="cw-bar k-rows"
         title="Courses"
-        back={{ label: "Chat", to: "/chat" }}
         subtitle={
           account.mode === "hosted"
             ? "Account workspace"
@@ -255,10 +254,18 @@ function CourseLibrary({ account }: { account: CoursesAccount }) {
           )
         )}
         <footer data-glyph-host className="cw-row cw-library-footer">
-          <KeatingGlyph name="book" /> Just one paper or topic?
-          <ButtonLink variant="ghost" to="/learn">
-            Study it at your own pace
-          </ButtonLink>
+          <span>
+            <KeatingGlyph name="book" /> Just one paper or topic?
+            <ButtonLink variant="ghost" to="/learn">
+              Study it at your own pace
+            </ButtonLink>
+          </span>
+          <span>
+            A whole repository?
+            <ButtonLink variant="ghost" to="/code">
+              Learn its code
+            </ButtonLink>
+          </span>
           <small>Courses keep lessons, sources, notes, cards and teacher review together</small>
         </footer>
       </main>
@@ -278,7 +285,7 @@ export function Courses() {
         <CourseLibrary account={access.account} />
       ) : (
         <>
-          <AppBar title="Courses" back={{ label: "Chat", to: "/chat" }} />
+          <AppBar isSection title="Courses" />
           <CoursesAccessGate state={access} onRetry={retry} />
         </>
       )}

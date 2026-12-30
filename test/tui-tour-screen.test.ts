@@ -80,7 +80,7 @@ describe("tour screen", () => {
   test("at 60 columns the last page still names every way on", async () => {
     const { show, screen } = await mountTour({ width: 60, height: 24, moving: false });
     show(PAGES.length - 1);
-    expect((await screen()).join("\n")).toContain("Space name and portrait   ← back   Esc start asking");
+    expect((await screen()).join("\n")).toContain("Space your name   ← back   Esc start asking");
   });
 
   test("the mark swings to a new angle with every page, stands square on the last, and then keeps no timer", async () => {

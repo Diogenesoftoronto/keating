@@ -6,11 +6,12 @@
  *           lie over both, and stand clear of the panel
  *   desk    holds the page
  *   page    one column every surface spans, hung from the edges in `../page.ts`:
- *           header, then one of tour, home or workspace, then composer, status;
+ *           header, then one of tour, home, codebase or workspace, then composer,
+ *           status;
  *           celebrations play on a layer over all but the header
  *
- * To add a surface that fills the page (a course, a codebase to study), build it
- * the way `home-screen.ts` is built: a class that owns its renderables under one
+ * To add a surface that fills the page, build it the way `home-screen.ts` or, for
+ * one page after another, `codebase-screen.ts` is built: a class that owns its renderables under one
  * `root`, lays itself out from a `TuiPage`, and reports choices through a
  * callback. Mount its root here beside `home`, let `HostView.showSurface` decide
  * when it is up, and put what its choices do in a flow under `flows/`. Start a
@@ -23,6 +24,7 @@ import { CelebrationLayer } from "../celebration-layer.js";
 import type { MotionScheduler } from "../motion/scheduler.js";
 import { PAGE_MARGIN } from "../page.js";
 import { SacredTranscriptRenderable } from "../sacred-transcript.js";
+import { CodebaseScreen } from "./codebase-screen.js";
 import { createComposerFrame, type ComposerFrame } from "./composer-frame.js";
 import { HomeScreen } from "./home-screen.js";
 import { BelowMark, ScrollPane } from "./scroll-pane.js";
@@ -36,6 +38,7 @@ export interface TuiShell extends ComposerFrame {
   header: TextRenderable;
   tour: TourScreen;
   home: HomeScreen;
+  codebase: CodebaseScreen;
   workspace: BoxRenderable;
   scroll: ScrollPane;
   below: BelowMark;
@@ -58,6 +61,7 @@ export function createTuiShell(renderer: CliRenderer, theme: TuiTheme, motion: M
   const header = new TextRenderable(renderer, { id: `${id}-header`, content: "", height: 1, width: "100%", flexShrink: 0, wrapMode: "none" });
   const tour = new TourScreen(renderer, { theme, motion });
   const home = new HomeScreen(renderer, { theme, motion });
+  const codebase = new CodebaseScreen(renderer, theme);
 
   const workspace = new BoxRenderable(renderer, {
     // Sized by what the page leaves over, never by how long the conversation is.
@@ -92,10 +96,10 @@ export function createTuiShell(renderer: CliRenderer, theme: TuiTheme, motion: M
   scroll.add(transcript);
   workspace.add(scroll);
   workspace.add(below);
-  for (const part of [header, tour.root, home.root, workspace, composerFrame.composer, status, celebration]) page.add(part);
+  for (const part of [header, tour.root, home.root, codebase.root, workspace, composerFrame.composer, status, celebration]) page.add(part);
   desk.add(page);
   shell.add(desk);
   renderer.root.add(shell);
 
-  return { shell, desk, page, header, tour, home, workspace, scroll, below, transcript, ...composerFrame, status, celebration };
+  return { shell, desk, page, header, tour, home, codebase, workspace, scroll, below, transcript, ...composerFrame, status, celebration };
 }

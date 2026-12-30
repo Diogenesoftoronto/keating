@@ -21,6 +21,7 @@ import {
 	parseSimulationExpression,
 } from "@keating/learner-contracts";
 import type { StorageLike } from "../event-store";
+import { lessonEntries, lessonEntriesAtHand, readLessonEntry, removeLessonEntries, writeLessonEntries, writeLessonEntry } from "../lesson-shelf";
 
 const SHARED_ACTION_STATE_PREFIX = "keating:openui-shared-actions:v1:";
 
@@ -82,6 +83,37 @@ export function sharedUiActionStateKey(documentId: string): string {
 	return `${SHARED_ACTION_STATE_PREFIX}${encodeURIComponent(documentId)}`;
 }
 
+/** The answers given in lessons, for a file that is taken along. */
+export const exportLessonAnswers = async (): Promise<Record<string, string>> => Object.fromEntries(await lessonEntries(SHARED_ACTION_STATE_PREFIX));
+
+/** Adds the lessons of such a file that are further along than here. The returned function takes them back. */
+export async function importLessonAnswers(entries: Record<string, string>, storage: Pick<StorageLike, "getItem" | "setItem">): Promise<() => Promise<void>> {
+	const here = await lessonEntries(SHARED_ACTION_STATE_PREFIX);
+	const revision = (key: string, raw: string | undefined) => {
+		if (raw === undefined) return -1;
+		try {
+			const state = unpackSharedUiActionState(raw);
+			return isStoredState(state) && key === sharedUiActionStateKey(state.document.id) ? state.document.revision : -1;
+		} catch { return -1; }
+	};
+	const further = new Map(Object.entries(entries).filter(([key, raw]) => typeof raw === "string" && revision(key, raw) > revision(key, here.get(key))));
+	const undo = async () => {
+		await removeLessonEntries((key) => further.has(key) && !here.has(key));
+		await writeLessonEntries(storage, new Map([...here].filter(([key]) => further.has(key))));
+	};
+	try { await writeLessonEntries(storage, further); } catch (error) { await undo(); throw error; }
+	return undo;
+}
+
+/** Which lesson an entry holds the answers of, and the chats they were sent to. */
+export function sharedUiActionEntryOwner(key: string, raw: string): { documentId: string; sessionIds: string[] } | null {
+	if (!key.startsWith(SHARED_ACTION_STATE_PREFIX)) return null;
+	try {
+		const state = unpackSharedUiActionState(raw);
+		return isStoredState(state) ? { documentId: state.document.id, sessionIds: (state.deliveries ?? []).map((delivery) => delivery.sessionId) } : null;
+	} catch { return null; }
+}
+
 export function emptySharedUiActionJournal(documentId: string): UiActionJournal {
 	return {
 		kind: UI_ACTION_JOURNAL_KIND,
@@ -98,6 +130,95 @@ function isStoredState(value: unknown): value is StoredSharedUiActionState {
 		&& validateUiDocument(candidate.document)
 		&& validateUiActionJournal(candidate.journal)
 		&& candidate.document.id === candidate.journal.documentId;
+}
+
+/** A document written as what differs from the lesson's current one. A number stands for the node at that place in it. */
+type PackedDocument = Partial<Omit<UiDocument, "nodes">> & { nodes?: (number | UiDocumentNode)[]; without?: string[] };
+interface PackedState {
+	version: 2;
+	document: UiDocument;
+	receipts: { action: UiAction; state: UiActionReceipt["state"]; createdAt: string; updatedAt: string; after?: PackedDocument; result?: UiActionResult }[];
+	deliveries: (Omit<SharedUiActionDelivery, "sourceDocument"> & { from: PackedDocument })[];
+}
+
+function completedResult(action: UiAction, resultingDocument: UiDocument): UiActionResult {
+	return {
+		schemaVersion: UI_CONTRACT_VERSION,
+		documentId: action.documentId,
+		sourceRevision: action.documentRevision,
+		actionIdempotencyKey: action.idempotencyKey,
+		status: "completed",
+		documentLifecycle: resultingDocument.lifecycle,
+		resultingDocument,
+	};
+}
+
+/**
+ * Every answer comes with the lesson as it was before and after it. Written out
+ * in full, five answers took 13,000 characters, nearly all of them repeated.
+ */
+export function packSharedUiActionState(state: StoredSharedUiActionState): string {
+	const nodes = state.document.nodes.map((node) => JSON.stringify(node));
+	const pack = (document: UiDocument): PackedDocument => {
+		const packed: Record<string, unknown> = {};
+		for (const [key, value] of Object.entries(document)) {
+			if (key !== "nodes" && stableJson(value) !== stableJson(state.document[key as keyof UiDocument])) packed[key] = value;
+		}
+		const places = document.nodes.map((node) => { const place = nodes.indexOf(JSON.stringify(node)); return place < 0 ? node : place; });
+		if (places.length !== nodes.length || places.some((place, index) => place !== index)) packed.nodes = places;
+		const without = Object.keys(state.document).filter((key) => !(key in document));
+		return { ...packed, ...(without.length ? { without } : {}) };
+	};
+	const packed: PackedState = {
+		version: 2,
+		document: state.document,
+		receipts: state.journal.receipts.map(({ action, state: status, createdAt, updatedAt, result }) => {
+			const after = result?.resultingDocument;
+			const usual = after && stableJson(result) === stableJson(completedResult(action, after));
+			return { action, state: status, createdAt, updatedAt, ...(usual ? { after: pack(after) } : result ? { result } : {}) };
+		}),
+		deliveries: state.deliveries.map(({ sourceDocument, ...delivery }) => ({ ...delivery, from: pack(sourceDocument) })),
+	};
+	return JSON.stringify(packed);
+}
+
+/** The stored form of a lesson, in whichever version it was written. The caller still has to validate it. */
+export function unpackSharedUiActionState(raw: string): unknown {
+	const stored = JSON.parse(raw) as PackedState | null;
+	if (stored?.version !== 2) return stored;
+	const { document } = stored;
+	const unpack = ({ nodes, without, ...rest }: PackedDocument): UiDocument => {
+		const full = { ...document, ...rest, nodes: nodes ? nodes.map((node) => typeof node === "number" ? document.nodes[node]! : node) : document.nodes };
+		for (const key of without ?? []) delete (full as Record<string, unknown>)[key];
+		return structuredClone(full);
+	};
+	return {
+		version: 1,
+		document,
+		journal: {
+			...emptySharedUiActionJournal(document.id),
+			receipts: stored.receipts.map(({ action, after, result, ...receipt }) => ({
+				schemaVersion: UI_CONTRACT_VERSION,
+				action,
+				actionFingerprint: canonicalUiAction(action),
+				...receipt,
+				...(after ? { result: completedResult(action, unpack(after)) } : result ? { result } : {}),
+			})),
+		},
+		deliveries: stored.deliveries.map(({ from, ...delivery }) => ({ ...delivery, sourceDocument: unpack(from) })),
+	} satisfies StoredSharedUiActionState;
+}
+
+/** Shortens lessons that earlier versions wrote out in full. Anything it would not give back exactly stays as it is. */
+export function rewriteSharedUiActionEntry(key: string, raw: string): string {
+	if (!key.startsWith(SHARED_ACTION_STATE_PREFIX) || raw.startsWith('{"version":2')) return raw;
+	try {
+		const state: unknown = JSON.parse(raw);
+		if (!isStoredState(state)) return raw;
+		const full = { ...state, deliveries: state.deliveries ?? [] };
+		const packed = packSharedUiActionState(full);
+		return stableJson(unpackSharedUiActionState(packed)) === stableJson(full) ? packed : raw;
+	} catch { return raw; }
 }
 
 function remapActionDocumentId(action: UiAction, documentId: string): UiAction {
@@ -154,6 +275,38 @@ function remapStoredStateDocumentId(
 	return isStoredState(migrated) ? migrated : null;
 }
 
+/** The id the tutor gave a lesson, without the part that says which message it came in. */
+const declaredLessonId = (documentId: string) => /^openui-[0-9a-z]+(.*)$/.exec(documentId)?.[1] ?? null;
+
+/** Lessons the page has shown. Their answers belong to them, not to a second lesson that asks the same. */
+const shownLessons = new Set<string>();
+
+/** What a lesson asks and says, whichever message it came in and whenever it was built. */
+const lessonContent = ({ id: _id, createdAt: _createdAt, updatedAt: _updatedAt, ...content }: UiDocument) => stableJson(content);
+
+/**
+ * Until December 2026 answers given in the visit in which the tutor wrote a lesson were kept under an id that no
+ * later visit could work out again. This finds them by the chat they were sent to and the lesson they answer.
+ */
+function strandedLessonState(sourceDocument: UiDocument, sessionId: string): StoredSharedUiActionState | null {
+	const declared = declaredLessonId(sourceDocument.id);
+	if (declared === null) return null;
+	const found: StoredSharedUiActionState[] = [];
+	for (const [key, raw] of lessonEntriesAtHand(SHARED_ACTION_STATE_PREFIX)) {
+		if (!raw.includes(sessionId) || !key.endsWith(encodeURIComponent(declared))) continue;
+		try {
+			const state = unpackSharedUiActionState(raw);
+			if (isStoredState(state) && declaredLessonId(state.document.id) === declared && state.deliveries?.some((delivery) => delivery.sessionId === sessionId)) found.push(state);
+		} catch { /* Another entry may still be readable. */ }
+	}
+	// An entry and its copy under a lasting id hold the same first answer: that lesson has its answers already.
+	const first = (state: StoredSharedUiActionState) => state.journal.receipts[0]?.createdAt;
+	const content = lessonContent(sourceDocument);
+	const lost = found.filter((state) => !shownLessons.has(state.document.id) && found.filter((other) => first(other) === first(state)).length === 1
+		&& state.deliveries[0] && lessonContent(state.deliveries[0].sourceDocument) === content);
+	return lost.sort((left, right) => right.document.revision - left.document.revision)[0] ?? null;
+}
+
 /**
  * Load only a strictly validated result newer than the message snapshot. A
  * same-revision content mismatch means the model supplied a competing snapshot,
@@ -163,6 +316,7 @@ export function loadSharedUiActionState(
 	storage: Pick<StorageLike, "getItem"> & Partial<Pick<StorageLike, "setItem">> | null,
 	sourceDocument: UiDocument,
 	legacyDocumentIds: readonly string[] = [],
+	sessionId?: string,
 ): StoredSharedUiActionState {
 	const fallback = {
 		version: 1 as const,
@@ -171,13 +325,14 @@ export function loadSharedUiActionState(
 		deliveries: [],
 	};
 	if (!storage || !validateUiDocument(sourceDocument)) return fallback;
+	if (sessionId) shownLessons.add(sourceDocument.id);
 	try {
 		const currentKey = sharedUiActionStateKey(sourceDocument.id);
 		for (const candidateId of [sourceDocument.id, ...legacyDocumentIds]) {
 			const key = sharedUiActionStateKey(candidateId);
-			const raw = storage.getItem(key);
+			const raw = readLessonEntry(storage, key);
 			if (!raw) continue;
-			const parsed: unknown = JSON.parse(raw);
+			const parsed = unpackSharedUiActionState(raw);
 			if (!isStoredState(parsed) || parsed.document.id !== candidateId) continue;
 			const candidate = candidateId === sourceDocument.id
 				? { ...parsed, deliveries: parsed.deliveries ?? [] }
@@ -188,9 +343,15 @@ export function loadSharedUiActionState(
 					&& stableJson(candidate.document) === stableJson(sourceDocument));
 			if (!accepted) continue;
 			if (key !== currentKey && storage.setItem) {
-				storage.setItem(currentKey, JSON.stringify(candidate));
+				writeLessonEntry({ setItem: storage.setItem.bind(storage) }, currentKey, packSharedUiActionState(candidate));
 			}
 			return structuredClone(candidate);
+		}
+		const stranded = sessionId ? strandedLessonState(sourceDocument, sessionId) : null;
+		const recovered = stranded && remapStoredStateDocumentId(stranded, sourceDocument.id);
+		if (recovered) {
+			if (storage.setItem) writeLessonEntry({ setItem: storage.setItem.bind(storage) }, currentKey, packSharedUiActionState(recovered));
+			return structuredClone(recovered);
 		}
 		return fallback;
 	} catch {
@@ -310,15 +471,7 @@ export function dispatchSharedUiAction(
 	}
 
 	const resultingDocument = completedDocument(currentDocument, action, now);
-	const result: UiActionResult = {
-		schemaVersion: UI_CONTRACT_VERSION,
-		documentId: action.documentId,
-		sourceRevision: action.documentRevision,
-		actionIdempotencyKey: action.idempotencyKey,
-		status: "completed",
-		documentLifecycle: resultingDocument.lifecycle,
-		resultingDocument,
-	};
+	const result = completedResult(action, resultingDocument);
 	if (!validateUiActionResult(result)) throw new Error("The OpenUI completion result is invalid.");
 	const receipt: UiActionReceipt = {
 		schemaVersion: UI_CONTRACT_VERSION,
@@ -349,7 +502,7 @@ export function dispatchSharedUiAction(
 			}]
 			: state.deliveries,
 	};
-	storage.setItem(sharedUiActionStateKey(sourceDocument.id), JSON.stringify(next));
+	writeLessonEntry(storage, sharedUiActionStateKey(sourceDocument.id), packSharedUiActionState(next));
 	return {
 		action: structuredClone(action),
 		sourceDocument: structuredClone(currentDocument),
@@ -374,7 +527,7 @@ export function acknowledgeSharedUiActionDelivery(
 	const deliveries = state.deliveries.map((delivery, deliveryIndex) => deliveryIndex === index
 		? { ...delivery, state: "acknowledged" as const, acknowledgedAt: now }
 		: delivery);
-	storage.setItem(sharedUiActionStateKey(sourceDocument.id), JSON.stringify({ ...state, deliveries }));
+	writeLessonEntry(storage, sharedUiActionStateKey(sourceDocument.id), packSharedUiActionState({ ...state, deliveries }));
 	return true;
 }
 

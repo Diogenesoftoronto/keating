@@ -5,6 +5,7 @@ import { MapLevel } from "../components/codebase/atlas/MapLevel";
 import { Reel } from "../components/codebase/atlas/Reel";
 import { heatColour } from "../components/codebase/atlas/shade";
 import { DeskProvider, type CodebaseDesk } from "../components/codebase/desk";
+import { Now } from "../components/codebase/story/Now";
 import { PartStory, StandingOut } from "../components/codebase/story/PartStory";
 import { Timeline } from "../components/codebase/story/Timeline";
 import { busiestOn, heatOf, scaleOf, stretchName, warmth } from "../keating/codebase/heat";
@@ -161,6 +162,12 @@ describe("the story of one part", () => {
 
 	test("the whole repository names the parts that stand out", () => {
 		expect(text(renderToStaticMarkup(<DeskProvider value={desk(STORY)}><StandingOut /></DeskProvider>))).toContain("Changed ten times in the last three months");
+	});
+
+	test("the files at the top of a repository are called by a name, not by a dot", () => {
+		const top: CodebaseStory = { ...STORY, direction: { ...STORY.direction, parts: [{ ...STORY.direction.parts[0]!, module: "." }] } };
+		expect(text(renderToStaticMarkup(<DeskProvider value={desk(top)}><StandingOut /></DeskProvider>))).toContain("The top folder");
+		expect(text(renderToStaticMarkup(<DeskProvider value={desk(top)}><Now /></DeskProvider>))).toContain("The top folder");
 	});
 });
 
