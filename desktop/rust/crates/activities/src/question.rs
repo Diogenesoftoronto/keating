@@ -177,9 +177,15 @@ impl QuestionView {
         self.draft.is_ready(&self.question)
     }
 
-    /// Takes the keyboard, so that a letter chooses and Enter goes on.
+    /// Takes the keyboard. Where the learner writes, the field has it; elsewhere a letter chooses and Enter goes on.
     pub(crate) fn focus(&self, window: &mut Window, cx: &mut Context<Self>) {
-        window.focus(&self.focus, cx);
+        let is_written = matches!(self.draft.answer(&self.question), Answer::Text { .. });
+        let field = match (&self.words, self.gaps.first()) {
+            _ if self.is_locked => None,
+            (Some(words), _) if is_written => Some(words.focus_handle(cx)),
+            (_, gap) => gap.map(|gap| gap.focus_handle(cx)),
+        };
+        window.focus(field.as_ref().unwrap_or(&self.focus), cx);
     }
 
     pub(crate) fn has_focus(&self, window: &Window, cx: &App) -> bool {

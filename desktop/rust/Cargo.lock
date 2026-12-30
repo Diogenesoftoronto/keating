@@ -4305,6 +4305,7 @@ dependencies = [
  "gpui-kit",
  "keating-activities",
  "keating-contracts",
+ "keating-core",
  "keating-frame",
  "keating-kit",
  "serde_json",
@@ -4420,6 +4421,7 @@ name = "keating-kit"
 version = "0.0.0"
 dependencies = [
  "gpui-kit",
+ "image",
  "keating-cases",
  "keating-contracts",
  "ratex-katex-fonts",
