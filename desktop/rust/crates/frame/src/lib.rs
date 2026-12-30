@@ -21,6 +21,7 @@
 //! `keating_frame::stage` opens it in a test, without a window.
 
 mod clock;
+pub mod files;
 mod keating;
 pub mod keys;
 mod lesson;
