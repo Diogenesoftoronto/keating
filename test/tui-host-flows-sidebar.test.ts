@@ -27,7 +27,7 @@ async function mountSidebar(options: Parameters<typeof createFlowHarness>[0] = {
 describe("side panel wiring", () => {
   test("navigation exposes the documented leader hints", () => {
     expect(SIDEBAR_NAVIGATION.map((item) => [item.id, item.hint])).toEqual([
-      ["commands", ":p"], ["new-session", ":n"], ["model", ":m"], ["library", ":l"], ["courses", ":o"], ["review", undefined], ["setup", undefined],
+      ["commands", ":p"], ["new-session", ":n"], ["model", ":m"], ["library", ":l"], ["courses", ":o"], ["codebase", ":g"], ["review", undefined], ["setup", undefined],
     ]);
   });
 

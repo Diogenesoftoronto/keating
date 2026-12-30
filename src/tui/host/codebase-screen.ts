@@ -172,7 +172,7 @@ export class CodebaseScreen {
     const numbered = page.rows[0]?.lead?.trim() === "1";
     return [
       ...(page.rows.length ? ["↵ choose", ...(page.rows.length > 1 ? [numbered ? "↑/↓ or its number" : "↑/↓ move"] : [])] : []),
-      ...(this.pane.lines.total > this.pane.lines.visible || this.overflows ? ["PgUp/PgDn read"] : []),
+      ...(this.overflows ? ["PgUp/PgDn read"] : []),
       ...(page.sides ? [page.sides.back && page.sides.ahead ? "←/→ step" : page.sides.ahead ? "→ next" : `← ${page.sides.undoes ?? "step back"}`] : []),
       `esc ${page.leave ?? "back"}`,
     ];
