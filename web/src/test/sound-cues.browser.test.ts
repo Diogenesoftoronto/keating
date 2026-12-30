@@ -64,8 +64,9 @@ describe("what reaches the speakers", () => {
 		expect(Math.min(...of("learning"))).toBeGreaterThan(Math.max(...of("interface")));
 		expect(Math.max(...of("learning"))).toBeGreaterThanOrEqual(Math.max(...cues.map((cue) => cue.loudness)));
 		// What answers a press is heard while the finger is still on it, though a flicked card rustles for a quarter of a second first.
-		const begins = Object.fromEntries(cues.map((cue) => [cue.id, cue.begins]));
-		expect(PRESSED.filter((id) => begins[id] > 25 || begins[id] < 0)).toEqual([]);
+		const pressed = cues.filter(({ id }) => PRESSED.includes(id));
+		expect(new Set(pressed.map(({ id }) => id)).size).toBe(PRESSED.length);
+		expect(pressed.filter(({ begins }) => begins > 25 || begins < 0).map(({ id, take, begins }) => ({ id, take, begins }))).toEqual([]);
 		expect(errors).toEqual([]);
 	}, 60_000);
 	test("a pile-up at full volume does not clip", async () => {

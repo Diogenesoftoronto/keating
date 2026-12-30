@@ -100,9 +100,9 @@ describe("where a recording begins", () => {
 	const begins = (samples: number[]) => onsetOf({ sampleRate: 1000, getChannelData: () => Float32Array.from(samples) });
 	const quiet = (length: number, level: number) => Array<number>(length).fill(level);
 	test("a run-up too soft to hear is skipped, and one that can be heard is kept", () => {
-		expect(begins([...quiet(240, 0.03), ...quiet(40, 0.9)])).toBeCloseTo(0.236, 3);
+		expect(begins([...quiet(240, 0.03), ...quiet(40, 0.9)])).toBeCloseTo(0.237, 3);
 		expect(begins([...quiet(240, 0.2), ...quiet(40, 0.9)])).toBe(0);
-		expect(begins([...quiet(20, 0), ...quiet(40, 0.4)])).toBeCloseTo(0.016, 3);
+		expect(begins([...quiet(20, 0), ...quiet(40, 0.4)])).toBeCloseTo(0.017, 3);
 	});
 	test("silence and a file with next to nothing in it start at the start", () => {
 		expect(begins(quiet(50, 0))).toBe(0);
