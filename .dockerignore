@@ -46,3 +46,4 @@ desktop/*
 !desktop/src/
 desktop/src/*
 !desktop/src/navigation.ts
+!desktop/src/security.ts

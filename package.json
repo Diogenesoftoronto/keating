@@ -40,7 +40,8 @@
     "pi/",
     "scripts/install/",
     "SYSTEM.md",
-    "web/.output/"
+    "web/.output/",
+    "!web/.output/server/node_modules/sodium-native/prebuilds/**/*.bare"
   ],
   "pi": {
     "extensions": [

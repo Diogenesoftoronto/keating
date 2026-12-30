@@ -33,7 +33,7 @@ export function stagingSourcePath(path: string): boolean {
     "src/judgement/cli-readiness.ts",
     "src/observability/types.ts",
   ].includes(path)) return true;
-  return ["Dockerfile.web", "railway.toml", ".dockerignore", "desktop/src/navigation.ts", "media.manifest.json", "scripts/media.ts"].includes(path)
+  return ["Dockerfile.web", "railway.toml", ".dockerignore", "desktop/src/navigation.ts", "desktop/src/security.ts", "media.manifest.json", "scripts/media.ts"].includes(path)
     || ["web/", "shared/", "packages/learner-contracts/", "packages/agent-runtime/", "packages/runtime-config/", "packages/p2p-core/", "spikes/flue-host/src/"].some(prefix => path.startsWith(prefix))
     || ["spikes/flue-host/package.json", "spikes/flue-host/bun.lock"].includes(path);
 }

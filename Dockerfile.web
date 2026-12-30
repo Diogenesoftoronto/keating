@@ -45,7 +45,7 @@ COPY src/judgement/calibration-artifact.ts src/judgement/cli-lesson-plan.ts \
 COPY src/observability/types.ts ./src/observability/types.ts
 COPY pi/prompts/ ./pi/prompts/
 COPY shared/ ./shared/
-COPY desktop/src/navigation.ts ./desktop/src/navigation.ts
+COPY desktop/src/navigation.ts desktop/src/security.ts ./desktop/src/
 COPY web/ ./web/
 # Media (videos, audio, large images) lives in the keating-media bucket, not git.
 # Railway forwards these service variables as build args; the pull fails the

@@ -81,6 +81,7 @@ const leaked = [...files].filter((path) =>
   path.startsWith("bin/.keating/") ||
   path.startsWith(".keating/") ||
   (appOnly && (path.startsWith("web/dist/") ||
+    path.endsWith(".bare") ||
     /^web\/\.output\/public\/(tapes|posters|reports|tutorial|downloads)\//.test(path))) ||
   path.endsWith("/.env") ||
   path.endsWith("/.env.local")
