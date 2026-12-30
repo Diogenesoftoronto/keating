@@ -27,30 +27,36 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::{
+    checkpoint::Checkpoint,
     chromium::{
-        cookies,
-        indexed_db::{self, Databases},
-        local_storage::{self, Page},
+        Unreadable, cookies,
+        indexed_db::{self, Contents},
+        local_storage,
+        v8::Js,
     },
     keys::Keys,
     learning::{Desk, KINDS, LEARNER_STATE, Learning, is_removed, name_of},
+    sessions::Sessions,
     settings::{ACTIVITIES, Entry, Settings, place},
-    writer::{Change, Writer},
+    writer::{Change, MAX_VALUE, Writer},
 };
 
 const IMPORTS: &str = "imports";
-const DATABASE: &str = "keating-db";
+/// Goes up when this can read or place more than before. Then every page is read again.
+const VERSION: u32 = 1;
+const WORK: &str = "keating-db";
+const CHATS: &str = "keating-flue-runtime-v1";
 /// The cookies by which the local server knows the learner's courses.
 const COOKIES: [&str; 2] = ["keating_course_account", "keating_course_session"];
 
 /// What was taken over.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Imported {
-    /// How many starts of the Electron app had something new.
-    pub pages: usize,
     pub records: usize,
     pub settings: usize,
-    /// Entries that nobody could read. They are still where they were.
+    /// Conversations that Electron had not saved to their end.
+    pub conversations: usize,
+    /// Entries and databases that nobody could read. They are still where they were.
     pub unreadable: usize,
 }
 
@@ -67,12 +73,13 @@ struct Seen {
 }
 
 /// The storage of one address.
-struct Found {
+struct Page {
     /// `127.0.0.1_43117`, the way both kinds of storage can name it.
     address: String,
+    /// The name of its databases, when it has any.
+    origin: Option<String>,
     state: String,
     changed_at: i64,
-    databases: Databases,
     texts: BTreeMap<String, String>,
 }
 
@@ -80,6 +87,7 @@ pub(crate) struct Importer {
     /// The profile of the Electron app. It is the data folder itself.
     pub profile: PathBuf,
     pub writer: Writer,
+    pub sessions: Sessions,
     pub learning: Learning,
     pub settings: Settings,
 }
@@ -96,21 +104,12 @@ impl Importer {
         self.take_cookies(keys).await;
         let seen: Vec<Seen> = self.writer.read_all(IMPORTS).await?;
         let mut seen: HashMap<String, Seen> = seen.into_iter().map(|seen| (seen.id.clone(), seen)).collect();
-        let states = seen.iter().map(|(address, seen)| (address.clone(), seen.state.clone())).collect();
-        let profile = self.profile.clone();
-        let found = tokio::task::spawn_blocking(move || read_new(&profile, &states)).await.map_err(Failure::hidden)?;
         let mut imported = Imported::default();
-        for page in found {
+        for page in self.read(pages).await? {
             let mut seen = seen.remove(&page.address).unwrap_or_default();
-            seen.id = page.address.clone();
-            seen.state = page.state.clone();
-            seen.imported_at = crate::now_millis();
-            imported.pages += 1;
-            imported.unreadable += page.databases.values().map(|contents| contents.unreadable).sum::<usize>();
-            imported.settings += self.take_texts(&page, &mut seen).await?;
-            imported.records += self.take_records(page, &mut seen).await?;
-            // Only now: when this run ends in the middle, the next one starts this page again.
-            self.writer.write(vec![Change::put(IMPORTS, seen.id.as_str(), &seen)?]).await?;
+            if seen.state != page.state {
+                self.take(page, &mut seen, &mut imported).await?;
+            }
         }
         if imported.records > 0 {
             self.learning.rest().await;
@@ -118,23 +117,80 @@ impl Importer {
         Ok(imported)
     }
 
-    async fn take_records(&self, page: Found, seen: &mut Seen) -> Result<usize> {
-        let records = page.databases.into_iter().filter(|((database, _), _)| database == DATABASE);
-        let records: Vec<(String, Vec<Value>)> = records
-            .filter(|((_, kind), _)| KINDS.contains(&kind.as_str()))
-            .map(|((_, kind), contents)| {
-                (kind, contents.entries.into_iter().filter_map(|entry| entry.value.into_json()).collect())
-            })
-            .collect();
-        if records.is_empty() {
+    /// Reads files where that keeps nobody waiting.
+    async fn read<T: Send + 'static>(&self, read: impl FnOnce(&Path) -> T + Send + 'static) -> Result<T> {
+        let profile = self.profile.clone();
+        tokio::task::spawn_blocking(move || read(&profile)).await.map_err(Failure::hidden)
+    }
+
+    async fn take(&self, page: Page, seen: &mut Seen, imported: &mut Imported) -> Result<()> {
+        let is_wanted = |database: &str, _: &str| [WORK, CHATS].contains(&database);
+        let databases = match page.origin.clone() {
+            Some(origin) => self.read(move |profile| indexed_db::read(profile, &origin, is_wanted)).await?,
+            None => Ok(Default::default()),
+        };
+        // A file that cannot be opened now may open the next time. One that is damaged stays so.
+        let is_done = !matches!(databases, Err(Unreadable::File(_)));
+        let databases = databases.unwrap_or_else(|cause| {
+            eprintln!("keating: the databases of {} were not read: {cause}", page.address);
+            imported.unreadable += 1;
+            Default::default()
+        });
+        imported.unreadable += databases.values().map(|contents| contents.unreadable).sum::<usize>();
+        imported.settings += self.take_texts(&page, seen).await?;
+        let mut work = Vec::new();
+        for ((database, kind), contents) in databases {
+            if database == CHATS {
+                self.take_chats(contents, seen, imported).await;
+            } else if KINDS.contains(&kind.as_str()) {
+                let records = contents.entries.into_iter().filter_map(|entry| entry.value.into_json());
+                let (records, too_large): (Vec<_>, Vec<_>) =
+                    records.partition(|record| record.to_string().len() <= MAX_VALUE);
+                imported.unreadable += too_large.len();
+                work.push((kind, records));
+            }
+        }
+        imported.records += self.take_records(work, seen).await?;
+        if is_done {
+            // Only now: when this ends in the middle, the next start begins this page again.
+            (seen.id, seen.state, seen.imported_at) = (page.address, page.state, crate::now_millis());
+            self.writer.write(vec![Change::put(IMPORTS, seen.id.as_str(), &seen)?]).await?;
+        }
+        Ok(())
+    }
+
+    /// Brings back what was said after Electron could not save a conversation any more.
+    async fn take_chats(&self, chats: Contents, seen: &mut Seen, imported: &mut Imported) {
+        for entry in chats.entries {
+            let Some(id) = entry.key.text().filter(|_| entry.value.get("deleted").is_none()) else { continue };
+            let saved_at = entry.value.get("savedAt").and_then(Js::number).unwrap_or_default().to_string();
+            if seen.entries.insert(format!("{CHATS}/{id}"), saved_at.clone()) == Some(saved_at) {
+                continue;
+            }
+            let recovered = match Checkpoint::read(id, &entry.value) {
+                Some(checkpoint) => self.sessions.recover(checkpoint).await,
+                None => Err(Failure::hidden("it is not a conversation")),
+            };
+            match recovered {
+                Ok(is_new) => imported.conversations += usize::from(is_new),
+                Err(cause) => {
+                    eprintln!("keating: a conversation of the Electron app was not completed: {cause}");
+                    imported.unreadable += 1;
+                }
+            }
+        }
+    }
+
+    async fn take_records(&self, work: Vec<(String, Vec<Value>)>, seen: &mut Seen) -> Result<usize> {
+        if work.iter().all(|(_, records)| records.is_empty()) {
             return Ok(0);
         }
         self.learning
             .change(&KINDS, |desk| {
                 let mut count = 0;
-                for (kind, records) in records {
+                for (kind, records) in work {
                     for record in records {
-                        count += usize::from(take_record(desk, &kind, record, seen, &page.address));
+                        count += usize::from(take_record(desk, &kind, record, seen));
                     }
                 }
                 if count > 0 {
@@ -148,7 +204,7 @@ impl Importer {
     /// Takes over texts of the page's local storage. Of two settings the later
     /// one counts. Of the states of an activity the longer one does: a page that
     /// was opened again somewhere else begins with an empty one.
-    async fn take_texts(&self, page: &Found, seen: &mut Seen) -> Result<usize> {
+    async fn take_texts(&self, page: &Page, seen: &mut Seen) -> Result<usize> {
         let mut settings = Vec::new();
         let mut activities = Vec::new();
         for (name, text) in page.texts.iter().filter(|(name, _)| is_ours(name)) {
@@ -175,9 +231,7 @@ impl Importer {
 
     /// The local server knows the learner by a cookie. Like every key it is kept encrypted here.
     async fn take_cookies(&self, keys: &Keys) {
-        let profile = self.profile.clone();
-        let read = tokio::task::spawn_blocking(move || cookies::read(&profile, "127.0.0.1"));
-        let Ok(Ok(cookies)) = read.await else { return };
+        let Ok(Ok(cookies)) = self.read(|profile| cookies::read(profile, "127.0.0.1")).await else { return };
         for name in COOKIES {
             let id = cookie_id(name);
             if let (Some(value), Ok(None)) = (cookies.get(name), keys.get(&id).await)
@@ -195,7 +249,7 @@ pub fn cookie_id(name: &str) -> String {
 }
 
 /// Takes over one record. True when that changed something.
-fn take_record(desk: &mut Desk, kind: &str, theirs: Value, seen: &mut Seen, address: &str) -> bool {
+fn take_record(desk: &mut Desk, kind: &str, theirs: Value, seen: &mut Seen) -> bool {
     let Some(id) = name_of(kind, &theirs) else { return false };
     let (key, sum_now) = (format!("{kind}/{id}"), sum(&theirs));
     let last = seen.entries.insert(key, sum_now.clone());
@@ -219,7 +273,7 @@ fn take_record(desk: &mut Desk, kind: &str, theirs: Value, seen: &mut Seen, addr
             Merged::One(record) => record,
             Merged::Both => {
                 let mut other = theirs;
-                other["id"] = format!("{id}~{address}").into();
+                other["id"] = format!("{id}~{sum_now}").into();
                 other
             }
         },
@@ -245,48 +299,33 @@ fn is_ours(name: &str) -> bool {
         && !NOT_OURS.iter().any(|start| name.starts_with(start))
 }
 
-/// Reads the storage of every address that changed since its last import, the oldest first.
-fn read_new(profile: &Path, states: &HashMap<String, String>) -> Vec<Found> {
-    let report = |address: &str, cause: &dyn std::fmt::Display| eprintln!("keating: {address} was not read: {cause}");
+/// Every address that has something in this profile. The one that was used last is the last.
+fn pages(profile: &Path) -> Vec<Page> {
     let is_app = |origin: &str| origin.starts_with("http://127.0.0.1:") || origin.starts_with("http://localhost:");
-    let mut texts = local_storage::read(profile, is_app)
-        .inspect_err(|cause| report("the local storage", cause))
+    let mut texts: BTreeMap<String, local_storage::Page> = local_storage::read(profile, is_app)
+        .inspect_err(|cause| eprintln!("keating: the settings of the Electron app were not read: {cause}"))
         .unwrap_or_default()
         .into_iter()
         .map(|(origin, page)| (origin["http://".len()..].replace(':', "_"), page))
-        .collect::<BTreeMap<String, Page>>();
-    let stored = indexed_db::origins(profile).into_iter().filter_map(|origin| {
-        let address =
-            origin.strip_prefix("http_").filter(|address| is_app(&format!("http://{}", address.replace('_', ":"))))?;
-        Some((address.to_owned(), origin))
+        .collect();
+    let origins = indexed_db::origins(profile).into_iter().filter_map(|origin| {
+        let address = origin.strip_prefix("http_")?.to_owned();
+        is_app(&format!("http://{}", address.replace('_', ":"))).then_some((address, origin))
     });
-    let stored: BTreeMap<String, String> = stored.collect();
-    let addresses: BTreeSet<String> = texts.keys().chain(stored.keys()).cloned().collect();
-    let mut found = Vec::new();
-    for address in addresses {
-        let page = texts.remove(&address).unwrap_or_default();
-        let files =
-            stored.get(&address).map(|origin| files(&profile.join(format!("IndexedDB/{origin}.indexeddb.leveldb"))));
-        let (files, saved_at) = files.unwrap_or_default();
-        let state = text::hash(&format!("{files} {} {:?}", page.changed_at, page.texts));
-        if states.get(&address) == Some(&state) {
-            continue;
-        }
-        let databases =
-            stored.get(&address).map(|origin| indexed_db::read(profile, origin, |database, _| database == DATABASE));
-        let databases = match databases.transpose() {
-            Ok(databases) => databases.unwrap_or_default(),
-            Err(cause) => {
-                // Not remembered as seen, so the next start tries again.
-                report(&address, &cause);
-                continue;
-            }
-        };
-        let changed_at = page.changed_at.max(saved_at);
-        found.push(Found { address, state, changed_at, databases, texts: page.texts });
-    }
-    found.sort_by_key(|page| page.changed_at);
-    found
+    let mut origins: BTreeMap<String, String> = origins.collect();
+    let addresses: BTreeSet<String> = texts.keys().chain(origins.keys()).cloned().collect();
+    let mut pages: Vec<Page> = addresses
+        .into_iter()
+        .map(|address| {
+            let (origin, page) = (origins.remove(&address), texts.remove(&address).unwrap_or_default());
+            let folder = origin.as_ref().map(|origin| profile.join(format!("IndexedDB/{origin}.indexeddb.leveldb")));
+            let (files, saved_at) = folder.map(|folder| files(&folder)).unwrap_or_default();
+            let state = text::hash(&format!("{VERSION} {files} {} {:?}", page.changed_at, page.texts));
+            Page { address, origin, state, changed_at: page.changed_at.max(saved_at), texts: page.texts }
+        })
+        .collect();
+    pages.sort_by_key(|page| page.changed_at);
+    pages
 }
 
 /// The files of a folder as a text that changes with them, and when that was last.
