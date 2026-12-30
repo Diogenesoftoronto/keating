@@ -19,6 +19,7 @@ case $math in *NotoSansMath-Regular.ttf) cp "$math" "$folder/resources/fonts/" ;
 cp -r "$host" "$folder/resources/host"
 bun build "$here/reader/reader.ts" --target=node --format=esm --outfile="$folder/resources/reader/reader.js" >/dev/null
 cp -L "$node" "$folder/resources/node"
+cp "$here/../contract/models.json" "$folder/resources/models.json"
 # The tutor is the same person in every Keating app, so who it is comes from the web app's own source.
 "$node" -e '
 const { readFileSync, writeFileSync } = require("node:fs");

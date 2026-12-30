@@ -141,6 +141,7 @@ enum {
 	KW_LINES = 21,   // words are cut off after this many lines. A single line asks for its whole width, unless KW_GROWS says it takes what is left.
 	KW_LISTENS = 22, // 1 for a part in which the keys with a "?" count
 	KW_SILENT = 23,  // 1 for a part that a screen reader passes over, because its words stand elsewhere too
+	KW_WHOLE = 24,   // 1 for words on one line that are never cut off: what stands beside them makes room
 };
 enum { KW_ALL = 0, KW_START = 1, KW_CENTRE = 2, KW_END = 3 };
 void kw_set(uint32_t part, int32_t what, double number);

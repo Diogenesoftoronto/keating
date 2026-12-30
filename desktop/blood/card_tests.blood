@@ -7,7 +7,7 @@ priv fn after(ms: u64) -> Moment { Moment { at: NOON + ms, now: ms, fresh: "fres
 
 /// An app with one lesson, in which the tutor has just written this.
 priv fn lesson_with(card: str) -> App {
-    let a = App.new([], [], "", .None, .Light, [], SumFont.none(), 0)
+    let a = App.new([], [], "", "", .Light, [], SumFont.none(), 0)
     for store in STUDY_STORES { a.study.read(store, .Null, 0.0) }
     a.ready = true
     a.lessons.insert("lesson", Lesson.new("lesson", NOON))

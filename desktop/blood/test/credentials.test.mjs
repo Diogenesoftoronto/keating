@@ -26,12 +26,15 @@ step("a sign-in of the Electron app is found, and stays in its file", async () =
 	mkdirSync(dataFolder, { recursive: true, mode: 0o700 });
 	writeFileSync(vault, written, { mode: 0o600 });
 	await open();
-	await app.find("button", "Claude Sonnet Test");
+	await app.find("button", "Claude Sonnet 4.6, choose another tutor");
 	assert.equal(readFileSync(vault, "utf8"), written, "the other app finds its file as it was");
 	assert.match(inKeyring("application", "help.keating.desktop", "name", "anthropic"), new RegExp(electron.cases[1].plaintext));
 	await app.use("button", "Settings");
-	await app.use("button", "Remove the key");
-	await until("the key to be gone", async () => !(await app.words()).includes("Claude Sonnet Test"));
+	await app.use("button", "Manage Anthropic, Key saved");
+	await app.use("button", "Remove key");
+	await app.reads("Remove your key of Anthropic? Lessons with its models need another one then.");
+	await app.use("button", "Remove it");
+	await app.find("button", "Connect Anthropic, Needs a key");
 	assert.deepEqual(JSON.parse(readFileSync(vault, "utf8")).entries, {}, "what the learner removes is gone everywhere");
 	assert.equal(await app.close(), 0, app.errors());
 	await keyring.stop();
@@ -55,7 +58,8 @@ step("with a locked keyring a key lasts until the app ends, and the learner read
 	await app.focus("password text", "Your key");
 	await app.type("sk-ant-only-for-now");
 	await app.press("Return");
-	await app.reads(/Anthropic does not accept your key/);
+	await app.find("button", "Manage Anthropic, Key rejected");
+	await app.reads("The provider does not accept this key.");
 	await app.reads(/keyring is locked or missing/);
 	await photograph("key-until-closing");
 	assert.equal(dialog(), "", "nobody asks twice");

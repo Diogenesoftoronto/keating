@@ -166,7 +166,7 @@ step("a question takes the marked lines along, and the answer comes in a lesson"
 	await app.reads(/Your question stays where it is\./);
 	await app.type(key);
 	await app.press("Return");
-	await app.find("radio button", "Claude Sonnet Test");
+	await app.find("button", "Manage Anthropic, Key works");
 	await app.use("button", "Read code");
 	await app.reads(/Line 10 goes with your question\./);
 	await app.use("button", "Ask about this code");

@@ -1134,6 +1134,15 @@ static void set_least_size(Part *part, int width, int height) {
 	gtk_widget_set_size_request(part->widget, width < 0 ? old_width : width ? width : -1, height < 0 ? old_height : height ? height : -1);
 }
 
+// How words break. `lines` is 0 for as many as they need.
+static void set_lines(GtkLabel *label, int lines, gboolean whole, gboolean grows) {
+	gtk_label_set_ellipsize(label, lines && !whole ? PANGO_ELLIPSIZE_END : PANGO_ELLIPSIZE_NONE);
+	gtk_label_set_lines(label, lines ? lines : -1);
+	gtk_label_set_wrap(label, lines != 1 && !whole);
+	// A line that takes the width that is left must not ask for all the width it could use.
+	gtk_label_set_max_width_chars(label, lines == 1 && !whole && grows ? 8 : -1);
+}
+
 static void set_text(Part *part, int32_t what, int number) {
 	GtkLabel *label = GTK_LABEL(part->inside);
 	if (what == KW_ACROSS) {
@@ -1144,13 +1153,8 @@ static void set_text(Part *part, int32_t what, int number) {
 		gtk_accessible_update_property(GTK_ACCESSIBLE(part->widget), GTK_ACCESSIBLE_PROPERTY_LEVEL, number, -1);
 	} else if (what == KW_SELECTS) gtk_label_set_selectable(label, number);
 	else if (what == KW_WIDEST) gtk_label_set_max_width_chars(label, number ? number : -1);
-	else if (what == KW_LINES) {
-		gtk_label_set_ellipsize(label, number ? PANGO_ELLIPSIZE_END : PANGO_ELLIPSIZE_NONE);
-		gtk_label_set_lines(label, number ? number : -1);
-		gtk_label_set_wrap(label, number != 1);
-		// A line that takes the width that is left must not ask for all the width it could use.
-		gtk_label_set_max_width_chars(label, number == 1 && gtk_widget_get_hexpand(part->widget) ? 8 : -1);
-	}
+	else if (what == KW_LINES) set_lines(label, number, !gtk_label_get_wrap(label) && gtk_label_get_ellipsize(label) == PANGO_ELLIPSIZE_NONE, gtk_widget_get_hexpand(part->widget));
+	else if (what == KW_WHOLE) set_lines(label, MAX(gtk_label_get_lines(label), 0), number, gtk_widget_get_hexpand(part->widget));
 }
 
 void kw_set(uint32_t id, int32_t what, double number) {
@@ -1198,11 +1202,6 @@ void kw_set(uint32_t id, int32_t what, double number) {
 	}
 }
 
-void kw_focus(uint32_t id, int32_t lost) {
-	Part *part = part_of(id);
-	if (part && (!lost || homeless || !gtk_window_get_focus(window))) gtk_widget_grab_focus(gtk_widget_get_focusable(part->inside) ? part->inside : part->widget);
-}
-
 static gboolean on_seen(GtkWidget *widget, GdkFrameClock *clock, gpointer frames) {
 	// A new part has its place only after a frame has been laid out.
 	int *left = frames;
@@ -1215,6 +1214,21 @@ static gboolean on_seen(GtkWidget *widget, GdkFrameClock *clock, gpointer frames
 	GtkWidget *view = gtk_widget_get_ancestor(widget, GTK_TYPE_VIEWPORT);
 	if (view) gtk_viewport_scroll_to(GTK_VIEWPORT(view), widget, NULL);
 	return G_SOURCE_REMOVE;
+}
+
+static void show_soon(GtkWidget *widget) {
+	int *frames = g_new(int, 1);
+	*frames = 1;
+	gtk_widget_add_tick_callback(widget, on_seen, frames, g_free);
+}
+
+void kw_focus(uint32_t id, int32_t lost) {
+	Part *part = part_of(id);
+	if (!part || (lost && !homeless && gtk_window_get_focus(window))) return;
+	GtkWidget *target = gtk_widget_get_focusable(part->inside) ? part->inside : part->widget;
+	gtk_widget_grab_focus(target);
+	// A page follows the keyboard by itself, but only to a part that has its place already.
+	show_soon(target);
 }
 
 void kw_show(uint32_t id) {
@@ -1230,7 +1244,5 @@ void kw_show(uint32_t id) {
 		Part *around = g_object_get_data(G_OBJECT(at), "part");
 		if (around) around->at_end = FALSE;
 	}
-	int *frames = g_new(int, 1);
-	*frames = 1;
-	gtk_widget_add_tick_callback(part->widget, on_seen, frames, g_free);
+	show_soon(part->widget);
 }

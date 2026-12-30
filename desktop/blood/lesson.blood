@@ -168,17 +168,16 @@ pub fn Lesson.changes(l: Lesson) -> Vec<str> {
         whole.put(name, json_text(value))
         entry_.put(name, json_text(value))
     }
-    for (name, value) in l.rest { whole.put(name, value) }
+    for (name, value) in l.rest { if name != "model" { whole.put(name, value) } }
     for name in ["documentId", "home", "parentSessionId", "forkedAt", "forkedFromMessageTimestamp", "thinkingLevel", "aiGeneratedTitle", "generatedAlternative", "hiddenAlternative", "alternativeForMessageTimestamp", "responsePreference"] {
         if l.kept(name) is .Some(value) { entry_.put(name, value) }
     }
-    if l.model is .Some(model) {
-        whole.put("model", model.json())
-        entry_.put("modelProvider", json_text(model.provider))
-        entry_.put("modelId", json_text(model.id))
-        entry_.put("modelName", json_text(model.name))
-        entry_.put("modelApi", "\"${model.dialect.api()}\"")
-        entry_.put("modelReasoning", "false")
+    let model = if l.model is .Some(own) { own.kept.clone() } else { l.kept("model") ?? "" }
+    if !model.is_empty() {
+        whole.put("model", model)
+        let about = std.json.Value.parse(model) ?? .Null
+        for (name, value) in [("modelProvider", "provider"), ("modelId", "id"), ("modelName", "name"), ("modelApi", "api")] { entry_.put(name, json_text(text_at(about, value))) }
+        entry_.put("modelReasoning", "${is_on(about, "reasoning")}")
     }
     whole.put("messages", json_list([message.raw.clone() for message in l.messages]))
     let short = [message.in_short(false) for message in l.messages]

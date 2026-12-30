@@ -136,7 +136,7 @@ test "answers can be read back from a lesson" {
     }
 }
 
-priv fn some_model(dialect: Dialect) -> Model { Model { provider: "anthropic", id: "claude-x", name: "Claude X", dialect, base: "https://example.org", context: 1000, longest: 500 } }
+priv fn some_model(dialect: Dialect) -> Model { Model { provider: "anthropic", id: "claude-x", name: "Claude X", dialect, base: "https://example.org", context: 1000, longest: 500, manners: Manners {}, kept: "{}" } }
 
 /// Feeds an answer in pieces of `size` bytes.
 priv fn streamed(dialect: Dialect, text: str, size: u64) -> Draft {
@@ -261,25 +261,10 @@ test "a quiz goes to the tutor, into the lesson and back" {
 test "what a lesson had and this app does not know stays in it" {
     let text = r#"{"id":"s","title":"Named by hand","createdAt":"a","lastModified":"b","model":{"provider":"notorganic","id":"m","cost":{"tiers":[1]}},"thinkingLevel":"high","nativeSession":{"x":[1,2]},"messages":[{"role":"user","content":"old","timestamp":1,"extra":true},{"role":"custom","kind":"note"}]}"#
     let value = std.json.Value.parse(text)?
-    let .Some(lesson) = read_lesson(value, providers([])) else { return std.test.fail_msg("not read") }
+    let .Some(lesson) = read_lesson(value, []) else { return std.test.fail_msg("not read") }
     let kept = field_of(std.json.Value.parse(lesson.changes()[0])?, "value")
     assert same(kept, value, true)
     assert lesson.messages[0].text == "old" && lesson.messages[1].from == .Other
-}
-
-test "whose key it is, and what the models are" {
-    let known = providers([("ANTHROPIC_BASE_URL", "http://127.0.0.1:9/"), ("OPENAI_BASE_URL", "http://example.org"), ("GROQ_BASE_URL", "https://groq.example/v1")])
-    assert [provider_of_key(key, known) ?? "?" for key in ["sk-ant-1", "sk-or-1", "sk-proj-1", "AIzaX", "gsk_1", "xai-1", "hello"]] == ["anthropic", "openrouter", "openai", "google", "groq", "xai", "?"]
-    // A key never goes out without encryption, except to this computer itself.
-    assert [one.base.clone() for one in known if one_of(one.id, ["anthropic", "openai", "groq"])] == ["http://127.0.0.1:9", "https://groq.example/v1", "https://api.openai.com/v1"]
-    let .Some(anthropic) = find_provider(known, "anthropic") else { return std.test.fail_msg("none") }
-    let models = read_models(anthropic, "{\"data\":[{\"id\":\"claude-opus-9\",\"display_name\":\"Claude Opus 9\",\"max_tokens\":64000},{\"id\":\"claude-sonnet-9\",\"display_name\":\"Claude Sonnet 9\"},{\"id\":\"claude-sonnet-8\"}]}")
-    assert [one.id.clone() for one in models] == ["claude-sonnet-9", "claude-opus-9", "claude-sonnet-8"]
-    assert models[1].longest == LONGEST_REPLY && models[0].longest == USUAL_REPLY
-    let .Some(openai) = find_provider(known, "openai") else { return std.test.fail_msg("none") }
-    let list = read_models(openai, "{\"data\":[{\"id\":\"gpt-5\",\"created\":5},{\"id\":\"gpt-9-sol\",\"created\":9},{\"id\":\"gpt-image-2\",\"created\":10},{\"id\":\"text-embedding-3\",\"created\":3}]}")
-    assert [one.id.clone() for one in list] == ["gpt-9-sol", "gpt-5"]
-    assert read_model(std.json.Value.parse(list[0].json())?, known) == .Some(list[0].clone())
 }
 
 /// What a list of changes does, without the numbers of the parts.

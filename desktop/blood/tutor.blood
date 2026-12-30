@@ -347,11 +347,16 @@ priv fn anthropic_body(model: Model, brief: Brief, messages: Vec<std.json.Value>
     "{\"model\":${json_text(model.id)},\"max_tokens\":${model.longest},\"stream\":true,\"system\":[{\"type\":\"text\",\"text\":${json_text(brief.system)},\"cache_control\":{\"type\":\"ephemeral\"}}],\"messages\":${json_list(turns)}${if tools.is_empty() { "" } else { ",\"tools\":${json_list(tools)}" }}}"
 }
 
+/// The older of OpenAI's ways of asking, which most providers and servers have taken over.
 priv fn openai_body(model: Model, brief: Brief, messages: Vec<std.json.Value>) -> str {
     let turns: Vec<str> = ["{\"role\":\"system\",\"content\":${json_text(brief.system)}}"]
     let waiting: Vec<str> = []
+    // The words of the learner's message that came last. Some models of servers at home refuse two in a row, so the
+    // next one goes on with it.
+    let before = ""
     for message in messages {
         let role = text_at(message, "role")
+        if role != "user" { before = "" }
         if role != "toolResult" { for id in unanswered(mut waiting) { turns.push("{\"role\":\"tool\",\"tool_call_id\":${json_text(id)},\"content\":\"$NO_RESULT\"}") } }
         match role {
             "assistant" if is_whole(message) => {
@@ -387,8 +392,14 @@ priv fn openai_body(model: Model, brief: Brief, messages: Vec<std.json.Value>) -
             },
             "user" => {
                 let pictures = [part.clone() for part in parts_of(message) if text_at(part, "type") == "image"]
-                if pictures.is_empty() { turns.push("{\"role\":\"user\",\"content\":${json_text(learner_words(message))}}") } else {
-                    let parts: Vec<str> = ["{\"type\":\"text\",\"text\":${json_text(learner_words(message))}}"]
+                let words = learner_words(message)
+                if !before.is_empty() {
+                    let _ = turns.pop() ?? ""
+                    words = "$before\n\n$words"
+                }
+                before = if pictures.is_empty() { words.clone() } else { "" }
+                if pictures.is_empty() { turns.push("{\"role\":\"user\",\"content\":${json_text(words)}}") } else {
+                    let parts: Vec<str> = ["{\"type\":\"text\",\"text\":${json_text(words)}}"]
                     for one in pictures { parts.push("{\"type\":\"image_url\",\"image_url\":{\"url\":${json_text("data:${text_at(one, "mimeType")};base64,${text_at(one, "data")}")}}}") }
                     turns.push("{\"role\":\"user\",\"content\":${json_list(parts)}}")
                 }

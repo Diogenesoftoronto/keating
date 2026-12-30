@@ -19,7 +19,7 @@ export async function startLesson(folder, replies) {
 	await app.focus("password text", "Your key");
 	await app.type(KEY);
 	await app.press("Return");
-	await app.find("radio button", "Claude Sonnet Test");
+	await app.find("button", "Manage Anthropic, Key works");
 	await app.use("button", "Back to the lesson");
 	return {
 		app,

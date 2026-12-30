@@ -10,7 +10,7 @@ pub fn App.screen(a: App, painter: Painter) -> Part {
     if !a.broken.is_empty() {
         return Part { kind: .Middle, widest: 420, grows: .Both, parts: [Part { down: .Centre, ..column("gap8", [heading("Keating", "title", 1), text(a.broken, "reading soft")]) }] }
     }
-    Part { kind: .Row, parts: [a.sidebar(), match a.page { .Settings => a.settings(), .Code => a.code_page(painter), .Review => a.review_page(), .Lesson => a.lesson_page(painter) }] }
+    Part { kind: .Row, parts: [a.sidebar(), match a.page { .Settings => a.settings_page(), .Code => a.code_page(painter), .Review => a.review_page(), .Lesson => a.lesson_page(painter) }] }
 }
 
 priv fn App.sidebar(a: App) -> Part {
@@ -82,7 +82,7 @@ priv fn App.lesson_page(a: App, painter: Painter) -> Part {
 priv fn App.model_button(a: App) -> Part {
     let words: str = if a.current_model() is .Some(model) { model.name.clone() } else if a.keys.is_none() { "" } else { "Choose a tutor" }
     if words.is_empty() { return row("", []) }
-    Part { down: .Centre, ..button(words, "quiet", .OpenSettings) }
+    Part { key: "model", down: .Centre, name: "$words${if a.current_model().is_some() { ", choose another tutor" } else { "" }}", ..button(words, "quiet", if a.current_model().is_some() { .Setting { wish: .Pick } } else { .OpenSettings }) }
 }
 
 priv fn App.welcome(a: App) -> Part {
@@ -223,84 +223,4 @@ priv fn App.tutor_part(a: App, segments: Vec<Segment>, live: bool, last: bool) -
         }
     }
     if parts.is_empty() { .None } else { .Some(column("gap16", parts)) }
-}
-
-// ---- Settings ----
-
-priv fn App.settings(a: App) -> Part {
-    let parts: Vec<Part> = [
-        row("gap8", [icon_button(.Left, "Back to the lesson", "round quiet", .BackToLesson), Part { down: .Centre, ..heading("Settings", "title", 1) }]),
-        a.key_section(),
-    ]
-    let mine: Vec<Part> = []
-    for provider in a.known { if a.has_key(provider.id) { mine.push(a.provider_part(provider).with_key(provider.id)) } }
-    if !mine.is_empty() {
-        parts.push(column("gap16", [heading("Your tutor's model", "heading2", 2), column("gap16", mine)]).with_key("models"))
-    }
-    let themes: Vec<Part> = []
-    for (theme, name) in [(Theme.System, "As the system"), (Theme.Light, "Light"), (Theme.Dark, "Dark")] {
-        themes.push(chip(name, a.theme == theme, .ChooseTheme { theme }))
-    }
-    parts.push(column("gap12", [heading("Colours", "heading2", 2), Part { kind: .Wrap, look: "gap6", parts: themes }]).with_key("colours"))
-    Part { key: "settings", kind: .Scroll, grows: .Both, name: "Settings", parts: [Part { kind: .Middle, widest: 640, look: "page", parts: [column("gap24", parts)] }] }
-}
-
-priv fn App.key_section(a: App) -> Part {
-    let whose: Vec<Part> = []
-    for provider in a.known {
-        whose.push(chip(provider.name, a.key_provider == provider.id, .ForProvider { id: provider.id.clone() }).with_key(provider.id))
-    }
-    let parts: Vec<Part> = [
-        heading("Keys", "heading2", 2),
-        text("A key lets Keating ask a model in your name. You get one from its provider, who also counts what you use. Keating finds out whose key it is. Choose the provider only when it cannot.", "reading soft"),
-        Part { kind: .Wrap, look: "gap6", parts: whose },
-        row("gap8", [
-            Part { key: "key", grows: .Wide, ..field(.Secret, "Your key", "Paste a key", a.field("key"), .Write { field: "key" }) },
-            Part { off: a.field("key").trim().is_empty(), ..button("Keep it", "accent", .KeepKey) },
-        ]),
-    ]
-    if !a.key_problem.is_empty() { parts.push(text(a.key_problem, "note failed").with_key("problem")) }
-    if a.known.any({ one => one.id == a.key_provider }) {
-        if find_provider(a.known, a.key_provider) is .Some(provider) {
-            parts.push(row("", [button("Get a key from ${provider.name}", "quiet", .Browse { address: provider.page.clone() })]).with_key("page"))
-        }
-    }
-    if !a.lasting {
-        parts.push(text("Your system's keyring is locked or missing. Keating keeps your keys in memory only, and they are gone when you close it.", "note warning").with_key("lasting"))
-    }
-    column("gap12", parts).with_key("keys")
-}
-
-priv fn model_part(model: Model, chosen: bool) -> Part {
-    Part {
-        key: model.id.clone(), kind: .Radio, look: "choice", chosen, name: model.name.clone(), wish: .ChooseModel { model: model.clone() },
-        parts: [row("gap8", [Part { kind: .Row, look: "dot", down: .Centre }, line_of(model.name, "")])],
-    }
-}
-
-priv fn App.provider_part(a: App, provider: Provider) -> Part {
-    let parts: Vec<Part> = [row("gap8", [
-        Part { down: .Centre, ..heading(provider.name, "heading3", 3).growing_wide() },
-        button("Remove the key", "quiet danger", .DropKey { provider: provider.id.clone() }),
-    ])]
-    let known = a.models.lookup_str(provider.id)
-    match known {
-        .None => {
-            if a.current_model() is .Some(model) { if model.provider == provider.id { parts.push(model_part(model, true)) } }
-            parts.push(row("", [button("Show its models", "plain", .FindModels { provider: provider.id.clone() })]))
-        },
-        .Some(.Coming) => parts.push(Part { kind: .Busy, across: .Start, name: "Looking for models" }),
-        .Some(.Failed { problem }) => {
-            parts.push(text(problem, "note failed"))
-            parts.push(row("", [button("Try again", "plain", .FindModels { provider: provider.id.clone() })]))
-        },
-        .Some(.Known { models }) => {
-            let chosen = a.current_model()
-            for model in models {
-                let is_mine = chosen is .Some(mine) && mine.id == model.id && mine.provider == model.provider
-                parts.push(model_part(model, is_mine))
-            }
-        },
-    }
-    column("gap8", parts)
 }

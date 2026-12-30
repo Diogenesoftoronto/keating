@@ -81,10 +81,10 @@ const deck = (id, topic, cards, more = {}) => ({ id, topic, slug: id, title: top
 step("what is due stands in lanes, and a review goes through it with the keyboard alone", async () => {
 	const now = Date.now();
 	await withStore(process.env.APP_FOLDER, async (store) => {
-		const decks = await store.all("decks");
+		const decks = await store.all("keating-db/decks");
 		assert.deepEqual(decks.map((one) => [one.topic, one.cards.map((each) => each.srs.reps)]), [["Tides", [0, 1, 1]]]);
-		assert.equal((await store.all("card-reviews")).length, 3);
-		await store.put("decks", [
+		assert.equal((await store.all("keating-db/card-reviews")).length, 3);
+		await store.put("keating-db/decks", [
 			deck("bayes", "Bayes' rule", [
 				flashcard("prior", "What is a prior?", "What you believed **before** the evidence.", now - 3 * DAY, { srs: { lapses: 1 } }),
 				flashcard("odds", "What does this say?\n\n$$\nP(A \\mid B) = \\frac{P(B \\mid A)\\,P(A)}{P(B)}\n$$", "How evidence changes a belief.", now - 2 * HOUR),
@@ -94,7 +94,7 @@ step("what is due stands in lanes, and a review goes through it with the keyboar
 			deck("birds", "Birds of the coast", [flashcard("tern", "Sterna *paradisaea*", "Arctic tern", now - HOUR, { card: { anki: { noteGuid: "x1" } } })]),
 			deck("rivers", "Rivers", [flashcard("mouth", "What is an estuary?", "Where a river meets the sea.", now + 2 * DAY)]),
 		]);
-		await store.put("verifications", [{ id: "check", topic: "Moon phases", checklist: "1. Why do we always see the same side?\n2. What lights the dark side?", createdAt: now - 9 * DAY, completed: false }]);
+		await store.put("keating-db/verifications", [{ id: "check", topic: "Moon phases", checklist: "1. Why do we always see the same side?\n2. What lights the dark side?", createdAt: now - 9 * DAY, completed: false }]);
 	});
 	app = await lesson.again();
 	await app.use("button", "Coming up, 3 cards due");
@@ -156,7 +156,7 @@ step("the learner moves a deck to another lane, and is done with a check", async
 	await photograph("coming-up-dark");
 	assert.equal(await app.close(), 0, app.errors());
 	const kept = await withStore(process.env.APP_FOLDER, async (store) => ({
-		decks: await store.all("decks"), reviews: await store.all("card-reviews"), checks: await store.all("verifications"), learner: await store.all("learner-state"),
+		decks: await store.all("keating-db/decks"), reviews: await store.all("keating-db/card-reviews"), checks: await store.all("keating-db/verifications"), learner: await store.all("keating-db/learner-state"),
 	}));
 	const bayes = kept.decks.find((one) => one.id === "bayes");
 	assert.equal(bayes.extra, "Another app knows this.");

@@ -1,0 +1,480 @@
+/// The settings: who teaches, the learner's keys, and servers of their own. `settings_screens.blood` draws them. Every
+/// change is kept at once.
+namespace keating
+
+/// Where the app says what went wrong on this page. No lesson has this name.
+pub const SETTINGS: str = " settings"
+/// Who teaches a learner that has several keys and has chosen nobody.
+const FIRST_CHOICES: [str; 3] = ["anthropic", "openai", "google"]
+/// More models than this are nothing to read. Another word finds the rest.
+pub const MOST_MODELS: u64 = 40
+/// The row that says who teaches.
+pub const TEACHING: str = "teaching"
+const MAX_KEY: u64 = 4096
+
+/// How a key stands, or a server.
+@derive(Copy, Eq, Show)
+pub enum KeyState { Kept, Checking, Good, Refused, Unclear }
+
+/// What the page shows besides the settings themselves.
+pub struct Setup {
+    /// The row that lies open: `TEACHING`, or the name of a key.
+    row: str,
+    /// The provider or the server that the learner is asked about before it goes, by the name of its key.
+    dropping: str,
+    /// Whether those providers are listed too that few learners have.
+    all: bool,
+    /// How the keys and the servers stand that were tried since the start, with a sentence about it.
+    tried: std.Map<str, (KeyState, str)>,
+    /// What must be put right, by the field where it was written.
+    faults: std.Map<str, str>,
+    /// The server that is being added or changed.
+    form: Option<Server>,
+    /// Whether the learner came only to choose another model for a lesson.
+    brief: bool,
+    /// What came of the last change.
+    said: str,
+}
+
+pub fn Setup.new() -> Setup { Setup { row: "", dropping: "", all: false, tried: std.Map.new(), faults: std.Map.new(), form: .None, brief: false, said: "" } }
+
+/// What a learner can want on this page.
+pub enum SettingWish {
+    /// Choose another model for the lesson that is open.
+    Pick,
+    /// Open a row, or close it.
+    Row { name: str },
+    Choose { model: Model },
+    /// Keep the key that was pasted. Without a provider, Keating finds out whose it is.
+    KeepKey { provider: str },
+    TryKey { provider: str },
+    /// Ask whether it should really go.
+    Drop { key: str },
+    DropForGood { key: str },
+    KeepIt,
+    ShowAll,
+    NewServer,
+    ChangeServer { id: str },
+    /// Say what kind of server it is.
+    OfKind { kind: str },
+    KeepServer,
+    LeaveServer,
+    AskServer { id: str },
+    AddModel { server: str },
+    DropModel { server: str, model: str },
+}
+
+/// The field for the key of a provider.
+pub fn key_field(provider: str) -> str { if provider.is_empty() { "key" } else { "key:$provider" } }
+
+// ---- What the screens ask ----
+
+/// Whether a tutor can be one of its models.
+pub fn App.can_ask(a: App, provider: Provider) -> bool { if provider.server.is_some() { !provider.models.is_empty() } else { a.has_key(provider.key) } }
+
+/// How a key stands, and what is to be said about it.
+pub fn App.standing_of(a: App, key: str) -> (KeyState, str) { a.setup.tried.lookup_str(key) ?? (KeyState.Kept, "") }
+
+/// Whether one of the words in a text begins with this. The `test` in `latest` is no such word.
+priv fn begins_a_word(text: str, word: str) -> bool {
+    let (all, one) = (std.bytes.of_str(text), std.bytes.of_str(word))
+    let at: u64 = 0
+    while at < all.len() {
+        at = std.bytes.find(all, at, all.len(), one)
+        if at < all.len() && (at == 0 || (all[at - 1] < 128 && !std.text.is_ascii_alnum(all[at - 1]))) { return true }
+        at += 1
+    }
+    false
+}
+
+/// The models that can be asked and that have all these words in their names, and how many there are besides. Those
+/// in which a word begins that way come first.
+pub fn App.offered(a: App, words: str) -> (Vec<(str, Model)>, u64) {
+    let wanted = js_words(words.lower())
+    let best: Vec<(str, Model)> = []
+    let others: Vec<(str, Model)> = []
+    let count: u64 = 0
+    for provider in a.known {
+        if !a.can_ask(provider) { continue }
+        let whose = provider.name.lower()
+        for model in provider.models {
+            let names = "$whose ${model.name.lower()} ${model.id.lower()}"
+            if !wanted.all({ word => names.contains(word) }) { continue }
+            count += 1
+            if wanted.all({ word => begins_a_word(names, word) }) { if best.len() < MOST_MODELS { best.push((provider.name.clone(), model.clone())) } }
+            else if others.len() < MOST_MODELS { others.push((provider.name.clone(), model.clone())) }
+        }
+    }
+    best.append_move(others)
+    best.truncate(MOST_MODELS)
+    (best, count - best.len())
+}
+
+/// What the model of the last lesson is kept as.
+pub fn App.kept_model(a: App) -> str { if a.model is .Some(model) { model.kept.clone() } else { a.remembered.clone() } }
+
+/// A server of the learner's own.
+pub fn App.server(a: App, id: str) -> Option<Server> {
+    for one in a.known { if one.server is .Some(server) { if server.id == id { return .Some(server.clone()) } } }
+    .None
+}
+
+// ---- What a learner does ----
+
+/// Says something on the page, and to a screen reader.
+priv fn App.tell_change(mut a: App, words: str) -> Act {
+    a.setup.said = words.clone()
+    .Announce { text: words.clone() }
+}
+
+/// What was pasted and not kept is forgotten when the learner leaves.
+pub fn App.leave_settings(mut a: App) {
+    for field in a.fields.keys() { if field == "key" || field.starts_with("key:") || field == "server-key" { let _ = a.fields.remove(field) } }
+    a.setup.faults = std.Map.new()
+    a.setup.form = .None
+    a.setup.brief = false
+    a.setup.dropping = ""
+    a.setup.said = ""
+}
+
+pub fn App.on_setting_wish(mut a: App, move wish: SettingWish, moment: Moment) -> Vec<Act> {
+    a.setup.said = ""
+    match move wish {
+        .Pick => {
+            a.page = .Settings
+            a.setup.row = TEACHING.clone()
+            a.setup.brief = true
+            [.Focus { key: "model-search" }]
+        },
+        .Row { name } => {
+            a.setup.dropping = ""
+            if a.setup.row == name {
+                a.setup.row = ""
+                return []
+            }
+            a.setup.row = name.clone()
+            if name == TEACHING { return [.Focus { key: "model-search" }] }
+            // A key that Keating could not tell apart goes along to the provider that the learner opens.
+            let pasted = a.field("key").trim()
+            if !pasted.is_empty() && find_provider(a.known, name).is_some() && !a.has_key(name) {
+                a.fields.insert(key_field(name), pasted)
+                a.fields.insert("key", "")
+                let _ = a.setup.faults.remove("key")
+            }
+            if a.has_key(name) { [] } else { [.Focus { key: key_field(name) }] }
+        },
+        .Choose { model } => a.choose_model(model),
+        .KeepKey { provider } => a.keep_key(provider),
+        .TryKey { provider } => a.try_key(provider),
+        .Drop { key } => {
+            a.setup.dropping = key.clone()
+            [.Focus { key: "$key:keep" }]
+        },
+        .KeepIt => {
+            let key = a.setup.dropping.clone()
+            a.setup.dropping = ""
+            [.Focus { key: "$key:manage" }]
+        },
+        .DropForGood { key } => a.drop_key(key),
+        .ShowAll => {
+            a.setup.all = true
+            [.Focus { key: "provider-search" }]
+        },
+        .NewServer => {
+            a.fill_form(Server.new(moment.fresh, SERVER_KINDS[0].0))
+            [.Focus { key: "server-name" }]
+        },
+        .ChangeServer { id } => {
+            if a.server(id) is .Some(server) { a.fill_form(server) }
+            [.Focus { key: "server-name" }]
+        },
+        .OfKind { kind } => {
+            a.change_kind(kind)
+            []
+        },
+        .KeepServer => a.keep_server(),
+        .LeaveServer => {
+            a.setup.form = .None
+            let _ = a.fields.remove("server-key")
+            [.Focus { key: "server:new" }]
+        },
+        .AskServer { id } => if a.server(id) is .Some(server) { a.ask_server(server) } else { [] },
+        .AddModel { server } => a.add_model(server),
+        .DropModel { server, model } => {
+            let .Some(whole) = a.server(server) else { return [] }
+            whole.models.retain { one => text_at(std.json.Value.parse(one) ?? .Null, "id") != model }
+            a.put_server(whole, false)
+        },
+    }
+}
+
+/// Enter in a field of this page.
+pub fn App.on_setting_sent(mut a: App, field: str) -> Vec<Act> {
+    if field == "key" { return a.keep_key("") }
+    if field.starts_with("key:") { return a.keep_key(field[4..]) }
+    if one_of(field, ["server-name", "server-address", "server-key"]) { return a.keep_server() }
+    if field.starts_with("model-id:") { return a.add_model(field[9..]) }
+    if field == "model-search" && !a.field(field).trim().is_empty() {
+        let (found, _) = a.offered(a.field(field))
+        if !found.is_empty() { return a.choose_model(found[0].1) }
+    }
+    []
+}
+
+/// Something was written into a field of this page.
+pub fn App.on_setting_words(mut a: App, field: str) {
+    let _ = a.setup.faults.remove(if field.starts_with("server-") { "server" } else { field })
+}
+
+/// Lets a model teach: in the lesson that is open, and in new ones.
+priv fn App.choose_model(mut a: App, model: Model) -> Vec<Act> {
+    if a.lessons.lookup_str(a.open) is .Some(lesson) {
+        lesson.model = .Some(model.clone())
+        a.lessons.insert(a.open.clone(), lesson)
+    }
+    a.model = .Some(model.clone())
+    a.setup.row = ""
+    a.fields.insert("model-search", "")
+    let told = a.tell_change("${model.name} teaches from now on.")
+    if !a.setup.brief { return [.Remember, told, .Focus { key: "$TEACHING:manage" }] }
+    a.page = .Lesson
+    [.Remember, told, .Focus { key: "ask" }]
+}
+
+/// Finds a tutor for a learner who has none, among those that can be asked.
+pub fn App.choose_first(mut a: App) -> Vec<Act> {
+    if a.current_model().is_some() || !a.remembered.is_empty() { return [] }
+    let order: Vec<str> = [id.clone() for id in FIRST_CHOICES]
+    for one in a.known { order.push(one.id.clone()) }
+    for id in order {
+        let .Some(at) = find_provider(a.known, id) else { continue }
+        if !a.can_ask(a.known[at]) { continue }
+        a.model = .Some(a.known[at].models[0].clone())
+        return [.Remember]
+    }
+    []
+}
+
+// ---- Keys ----
+
+/// Keeps the key that stands in a field. It stays there until it is kept.
+priv fn App.keep_key(mut a: App, provider: str) -> Vec<Act> {
+    let field = key_field(provider)
+    let key = a.field(field).trim()
+    if key.is_empty() { return [] }
+    if js_words(key).len() != 1 || key.len() > MAX_KEY {
+        a.setup.faults.insert(field, "This does not look like a key. Copy it again from your provider.")
+        return []
+    }
+    let whose = if provider.is_empty() { provider_of_key(key) ?? "" } else { provider.clone() }
+    if find_provider(a.known, whose).is_none() {
+        a.setup.faults.insert(field, "Keating cannot tell whose key this is. Open its provider below, and the key goes along.")
+        a.setup.all = true
+        return []
+    }
+    [a.unlock(.Keep { key: whose.clone(), field }, .Set { id: whose, value: key })]
+}
+
+/// Asks a provider whether it takes the key that is kept, and which models it has.
+priv fn App.try_key(mut a: App, provider: str) -> Vec<Act> {
+    if a.standing_of(provider).0 == .Checking { return [] }
+    a.setup.tried.insert(provider.clone(), (KeyState.Checking, ""))
+    [a.unlock(.Try { provider: provider.clone() }, .Get { id: provider.clone() })]
+}
+
+/// Forgets the key of a provider, or a server with all that is kept of it.
+priv fn App.drop_key(mut a: App, key: str) -> Vec<Act> {
+    a.setup.dropping = ""
+    let _ = a.setup.tried.remove(key)
+    let .Some(at) = a.known.find_index { one => one.key == key } else { return [] }
+    let server = a.known[at].server.clone() ?? { return [a.unlock(.Drop { key: key.clone() }, .Delete { id: key.clone() }), .Focus { key: "$key:manage" }] }
+    let _ = a.known.remove(at) ?? { return [] }
+    a.setup.row = ""
+    let acts = a.change(["{\"type\":\"del\",\"store\":\"$SERVERS\",\"key\":${json_text(server.id)}}"], SETTINGS)
+    if a.has_key(key) { acts.push(a.unlock(.Drop { key: key.clone() }, .Delete { id: key.clone() })) } else { acts.append_move(a.choose_first()) }
+    acts.push(a.tell_change("${server.name} is removed."))
+    acts.push(.Focus { key: "server:new" })
+    acts
+}
+
+/// The credentials have done what the settings wanted of them.
+pub fn App.on_key_news(mut a: App, move purpose: Purpose, move answer: CredentialAnswer) -> Vec<Act> {
+    match move purpose {
+        .Look => {
+            a.keys = .Some(if move answer is .Names { ids } { ids } else { [] })
+            a.choose_first()
+        },
+        .Status => {
+            if answer is .Status { lasting } { a.lasting = lasting }
+            []
+        },
+        .Keep { key, field } => {
+            let of_server = key.starts_with("server:")
+            if answer is .Problem { message } {
+                let words = "The key could not be saved. $message"
+                if of_server { a.setup.tried.insert(key, (KeyState.Unclear, words)) } else { a.setup.faults.insert(field, "$words It is still in the field.") }
+                return []
+            }
+            a.fields.insert(field, "")
+            let keys = a.keys.clone() ?? []
+            if !keys.contains(key) { keys.push(key.clone()) }
+            a.keys = .Some(keys)
+            let _ = a.setup.tried.remove(key)
+            let acts: Vec<Act> = [a.unlock(.Status, .Status)]
+            let .Some(at) = a.known.find_index { one => one.key == key } else { return acts }
+            if a.known[at].server.clone() is .Some(server) { acts.append_move(a.ask_server(server)) } else {
+                acts.push(a.tell_change("Your key of ${a.known[at].name} is kept."))
+                acts.append_move(a.try_key(key))
+            }
+            acts.append_move(a.choose_first())
+            acts
+        },
+        .Drop { .. } => {
+            if answer is .Problem { message } { a.problems.insert(SETTINGS.clone(), "The key could not be removed. $message") }
+            [a.unlock(.Look, .Names)]
+        },
+        .Try { provider } => {
+            let (.Some(at), .Value { value: .Some(key) }) = (find_provider(a.known, provider), move answer) else {
+                a.setup.tried.insert(provider, (KeyState.Unclear, "There is no key for it any more."))
+                return [a.unlock(.Look, .Names)]
+            }
+            [.Order { order: .Try { number: a.number(), provider, probe: a.known[at].probe(key) } }]
+        },
+        .Question { server } => {
+            let .Some(whole) = a.server(server) else { return [] }
+            let kept: Option<str> = if move answer is .Value { value } { value } else { .None }
+            let key = kept ?? whole.spare_key()
+            [.Order { order: .Question { number: a.number(), server: whole, key } }]
+        },
+        .Ask { .. } => [],
+    }
+}
+
+/// A provider has said whether it takes a key. `models` are those that it has.
+pub fn App.on_tried(mut a: App, provider: str, state: KeyState, words: str, models: Vec<Model>) -> Vec<Act> {
+    if !a.has_key(provider) { return [] }
+    let .Some(at) = find_provider(a.known, provider) else { return [] }
+    a.setup.tried.insert(provider.clone(), (state, words.clone()))
+    a.known[at].learn(models)
+    // Why a key was not taken stands below its line.
+    if a.setup.row.is_empty() && (state == .Refused || state == .Unclear) { a.setup.row = provider.clone() }
+    if a.page == .Settings { [.Announce { text: "${a.known[at].name}: ${state.words()}. $words" }] } else { [] }
+}
+
+pub fn KeyState.words(s: KeyState) -> str {
+    match s { .Kept => "Key saved", .Checking => "Checking", .Good => "Key works", .Refused => "Key rejected", .Unclear => "Couldn't verify" }
+}
+
+// ---- Servers of the learner's own ----
+
+/// What a new server of this kind is called first, and where it usually is.
+priv fn usual_server(kind: str) -> (str, str) {
+    for (id, name, address) in SERVER_KINDS { if id == kind && !address.is_empty() { return (name.clone(), address.clone()) } }
+    ("", "")
+}
+
+priv fn App.fill_form(mut a: App, server: Server) {
+    a.fields.insert("server-name", if server.name.is_empty() { usual_server(server.kind).0.clone() } else { server.name.clone() })
+    a.fields.insert("server-address", server.address.clone())
+    a.fields.insert("server-key", "")
+    let _ = a.setup.faults.remove("server")
+    a.setup.form = .Some(server.clone())
+}
+
+/// Another kind brings its usual name and address, unless the learner wrote others.
+priv fn App.change_kind(mut a: App, kind: str) {
+    let form = a.setup.form.clone() ?? { return }
+    let (before, after) = (usual_server(form.kind), usual_server(kind))
+    if one_of(a.field("server-name").trim(), ["", before.0]) { a.fields.insert("server-name", after.0.clone()) }
+    if one_of(a.field("server-address").trim(), ["", before.1]) { a.fields.insert("server-address", after.1.clone()) }
+    form.kind = kind.clone()
+    a.setup.form = .Some(form)
+    let _ = a.setup.faults.remove("server")
+}
+
+/// Keeps the server in the form, and asks it which models it has.
+priv fn App.keep_server(mut a: App) -> Vec<Act> {
+    let server = a.setup.form.clone() ?? { return [] }
+    server.name = a.field("server-name").trim()
+    server.address = a.field("server-address").trim()
+    server.settle()
+    let fault = server.problem(a.known)
+    if !fault.is_empty() {
+        a.setup.faults.insert("server", fault.clone())
+        return [.Announce { text: fault }]
+    }
+    // What was found at another place says nothing about this one.
+    if a.server(server.id) is .Some(old) { if old.address != server.address || old.kind != server.kind { server.models.retain { one => is_by_hand(one) } } }
+    let (name, key) = (server.key_name(), a.field("server-key").trim())
+    a.setup.form = .None
+    a.setup.row = name.clone()
+    let acts = a.put_server(server, !key.is_empty())
+    if key.is_empty() { acts.append_move(a.ask_server(server)) } else { acts.push(a.unlock(.Keep { key: name.clone(), field: "server-key" }, .Set { id: name.clone(), value: key })) }
+    acts.push(.Focus { key: "$name:manage" })
+    acts
+}
+
+/// A model that the server named says where it answers. One that the learner added does not.
+priv fn is_by_hand(model: str) -> bool { text_at(std.json.Value.parse(model) ?? .Null, "baseUrl").is_empty() }
+
+/// Takes a server in as it is now, and keeps it. `forgets` says that the key which the web app left beside it is old.
+priv fn App.put_server(mut a: App, server: Server, forgets: bool) -> Vec<Act> {
+    let .Some(whole) = read_server(std.json.Value.parse(server.json(forgets)) ?? .Null) else { return [] }
+    let at = a.known.find_index { one => if one.server is .Some(other) { other.id == whole.id } else { false } } ?? a.known.len()
+    if at < a.known.len() { a.known[at] = whole.provider() } else { a.known.push(whole.provider()) }
+    let acts = a.keep([Record { store: SERVERS, id: whole.id.clone(), json: whole.kept.clone() }], SETTINGS)
+    acts.append_move(a.choose_first())
+    acts
+}
+
+priv fn App.ask_server(mut a: App, server: Server) -> Vec<Act> {
+    let key = server.key_name()
+    if server.kind == LISTS_NONE || a.standing_of(key).0 == .Checking { return [] }
+    a.setup.tried.insert(key.clone(), (KeyState.Checking, ""))
+    [a.unlock(.Question { server: server.id.clone() }, .Get { id: key })]
+}
+
+/// A server has said which models it has, or `problem` says why not.
+pub fn App.on_served(mut a: App, server: str, models: Vec<str>, problem: str) -> Vec<Act> {
+    let .Some(whole) = a.server(server) else { return [] }
+    if !problem.is_empty() {
+        a.setup.tried.insert(whole.key_name(), (KeyState.Unclear, problem.clone()))
+        return if a.page == .Settings { [.Announce { text: "${whole.name}: $problem" }] } else { [] }
+    }
+    let named = [text_at(std.json.Value.parse(one) ?? .Null, "id") for one in models]
+    let mine = [one.clone() for one in whole.models if is_by_hand(one) && !named.contains(text_at(std.json.Value.parse(one) ?? .Null, "id"))]
+    whole.models = models.clone()
+    whole.models.append_move(mine)
+    let (state, words): (KeyState, str) = if models.is_empty() { (.Unclear, "This server named no models. Add them by hand.") } else { (.Good, "") }
+    a.setup.tried.insert(whole.key_name(), (state, words))
+    let acts = a.put_server(whole, false)
+    if a.page == .Settings { acts.push(a.tell_change("${whole.name} has ${counted(whole.models.len(), "model")}.")) }
+    acts
+}
+
+priv fn App.add_model(mut a: App, server: str) -> Vec<Act> {
+    let field = "model-id:$server"
+    let id = a.field(field).trim()
+    let .Some(whole) = a.server(server) else { return [] }
+    if id.is_empty() || id.len() > 200 || whole.models.any({ one => text_at(std.json.Value.parse(one) ?? .Null, "id") == id }) { return [] }
+    a.fields.insert(field, "")
+    whole.models.push(model_by_hand(id))
+    a.put_server(whole, false)
+}
+
+/// Takes in the servers that the store has. The model of the last lesson may be on one of them.
+pub fn App.read_servers(mut a: App, list: std.json.Value) -> Vec<Act> {
+    for i in 0..list.len() {
+        let .Some(one) = list.at_view(i) else { continue }
+        if read_server(one) is .Some(server) { a.known.push(server.provider()) }
+    }
+    a.recall_model()
+    a.choose_first()
+}
+
+/// Finds the model of the last lesson again.
+pub fn App.recall_model(mut a: App) {
+    if a.remembered.is_empty() { return }
+    if a.model.is_none() { a.model = read_model(std.json.Value.parse(a.remembered) ?? .Null, a.known) }
+    a.remembered = ""
+}

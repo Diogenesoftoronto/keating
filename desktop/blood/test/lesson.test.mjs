@@ -43,7 +43,7 @@ before(async () => {
 after(async () => { killAll(); models?.stop(); await keyring?.stop(); });
 const open = async () => { app = await start(folder, { env: { ANTHROPIC_BASE_URL: models.address } }); };
 
-step("a learner gives a key, and Keating finds the models", async () => {
+step("a learner gives a key, and chooses a model that only the provider has named", async () => {
 	await open();
 	await app.use("button", "Give Keating a key");
 	await app.find("heading", "Settings");
@@ -54,8 +54,15 @@ step("a learner gives a key, and Keating finds the models", async () => {
 	await app.press("ctrl+a");
 	await app.type(key);
 	await app.use("button", "Keep it");
-	const chosen = await app.find("radio button", "Claude Sonnet Test");
-	assert.ok(chosen.states.includes("checked"));
+	await app.find("button", "Manage Anthropic, Key works");
+	await app.use("button", "Change who teaches, now Claude Sonnet 4.6");
+	await app.focus("text", "Search models");
+	await app.type("sonnet test");
+	// The test in "latest" is no word that begins that way, so those models come later.
+	await until("the better match to come first", async () => (await app.parts()).find((part) => part.role === "radio button")?.name === "Claude Sonnet Test, Anthropic");
+	await app.press("Return");
+	await app.reads(/^Claude Sonnet Test teaches from now on\.$/m);
+	await app.find("button", "Change who teaches, now Claude Sonnet Test");
 	await photograph("settings-light");
 	assert.match(execFileSync("secret-tool", ["lookup", "application", "help.keating.desktop", "name", "anthropic"], { encoding: "utf8" }), new RegExp(key));
 	assert.deepEqual(filesWith(key), []);

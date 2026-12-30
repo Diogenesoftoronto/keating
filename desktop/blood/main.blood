@@ -73,14 +73,13 @@ priv fn run() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Net, std
     let secret = user_secret(places.data)?
     let remembered = read_remembered(places.data)
     let parent = std.sys.Env.vars()
-    let known = providers(parent)
+    let known = read_providers(std.json.Value.parse(resource(places.resources, "models.json")?) ?? .Null, parent)
     let system = resource(places.resources, "tutor.md")?
-    let model = read_model(std.json.Value.parse(remembered.model) ?? .Null, known)
     let zone = std.sys.Clock.zone_offset(std.sys.Clock.wall()) ?? 0
     let folder = std.path.join(places.resources, "fonts")
     // Without this one the app still starts, and writes sums in plain words.
     let sums = if move (try std.sys.Fs.read(std.path.join(folder, SUM_FONT))).ok() is .Some(bytes) { SumFont.read(bytes) } else { SumFont.none() }
-    let app = App.new(known, opening_calls(places, secret), system, model, remembered.theme, remembered.folders, move sums, zone)
+    let app = App.new(known, opening_calls(places, secret), system, remembered.model, remembered.theme, remembered.folders, move sums, zone)
     let fonts = [std.path.join(folder, name) for name in FONTS]
     Window.open(WindowOptions { id: APP_ID, title: "Keating", size: remembered.size, fonts, shortcuts: shortcuts() })?
     defer Window.close()
@@ -212,7 +211,7 @@ priv fn run() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Net, std
 /// it, so `before` counts then. Nothing in this file is worth stopping for.
 priv fn remember(data: str, app: App, before: Size, size: Size) needs { std.sys.Fs, std.sys.Stdio } {
     let kept = if size.filled { Size { width: before.width, height: before.height, filled: true } } else { size }
-    try { write_remembered(data, Remembered { size: kept, model: if app.model is .Some(model) { model.json() } else { "" }, theme: app.theme, folders: app.desk.recent.clone() })? } catch {
+    try { write_remembered(data, Remembered { size: kept, model: app.kept_model(), theme: app.theme, folders: app.desk.recent.clone() })? } catch {
         std.sys.IoError { kind, .. } => std.sys.Stdio.eprintln("keating: the choices could not be kept: $kind."),
     }
 }

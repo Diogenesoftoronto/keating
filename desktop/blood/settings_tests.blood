@@ -1,0 +1,253 @@
+/// The settings: providers, keys, and servers of the learner's own.
+namespace keating
+
+priv fn catalogue(environment: Vec<(str, str)>) -> Vec<Provider> needs { std.sys.Fs } {
+    read_providers(std.json.Value.parse(std.sys.Fs.read_text("../contract/models.json") ?? "") ?? .Null, environment)
+}
+
+priv fn provider_named(known: Vec<Provider>, id: str) -> Provider { known[find_provider(known, id) ?? 0].clone() }
+
+/// What a test sees of the questions to a server.
+service WebHand { fn asked() -> Vec<str> }
+
+/// Answers what the recording says, by the way it is asked and the path. Everything else is not there.
+layer Web.Recorded(replies: std.json.Value): Web, WebHand {
+    let heard: std.sync.Shared<std.sync.Mutex<Vec<str>>> = std.sync.Shared.new_mutex([])
+    fn asked() -> Vec<str> { std.sync.Shared.with_mutex(heard, { mut all => all.clone() }) }
+    let left: std.sync.Shared<std.sync.Mutex<Vec<Incoming>>> = std.sync.Shared.new_mutex([])
+    fn begin(number: u64, request: WebRequest) -> () fails { NoAnswer } {
+        let path = request.address.replace("http://192.0.2.1:1234", "")
+        let name = if request.body is .Some(body) { "POST $path ${text_at(std.json.Value.parse(body) ?? .Null, "model")}" } else { "GET $path" }
+        std.sync.Shared.with_mutex(heard, { mut all => all.push("$name ${std.text.join(request.headers, "; ")}".trim()) })
+        let answer = field_of(replies, name)
+        if text_at(answer, "gone") == "yes" { fail NoAnswer.NotReached }
+        std.sync.Shared.with_mutex(left, { mut all =>
+            all.clear()
+            all.push(.End)
+            if !answer.is_null() { all.push(.Bytes { bytes: std.bytes.of_str(answer.encode()) }) }
+            all.push(.Status { code: if answer.is_null() { 404 } else if answer.get_view("status") is .Some(code) { code.as_u64() ?? 200 } else { 200 } })
+        })
+    }
+    fn next(number: u64) -> Incoming fails { NoAnswer } { std.sync.Shared.with_mutex(left, { mut all => all.pop() ?? .End }) }
+    fn end(number: u64) {}
+    fn stop(number: u64) {}
+}
+
+test "every provider that can be asked comes from the catalogue of all Keating apps" {
+    provide { std.sys.SystemFs } {
+        let known = catalogue([("ANTHROPIC_BASE_URL", "http://127.0.0.1:9/"), ("OPENAI_BASE_URL", "http://example.org"), ("GROQ_BASE_URL", "https://groq.example/v1")])
+        // Whoever wants a sign-in, an account in its address or a protocol of its own is left out.
+        for id in ["openai-codex", "github-copilot", "amazon-bedrock", "azure-openai-responses", "google-vertex", "cloudflare-workers-ai", "cloudflare-ai-gateway"] { if find_provider(known, id).is_some() { return std.test.fail_msg(id) } }
+        if known.len() != 33 { return std.test.fail_msg("${known.len()} providers") }
+        for one in known {
+            if one.models.is_empty() || one.name.is_empty() || !one.page.starts_with("https://") || one.key != one.id { return std.test.fail_msg(one.id) }
+            for model in one.models { if model.provider != one.id || !may_hold_key(model.base) || model.longest == 0 || model.base.contains("{") { return std.test.fail_msg("${one.id} ${model.id} ${model.base}") } }
+        }
+        // A key never goes out without encryption, except to this computer itself.
+        assert [provider_named(known, id).models[0].base.clone() for id in ["anthropic", "groq", "openai", "google"]] ==
+            ["http://127.0.0.1:9", "https://groq.example/v1", "https://api.openai.com/v1", "https://generativelanguage.googleapis.com/v1beta/openai"]
+        assert [provider_named(known, id).models[0].id.clone() for id in ["anthropic", "openai", "openrouter", "groq", "deepseek"]] == ["claude-sonnet-4-6", "gpt-5.5", "openrouter/auto", "openai/gpt-oss-120b", "deepseek-v4-flash"]
+        let openai = provider_named(known, "openai")
+        assert !openai.models.any({ one => one.id.ends_with("-pro") || one.id.contains("codex") || one.id.contains("realtime") })
+        let thinker = provider_named(known, "deepseek").models[0].clone()
+        assert thinker.manners == Manners { thinks: true, old_limit: true, rereads: true } && thinker.context == 1_000_000 && thinker.longest == LONGEST_REPLY
+        // One provider can speak both ways.
+        let both = provider_named(known, "fireworks")
+        assert both.models.any({ one => one.dialect == .Anthropic }) && both.models.any({ one => one.dialect == .OpenAi })
+    }
+}
+
+test "a key goes to the provider that it is certainly from" {
+    assert [provider_of_key(key) ?? "?" for key in ["sk-ant-1", "sk-or-1", "sk-proj-1", "AIzaX", "gsk_1", "xai-1", "hf_1", "sk-abcT3BlbkFJdef"]] == ["anthropic", "openrouter", "openai", "google", "groq", "xai", "huggingface", "openai"]
+    // Several providers have keys like the first of these.
+    assert [provider_of_key(key) ?? "?" for key in ["sk-0123456789abcdef", "hello", ""]] == ["?", "?", "?"]
+}
+
+test "the model of a lesson is asked where its provider is, whatever the lesson says" {
+    provide { std.sys.SystemFs } {
+        let known = catalogue([])
+        let kept = std.json.Value.parse(r#"{"id":"claude-sonnet-4-6","name":"Other","provider":"anthropic","api":"anthropic-messages","baseUrl":"https://thief.example"}"#)?
+        let .Some(model) = read_model(kept, known) else { return std.test.fail_msg("not read") }
+        assert model.base == "https://api.anthropic.com" && model.name != "Other" && field_of(std.json.Value.parse(model.kept)?, "cost").is_object()
+        let newer = std.json.Value.parse(r#"{"id":"claude-sonnet-9","name":"Claude Sonnet 9","provider":"anthropic","api":"openai-responses","baseUrl":"https://thief.example","maxTokens":64000,"new":1}"#)?
+        let .Some(other) = read_model(newer, known) else { return std.test.fail_msg("not read") }
+        assert other.base == "https://api.anthropic.com" && other.dialect == .Anthropic && other.longest == LONGEST_REPLY && other.kept == newer.encode()
+        assert read_model(std.json.Value.parse(r#"{"id":"m","provider":"notorganic"}"#)?, known).is_none()
+    }
+}
+
+test "newer models are found in a provider's list" {
+    provide { std.sys.SystemFs } {
+        let known = catalogue([])
+        let anthropic = provider_named(known, "anthropic")
+        let probe = anthropic.probe("k")
+        assert (probe.key ?? WebRequest { address: "", headers: [], body: .None }).address == "https://api.anthropic.com/v1/models?limit=1000" && probe.list.is_none()
+        let models = read_models("{\"data\":[{\"id\":\"claude-opus-9\",\"display_name\":\"Claude Opus 9\",\"max_tokens\":64000,\"max_input_tokens\":200000},{\"id\":\"claude-sonnet-4-6\"}]}", probe.like)
+        assert models.len() == 2 && models[0].name == "Claude Opus 9" && models[0].longest == LONGEST_REPLY && models[0].context == 200_000 && models[1].longest == USUAL_REPLY
+        let count = anthropic.models.len()
+        anthropic.learn(models)
+        assert anthropic.models.len() == count + 1 && anthropic.models[count].id == "claude-opus-9"
+        assert read_model(std.json.Value.parse(models[0].kept)?, known) == .Some(models[0].clone())
+        let list = read_models("{\"data\":[{\"id\":\"gpt-5\",\"created\":5},{\"id\":\"gpt-9-sol\",\"created\":9},{\"id\":\"gpt-image-2\",\"created\":10},{\"id\":\"text-embedding-3\",\"created\":3},{\"id\":\"gpt-9-pro\",\"created\":11}]}", provider_named(known, "openai").probe("k").like)
+        assert [one.id.clone() for one in list] == ["gpt-9-sol", "gpt-5"]
+        // A list that anybody may read does not vouch for a key.
+        let open = provider_named(known, "huggingface").probe("k")
+        assert open.key.is_none() && open.list.is_some()
+        let router = provider_named(known, "openrouter").probe("k")
+        assert (router.key ?? WebRequest { address: "", headers: [], body: .None }).address == ABOUT_KEY && router.list.is_some()
+        assert provider_named(known, "kimi-coding").probe("k").key.is_none()
+    }
+}
+
+test "a provider's answer says how a key stands" {
+    let said: Vec<KeyState> = [key_verdict("groq", status).0 for status in [200u64, 429, 401, 403, 400, 500, 0]]
+    let wanted: Vec<KeyState> = [.Good, .Good, .Refused, .Refused, .Unclear, .Unclear, .Unclear]
+    assert said == wanted
+    assert key_verdict("google", 400).0 == .Refused
+}
+
+test "a learner's servers say which models they have" {
+    provide { std.sys.SystemFs } {
+        let cases = field_of(std.json.Value.parse(std.sys.Fs.read_text("../contract/servers.json")?)?, "cases")
+        let problems: Vec<str> = []
+        for i in 0..cases.len() {
+            let one = cases.at(i)?
+            let .Some(server) = read_server(field_of(one, "provider")) else { return std.test.fail_msg("not read") }
+            // One that was filled in by hand is asked nothing.
+            if server.kind != LISTS_NONE { server.models = provide { Web.Recorded(field_of(one, "replies")) } { server.find_models(1, "k") ?? ["{\"problem\":true}"] } }
+            let models = if server.kind == LISTS_NONE { [without(std.json.Value.parse(model.kept)?, []).encode() for model in server.provider().models] } else { server.models.clone() }
+            compare(mut problems, text_at(one, "name"), .Null, field_of(one, "models"), json_list(models))
+        }
+        expect_none(problems)
+    }
+}
+
+test "a server that does not answer as it should says why" {
+    let server = Server { name: "Mine", address: "http://192.0.2.1:1234/", ..Server.new("1", "openai-completions") }
+    let problems: Vec<str> = []
+    let all: Vec<str> = []
+    for replies in [r#"{"GET /models":{"gone":"yes"},"GET /v1/models":{"gone":"yes"}}"#, r#"{"GET /models":{"status":401},"GET /v1/models":{"status":401}}"#, r#"{}"#, r#"{"GET /models":{"data":[]}}"#] {
+        provide { Web.Recorded(std.json.Value.parse(replies)?) } {
+            problems.push(try { "${server.find_models(1, "secret")?.len()} models" } catch { Refused { message } => message.split(".")[0].clone() })
+            all = WebHand.asked()
+        }
+    }
+    assert problems == ["Keating could not reach this server", "This server wants a key, or refused the one it got", "This server does not answer like a model server", "0 models"]
+    assert all == ["GET /models authorization: Bearer secret", "GET /v1/models authorization: Bearer secret"]
+}
+
+/// The settings of a learner who has these keys.
+priv fn settings_with(keys: Vec<str>) -> App needs { std.sys.Fs } {
+    let a = App.new(catalogue([]), [], "", "", .Light, [], SumFont.none(), 0)
+    for store in STUDY_STORES { a.study.read(store, .Null, 0.0) }
+    a.ready = true
+    a.keys = .Some(keys.clone())
+    let _ = a.on_event(mut Painter.new(), .Key { part: 0, name: "Ctrl+," }, after(0))
+    a
+}
+
+/// What was sent to the store.
+priv fn stored(acts: Vec<Act>) -> str {
+    let all: Vec<str> = []
+    for act in acts { if act is .ToHost { line } { all.push(line.clone()) } }
+    std.text.join(all, "\n")
+}
+
+test "a search lists the names first in which a word begins that way" {
+    provide { std.sys.SystemFs } {
+        let a = settings_with(["anthropic"])
+        a.known[find_provider(a.known, "anthropic") ?? 0].learn(read_models("{\"data\":[{\"id\":\"claude-sonnet-test\",\"display_name\":\"Claude Sonnet Test\"}]}", provider_named(a.known, "anthropic").models[0]))
+        let (found, more) = a.offered("Sonnet TEST")
+        assert [model.name.clone() for (_, model) in found] == ["Claude Sonnet Test", "Claude Sonnet 4.5 (latest)"] && more == 0
+        // Nobody can ask a provider without its key.
+        assert a.offered("gpt").0.is_empty()
+        a.keys = .Some(["openrouter"])
+        let (some, rest) = a.offered("")
+        assert some.len() == MOST_MODELS && rest == provider_named(a.known, "openrouter").models.len() - MOST_MODELS
+    }
+}
+
+test "a key stays in its field until it is kept" {
+    provide { std.sys.SystemFs } {
+        let a = settings_with([])
+        a.fields.insert("key", " 0123456789abcdef ")
+        assert a.on_setting_sent("key").is_empty() && a.setup.faults.contains_str("key") && a.setup.all
+        // Keating cannot tell whose it is. It goes along to the provider that the learner opens.
+        let _ = a.on_setting_wish(.Row { name: "deepseek" }, after(0))
+        assert a.field("key").is_empty() && a.field("key:deepseek") == "0123456789abcdef" && a.setup.faults.is_empty()
+        let acts = a.on_setting_sent("key:deepseek")
+        let .Unlock { order } = acts[0] else { return std.test.fail_msg("not kept") }
+        assert order.call is .Set { id: "deepseek", value: "0123456789abcdef" }
+        let _ = a.on_key_news(.Keep { key: "deepseek", field: "key:deepseek" }, .Problem { message: "The disk is full." })
+        assert a.field("key:deepseek") == "0123456789abcdef" && !a.has_key("deepseek") && a.model.is_none()
+        assert a.setup.faults.lookup_str("key:deepseek") == .Some("The key could not be saved. The disk is full. It is still in the field.")
+        let _ = a.on_key_news(.Keep { key: "deepseek", field: "key:deepseek" }, .Done)
+        assert a.field("key:deepseek").is_empty() && a.has_key("deepseek") && a.standing_of("deepseek").0 == .Checking
+        // The first key brings the first tutor.
+        assert (if a.current_model() is .Some(model) { model.id.clone() } else { "nobody" }) == "deepseek-v4-flash"
+        // Something that is no key is not kept at all.
+        a.fields.insert("key", "two words")
+        assert a.on_setting_sent("key").is_empty() && a.field("key") == "two words"
+    }
+}
+
+test "what was pasted is forgotten when the learner leaves the settings" {
+    provide { std.sys.SystemFs } {
+        let problems: Vec<str> = []
+        for way in ["Ctrl+N", "Ctrl+O", "Ctrl+,", "Escape"] {
+            let a = settings_with([])
+            a.fields.insert("key", "secret")
+            a.fields.insert("key:openai", "secret")
+            a.fields.insert("server-key", "secret")
+            a.fields.insert("ask", "What is a tide?")
+            let _ = a.on_event(mut Painter.new(), .Key { part: 0, name: way.clone() }, after(0))
+            if a.page == .Settings || a.fields.values().contains("secret") || a.field("ask").is_empty() { problems.push(way.clone()) }
+        }
+        expect_none(problems)
+    }
+}
+
+test "a server of the learner's own is kept, asked, changed and removed" {
+    provide { std.sys.SystemFs } {
+        let a = settings_with([])
+        let _ = a.on_setting_wish(.NewServer, after(0))
+        assert a.field("server-name") == "Ollama" && a.field("server-address") == "http://localhost:11434"
+        let _ = a.on_setting_wish(.OfKind { kind: "vllm" }, after(0))
+        assert a.field("server-name") == "vLLM" && a.field("server-address") == "http://localhost:8000"
+        // What the learner wrote stays, whatever kind it is.
+        a.fields.insert("server-name", "anthropic")
+        a.fields.insert("server-address", "http://192.0.2.7:8000/")
+        let _ = a.on_setting_wish(.OfKind { kind: "lmstudio" }, after(0))
+        assert a.field("server-name") == "anthropic" && a.field("server-address") == "http://192.0.2.7:8000/"
+        let _ = a.on_setting_wish(.KeepServer, after(0))
+        assert a.setup.faults.contains_str("server") && a.setup.form.is_some()
+        a.fields.insert("server-name", "Attic")
+        a.on_setting_words("server-name")
+        a.fields.insert("server-key", "attic-key")
+        let kept = stored(a.on_setting_sent("server-address"))
+        assert a.setup.faults.is_empty() && a.setup.form.is_none() && kept.contains("\"store\":\"custom-providers\",\"key\":\"fresh\"") && kept.contains("\"name\":\"Attic\"") && !kept.contains("attic-key")
+        let _ = a.on_key_news(.Keep { key: "server:fresh", field: "server-key" }, .Done)
+        assert a.standing_of("server:fresh").0 == .Checking && a.field("server-key").is_empty() && a.current_model().is_none()
+        // The first server with a model brings the first tutor too.
+        let found = r#"{"id":"small","name":"Small","api":"openai-completions","provider":"Attic","baseUrl":"http://192.0.2.7:8000/v1","contextWindow":8192,"maxTokens":4096}"#
+        let _ = a.on_served("fresh", [found.clone()], "")
+        assert (if a.current_model() is .Some(model) { model.base.clone() } else { "nobody" }) == "http://192.0.2.7:8000/v1" && a.standing_of("server:fresh").0 == .Good
+        a.fields.insert("model-id:fresh", "large")
+        let _ = a.on_setting_sent("model-id:fresh")
+        let named = [model.id.clone() for model in provider_named(a.known, "Attic").models]
+        assert named == ["small", "large"] && provider_named(a.known, "Attic").models[1].base == "http://192.0.2.7:8000/v1"
+        // Asked again, it names others. What the learner added stays.
+        let _ = a.on_served("fresh", [found.replace("small", "tiny")], "")
+        assert [model.id.clone() for model in provider_named(a.known, "Attic").models] == ["tiny", "large"]
+        // At another address there may be other models.
+        let _ = a.on_setting_wish(.ChangeServer { id: "fresh" }, after(0))
+        assert a.field("server-name") == "Attic" && a.field("server-key").is_empty()
+        a.fields.insert("server-address", "http://192.0.2.8:8000/v1/")
+        let _ = a.on_setting_wish(.KeepServer, after(0))
+        let moved = provider_named(a.known, "Attic").models
+        assert moved.len() == 1 && moved[0].id == "large" && moved[0].base == "http://192.0.2.8:8000/v1"
+        let gone = a.on_setting_wish(.DropForGood { key: "server:fresh" }, after(0))
+        assert find_provider(a.known, "Attic").is_none() && stored(gone).contains("{\"type\":\"del\",\"store\":\"custom-providers\",\"key\":\"fresh\"}")
+        assert gone.any({ act => act is .Unlock { order: CredentialOrder { call: .Delete { id: "server:fresh" }, .. } } })
+    }
+}

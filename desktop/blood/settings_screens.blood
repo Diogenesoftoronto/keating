@@ -1,0 +1,253 @@
+/// The page of settings: one line for each, and what can be done about it below the line that is open. What happens
+/// there is in `settings.blood`.
+namespace keating
+
+const SETTINGS_WIDTH: u32 = 720
+/// The providers that are listed for everybody, before the others.
+const FIRST_PROVIDERS: [str; 4] = ["anthropic", "openai", "google", "openrouter"]
+/// Subscriptions that the older app can sign in to, under their names among the kept keys.
+const OLD_SIGN_INS: [(str, str); 3] = [("oauth:anthropic", "Claude"), ("oauth:openai-codex", "ChatGPT"), ("oauth:github-copilot", "GitHub Copilot")]
+
+pub fn App.settings_page(a: App) -> Part {
+    let shown: Vec<Part> = [
+        row("header gap8", [
+            Part { down: .Centre, ..icon_button(.Left, "Back to the lesson", "round quiet", .BackToLesson) },
+            Part { down: .Centre, lines: 1, ..heading("Settings", "strong", 1) },
+        ]).with_key("settings-header"),
+        long_page("settings", "Settings", SETTINGS_WIDTH, [
+            a.teaching_section().with_key("teaching-section"), a.keys_section().with_key("keys-section"), a.servers_section().with_key("servers-section"), a.colours_section().with_key("colours-section"),
+            lamp("good", "Saved as you change it").with_key("saved"),
+        ]),
+    ]
+    if a.problems.lookup_str(SETTINGS) is .Some(problem) { shown.push(text(problem, "note failed").with_key("problem")) }
+    if !a.setup.said.is_empty() { shown.push(row("said gap8", [Part { look: "good", ..icon(.Check, 14) }, label(a.setup.said, "small")]).with_key("notice")) }
+    column("", shown).growing()
+}
+
+priv fn setting_wish(move wish: SettingWish) -> Wish { .Setting { wish } }
+
+priv fn section_of(title: str, about: str, move lines: Vec<Part>) -> Part {
+    let parts: Vec<Part> = [heading(title, "part", 2)]
+    if !about.is_empty() { parts.push(text(about, "small soft")) }
+    column("gap12", [column("gap4", parts), column("lines", lines)])
+}
+
+/// How something stands: a small light, and words that say the same.
+priv fn lamp(light: str, words: str) -> Part { row("gap8", [Part { kind: .Row, look: "light $light", across: .Start, down: .Centre }, Part { down: .Centre, ..label(words, "meta") }]) }
+
+/// One line of the page. `more` stands below it when it is open.
+priv fn setting_line(key: str, glyph: Glyph, name: str, mark: str, about: str, move state: Vec<Part>, move more: Vec<Part>) -> Part {
+    let title: Vec<Part> = [heading(name, "strong", 3)]
+    if !mark.is_empty() { title.push(Part { down: .Centre, lines: 1, ..label(mark, "meta") }) }
+    let words: Vec<Part> = [row("gap8", title)]
+    if !about.is_empty() { words.push(label(about, "small soft")) }
+    let line: Vec<Part> = [Part { down: if about.is_empty() { .Centre } else { .Start }, ..icon(glyph, 17) }, Part { down: .Centre, ..column("gap2", words) }.growing_wide()]
+    for one in move state { line.push(Part { down: .Centre, ..(move one).uncut() }) }
+    let whole: Vec<Part> = [row("setting gap12", line).with_key("line")]
+    if !more.is_empty() { whole.push(column("under gap8", more).with_key("under")) }
+    column("lined", whole).with_key(key)
+}
+
+/// The button that opens a line and closes it.
+priv fn App.manage_button(a: App, row_: str, words: str, name: str) -> Part {
+    Part { key: "$row_:manage", name: name.clone(), chosen: a.setup.row == row_, ..button(words, "quiet", setting_wish(.Row { name: row_.clone() })) }
+}
+
+// ---- Who teaches ----
+
+priv fn App.teaching_section(a: App) -> Part {
+    let mine = a.current_model()
+    let open = a.setup.row == TEACHING
+    let words: str = if mine is .Some(model) { model.name.clone() } else { "" }
+    let state: Vec<Part> = [if words.is_empty() { lamp("amber", if a.keys.is_none() { "Looking for your keys" } else { "Needs a key" }) } else { label(if words.len() > 36 { "${cut_to(words, 35)}…" } else { words.clone() }, "value") }]
+    let more: Vec<Part> = []
+    if a.known.any({ one => a.can_ask(one) }) {
+        state.push(a.manage_button(TEACHING, if words.is_empty() { "Choose" } else { "Change" }, "Change who teaches${if words.is_empty() { "" } else { ", now $words" }}"))
+        if open { more = a.model_choice(mine) }
+    }
+    section_of("Your tutor", "", [setting_line("teaching", .Message, "Teaching", "new lessons", "A lesson keeps the model it started with. What you choose here also teaches in the lesson that is open.", state, more)])
+}
+
+priv fn App.model_choice(a: App, mine: Option<Model>) -> Vec<Part> {
+    let words = a.field("model-search")
+    let (found, more) = a.offered(words)
+    let rows: Vec<Part> = []
+    for (provider, model) in found {
+        let chosen = mine is .Some(now) && now.id == model.id && now.provider == model.provider
+        let inside: Vec<Part> = [Part { kind: .Row, look: "dot", down: .Centre }, line_of(model.name, "")]
+        if model.manners.sees { inside.push(Part { look: "soft", ..icon(.Image, 13) }) }
+        inside.push(Part { down: .Centre, lines: 1, ..label(provider, "meta") })
+        rows.push(Part {
+            key: "model:${model.provider}:${model.id}", kind: .Radio, look: "option pick", chosen, name: "${model.name}, $provider${if model.manners.sees { ", sees pictures" } else { "" }}",
+            wish: setting_wish(.Choose { model: model.clone() }), parts: [row("gap8", inside)],
+        })
+    }
+    let parts: Vec<Part> = [field(.Field, "Search models", "Search models", words, .Write { field: "model-search" }).with_key("model-search")]
+    if rows.is_empty() { parts.push(label("No model has a name like that.", "small soft")) } else { parts.push(Part { name: "Models", ..column("", rows) }.with_key("models")) }
+    if more > 0 { parts.push(label("${grouped(more)} more. Write a part of the name to find one.", "small soft")) }
+    parts
+}
+
+// ---- Providers and keys ----
+
+priv fn App.keys_section(a: App) -> Part {
+    let pasted = a.field("key")
+    let parts: Vec<Part> = [row("gap8", [
+        Part { key: "key", grows: .Wide, ..field(.Secret, "Your key", "Paste a key. Keating finds out whose it is.", pasted, .Write { field: "key" }) },
+        Part { off: pasted.trim().is_empty(), ..button("Keep it", "accent", setting_wish(.KeepKey { provider: "" })) }.with_key("key-keep"),
+    ])]
+    if a.setup.faults.lookup_str("key") is .Some(fault) { parts.push(text(fault, "note warning small").with_key("fault")) }
+    if !a.lasting { parts.push(text("Your system's keyring is locked or missing. Keating keeps your keys in memory only, and they are gone when you close it.", "note warning small").with_key("lasting")) }
+    let old = [name.clone() for (key, name) in OLD_SIGN_INS if a.has_key(key)]
+    if !old.is_empty() { parts.push(text("You are signed in with ${std.text.join(old, " and ")} in Keating's other app. This one cannot use that yet, and leaves it as it is.", "note small").with_key("old")) }
+
+    let words = a.field("provider-search").trim().lower()
+    let rows: Vec<Part> = []
+    let rest: u64 = 0
+    // Those with a key come first, then the ones that most learners have.
+    for round_ in 0..3 {
+        for provider in a.known {
+            let turn: u64 = if a.has_key(provider.key) { 0 } else if one_of(provider.id, FIRST_PROVIDERS) { 1 } else { 2 }
+            if provider.server.is_some() || turn != round_ { continue }
+            if !words.is_empty() && !provider.name.lower().contains(words) { continue }
+            if round_ == 2 && !a.setup.all { rest += 1 } else { rows.push(a.provider_line(provider)) }
+        }
+    }
+    let list: Vec<Part> = [column("gap8", parts).with_key("giving")]
+    if a.setup.all { list.push(field(.Field, "Search providers", "Search providers", a.field("provider-search"), .Write { field: "provider-search" }).with_key("provider-search")) }
+    list.push(if rows.is_empty() { label("No provider has a name like that.", "small soft").with_key("none") } else { column("lines", rows).with_key("providers") })
+    if rest > 0 { list.push(row("", [button("Show ${counted(rest, "more provider")}", "quiet", setting_wish(.ShowAll)).with_key("all")]).with_key("more")) }
+    column("gap12", [
+        column("gap4", [heading("Providers and keys", "part", 2), text("A key lets Keating ask a model in your name, straight from this computer. Its provider counts what you use. Your keys are kept in your system's keyring, and Keating never shows one again.", "small soft")]),
+        column("gap12", list),
+    ])
+}
+
+priv fn App.provider_line(a: App, provider: Provider) -> Part {
+    let mine = a.has_key(provider.key)
+    let (state, words) = a.standing_of(provider.key)
+    let (light, said): (str, str) = if !mine { ("idle", "Needs a key") } else {
+        (match state { .Kept | .Good => "good", .Checking | .Unclear => "amber", .Refused => "bad" }, state.words())
+    }
+    let more: Vec<Part> = if a.setup.row == provider.key { a.provider_parts(provider, mine, state, words) } else { [] }
+    setting_line("provider:${provider.id}", .Key, provider.name, counted(provider.models.len(), "model"), "", [lamp(light, said), a.manage_button(provider.key, if mine { "Manage" } else { "Connect" }, "${if mine { "Manage" } else { "Connect" }} ${provider.name}, $said")], more)
+}
+
+priv fn App.provider_parts(a: App, provider: Provider, mine: bool, state: KeyState, words: str) -> Vec<Part> {
+    let id = provider.id.clone()
+    let place = key_field(id)
+    let written = a.field(place)
+    let parts: Vec<Part> = []
+    if !words.is_empty() { parts.push(text(words, if state == .Refused { "note failed small" } else { "note warning small" }).with_key("standing")) }
+    parts.push(row("gap8", [
+        Part { key: place.clone(), grows: .Wide, ..field(.Secret, "${provider.name} API key", if mine { "A key is saved. Paste another to replace it." } else { "Paste your ${provider.name} key" }, written, .Write { field: place.clone() }) },
+        Part { off: written.trim().is_empty(), ..button("Save key", "accent", setting_wish(.KeepKey { provider: id.clone() })) }.with_key("save"),
+    ]).with_key("writing"))
+    if a.setup.faults.lookup_str(place) is .Some(fault) { parts.push(text(fault, "note warning small").with_key("fault")) }
+    let buttons: Vec<Part> = []
+    if mine {
+        buttons.push(Part { off: state == .Checking, ..button(if state == .Checking { "Checking" } else { "Check key" }, "line", setting_wish(.TryKey { provider: id.clone() })) }.with_key("try"))
+        buttons.push(button("Remove key", "quiet danger", setting_wish(.Drop { key: provider.key.clone() })).with_key("remove"))
+    }
+    if !provider.page.is_empty() { buttons.push(Part { name: "Get a key from ${provider.name}", ..labelled_button(.Ext, "Get a key", "quiet", .Browse { address: provider.page.clone() }) }.with_key("page")) }
+    parts.push(Part { kind: .Wrap, x: 8.0, y: 8.0, parts: buttons }.with_key("buttons"))
+    if a.setup.dropping == provider.key { parts.push(asking(provider.key, "Remove your key of ${provider.name}? Lessons with its models need another one then.").with_key("asking")) }
+    parts.push(a.models_fold(provider))
+    parts
+}
+
+/// Asks once more before something goes.
+priv fn asking(key: str, question: str) -> Part {
+    column("note warning gap8", [
+        label(question, "small"),
+        row("gap8", [
+            button("Remove it", "plain danger", setting_wish(.DropForGood { key: key.clone() })),
+            Part { key: "$key:keep", ..button("Keep it", "plain", setting_wish(.KeepIt)) },
+        ]),
+    ])
+}
+
+priv fn App.models_fold(a: App, provider: Provider) -> Part {
+    let rows: Vec<Part> = []
+    let server = provider.server.clone()
+    for model in provider.models {
+        if rows.len() == MOST_MODELS { break }
+        let line: Vec<Part> = [line_of(model.name, "small"), Part { down: .Centre, lines: 1, ..label(model.id, "meta") }]
+        if server is .Some(own) {
+            if own.models.any({ one => is_by_hand(one) && text_at(std.json.Value.parse(one) ?? .Null, "id") == model.id }) {
+                line.push(icon_button(.X, "Remove ${model.name}", "round quiet", setting_wish(.DropModel { server: own.id.clone(), model: model.id.clone() })))
+            }
+        }
+        rows.push(row("lined item gap8", line).with_key(model.id))
+    }
+    let inside: Vec<Part> = [column("", rows)]
+    if provider.models.len() > MOST_MODELS { inside.push(label("${grouped(provider.models.len() - MOST_MODELS)} more. The search under Teaching finds them by name.", "small soft")) }
+    a.fold("models:${provider.key}", counted(provider.models.len(), "model"), [], inside)
+}
+
+// ---- Servers of the learner's own ----
+
+priv fn App.servers_section(a: App) -> Part {
+    let rows: Vec<Part> = []
+    for provider in a.known { if provider.server is .Some(server) { rows.push(a.server_line(provider, server)) } }
+    if a.setup.form is .Some(form) { rows.push(a.server_form(form).with_key("server-form")) }
+    else { rows.push(row("setting", [Part { key: "server:new", ..labelled_button(.Plus, "Add a server", "line", setting_wish(.NewServer)) }]).with_key("adding")) }
+    section_of("Servers of your own", "Models on this computer or on another one of yours: Ollama, LM Studio, llama.cpp, vLLM, and all servers that speak like OpenAI or Anthropic. Keating asks a server which models it has.", rows)
+}
+
+priv fn App.server_line(a: App, provider: Provider, server: Server) -> Part {
+    let key = provider.key.clone()
+    let (state, words) = a.standing_of(key)
+    let count = counted(provider.models.len(), "model")
+    let (light, said): (str, str) = match state { .Checking => ("amber", "Asking"), .Unclear | .Refused => ("amber", count.clone()), .Kept | .Good => (if provider.models.is_empty() { "amber" } else { "good" }, count.clone()) }
+    let more: Vec<Part> = []
+    if a.setup.row == key {
+        if !words.is_empty() { more.push(text(words, "note warning small").with_key("standing")) }
+        let buttons: Vec<Part> = []
+        if server.kind != LISTS_NONE { buttons.push(Part { off: state == .Checking, ..button(if state == .Checking { "Asking" } else { "Ask again" }, "line", setting_wish(.AskServer { id: server.id.clone() })) }.with_key("again")) }
+        buttons.push(button("Change", "line", setting_wish(.ChangeServer { id: server.id.clone() })).with_key("change"))
+        buttons.push(button("Remove server", "quiet danger", setting_wish(.Drop { key: key.clone() })).with_key("remove"))
+        more.push(Part { kind: .Wrap, x: 8.0, y: 8.0, parts: buttons }.with_key("buttons"))
+        if a.setup.dropping == key { more.push(asking(key, "Remove ${server.name}? Its key and the list of its models go too, on all your devices.").with_key("asking")) }
+        if !provider.models.is_empty() { more.push(a.models_fold(provider)) }
+        let place = "model-id:${server.id}"
+        more.push(row("gap8", [
+            Part { key: place.clone(), grows: .Wide, ..field(.Field, "Another model", "Add a model by the name that the server knows", a.field(place), .Write { field: place.clone() }) },
+            Part { off: a.field(place).trim().is_empty(), ..button("Add", "line", setting_wish(.AddModel { server: server.id.clone() })) }.with_key("add"),
+        ]).with_key("by-hand"))
+    }
+    let secret = if a.has_key(key) || !server.spare_key().is_empty() { " · with a key" } else { "" }
+    setting_line(key, .Server, server.name, server.kind_name(), "${server.address}$secret", [lamp(light, said), a.manage_button(key, "Manage", "Manage ${server.name}, $said")], more)
+}
+
+priv fn App.server_form(a: App, form: Server) -> Part {
+    let is_new = a.server(form.id).is_none()
+    let kinds: Vec<Part> = []
+    for (id, name, _) in SERVER_KINDS { kinds.push(chip(name, id == form.kind, setting_wish(.OfKind { kind: id.clone() })).with_key(id)) }
+    let has_key = a.has_key(form.key_name()) || !form.spare_key().is_empty()
+    let address = a.field("server-address")
+    let parts: Vec<Part> = [
+        heading(if is_new { "A server of your own" } else { "Change ${form.name}" }, "strong", 3),
+        column("gap4", [label("What runs there", "label"), Part { kind: .Wrap, x: 6.0, y: 6.0, name: "What runs there", parts: kinds }]),
+        written_in("server-name", .Field, "Name", "What you call it", a.field("server-name")),
+        written_in("server-address", .Field, "Address", "http://localhost:11434", address),
+        written_in("server-key", .Secret, "Key, if it wants one", if has_key { "A key is saved. Write another to replace it." } else { "" }, a.field("server-key")),
+    ]
+    // Nobody but the learner knows who else is on the way there.
+    if !a.field("server-key").trim().is_empty() && !may_hold_key(address.trim()) { parts.push(text("Without https:// in the address, others in the same network can read your key and your questions.", "note warning small").with_key("open")) }
+    if a.setup.faults.lookup_str("server") is .Some(fault) { parts.push(text(fault, "note failed small").with_key("fault")) }
+    parts.push(row("gap8", [button(if is_new { "Add it" } else { "Save it" }, "primary", setting_wish(.KeepServer)).with_key("keep"), button("Cancel", "quiet", setting_wish(.LeaveServer)).with_key("leave")]).with_key("buttons"))
+    column("lined setting gap12", parts)
+}
+
+priv fn written_in(place: str, kind: Kind, name: str, hint: str, words: str) -> Part {
+    column("gap4", [Part { silent: true, ..label(name, "label") }, field(kind, name, hint, words, .Write { field: place.clone() }).with_key(place)]).with_key("$place:line")
+}
+
+// ---- Colours ----
+
+priv fn App.colours_section(a: App) -> Part {
+    let themes: Vec<Part> = []
+    for (theme, name) in [(Theme.System, "As the system"), (Theme.Light, "Light"), (Theme.Dark, "Dark")] { themes.push(chip(name, a.theme == theme, .ChooseTheme { theme })) }
+    section_of("Interface", "", [setting_line("colours", if a.colours().dark { .Moon } else { .Sun }, "Colours", "this device", "", [Part { name: "Colours", ..row("gap6", themes) }], [])])
+}

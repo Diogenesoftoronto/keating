@@ -31,9 +31,9 @@ export async function withStore(folder, use) {
 	try {
 		await ask("store.open", { directory: join(dataFolder, "p2p"), secret: readFileSync(file).toString("hex"), label: "desktop:linux" });
 		return await use({
-			/** Puts records with an `id` into one of the stores of a learner's work. */
-			put: (store, records) => ask("store.batch", { mutations: records.map((value) => ({ type: "put", store: `keating-db/${store}`, key: value.id, value })) }),
-			all: (store) => ask("store.getAllFromIndex", { storeName: `keating-db/${store}`, indexName: "id" }),
+			/** Puts records with an `id` into one of the stores. */
+			put: (store, records) => ask("store.batch", { mutations: records.map((value) => ({ type: "put", store, key: value.id, value })) }),
+			all: (storeName) => ask("store.getAllFromIndex", { storeName, indexName: "id" }),
 		});
 	} finally {
 		host.stdin.end();
