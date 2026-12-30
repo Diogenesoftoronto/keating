@@ -8,7 +8,7 @@ import { arrange, callOrder, impact, longestChain, reading, readingOfExample, tr
 import { CourseCode, type Site } from "../shared/codebase/course-code.js";
 import { literalArguments, tryIt } from "../shared/codebase/course-try.js";
 import {
-  arrowKey, buildCourse, courseLessons, courseProblems, givesAway, gradeArrange, gradeImpact, gradeWire, isChecked, lessonOfStop, minutesFor, overlaps, passMark, restsOn, shows, studyTime, unitActivities, validateCodebaseCourse,
+  arrowKey, buildCourse, courseLessons, courseProblems, givesAway, gradeArrange, gradeImpact, gradeWire, isChecked, lessonOfStop, minutesFor, overlaps, passMark, restsOn, shows, stopsTaught, studyTime, unitActivities, validateCodebaseCourse,
   type ArrangeActivity, type CheckedActivity, type CodeActivity, type CodebaseCourse, type CourseUnit, type TraceActivity,
 } from "../shared/codebase/course.js";
 import { seededRandom, shortHash } from "../shared/codebase/hash.js";
@@ -212,7 +212,8 @@ describe("whatever the repository", () => {
         // The order in which texts arrive makes no difference.
         expect(JSON.stringify(buildCourse(index, new Map([...files].reverse()), { seed }))).toBe(JSON.stringify(course));
       },
-    ), { numRuns: 30 });
+      // Three files whose README, manifest and names give nothing to ask about.
+    ), { numRuns: 30, examples: [[{ files: 3, folders: 1, functions: 2, seed: " ", language: "ts" }]] });
   }, 60_000);
 
   test("one file gets a course of a size that fits it, or none", async () => {
@@ -279,6 +280,10 @@ describe("a tour and a question bank", () => {
       if (unit.kind === "part") expect(unit.modules).toContain(stop.module);
     }
     expect(lessonOfStop(course, "nowhere")).toBeNull();
+    // What is marked as part of the course is what a lesson reads, and nothing else.
+    expect(stopsTaught(course, tour).map(({ id }) => id).sort()).toEqual(read.map(({ stop }) => stop.id).sort());
+    expect(stopsTaught(course, tour)[0]).toEqual(read[0]!.stop);
+    expect(stopsTaught(course, { stops: [] })).toEqual([]);
     // The film of a unit shows what its lessons have the learner read.
     expect(course.units.flatMap((unit) => unit.film ?? []).sort()).toEqual(read.map(({ stop }) => stop.id).sort());
     // Of a tour made for the repository, lessons read most.
@@ -365,6 +370,62 @@ describe("reading code for a course", () => {
     });
     expect(called(maker, site("src/run.ts", "run"))).toEqual(["Store@src/store.ts:1", "save@src/store.ts:2", "open@src/store.ts:6"]);
     expect(called(maker, site("src/run.ts", "shadowed"))).toEqual([]);
+  });
+
+  test("a plan says what it is a plan for, whatever came before it", async () => {
+    const { index, files } = await buildCodebaseIndex(createMemorySource({ files: NOTES, name: "jotter" }));
+    const plans = courseLessons(buildCourse(index, files)).flatMap(({ lesson }) => lesson.activities).flatMap((one) => one.kind === "explain" && one.prompt.includes("Write your plan") ? [one.prompt] : []);
+    expect(plans.length).toBeGreaterThan(0);
+    for (const prompt of plans) expect(prompt).toMatch(/^You want (?:`[^`]+` to take one more argument, and everything that calls it has to pass it|to give `[^`]+` a clearer name, and nothing may still use the old one)\. Write your plan\./);
+  });
+
+  test("a method is called the way its own language writes it", async () => {
+    const store = `/// Keeps rows in the order they came.
+pub struct Store { rows: Vec<u32>, most: usize }
+
+impl Store {
+    /// Takes one row in and forgets the oldest one when there is no room.
+    pub fn keep(&mut self, row: u32) -> usize {
+        let place = self.place_for(row);
+        if self.rows.len() >= self.most {
+            self.drop_oldest();
+        }
+        self.rows.insert(place, row);
+        self.rows.len()
+    }
+
+    /// Finds where a row belongs.
+    fn place_for(&self, row: u32) -> usize {
+        let mut at = 0;
+        while at < self.rows.len() && self.rows[at] < row {
+            at += 1;
+        }
+        self.checked(at)
+    }
+
+    /// Makes sure that a place is inside the store.
+    fn checked(&self, at: usize) -> usize {
+        let last = self.rows.len();
+        if at > last {
+            return last;
+        }
+        at
+    }
+
+    /// Lets go of the row that came first.
+    fn drop_oldest(&mut self) {
+        let first = 0;
+        if self.rows.is_empty() {
+            return;
+        }
+        self.rows.remove(first);
+    }
+}
+`;
+    const { maker, site } = await reader({ "Cargo.toml": `[package]\nname = "rows"\nversion = "0.1.0"\n`, "src/lib.rs": store });
+    const { prompt } = whoCalls(maker, site("src/lib.rs", "drop_oldest"), [0, 1])!.question.question;
+    expect(prompt).toStartWith("One of these functions calls `Store::drop_oldest`.");
+    expect(reading(maker, site("src/lib.rs", "place_for"))!.title).toStartWith("`Store::place_for`");
   });
 
   test("private methods, Go receivers and Ruby's bare calls are followed", async () => {

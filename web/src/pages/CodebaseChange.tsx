@@ -27,6 +27,8 @@ import { emptyProgress, withAnswer } from "../keating/codebase/progress";
 import { ProgressKeeper, type KeptProgress } from "../keating/codebase/progress-keeper";
 import type { ReviewedChange } from "../keating/codebase/indexer";
 
+/** A change is read beside a repository, not as part of its course. */
+const NO_STOPS = { stops: [] };
 const STATE: Record<"open" | "merged" | "closed", string> = { open: "Open", merged: "Merged", closed: "Closed without merging" };
 
 const asSentence = (name: string) => name.charAt(0).toUpperCase() + name.slice(1);
@@ -99,7 +101,7 @@ function Review({ link, search, reviewed, kept, keeper }: { link: RepoRef; searc
 	const desk = useMemo((): CodebaseDesk => {
 		const leave = (next: CodebaseSearch) => void navigate({ to: "/code/$", params: { _splat: codeSplat(whole) }, search: codebaseSearch.parse(next) });
 		return {
-			repo, navigator, texts, tour: { schemaVersion: 1, repo: questions.repo, stops: [] }, questions, progress, now, help,
+			repo, navigator, texts, tour: { schemaVersion: 1, repo: questions.repo, stops: [] }, taught: NO_STOPS, questions, progress, now, help,
 			open(location) {
 				setRequest((count) => count + 1);
 				go({ ...place, path: location.path, ...(location.startLine ? { lines: linesParam({ startLine: location.startLine, endLine: location.endLine ?? location.startLine }) } : {}) });

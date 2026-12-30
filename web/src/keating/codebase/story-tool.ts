@@ -1,6 +1,6 @@
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import {
-	FORGES, isForge,
+	asShown, FORGES, isForge,
 	type Citation, type CodebaseStory, type StoryEra, type StoryMoment, type StoryPerson, type StoryQuote, type StoryReason, type StoryThread,
 } from "../../../../shared/codebase/index.js";
 import { createTool } from "../browser-tools/shared";
@@ -57,9 +57,9 @@ function teller(story: CodebaseStory, { index }: CodebaseNavigator) {
 	const { source, person, moment } = lookup(story);
 	const names = (ids: readonly string[]) => list([...new Set(ids)].flatMap((id) => { const one = person(id); return one ? `${quoted(one.name)}${one.kind === "person" ? "" : ` (${KINDS[one.kind]})`}` : []; }));
 
-	const from = (says: string, { text, source: id }: StoryQuote) => {
+	const from = (says: string, { source: id, ...words }: StoryQuote) => {
 		const { title, by, date, url, citation } = source(id) ?? {};
-		return quote(says, text, { place: title, lines: citation && at(citation), by: by && person(by)?.name, date, url });
+		return quote(says, asShown(words), { place: title, lines: citation && at(citation), by: by && person(by)?.name, date, url });
 	};
 	const why = ({ basis, text, quotes }: StoryReason, says = "Why, in their words") => basis === "inferred" ? `<guess>${quoted(text)}</guess>` : lines([`<reason>${quoted(text)}</reason>`, ...quotes.map((words) => from(says, words))]);
 	/** Something out of the record by its title: a change, an issue, a release or a document. */

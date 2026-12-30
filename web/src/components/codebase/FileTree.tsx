@@ -22,7 +22,7 @@ function LeftOut() {
 
 /** Every file that was read, as folders. */
 export function FileTree({ current }: { current?: string }) {
-	const { navigator: { index }, tour, open: openLocation } = useDesk();
+	const { navigator: { index }, taught, open: openLocation } = useDesk();
 	const [filter, setFilter] = useState("");
 	const root = useMemo(() => fileTree(index.files), [index]);
 	const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set(current ? foldersAbove(current) : root.folders.length < 6 ? root.folders.map((folder) => folder.path) : []));
@@ -31,7 +31,7 @@ export function FileTree({ current }: { current?: string }) {
 	const rows = useMemo(() => treeRows(root, open), [root, open]);
 	const matches = useMemo(() => filter.trim() ? findByName(index, filter, 80).filter((match) => match.kind === "file") : undefined, [index, filter]);
 	const purposes = useMemo(() => new Map(index.modules.map((module) => [module.path, module.purpose])), [index]);
-	const taught = useMemo(() => new Set(tour.stops.map((stop) => stop.path)), [tour]);
+	const inCourse = useMemo(() => new Set(taught.stops.map((stop) => stop.path)), [taught]);
 	useEffect(() => {
 		if (!current) return;
 		setOpen((known) => foldersAbove(current).every((folder) => known.has(folder)) ? known : new Set([...known, ...foldersAbove(current)]));
@@ -57,7 +57,7 @@ export function FileTree({ current }: { current?: string }) {
 		setFocused(next);
 		requestAnimationFrame(() => list.current?.querySelector<HTMLElement>('[tabindex="0"]')?.focus());
 	}
-	const badge = (path: string) => taught.has(path) && <span className="cb-badge" role="img" aria-label="in the course" title="In the course"><KeatingGlyph name="route" size={11} /></span>;
+	const badge = (path: string) => inCourse.has(path) && <span className="cb-badge" role="img" aria-label="in the course" title="In the course"><KeatingGlyph name="route" size={11} /></span>;
 
 	return <div className="cb-tree">
 		<SearchField label="Filter files by name" placeholder="Filter files" value={filter} onChange={setFilter} />

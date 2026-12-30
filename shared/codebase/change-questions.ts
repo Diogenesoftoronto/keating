@@ -10,7 +10,7 @@ import { hasRoom, packagesOf, type FilePair, type SymbolPair } from "./diff.js";
 import { compareText, shortHash, shuffled } from "./hash.js";
 import type { Hunk } from "./lines.js";
 import { sentenceList, tick } from "./modules.js";
-import { canLeaveOut, doing, doingIt, headWith, isCallable, isType, parametersOf, parameterTexts, sameSymbol, spanOf, stemOf, type Declared, type Project } from "./project.js";
+import { canLeaveOut, doing, doingIt, fullName, headWith, isCallable, isType, parametersOf, parameterTexts, sameSymbol, spanOf, stemOf, type Declared, type Project } from "./project.js";
 import { Examiner, hasWord, isConstructor, isPlain, type Candidate } from "./question-forms.js";
 import { askAbout } from "./questions.js";
 import { referenceTo } from "./tour.js";
@@ -196,7 +196,8 @@ class ChangeExaminer {
     const what = isCallable(symbol) && before && after && before.join() !== after.join() ? "takes other arguments" : isRedeclared(this.change, pair) ? "is declared differently"
       : !touched?.isCode ? null : isCallable(symbol) ? "works differently inside" : isType(symbol) ? "is different inside" : "is different";
     if (what) found.push(this.needsLook(to, what, touched?.isCode && (what.endsWith("inside") || what === "is different") ? 7.5 : 9));
-    if (touched) {
+    // Where a file declares the name twice, before or after, "this line in it" could be about either.
+    if (touched && !this.hasNamesake(this.now, to) && !this.hasNamesake(this.was, from) && (!isMoved || this.isAlone(to, this.now))) {
       const stretch: Stretch = { title: this.newer.title(to), about: this.newer.key(to), now: { file, startLine: symbol.line, endLine: symbol.endLine }, was: { file: from.file, startLine: from.symbol.line, endLine: from.symbol.endLine } };
       found.push(...this.lines(stretch, touched));
       if (isCallable(symbol)) found.push(this.callsNow(pair), this.callsNoMore(pair));
@@ -215,10 +216,30 @@ class ChangeExaminer {
   /** Whether another declaration of the same name could be meant. */
   private hasNamesake(project: Project, { file, symbol }: Declared): boolean { return project.symbols(file).filter((one) => keyOf(one) === keyOf(symbol)).length > 1; }
 
+  private readonly carriers = new Map<Project, ReadonlyMap<string, number>>();
+  /** Whether nothing else has the name of a declaration in either commit: no test, no example and no heading. */
+  private isAlone({ file, symbol }: Declared, project: Project): boolean {
+    const name = fullName(symbol, project.file(file).language);
+    return [this.was, this.now].every((side) => {
+      const known = this.carriers.get(side) ?? new Map<string, number>();
+      if (!this.carriers.has(side)) {
+        this.carriers.set(side, known);
+        side.index.files.forEach(({ language }, at) => { for (const one of side.symbols(at)) { const other = fullName(one, language); (known as Map<string, number>).set(other, (known.get(other) ?? 0) + 1); } });
+      }
+      return (known.get(name) ?? 0) < 2;
+    });
+  }
+
+  /** Whether a head can be read where it is said to stand: one with a comment in the middle of it cannot. */
+  private isWritten(project: Project, { file, symbol }: Declared, head = symbol.signature ?? ""): boolean {
+    const tight = (text: string) => text.replace(/\s+/g, "").replace(/,(?=[)\]}>])/g, "");
+    return tight(project.lines(file).slice(symbol.line - 1, symbol.line + 24).join("")).includes(tight(head));
+  }
+
   /** "How is `rankNotes` declared after this change?" */
   private declaredNow({ from, to }: SymbolPair): Candidate | null {
     const [before, after] = [from.symbol.signature, to.symbol.signature];
-    if (!before || !after || !isRedeclared(this.change, { from, to }) || isStrayFront(before, after) || this.hasNamesake(this.now, to) || [before, after].some((head) => !isLabel(head))) return null;
+    if (!before || !after || !isRedeclared(this.change, { from, to }) || isStrayFront(before, after) || this.hasNamesake(this.now, to) || this.hasNamesake(this.was, from) || [before, after].some((head) => !isLabel(head)) || !this.isWritten(this.now, to) || !this.isWritten(this.was, from)) return null;
     const { language } = this.now.file(to.file);
     const about = this.newer.key(to);
     const random = this.newer.random("declared", about);
@@ -244,7 +265,8 @@ class ChangeExaminer {
       kind: "read", form: "declared", about, value: 7, difficulty: "medium", level: "recall", place: this.newer.place(to), citations: [line, ...this.old(from.file, from.symbol.line)],
       prompt: `How is ${this.newer.title(to)} declared after this change?`,
       explanation: `Line ${to.symbol.line} of ${this.newer.path(to.file)} says so. Before the change it said ${tick(before)}.`,
-    }, tick(after), [before, ...others].filter((head) => isLabel(head) && plain(head) !== plain(after)).map(tick), random);
+      // A head that can be read below this one, where another form of the function follows, is no wrong answer. A shorter form of the head itself is.
+    }, tick(after), [before, ...others].filter((head) => isLabel(head) && plain(head) !== plain(after) && (isPartOf(head, after) || !this.isWritten(this.now, to, head))).map(tick), random);
   }
 
   /** "`rankNotes` takes `least` now. Which calls written before that have to change?" */
@@ -474,7 +496,7 @@ class ChangeExaminer {
   /** "Which of these did this change add to `src/notebook.ts`?" */
   private cameIn(on: Declared): Candidate | null {
     const old = this.change.origin.get(on.file);
-    if (old === undefined || this.isFirst || this.hasNamesake(this.now, on) || !this.was.lines(old).length) return null;
+    if (old === undefined || this.isFirst || this.hasNamesake(this.now, on) || !this.was.lines(old).length || this.isStillNamed(this.was, old, on)) return null;
     const about = this.newer.key(on);
     const random = this.newer.random("came", about);
     const known = new Set(this.was.symbols(old).map(keyOf));
@@ -486,10 +508,13 @@ class ChangeExaminer {
     }, this.newer.name(on), wrong, random);
   }
 
+  /** Whether the bare name of a function that came or went stands for something else in the other version, such as a method of a class around it. */
+  private isStillNamed(project: Project, file: number, { symbol }: Declared): boolean { return symbol.parent === undefined && project.symbols(file).some(({ name }) => name === symbol.name); }
+
   /** "Which of these did this change take out of `src/search/words.ts`?" */
   private went(on: Declared): Candidate | null {
     const file = this.successor.get(on.file);
-    if (file === undefined || this.hasNamesake(this.was, on) || !this.now.lines(file).length || !this.was.lines(on.file).length) return null;
+    if (file === undefined || this.hasNamesake(this.was, on) || !this.now.lines(file).length || !this.was.lines(on.file).length || this.isStillNamed(this.now, file, on)) return null;
     const about = this.older.key(on);
     const random = this.newer.random("went", about);
     const still = this.now.symbols(file).filter((symbol) => symbol.kind !== "heading" && symbol.kind !== "variable" && symbol.name !== on.symbol.name && !isPlain(symbol));
@@ -584,7 +609,8 @@ class ChangeExaminer {
 
   /** "What is `sortNotes` called after this change?" */
   private renamed(from: Declared, to: Declared): Candidate | null {
-    if (isPlain(to.symbol) || !this.newer.isOnly(to)) return null;
+    // Another thing with the old name would be as good an answer to "where is it now".
+    if (isPlain(to.symbol) || !this.newer.isOnly(to) || this.now.index.files.some((_, at) => this.now.symbols(at).some(({ name }) => name === from.symbol.name))) return null;
     const about = this.newer.key(to);
     const random = this.newer.random("renamed", about);
     const wrong = this.newer.wrong(to.file, random, (one) => one.symbol.name !== to.symbol.name && one.symbol.name !== from.symbol.name && isType(one.symbol) === isType(to.symbol), (one) => 3 * likeness(one.symbol.name, from.symbol.name));
@@ -648,6 +674,8 @@ class ChangeExaminer {
     const cited = after ?? before;
     const file = cited ? (isNew ? this.now : this.was).at(cited.path) : undefined;
     if (!name || !cited || file === undefined) return [];
+    // An example or a test that had it all along, or a language that brings something of that name with it, makes "did not use before" half true.
+    if ((isNew ? this.was : this.now).index.files.some(({ external }) => external?.includes(name))) return [];
     const random = this.newer.random("packages", name);
     const both = shuffled([...has].filter((one) => had.has(one)).sort(compareText), random);
     return [this.newer.one({
@@ -663,7 +691,8 @@ class ChangeExaminer {
     const { symbols, files } = this.change;
     const told = new Set(steps.flatMap((step) => step.symbols));
     const isGood = ({ symbol }: Declared) => (isCallable(symbol) || isType(symbol)) && !isPlain(symbol) && !isConstructor(symbol) && symbol.name !== symbol.parent;
-    const can = (examiner: Examiner, on: Declared) => isGood(on) && examiner.isOnly(on) && examiner.project.isMain(on.file) && examiner.project.lines(on.file).length > 0;
+    // The question gives nothing but names.
+    const can = (examiner: Examiner, on: Declared) => isGood(on) && this.isAlone(on, examiner.project) && examiner.isOnly(on) && examiner.project.isMain(on.file) && examiner.project.lines(on.file).length > 0;
     // A name that is declared elsewhere in the other commit is neither new nor gone.
     const isIn = (project: Project, { symbol }: Declared) => project.index.files.some((_, at) => project.symbols(at).some((one) => one.name === symbol.name));
     const rank = (all: readonly Declared[]) => [...all].sort((a, b) => Number(told.has(b.symbol.name)) - Number(told.has(a.symbol.name)) || spanOf(b.symbol) - spanOf(a.symbol) || a.file - b.file || a.symbol.line - b.symbol.line);
@@ -697,6 +726,8 @@ class ChangeExaminer {
 
 // ---- Small things ----
 
+/** Whether one head is what another begins with, but for "async". */
+const isPartOf = (head: string, whole: string): boolean => { const [a, b] = [head, whole].map((text) => text.replace(/\s+/g, "")) as [string, string]; return b.startsWith(a) || b.replace("async", "") === a; };
 /** Whether a text can stand between backticks as a choice. */
 const isLabel = (text: string): boolean => text.length <= MOST_LABEL && !text.endsWith("…") && !/[`\u0000-\u001f\u007f]/.test(text);
 const symbolsOverlap = (line: number | undefined, { startLine, endLine }: Citation): boolean => line === undefined || (startLine <= line && line <= endLine);

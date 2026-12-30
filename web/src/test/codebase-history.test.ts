@@ -9,7 +9,7 @@ import { BANK, INDEX, SHA, TOUR } from "./fixtures/codebase";
 import { commit, FILE, id, movedReader, newestFirst, reader, RECORD, REPO, REQUEST, session, walkedReader } from "./fixtures/codebase-history";
 
 const saved = (sha = SHA): SavedCodebase => ({
-	key: "acme/serve", repo: { ...REPO, sha }, ref: null, defaultBranch: "main", description: null, origin: "indexed", languages: ["typescript"], files: 3, lines: 33, stops: 3, questions: 3, savedAt: 1, openedAt: 1, checkedAt: 1,
+	key: "acme/serve", repo: { ...REPO, sha }, ref: null, defaultBranch: "main", description: null, origin: "indexed", languages: ["typescript"], files: 3, lines: 33, questions: 3, savedAt: 1, openedAt: 1, checkedAt: 1,
 	documents: { index: { ...INDEX, repo: { ...REPO, sha } }, tour: TOUR, questions: BANK, updates: [], blobs: {} },
 });
 /** What was kept, once writing it has had time to finish. */

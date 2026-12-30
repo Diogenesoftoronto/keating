@@ -98,6 +98,73 @@ describe("what a declaration refers to", () => {
   });
 });
 
+describe("a method called on a field or a variable", () => {
+  const calls = async (files: Record<string, string>, path: string, name: string) => (await references(files, path, name)).filter((one) => one.startsWith("calls"));
+
+  test("a field that is named without `this`", async () => {
+    const store = "class Store {\n    int read() { return 1; }\n}\n";
+    const java = { "Store.java": `public ${store}`, "Other.java": "public class Other {\n    int read() { return 2; }\n}\n" };
+    const job = (body: string, fields = "    private final Store store;\n") => ({ ...java, "Job.java": `public class Job {\n${fields}\n    int run(Other[] others) {\n${body}\n    }\n\n    int late(Other store) { return 3; }\n}\n` });
+    expect(await calls(job("        return store.read();"), "Job.java", "run")).toEqual(["calls Store.read 5"]);
+    expect(await calls(job("        return store.read();", "    private Store store = new Store();\n"), "Job.java", "run")).toEqual(["calls Store.read 5"]);
+    // A name that the method gives a meaning of its own hides the field.
+    for (const body of [
+      "        Other store = others[0];\n        return store.read();", "        for (Other store : others) store.read();\n        return 1;",
+      "        java.util.List.of(others).forEach(store -> store.read());\n        return 1;", "        if (others[0] instanceof Other store) return store.read();\n        return 1;",
+    ]) expect((await calls(job(body), "Job.java", "run")).filter((one) => one.includes("Store.read")), body).toEqual([]);
+    expect(await calls(job("        return store.read();", "    private java.util.List<Store> store;\n"), "Job.java", "run")).toEqual([]);
+    // Nothing here says what the class above holds.
+    expect(await calls(job("        return store.read();", ""), "Job.java", "run")).toEqual([]);
+
+    expect(await calls({ "Store.kt": "class Store {\n    fun read(): Int { return 1 }\n}\n", "Job.kt": "class Job(private val store: Store, spare: Store) {\n    fun run(): Int {\n        return store.read()\n    }\n    fun rest(): Int {\n        return spare.read()\n    }\n    fun each(all: List<Int>) {\n        all.forEach { store -> store.read() }\n    }\n}\n" }, "Job.kt", "run")).toEqual(["calls Store.read 3"]);
+    expect(await calls({ "Store.cs": "public class Store {\n    public int Read() { return 1; }\n}\n", "Job.cs": "public class Job {\n    private readonly Store _store;\n    public Job(Store store) { _store = store; }\n    public int Run() {\n        return _store.Read();\n    }\n}\n" }, "Job.cs", "Run")).toEqual(["calls Store.Read 5"]);
+    expect(await calls({ "Store.swift": "class Store {\n    func read() -> Int { return 1 }\n}\n", "Job.swift": "class Job {\n    private let store: Store\n    init(store: Store) { self.store = store }\n    func run() -> Int {\n        return store.read()\n    }\n}\n" }, "Job.swift", "run")).toEqual(["calls Store.read 5"]);
+    expect(await calls({
+      "store.h": "class Store {\n public:\n  int Read();\n};\n", "store.cc": "#include \"store.h\"\nint Store::Read() {\n  return 1;\n}\n",
+      "job.h": "#include \"store.h\"\nclass Job {\n public:\n  int Run();\n private:\n  Store* store_;\n};\n", "job.cc": "#include \"job.h\"\nint Job::Run() {\n  return store_->Read();\n}\n",
+    }, "job.cc", "Run")).toEqual(["calls Store.Read 3"]);
+  });
+
+  test("a field in PHP, by the type it is declared with", async () => {
+    const job = (field: string) => ({
+      "Store.php": "<?php\nclass Store {\n    public function read() { return 1; }\n}\n",
+      "Job.php": `<?php\nclass Job {\n    ${field}\n    public function run() {\n        return $this->store->read() + $this->own();\n    }\n    public function own() { return 2; }\n}\n`,
+    });
+    for (const field of ["private Store $store;", "private readonly ?Store $store;", "public function __construct(private readonly Store $store, int $size) {}"]) expect(await calls(job(field), "Job.php", "run"), field).toEqual(["calls Store.read 5", "calls Job.own 5"]);
+    for (const field of ["private $store;", "private array $store;", "private Store|array $store;", "public function __construct(Store $store) {}"]) expect(await calls(job(field), "Job.php", "run"), field).toEqual(["calls Job.own 5"]);
+  });
+
+  test("a variable in Ruby, where every line that sets it makes the same thing", async () => {
+    const store = { "store.rb": "class Store\n  def read\n    1\n  end\nend\nclass Other\n  def read\n    2\n  end\nend\n" };
+    const run = (setting: string, body: string) => calls({ ...store, "job.rb": `require_relative "store"\nclass Job\n  def initialize(given)\n    ${setting}\n  end\n  def run(all)\n    ${body}\n  end\nend\n` }, "job.rb", "run");
+    expect(await run("@store = Store.new", "@store.read")).toEqual(["calls Store.read 7"]);
+    expect(await run("@store ||= Store.new(given) if given", "@store.read + 1")).toEqual(["calls Store.read 7"]);
+    expect(await run("@size = 1", "store = Store.new; store.read")).toEqual([]);
+    expect(await run("@size = 1", "store = Store.new\n    store.read")).toEqual(["calls Store.read 8"]);
+    for (const setting of ["@store = given", "@store = Store.new.read", "@store = Store.new\n    @store = Other.new", "@store, @size = given", "@store = Store.new\n  end\n  attr_accessor :store\n  def one"]) expect(await run(setting, "@store.read"), setting).toEqual([]);
+    for (const body of ["all.each { |store| store.read }", "store = all.first\n    store.read", "store = Store.new\n    store = all.first if all\n    store.read"]) expect(await run("@store = Store.new", body), body).toEqual([]);
+    // Giving a value is no call.
+    expect(await run("@store = Store.new", "@store.read = 3")).toEqual([]);
+  });
+
+  test("what a trait or an interface promises", async () => {
+    const rust = {
+      "Cargo.toml": "[package]\nname = \"work\"\nversion = \"0.1.0\"\n",
+      "src/lib.rs": "pub trait Worker {\n    fn work(&self) -> usize;\n    fn clone(&self) -> usize;\n}\n\npub struct Pool {\n    one: Box<dyn Worker>,\n    all: Vec<Box<dyn Worker>>,\n}\n\npub fn lent(worker: &dyn Worker) -> usize {\n    worker.work()\n}\n\npub fn given(worker: impl Worker) -> usize {\n    worker.work()\n}\n\npub fn held(worker: std::sync::Arc<dyn Worker + Send>) -> usize {\n    worker.clone();\n    worker.work()\n}\n\nimpl Pool {\n    pub fn go(&self) -> usize {\n        self.one.work()\n    }\n    pub fn many(&self) -> usize {\n        self.all.work()\n    }\n}\n",
+    };
+    expect(await calls(rust, "src/lib.rs", "lent")).toEqual(["calls Worker.work 12"]);
+    expect(await calls(rust, "src/lib.rs", "given")).toEqual(["calls Worker.work 16"]);
+    expect(await calls(rust, "src/lib.rs", "go")).toEqual(["calls Worker.work 26"]);
+    // An `Arc` answers `clone` itself, and a list does not work.
+    expect(await calls(rust, "src/lib.rs", "held")).toEqual(["calls Worker.work 21"]);
+    expect(await calls(rust, "src/lib.rs", "many")).toEqual([]);
+    const script = { "store.ts": "export interface Store {\n  /** Reads one row. */\n  read(key: string): string;\n  read(key: number): string;\n  size: number;\n}\n\nexport function copy(from: Store, to: { store: Store }) {\n  return from.read(\"a\") + from.size;\n}\n" };
+    expect(await references(script, "store.ts", "copy")).toEqual(["uses Store 8", "uses Store 8", "calls Store.read 9"]);
+    const go = { "go.mod": "module example.org/store\n", "store.go": "package store\n\ntype Store interface {\n\t// Read gives one row.\n\tRead(key string) string\n}\n\ntype Job struct {\n\tstore Store\n}\n\nfunc (j *Job) Run() string {\n\treturn j.store.Read(\"a\")\n}\n" };
+    expect(await calls(go, "store.go", "Run")).toEqual(["calls Store.Read 13"]);
+  });
+});
+
 test("who keeps the promises of a type: classes that name it in their head, and Rust's blocks for it", async () => {
   const keepers = async (files: Record<string, string>, path: string, name: string) => {
     const { index, files: texts } = await buildCodebaseIndex(createMemorySource({ files, name: "sample" }));

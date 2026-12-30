@@ -50,7 +50,7 @@ function Beginning({ codebase, study, due }: Pick<OverviewPanesProps, "codebase"
 	// Until the course has been made, nothing says that there is too little code for one.
 	const hasCourse = !study || study.course.units.length > 0;
 	return <header className="cs-beginning" data-part="what">
-		<Eyebrow>{[codebase.languages.slice(0, 2).map(languageName).join(" and "), plural(codebase.files, "file"), `${codebase.lines.toLocaleString()} lines of code`, index.license?.spdx].filter(Boolean).join(" · ")}</Eyebrow>
+		<Eyebrow>{[codebase.languages.slice(0, 2).map(languageName).join(" and "), plural(codebase.files, "file"), codebase.lines > 0 && `${plural(codebase.lines, "line")} of code`, index.license?.spdx].filter(Boolean).join(" · ")}</Eyebrow>
 		<h2 tabIndex={-1}>{index.readme?.title || codebase.repo.name}</h2>
 		{says && <p className="cb-lede"><CodeProse text={says} /></p>}
 		<div className="cb-actions">

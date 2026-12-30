@@ -10,10 +10,11 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import {
-  changeName, checkpointIds, createGitLogParser, FORGES, GIT_LOG_ARGUMENTS, GIT_TAG_ARGUMENTS, isForge, parseGitTags, titleOfSubject,
+  asShown, changeName, checkpointIds, createGitLogParser, FORGES, GIT_LOG_ARGUMENTS, GIT_TAG_ARGUMENTS, isForge, parseGitTags, titleOfSubject,
   type CodebaseIndex, type CodebaseQuestion, type CodebaseStory, type HistoryCommit, type RepoRef, type RepositoryHistory, type StoryChange, type StoryMoment, type StoryPerson, type StoryQuote, type StoryReason, type StoryRole, type StorySource, type StoryThread,
 } from "../../shared/codebase/index.js";
 import { commitGap, listed } from "../../shared/codebase/story/history.js";
+import { NO_TALK } from "../../shared/codebase/story/talk.js";
 import { likeness } from "../../shared/codebase/story/topics.js";
 import { monthOf } from "../../shared/codebase/story/words.js";
 import type { Voice } from "./codebase.js";
@@ -78,7 +79,7 @@ export async function readFolderHistory(folder: string, { ref = null, now, most 
     gaps: [
       ...(complete ? [] : [commitGap({ latest: commits.length, first: beginnings.length, total: cutOff.size ? null : total })]),
       ...(isPartial ? ["This is a partial clone, which leaves out the older versions of its files."] : []),
-      "It was read from a folder, which keeps the commits and not what people said in issues and pull requests.",
+      NO_TALK,
       ...(missing.length ? [`${missing.length === 1 ? "One of the commits names" : `${missing.length} of the commits name`} a recorded session that is not on this computer.`] : []),
     ],
   } };
@@ -175,7 +176,7 @@ export function tellStory(story: CodebaseStory, repo: CodebaseIndex["repo"], { s
 
   const point = ({ title, date, problem, reasons, turnedDown }: StoryMoment) => {
     const reason = reasons.flatMap(({ quotes }) => quotes)[0];
-    return [...item(`${month(date)}: ${title}`, "    "), ...(problem ? said(problem.text, "      ", "The problem: ") : reason ? said(reason.text, "      ") : turnedDown[0] ? said(turnedDown[0].text, "      ", "Turned down: ") : [])];
+    return [...item(`${month(date)}: ${title}`, "    "), ...(problem ? said(asShown(problem), "      ", "The problem: ") : reason ? said(asShown(reason), "      ") : turnedDown[0] ? said(asShown(turnedDown[0]), "      ", "Turned down: ") : [])];
   };
   /** Of a run of changes that is called after one of them, only what was said of that one fits here, where no name stands beside a quote. */
   const wordsFor = ({ title, changes, reasons }: StoryThread) => {
@@ -248,7 +249,7 @@ export function storyToMarkdown(story: CodebaseStory, { repo }: Pick<CodebaseInd
   /** Where a source stands: the lines of a file in the repository, or its title and its page. A recorded request has no title but its own words. */
   const origin = ({ kind, title, url, citation }: StorySource) => kind === "session" ? linked("What was asked for in a recorded session", url) : citation ? linked(`${citation.path}, ${lineWords(citation.startLine, citation.endLine)}`, options.link(citation)) : linked(title, url);
   const entry = (id: string) => { const source = sources.get(id)!; return `${origin(source)}${source.date ? `, ${dayOf(source.date)}` : ""}`; };
-  const quote = ({ text, source }: StoryQuote) => { const { by } = sources.get(source)!; return `> “${prose(flat(text))}”\n>\n> ${entry(source)}${by ? `, ${prose(people.get(by)!.name)}` : ""}`; };
+  const quote = ({ source, ...words }: StoryQuote) => { const { by } = sources.get(source)!; return `> “${prose(flat(asShown(words)))}”\n>\n> ${entry(source)}${by ? `, ${prose(people.get(by)!.name)}` : ""}`; };
   const because = ({ text, basis, quotes }: StoryReason) => [`${basis === "inferred" ? "*Keating's guess:* " : ""}${prose(text)}`, ...quotes.map(quote)];
 
   const point = ({ title, date, problem, reasons, turnedDown, people: played, paths, change }: StoryMoment) => {

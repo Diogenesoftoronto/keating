@@ -14,6 +14,8 @@ export interface FilmPageProps {
 	leave(): void;
 	/** Absent for a film that is made from the repository, which would only come back. */
 	remove?(): void;
+	/** Set for a film that the browser refused to keep: how often it did, and how to try once more. */
+	loose?: { tries: number; retry(): void };
 	/** The film came to other lines while the code is open beside it. Absent when it is not. */
 	follow?(place: { path: string; startLine: number; endLine: number }): void;
 }
@@ -25,7 +27,7 @@ function pastOf({ from }: ShelvedFilm): { sha: string; code(id: string): string 
 }
 
 /** One film, with the code it is about a click away, and questions for afterwards. */
-export function FilmPage({ film, leave, remove, follow }: FilmPageProps) {
+export function FilmPage({ film, leave, remove, loose, follow }: FilmPageProps) {
 	const { tour, questions, navigator, texts, open, practise, ask, watched } = useDesk();
 	const { index } = navigator;
 	const page = useRef<HTMLElement>(null);
@@ -59,6 +61,7 @@ export function FilmPage({ film, leave, remove, follow }: FilmPageProps) {
 	}, [last, watched, film.id, beside]);
 	return <section ref={page} tabIndex={-1} className="cb-watch cf-page" aria-label={title}>
 		<header className="cb-file"><Button size="sm" glyph="left" onClick={leave}>Films</Button><h2><b><CodeSpans text={film.title} /></b></h2>{remove && <IconButton size="sm" label="Delete this film" glyph="trash" onClick={remove} />}</header>
+		{loose && <div role="alert" className="cb-unkept cf-loose"><p><b>This film is only on this page.</b> This browser has no room left for it, or does not let Keating store anything. {loose.tries > 1 ? "It was tried again just now, and that did not help. " : ""}The film is gone once you close or reload the page.</p><Button size="sm" glyph="refresh" onClick={loose.retry}>Try to keep it</Button></div>}
 		<div className="cb-stage">
 			{made ? <CodeExplainerPlayer spec={made.spec} onChapter={turn} /> : <p className="cb-problem">None of the code of this film can be shown any more.</p>}
 			<div className="cf-under">

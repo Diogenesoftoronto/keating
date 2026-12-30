@@ -8,10 +8,10 @@ import type { FileTexts } from "../types.js";
 import { isBot } from "./accounts.js";
 import type { Material } from "./changes.js";
 import type { ChangelogEntry } from "./documents.js";
-import { itemQuote, itemWorth, withoutReference } from "./notes.js";
+import { itemQuote, itemWorth } from "./notes.js";
 import { seenFrom } from "./places.js";
 import { isSameQuote, type Sources } from "./sources.js";
-import { fitQuote, plainLine, quoteAround, readability, readable, sentencesOf, withoutReferences } from "./text.js";
+import { fitQuote, plainLine, quoteAround, readability, readable, sentencesOf, withoutReference, withoutReferences } from "./text.js";
 import { readTrends } from "./trends.js";
 
 const MOST_WANTED = 6;

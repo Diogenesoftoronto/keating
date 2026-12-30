@@ -6,9 +6,10 @@
 import { baseName, directoryOf } from "./classify.js";
 import { compareProjects, hasRoom, isOtherHead, packagesOf, type Comparison, type SymbolPair } from "./diff.js";
 import { shortHash } from "./hash.js";
+import { closing } from "./fields.js";
 import { diffLines, type Hunk } from "./lines.js";
 import { sentenceList, tick } from "./modules.js";
-import { canLeaveOut, closing, doingIt, isCallable, isType, parametersOf, parameterTexts, Project, projectOf, sameSymbol, spanOf, type Declared } from "./project.js";
+import { canLeaveOut, doingIt, isCallable, isType, parametersOf, parameterTexts, Project, projectOf, sameSymbol, spanOf, type Declared } from "./project.js";
 import { Examiner, hasWord, isConstructor, isPlain, returnTypeOf } from "./question-forms.js";
 import { languageName } from "./tour.js";
 import {
@@ -62,8 +63,10 @@ export interface Touched extends SymbolPair { added: number[]; removed: number[]
 /** "line 18", or "lines 18 and 21". */
 const lines = (all: readonly number[]) => { const each = [...new Set(all)]; return `line${each.length > 1 ? "s" : ""} ${sentenceList(each.map(String))}`; };
 const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
+/** The first of them by name, and how many there are besides: "a, b, c and 6 more". */
+const few = <T>(items: readonly T[], most: number, name: (item: T) => string) => sentenceList([...items.slice(0, most).map(name), ...(items.length > most ? [`${items.length - most} more`] : [])]);
 /** Up to three names of tests, as they are written. */
-const quoted = (names: readonly string[]) => `${sentenceList(names.slice(0, 3).map((name) => /\s/.test(name) ? `“${name}”` : tick(name)))}${names.length > 3 ? ` and ${names.length - 3} more` : ""}`;
+const quoted = (names: readonly string[]) => few(names, 3, (name) => /\s/.test(name) ? `“${name}”` : tick(name));
 /** Whether lines can be repeated in a sentence. */
 const canQuote = (...texts: readonly string[]) => texts.every((text) => text !== "" && text.length <= 140 && !/[\u0000-\u001f\u007f]/.test(text.replaceAll("\t", " ")));
 const EXPECTED = "A test says what has to come out. Compare it with the code.";
@@ -576,7 +579,7 @@ class Reviewer {
       return {
         kind: "moved", weight: (this.main(to) ? 30 : 10) + 2 * Math.min(8, users.length), file: to, about: "file", symbols: lead ? [lead.name] : [], title: isSameFolder ? `${tick(baseName(old))} is now called ${tick(baseName(fresh))}` : `${tick(baseName(fresh))} moved to ${directoryOf(fresh) ? tick(directoryOf(fresh)) : "the top folder"}`,
         what: `${tick(old)} is now ${tick(fresh)}${this.was.file(from).hash === this.now.file(to).hash ? ", with the same lines in it" : changed ? `, and ${plural(changed, "of its lines", "of its lines")} changed on the way` : ""}.`,
-        why: users.length ? [`${sentenceList(users.slice(0, 3).map((user) => this.path(user)))}${users.length > 3 ? ` and ${users.length - 3} more` : ""} ${users.length === 1 ? "uses" : "use"} it, from the new place.`] : [],
+        why: users.length ? [`${few(users, 3, (user) => this.path(user))} ${users.length === 1 ? "uses" : "use"} it, from the new place.`] : [],
         before: was && this.was.lines(from).length ? { file: from, ...this.was.range(from, was) } : this.head(this.was, from), after: lead && this.now.lines(to).length ? { file: to, ...this.now.range(to, lead) } : this.head(this.now, to),
       };
     });
@@ -598,7 +601,7 @@ class Reviewer {
       return {
         kind: "moved", weight: (this.main(to.file) ? 30 : 10) + 3 * Math.min(6, count) + Math.min(6, others.length), file: to.file, about: this.newer.key(to), symbols: ranked.slice(0, 8).map((pair) => pair.to.symbol.name),
         title: `${this.name(to)}${others.length ? ` and ${others.length === 1 ? this.name(others[0]!.to) : `${others.length} more`}` : ""} moved to ${tick(baseName(this.now.file(to.file).path))}`,
-        what: `${sentenceList(ranked.slice(0, 4).map((pair) => this.name(pair.to)))}${ranked.length > 4 ? ` and ${ranked.length - 4} more` : ""} ${pairs.length === 1 ? "is" : "are"} declared in ${this.path(to.file)} now, and no longer in ${this.older.path(from.file)}.`,
+        what: `${few(ranked, 4, (pair) => this.name(pair.to))} ${pairs.length === 1 ? "is" : "are"} declared in ${this.path(to.file)} now, and no longer in ${this.older.path(from.file)}.`,
         why: text, before: this.was.lines(from.file).length ? { file: from.file, ...this.was.range(from.file, from.symbol) } : null, after: this.now.lines(to.file).length ? { file: to.file, ...this.now.range(to.file, to.symbol) } : null,
       };
     });
@@ -650,7 +653,7 @@ class Reviewer {
       const members = (project: Project, file: number, rows: readonly number[], elsewhere: string) => [...new Set(rows.flatMap((at) => MEMBER.exec(project.code(file, at, at).trimEnd())?.slice(1).find(Boolean) ?? []))].filter((one) => !hasWord(elsewhere, one));
       const [holds, lacks] = [members(this.now, to.file, added, before), members(this.was, from.file, removed, after)];
       if (holds.length || lacks.length) {
-        const list = (all: readonly string[]) => `${sentenceList(all.slice(0, 4).map(tick))}${all.length > 4 ? ` and ${all.length - 4} more` : ""}`;
+        const list = (all: readonly string[]) => few(all, 4, tick);
         return {
           title: holds.length ? `${name} now holds ${list(holds.slice(0, 2))}${holds.length > 2 ? " and more" : ""}` : `${name} no longer holds ${list(lacks.slice(0, 2))}${lacks.length > 2 ? " and more" : ""}`,
           what: `${name} ${place} ${[holds.length ? `now holds ${list(holds)}` : "", lacks.length ? `no longer holds ${list(lacks)}` : ""].filter(Boolean).join(", and ")}. ${counted}`,

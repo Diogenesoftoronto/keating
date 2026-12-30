@@ -2,6 +2,7 @@
 import { analyseText, type Analysis } from "./analyse/index.js";
 import { commentLines, firstSentence, plainWords } from "./analyse/source-text.js";
 import { baseName, directoryOf, homeOf, isExamplePath } from "./classify.js";
+import { BARE_FIELDS, closing, isGiven, membersOf, NOT_A_TYPE, phpTypeOf, rubyClassOf, staysInBox } from "./fields.js";
 import { normaliseNewlines, shortHash } from "./hash.js";
 import { lineAt, splitLines } from "./lex.js";
 import { MAX_NAMES, qualifiersOf } from "./link.js";
@@ -44,7 +45,7 @@ const IMPLICIT_SELF = new Set(["java", "kotlin", "csharp", "cpp", "swift", "ruby
 const APART = new Set(["cpp", "go", "rust", "csharp", "swift"]);
 /** Languages in which a field may be called like a method of its type; only brackets tell which of the two is meant. */
 const NAMESAKES = new Set(["java", "kotlin", "rust"]);
-const SELF = /^(?:this|self|Self|cls|static)$/;
+const SELF = /^(?:\$?this|self|Self|cls|static)$/;
 const WORD = /[A-Za-z_$][\w$]*[!?]?/g;
 /** The longest documentation shown above a declaration; more would push the code out of sight. */
 const MAX_LEADING_LINES = 12;
@@ -462,10 +463,17 @@ export class Project {
       }
       else if (chain.length === 1 || (isSelf(further) && chain.length === 2)) {
         hit = chain.length === 1 ? imported.get(`${near}.${name}`) : undefined;
-        if (!hit && /^(?:\(|<|::<)/.test(after) && this.methodNames?.has(name) !== false) {
-          const type = chain.length === 1 && !isLocal(near) ? own(near) ?? imported.get(near) : undefined;
-          const holder = type && isType(type.target.symbol) ? type : (language === "rust" && chain.length === 1 ? this.unwrapped(file, near, body.slice(Math.max(0, offset - 400), offset), self) : undefined) ?? typeOf(near, chain.length === 2);
-          if (holder) { const found = method(holder.target.file, holder.target.symbol.name, name); hit = found && { target: found.target, certain: found.certain && holder.certain }; }
+        // Ruby runs a method that it names, with brackets or without, unless it gives it a value.
+        const isRun = language === "ruby" ? !/^(?:=(?![=~>])|(?:\|\||&&|[-+*/|&])=)/.test(after) : /^(?:\(|<|::<)/.test(after);
+        if (!hit && isRun && this.methodNames?.has(name) !== false) {
+          const isField = chain.length === 2;
+          const type = !isField && !isLocal(near) ? own(near) ?? imported.get(near) : undefined;
+          const holder = type && isType(type.target.symbol) ? type
+            : language === "ruby" ? this.madeInRuby(file, near, isField, body)
+              : language === "php" && isField ? this.fieldOf(file, self, near)
+                : (language === "rust" && !isField ? this.unwrapped(file, near, body.slice(Math.max(0, offset - 400), offset), self) : undefined) ?? typeOf(near, isField)
+                  ?? (!isField && BARE_FIELDS.has(language ?? "") && !isLocal(near) && !isGiven(body, near, language) ? this.fieldOf(file, self, near) : undefined);
+          if (holder && !(language === "rust" && staysInBox(isField ? masked : body, near, name))) { const found = method(holder.target.file, holder.target.symbol.name, name); hit = found && { target: found.target, certain: found.certain && holder.certain }; }
         }
       }
       if (hit) add(hit.target, offset, hit.certain);
@@ -481,16 +489,50 @@ export class Project {
     return this.fields.get(key);
   }
 
+  /** The type of a field by what its class declares, whatever else in the file is called that. */
+  private fieldOf(file: number, parent: string | undefined, field: string): Imported | undefined {
+    if (parent === undefined) return undefined;
+    const key = `${file} ${parent}.${field}`;
+    if (this.fields.has(key)) return this.fields.get(key);
+    const [here, ...others] = this.symbols(file).filter((symbol) => isType(symbol) && symbol.name === parent);
+    // C++ declares the class in a header, and Swift and C# may write a part of it in another file.
+    const holder: Imported | undefined = others.length ? undefined : here ? { target: { file, symbol: here }, certain: true } : this.typeNamed(file, parent);
+    let found: Imported | undefined;
+    if (holder) {
+      const { file: at, symbol } = holder.target;
+      const members = membersOf(this.code(at, symbol.line, symbol.endLine), symbol.name);
+      const type = this.file(at).language === "php" ? phpTypeOf(members, field) : undefined;
+      found = this.file(at).language !== "php" ? this.readType(at, field, members) : type === undefined ? undefined : this.typeNamed(at, type);
+      if (found) found = { target: found.target, certain: found.certain && holder.certain };
+    }
+    this.fields.set(key, found);
+    return found;
+  }
+
+  private madeInRuby(file: number, variable: string, isField: boolean, body: string): Imported | undefined {
+    const key = `${file} @${variable}`;
+    if (isField && this.fields.has(key)) return this.fields.get(key);
+    const type = rubyClassOf(isField ? this.analysis(file)!.masked : body, variable, isField);
+    const found = type === undefined ? undefined : this.typeNamed(file, type);
+    if (isField) this.fields.set(key, found);
+    return found;
+  }
+
   private readType(file: number, variable: string, whole: string): Imported | undefined {
     const text = linesWith(whole, variable, 1);
     const word = variable.replace(/\$/g, "\\$");
     // In Go a small first letter only says that a type is private to its package.
     const type = this.file(file).language === "go" ? "[A-Za-z]\\w*" : "[A-Z]\\w*";
+    // `Box<dyn Worker>` and `impl Worker` keep the promises of the trait.
+    const held = this.file(file).language === "rust" ? "(?:(?:\\w+::)*(?:Box|Rc|Arc)\\s*<\\s*)?(?:(?:dyn|impl)\\s+)?(?:\\w+::)*" : "";
     const patterns = [
-      `(?<![\\w$.])${word}\\s*[?!]?\\s*:\\s*(?:&(?:'\\w+\\s+)?(?:mut\\s+)?|\\*|\\w+\\.)?([A-Z]\\w*)`, `(?<![\\w$])${word}\\s*(?::[^=\\n]*)?(?::=|=)\\s*(?:await\\s+)?(?:new\\s+|&)?(${type})\\s*(?:<[^()\\n]*>)?[({]`,
+      `(?<![\\w$.])${word}\\s*[?!]?\\s*:\\s*(?:&(?:'\\w+\\s+)?(?:mut\\s+)?|\\*|\\w+\\.)?${held}([A-Z]\\w*)`, `(?<![\\w$])${word}\\s*(?::[^=\\n]*)?(?::=|=)\\s*(?:await\\s+)?(?:new\\s+|&)?(${type})\\s*(?:<[^()\\n]*>)?[({]`,
       `(?<![\\w$.])([A-Z]\\w*)(?:<[^;()\\n]*>)?\\s*[*&]?\\s+[*&]?${word}\\s*[;=,)({]`, `(?<![\\w$.])${word}\\s+\\*?(?:\\w+\\.)?(${type})\\s*[,)\\n]`,
     ];
-    const named = new Set(patterns.flatMap((pattern) => [...text.matchAll(new RegExp(pattern, "g"))].map((match) => match[1]!)));
+    const found = patterns.map((pattern) => [...text.matchAll(new RegExp(pattern, "g"))].map((match) => match[1]!));
+    // `Store store = new MemoryStore()`: what may be called is what the declaration promises.
+    const declared = [...found[0]!, ...found[2]!];
+    const named = new Set(declared.some((name) => this.typeNamed(file, name)) ? declared : found.flat());
     // `fn run<W: Worker>(o: W)` and `<T extends Shape>(shape: T)`: what may stand for the letter.
     const names = new Set([...named].map((name) => /^[A-Z]\d?$/.test(name) ? new RegExp(`(?<![\\w$])${name}\\s*(?::|\\bextends\\b)\\s*(?:\\w+(?:::|\\.))*([A-Z]\\w+)`).exec(whole)?.[1] ?? name : name));
     const types = [...names].flatMap((name) => this.typeNamed(file, name) ?? []);
@@ -615,9 +657,6 @@ function linesWith(text: string, name: string, more = 0): string {
   return parts.join("\u0000\n");
 }
 
-/** Words that can stand before a name without being its type. */
-const NOT_A_TYPE = "return|new|throw|delete|else|case|goto|await|yield|in|of|not|and|or|is|do|typeof|instanceof|raise|assert|echo|print|defer|go|move|ref";
-
 /** Whole names in a piece of code, but not the members of something else. */
 const NAMES = /(?<![\w$.])[A-Za-z_$][\w$]*/g;
 const TYPED = new RegExp(`(?:^|[;{(,])\\s*(?!(?:${NOT_A_TYPE})\\b)[A-Za-z_][\\w:<>,\\[\\].]*(?:\\s*[*&]+\\s*|\\s+)(?!(?:${NOT_A_TYPE})\\b)([\\w$]+)\\s*(?=[=;:])`, "gm");
@@ -645,17 +684,6 @@ function localsOf(body: string, hasParameters: boolean): (name: string) => boole
   }
   for (const [, name] of body.matchAll(TYPED)) found.add(name!);
   return (name) => (/^[A-Z]/.test(name) ? certain : found).has(name);
-}
-
-/** Offset just past the bracket that closes the one at `open`. */
-export function closing(code: string, open: number): number {
-  const [opens, closes] = code[open] === "{" ? "{}" : "()";
-  let depth = 0;
-  for (let at = open; at < code.length; at += 1) {
-    if (code[at] === opens) depth += 1;
-    else if (code[at] === closes) { depth -= 1; if (!depth) return at + 1; }
-  }
-  return code.length;
 }
 
 export const stemOf = (path: string): string => baseName(path).replace(/\.[^.]+$/, "");

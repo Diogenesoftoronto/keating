@@ -181,7 +181,7 @@ describe("a folder on this computer", () => {
     chmodSync(join(folder, "secret.py"), 0o000);
     const said = await desk().run("index", folder);
     chmodSync(join(folder, "secret.py"), 0o600);
-    expect(said).toContain("\nThe files as they are now. It names no licence.\n");
+    expect(said).toContain("\nThe files as they are now. It has no licence file.\n");
     // Whoever is allowed everything reads this file too.
     if (process.getuid?.() !== 0) expect(said).toContain("could not be read");
     expect(await desk().run("index", folder)).not.toContain("could not be read");
@@ -395,6 +395,19 @@ describe("a change", () => {
     expect(page.indexOf("## Answers")).toBeGreaterThan(page.indexOf("# Check yourself"));
     expect(page).toContain(`/blob/${hub.idOf(0)}/src/search/words.ts#L`);
     expect(page).toContain(`/blob/${hub.idOf(1)}/src/search/words.ts#L`);
+  });
+
+  test("on a forge is read once, and its older side made from it", async () => {
+    const hub = madeGitHub("acme/jotter", { ...jotter(), pulls: { 12: { title: "List every note", from: 0, to: 1 } } });
+    const [quick, whole] = [desk({ fetch: hub.fetch }), desk({ fetch: hub.fetch })];
+    const told = await quick.data<Told>("diff", "acme/jotter", "12");
+    const asked = hub.since();
+    expect(asked.files.sort()).toEqual([...new Set(asked.files)].sort());
+    expect(asked.files.filter((path) => !Object.hasOwn(NOTES_NEXT, path))).toEqual([]);
+    // The same two commits, each read by itself.
+    const read = await whole.data<Told>("diff", "acme/jotter", hub.idOf(0), hub.idOf(1));
+    expect(told.walkthrough).toEqual(read.walkthrough);
+    expect(told.questions).toEqual(read.questions);
   });
 
   test("in a folder is what is not committed yet, one commit, or all between two", async () => {

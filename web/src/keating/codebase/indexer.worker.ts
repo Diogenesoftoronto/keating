@@ -1,5 +1,5 @@
 import {
-	askOnce, buildChangeQuestions, buildChangeWalkthrough, buildCodebaseIndex, buildCourse, buildQuestions, buildStory, buildTour, CODEBASE_ANALYSER_VERSION, createHistoryReader, createRepoSource, diffIndexes, RepoSourceError, storyDocuments,
+	askOnce, buildChangeQuestions, buildChangeWalkthrough, buildCodebaseIndex, buildCourse, buildQuestions, buildStory, buildTour, CODEBASE_ANALYSER_VERSION, createHistoryReader, createRepoSource, diffIndexes, RepoSourceError, sourceBefore, storyDocuments,
 	type ChangeWalkthrough, type CodebaseCourse, type CodebaseIndex, type CodebaseStory, type CodebaseTour, type FetchLike, type IndexProgress, type LocatedRepo, type QuestionBank, type RepoChange, type RepoChangeRequest,
 	type RepoSource, type RepoSourceErrorDetail, type RepoTarget,
 } from "../../../../shared/codebase/index.js";
@@ -132,8 +132,8 @@ function open(target: RepoTarget, side?: "before" | "after"): Reading {
 }
 
 async function read({ source, onProgress }: Reading, known: ReadonlyMap<string, string>) {
-	const { index, files, repository, blobs } = await buildCodebaseIndex(source, { known, onProgress });
-	return { index, files, repository, copy: { index, texts: [...files], blobs: Object.fromEntries(blobs) } satisfies CodebaseCopy };
+	const { index, files, repository, blobs, entries } = await buildCodebaseIndex(source, { known, onProgress });
+	return { index, files, repository, blobs, entries, copy: { index, texts: [...files], blobs: Object.fromEntries(blobs) } satisfies CodebaseCopy };
 }
 
 async function build(reading: Reading, known: ReadonlyMap<string, string>) {
@@ -197,7 +197,8 @@ async function run(request: IndexerRequest): Promise<IndexerResults[keyof Indexe
 	}
 	const change = await createRepoSource(target, { fetch: ask }).readChange!(request.change);
 	const newer = await read(open({ ...target, ref: change.to }, "after"), knownTexts(request.nearby));
-	const older = change.from ? await read(open({ ...target, ref: change.from }, "before"), knownTexts(request.nearby, newer.copy)) : undefined;
+	const before = change.from ? open({ ...target, ref: change.from }, "before") : undefined;
+	const older = before && await read({ ...before, source: sourceBefore(change, newer, before.source) }, knownTexts(request.nearby, newer.copy));
 	const walkthrough = buildChangeWalkthrough(older, newer, { tour: request.tour, questions: request.questions });
 	const { host } = newer.repository;
 	return { repo: { ...newer.index.repo, ...(host ? { host } : {}) }, change, walkthrough, questions: buildChangeQuestions(older, newer, walkthrough), older: older?.copy ?? null, newer: newer.copy };

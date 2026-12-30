@@ -89,8 +89,8 @@ export function CodeReader({ path, focus, request, marks, lead, picked, onPicked
 		const timer = setTimeout(() => setCopied(false), 1600);
 		return () => clearTimeout(timer);
 	}, [copied]);
-	const notes = useMemo(() => desk.tour.stops.flatMap((stop) => stop.path === path
-		? [{ line: stop.startLine, label: `In the course: ${withoutCodeSpans(stop.title)}`, content: <KeatingGlyph name="route" size={12} />, onOpen: () => desk.openStop(stop.id) }] : []), [desk.tour, desk.openStop, path]);
+	const notes = useMemo(() => desk.taught.stops.flatMap((stop) => stop.path === path
+		? [{ line: stop.startLine, label: `In the course: ${withoutCodeSpans(stop.title)}`, content: <KeatingGlyph name="route" size={12} />, onOpen: () => desk.openStop(stop.id) }] : []), [desk.taught, desk.openStop, path]);
 	const slash = path.lastIndexOf("/") + 1;
 	const lines: CodeLocation | undefined = picked && { path, ...picked };
 	const count = picked ? picked.endLine - picked.startLine + 1 : 0;

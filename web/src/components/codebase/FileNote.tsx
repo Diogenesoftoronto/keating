@@ -7,7 +7,7 @@ import { questionsFor } from "../../keating/codebase/practice";
 import { CodeSpans } from "../lesson/CodeSpans";
 import type { CodeRange } from "./code-text";
 import { useDesk } from "./desk";
-import { languageName } from "./labels";
+import { languageName, plural } from "./labels";
 import { PartStory } from "./story/PartStory";
 import { WhyNote } from "./WhyNote";
 
@@ -36,17 +36,17 @@ function Links({ title, uses }: { title: string; uses: FileUse[] }) {
 /** What a file is for, why it is there, what is in it, and what it is connected to. `looking` is the part of it the learner has picked out or opened. */
 export function FileNote({ file, line, looking }: { file: IndexedFile; line?: number; looking?: CodeRange }) {
 	const desk = useDesk();
-	const { navigator: { index, uses, usedBy }, tour } = desk;
+	const { navigator: { index, uses, usedBy }, taught } = desk;
 	const module = index.modules[file.module];
 	const nodes = useMemo(() => outline(file), [file]);
 	const position = useMemo(() => index.files.indexOf(file), [index, file]);
 	const tested = useMemo(() => index.files.filter((other) => other.covers?.includes(position)).map((other) => ({ path: other.path, line: 1, names: [] })), [index, position]);
 	const tests = new Set(tested.map((use) => use.path));
 	const covers = (file.covers ?? []).map((target) => ({ path: index.files[target]!.path, line: 1, names: [] }));
-	const stops = tour.stops.filter((stop) => stop.path === file.path);
+	const stops = taught.stops.filter((stop) => stop.path === file.path);
 	const questions = questionsFor(desk.questions, { path: file.path }).length;
 	const entry = index.entryPoints.filter((point) => point.file === position);
-	const facts: ReactNode[] = [file.language && languageName(file.language), `${file.lines.toLocaleString()} lines`].filter(Boolean);
+	const facts: ReactNode[] = [file.language && languageName(file.language), plural(file.lines, "line")].filter(Boolean);
 	return <article className="cb-note" aria-label={`About ${file.path}`}>
 		<Eyebrow>{facts.map((fact, index) => <span key={index}>{index > 0 && " · "}{fact}</span>)}</Eyebrow>
 		<h3>{file.path.split("/").pop()}</h3>

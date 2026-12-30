@@ -13,7 +13,7 @@ import { clusterModules } from "./modules.js";
 import { keepAnalyses } from "./project.js";
 import { createResolver, isStandardLibrary, type Resolver } from "./resolve.js";
 import { Budget, DEFAULT_LIMITS, SkipLog, triage, type Candidate } from "./select.js";
-import { RepoSourceError, type RepoDescription, type RepoSource } from "./source.js";
+import { RepoSourceError, type RepoDescription, type RepoFileEntry, type RepoSource } from "./source.js";
 import {
   CODEBASE_ANALYSER_VERSION, CODEBASE_SCHEMA_VERSION,
   type CodebaseIndex, type EntryPoint, type FileEdge, type FileTexts, type HotPath, type IndexedFile, type IndexLimits, type IndexPhase, type IndexProgress,
@@ -36,6 +36,8 @@ export interface BuiltIndex {
   files: FileTexts;
   /** Git blob id of each analysed file, to pass back as `known` with its text; empty when the source has none. */
   blobs: ReadonlyMap<string, string>;
+  /** Every file that the source listed, read or not. */
+  entries: readonly RepoFileEntry[];
   /** What the host says about the repository today, which is not part of the index. */
   repository: RepoDescription;
 }
@@ -204,7 +206,7 @@ export async function buildCodebaseIndex(source: RepoSource, options: BuildIndex
   trimSymbols(index);
   keepAnalyses(texts, analyses);
   report({ filesDone: texts.size });
-  return { index, files: texts, blobs: new Map([...kept].flatMap(([path, { blob }]) => blob && texts.has(path) ? [[path, blob]] : [])), repository };
+  return { index, files: texts, blobs: new Map([...kept].flatMap(([path, { blob }]) => blob && texts.has(path) ? [[path, blob]] : [])), entries, repository };
 }
 
 const isPlain = (text: string) => !/[\u0000-\u001f\u007f]/.test(text);

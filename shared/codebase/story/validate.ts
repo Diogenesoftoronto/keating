@@ -11,7 +11,7 @@ import {
   type CodebaseStory, type StoryPulse, type StoryQuote, type StoryReason,
 } from "../story-types.js";
 import type { Citation, CodebaseIndex } from "../types.js";
-import { citation, integer, isCommitId, isDirectory, isId, isTimestamp, isWebAddress, list, nullable, oneOf, prose, reference, shape, text, unique, words, type Check } from "../validate.js";
+import { citation, cutEnds, integer, isCommitId, isDirectory, isId, isTimestamp, isWebAddress, list, nullable, oneOf, prose, reference, shape, text, unique, words, type Check } from "../validate.js";
 import { MAX_QUOTE, MAX_TITLE } from "./text.js";
 
 const MOST_FILES = 20_000;
@@ -29,7 +29,7 @@ const isDay: Check = (value) => typeof value === "string" && /^\d{4}-\d\d-\d\d$/
 /** The kind of a source and what names it there, which can be a path. */
 const sourceId = text(1200);
 const change: Check = (value) => shape({ commit: isCommitId })(value) || shape({ pull: (name) => integer(1)(name) || text(200)(name) })(value);
-const quote = shape({ text: plain(words(MAX_QUOTE)), source: sourceId });
+const quote = shape({ text: plain(words(MAX_QUOTE)), source: sourceId }, cutEnds);
 const reasons = list(shape({ kind: oneOf(STORY_REASON_KINDS), basis: oneOf(STORY_BASES), text: sentences, quotes: list(quote, 4) }), 8);
 const modules = list(isDirectory, 16);
 const people = list(isId, 64);

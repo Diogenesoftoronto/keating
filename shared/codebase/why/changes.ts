@@ -12,7 +12,7 @@ import type { HistoryCommit, HistoryDiscussion, StoryQuote, StoryReason, StorySo
 import { readMessage } from "../story/messages.js";
 import { reasonsBehind, wordsOf, type Reasoning } from "../story/reasons.js";
 import { createSources, isSameQuote } from "../story/sources.js";
-import { fitQuote, holdsPrivate, MAX_QUOTE, readability, readable, sentencesOf } from "../story/text.js";
+import { cutsOf, fitQuote, holdsPrivate, MAX_QUOTE, readability, readable, sentencesOf } from "../story/text.js";
 import type { Discussion } from "./reader.js";
 
 /** What has been read about one change. All of it can be missing. */
@@ -23,12 +23,6 @@ export interface Evidence {
   commits?: readonly HistoryCommit[];
 }
 
-/** Exact words, and whether the sentence they are from began before them or goes on after them. */
-export interface CutQuote extends StoryQuote {
-  isCutBefore?: true;
-  isCutAfter?: true;
-}
-
 export interface WhyChange extends Reasoning {
   commit: HistoryCommit;
   /** The first line of its message as a title. */
@@ -37,18 +31,18 @@ export interface WhyChange extends Reasoning {
   by: string | null;
   /** The file it is told for, by the name that it left the file with. */
   path?: string;
-  problem: CutQuote | null;
-  reasons: Array<StoryReason & { quotes: CutQuote[] }>;
-  turnedDown: CutQuote[];
+  problem: StoryQuote | null;
+  reasons: StoryReason[];
+  turnedDown: StoryQuote[];
   /** What was asked for, in the words of whoever asked: the first request of each recorded session, at most 2. */
-  asked: CutQuote[];
+  asked: StoryQuote[];
   /**
    * How the pull request, the commit and the issues begin, one quote from each.
    * A pull request without words of its own is spoken for by its first commit
    * that has some. They are told where no reason was found: a reason can be put
    * in more ways than anyone can list, and whoever reads the words will see it.
    */
-  openings: CutQuote[];
+  openings: StoryQuote[];
   /** Nobody wrote more than a title, in anything that was read. */
   isBare: boolean;
   /** Other changes in the list that the same request led to. */
@@ -103,21 +97,6 @@ function openingOf(raw: string, title: string): string | null {
   return fitQuote(plainQuote(words) ? words : first.text);
 }
 
-/** Finds out whether a quote was cut in the middle of a sentence, from the text it was taken from. */
-function marked(quote: StoryQuote, whole: string): CutQuote {
-  const at = whole.indexOf(quote.text);
-  if (at < 0) return quote;
-  // Someone's own line breaks are no end. An empty line and the next item of a list are.
-  const isCutBefore = /[\p{L}\p{N},][^\S\n]*(?:\n|[^\S\n])$/u.test(whole.slice(Math.max(0, at - 80), at));
-  const isCutAfter = !/[.!?…:;。！？]["'”’)\]*_`]*$/.test(quote.text) && /^[^\S\n]*\n?[^\S\n]*(?![-*+•] |\d+[.)] )[^\s]/.test(whole.slice(at + quote.text.length, at + quote.text.length + 80));
-  return { ...quote, ...(isCutBefore ? { isCutBefore } : {}), ...(isCutAfter ? { isCutAfter } : {}) };
-}
-
-/** A quote as it is shown, with a mark where the sentence goes on without it. */
-export function asShown({ text, isCutBefore, isCutAfter }: CutQuote): string {
-  return `${isCutBefore ? "… " : ""}${text}${isCutAfter ? " …" : ""}`;
-}
-
 /**
  * Puts together why one change was made. With `path`, which is what the file
  * was called then, only sessions that changed that file count, or whose record
@@ -152,7 +131,7 @@ export function whyChange(commit: HistoryCommit, { sessions = [], discussion, co
     ...[commit, ...commits].map((one) => [sources.commit(one), one.message] as const),
     ...[pull, ...issues].flatMap((one) => one ? [[sources.discussion(one), [one.body, ...(one.replies ?? []).map(({ body }) => body)].join("\n\n")] as const] : []),
   ].map(([id, text]) => [id, normaliseNewlines(text)]));
-  const mark = (quote: StoryQuote) => marked(quote, wholes.get(quote.source) ?? "");
+  const mark = (quote: StoryQuote) => ({ ...quote, ...cutsOf(quote.text, wholes.get(quote.source) ?? "") });
   const reasons = reasoning.reasons.map((reason) => ({ ...reason, quotes: reason.quotes.map(mark) }));
   return {
     commit, title: title || commit.sha.slice(0, 7), by: commit.author || pull?.author || null, ...(path ? { path } : {}), problem: reasoning.problem && mark(reasoning.problem), turnedDown: reasoning.turnedDown.map(mark),
@@ -257,7 +236,7 @@ export function silenceOf({ isBare }: Pick<WhyChange, "isBare">, { discussion, u
 export interface Said {
   /** What to call them, so that a request is never taken for a commit message, or the other way round. */
   label: string;
-  quotes: CutQuote[];
+  quotes: StoryQuote[];
   source: StorySource;
 }
 
@@ -279,8 +258,8 @@ export function whatWasSaid({ asked, problem, reasons, openings, sources, title,
   const labels: Partial<Record<StorySourceKind, string>> = { session: "What was asked for", pull: `The ${proposal} says`, commit: "The commit message says", issue: "The problem it answers" };
   const heading = [title, commit.message.split("\n", 1)[0]!].map(bare);
   const said = new Map<string, Said>();
-  const told: CutQuote[] = [];
-  const say = (quote: CutQuote) => {
+  const told: StoryQuote[] = [];
+  const say = (quote: StoryQuote) => {
     const source = sources.find(({ id }) => id === quote.source);
     if (!source || heading.some((line) => line.includes(bare(quote.text))) || told.some((earlier) => isSameQuote(earlier, quote))) return;
     told.push(quote);

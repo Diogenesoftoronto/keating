@@ -288,6 +288,17 @@ describe("what files say about each other", () => {
     expect(await entries({ "hello.rs": main })).toEqual(["main-function hello.rs"]);
   });
 
+  test("what Electron runs is an app, and a package that only tests with it is still for others", async () => {
+    const made = async (more: object) => {
+      const manifest = { name: "notes-app", main: "dist/main.js", devDependencies: { electron: "40.0.0" }, ...more };
+      const { index } = await buildCodebaseIndex(createMemorySource({ name: "notes-app", files: { "package.json": JSON.stringify(manifest), "src/main.ts": "export function open(path: string) {\n  return path.trim();\n}\n", "tsconfig.json": `{ "compilerOptions": { "rootDir": "src", "outDir": "dist" } }\n` } }));
+      return index.entryPoints.map(({ kind, name, reason, file: at }) => [index.files[at]!.path, kind, name, reason]);
+    };
+    const app = [["src/main.ts", "main-function", "notes-app", "Electron starts the `notes-app` app with this file."]];
+    for (const start of ["electron .", "tsc && NODE_ENV=production npx electron --inspect .", "electron-builder --linux deb"]) expect(await made({ scripts: { start } })).toEqual(app);
+    expect(await made({ scripts: { test: "electron-mocha test" } })).toEqual([["src/main.ts", "exports", "notes-app", "Programs that depend on `notes-app` import this file."]]);
+  });
+
   test("a compiled file named by a package leads to its source, where the compiler's settings say it is", async () => {
     const start = async (files: Record<string, string>) => {
       const { index } = await buildCodebaseIndex(createMemorySource({ files, name: "pack" }));

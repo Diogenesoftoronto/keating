@@ -1,4 +1,4 @@
-typescript: 64 lines, 44 code, 11 comment, complexity 3
+typescript: 74 lines, 51 code, 13 comment, complexity 3
 summary: Reading settings, and one component that shows them.
 import 4 module ./reader.js { Reader }
 import 5 module ./load { load as loadFile, Options }
@@ -6,23 +6,26 @@ import 6 module node:path { * as path }
 import 7 module react { default as React, useState }
 import 8 module re-export ./parse { parse, parse as parseAgain }
 import 9 module re-export ./shared { * }
-import 64 module ./lazy.js
+import 74 module ./lazy.js
 12-12 - constant text | const text = "export function inString() { return 1 }"
 13-13 - constant nested | const nested = `outer ${`inner ${"}" + '`'} class Fake {}`} done`
 14-14 - constant pattern | const pattern = /[/"'`]export class InPattern \{/g
 17-17 + constant DEFAULT_PATH | const DEFAULT_PATH = "settings.json" // Where settings are kept when none are given.
 19-22 + interface Settings | interface Settings<T extends object = {}>
-24-24 + type Mode | type Mode = "read" | "write"
-25-25 + enum Level
-31-38 + function loadSettings | async function loadSettings(path: string, { strict = false, ...rest }: Options & { strict?: boolean } = {}): Promise<Settings> // Load settings, falling back to defaults.
-42-42 + function overloaded | function overloaded(value: unknown): unknown
-45-54 + class Store | abstract class Store<T> extends Base<T> implements Reader
-48-48 - method Store.hidden | private hidden = (value: T): T
-49-49 + method Store.constructor | constructor(private readonly path: string)
-50-50 + method Store.size | get size(): number
-52-52 + method Store.read | async read<K extends keyof T>(key: K): Promise<T[K]> // Read one value by key.
-53-53 - method Store.flush | protected abstract flush(): void
-57-60 + function SettingsView | function SettingsView({ settings }: { settings: Settings }) // Shows the settings as a list.
-62-62 - method local.method | method()
-62-62 - constant local | const local = { method() { return 1; } }
-64-64 - function lazy | const lazy = ()
+25-32 + interface Keeper // What a place to keep things promises.
+28-28 + method Keeper.give | give(key: string, { or }?: { or: string }): Promise<string> // Gives one thing.
+30-30 + method Keeper.drop | drop?(key: string): void
+34-34 + type Mode | type Mode = "read" | "write"
+35-35 + enum Level
+41-48 + function loadSettings | async function loadSettings(path: string, { strict = false, ...rest }: Options & { strict?: boolean } = {}): Promise<Settings> // Load settings, falling back to defaults.
+52-52 + function overloaded | function overloaded(value: unknown): unknown
+55-64 + class Store | abstract class Store<T> extends Base<T> implements Reader
+58-58 - method Store.hidden | private hidden = (value: T): T
+59-59 + method Store.constructor | constructor(private readonly path: string)
+60-60 + method Store.size | get size(): number
+62-62 + method Store.read | async read<K extends keyof T>(key: K): Promise<T[K]> // Read one value by key.
+63-63 - method Store.flush | protected abstract flush(): void
+67-70 + function SettingsView | function SettingsView({ settings }: { settings: Settings }) // Shows the settings as a list.
+72-72 - method local.method | method()
+72-72 - constant local | const local = { method() { return 1; } }
+74-74 - function lazy | const lazy = ()

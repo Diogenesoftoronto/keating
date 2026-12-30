@@ -6,9 +6,9 @@ import { join, relative, resolve } from "node:path";
 
 import {
   buildChangeQuestions, buildChangeWalkthrough, buildCodebaseIndex, buildCourse, buildQuestions, buildStory, buildStoryQuestions, buildStoryUnits, buildTour, changeName, CODEBASE_ANALYSER_VERSION, courseLessons, createHistoryReader, createRepoSource, findCourseChange, FORGES, forgeLink, isCommitName,
-  isForge, isStoryOf, parseRepoRef, plainText, QUESTION_DIFFICULTIES, repoAddress, RepoSourceError, searchCodebase, studyTime, titleOf, titleOfSubject, validateCodebaseIndex, validateCodebaseStory, withChange,
-  type BuiltIndex, type ChangeFacts, type ChangeSource, type ChangeWalkthrough, type CodebaseCourse, type CodebaseIndex, type CodebaseStory, type CodebaseTour, type FetchLike, type IndexProgress, type QuestionBank, type QuestionKind, type RepoChange, type RepoChangeRequest, type RepoDescription, type RepoRef,
-  type RepoSource, type SearchResult, type SkipReason, type StoryChange,
+  isForge, isStoryOf, parseRepoRef, plainText, QUESTION_DIFFICULTIES, repoAddress, RepoSourceError, searchCodebase, sourceBefore, studyTime, titleOf, titleOfSubject, validateCodebaseIndex, validateCodebaseStory, withChange, withTalk,
+  type BuiltIndex, type ChangeFacts, type ChangeSource, type ChangeWalkthrough, type CodebaseCourse, type CodebaseIndex, type CodebaseStory, type CodebaseTour, type FetchLike, type HistoryReader, type IndexProgress, type QuestionBank, type QuestionKind, type RepoChange, type RepoChangeRequest, type RepoDescription, type RepoRef,
+  type RepoSource, type RepositoryHistory, type SearchResult, type SkipReason, type StoryChange,
 } from "../../shared/codebase/index.js";
 import { topicSlug } from "../../shared/pedagogy/topic-slug.js";
 import { languageName, notTakenApart } from "../../shared/codebase/tour.js";
@@ -71,6 +71,8 @@ have not committed yet.
   --json       Print the data instead of writing files.
   --count=N    How many questions quiz or diff asks. quiz asks ${QUESTIONS} unless told otherwise.
   --seed=TEXT  Another word gives other questions.
+  --with-issues
+               Ask the forge a folder is from what people said about it, for story.
   --kind=KIND  Only questions of one kind, for quiz: ${ASKED_KINDS.join(", ")}.
   --limit=N    How many places search shows. ${RESULTS} unless told otherwise.
 
@@ -81,13 +83,15 @@ The guide is https://github.com/Diogenesoftoronto/keating/blob/main/docs/codebas
 
 /* What was asked for */
 
-interface Options { ref?: string; out?: string; json?: boolean; count?: number; seed?: string; kind?: QuestionKind; limit?: number }
+interface Options { ref?: string; out?: string; json?: boolean; count?: number; seed?: string; kind?: QuestionKind; limit?: number; "with-issues"?: boolean }
 type Option = keyof Options;
 type Command = "index" | "tour" | "quiz" | "course" | "story" | "search" | "diff";
 
 const TAKES: Readonly<Record<Command, readonly Option[]>> = {
-  index: ["ref", "out", "json"], tour: ["ref", "out", "json"], quiz: ["ref", "out", "json", "count", "seed", "kind"], course: ["ref", "out", "json", "seed"], story: ["ref", "out", "json", "seed"], search: ["ref", "json", "limit"], diff: ["out", "json", "count", "seed"],
+  index: ["ref", "out", "json"], tour: ["ref", "out", "json"], quiz: ["ref", "out", "json", "count", "seed", "kind"], course: ["ref", "out", "json", "seed"], story: ["ref", "out", "json", "seed", "with-issues"], search: ["ref", "json", "limit"], diff: ["out", "json", "count", "seed"],
 };
+/** Options that are there or not, and have no value. */
+const isSwitch = (name: string): name is "json" | "with-issues" => name === "json" || name === "with-issues";
 const isCommand = (word: string): word is Command => Object.hasOwn(TAKES, word);
 const seeHelp = "Run keating codebase --help.";
 
@@ -101,10 +105,10 @@ function readArguments(command: Command, args: readonly string[]): { words: stri
   };
   for (let at = 0; at < args.length; at += 1) {
     const arg = args[at]!;
-    const [, name, given] = /^--([a-z]+)(?:=(.*))?$/s.exec(arg) ?? [];
+    const [, name, given] = /^--([a-z-]+)(?:=(.*))?$/s.exec(arg) ?? [];
     if (!name && !/^-./.test(arg)) { words.push(arg); continue; }
-    if (!name || !(TAKES[command] as readonly string[]).includes(name) || (name === "json" && given !== undefined)) throw new Error(`${command} does not know what to do with ${arg}. ${seeHelp}`);
-    if (name === "json") { options.json = true; continue; }
+    if (!name || !(TAKES[command] as readonly string[]).includes(name) || (isSwitch(name) && given !== undefined)) throw new Error(`${command} does not know what to do with ${arg}. ${seeHelp}`);
+    if (isSwitch(name)) { options[name] = true; continue; }
     const value = given ?? args[at += 1];
     if (!value) throw new Error(`--${name} needs a value. ${seeHelp}`);
     if (name === "count") options.count = whole(name, value, 200);
@@ -155,6 +159,8 @@ interface Held {
   index: CodebaseIndex;
   files: Array<[path: string, text: string]>;
   blobs: Array<[path: string, blob: string]>;
+  /** Not in copies that an earlier Keating kept. */
+  entries?: BuiltIndex["entries"];
 }
 
 const HOUR = 3_600_000;
@@ -189,19 +195,22 @@ export interface ReadOptions {
   isNew?: boolean;
   /** Another commit of the same repository, whose files need not be read again. */
   beside?: BuiltIndex;
+  /** The change that leads from `ref` to `beside`: with it, little or nothing is asked for the older side. */
+  change?: RepoChange;
   /** Hears what was kept from the last time, when the repository has moved on since. */
   replaced?(older: BuiltIndex): void;
 }
 
-export async function read(cwd: string, place: Place, { ref = null, isNew = false, beside, replaced }: ReadOptions, { progress, watch, signal, now }: ReadingTools): Promise<BuiltIndex> {
+export async function read(cwd: string, place: Place, { ref = null, isNew = false, beside, change, replaced }: ReadOptions, { progress, watch, signal, now }: ReadingTools): Promise<BuiltIndex> {
   const path = heldPath(cwd, place, ref);
   const found = await readHeld(path);
   // What an older Keating made of the same commit says other things. Its files are still the files.
   const held = found?.index.analyser === CODEBASE_ANALYSER_VERSION ? found : null;
-  const built = (one: Held): BuiltIndex => ({ index: one.index, repository: one.repository, files: new Map(one.files), blobs: new Map(one.blobs) });
+  const built = (one: Held): BuiltIndex => ({ index: one.index, repository: one.repository, files: new Map(one.files), blobs: new Map(one.blobs), entries: one.entries ?? [] });
   // A commit never changes, and a forge need not be asked twice in an hour.
   if (held && place.link && (/^[0-9a-f]{40}$/.test(ref ?? "") ? held.index.repo.sha === ref : !isNew && now() - held.at < HOUR)) return built(held);
-  const source = place.open(ref);
+  const asked = place.open(ref);
+  const source = beside && change ? sourceBefore(change, beside, asked) : asked;
   progress(PHASES.resolving);
   try {
     if (held && (await source.describe(signal)).sha === held.index.repo.sha) {
@@ -218,7 +227,8 @@ export async function read(cwd: string, place: Place, { ref = null, isNew = fals
     });
     if (found && found.index.repo.sha !== result.index.repo.sha) replaced?.(built(found));
     if (!result.index.files.length) throw new Error(`There is nothing in ${place.folder ?? place.name} that Keating can read.`);
-    await hold(path, { at: now(), index: result.index, repository: result.repository, files: [...result.files], blobs: [...result.blobs] });
+    // What was made from the newer side is as quickly made again, and it does not know its date.
+    if (source === asked) await hold(path, { at: now(), index: result.index, repository: result.repository, files: [...result.files], blobs: [...result.blobs], entries: result.entries });
     return result;
   } finally { progress(null); }
 }
@@ -288,7 +298,7 @@ function tellIndex({ stats, modules, entryPoints, files, skipped, license, repo,
   return [
     strong(`${repo.name}${repo.owner ? `, by ${repo.owner}` : ""}${repo.subpath ? `, folder ${repo.subpath}` : ""}`),
     ...(readme?.summary ? wrap(readme.summary) : []),
-    "", ...wrap(`${stateOf(repo)}. ${license?.spdx ? `Licence: ${license.spdx}.` : license ? `Its licence is in ${license.path}.` : repo.subpath ? "" : "It names no licence."}`),
+    "", ...wrap(`${stateOf(repo)}. ${license?.spdx ? `Licence: ${license.spdx}.` : license ? `Its licence is in ${license.path}.` : repo.subpath ? "" : "It has no licence file."}`),
     ...wrap(`${counted(stats.analysedFiles, "file")} with ${counted(stats.lines, "line")} of code and tests${stats.languages.length ? `, ${mixOf(stats)}` : ""}.`),
     ...(unread ? wrap(`Keating cannot take ${unread} apart yet. It finds text in these files, but it does not know what they hold or what they use.`) : []),
     ...(entryPoints.length ? ["", strong("Where it starts"), ...entryPoints.slice(0, 5).flatMap(({ file, line, reason }) => row(`${files[file]!.path}${line ? `:${line}` : ""}`, reason))] : []),
@@ -363,9 +373,9 @@ async function createdAt(source: RepoSource, name: string): Promise<RepoDescript
 
 export async function compare(cwd: string, place: Place, [first, second]: readonly string[], tools: ReadingTools): Promise<Compared> {
   const { folder, link } = place;
-  const pair = async (from: string | null, to: string | null, title: string, why: ChangeReason | null = null): Promise<Compared> => {
+  const pair = async (from: string | null, to: string | null, title: string, { why = null, change }: { why?: ChangeReason | null; change?: RepoChange } = {}): Promise<Compared> => {
     const newer = await read(cwd, place, { ref: to, isNew: true }, tools);
-    const older = from === null ? undefined : await read(cwd, place, { ref: from, isNew: true, beside: newer }, tools);
+    const older = from === null ? undefined : await read(cwd, place, { ref: from, isNew: true, beside: newer, change }, tools);
     return { older, newer, title, why };
   };
   if (second !== undefined) return pair(first!, second, `What changed from ${first} to ${second}`);
@@ -373,12 +383,12 @@ export async function compare(cwd: string, place: Place, [first, second]: readon
     if (first === undefined) return pair("HEAD", null, "What is not committed yet");
     const { commit, parent } = await findCommit(folder, first);
     const why = await whyCommitted(folder, commit);
-    return pair(parent, commit, `Commit ${shortId(commit)}${why.title && `: ${why.title}`}`, why);
+    return pair(parent, commit, `Commit ${shortId(commit)}${why.title && `: ${why.title}`}`, { why });
   }
   tools.progress("Asking for the change");
   const change = await changeOn(place.open(first !== undefined && !isCommitName(first) && !/^#?\d+$/.test(first) ? first : link!.ref), link!, first).finally(() => tools.progress(null));
   const name = changeName(link!.forge, change);
-  const compared = await pair(change.from, change.to, `${name[0]!.toUpperCase()}${name.slice(1)}: ${titleOf(change)}`);
+  const compared = await pair(change.from, change.to, `${name[0]!.toUpperCase()}${name.slice(1)}: ${titleOf(change)}`, { change });
   // The code comes first, in case the forge has only a few answers left.
   tools.progress("Looking up why it was made");
   return { ...compared, why: await whyProposed(change, compared.newer.index.repo, { fetch: tools.fetch, token: tools.token }).finally(() => tools.progress(null)) };
@@ -409,19 +419,53 @@ export async function withRealChange(course: CodebaseCourse, { index, repository
 
 /* How it came to be */
 
-/** The story of a folder, from what git keeps about it, and where the project is on a forge. */
-export async function storyInFolder({ index, files }: BuiltIndex, folder: string, { ref }: Pick<Options, "ref">, { now, progress }: ReadingTools): Promise<FolderHistory & { story: CodebaseStory }> {
+/** The story of a folder, from what git keeps about it, and where the project is on a forge. Only when it is told to does it ask there what people said. */
+export async function storyInFolder({ index, files }: BuiltIndex, folder: string, { ref, "with-issues": hasTalk = false }: Pick<Options, "ref" | "with-issues">, tools: ReadingTools): Promise<FolderHistory & { story: CodebaseStory }> {
+  const { now, progress } = tools;
   const past = await readFolderHistory(folder, { ref, now, onCommits: (count) => progress(`Reading its history, ${counted(count, "commit")}`) }).finally(() => progress(null));
   // A folder that the repository around it ignores is a project of its own.
-  const story = past.subpath === index.repo.subpath ? buildStory(index, files, past.history) : null;
+  const isHere = past.subpath === index.repo.subpath;
+  if (hasTalk && isHere) past.history = await withForge(past, folder, tools);
+  const story = isHere ? buildStory(index, files, past.history) : null;
   if (!story?.coverage.commits) throw new Error(`No commit has changed ${folder}, so nothing is on record of how it came to be.`);
   return { ...past, story };
+}
+
+/** The past of a folder with what people said about it on the forge it is from. */
+async function withForge({ history, home }: FolderHistory, folder: string, tools: ReadingTools): Promise<RepositoryHistory> {
+  if (!home) throw new Error(`Nothing in ${folder} says where it is on GitHub, Tangled or Radicle, so nobody can be asked for its issues. Leave --with-issues out to have its story from the folder alone.`);
+  const { fetch, token, now, progress } = tools;
+  // Where its remote leads, whatever branch or folder of it is open here.
+  const link: RepoRef = { ...home, ref: null, refPath: null, subpath: "", file: null, lines: null, pull: null };
+  const about = FORGES[home.forge].name;
+  progress(`Asking ${about} what people said`);
+  try {
+    const there = await createRepoSource(link, { fetch, token }).describe();
+    const reader = createHistoryReader({ ...there, subpath: "", onlyTalk: true }, { fetch, token, now })!;
+    return withTalk(history, await readAfforded(reader, token), { kind: there.kind, owner: there.owner, name: there.name });
+  } catch (error) {
+    const said = explain(error, { name: repoAddress(link), link });
+    throw said instanceof Error && error instanceof RepoSourceError ? new Error(`${said.message.replace(/([^.!?])$/, "$1.")} Without --with-issues the story is told from the folder alone.`) : said;
+  } finally { progress(null); }
+}
+
+/** Reads all of it, or nothing when the forge has not enough answers left this hour. */
+async function readAfforded(reader: HistoryReader, token: string | undefined): Promise<RepositoryHistory> {
+  const { left = Infinity, resetAt = null } = await reader.allowance() ?? {};
+  if (left < reader.cost) throw new RepoSourceError({ code: "rate_limited", resetAt, authenticated: token !== undefined }, `${reader.name} answers ${left ? `only ${counted(left, "more question")}` : "no more questions"} this hour, and a story takes ${reader.cost}.`);
+  return reader.read();
 }
 
 /** The story that was told of this very commit before, when there is one. */
 export async function keptStory(folder: string, index: CodebaseIndex): Promise<CodebaseStory | null> {
   const kept = await readFile(join(folder, "story.json"), "utf8").then((text): unknown => JSON.parse(text)).catch(() => null);
   return validateCodebaseStory(kept) && isStoryOf(index, kept) ? kept : null;
+}
+
+/** The same, when it also has what people said on a forge. */
+async function keptTalk(folder: string, index: CodebaseIndex): Promise<CodebaseStory | null> {
+  const kept = await keptStory(folder, index);
+  return kept && kept.coverage.issues + kept.coverage.pulls > 0 ? kept : null;
 }
 
 /** The story of a repository on a forge, which is asked for it once an hour at most, and only when it has enough answers left. */
@@ -431,9 +475,7 @@ export async function storyOnForge({ index, files, repository }: BuiltIndex, out
   const reader = createHistoryReader({ ...index.repo, host: repository.host }, { fetch, token, now })!;
   progress("Reading how it came to be");
   try {
-    const { left = Infinity, resetAt = null } = await reader.allowance() ?? {};
-    if (left < reader.cost) throw new RepoSourceError({ code: "rate_limited", resetAt, authenticated: token !== undefined }, `${reader.name} answers ${left ? `only ${counted(left, "more question")}` : "no more questions"} this hour, and a story takes ${reader.cost}.`);
-    return buildStory(index, files, await reader.read());
+    return buildStory(index, files, await readAfforded(reader, token));
   } finally { progress(null); }
 }
 
@@ -445,7 +487,7 @@ export async function storyOnForge({ index, files, repository }: BuiltIndex, out
 async function storyAtHand(built: BuiltIndex, { folder }: Place, out: string, options: Options, tools: CodebaseTools): Promise<CodebaseStory | null> {
   if (folder === null) return keptStory(out, built.index);
   // A folder that nothing is on record about gets a course all the same.
-  return storyInFolder(built, folder, options, tools).then(({ story }) => story, () => null);
+  return await keptTalk(out, built.index) ?? storyInFolder(built, folder, options, tools).then(({ story }) => story, () => null);
 }
 
 /* The commands */
@@ -497,34 +539,42 @@ const RUN: Readonly<Record<Command, Run>> = {
     const told = story && { story, units: buildStoryUnits(story, index, buildStoryQuestions(story, index, { seed }), files) };
     const { course, history, trouble } = await withRealChange(buildCourse(index, files, { tour, seed, questions: buildQuestions(index, files, { tour, seed }), ...told }), built, place, options, tools);
     if (options.json) return tools.say(JSON.stringify(course));
-    if (!course.units.some(({ kind }) => kind !== "story")) throw new Error(`There is too little code in ${place.name} that Keating can take apart for a course.${unreadIn(built)} ${again("tour", place.name)} shows what there is.`);
+    const tooLittle = `There is too little code in ${place.name} that Keating can take apart for a course.${unreadIn(built)}`;
+    if (!course.units.length) throw new Error(`${tooLittle} ${again("tour", place.name)} shows what there is.`);
     const commit = (sha: string) => { const page = place.link && forgeLink(built.repository, { commit: sha }); return page ? `[commit \`${shortId(sha)}\`](${page})` : `\`git show ${shortId(sha)}\``; };
     const [page, data] = await save(out, { "course.md": courseToMarkdown(course, built, { ...pageOptions(built), commit, history }), "course.json": `${JSON.stringify(course, null, 2)}\n` });
     for (const line of tellCourse(course, index, voice)) tools.say(line);
+    if (course.units.every(({ kind }) => kind === "story")) tools.say(["", ...voice.wrap(`${tooLittle} So this one is about its history alone. ${again("tour", place.name)} shows the code there is.`)].join("\n"));
     if (trouble) tools.say(["", ...voice.wrap(`${trouble} So the last unit asks you to look for a change yourself.`)].join("\n"));
     tools.say(`\nThe whole course, with all answers at the end: ${shown(cwd, page!)}\nThe same as data: ${shown(cwd, data!)}`);
     if (!story && place.link) tools.say(`To have why it exists and where it is going in it as well, run ${again("story", place.name)} and then this again.`);
     if (place.link) tools.say(`In the browser it checks your answers and shows what you still know later. Run keating web, and open /code/${repoAddress(place.link)}?view=course there.`);
   },
   async story({ cwd, place, options, tools, voice }) {
+    const hasTalk = options["with-issues"] === true;
+    if (hasTalk && place.link) throw new Error(`The story of ${place.name} has its issues already. --with-issues is for a folder on this computer.`);
     const built = await read(cwd, place, { ref: options.ref }, tools);
     const { index, files } = built;
     const out = folderFor(cwd, index, options.out);
-    const past = place.folder === null ? null : await storyInFolder(built, place.folder, options, tools);
-    const story = past?.story ?? await storyOnForge(built, out, tools);
+    const heard = hasTalk ? await keptTalk(out, index) : null;
+    const isFresh = heard !== null && tools.now() - Date.parse(heard.readAt) < HOUR;
+    const past = place.folder === null ? null : await storyInFolder(built, place.folder, { ...options, "with-issues": hasTalk && !isFresh }, tools);
+    const story = (isFresh ? heard : past?.story) ?? await storyOnForge(built, out, tools);
     if (!story.coverage.commits) throw new Error([`Nothing can be told of how ${titleOfSubject(index.repo)} came to be.`, ...story.coverage.gaps].join(" "));
     if (options.json) return tools.say(JSON.stringify(story));
     const questions = buildStoryQuestions(story, index, { seed: options.seed });
     const home = past?.home;
+    // On Radicle they are patches and no pull requests, also in the story of a folder.
+    const repo = hasTalk && home ? { ...index.repo, kind: home.forge } : index.repo;
     const pushed = past && new Map(past.history.commits.map(({ sha, url = null }) => [sha, url]));
     const address = home ? { ...home, kind: home.forge, name: home.repo } : built.repository;
     const change = (one: StoryChange) => pushed && "commit" in one ? pushed.get(one.commit) ?? null : forgeLink(address, one) ?? null;
-    const [page, data] = await save(out, { "story.md": storyToMarkdown(story, index, questions, { ...pageOptions(built), change }), "story.json": `${JSON.stringify(story)}\n` });
-    for (const line of tellStory(story, index.repo, voice)) tools.say(line);
+    const [page, data] = await save(out, { "story.md": storyToMarkdown(story, { repo }, questions, { ...pageOptions(built), change }), "story.json": `${JSON.stringify(story)}\n` });
+    for (const line of tellStory(story, repo, voice)) tools.say(line);
     tools.say(`\nThe whole story, with the words it rests on${questions.length ? ` and ${counted(questions.length, "question")} to check yourself` : ""}: ${shown(cwd, page!)}\nThe same as data: ${shown(cwd, data!)}`);
     const example = changeToSee(story, place.folder !== null);
     if (example) tools.say(`See what one of these changes did: ${again("diff", place.name)} ${example}`);
-    if (home) tools.say(`Read what people said about it on ${FORGES[home.forge].name} as well: ${again("story", index.repo.subpath ? `${forgeLink(address)}/tree/HEAD/${index.repo.subpath}` : repoAddress(home))}`);
+    if (home && !hasTalk) tools.say(`To have what people said about it on ${FORGES[home.forge].name} in it as well: ${again("story", place.name)}${options.ref ? ` --ref=${options.ref}` : ""} --with-issues`);
   },
   async search({ cwd, place, rest, options, tools, voice }) {
     const query = rest.join(" ").trim();

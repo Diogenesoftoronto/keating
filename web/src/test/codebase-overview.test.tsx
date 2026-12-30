@@ -183,9 +183,9 @@ describe("other people's words", () => {
 });
 
 describe("the overview", () => {
-	const codebase = { key: "acme/serve", repo: INDEX.repo, description: null, files: 3, lines: 33, languages: ["typescript"], documents: { index: INDEX, tour: TOUR, questions: BANK } } as unknown as SavedCodebase;
+	const codebase = { key: "acme/serve", repo: INDEX.repo, description: null, files: 3, lines: 33, languages: ["typescript"], documents: { index: INDEX, tour: TOUR, taught: TOUR, questions: BANK } } as unknown as SavedCodebase;
 	const progress = emptyProgress("acme/serve", SHA, NOW);
-	const deskWith = (rest: Partial<CodebaseDesk> = {}) => ({ repo: INDEX.repo, navigator: createNavigator(INDEX), tour: TOUR, questions: BANK, progress, now: NOW, open: nothing, openModule: nothing, show: nothing, ask: nothing, review: nothing, ...rest }) as unknown as CodebaseDesk;
+	const deskWith = (rest: Partial<CodebaseDesk> = {}) => ({ repo: INDEX.repo, navigator: createNavigator(INDEX), tour: TOUR, taught: TOUR, questions: BANK, progress, now: NOW, open: nothing, openModule: nothing, show: nothing, ask: nothing, review: nothing, ...rest }) as unknown as CodebaseDesk;
 	const router = createRouter({ routeTree: createRootRoute(), history: createMemoryHistory() });
 	const page = (history: History, rest?: Partial<CodebaseDesk>, study?: CourseStudy) => renderToStaticMarkup(<RouterContextProvider router={router}><DeskProvider value={deskWith({ ...(history.story ? { story: history.story } : {}), ...rest })}>
 		<OverviewPanes codebase={codebase} study={study} due={0} history={history} settle={nothing} /></DeskProvider></RouterContextProvider>);

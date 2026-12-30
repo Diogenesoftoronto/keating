@@ -100,7 +100,8 @@ test("a file that cannot be brought in completely changes nothing", async () => 
 	const deck = { id: "deck", topic: "tides", title: "Mine", createdAt: 1, cards: [] };
 	await keatingStorage.importPortableData({ decks: [deck] as never });
 	const [data, metadata] = [(await sessions.loadSession("mine"))!, (await sessions.getMetadata("mine"))!];
-	const state = await keatingStorage.getLearnerState();
+	const [state, goals] = [await keatingStorage.getLearnerState(), await keatingStorage.getGoals()];
+	const title = async () => (await keatingStorage.getDecks()).find((entry) => entry.id === deck.id)?.title;
 	const file = (parts: object) => ({ schemaVersion: 1, kind: "keating-portable-data", generatedAt: "",
 		sessions: [{ data: { ...data, title: "Theirs" }, metadata }, { data: { ...data, id: "theirs" }, metadata }],
 		storage: { decks: [{ ...deck, title: "Theirs" }], goals: [{ id: "goal", title: "Theirs", steps: [], updatedAt: 1 }],
@@ -114,13 +115,13 @@ test("a file that cannot be brought in completely changes nothing", async () => 
 		await expect(importKeatingPortableDataBundle(bundle)).rejects.toThrow("Nothing was imported.");
 		expect((await sessions.getAllMetadata()).map((entry) => entry.id)).not.toContain("theirs");
 		expect(await sessions.loadSession("mine")).toEqual(data);
-		expect((await keatingStorage.getDecks()).map((entry) => entry.title)).toEqual(["Mine"]);
-		expect(await keatingStorage.getGoals()).toEqual([]);
+		expect(await title()).toBe("Mine");
+		expect(await keatingStorage.getGoals()).toEqual(goals);
 		expect(await keatingStorage.getLearnerState()).toEqual(state);
 	}
 	await expect(importKeatingPortableDataBundle(broken[0]!)).rejects.toThrow("Nothing was imported. A part of the file is damaged or missing.");
 	expect(await importKeatingPortableDataBundle(file({}))).toMatchObject({ sessions: 2, decks: 1, goals: 1 });
-	expect((await keatingStorage.getDecks()).map((entry) => entry.title)).toEqual(["Theirs"]);
+	expect(await title()).toBe("Theirs");
 	expect((await keatingStorage.getLearnerState()).topicsExplored).toContain("theirs");
 });
 

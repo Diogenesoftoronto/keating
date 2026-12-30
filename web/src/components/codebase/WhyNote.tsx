@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import {
-	asShown, authorsWords, changeName, FORGES, isForge, isSilent, isTold, saysMore, shortNumber, silenceOf, targetOf, titleOf, whatWasSaid, whyReview,
-	type Discussion as Talk, type IndexedFile, type LocatedRepo, type RepoChange, type CutQuote, type SaidOptions, type StorySource, type ToldChange, type WhyChange,
+	authorsWords, changeName, FORGES, isForge, isSilent, isTold, saysMore, shortNumber, silenceOf, targetOf, titleOf, whatWasSaid, whyReview,
+	type Discussion as Talk, type IndexedFile, type LocatedRepo, type RepoChange, type StoryQuote, type SaidOptions, type StorySource, type ToldChange, type WhyChange,
 } from "../../../../shared/codebase/index.js";
 import { KeatingGlyph } from "../../design-system/glyphs";
 import { Button } from "../../design-system/kit";
@@ -40,7 +40,7 @@ const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 const proposalOn = ({ kind }: LocatedRepo) => isForge(kind) ? FORGES[kind].change : "pull request";
 
 /** Where some words stand, as a link to them is called. A title is worth showing only when it does not stand above the words already, or is what is quoted. */
-function sourceName({ kind, id, title }: StorySource, quotes: readonly CutQuote[]): string {
+function sourceName({ kind, id, title }: StorySource, quotes: readonly StoryQuote[]): string {
 	const name = id.slice(id.indexOf(":") + 1);
 	if (kind === "commit") return `commit ${name.slice(0, 7)}`;
 	if (kind === "pull") return shortNumber(name);
@@ -54,7 +54,7 @@ function sourceName({ kind, id, title }: StorySource, quotes: readonly CutQuote[
 function Voices({ change, options, known, heading: Heading = "h5" }: { change: WhyChange; options?: SaidOptions; known?: string; heading?: "h3" | "h5" }) {
 	const { repo, now } = useDesk();
 	const { sources, turnedDown, reasons } = change;
-	const words = (quote: CutQuote, source: StorySource, quotes: readonly CutQuote[] = [quote]) => <WrittenWords key={quote.text} text={asShown(quote)} title={sourceName(source, quotes)} url={source.url}
+	const words = (quote: StoryQuote, source: StorySource, quotes: readonly StoryQuote[] = [quote]) => <WrittenWords key={quote.text} {...quote} title={sourceName(source, quotes)} url={source.url}
 		date={source.id === known ? null : source.date} by={source.id === known ? undefined : source.by ?? undefined} now={now} />;
 	const guess = reasons.find(({ basis }) => basis === "inferred");
 	return <>

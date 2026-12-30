@@ -31,7 +31,7 @@ function saved(repo: LocatedRepo, rest: Partial<SavedCodebase> = {}): SavedCodeb
 	const { host, ...identity } = repo;
 	return {
 		key: repositoryKey(repo), repo, ref: null, defaultBranch: "main", description: null, origin: "indexed", languages: ["typescript"], files: 3, lines: 33,
-		stops: TOUR.stops.length, questions: BANK.questions.length, savedAt: 1, openedAt: 1, checkedAt: 1,
+		questions: BANK.questions.length, savedAt: 1, openedAt: 1, checkedAt: 1,
 		documents: { index: { ...INDEX, repo: identity }, tour: TOUR, questions: BANK, updates: [], blobs: {} }, ...rest,
 	};
 }
@@ -187,7 +187,7 @@ describe("the gallery", () => {
 			const repo = { ...index.repo, ...galleryRepo(pick), sha: SHA };
 			for (const [document, value] of Object.entries({ index: { ...index, repo }, tour, questions: { schemaVersion: 1, repo: tour.repo, seed: "x", questions: [] } })) served.set(`/codebases/${folder}/${document}.json`, value);
 			const { languages, analysedFiles, lines } = index.stats;
-			return { ...pick, description: "Runs a thing.", sha: SHA, committedAt: null, defaultBranch: "main", languages, files: analysedFiles, lines, modules: index.modules.length, stops: tour.stops.length, questions: 0 };
+			return { ...pick, description: "Runs a thing.", sha: SHA, committedAt: null, defaultBranch: "main", languages, files: analysedFiles, lines, modules: index.modules.length, units: 3, questions: 0 };
 		});
 		served.set("/codebases/index.json", { schemaVersion: 1, builtAt: "2026-12-28T00:00:00Z", repositories });
 		return { ...offline, fetch: async (url: string) => served.has(url) ? Response.json(served.get(url)) : new Response("", { status: 404 }) };

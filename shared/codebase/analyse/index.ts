@@ -38,6 +38,12 @@ const BRANCHES: Readonly<Record<string, RegExp>> = {
   shell: /\b(?:if|elif|for|while|until)\b|&&|\|\||;;/g,
 };
 
+/** How many branch points some code has whose comments and strings are blanked. */
+export function branchesIn(code: string, language: string | null): number {
+  const rule = BRANCHES[/^(?:javascript|vue|svelte|astro)$/.test(language ?? "") ? "typescript" : language ?? ""] ?? C_BRANCH;
+  return code.match(rule)?.length ?? 0;
+}
+
 /** One file's analysis, before its imports are resolved. */
 export interface Analysis {
   language: string | null;
@@ -70,7 +76,7 @@ export function analyseText(path: string, input: string, language = languageOf(p
   }
   const source = readCode(path, input, language ?? "text");
   const { code, comments } = countLines(source);
-  const branches = analyser ? source.code.match(BRANCHES[language === "javascript" || language === "vue" || language === "svelte" || language === "astro" ? "typescript" : language!] ?? C_BRANCH)?.length ?? 0 : 0;
+  const branches = analyser ? branchesIn(source.code, language) : 0;
   return {
     language, lines: splitLines(source.text).length, code, comments, complexity: branches + 1,
     facts: analyser ? analyser(source) : { symbols: [], imports: language === "html" ? pageScripts(source) : [] },

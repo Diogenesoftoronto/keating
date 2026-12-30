@@ -1,6 +1,6 @@
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
-import type { CodebaseStory } from "../../../../shared/codebase/index.js";
+import type { CodebaseStory, FetchLike } from "../../../../shared/codebase/index.js";
 import type { IndexerRequest, IndexerResults } from "../../keating/codebase/indexer.worker";
 import type { CodebaseProgress } from "../../keating/codebase/progress";
 import type { SavedCodebase } from "../../keating/codebase/store";
@@ -59,7 +59,11 @@ export interface VisitOptions {
 	replies?: Array<{ text: string; at: number }>;
 	/** Answers for addresses outside the site, by their start. Anything else outside is refused. */
 	outside?: Record<string, (url: URL) => unknown>;
+	/** Stands in for the forges: what the pages and the worker that reads repositories ask for outside the site, and `outside` does not answer, goes here. It says itself what is not there. */
+	forge?: FetchLike;
 	viewport?: { width: number; height: number };
+	/** The learner uses a finger, as on a phone. */
+	hasTouch?: boolean;
 }
 
 export interface CodebaseSite {
@@ -112,7 +116,7 @@ const CONVERSATION: Readonly<Record<string, string>> = {
 		</section>;`,
 	"src/components/ChatsAbout.tsx": "export const ChatsAbout = () => null;",
 	"src/components/documents/tutor-access.tsx": `export const useTutorAccess = () => ["account", () => undefined]; export const useAskedBefore = () => undefined; export const TutorAccessPrompt = () => null;`,
-	"src/hooks/useKeatingAgent.tsx": "export const useKeatingAgent = ({ document }) => { window.tutorPrompt = document.prompt; return { chatPanelRef: { current: null }, dialogs: null }; };",
+	"src/hooks/useKeatingAgent.tsx": "export const useKeatingAgent = ({ document }) => { window.tutorPrompt = document.prompt; window.tutorTools = document.source.tools; return { chatPanelRef: { current: null }, dialogs: null }; };",
 };
 
 /**
@@ -186,6 +190,9 @@ export async function openCodebaseSite({ tutor = false }: { tutor?: boolean } = 
 		},
 	});
 	if (!built.success) throw new AggregateError(built.logs, "The codebase pages did not build");
+	// The pages ask for the worker by the name it has beside them.
+	const worker = await Bun.build({ entrypoints: [resolve(web, "src/keating/codebase/indexer.worker.ts")], target: "browser", define: { "process.env.NODE_ENV": '"production"' } });
+	if (!worker.success) throw new AggregateError(worker.logs, "The worker that reads repositories did not build");
 	const outputs = new Map(built.outputs.map((output) => [`/${output.path.replace(/^\.?\//, "")}`, output]));
 	const styles = [...outputs.keys()].filter((path) => path.endsWith(".css")).map((path) => `<link rel="stylesheet" href="${path}">`).join("");
 	const imports = JSON.stringify({ imports: Object.fromEntries(MODULES.map((name) => [name, "/nothing.js"])) });
@@ -195,6 +202,7 @@ export async function openCodebaseSite({ tutor = false }: { tutor?: boolean } = 
 			const { pathname } = new URL(request.url);
 			const output = outputs.get(pathname);
 			if (output) return new Response(output);
+			if (pathname === "/indexer.worker.ts") return new Response(worker.outputs[0], { headers: { "Content-Type": "text/javascript" } });
 			if (pathname === "/nothing.js") return new Response("export const env = {}, Tokenizer = undefined, pipeline = undefined; export default {};", { headers: { "Content-Type": "text/javascript" } });
 			// Nothing has been prepared for this site. A page about a file is called after it.
 			if (/\.\w+$/.test(pathname) && !pathname.startsWith("/code/")) return new Response(null, { status: 404 });
@@ -205,8 +213,8 @@ export async function openCodebaseSite({ tutor = false }: { tutor?: boolean } = 
 	const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE });
 
 	return {
-		async visit({ path, at, kept = [], learning = [], model, judge, indexer, replies = [], outside = {}, viewport = { width: 1280, height: 900 } }) {
-			const context = await browser.newContext({ viewport, reducedMotion: "reduce" });
+		async visit({ path, at, kept = [], learning = [], model, judge, indexer, replies = [], outside = {}, forge, viewport = { width: 1280, height: 900 }, hasTouch = false }) {
+			const context = await browser.newContext({ viewport, hasTouch, reducedMotion: "reduce" });
 			await context.addInitScript((scripted: object) => { Object.assign(window, { scripted }); }, { model: model !== undefined, judge: judge !== undefined, replies });
 			if (indexer) await context.addInitScript(INDEXER);
 			const problems: string[] = [];
@@ -223,6 +231,9 @@ export async function openCodebaseSite({ tutor = false }: { tutor?: boolean } = 
 				if (url.origin === server.url.origin) return route.continue();
 				const answer = Object.entries(outside).find(([start]) => url.href.startsWith(start))?.[1](url);
 				if (answer !== undefined) return route.fulfill({ json: answer, headers: { "Access-Control-Allow-Origin": "*" } });
+				const request = route.request();
+				const told = await forge?.(url.href, { method: request.method(), headers: request.headers(), ...(request.postData() === null ? {} : { body: request.postData() }) }) as Response | undefined;
+				if (told) return route.fulfill({ status: told.status, headers: { ...Object.fromEntries(told.headers), "Access-Control-Allow-Origin": "*", "Access-Control-Expose-Headers": "*" }, body: Buffer.from(await told.arrayBuffer()) });
 				problems.push(`asked for ${url.href}`);
 				return route.abort();
 			});
