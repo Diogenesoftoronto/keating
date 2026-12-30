@@ -5,6 +5,7 @@
 //! (`writer`), and what a screen shows is in memory. Provider keys and sign-ins
 //! are not in the store: `keating_core::credentials` keeps them.
 
+pub mod activities;
 mod checkpoint;
 pub mod chromium;
 #[cfg(feature = "fake")]
@@ -36,6 +37,7 @@ use tokio::sync::watch;
 pub use keys::{KeyringChoice, Keys};
 
 use crate::{
+    activities::Activities,
     import::{Imported, Importer},
     keeper::{Keeper, Plan, Service, Stats},
     learning::Learning,
@@ -72,6 +74,7 @@ struct Inner {
     sessions: Sessions,
     settings: Settings,
     learning: Learning,
+    activities: Activities,
     providers: Providers,
     keys: Keys,
     imported: watch::Sender<Option<Imported>>,
@@ -97,6 +100,7 @@ impl Store {
             sessions: Sessions::new(writer.clone(), start.sessions),
             settings: Settings::new(writer.clone(), start.settings),
             learning: Learning::new(writer.clone(), clock),
+            activities: Activities::new(writer.clone()),
             imported: watch::Sender::default(),
             providers: Providers::new(writer.clone()),
             keys: Keys::new(data.credentials(), keyring, keeper.clone()),
@@ -147,6 +151,11 @@ impl Store {
     /// The learner's work: goals, decks, answers, results, and what they say.
     pub fn learning(&self) -> &Learning {
         &self.0.learning
+    }
+
+    /// How far the learner is in the activities of their lessons.
+    pub fn activities(&self) -> &Activities {
+        &self.0.activities
     }
 
     /// What was taken over from the Electron app at this start, once that is done.
@@ -207,16 +216,19 @@ impl Inner {
         Ok(if length < self.last_length { Found::Less } else { Found::Whole })
     }
 
-    /// Takes over what the Electron app kept in its page since the last time.
-    async fn import(&self) {
-        let importer = Importer {
+    fn importer(&self) -> Importer {
+        Importer {
             profile: self.data.path().to_owned(),
             writer: self.writer.clone(),
             sessions: self.sessions.clone(),
             learning: self.learning.clone(),
             settings: self.settings.clone(),
-        };
-        match importer.run(&self.keys).await {
+        }
+    }
+
+    /// Takes over what the Electron app kept in its page since the last time.
+    async fn import(&self) {
+        match self.importer().run(&self.keys).await {
             Ok(imported) => drop(self.imported.send_replace(Some(imported))),
             Err(cause) => eprintln!("keating: what the Electron app kept was not taken over: {cause}"),
         }
@@ -265,6 +277,24 @@ async fn prepare_next_start(store: std::sync::Weak<Inner>) {
         let Some(store) = store.upgrade() else { return };
         store.prepare_start().await;
     }
+}
+
+/// Runs all of them at the same time.
+pub(crate) async fn join_all<T>(futures: Vec<impl Future<Output = T>>) -> Vec<T> {
+    let mut futures: Vec<_> = futures.into_iter().map(Box::pin).collect();
+    let mut results: Vec<Option<T>> = futures.iter().map(|_| None).collect();
+    std::future::poll_fn(|context| {
+        for (future, result) in futures.iter_mut().zip(&mut results) {
+            if result.is_none()
+                && let std::task::Poll::Ready(done) = future.as_mut().poll(context)
+            {
+                *result = Some(done);
+            }
+        }
+        if results.iter().all(Option::is_some) { std::task::Poll::Ready(()) } else { std::task::Poll::Pending }
+    })
+    .await;
+    results.into_iter().flatten().collect()
 }
 
 /// In milliseconds since 1970.

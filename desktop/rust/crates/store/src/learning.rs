@@ -12,23 +12,32 @@ use std::{
     sync::Arc,
 };
 
+pub use keating_contracts::learning::{
+    CARD_REVIEWS, DECKS, FEEDBACK, GOALS, LEARNER_STATE, LESSON_PLANS, META, QUESTION_CHECKS, QUIZ_RESULTS,
+};
 use keating_contracts::{
+    activity::{Receipt, Refusal, Work},
+    document::Document,
     learning::{
         cards::{Deck, Outcome},
-        goals,
-        state::{self, Belief, Work},
+        deeds, goals,
+        state::{self, Belief},
         words::{self, Signal},
     },
     message::{Message, Role},
     question::Grade,
     srs::Rating,
+    time,
 };
 use keating_core::failure::{Failure, Result, told};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::{Mutex, watch};
 
-use crate::writer::{Change, Writer};
+use crate::{
+    activities, join_all,
+    writer::{Change, Writer},
+};
 
 const PREFIX: &str = "keating-db/";
 
@@ -41,7 +50,7 @@ pub const KINDS: [&str; 21] = [
     CARD_REVIEWS,
     FEEDBACK,
     LEARNER_STATE,
-    "lesson-plans",
+    LESSON_PLANS,
     "lesson-maps",
     "animations",
     "verifications",
@@ -54,21 +63,18 @@ pub const KINDS: [&str; 21] = [
     "teaching-draft-receipts",
     "turn-judgements",
     "judgement-labels",
-    "_meta",
+    META,
 ];
-pub const GOALS: &str = "goals";
-pub const QUIZ_RESULTS: &str = "quiz-results";
-pub const QUESTION_CHECKS: &str = "question-checks";
-pub const DECKS: &str = "decks";
-pub const CARD_REVIEWS: &str = "card-reviews";
-pub const FEEDBACK: &str = "feedback";
-pub const LEARNER_STATE: &str = "learner-state";
 /// What the learner's record is made from.
 const EVIDENCE: [&str; 5] = [FEEDBACK, QUIZ_RESULTS, QUESTION_CHECKS, CARD_REVIEWS, LEARNER_STATE];
 /// Where it shows what a conversation was about.
-const TOPICS: [&str; 6] = ["lesson-plans", "lesson-maps", DECKS, QUIZ_RESULTS, QUESTION_CHECKS, CARD_REVIEWS];
+const TOPICS: [&str; 6] = [LESSON_PLANS, "lesson-maps", DECKS, QUIZ_RESULTS, QUESTION_CHECKS, CARD_REVIEWS];
 /// What goes with a conversation when the learner removes it.
 const OF_SESSIONS: [&str; 3] = ["turn-judgements", "judgement-labels", "teaching-draft-receipts"];
+/// How the name of a deed in `_meta` begins. The web app keeps all deeds of a document in one record, each with the
+/// whole document. Here everything that was ever written stays on the disk, so a deed leaves its name only.
+const DEED: &str = "openui-action:v1:";
+const DEEDS_OF_THE_WEB_APP: &str = "openui-action-journal:v1:";
 
 /// The records of one store by their names.
 type Shelf = BTreeMap<String, Value>;
@@ -82,6 +88,8 @@ pub struct Learning {
     changes: watch::Sender<u64>,
     /// Milliseconds since 1970.
     clock: Clock,
+    /// Held while a deed is taken, so that the same one is not taken twice at once.
+    taking: Arc<Mutex<()>>,
 }
 
 pub(crate) type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
@@ -91,6 +99,8 @@ pub(crate) type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
 pub struct Desk<'a> {
     shelves: &'a HashMap<String, Shelf>,
     changed: BTreeMap<(String, String), Value>,
+    /// What else is written in the same step.
+    beside: Vec<Change>,
     /// The moment of the change, in milliseconds since 1970.
     pub now: i64,
 }
@@ -102,7 +112,11 @@ pub(crate) fn is_removed(record: &Value) -> bool {
 
 /// The name of a record in its store.
 pub(crate) fn name_of(kind: &str, record: &Value) -> Option<String> {
-    record[if kind == "_meta" { "key" } else { "id" }].as_str().map(str::to_owned)
+    record[name_field(kind)].as_str().map(str::to_owned)
+}
+
+fn name_field(kind: &str) -> &'static str {
+    if kind == META { "key" } else { "id" }
 }
 
 impl Desk<'_> {
@@ -140,8 +154,8 @@ impl Desk<'_> {
 
     pub fn remove(&mut self, kind: &str, id: &str) {
         if self.get(kind, id).is_some() {
-            let name = if kind == "_meta" { "key" } else { "id" };
-            self.changed.insert((kind.to_owned(), id.to_owned()), json!({ name: id, "removedAt": self.now }));
+            let mark = json!({ name_field(kind): id, "removedAt": self.now });
+            self.changed.insert((kind.to_owned(), id.to_owned()), mark);
         }
     }
 
@@ -151,22 +165,30 @@ impl Desk<'_> {
         format!("{}-{}", self.now, &id[..9])
     }
 
+    /// The learner's record as it is saved, without its name in the store.
+    fn saved_state(&self) -> Value {
+        let mut state = state::normalize(self.get(LEARNER_STATE, state::ID).unwrap_or(&Value::Null));
+        state.as_object_mut().and_then(|state| state.shift_remove("id"));
+        state
+    }
+
     /// The learner's record with everything that follows from the work.
     fn state(&self, change: impl FnOnce(&mut Value)) -> Value {
-        let mut state = state::normalize(self.get(LEARNER_STATE, state::ID).unwrap_or(&Value::Null));
-        // Its name in the store says nothing about the learner.
-        state.as_object_mut().and_then(|state| state.shift_remove("id"));
+        let mut state = self.saved_state();
         change(&mut state);
         let [feedback, quizzes, checks, reviews] =
             [FEEDBACK, QUIZ_RESULTS, QUESTION_CHECKS, CARD_REVIEWS].map(|kind| self.cloned(kind));
-        state::refresh(&state, Work { feedback: &feedback, quizzes: &quizzes, checks: &checks, reviews: &reviews })
+        let work = state::Work { feedback: &feedback, quizzes: &quizzes, checks: &checks, reviews: &reviews };
+        state::refresh(&state, work)
     }
 
     /// Changes the learner's record and brings it up to date.
     pub(crate) fn update_state(&mut self, change: impl FnOnce(&mut Value)) {
         let mut state = self.state(change);
-        state["id"] = state::ID.into();
-        self.put(LEARNER_STATE, state);
+        if state != self.saved_state() {
+            state["id"] = state::ID.into();
+            self.put(LEARNER_STATE, state);
+        }
     }
 
     /// What a conversation was about by a given time: the last topic that was planned, answered or reviewed in it.
@@ -174,15 +196,15 @@ impl Desk<'_> {
         let work = TOPICS.iter().flat_map(|kind| self.all(kind));
         let work = work.filter(|entry| {
             let topic = entry["topic"].as_str().unwrap_or_default();
-            entry["sessionId"] == session && time(entry) <= by && !topic.trim().is_empty() && topic != "general"
+            entry["sessionId"] == session && made_at(entry) <= by && !topic.trim().is_empty() && topic != "general"
         });
-        work.reduce(|last, entry| if time(entry) >= time(last) { entry } else { last })
+        work.reduce(|last, entry| if made_at(entry) >= made_at(last) { entry } else { last })
             .and_then(|entry| entry["topic"].as_str())
             .map(str::to_owned)
     }
 }
 
-fn time(record: &Value) -> f64 {
+fn made_at(record: &Value) -> f64 {
     record["createdAt"].as_f64().unwrap_or_default()
 }
 
@@ -203,6 +225,8 @@ pub struct Quiz {
 #[derive(Debug, Clone, Default)]
 pub struct Reaction<'a> {
     pub topic: &'a str,
+    /// Somebody named the topic. Otherwise it is the title of the conversation.
+    pub is_named: bool,
     /// What they wrote with it.
     pub comment: Option<&'a str>,
     pub message: Option<&'a str>,
@@ -212,7 +236,7 @@ pub struct Reaction<'a> {
 
 impl Learning {
     pub(crate) fn new(writer: Writer, clock: Clock) -> Self {
-        Self { shelves: Arc::default(), writer, changes: watch::Sender::default(), clock }
+        Self { shelves: Arc::default(), writer, changes: watch::Sender::default(), clock, taking: Arc::default() }
     }
 
     /// Counts the changes, for whoever shows something of it.
@@ -234,18 +258,21 @@ impl Learning {
         for shelf in join_all(missing.collect()).await {
             shelves.extend([shelf?]);
         }
-        let mut desk = Desk { shelves, changed: BTreeMap::new(), now: (self.clock)() };
+        let mut desk = Desk { shelves, changed: BTreeMap::new(), beside: Vec::new(), now: (self.clock)() };
         let result = work(&mut desk)?;
-        let changed = desk.changed;
-        if changed.is_empty() {
+        let (changed, mut changes) = (desk.changed, desk.beside);
+        for ((kind, id), record) in &changed {
+            changes.push(Change::put(format!("{PREFIX}{kind}"), id.as_str(), record)?);
+        }
+        if changes.is_empty() {
             return Ok(result);
         }
-        let changes =
-            changed.iter().map(|((kind, id), record)| Change::put(format!("{PREFIX}{kind}"), id.as_str(), record));
         // Handed in while nobody else can change anything, so the order on the disk is the order here.
-        let written = self.writer.write(changes.collect::<Result<_>>()?);
+        let written = self.writer.write(changes);
         for ((kind, id), record) in changed {
-            shelves.entry(kind).or_default().insert(id, record);
+            if let Some(shelf) = shelves.get_mut(&kind) {
+                shelf.insert(id, record);
+            }
         }
         self.changes.send_modify(|count| *count += 1);
         written.await?;
@@ -290,6 +317,58 @@ impl Learning {
             Ok(result)
         })
         .await
+    }
+
+    /// Turns what the learner did in an activity into their records: answers
+    /// with their grades, goals, plans and notes, cards. The same deed counts
+    /// once, however often and in whichever app it arrives.
+    ///
+    /// `source` is the document in which they did it, and `receipt` what
+    /// `Work::after` made of the deed. With `work`, the state of the activity
+    /// after it is kept in the same step: both are on the disk, or neither is.
+    ///
+    /// A failure to write means that this is not on the disk yet. Like every
+    /// change it is kept in memory and tried again, see `Store::trouble`.
+    pub async fn take(
+        &self,
+        source: &Document,
+        receipt: &Receipt,
+        work: Option<&Work>,
+        session: Option<&str>,
+    ) -> Result<()> {
+        let _alone = self.taking.lock().await;
+        let is_known = self.has_taken(receipt).await?;
+        let kept = work.map(activities::keeps).transpose()?;
+        self.change(&[&EVIDENCE[..], &[GOALS, LESSON_PLANS, DECKS]].concat(), |desk| {
+            desk.beside.extend(kept);
+            if is_known {
+                return Ok(());
+            }
+            let records = deeds::records(source, receipt, session, |kind, id| desk.get(kind, id).cloned());
+            for (kind, record) in records.ok_or_else(|| told(Refusal::DoesNotFit.to_string()))? {
+                desk.put(kind, record);
+            }
+            desk.put(
+                META,
+                json!({ "key": format!("{DEED}{}", receipt.id()), "createdAt": time::parse(&receipt.created_at) }),
+            );
+            desk.update_state(|_| {});
+            Ok(())
+        })
+        .await
+    }
+
+    /// Whether a deed has left its records already, here or in the Electron app.
+    async fn has_taken(&self, receipt: &Receipt) -> Result<bool> {
+        let store = format!("{PREFIX}{META}");
+        if self.writer.read::<Value>(&store, &format!("{DEED}{}", receipt.id())).await?.is_some() {
+            return Ok(true);
+        }
+        let journal = format!("{DEEDS_OF_THE_WEB_APP}{}", receipt.action.document_id);
+        let journal: Value = self.writer.read(&store, &journal).await?.unwrap_or_default();
+        let has_it =
+            list(&journal["journal"], "receipts").any(|known| known["action"]["idempotencyKey"] == receipt.action.key);
+        Ok(has_it)
     }
 
     /// What Keating knows of the learner, with the topics as their work shows them now.
@@ -366,10 +445,10 @@ impl Learning {
             };
             let answers = desk.cloned(QUESTION_CHECKS).into_iter().filter_map(|check| Some((grade_of(&check)?, check)));
             let mut answers: Vec<_> = answers.collect();
-            answers.sort_by(|(_, left), (_, right)| time(right).total_cmp(&time(left)));
+            answers.sort_by(|(_, left), (_, right)| made_at(right).total_cmp(&made_at(left)));
             let Some((_, newest)) = answers.first().cloned() else { return Ok(Vec::new()) };
             let is_same_try = |check: &Value| {
-                time(check) == time(&newest) && check["source"]["documentId"] == newest["source"]["documentId"]
+                made_at(check) == made_at(&newest) && check["source"]["documentId"] == newest["source"]["documentId"]
             };
             let mut reached = Vec::new();
             for (grade, check) in answers {
@@ -436,28 +515,8 @@ impl Learning {
             let now = desk.now;
             let gone = || told("This card does not exist any more.");
             let mut deck = Deck::deserialize(desk.get(DECKS, deck).ok_or_else(gone)?).map_err(Failure::hidden)?;
-            let card = deck.cards.iter_mut().find(|known| known.id == card).ok_or_else(gone)?;
-            let outcome = card.srs.review(rating, now);
-            let mut review = json!({
-                "id": desk.new_id(),
-                "deckId": deck.id,
-                "cardId": card.id,
-                "topic": deck.topic,
-                "slug": deck.slug,
-                "rating": rating,
-                "appliedIntervalDays": keating_contracts::json::number(outcome.applied_interval_days),
-                "easeAfter": outcome.next.ease,
-                "previousIntervalDays": keating_contracts::json::number(card.srs.interval_days),
-                "nextDueAt": outcome.next.due_at,
-                "repetitionsAfter": outcome.next.reps,
-                "lapsesAfter": outcome.next.lapses,
-                "isLapse": outcome.is_lapse,
-                "createdAt": now,
-            });
-            set(&mut review, "sessionId", session);
-            card.srs = outcome.next.clone();
-            card.updated_at = now;
-            deck.updated_at = now;
+            let outcome = deck.cards.iter().find(|known| known.id == card).ok_or_else(gone)?.srs.review(rating, now);
+            let review = deck.take_review(card, &desk.new_id(), rating, &outcome, now, session);
             desk.put(DECKS, json!(deck));
             desk.put(CARD_REVIEWS, review);
             Ok(outcome)
@@ -474,7 +533,7 @@ impl Learning {
                 "signal": signal,
                 "createdAt": desk.now,
                 "source": "explicit",
-                "topicSource": "session-title",
+                "topicSource": if reaction.is_named { "explicit" } else { "session-title" },
             });
             set(&mut entry, "evidence", reaction.comment);
             set(&mut entry, "sessionId", session);
@@ -507,12 +566,12 @@ impl Learning {
             let mut count = 0;
             for (signal, evidence, said_at) in remarks {
                 let is_known = known.iter().any(|entry| {
-                    let is_same_time = said_at.is_some_and(|said_at| time(entry) == said_at as f64);
+                    let is_same_time = said_at.is_some_and(|said_at| made_at(entry) == said_at as f64);
                     entry["evidence"] == evidence
                         && match entry["sessionId"].as_str() {
                             Some(of) => is_same_time || (said_at.is_none() && of == session),
                             // Earlier versions kept neither the conversation nor the time, only when it was saved.
-                            None => said_at.is_none_or(|said_at| said_at as f64 <= time(entry)),
+                            None => said_at.is_none_or(|said_at| said_at as f64 <= made_at(entry)),
                         }
                 });
                 let worked = desk.topic_of(session, said_at.map_or(f64::INFINITY, |said_at| said_at as f64));
@@ -609,24 +668,6 @@ impl Learning {
         })
         .await
     }
-}
-
-/// Runs all of them at the same time.
-async fn join_all<T>(futures: Vec<impl Future<Output = T>>) -> Vec<T> {
-    let mut futures: Vec<_> = futures.into_iter().map(Box::pin).collect();
-    let mut results: Vec<Option<T>> = futures.iter().map(|_| None).collect();
-    std::future::poll_fn(|context| {
-        for (future, result) in futures.iter_mut().zip(&mut results) {
-            if result.is_none()
-                && let std::task::Poll::Ready(done) = future.as_mut().poll(context)
-            {
-                *result = Some(done);
-            }
-        }
-        if results.iter().all(Option::is_some) { std::task::Poll::Ready(()) } else { std::task::Poll::Pending }
-    })
-    .await;
-    results.into_iter().flatten().collect()
 }
 
 fn set(record: &mut Value, field: &str, value: Option<impl Into<Value>>) {
