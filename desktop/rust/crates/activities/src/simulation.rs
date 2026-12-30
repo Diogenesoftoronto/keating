@@ -16,8 +16,7 @@ use keating_contracts::{
     json,
 };
 use keating_kit::{
-    ActiveLook as _, AloudExt as _, Dress as _, Glyph, alarm, button, choice, dress, hint, icon_button, named, rem,
-    select, still_prose,
+    ActiveLook as _, Dress as _, Glyph, alarm, choice, dress, hint, icon_button, named, rem, select, still_prose,
 };
 
 use crate::{
@@ -26,44 +25,32 @@ use crate::{
     parts::{fact, part_title},
     plot::{Axis, Plot},
     ruler::ruler,
+    share::{Sharing, Words},
     table::table,
 };
 
 pub(crate) struct SimulationView {
-    node: String,
     run: SimulationRun,
     is_open: bool,
-    /// What the tutor has, maybe since another day.
-    shared: Option<Deed>,
-    sending: Sending,
+    sharing: Sharing,
     memory: Memory,
 }
 
-/// What became of the last share from here.
-#[derive(PartialEq)]
-enum Sending {
-    /// Nothing was shared since the last change.
-    Not,
-    /// Nobody has kept it yet.
-    Waiting(Box<Deed>),
-    Refused,
-    Sent,
-}
+const FOOT: Words = Words {
+    before: "Sends your settings and readouts to your tutor.",
+    sent: "Sent. Your tutor will respond to these settings.",
+    there: "These settings are with your tutor.",
+    refused: "Not shared yet. Your settings are kept here; try again.",
+    share: "Share what I found",
+    shared: "Shared with your tutor",
+};
 
 impl EventEmitter<Act> for SimulationView {}
-
-fn shared(node: &str, known: &Known) -> Option<Deed> {
-    let receipt = known.work.done(node, |deed| matches!(deed, Deed::ShareSimulation(_)))?;
-    Some(receipt.action.deed.clone())
-}
 
 impl Working for SimulationView {
     fn show(&mut self, known: &Known, cx: &mut Context<Self>) {
         self.is_open = known.is_open();
-        self.shared = shared(&self.node, known);
-        if let Sending::Waiting(deed) = &self.sending {
-            self.sending = if self.shared.as_ref() == Some(&**deed) { Sending::Sent } else { Sending::Refused };
-        }
+        self.sharing.show(known);
         cx.notify();
     }
 }
@@ -108,10 +95,8 @@ impl SimulationView {
     pub(crate) fn new(simulation: Simulation, known: &Known, cx: &mut Context<Self>) -> Self {
         let mut view = Self {
             is_open: known.is_open(),
-            shared: shared(&simulation.id, known),
-            sending: Sending::Not,
+            sharing: Sharing::new(&simulation.id, |deed| matches!(deed, Deed::ShareSimulation(_)), known),
             memory: Memory::new(simulation::key(&known.work.document.id, &simulation.id)),
-            node: simulation.id.clone(),
             run: SimulationRun::new(Arc::new(simulation)),
         };
         view.recall(cx);
@@ -122,32 +107,15 @@ impl SimulationView {
         let before = self.run.clone();
         change(&mut self.run);
         if self.run != before {
-            self.sending = Sending::Not;
+            self.sharing.reopen();
             self.remember(cx);
             cx.notify();
         }
     }
 
     fn share(&mut self, cx: &mut Context<Self>) {
-        let deed = Deed::ShareSimulation(self.run.share());
-        self.sending = Sending::Waiting(Box::new(deed.clone()));
-        cx.emit(Act { node: self.node.clone(), deed, sentence: self.run.sentence() });
+        cx.emit(self.sharing.send(Deed::ShareSimulation(self.run.share()), self.run.sentence()));
         cx.notify();
-    }
-
-    fn is_shared(&self) -> bool {
-        self.shared.as_ref().is_some_and(|deed| self.run.is_shared(deed))
-    }
-
-    /// What is with the tutor, for the foot.
-    fn standing(&self) -> &'static str {
-        match self.sending {
-            Sending::Refused => "Not shared yet. Your settings are kept here; try again.",
-            Sending::Sent => "Sent. Your tutor will respond to these settings.",
-            _ if self.is_shared() => "These settings are with your tutor.",
-            _ if self.shared.is_some() => "Changed since you last shared.",
-            _ => "Sends your settings and readouts to your tutor.",
-        }
     }
 
     /// Which setting to vary, and which readout to watch.
@@ -267,29 +235,15 @@ impl Render for SimulationView {
         let about = format!("{} as {} changes. {caption}", names[1], names[0]);
         let table = table("table", about, names, rows, window, cx);
 
-        let is_shared = self.is_shared();
-        let is_ready = self.is_open && !is_shared && !matches!(self.sending, Sending::Waiting(_));
-        let share = button("share", if is_shared { "Shared with your tutor" } else { "Share what I found" })
-            .small()
-            .primary()
-            .glyph(if is_shared { Glyph::Check } else { Glyph::Send })
-            .disabled(!is_ready)
-            .on_click(cx.listener(|view, _, _, cx| view.share(cx)));
+        let is_there = self.sharing.is_there(|deed| self.run.is_shared(deed));
+        let share = self.sharing.button(is_there, self.is_open, &FOOT);
+        let share = share.on_click(cx.listener(|view, _, _, cx| view.share(cx)));
         let reset = icon_button("reset", Glyph::Undo, "Reset simulation")
             .small()
             .disabled(!self.is_open || !self.run.is_changed())
             .on_click(cx.listener(|view, _, _, cx| {
                 view.change(|run| *run = SimulationRun::new(run.simulation().clone()), cx);
             }));
-        let standing = self.standing();
-        let standing = named(standing, gpui::Role::Status, standing)
-            .flex_1()
-            .min_w(rem(8.0))
-            .mono(0.5, cx)
-            .text_color(cx.colours().ink_soft)
-            .child(standing);
-        let is_news = matches!(self.sending, Sending::Refused | Sending::Sent);
-        let standing = if is_news { standing.aloud().into_any_element() } else { standing.into_any_element() };
         frame(Glyph::Signal, "Simulation")
             .title(simulation.title.clone())
             .tool(reset)
@@ -308,7 +262,7 @@ impl Render for SimulationView {
             .child(section(cx).child(part_title(Glyph::Trend, "Readouts", None, cx)).child(self.readouts(cx)))
             .children(self.memory.trouble.clone().map(|trouble| alarm(trouble, cx)))
             .child(table)
-            .footer(standing)
+            .footer(self.sharing.standing(is_there, &FOOT, cx))
             .footer(share)
     }
 }
