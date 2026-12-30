@@ -8,7 +8,7 @@
 //!
 //! A repository has one [`Study`]. It answers questions about the code (`ask`), holds what the learner did in the web
 //! app's own JSON (`progress`, `did`), knows where they are (`here`), and goes elsewhere (`go`). A view is an ordinary
-//! GPUI view that is made with it, and one line in [`VIEWS`]:
+//! GPUI view that is made with it, and one line in the list that the app gives to [`set_views`]:
 //!
 //! ```ignore
 //! View {
@@ -45,6 +45,8 @@ mod timeline;
 mod tree;
 mod workspace;
 
+use std::sync::OnceLock;
+
 use gpui::{AnyView, App, AppContext as _, Entity, SharedString, Window};
 use keating_frame::Screen;
 use keating_kit::Glyph;
@@ -78,23 +80,36 @@ pub struct View {
     pub open: fn(&Entity<Study>, &mut Window, &mut App) -> AnyView,
 }
 
-/// Every view of a codebase, in the order of the row. The first one opens at the start.
-pub static VIEWS: &[View] = &[
-    View {
-        path: "overview",
-        name: "Overview",
-        glyph: Glyph::Book,
-        shows: &["at"],
-        count: |_| None,
-        open: |study, window, cx| cx.new(|cx| overview::OverviewPage::new(study, window, cx)).into(),
-    },
-    View {
-        path: "files",
-        name: "Files",
-        glyph: Glyph::Folder,
-        // A map of the parts, further up in this list, would show `part`.
-        shows: &["code", "part"],
-        count: |_| None,
-        open: |study, window, cx| cx.new(|cx| files::FilesPage::new(study, window, cx)).into(),
-    },
-];
+/// What it is, how it came to be this way, and where to begin.
+pub const OVERVIEW: View = View {
+    path: "overview",
+    name: "Overview",
+    glyph: Glyph::Book,
+    shows: &["at"],
+    count: |_| None,
+    open: |study, window, cx| cx.new(|cx| overview::OverviewPage::new(study, window, cx)).into(),
+};
+
+/// The code itself, with what is known about each file.
+pub const FILES: View = View {
+    path: "files",
+    name: "Files",
+    glyph: Glyph::Folder,
+    // A map of the parts, further up in the list, would show `part`.
+    shows: &["code", "part"],
+    count: |_| None,
+    open: |study, window, cx| cx.new(|cx| files::FilesPage::new(study, window, cx)).into(),
+};
+
+static CHOSEN: OnceLock<&'static [View]> = OnceLock::new();
+
+/// Says which views a codebase has, in the order of the row. The first one opens at the start. Some of them come from
+/// crates that need this one, so the program names them all, before its first window. Called again, this does nothing.
+pub fn set_views(views: &'static [View]) {
+    CHOSEN.set(views).ok();
+}
+
+/// Every view of a codebase, in the order of the row.
+pub fn views() -> &'static [View] {
+    CHOSEN.get().copied().unwrap_or(&[OVERVIEW, FILES])
+}

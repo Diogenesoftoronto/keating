@@ -54,7 +54,7 @@ impl Reader {
             return reader.clone();
         }
         let plan = cx.keating().store.codebases().reader().clone();
-        let views = crate::VIEWS.iter().map(|view| view.path).collect();
+        let views = crate::views().iter().map(|view| view.path).collect();
         let reader = Self(Arc::new(Inner {
             plan,
             views,
@@ -102,6 +102,11 @@ impl Reader {
             }
         }
         unreachable!("the second try returns")
+    }
+
+    /// Asks from a task that runs already.
+    pub(crate) async fn now<T: DeserializeOwned>(self, method: &'static str, params: Value) -> Result<T> {
+        read(&self.answer(method, params).await?)
     }
 
     /// Asks for something that is there at once, or nearly so.

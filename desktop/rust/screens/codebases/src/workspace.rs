@@ -12,7 +12,7 @@ use keating_kit::{
 };
 
 use crate::{
-    Address, Study, StudyEvent, VIEWS, View,
+    Address, Study, StudyEvent, View,
     ask::{AskEvent, AskPane},
     finder::{Finder, FinderEvent},
     panes::{is_wide, share},
@@ -75,7 +75,8 @@ pub(crate) fn view_of(address: &Address) -> &'static View {
         Address::View(path) => view.path == path,
         address => view.shows.contains(&address.scheme()),
     };
-    VIEWS.iter().find(is_it).unwrap_or(&VIEWS[0])
+    let views = crate::views();
+    views.iter().find(is_it).unwrap_or(&views[0])
 }
 
 impl Workspace {
@@ -123,6 +124,7 @@ impl Workspace {
 
     fn find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.is_finding = true;
+        self.study.update(cx, |study, cx| study.set_finding(true, cx));
         match &self.finder {
             Some(finder) => finder.update(cx, |finder, cx| finder.show(window, cx)),
             None => {
@@ -130,6 +132,7 @@ impl Workspace {
                 cx.subscribe_in(&finder, window, |workspace, _, event: &FinderEvent, window, cx| {
                     let FinderEvent::Close = event;
                     workspace.is_finding = false;
+                    workspace.study.update(cx, |study, cx| study.set_finding(false, cx));
                     window.focus(&workspace.keyboard, cx);
                     cx.notify();
                 })
@@ -238,7 +241,7 @@ impl Workspace {
 
     fn row(&self, current: &'static View, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let study = self.study.read(cx);
-        let choices = VIEWS.iter().map(|view| {
+        let choices = crate::views().iter().map(|view| {
             let choice = choice(view.path, view.name).glyph(view.glyph);
             match (view.count)(study) {
                 Some(count) => choice.count(count),
