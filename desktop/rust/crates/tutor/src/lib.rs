@@ -20,6 +20,7 @@ pub mod models;
 mod names;
 pub mod network;
 pub mod notebook;
+pub mod notorganic;
 mod profile;
 pub mod prompt;
 pub mod provider;
