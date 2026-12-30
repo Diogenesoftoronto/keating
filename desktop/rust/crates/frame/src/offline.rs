@@ -12,7 +12,7 @@ use keating_core::{
     offline::{Offline, OfflineStatus, size_in_words},
 };
 use keating_kit::{
-    ActiveLook as _, Dress as _, Glyph, button, choice, confirm, hint, loading, meter, rem, select, warning, words,
+    ActiveLook as _, Dress as _, Glyph, alarm, button, choice, confirm, hint, loading, meter, rem, select, words,
 };
 use keating_tutor::offline::{self, NAME, WithOffline};
 use tokio::time::{sleep, timeout};
@@ -327,7 +327,7 @@ impl Render for OfflineTutors {
             .child(div().flex().child(choose))
             .child(says(about(model.id()), cx))
             .child(says("It answers in words. It cannot make quizzes or pictures, or search the web.", cx))
-            .children(self.problem.clone().or(status.error.map(Into::into)).map(|problem| warning(problem, cx)))
+            .children(self.problem.clone().or(status.error.map(Into::into)).map(|problem| alarm(problem, cx)))
             .child(state)
             .children(removal)
     }

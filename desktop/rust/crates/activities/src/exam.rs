@@ -17,7 +17,7 @@ use keating_contracts::{
 };
 use keating_frame::{ActiveKeating as _, sentence, work};
 use keating_kit::{
-    ActiveLook as _, Dress as _, Glyph, button, dress, hint, icon, icon_button, meter, named, note, rem, warning, words,
+    ActiveLook as _, Dress as _, Glyph, alarm, button, dress, hint, icon, icon_button, meter, named, note, rem, words,
 };
 use keating_store::writer::Saving;
 use serde_json::Value;
@@ -487,7 +487,7 @@ impl ExamView {
 impl Render for ExamView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let card = |kind| frame(Glyph::Quiz, kind).title(self.quiz.title.clone());
-        let trouble = self.trouble.clone().map(|trouble| warning(trouble, cx));
+        let trouble = self.trouble.clone().map(|trouble| alarm(trouble, cx));
         let card =
             match (&self.done, &self.run) {
                 (Some(done), _) => {

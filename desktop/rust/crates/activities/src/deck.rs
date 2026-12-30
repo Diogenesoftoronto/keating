@@ -14,8 +14,8 @@ use keating_contracts::{
 };
 use keating_frame::bookmarks;
 use keating_kit::{
-    ActiveLook as _, Dress as _, Glyph, Named, button, dress, glyph, hint, icon, icon_button, item, key, menu, meter,
-    named, one_line, rem, still_prose,
+    ActiveLook as _, AloudExt as _, Dress as _, Glyph, Named, button, dress, glyph, hint, icon, icon_button, item, key,
+    menu, meter, named, one_line, rem, still_prose,
 };
 
 use crate::{
@@ -254,6 +254,17 @@ impl DeckView {
         };
         let id = SharedString::from(format!("{above} {}", card.id));
         let small = |words: &'static str| div().mono(0.5, cx).text_color(of.ink_soft).child(words);
+        // A screen reader hears the words, and not only the name of the button.
+        let face = named("face", Role::Status, one_line(text)).max_w_full().child(
+            still_prose(id, text.clone(), cx)
+                .selectable(false)
+                .font_family(cx.look().fonts.reading.clone())
+                .font_weight(dress::MEDIUM)
+                .text_size(rem(0.86))
+                .line_height(relative(1.4))
+                .on_link_click(|_, _, _, _| {}),
+        );
+        let face = if self.is_revealed { face.aloud().into_any_element() } else { face.into_any_element() };
         div().relative().child(
             base::Button::new(ElementId::Name(format!("card {}", self.deck.id).into()))
                 .accessibility_label(label)
@@ -272,18 +283,7 @@ impl DeckView {
                 .focus_visible(|style| style.inner_focus_line(of.green_deep))
                 .on_click(cx.listener(|deck, _, window, cx| deck.turn(window, cx)))
                 .child(small(above))
-                .child(
-                    // A screen reader hears the words, and not only the name of the button.
-                    named("face", Role::Status, one_line(text)).max_w_full().child(
-                        still_prose(id, text.clone(), cx)
-                            .selectable(false)
-                            .font_family(cx.look().fonts.reading.clone())
-                            .font_weight(dress::MEDIUM)
-                            .text_size(rem(0.86))
-                            .line_height(relative(1.4))
-                            .on_link_click(|_, _, _, _| {}),
-                    ),
-                )
+                .child(face)
                 .child(
                     div()
                         .group(glyph::HOST)

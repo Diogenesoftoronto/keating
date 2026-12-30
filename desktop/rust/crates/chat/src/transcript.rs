@@ -10,8 +10,8 @@ use gpui::{
 use keating_contracts::{openui, passage_quote::Quote, review_notice::Notice, text::cut};
 use keating_frame::{Deed, Exercise, Lesson, Mood, Reply, Said, Shown, ToolUse, browse, plans, ui_settings};
 use keating_kit::{
-    ActiveLook as _, Dress as _, Glyph, button, card, dress, eyebrow, hint, icon, icon_button, loading, named, prose,
-    rem, warning, words,
+    ActiveLook as _, AloudExt as _, Dress as _, Glyph, button, card, dress, eyebrow, hint, icon, icon_button, loading,
+    named, prose, rem, warning, words,
 };
 use keating_tutor::{
     notorganic,
@@ -425,8 +425,8 @@ pub(crate) fn trouble(trouble: &Trouble, cx: &mut Context<Chat>) -> AnyElement {
     };
     card()
         .border_color(of.red)
-        .child(words(trouble.title).font_weight(dress::SEMIBOLD).ui(0.673, cx))
-        .child(words(trouble.description.to_string()).ui(0.625, cx).line_height(relative(1.5)))
+        .child(words(trouble.title).role(Role::Alert).font_weight(dress::SEMIBOLD).ui(0.673, cx).aloud_at_once())
+        .child(words(trouble.description.to_string()).ui(0.625, cx).line_height(relative(1.5)).aloud())
         .when(!trouble.recovery.is_empty(), |this| {
             this.child(
                 words(trouble.recovery.to_string()).ui(0.625, cx).line_height(relative(1.5)).text_color(of.ink_soft),

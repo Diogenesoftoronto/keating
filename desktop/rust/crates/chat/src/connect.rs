@@ -15,7 +15,7 @@ use keating_frame::{
     sentence,
 };
 use keating_kit::{
-    Dress as _, Entry, Glyph, button, card, door, doors, eyebrow, hint, icon_button, item, loading, menu, rem,
+    Dress as _, Entry, Glyph, alarm, button, card, door, doors, eyebrow, hint, icon_button, item, loading, menu, rem,
     text_field, warning, words,
 };
 use keating_tutor::{
@@ -319,7 +319,7 @@ impl Render for Connect {
         } else {
             own_key
         };
-        let problem = self.problem.clone().map(|problem| warning(problem, cx));
+        let problem = self.problem.clone().map(|problem| alarm(problem, cx));
         if !self.is_card {
             return div().flex().flex_col().gap(rem(0.5)).child(ways).children(problem).into_any_element();
         }

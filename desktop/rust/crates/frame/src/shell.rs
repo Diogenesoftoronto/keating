@@ -5,7 +5,9 @@ use gpui::{
     self, Action, AnyView, App, Context, Entity, FocusHandle, IntoElement, KeyBinding, ParentElement as _, Render,
     SharedString, Styled as _, Subscription, Task, WeakEntity, Window, actions, div, prelude::*,
 };
-use keating_kit::{ActiveLook as _, Dress as _, Entry, Glyph, dress, icon_button, item, menu, named, page, rem};
+use keating_kit::{
+    ActiveLook as _, AloudExt as _, Dress as _, Entry, Glyph, dress, icon_button, item, menu, named, page, rem,
+};
 
 use crate::{ActiveKeating as _, Keating, Place, look};
 
@@ -136,6 +138,7 @@ impl Render for Shell {
                     .ui(0.5769, cx)
                     .font_weight(dress::SEMIBOLD)
                     .child(trouble)
+                    .aloud_at_once()
             }))
             .child(div().flex_1().min_h_0().child(self.screen.clone()))
     }

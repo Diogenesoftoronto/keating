@@ -44,7 +44,7 @@ use keating_contracts::{
     document::{Lifecycle, Node, Surface},
     question::Grade,
 };
-use keating_kit::{ActiveLook as _, Dress as _, Glyph, button, heading, hint, rem, still_prose, warning, words};
+use keating_kit::{ActiveLook as _, Dress as _, Glyph, alarm, button, heading, hint, rem, still_prose, words};
 
 pub use attached::{Attached, FilesChanged};
 use deck::DeckView;
@@ -274,6 +274,6 @@ impl Render for Activity {
             .children(description)
             .children(standing)
             .children(parts)
-            .children(self.trouble.clone().map(|trouble| warning(trouble, cx)))
+            .children(self.trouble.clone().map(|trouble| alarm(trouble, cx)))
     }
 }

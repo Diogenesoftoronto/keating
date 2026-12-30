@@ -8,7 +8,7 @@ use keating_frame::{
     plans::{self, Change, Proposal, Status},
     sentence,
 };
-use keating_kit::{ActiveLook as _, Dress as _, Glyph, button, named, rem, warning};
+use keating_kit::{ActiveLook as _, Dress as _, Glyph, alarm, button, named, rem};
 
 pub(crate) struct PlanChange {
     proposal: Proposal,
@@ -76,7 +76,7 @@ impl Render for PlanChange {
         let card = frame(Glyph::Tree, "Proposed plan change")
             .title(self.title())
             .children((!items.is_empty()).then(|| div().flex().flex_col().children(items)))
-            .children(self.trouble.clone().map(|trouble| warning(trouble, cx)));
+            .children(self.trouble.clone().map(|trouble| alarm(trouble, cx)));
         let said = match self.status {
             Status::Pending => {
                 let answer = |id: &'static str, label, agrees, cx: &mut Context<Self>| {
