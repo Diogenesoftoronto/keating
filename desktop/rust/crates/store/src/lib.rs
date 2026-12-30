@@ -4,12 +4,40 @@
 //! Node program opens it (`keeper`), every change goes through one queue
 //! (`writer`), and what a screen shows is in memory. Provider keys and sign-ins
 //! are not in the store: `keating_core::credentials` keeps them.
+//!
+//! # Together with the Electron app
+//!
+//! A learner can go from the Electron app to this one, and back. Both use the
+//! folder `@keating/desktop`, and only one of them can have its store open.
+//!
+//! **Shared:** conversations (`sessions`, `sessions-metadata`), providers that the
+//! learner added (`custom-providers`), and keys and sign-ins (`credentials.v1.json`,
+//! locked with the key that the system keeps for `@keating/desktop`). Each app
+//! finds them as the other one left them.
+//!
+//! **Brought over:** everything else, which the Electron app keeps in its page.
+//! That is the learner's work (`keating-db`), homework with its files
+//! (`keating-submissions`), settings and how far they are in each activity (local
+//! storage), and the end of conversations that were too long for that app.
+//! `import` looks for it at every start and remembers what it took. What only
+//! one app changed since then counts. Of what both changed, the later version
+//! counts, and when nothing says which one that is, both stay. What the learner
+//! removed here stays removed, unless they went on with it there afterwards.
+//!
+//! **Not seen by the Electron app:** what the learner does here, except for what
+//! is shared. That app reads only its page. The way back is the file of
+//! `Store::export`, which its settings can bring in: see `portable`.
+//!
+//! The files of the page are read where they lie, and not from a copy. Nothing
+//! here can write to them, the Electron app cannot be running while the store is
+//! open here, and a copy would be one more place with a learner's private work.
 
 pub mod activities;
 mod checkpoint;
 pub mod chromium;
 #[cfg(feature = "fake")]
 pub mod fake;
+pub mod files;
 pub mod import;
 pub mod keeper;
 mod keys;
@@ -19,6 +47,7 @@ pub mod providers;
 pub mod sessions;
 pub mod settings;
 mod start;
+pub mod tasks;
 pub mod writer;
 
 use std::{
@@ -40,6 +69,7 @@ pub use start::START;
 
 use crate::{
     activities::Activities,
+    files::Files,
     import::{Imported, Importer},
     keeper::{Keeper, Plan, Service, Stats},
     learning::Learning,
@@ -47,6 +77,7 @@ use crate::{
     sessions::{SUMMARIES, Sessions},
     settings::{SETTINGS, Settings},
     start::Start,
+    tasks::Tasks,
     writer::Writer,
 };
 
@@ -77,6 +108,8 @@ struct Inner {
     settings: Settings,
     learning: Learning,
     activities: Activities,
+    tasks: Tasks,
+    files: Files,
     providers: Providers,
     keys: Keys,
     imported: watch::Sender<Option<Imported>>,
@@ -98,11 +131,15 @@ impl Store {
         let clock = fake::clock(plan.fake.clone());
         let keeper = Keeper::new(plan);
         let writer = Writer::new(keeper.clone(), data.store());
+        let sessions = Sessions::new(writer.clone(), start.sessions);
+        let activities = Activities::new(writer.clone());
         let store = Self(Arc::new(Inner {
-            sessions: Sessions::new(writer.clone(), start.sessions),
+            tasks: Tasks::new(writer.clone(), sessions.clone(), activities.clone(), clock.clone()),
+            files: Files::new(&data, writer.clone()),
             settings: Settings::new(writer.clone(), start.settings),
             learning: Learning::new(writer.clone(), clock),
-            activities: Activities::new(writer.clone()),
+            sessions,
+            activities,
             imported: watch::Sender::default(),
             providers: Providers::new(writer.clone()),
             keys: Keys::new(data.credentials(), keyring, keeper.clone()),
@@ -158,6 +195,16 @@ impl Store {
     /// How far the learner is in the activities of their lessons.
     pub fn activities(&self) -> &Activities {
         &self.0.activities
+    }
+
+    /// What the learner writes in the tasks of their lessons.
+    pub fn tasks(&self) -> &Tasks {
+        &self.0.tasks
+    }
+
+    /// The files that they add to it.
+    pub fn files(&self) -> &Files {
+        &self.0.files
     }
 
     /// What was taken over from the Electron app at this start, once that is done.
@@ -225,6 +272,8 @@ impl Inner {
             sessions: self.sessions.clone(),
             learning: self.learning.clone(),
             settings: self.settings.clone(),
+            tasks: self.tasks.clone(),
+            files: self.files.clone(),
         }
     }
 
