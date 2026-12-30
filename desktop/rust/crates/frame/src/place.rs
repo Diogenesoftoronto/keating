@@ -53,3 +53,12 @@ pub fn go_back(window: &mut Window, cx: &mut App) {
         window.defer(cx, move |window, cx| shell.update(cx, |shell, cx| shell.go_back(window, cx)));
     }
 }
+
+/// Says what the screen shows now, when it went on by itself. The way back then leads there.
+pub fn stay(detail: impl Into<SharedString>, cx: &mut App) {
+    if let Some(shell) = cx.keating().shell.upgrade() {
+        let detail = detail.into();
+        // The caller may be drawn by the shell just now.
+        cx.defer(move |cx| shell.update(cx, |shell, _| shell.stay(detail)));
+    }
+}

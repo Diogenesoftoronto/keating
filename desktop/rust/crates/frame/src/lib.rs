@@ -20,6 +20,7 @@
 //! `cx.keating().store`, waits with [`work`], and draws with `keating_kit`.
 //! `keating_frame::stage` opens it in a test, without a window.
 
+mod chosen;
 mod clock;
 mod keating;
 pub mod keys;
@@ -33,12 +34,14 @@ mod shell;
 pub mod stage;
 mod work;
 
+pub use chosen::{change_profile, change_ui_settings, clear_profile, profile, ui_settings};
 pub use clock::{day_or_time, now};
 pub use keating::{ActiveKeating, Keating, init};
+pub use keating_contracts::profile::PROFILE;
 pub use keys::Connected;
 pub use lesson::{Lesson, LessonEvent, Lessons, Mood, Row, sentence};
-pub use look::{PROFILE, Theme};
-pub use place::{Place, Screen, go, go_back};
+pub use look::Theme;
+pub use place::{Place, Screen, go, go_back, stay};
 pub use reply::{Reply, Shown, ToolUse};
 pub use shell::{Back, CloseWindow, Larger, Open, Quit, Shell, Smaller, UsualSize, everywhere, shell};
 pub use work::work;
