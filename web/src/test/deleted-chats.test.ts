@@ -5,7 +5,7 @@ import type { UiDocument } from "@keating/learner-contracts";
 import { keatingStorage, sessions } from "../hooks/keating-storage";
 import { deleteSavedSession } from "../hooks/use-sessions";
 import { getAppStorage } from "../keating/app-storage";
-import { finishDeletedChats } from "../keating/deleted-chats";
+import { clearChatsDeletedElsewhere, finishDeletedChats } from "../keating/deleted-chats";
 import { chatWasDeleted, readCheckpoint, readmitChats, writeCheckpoint } from "../keating/flue/persistence";
 import { createIndexedDbWebMemoryStore } from "../keating/judgement/memory-admission";
 import { __reloadLessonShelf } from "../keating/lesson-shelf";
@@ -85,6 +85,17 @@ test("a deleted chat takes its hidden copy and everything kept from both with it
 	expect(count(after, secret("kept"))).toBe(before);
 	expect([...small.keys()].filter((key) => key.includes("gone"))).toEqual(["keating:openui-shared-actions:v1:openui-plan-gone", "keating:openui-state:v1:openui-plan-gone", "keating:openui-simulation:v1:openui-plan-gone:sim"]);
 	expect(small.get("keating:session-topic-category")).toBe(JSON.stringify({ kept: "Physics" }));
+});
+
+test("a chat deleted on another device leaves as little", async () => {
+	await haveChat("gone"); await haveChat("copy", { parentSessionId: "gone", generatedAlternative: true, hiddenAlternative: true }); await haveChat("kept");
+	const before = count(await everything(), secret("kept"));
+	await sessions.deleteSession("gone");
+	await clearChatsDeletedElsewhere(["gone"]);
+	const after = await everything();
+	for (const id of ["gone", "copy"]) expect(after).not.toContain(secret(id));
+	expect(count(after, secret("kept"))).toBe(before);
+	expect(await sessions.list()).toEqual(["kept"]);
 });
 
 test("what earlier versions left of deleted chats is cleared once", async () => {

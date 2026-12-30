@@ -785,6 +785,8 @@ export class KeatingStorage {
 					this.db = null;
 					this.dbPromise = null;
 				};
+				// The browser closed it, for example because the site's data was cleared. The next access opens it again.
+				this.db.onclose = () => { this.db = null; this.dbPromise = null; };
 				resolve(this.db);
 			};
 

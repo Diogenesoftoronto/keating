@@ -29,6 +29,8 @@ export class IndexedDBStorageBackend implements StorageBackend {
 						db.close();
 						this.dbPromise = null;
 					};
+					// The browser closed it, for example because the site's data was cleared. The next access opens it again.
+					db.onclose = () => { this.dbPromise = null; };
 					resolve(db);
 				};
 

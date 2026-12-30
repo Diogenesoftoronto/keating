@@ -78,6 +78,14 @@ export async function clearDeletedChats(ids: readonly string[]): Promise<void> {
 	writeLedger((ledger) => ({ ...ledger, pending: [...ledger.pending.filter((id) => !gone.has(id)), ...(complete ? [] : gone)] }));
 }
 
+/** The same for chats that a sync took off this device. The other device may not have known about their hidden copies. */
+export async function clearChatsDeletedElsewhere(ids: readonly string[]): Promise<void> {
+	if (!ids.length) return;
+	const copies = hiddenCopiesOf(await sessions.getAllMetadata().catch(() => []) as SessionMetadata[], (id) => ids.includes(id));
+	for (const id of copies) await sessions.deleteSession(id).catch(() => {});
+	await clearDeletedChats([...ids, ...copies]);
+}
+
 function removeLessonState(documentId: string): void {
 	const small = window.localStorage;
 	const prefixes = [simulationStateKey(documentId, ""), manipulativeStateKey(documentId, "")];

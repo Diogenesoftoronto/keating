@@ -76,7 +76,7 @@ export function terminalMessage(message: unknown): unknown {
   const files = (Array.isArray(attachments) ? attachments : []) as OlderAttachment[];
   return { ...rest, role: "user", content: [
     ...(Array.isArray(content) ? content : text(content) ? [{ type: "text", text: content }] : []),
-    ...files.flatMap(file => file.type === "image" && text(file.content)
+    ...files.flatMap<unknown>(file => file.type === "image" && text(file.content)
       ? [{ type: "image", data: file.content, mimeType: text(file.mimeType) }]
       : [{ type: "text", text: attachmentText(text(file.fileName) || "File", text(file.mimeType), text(file.extractedText) || "The text of this file was not saved.") }]),
   ] };
