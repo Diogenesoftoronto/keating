@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use gpui::{
     AnyElement, Context, Entity, FocusHandle, Hsla, IntoElement, KeyDownEvent, Render, Role, ScrollHandle,
-    SharedString, Task, WeakEntity, Window, base, div, prelude::*, px, relative,
+    SharedString, Subscription, Task, WeakEntity, Window, base, div, prelude::*, px, relative,
 };
 use keating_contracts::{
     learning::{
@@ -52,6 +52,7 @@ pub struct RoundView {
     scroll: ScrollHandle,
     _saving: Option<Task<()>>,
     _ticking: Option<Task<()>>,
+    _refocusing: Subscription,
 }
 
 /// How one rating is named, and what it says about the answer.
@@ -70,6 +71,8 @@ impl RoundView {
         desk.update(cx, |desk, _| desk.notice = None);
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
+        // What had the keyboard can go away, such as the button that asked for a picture. The keys of the round go on.
+        let refocusing = cx.on_focus_lost(window, |round, window, cx| window.focus(&round.focus, cx));
         let bookmarks = bookmarks::all(cx);
         let mut round = Self {
             desk,
@@ -86,6 +89,7 @@ impl RoundView {
             scroll: ScrollHandle::new(),
             _saving: None,
             _ticking: None,
+            _refocusing: refocusing,
         };
         round.begin(cx);
         round
