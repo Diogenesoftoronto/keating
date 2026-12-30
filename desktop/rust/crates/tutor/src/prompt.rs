@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use keating_contracts::text::{cut, trim};
-use keating_core::failure::Result;
+use keating_core::{failure::Result, workspace::Workspace};
 use keating_store::{Store, settings::Settings};
 use serde_json::Value;
 
@@ -38,16 +38,16 @@ const ABOUT_PROFILE: &str = "\
 The learner filled this in themselves; none of it is measured or verified, and they can change it at any time. Honour the stated teaching preferences (tone, depth, hint level, Socratic intensity, sequencing) as requests. Use stated interests, goals and prior knowledge when choosing examples, pacing and vocabulary. Do not infer ability, intelligence, personality or learning style from age, language, pronouns or education stage. Accessibility preferences are requirements, not suggestions. Absent fields are unknown, not zero. Do not interview the learner to fill them. A current pursuit is what they were working on last, not the subject of this conversation. If they open with something unrelated, follow them there rather than steering back, and never ask them to restate a goal before helping.";
 
 /// What is known when a lesson begins.
-#[derive(Debug, Clone, Default)]
-pub struct Learner {
+#[derive(Default)]
+struct Learner {
     /// The tutor as the learner described it. Empty for Keating Bot.
-    pub persona: String,
+    persona: String,
     /// What learners wrote about themselves in one text.
-    pub about: String,
+    about: String,
     /// The profile that they filled in, as it is saved. Null when there is none.
-    pub profile: Value,
-    /// What was saved about earlier lessons. Nothing when it is not to be told again.
-    pub records: Option<Records>,
+    profile: Value,
+    /// What was saved about earlier lessons. Nothing when it could not be read.
+    records: Option<Records>,
 }
 
 impl Learner {
@@ -66,8 +66,8 @@ impl Learner {
 #[derive(Clone, Default)]
 pub struct Surroundings {
     pub can_speak: bool,
-    /// The folder that its tools can look into and change.
-    pub workspace: Option<String>,
+    /// The folder in which it can read, run programs and change files.
+    pub workspace: Option<Arc<Workspace>>,
     /// What the conversation is about, when a screen shows it.
     pub beside: Option<Arc<dyn Beside>>,
 }
@@ -86,23 +86,24 @@ pub trait Beside: Send + Sync {
     fn keeps(&self) -> Option<&'static [&'static str]>;
 }
 
-/// The system prompt.
-pub fn system(learner: &Learner, here: &Surroundings) -> String {
+/// The system prompt. `workspace` is the folder that the tutor can work in, and
+/// `beside` the instructions of what the conversation stands beside.
+fn system(learner: &Learner, can_speak: bool, workspace: Option<&str>, beside: Option<String>) -> String {
     let persona = match trim(&learner.persona) {
         persona if persona.is_empty() || persona == trim(OLD_PERSONA) => PERSONA,
         persona => persona,
     };
     let mut sections = vec![persona.to_owned(), trim(PROTOCOL).to_owned()];
     sections.extend(about_learner(learner));
-    if here.can_speak {
+    if can_speak {
         // Without the empty line before it, as in the web app.
         let speech = format!("\n{}\n", trim(SPEECH));
         sections.last_mut().expect("there is a persona").push_str(&speech);
     }
     sections.push(LESSON_LANGUAGE.trim_end().to_owned());
     sections.extend(learner.records.as_ref().map(Records::for_prompt));
-    sections.extend(here.workspace.as_deref().map(about_workspace));
-    sections.extend(here.beside.as_ref().map(|subject| subject.prompt()));
+    sections.extend(workspace.map(about_workspace));
+    sections.extend(beside);
     sections.join("\n\n")
 }
 
@@ -141,7 +142,8 @@ Use `workspace_inspect` proactively and batch related reads in one call. Do not 
 
 /// Prepares the tutor for one lesson, with the real prompt and every tool that this app has.
 pub fn desk(store: Store, session: &str, here: Surroundings) -> Arc<dyn Desk> {
-    let tools = tools::of_a_lesson(&store);
+    let mut tools = tools::of_a_lesson(&store);
+    tools.extend(here.workspace.iter().flat_map(tools::of_a_workspace));
     Arc::new(LessonDesk { store, session: session.to_owned(), here, tools, records: tokio::sync::Mutex::new(None) })
 }
 
@@ -173,7 +175,12 @@ impl Desk for LessonDesk {
                 }
                 tools.splice(0..0, subject.tools());
             }
-            Ok(Brief { system: system(&learner, &self.here), tools })
+            // The tutor hears of the folder only when it has the tools for it.
+            let is_offered = tools.iter().any(|tool| tool.text().name == "workspace_inspect");
+            let folder =
+                self.here.workspace.as_ref().filter(|_| is_offered).map(|workspace| workspace.root().to_string_lossy());
+            let beside = self.here.beside.as_ref().map(|subject| subject.prompt());
+            Ok(Brief { system: system(&learner, self.here.can_speak, folder.as_deref(), beside), tools })
         })
     }
 }
@@ -181,6 +188,7 @@ impl Desk for LessonDesk {
 #[cfg(test)]
 mod tests {
     use keating_cases::{gives, hold};
+    use keating_core::environment::Environment;
     use keating_store::fake::Memory;
     use serde_json::json;
 
@@ -212,30 +220,26 @@ mod tests {
                     profile: parts["profile"].clone(),
                     records: parts.get("records").map(|_| records),
                 };
-                let here = Surroundings {
-                    can_speak: parts["speech"] == true,
-                    workspace: parts["workspace"].as_str().map(str::to_owned),
-                    beside: parts["beside"].as_str().map(|text| Arc::new(Paper(text.to_owned(), None)) as _),
-                };
                 let long = [
                     ("{persona}", PERSONA),
                     ("{protocol}", trim(PROTOCOL)),
                     ("{lesson language}", LESSON_LANGUAGE),
                     ("{speech}", trim(SPEECH)),
                 ];
-                let prompt = system(&learner, &here);
+                let beside = parts["beside"].as_str().map(str::to_owned);
+                let prompt = system(&learner, parts["speech"] == true, parts["workspace"].as_str(), beside);
                 gives(long.into_iter().fold(prompt, |prompt, (name, text)| prompt.replacen(text, name, 1)))
             }
             _ => panic!("{call} is not written in Rust"),
         });
     }
 
-    /// Its part of the prompt, and the general tools that stay.
-    struct Paper(String, Option<&'static [&'static str]>);
+    /// The general tools that stay.
+    struct Paper(Option<&'static [&'static str]>);
 
     impl Beside for Paper {
         fn prompt(&self) -> String {
-            self.0.clone()
+            "Cite its pages.".to_owned()
         }
 
         fn tools(&self) -> Vec<Arc<dyn Tool>> {
@@ -244,7 +248,7 @@ mod tests {
         }
 
         fn keeps(&self) -> Option<&'static [&'static str]> {
-            self.1
+            self.0
         }
     }
 
@@ -252,13 +256,24 @@ mod tests {
     async fn beside_a_paper_its_own_tools_come_first_and_only_useful_ones_stay() {
         let folder = tempfile::tempdir().unwrap();
         let store = keating_store::fake::open(folder.path());
-        let names = async |keeps| {
-            let here = Surroundings { beside: Some(Arc::new(Paper(String::new(), keeps))), ..Surroundings::default() };
-            let tools = desk(store.clone(), "lesson", here).brief().await.unwrap().tools;
-            tools.iter().map(|tool| tool.text().name.clone()).collect::<Vec<_>>()
+        let workspace = Arc::new(Workspace::open(&folder.path().join("work"), Environment::new()).unwrap());
+        let brief = async |keeps| {
+            let here = Surroundings {
+                workspace: Some(workspace.clone()),
+                beside: Some(Arc::new(Paper(keeps))),
+                ..Surroundings::default()
+            };
+            let Brief { system, tools } = desk(store.clone(), "lesson", here).brief().await.unwrap();
+            assert!(system.ends_with("\n\nCite its pages."));
+            let names: Vec<_> = tools.iter().map(|tool| tool.text().name.clone()).collect();
+            (names, system.contains(&format!("The attached project root is `{}`", workspace.root().display())))
         };
-        assert_eq!(names(Some(&["feedback", "unknown"])).await, ["read_pages", "feedback"]);
-        assert_eq!(names(None).await.len(), 1 + tools::of_a_lesson(&store).len());
+        let (names, knows_folder) = brief(Some(&["feedback", "unknown"])).await;
+        assert_eq!(names, ["read_pages", "feedback"]);
+        assert!(!knows_folder, "without its tools the folder is of no use");
+        let (names, knows_folder) = brief(None).await;
+        assert_eq!(names.len(), 1 + tools::of_a_lesson(&store).len() + tools::of_a_workspace(&workspace).len());
+        assert!(knows_folder);
     }
 
     /// What the tutor is told now.
@@ -305,6 +320,6 @@ mod tests {
     #[test]
     fn a_persona_that_the_learner_never_chose_is_replaced() {
         let learner = Learner { persona: format!("{OLD_PERSONA}\n"), ..Learner::default() };
-        assert!(system(&learner, &Surroundings::default()).starts_with(PERSONA));
+        assert!(system(&learner, false, None, None).starts_with(PERSONA));
     }
 }

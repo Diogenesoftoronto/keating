@@ -9,7 +9,7 @@ pub mod answer;
 pub mod answers;
 mod arguments;
 pub mod ask;
-mod clock;
+pub mod clock;
 pub mod conversation;
 #[cfg(feature = "fake")]
 pub mod fake;
@@ -20,6 +20,7 @@ pub mod models;
 mod names;
 pub mod network;
 pub mod notorganic;
+pub mod plans;
 mod profile;
 pub mod prompt;
 pub mod provider;
