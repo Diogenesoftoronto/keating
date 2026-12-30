@@ -16,7 +16,7 @@ use crate::{answer::Answer, ask::Ask, json, size, sse};
 /// Lets the arguments of a tool arrive piece by piece where a tool cannot ask for it itself.
 const STREAMED_TOOLS: &str = "fine-grained-tool-streaming-2025-05-14";
 /// Lets a model think again between two tools.
-const THINKING_BETWEEN_TOOLS: &str = "interleaved-thinking-2025-05-14";
+pub(super) const THINKING_BETWEEN_TOOLS: &str = "interleaved-thinking-2025-05-14";
 const FALLBACK_MODELS: &str = "server-side-fallback-2026-07-01";
 
 pub struct Messages;
@@ -84,12 +84,7 @@ fn body(ask: &Ask) -> Value {
     let mut limit = size::room_for_answer(ask, ask.max_tokens.unwrap_or(model.max_tokens()));
     let mut budget = 0;
     if thinks && !is_adaptive {
-        // Thinking counts as a part of the answer, so the limit grows by it.
-        let wanted = budget_for(ask.thinking);
-        let whole = model.max_tokens().min(limit + wanted);
-        budget = if whole <= wanted { wanted.min(whole.saturating_sub(ROOM_FOR_ANSWER)) } else { wanted };
-        limit = size::room_for_answer(ask, whole);
-        budget = budget.min(limit.saturating_sub(ROOM_FOR_ANSWER));
+        (limit, budget) = with_thoughts(ask, limit);
     }
     let kept = json!({ "type": "ephemeral" });
     let mut body = json!({
@@ -148,11 +143,15 @@ fn body(ask: &Ask) -> Value {
 
 const ROOM_FOR_ANSWER: u64 = 1024;
 
-fn budget_for(level: ThinkingLevel) -> u64 {
-    super::completions::budget(level, u64::MAX)
+/// The limit for an answer with thoughts, and how much of it they may take. They count as a part of the answer, so
+/// its limit grows by them.
+pub(super) fn with_thoughts(ask: &Ask, limit: u64) -> (u64, u64) {
+    let wanted = super::completions::budget(ask.thinking, u64::MAX);
+    let limit = size::room_for_answer(ask, ask.model.max_tokens().min(limit + wanted));
+    (limit, wanted.min(limit.saturating_sub(ROOM_FOR_ANSWER)))
 }
 
-fn effort(model: &Model, level: ThinkingLevel) -> &str {
+pub(super) fn effort(model: &Model, level: ThinkingLevel) -> &str {
     let named = model.mapped_level(level).and_then(Value::as_str);
     named.unwrap_or(match level {
         ThinkingLevel::Minimal | ThinkingLevel::Low => "low",

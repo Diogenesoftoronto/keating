@@ -178,6 +178,21 @@ impl QuestionView {
         self.draft.is_ready(&self.question)
     }
 
+    /// Takes the keyboard. Where the learner writes, the field has it; elsewhere a letter chooses and Enter goes on.
+    pub(crate) fn focus(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let is_written = matches!(self.draft.answer(&self.question), Answer::Text { .. });
+        let field = match (&self.words, self.gaps.first()) {
+            _ if self.is_locked => None,
+            (Some(words), _) if is_written => Some(words.focus_handle(cx)),
+            (_, gap) => gap.map(|gap| gap.focus_handle(cx)),
+        };
+        window.focus(field.as_ref().unwrap_or(&self.focus), cx);
+    }
+
+    pub(crate) fn has_focus(&self, window: &Window, cx: &App) -> bool {
+        self.focus.contains_focused(window, cx)
+    }
+
     /// The answer can no longer be changed.
     pub fn set_locked(&mut self, is_locked: bool, cx: &mut Context<Self>) {
         self.is_locked = is_locked;
@@ -223,7 +238,7 @@ impl QuestionView {
     }
 
     /// A letter or a number chooses, Enter goes on.
-    fn press(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+    fn press(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let keystroke = &event.keystroke;
         if self.is_locked || event.is_held || keystroke.modifiers.modified() {
             return;
@@ -246,6 +261,8 @@ impl QuestionView {
             cx.stop_propagation();
             let id = choice.id.clone();
             self.choose(&id, cx);
+            // Otherwise Enter would choose again what had the keyboard before.
+            window.focus(&self.focus, cx);
         }
     }
 

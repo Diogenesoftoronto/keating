@@ -31,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A workshop for the robot: earn parts by checked study, try them on, name him and save outfits.
 - Keating has sounds of its own for answers, cards, chat and games. Settings → Interface → Sound turns them down, one kind at a time, or off.
 - Flashcards show formulas and code, and keep their schedule when a deck is rewritten.
+- Cards from Anki come in as Anki shows them: each side of a reversed card, one gap at a time, in their own decks and on the right day. Suspended cards come along without being due. Decks that you imported before stay as they are.
 - A missed answer in another language is marked word by word before it is given away.
 
 ### Films about code
@@ -56,12 +57,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Privacy and safety
 
 - `keating web` can be reached from this computer only. `--listen=0.0.0.0` opens it to your network, as it was before. It never hands out `.env` files, private keys and other files that hold secrets by custom.
+- A chat that you bring in from a file, or from a training file, goes on with the model you have under that name. A file made by somebody else could name an address of its own before, and your key for the provider would have gone there.
 - Usage analytics no longer say which repository, paper, course or public profile somebody opened.
 - The desktop app keeps long lessons. It used to refuse a lesson above 64 kB without a word.
 
 ### Around the app
 
 - A chat about a repository or a paper says so in your list of chats, and opens beside it.
+- Such a chat still opens beside its repository when it comes back from a file you exported.
+- Decks that you export for Anki open in Anki again. Current versions refused the file. Line breaks, code and signs such as < come through, and a card is due there on the same day as here.
 - The landing page opens a repository or a paper from its address, and lets you look around Flask before you do.
 - New guides for codebases, papers, films, games, the workshop, sounds and the terminal at docs.keating.help, and new pages for developers at dev.keating.help.
 - New desktop apps are being built in `desktop/rust` and `desktop/blood`. Neither is released.

@@ -88,15 +88,13 @@ async fn ask(direct: &Direct, provider: &str, hosted: &Hosted, query: &str) -> R
 
 #[cfg(all(test, feature = "fake"))]
 mod tests {
-    use std::sync::Arc;
-
     use keating_cases::{gives, hold};
     use serde_json::json;
     use url::Url;
 
     use super::*;
     use crate::{
-        fake::{AnyKey, FakeModel, Reply},
+        fake::{FakeModel, Reply},
         network::Patience,
     };
 
@@ -111,7 +109,7 @@ mod tests {
         address.set_ip_host([127, 0, 0, 1].into()).unwrap();
         address.set_port(place.port()).unwrap();
         hosted.model.set("baseUrl", address.as_str().trim_end_matches('/'));
-        let direct = Direct::new(Arc::new(AnyKey), Patience { attempts: 1, ..Patience::default() }).unwrap();
+        let direct = Direct::new(server.keys(), Patience { attempts: 1, ..Patience::default() }).unwrap();
         let found = ask(&direct, &provider.name, &hosted, query).await;
         let sent = server.requests().into_iter().map(|asked| {
             let path = asked.path.split('?').next().unwrap_or_default().to_owned();

@@ -5,16 +5,20 @@ use std::{sync::Arc, time::Duration};
 
 use keating_contracts::{
     message::{Message, Role, StopReason},
-    model::ThinkingLevel,
+    model::{Model, ThinkingLevel},
 };
 use keating_core::failure::{Failure, Result, told};
+use keating_store::Store;
 use keating_tutor::{
     answer::Change,
-    answers::Boxed,
+    answers::{Answers, Boxed, Step},
     ask::ToolText,
     conversation::{Brief, Conversation, Desk, Event, Setup},
-    fake::{AnyKey, FakeModel, Reply},
+    fake::{FakeModel, Reply},
+    models,
     network::{Direct, Key, Keys, Patience},
+    notorganic,
+    search::Search,
     tool::{Call, Outcome, Risk, Tool},
     trouble::{Kind, Trouble},
 };
@@ -63,6 +67,7 @@ impl Tool for TestTool {
 fn brief() -> Brief {
     Brief {
         system: "You are Keating.".to_owned(),
+        short: "You are small.".to_owned(),
         tools: ["quiz", "refuse", "secret", "panic", "forever", "shell", "web"].map(tool).to_vec(),
     }
 }
@@ -89,7 +94,7 @@ async fn lesson_with(
         messages,
         model: server.model(),
         thinking: ThinkingLevel::Off,
-        answers: Arc::new(Direct::new(Arc::new(AnyKey), quick()).unwrap()),
+        answers: Arc::new(Direct::new(server.keys(), quick()).unwrap()),
         desk: Arc::new(desk),
     });
     let (_, events) = conversation.watch();
@@ -283,6 +288,50 @@ async fn stop_stops_at_once_and_keeps_what_there_is() {
 }
 
 #[tokio::test]
+async fn a_message_right_after_a_stop_is_answered() {
+    let slow = Reply::texts(["One ", "two ", "three"]).slowly(Duration::from_secs(1));
+    let mut lesson = lesson([slow, Reply::text("Yes.")]).await;
+    lesson.ask("Count");
+    while !matches!(lesson.next().await, Event::Changed(Change::Text(..))) {}
+    // The tutor has had no time to stop when this is sent.
+    lesson.conversation.stop();
+    lesson.ask("Is one a prime?");
+    assert_eq!(lesson.rest().await, None);
+    let (messages, _) = lesson.conversation.watch();
+    let texts: Vec<_> = short(&messages).into_iter().map(|(_, text)| text).collect();
+    assert_eq!(texts, ["Count", "One ", "Is one a prime?", "Yes."]);
+    assert_eq!(messages[1].stop_reason(), Some(StopReason::Aborted));
+    assert!(!lesson.conversation.is_busy());
+}
+
+#[tokio::test]
+async fn what_the_tutor_has_not_read_is_saved_too() {
+    let slow = Reply::texts(["One ", "two ", "three"]).slowly(Duration::from_secs(1));
+    let mut lesson = lesson([slow]).await;
+    let saved = |lesson: &Lesson| {
+        let messages = lesson.conversation.to_save();
+        let says = messages.iter().map(|message| (message.texts().collect::<String>(), message.stop_reason()));
+        says.collect::<Vec<_>>()
+    };
+    let unfinished = Some(StopReason::Aborted);
+    lesson.ask("Count");
+    // The answer has not begun yet.
+    assert_eq!(saved(&lesson), [("Count".into(), None), (String::new(), unfinished)]);
+    while !matches!(lesson.next().await, Event::Changed(Change::Text(..))) {}
+    assert_eq!(saved(&lesson), [("Count".into(), None), ("One ".into(), unfinished)]);
+    lesson.ask("And then?");
+    let all = [("Count", None), ("One ", unfinished), ("And then?", None), ("", unfinished)];
+    assert_eq!(saved(&lesson), all.map(|(text, reason)| (text.to_owned(), reason)));
+
+    // Opened again, the lesson goes on with everything that the learner had asked.
+    let mut again = lesson_with([Reply::text("Two.")], lesson.conversation.to_save(), brief()).await;
+    assert!(again.conversation.retry());
+    assert_eq!(again.listen().await.1, None);
+    let asked = again.server.asked()[0]["messages"].clone();
+    assert!(asked[1].to_string().contains("Count") && asked[2].to_string().contains("And then?"), "{asked}");
+}
+
+#[tokio::test]
 async fn stop_ends_a_tool_and_a_preparation_that_never_end() {
     struct Never;
     impl Desk for Never {
@@ -446,12 +495,11 @@ async fn without_a_key_nobody_is_asked_and_the_learner_reads_why() {
             Box::pin(async { Ok(Option::None) })
         }
     }
-    let server = FakeModel::start([]).await.unwrap();
     let conversation = Conversation::new(Setup {
         runtime: Handle::current(),
         session: "s".to_owned(),
         messages: Vec::new(),
-        model: server.model(),
+        model: models::of("anthropic")[0].clone(),
         thinking: ThinkingLevel::Off,
         answers: Arc::new(Direct::new(Arc::new(None), quick()).unwrap()),
         desk: Arc::new(Brief::default()),
@@ -465,8 +513,78 @@ async fn without_a_key_nobody_is_asked_and_the_learner_reads_why() {
     };
     assert_eq!(trouble.kind, Kind::Auth);
     assert!(trouble.description.contains("Open Settings"));
-    assert!(server.asked().is_empty());
     assert_eq!(format!("{:?}", Key::new("sk-1234")), "Key(…)");
+}
+
+/// One answer for a learner with this store.
+async fn answer(store: &Store, model: Model) -> Message {
+    let step = Step {
+        model,
+        system: String::new(),
+        messages: vec![Message::typed("What nobody else may read", 1)],
+        tools: Vec::new(),
+        thinking: ThinkingLevel::Off,
+        max_tokens: None,
+        temperature: None,
+        session: String::new(),
+    };
+    Direct::new(Arc::new(store.clone()), quick()).unwrap().answer(step, &mut ()).await
+}
+
+/// A server as the web app saves it.
+async fn add_server(store: &Store, name: &str, server: &FakeModel, key: Option<&str>) {
+    let kind = "openai-completions";
+    let saved = json!({ "id": "1", "name": name, "type": kind, "baseUrl": server.address(), "apiKey": key });
+    store.providers().save(&serde_json::from_value(saved).unwrap()).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_lesson_from_a_stranger_sends_them_nothing() {
+    let (stranger, home) = (FakeModel::start([]).await.unwrap(), FakeModel::start([]).await.unwrap());
+    let folder = tempfile::tempdir().unwrap();
+    let store = keating_store::fake::open(folder.path());
+    add_server(&store, "Home", &home, Some("not-for-you")).await;
+    // The sign-ins are kept with the keys.
+    let secrets = ["openai", "github-copilot", "oauth:anthropic", notorganic::SAFE_NAME];
+    for name in secrets {
+        store.keys().set(name, "not-for-you").await.unwrap();
+    }
+    for name in secrets.into_iter().chain(["Home", "nobody"]) {
+        let mut model = stranger.model();
+        model.set("provider", name);
+        // With a key of the stranger the learner would need none.
+        model.set("headers", json!({ "Authorization": "Bearer mine" }));
+        let trouble = Trouble::of_answer(&answer(&store, model).await).unwrap();
+        assert_eq!(trouble.kind, Kind::ModelUnavailable, "{name}");
+        assert!(trouble.description.contains("does not know the address"), "{name}: {trouble:?}");
+    }
+    assert!(stranger.requests().is_empty() && home.requests().is_empty());
+}
+
+#[tokio::test]
+async fn a_server_gets_its_own_key_whatever_its_name() {
+    let server = FakeModel::start([]).await.unwrap();
+    let folder = tempfile::tempdir().unwrap();
+    let store = keating_store::fake::open(folder.path());
+    for (key, sent) in [(Some("its-own"), "Bearer its-own"), (None, "Bearer none")] {
+        add_server(&store, "openai", &server, key).await;
+        // It is not the key of the OpenAI that can search the web.
+        let direct = Direct::new(Arc::new(store.clone()), quick()).unwrap();
+        assert!(direct.search("tides").await.unwrap_err().to_string().starts_with("Web search needs"));
+
+        let mut model = server.model();
+        model.set("provider", "openai");
+        model.set("headers", json!({ "Host": "example.com" }));
+        assert_eq!(answer(&store, model).await.error(), None);
+        let headers = server.requests().pop().unwrap().headers;
+        assert_eq!(headers["authorization"], sent);
+        assert!(server.address().contains(&headers["host"]), "{headers:?}");
+    }
+    store.keys().set("openai", "only-for-openai").await.unwrap();
+    let mut model = server.model();
+    model.set("provider", "openai");
+    assert_eq!(answer(&store, model).await.error(), None);
+    assert_eq!(server.requests().pop().unwrap().headers["authorization"], "Bearer none");
 }
 
 #[tokio::test]

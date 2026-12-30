@@ -163,6 +163,9 @@ impl DataFolder {
 pub struct Remembered {
     pub port: Option<u16>,
     pub window: Option<Bounds>,
+    /// Whether the system was dark. Some systems say it only after the window is open.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub is_dark: Option<bool>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize, Serialize)]
@@ -223,11 +226,11 @@ mod tests {
         let data = DataFolder::open(folder.path()).unwrap();
         assert_eq!(data.recall(), Remembered::default());
         let window = Bounds { x: -5, y: 7, width: 1200, height: 800, maximized: true };
-        let remembered = Remembered { port: Some(23_456), window: Some(window) };
+        let remembered = Remembered { port: Some(23_456), window: Some(window), is_dark: Some(true) };
         data.remember(&remembered).unwrap();
         assert_eq!(data.recall(), remembered);
         fs::write(data.memory(), r#"{"port":1,"later":true}"#).unwrap();
-        assert_eq!(data.recall(), Remembered { port: Some(1), window: None });
+        assert_eq!(data.recall(), Remembered { port: Some(1), ..Remembered::default() });
         fs::write(data.memory(), "{").unwrap();
         assert_eq!(data.recall(), Remembered::default());
         assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 1);

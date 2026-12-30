@@ -44,7 +44,7 @@ function messagesFromExample(example: ImportedExample): AgentMessage[] {
 
 export function buildFineTuneImportSessionsFromFiles(
 	files: WebFineTuneImportFile[],
-	options: { title?: string; now?: number; model?: Model<Api>; thinkingLevel?: ThinkingLevel } = {},
+	options: { title?: string; now?: number; model?: Model<Api>; modelFor?: (named: unknown) => Model<Api>; thinkingLevel?: ThinkingLevel } = {},
 ): WebFineTuneImportResult {
 	const importedExamples: ImportedExample[] = [];
 	const seenExamples = new Set<string>();
@@ -85,7 +85,7 @@ export function buildFineTuneImportSessionsFromFiles(
 		return {
 			id: meta?.sessionId ? `${meta.sessionId}-import-${index}` : `imported-finetune-${baseStamp.replace(/[:.]/g, "-")}-${index}`,
 			title: meta?.title?.trim() || fallbackTitle,
-			model: (meta?.model as Model<Api> | undefined) ?? options.model ?? DEFAULT_MODEL,
+			model: options.modelFor?.(meta?.model) ?? options.model ?? DEFAULT_MODEL,
 			thinkingLevel: (meta?.thinkingLevel as ThinkingLevel | undefined) ?? options.thinkingLevel ?? DEFAULT_UI_SETTINGS.reasoningLevel,
 			createdAt,
 			lastModified: createdAt,
@@ -107,17 +107,17 @@ export async function importFineTuneFiles(
 	files: WebFineTuneImportFile[],
 	options: { title?: string; model?: Model<Api>; thinkingLevel?: ThinkingLevel } = {},
 ): Promise<WebFineTuneImportResult> {
-	const [{ sessionPreview, sessionSearchText, sessionUsage }, { getInitPromise, sessions }, { resolveAvailableChatModel }, { loadKeatingUiSettings }] =
+	const [{ sessionPreview, sessionSearchText, sessionUsage }, { getInitPromise, sessions }, { modelsForImportedChats }, { loadKeatingUiSettings }] =
 		await Promise.all([
 			import("../hooks/session-metadata"),
 			import("../hooks/keating-storage"),
-			import("../lib/provider-models"),
+			import("../lib/model-catalog"),
 			import("./ui-settings"),
 		]);
 	await getInitPromise();
-	const model = await resolveAvailableChatModel(options.model ?? DEFAULT_MODEL);
+	const modelFor = await modelsForImportedChats(options.model);
 	const thinkingLevel = options.thinkingLevel ?? loadKeatingUiSettings().reasoningLevel;
-	const result = buildFineTuneImportSessionsFromFiles(files, { ...options, model, thinkingLevel });
+	const result = buildFineTuneImportSessionsFromFiles(files, { ...options, modelFor, thinkingLevel });
 	for (const session of result.sessions) {
 		const metadata: SessionMetadata = {
 			id: session.id,

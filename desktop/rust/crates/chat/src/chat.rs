@@ -11,7 +11,7 @@ use gpui::{
     prelude::*,
     px,
 };
-use keating_activities::{Act, Activity, Known};
+use keating_activities::{Act, Activity, Ask, Known};
 use keating_contracts::{
     message::Message,
     model::{Model, ThinkingLevel},
@@ -19,13 +19,14 @@ use keating_contracts::{
     session_list,
 };
 use keating_frame::{
-    ActiveKeating as _, Draft, Exercise, ExerciseEvent, Lesson, LessonEvent, Lessons, Reply, Row, Subject, models,
-    sentence,
+    ActiveKeating as _, Draft, Exercise, ExerciseEvent, Keating, Lesson, LessonEvent, Lessons, Reply, Row, Subject,
+    browse, models, sentence,
 };
 use keating_kit::{
-    ActiveLook as _, Entry, Glyph, button, choice, hint, icon_button, item, loading_block, menu, named, rem, segmented,
-    warning,
+    ActiveLook as _, Entry, Glyph, button, choice, hint, icon_button, item, loading, loading_block, menu, named, rem,
+    segmented, warning,
 };
+use keating_tutor::trouble::Kind;
 
 use crate::{
     Welcome,
@@ -75,6 +76,8 @@ pub struct Chat {
     suggestions: Vec<SharedString>,
     /// The lesson on the page. Nothing before the first message of a new one.
     lesson: Option<Entity<Lesson>>,
+    /// Who was chosen here for a lesson that has not begun.
+    next_model: Option<(Model, ThinkingLevel)>,
     /// Under which name the unsent words on the page are remembered: that of the lesson, or what a new one is about.
     page: String,
     composer: Entity<Composer>,
@@ -88,7 +91,7 @@ pub struct Chat {
     pub(crate) open_thoughts: HashSet<(usize, usize)>,
     marked: Option<Marked>,
     problem: Option<SharedString>,
-    /// What the screen asked for while a lesson was being opened.
+    /// What the learner or the screen asked for while a lesson was being opened, or before it was known who can answer.
     next: Vec<Request>,
     _opening: Option<Task<()>>,
     _following: Vec<Subscription>,
@@ -102,7 +105,7 @@ enum Held {
     },
     View {
         activity: Entity<Activity>,
-        _hearing: [Subscription; 2],
+        _hearing: [Subscription; 3],
     },
 }
 
@@ -148,6 +151,7 @@ impl Chat {
     fn make(subject: Option<Subject>, welcome: Welcome, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let composer = cx.new(|cx| Composer::new(window, cx));
         cx.subscribe_in(&composer, window, Self::hear_composer).detach();
+        cx.observe_global_in::<Keating>(window, Self::go_on).detach();
         cx.on_release(|chat, cx| chat.keep_draft(cx)).detach();
         let mut chat = Self {
             subject,
@@ -155,6 +159,7 @@ impl Chat {
             ways: None,
             suggestions: Vec::new(),
             lesson: None,
+            next_model: None,
             page: String::new(),
             composer,
             connect: None,
@@ -227,6 +232,14 @@ impl Chat {
         self.take(Request::Send(turn.write()), window, cx);
     }
 
+    /// Puts words into the field. The learner reads them first, and sends them.
+    pub fn propose(&mut self, words: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.composer.update(cx, |composer, cx| {
+            composer.give_back(words, window, cx);
+            composer.focus(window, cx);
+        });
+    }
+
     /// Takes a passage or some lines along with the message that the learner writes next.
     pub fn quote(&mut self, quote: Quote, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(passage) = quote.within_limits() {
@@ -235,13 +248,27 @@ impl Chat {
     }
 
     fn take(&mut self, request: Request, window: &mut Window, cx: &mut Context<Self>) {
-        if self._opening.is_some() {
+        if self.must_wait(cx) {
+            cx.notify();
             return self.next.push(request);
         }
         match request {
             Request::Send(message) => self.send(message, window, cx),
             Request::Quote(passage) => {
                 self.composer.update(cx, |composer, cx| composer.quote(passage, window, cx));
+            }
+        }
+    }
+
+    fn must_wait(&self, cx: &App) -> bool {
+        self._opening.is_some() || (self.model(cx).is_none() && !is_known(cx))
+    }
+
+    /// Does what had to wait, if it need not wait any more.
+    fn go_on(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.next.is_empty() && !self.must_wait(cx) {
+            for request in std::mem::take(&mut self.next) {
+                self.take(request, window, cx);
             }
         }
     }
@@ -271,9 +298,7 @@ impl Chat {
                         chat.problem = Some(sentence(failure, "This lesson could not be opened. Try again."));
                     }
                 }
-                for request in std::mem::take(&mut chat.next) {
-                    chat.take(request, window, cx);
-                }
+                chat.go_on(window, cx);
                 cx.notify();
             })
             .ok();
@@ -298,7 +323,7 @@ impl Chat {
         });
         self._following = following.collect();
         let id = lesson.as_ref().map(|lesson| lesson.read(cx).id().to_owned());
-        self.lesson = lesson;
+        (self.lesson, self.next_model) = (lesson, None);
         cx.emit(ChatEvent::Opened(id));
         cx.notify();
     }
@@ -370,14 +395,15 @@ impl Chat {
 
     fn send(&mut self, message: String, window: &mut Window, cx: &mut Context<Self>) {
         let lesson = self.lesson.clone().or_else(|| {
-            let (model, thinking) = models::chosen(cx)?;
+            let (model, thinking) = self.model(cx)?;
             Some(Lessons::begin(model, thinking, self.subject.as_ref(), cx))
         });
         let message = Message::typed(&message, keating_frame::now());
         let Some(lesson) = lesson else {
             // Nobody can answer yet. The words must not be lost while the learner looks for a key.
             self.give_back(&[message], window, cx);
-            return self.connect(window, cx);
+            self.connect(None, window, cx);
+            return;
         };
         if self.lesson.is_none() {
             // What stands in the field from now on belongs to this lesson.
@@ -397,21 +423,50 @@ impl Chat {
         }
     }
 
-    pub(crate) fn connect(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let connect = cx.new(|cx| Connect::new(window, cx));
+    /// Asks the learner who should answer. `wanted` is the provider whose key is missing, when there is one.
+    pub(crate) fn connect(
+        &mut self,
+        wanted: Option<&str>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<Connect> {
+        let connect = cx.new(|cx| Connect::new(wanted, window, cx));
         cx.subscribe_in(&connect, window, |chat, _, _: &ConnectedNow, window, cx| {
             chat.connect = None;
             chat.focus(window, cx);
+            // The question that could not be answered is still there.
+            if chat.is_not_let_in(cx) {
+                chat.retry(cx);
+            }
             cx.notify();
         })
         .detach();
-        self.connect = Some(connect);
+        self.connect = Some(connect.clone());
         cx.notify();
+        connect
+    }
+
+    /// Sends the learner to their browser to sign in, and then asks again.
+    pub(crate) fn sign_in(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let connect = self.connect(None, window, cx);
+        connect.update(cx, |connect, cx| connect.sign_in(cx));
+    }
+
+    /// The name of who answers here, as keys are saved under it.
+    pub(crate) fn provider(&self, cx: &App) -> Option<String> {
+        self.model(cx).map(|(model, _)| model.provider().to_owned())
+    }
+
+    /// Whether the last question failed because there was no key or no sign-in for it.
+    fn is_not_let_in(&self, cx: &App) -> bool {
+        let trouble = self.lesson.as_ref().and_then(|lesson| lesson.read(cx).trouble());
+        trouble.is_some_and(|trouble| matches!(trouble.kind, Kind::Auth | Kind::SignIn))
     }
 
     /// Who answers here: the model of the lesson, or the one a new lesson would begin with.
     fn model(&self, cx: &App) -> Option<(Model, ThinkingLevel)> {
-        self.lesson.as_ref().map(|lesson| lesson.read(cx).model()).or_else(|| models::chosen(cx))
+        let of_lesson = self.lesson.as_ref().map(|lesson| lesson.read(cx)).filter(|lesson| lesson.has_model());
+        of_lesson.map(Lesson::model).or_else(|| self.next_model.clone()).or_else(|| models::chosen(cx))
     }
 
     fn choose(&mut self, model: Model, thinking: ThinkingLevel, cx: &mut Context<Self>) {
@@ -419,6 +474,8 @@ impl Chat {
         models::remember(&model, thinking, cx);
         if let Some(lesson) = &self.lesson {
             lesson.update(cx, |lesson, cx| lesson.choose(model, thinking, cx));
+        } else {
+            self.next_model = Some((model, thinking));
         }
         cx.notify();
     }
@@ -474,7 +531,10 @@ impl Chat {
                     .ok();
             }
         });
-        self.exercises.insert(id, Held::View { activity: activity.clone(), _hearing: [acting, hearing] });
+        let asking = cx.subscribe_in(&activity, window, |chat, _, ask: &Ask, window, cx| {
+            chat.propose(&ask.0, window, cx);
+        });
+        self.exercises.insert(id, Held::View { activity: activity.clone(), _hearing: [acting, hearing, asking] });
         activity.into_any_element()
     }
 
@@ -484,10 +544,7 @@ impl Chat {
         if citations.is_some_and(|citations| citations.open(link, window, cx)) {
             return;
         }
-        // An answer can hold any address. Only pages of the web are opened.
-        if link.starts_with("https://") || link.starts_with("http://") || link.starts_with("mailto:") {
-            cx.open_url(link);
-        }
+        browse(link, cx);
     }
 
     /// Shows where a passage comes from.
@@ -617,7 +674,7 @@ impl Chat {
         entries.push(Entry::Line);
         entries.push(
             item("Connect another provider", move |window, cx| {
-                view.update(cx, |chat, cx| chat.connect(window, cx)).ok();
+                view.update(cx, |chat, cx| drop(chat.connect(None, window, cx))).ok();
             })
             .glyph(Glyph::Key)
             .into(),
@@ -690,6 +747,11 @@ impl Chat {
     }
 }
 
+/// Whether everybody who can answer has been found.
+fn is_known(cx: &App) -> bool {
+    cx.keating().connected.as_ref().is_some_and(|connected| !connected.is_asking)
+}
+
 /// What the exercise knows, in the form in which its view takes it. Nothing while it is still being read.
 fn known(exercise: &Exercise) -> Option<Known> {
     Some(Known { work: exercise.work()?.clone(), grades: exercise.grades().to_vec() })
@@ -702,10 +764,11 @@ fn source_of(reply: &Reply) -> Source {
 impl Render for Chat {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let of = cx.colours();
-        let has_nobody = cx.keating().connected.is_some() && models::chosen(cx).is_none();
+        // The trouble with the last question has its own way out.
+        let has_nobody = is_known(cx) && models::chosen(cx).is_none() && !self.is_not_let_in(cx);
         if has_nobody && self.connect.is_none() {
-            self.connect(window, cx);
-        } else if self.has_nobody && !has_nobody {
+            self.connect(None, window, cx);
+        } else if self.has_nobody && !has_nobody && !self.connect.as_ref().is_some_and(|it| it.read(cx).is_waiting()) {
             self.connect = None;
         }
         self.has_nobody = has_nobody;
@@ -741,6 +804,7 @@ impl Render for Chat {
                 )
                 .into_any_element()
         };
+        let is_looking = !self.next.is_empty() && self._opening.is_none();
         let not_saved = self.lesson.as_ref().and_then(|lesson| lesson.read(cx).not_saved().cloned());
         let suggestions = (!is_busy && has_rows && !self.suggestions.is_empty()).then(|| {
             let answers = self.suggestions.iter().map(|answer| {
@@ -768,6 +832,7 @@ impl Render for Chat {
                         .flex_col()
                         .gap(rem(0.5))
                         .children(suggestions)
+                        .children(is_looking.then(|| loading("Looking for who can answer", cx)))
                         .children(self.connect.clone())
                         .child(self.composer.clone()),
                 ),

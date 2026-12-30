@@ -21,6 +21,8 @@ driver = [
     "keating-screen-codebases/driver",
     "keating-screen-lesson/driver",
     "keating-screen-papers/driver",
+    "keating-screen-review/driver",
+    "keating-screen-settings/driver",
 ]
 
 [dependencies]
@@ -32,6 +34,8 @@ keating-kit.workspace = true
 keating-screen-codebases.workspace = true
 keating-screen-lesson.workspace = true
 keating-screen-papers.workspace = true
+keating-screen-review.workspace = true
+keating-screen-settings.workspace = true
 keating-store.workspace = true
 tokio.workspace = true
 

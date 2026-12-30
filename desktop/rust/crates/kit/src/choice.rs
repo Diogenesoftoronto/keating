@@ -4,13 +4,16 @@ use std::rc::Rc;
 
 use gpui::{
     AnyElement, App, Axis, ElementId, Hsla, IntoElement, RenderOnce, SharedString, Window, base, div, prelude::*, px,
+    relative,
 };
 
 use crate::{
     ActiveLook as _,
+    button::button,
     dress::{BOLD, Dress as _, MEDIUM, SEMIBOLD},
     glyph::{Glyph, HOST, icon},
     look::rem,
+    menu::{Entry, item, menu},
     words::{hint, named},
 };
 
@@ -147,6 +150,7 @@ pub struct Segmented<T: Clone + PartialEq + 'static> {
     value: T,
     is_wide: bool,
     is_small: bool,
+    wraps: bool,
     on_change: OnChange<T>,
 }
 
@@ -164,6 +168,7 @@ pub fn segmented<T: Clone + PartialEq + 'static>(
         value,
         is_wide: false,
         is_small: false,
+        wraps: false,
         on_change: Rc::new(on_change),
     }
 }
@@ -177,6 +182,12 @@ impl<T: Clone + PartialEq + 'static> Segmented<T> {
 
     pub fn small(mut self) -> Self {
         self.is_small = true;
+        self
+    }
+
+    /// For alternatives of several words: as wide as its place, on as many lines as they need.
+    pub fn wrapping(mut self) -> Self {
+        (self.is_wide, self.wraps) = (true, true);
         self
     }
 }
@@ -200,8 +211,12 @@ impl<T: Clone + PartialEq + 'static> RenderOnce for Segmented<T> {
                 .gap(rem(0.2404))
                 .px(rem(if self.is_small { 0.2885 } else { 0.4327 }))
                 .py(rem(if self.is_small { 0.1442 } else { 0.2404 }))
-                .when(self.is_wide, |this| this.flex_1())
-                .when(index > 0, |this| this.border_l_1().border_color(of.line))
+                .when(self.is_wide && !self.wraps, |this| this.flex_1())
+                // A line around each, half of it under the frame, whatever ends up below what.
+                .when(self.wraps, |this| {
+                    this.flex_auto().min_w_0().border_1().border_color(of.line).mr(px(-1.0)).mb(px(-1.0)).text_center()
+                })
+                .when(index > 0 && !self.wraps, |this| this.border_l_1().border_color(of.line))
                 .cursor_pointer()
                 .text_color(if is_chosen { of.paper } else { of.ink_soft })
                 .when(is_chosen, |this| this.bg(of.ink).font_weight(BOLD))
@@ -225,10 +240,190 @@ impl<T: Clone + PartialEq + 'static> RenderOnce for Segmented<T> {
                     .overflow_hidden()
                     .framed(of.ink)
                     .mono(0.5048, cx)
-                    .whitespace_nowrap()
+                    .when(self.wraps, |this| this.flex_wrap().line_height(relative(1.3)))
+                    .when(!self.wraps, |this| this.whitespace_nowrap())
                     .children(parts),
             )
             .children(note.map(|note| hint(note, cx)))
+    }
+}
+
+/// One of several alternatives, in a menu. For a few short ones a [`segmented`] row shows them all at once.
+/// The hint of an alternative stands below it in the menu.
+#[derive(IntoElement)]
+pub struct Select<T: Clone + PartialEq + 'static> {
+    id: SharedString,
+    label: SharedString,
+    choices: Vec<Choice<T>>,
+    value: T,
+    is_disabled: bool,
+    on_change: OnChange<T>,
+}
+
+pub fn select<T: Clone + PartialEq + 'static>(
+    id: impl Into<SharedString>,
+    label: impl Into<SharedString>,
+    choices: impl IntoIterator<Item = Choice<T>>,
+    value: T,
+    on_change: impl Fn(T, &mut Window, &mut App) + 'static,
+) -> Select<T> {
+    Select {
+        id: id.into(),
+        label: label.into(),
+        choices: choices.into_iter().collect(),
+        value,
+        is_disabled: false,
+        on_change: Rc::new(on_change),
+    }
+}
+
+impl<T: Clone + PartialEq + 'static> Select<T> {
+    pub fn disabled(mut self, is_disabled: bool) -> Self {
+        self.is_disabled = is_disabled;
+        self
+    }
+}
+
+impl<T: Clone + PartialEq + 'static> RenderOnce for Select<T> {
+    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        let chosen = self.choices.iter().find(|choice| choice.value == self.value);
+        let words = chosen.map_or_else(|| "Choose".into(), |choice| choice.label.clone());
+        let trigger = button(ElementId::Name(format!("{} button", self.id).into()), words.clone())
+            .line()
+            .named(format!("{}: {words}", self.label))
+            .after(Glyph::Chev)
+            .disabled(self.is_disabled);
+        let entries = self.choices.into_iter().map(|choice| {
+            let (is_chosen, value, act) = (choice.value == self.value, choice.value, self.on_change.clone());
+            let mut entry = item(choice.label, move |window, cx| act(value.clone(), window, cx)).chosen(is_chosen);
+            if let Some(hint) = choice.hint {
+                entry = entry.description(hint);
+            }
+            if let Some(glyph) = choice.glyph {
+                entry = entry.glyph(glyph);
+            }
+            Entry::from(entry)
+        });
+        menu(self.id, self.label, trigger, entries.collect::<Vec<_>>())
+    }
+}
+
+/// One of a few ways to go on that need a sentence each.
+pub struct Door<T> {
+    value: T,
+    title: SharedString,
+    says: SharedString,
+    room: Option<AnyElement>,
+}
+
+pub fn door<T>(value: T, title: impl Into<SharedString>, says: impl Into<SharedString>) -> Door<T> {
+    Door { value, title: title.into(), says: says.into(), room: None }
+}
+
+impl<T> Door<T> {
+    /// What the learner finds behind it. It shows while this door is the chosen one.
+    pub fn room(mut self, room: impl IntoElement) -> Self {
+        self.room = Some(room.into_any_element());
+        self
+    }
+}
+
+/// A few ways to go on, of which exactly one is chosen.
+#[derive(IntoElement)]
+pub struct Doors<T: Clone + PartialEq + 'static> {
+    id: SharedString,
+    label: SharedString,
+    doors: Vec<Door<T>>,
+    value: T,
+    is_beside: bool,
+    on_change: OnChange<T>,
+}
+
+pub fn doors<T: Clone + PartialEq + 'static>(
+    id: impl Into<SharedString>,
+    label: impl Into<SharedString>,
+    doors: impl IntoIterator<Item = Door<T>>,
+    value: T,
+    on_change: impl Fn(T, &mut Window, &mut App) + 'static,
+) -> Doors<T> {
+    Doors {
+        id: id.into(),
+        label: label.into(),
+        doors: doors.into_iter().collect(),
+        value,
+        is_beside: false,
+        on_change: Rc::new(on_change),
+    }
+}
+
+impl<T: Clone + PartialEq + 'static> Doors<T> {
+    /// Side by side, not one below the other.
+    pub fn beside(mut self) -> Self {
+        self.is_beside = true;
+        self
+    }
+}
+
+impl<T: Clone + PartialEq + 'static> RenderOnce for Doors<T> {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let of = cx.colours();
+        let count = self.doors.len();
+        let doors = self.doors.into_iter().enumerate().map(|(index, door)| {
+            let is_chosen = door.value == self.value;
+            let (value, act) = (door.value, self.on_change.clone());
+            let mark = div()
+                .flex_none()
+                .size(rem(0.62))
+                .mt(rem(0.12))
+                .rounded_full()
+                .border_1()
+                .border_color(of.ink)
+                .p(px(2.0))
+                .when(is_chosen, |this| this.child(div().size_full().rounded_full().bg(of.ink)));
+            let words = div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap(rem(0.14))
+                .child(div().mono(0.65, cx).font_weight(BOLD).child(door.title.clone()))
+                .child(div().mono(0.565, cx).text_color(of.ink_soft).child(door.says.clone()));
+            div()
+                .when(self.is_beside, |this| this.flex_1().min_w_0())
+                .border_l(px(3.0))
+                .border_color(if is_chosen { of.green_deep } else { Hsla::transparent_black() })
+                .when(is_chosen, |this| this.bg(of.wash))
+                .child(
+                    base::Radio::new(ElementId::NamedInteger(self.id.clone(), index as u64))
+                        .accessibility_label(door.title)
+                        .aria_description(door.says)
+                        .checked(is_chosen)
+                        .set_position(index + 1, count)
+                        .w_full()
+                        .flex()
+                        .items_start()
+                        .gap(rem(0.45))
+                        .p(rem(0.52))
+                        .cursor_pointer()
+                        .focus_visible(|style| style.inner_focus_line(of.green_deep))
+                        .on_change(move |_, _, window, cx| act(value.clone(), window, cx))
+                        .child(mark)
+                        .child(words),
+                )
+                .children(
+                    door.room
+                        .filter(|_| is_chosen)
+                        .map(|room| div().pl(rem(1.6)).pr(rem(0.52)).pb(rem(0.52)).child(room)),
+                )
+        });
+        base::RadioGroup::new(self.id.clone())
+            .axis(if self.is_beside { Axis::Horizontal } else { Axis::Vertical })
+            .aria_label(self.label)
+            .w_full()
+            .flex()
+            .when(!self.is_beside, |this| this.flex_col())
+            .gap(rem(if self.is_beside { 0.48 } else { 0.2 }))
+            .children(doors)
     }
 }
 

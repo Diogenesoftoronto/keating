@@ -8,7 +8,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-use gpui::{App, AppContext as _, AsyncApp, Context, Entity, EventEmitter, SharedString, Task, WeakEntity};
+use gpui::{
+    App, AppContext as _, AsyncApp, Context, Entity, EventEmitter, SharedString, Task, TaskExt as _, WeakEntity,
+};
 use keating_contracts::{
     activity::{
         keep::{REPAIRS_KEY, Repairs},
@@ -17,7 +19,10 @@ use keating_contracts::{
     chat_home::Home,
     message::{Message, Role},
     model::{Model, ThinkingLevel},
-    openui::tags::{self, TagKind},
+    openui::{
+        State,
+        tags::{self, TagKind},
+    },
     question::Grade,
     quote_draft::QuoteDraft,
     session::{Session, TitleSource},
@@ -27,7 +32,7 @@ use keating_tutor::{
     answers::Boxed,
     conversation::{Brief, Conversation, Desk, Event, Setup},
     titles,
-    trouble::Trouble,
+    trouble::{Kind, Trouble},
 };
 use serde::Deserialize as _;
 
@@ -187,6 +192,11 @@ impl Lesson {
         self.conversation.model()
     }
 
+    /// Whether there is anybody to ask in this lesson.
+    pub fn has_model(&self) -> bool {
+        !self.model().0.id().is_empty()
+    }
+
     /// The next step is made with this model.
     pub fn choose(&mut self, model: Model, thinking: ThinkingLevel, cx: &mut Context<Self>) {
         self.conversation.choose(model, thinking);
@@ -266,12 +276,17 @@ impl Lesson {
                     _ => self.add(message, false, cx),
                 }
                 self.save(cx);
+                self.record_shown(cx);
                 self.mend(cx);
             }
             // What it gives back is added as a message.
             Event::ToolStarted { .. } => return,
             Event::Rewound(count) => self.rewind(count),
             Event::Resting(trouble) => {
+                if trouble.as_ref().is_some_and(|trouble| trouble.kind == Kind::SignIn) {
+                    // The learner is not signed in any more.
+                    crate::keys::refresh(cx).detach_and_log_err(cx);
+                }
                 (self.mood, self.trouble) = (Mood::Resting, trouble);
                 self.save(cx);
                 self.save_remarks(cx);
@@ -370,6 +385,25 @@ impl Lesson {
         }
     }
 
+    /// Remembers the activities of the last answer, so that the learner finds a task again without the chat.
+    fn record_shown(&self, cx: &App) {
+        let exercises = self.last_reply().into_iter().flat_map(|reply| reply.read(cx).exercises());
+        let documents = exercises.filter_map(|exercise| match &exercise.read(cx).activity().state {
+            State::Ready(document) => Some(document.clone()),
+            _ => None,
+        });
+        let documents: Vec<_> = documents.collect();
+        let (store, session) = (cx.keating().store.clone(), self.id().to_owned());
+        cx.keating().runtime.spawn(async move {
+            for document in documents {
+                if let Err(failure) = store.learning().present(&document, &session).await {
+                    // Like every change it is kept in memory, and written when the disk allows it.
+                    eprintln!("keating: an activity of a lesson was not recorded: {failure}");
+                }
+            }
+        });
+    }
+
     /// Reads what the learner said about the teaching, such as "I'm lost".
     fn save_remarks(&self, cx: &App) {
         let (store, session) = (cx.keating().store.clone(), self.session.clone());
@@ -378,7 +412,7 @@ impl Lesson {
             let saved = store.learning().save_remarks(session.messages(), session.id(), title).await;
             if let Err(failure) = saved {
                 // Every save reads all messages again.
-                eprintln!("keating: the remarks in a lesson were not saved: {failure}");
+                keating_core::note!("the remarks in a lesson were not saved: {failure}");
             }
         });
     }
@@ -410,6 +444,10 @@ impl Lesson {
     /// mistake and not the learner's. After a few times in a row the learner has to ask.
     fn mend(&self, cx: &mut Context<Self>) {
         let Some(reply) = self.last_reply().map(|reply| reply.read(cx)) else { return };
+        // An answer that was stopped or broke off is asked for again by the learner.
+        if Trouble::of_answer(reply.message()).is_some() {
+            return;
+        }
         let is_one_right = reply.exercises().next().is_some();
         let failed: Vec<_> = reply.failed().map(|(header, problem)| (header.clone(), problem.clone())).collect();
         if !is_one_right && failed.is_empty() {
@@ -456,7 +494,7 @@ impl Lesson {
         let (store, session) = (cx.keating().store.clone(), self.id().to_owned());
         async move {
             if let Err(failure) = store.learning().end_visit(Some(&session)).await {
-                eprintln!("keating: the end of a visit was not saved: {failure}");
+                keating_core::note!("the end of a visit was not saved: {failure}");
             }
         }
     }
@@ -538,19 +576,31 @@ impl Lessons {
             return Task::ready(Ok(Some(lesson)));
         }
         let (store, id, beside) = (cx.keating().store.clone(), id.to_owned(), beside.cloned());
-        let reading = work(async move { store.sessions().get(&id).await }, cx);
+        let reading = work(async move { tokio::try_join!(store.sessions().get(&id), store.providers().all()) }, cx);
         cx.spawn(async move |cx: &mut AsyncApp| {
-            let Some(mut session) = reading.await? else { return Ok(None) };
+            let (Some(mut session), servers) = reading.await? else { return Ok(None) };
             if let Some(subject) = &beside {
                 session = about(session, subject);
             }
             Ok(Some(cx.update(|cx| {
-                let model = session.model().or_else(|| crate::models::chosen(cx).map(|(model, _)| model));
+                let model = session.model().and_then(|saved| crate::models::of_lesson(&saved, &servers, cx));
+                let model = model.or_else(|| crate::models::chosen(cx).map(|(model, _)| model));
                 let thinking = session.thinking_level();
+                // Without anybody to ask it can still be read. `find_models` gives it a model later.
                 let model = model.unwrap_or_else(|| Model::new(Default::default()));
                 Self::keep(session, model, thinking, beside.as_ref(), cx)
             })))
         })
+    }
+
+    /// Gives a model to the lessons that were opened while there was nobody to ask.
+    pub(crate) fn find_models(cx: &mut App) {
+        let Some((model, thinking)) = crate::models::chosen(cx) else { return };
+        for lesson in cx.keating().lessons.read(cx).open.clone() {
+            if !lesson.read(cx).has_model() {
+                lesson.update(cx, |lesson, cx| lesson.choose(model.clone(), thinking, cx));
+            }
+        }
     }
 
     /// Begins a new lesson. It is saved with the first message.
@@ -581,17 +631,14 @@ impl Lessons {
     }
 
     /// Notes for every open lesson that the learner left it, because the app ends.
-    pub(crate) fn leave_all(cx: &mut App) -> Task<()> {
+    pub(crate) fn leave_all(cx: &App) -> impl Future<Output = ()> + Send + use<> {
         let open = cx.keating().lessons.read(cx).open.iter();
         let leaving: Vec<_> = open.map(|lesson| lesson.read(cx).leave(cx)).collect();
-        work(
-            async move {
-                for leaving in leaving {
-                    leaving.await;
-                }
-            },
-            cx,
-        )
+        async move {
+            for leaving in leaving {
+                leaving.await;
+            }
+        }
     }
 }
 

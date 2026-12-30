@@ -34,7 +34,7 @@ use tokio::{
 
 use crate::{
     answers::Boxed,
-    network::{Key, Keys},
+    network::{Key, Keys, Server},
     notorganic::Safe,
 };
 
@@ -222,6 +222,11 @@ impl FakeModel {
         });
         Model::new(model.as_object().cloned().unwrap_or_default())
     }
+
+    /// The keys of a learner who added this server, whatever name they gave it.
+    pub fn keys(&self) -> Arc<AnyKey> {
+        Arc::new(AnyKey { server: Some(format!("http://{}", self.address)) })
+    }
 }
 
 impl Drop for FakeModel {
@@ -230,12 +235,20 @@ impl Drop for FakeModel {
     }
 }
 
-/// The same key for every provider. The server takes any.
-pub struct AnyKey;
+/// The keys of a learner who has the same one for everybody.
+#[derive(Default)]
+pub struct AnyKey {
+    server: Option<String>,
+}
 
 impl Keys for AnyKey {
     fn key<'a>(&'a self, _provider: &'a str) -> Boxed<'a, Result<Option<Key>>> {
         Box::pin(async { Ok(Some(Key::new("fake-key"))) })
+    }
+
+    fn servers<'a>(&'a self, _name: &'a str) -> Boxed<'a, Result<Vec<Server>>> {
+        let server = |address| Server { address, key: Some(Key::new("fake-key")) };
+        Box::pin(async move { Ok(self.server.clone().map(server).into_iter().collect()) })
     }
 }
 

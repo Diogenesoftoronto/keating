@@ -11,13 +11,15 @@ publish.workspace = true
 workspace = true
 
 [features]
-driver = ["keating-kit/driver"]
+driver = ["keating-frame/driver", "keating-kit/driver"]
 
 [dependencies]
 gpui.workspace = true
 keating-contracts.workspace = true
+keating-frame.workspace = true
 keating-kit.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
 keating-activities = { path = ".", features = ["driver"] }
+keating-core.workspace = true

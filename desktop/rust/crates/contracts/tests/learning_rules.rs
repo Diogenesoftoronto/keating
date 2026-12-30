@@ -2,11 +2,16 @@
 
 use keating_cases::{gives, hold};
 use keating_contracts::{
+    activity::{Work, keep},
+    document::Document,
     learning::{
-        cards::{self, Card, Deck, Schedule},
-        goals,
+        anki,
+        cards::{self, Card, Deck, Outcome, Schedule},
+        goals, homework,
         merge::{self, Merged},
-        profile,
+        plans, profile,
+        queue::{Priority, Queue},
+        round::{self, Round},
         state::{self, Belief},
         words,
     },
@@ -188,4 +193,139 @@ fn the_same_record_from_two_places() {
         (&record["sessions"][0]["endedAt"], &record["ours"], &record["theirs"]),
         (&json!(2), &json!(1), &json!(1))
     );
+}
+
+#[test]
+fn what_is_coming() {
+    hold("coming-up", |_, args, _| {
+        let source = args.get::<Value>(0);
+        let checks: Vec<_> = source["verifications"].as_array().unwrap().clone();
+        let decks: Vec<Deck> = serde_json::from_value(source["decks"].clone()).unwrap();
+        let queue = Queue::new(&decks, &checks, &source["learnerState"], source["now"].as_i64().unwrap());
+        let lanes =
+            Priority::ALL.map(|priority| (priority.key().to_owned(), json!(queue.lane(priority).collect::<Vec<_>>())));
+        let mut queue = json!(queue);
+        queue["lanes"] = Value::Object(lanes.into_iter().collect());
+        gives(queue)
+    });
+}
+
+/// A round over these cards that has come to this place.
+fn round_at(cards: Vec<Card>, dealt: usize, at: usize) -> Round {
+    let mut round = Round::new(cards[..dealt].to_vec());
+    if cards.len() > dealt {
+        let next = cards[0].srs.clone();
+        round.grade(Rating::Again, &Outcome { next, applied_interval_days: 0.0, is_lapse: true }, cards[0].updated_at);
+    }
+    while round.at() > at {
+        round.go_back();
+    }
+    while round.at() < at {
+        round.skip();
+    }
+    round
+}
+
+#[test]
+fn a_round_through_cards() {
+    hold("flashcard-round", |call, args, _| match call {
+        "reviewPoints" => gives(round::points(Rating::try_from(args.get::<u8>(0)).unwrap(), args.get(1))),
+        "cardsAfterGrade" => {
+            let (cards, at) = (args.get::<Vec<Card>>(0), args.get::<usize>(1));
+            let (rating, next) = (Rating::try_from(args.get::<u8>(2)).unwrap(), args.get::<Schedule>(3));
+            let now = cards[at].updated_at;
+            let mut round = round_at(cards, args.get(4), at);
+            round.grade(rating, &Outcome { next, applied_interval_days: 0.0, is_lapse: false }, now);
+            gives(round.cards())
+        }
+        _ => panic!("{call} is not written in Rust"),
+    });
+}
+
+#[test]
+fn every_grade_can_be_taken_back() {
+    let side = |front: &str| cards::Sides { front: front.into(), back: "back".into(), tags: None };
+    let cards: Vec<_> = ["one", "two"].map(|id| Card::new(id, side(id), 5)).into();
+    let mut round = Round::new(cards.clone());
+    let mut states = Vec::new();
+    // The first is missed, the second known, and then the first comes back.
+    for (now, rating) in [(10, Rating::Again), (20, Rating::Easy), (30, Rating::Good)] {
+        states.push((round.at(), round.tally(), round.cards().to_vec()));
+        let outcome = round.card().unwrap().srs.review(rating, now);
+        round.grade(rating, &outcome, now);
+    }
+    assert!(round.card().is_none());
+    let tally = round.tally();
+    assert_eq!((tally.reviewed, tally.missed, tally.best_streak, tally.points), (2, 1, 2, 140 + 112));
+    for state in states.into_iter().rev() {
+        round.take_back();
+        assert_eq!((round.at(), round.tally(), round.cards().to_vec()), state);
+    }
+    assert!(round.last().is_none());
+    assert_eq!(round.cards(), cards);
+}
+
+#[test]
+fn decks_from_anki_and_for_anki() {
+    hold("anki", |call, args, _| match call {
+        "ankiHtmlToText" => gives(anki::html_to_text(&args.get::<String>(0))),
+        "parseAnkiText" => Ok(json!(anki::parse_text(&args.get::<String>(0), &args.get::<String>(1), args.get(2))?)),
+        "buildAnkiTsv" => gives(anki::to_text(&args.get::<Vec<Deck>>(0))),
+        "mergeAnkiDeck" => gives(anki::merge(args.get(0), args.get(1))),
+        _ => panic!("{call} is not written in Rust"),
+    });
+}
+
+/// What the web app gives for one document of a lesson.
+fn evidence(from: &Value) -> homework::Evidence {
+    let work = json!({ "version": 1, "document": from["document"], "deliveries": [], "journal": {
+        "kind": "keating-ui-action-journal", "schemaVersion": 1, "documentId": from["documentId"], "receipts": from["receipts"],
+    } });
+    let kept = |field: &str| from[field].as_object().into_iter().flatten();
+    homework::Evidence {
+        session: from["sessionId"].as_str().unwrap().to_owned(),
+        session_title: from["sessionTitle"].as_str().map(str::to_owned),
+        presented_at: from["presentedAt"].as_i64().unwrap(),
+        work: Work::read(&work.to_string()).unwrap(),
+        // Work under the name of another task is not this one's.
+        handed_in: kept("submissions")
+            .filter(|(task, saved)| saved["intent"]["nodeId"] == task.as_str())
+            .map(|(task, saved)| (task.clone(), keep::read_handed_in(saved).unwrap()))
+            .collect(),
+        drafts: kept("drafts")
+            .map(|(task, draft)| (task.clone(), serde_json::from_value(draft.clone()).unwrap()))
+            .collect(),
+    }
+}
+
+#[test]
+fn work_that_lessons_gave() {
+    hold("homework", |call, args, _| match call {
+        "plainAsk" => gives(homework::plain_ask(&args.get::<String>(0))),
+        "projectAssignments" => {
+            let shown: Vec<_> = args.get::<Vec<Value>>(0).iter().map(evidence).collect();
+            let said = args.get::<Value>(1);
+            let said = said.as_object().unwrap().iter().map(|(session, said)| {
+                let said = said.as_array().unwrap().iter().map(|said| homework::Said {
+                    text: said["text"].as_str().unwrap().to_owned(),
+                    at: said["at"].as_i64().unwrap(),
+                });
+                (session.clone(), said.collect())
+            });
+            gives(homework::assignments(&shown, &said.collect(), args.get(2)))
+        }
+        _ => panic!("{call} is not written in Rust"),
+    });
+}
+
+#[test]
+fn what_changed_in_a_study_plan() {
+    hold("plan-history", |call, args, _| {
+        let plan = |index| Document::read(args.get(index)).unwrap();
+        match call {
+            "comparePlanRevisions" => gives(plans::compare(&plan(0), &plan(1))),
+            "planStatusLabel" => gives(plans::status_label(Some(args.get(0)))),
+            _ => panic!("{call} is not written in Rust"),
+        }
+    });
 }

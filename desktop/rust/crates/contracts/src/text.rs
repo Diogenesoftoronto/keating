@@ -44,11 +44,15 @@ pub fn collapse(text: &str) -> String {
     words(text).collect::<Vec<_>>().join(" ")
 }
 
-/// The short name that Keating makes out of a text in many places: FNV-1a over
-/// its UTF-16 units, written in base 36.
-pub fn hash(text: &str) -> String {
+/// A number that Keating makes out of a text in many places: FNV-1a over its UTF-16 units.
+pub fn mixed(text: &str) -> u32 {
     let mix = |hash: u32, unit: u16| (hash ^ u32::from(unit)).wrapping_mul(16_777_619);
-    number::base36(text.encode_utf16().fold(2_166_136_261, mix))
+    text.encode_utf16().fold(2_166_136_261, mix)
+}
+
+/// The same as a short name, in base 36.
+pub fn hash(text: &str) -> String {
+    number::base36(mixed(text))
 }
 
 /// How many letters have to be added, taken away or changed to make one text out of the other, in UTF-16 units.
@@ -130,9 +134,14 @@ mod tests {
 
     #[test]
     fn counts_the_letters_between_two_texts() {
-        for (left, right, count) in
-            [("", "", 0), ("", "abc", 3), ("abc", "", 3), ("kitten", "sitting", 3), ("flaw", "lawn", 2), ("a😀", "a", 2)]
-        {
+        for (left, right, count) in [
+            ("", "", 0),
+            ("", "abc", 3),
+            ("abc", "", 3),
+            ("kitten", "sitting", 3),
+            ("flaw", "lawn", 2),
+            ("a😀", "a", 2),
+        ] {
             assert_eq!(distance(left, right), count, "{left} {right}");
         }
     }

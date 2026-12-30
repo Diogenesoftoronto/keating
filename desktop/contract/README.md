@@ -5,8 +5,9 @@ Keating's page is the same web app everywhere. In a desktop app it also finds fo
 - `bridge.js`: the script that makes the four objects over one text channel.
 - `host/`: a small Node program for the parts that need JavaScript or native Node modules.
 - `reader/`: a second Node program that reads what a learner brings along, codebases and papers, for shells without a page. It has the rules of the web app and speaks the same JSON lines. `reader/paper.ts` lists its methods for papers. `bun desktop/scripts/build-reader.mjs` builds it into `desktop/dist/reader`.
-- `offline-models.json`: the models that run on the computer, and the exact files behind them.
+- `offline-models.json`: the models that run on the computer, and the exact files behind them. Its part `models`, what the page knows of each, is [recorded](#recorded-for-an-app-without-the-page).
 - `cases/`: the rules as inputs and expected outcomes. A shell in any language runs the same files.
+- `rules/`, `exchanges/`, `prompts/` and the files beside them: what the page does, [recorded](#recorded-for-an-app-without-the-page) for an app that has none.
 
 The tests in `desktop/test/contract-*.test.ts` hold the Electron app to the same cases and the same bridge scenarios. When a rule changes, change it in the case file and in every shell.
 
@@ -259,3 +260,26 @@ cd desktop && bun test ./test/contract-cases.test.ts ./test/contract-bridge.test
 ```
 
 The tests need Node 24 and a built `packages/p2p-core`. They use no network.
+
+## Recorded for an app without the page
+
+The app in `desktop/rust` draws everything itself, so it also has to do what the page does: ask models, teach, grade, keep records. What the page does is recorded here from its TypeScript, and both sides are held to it. Nobody writes a result by hand. A script in `desktop/scripts` does, and a test in `desktop/test` says when it is out of date.
+
+| What | It holds | Written by |
+| --- | --- | --- |
+| `rules/` | functions of the page, called with arguments, and what they give. `about` explains a file, and `module` says where the functions are | `record-rules.ts <name>` |
+| `exchanges/` | one file for each protocol of the model providers: what is sent for a question, and what is made of a raw answer | `record-exchanges.ts <name>` |
+| `prompts/` | texts that the page puts together in code | `record-prompts.ts` |
+| `tools.json` | the tutor's tools, as a model reads about them | `record-tools.ts` |
+| `models.json`, `servers.json`, `offline-models.json` | the providers and models to choose from, the models found on a learner's own server, and those that run on the computer | `record-models.ts` |
+| `not-organic.json` | addresses, permissions and models of Not Organic | `record-not-organic.ts` |
+| `art.json` | the drawings for sort boards | `record-art.ts` |
+
+To add a case to `rules/` or `exchanges/`, write it without a result and run the script: it fills in what is missing. After a change that was made on purpose, `--all` records every case again. Read the difference before you commit it, because what is recorded becomes the promise.
+
+```sh
+bun desktop/scripts/record-rules.ts srs
+cd desktop && bun test ./test/contract-{rules,exchanges,prompts,tools,models,not-organic,art}.test.ts
+```
+
+Neither the scripts nor the tests ask a real provider.

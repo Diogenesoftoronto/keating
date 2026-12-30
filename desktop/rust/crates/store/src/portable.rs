@@ -7,6 +7,9 @@
 //! takes newer work away. Here both are joined, as with the page of the Electron
 //! app: what was done last counts, and when nothing decides, both stay.
 //!
+//! It has no place for the files that a learner added to their homework: only
+//! their names are in it, and `Exported::files_left` says how many they are.
+//!
 //! A file can come from a stranger. Of the model of a conversation only the name
 //! counts, because the learner's key goes to the address of the model.
 
@@ -19,11 +22,12 @@ use std::{
 
 use keating_contracts::{
     json,
+    learning::forget,
     model::Model,
     session::{Session, SessionSummary},
 };
 use keating_core::failure::{Failure, Result, told};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, de::IgnoredAny};
 use serde_json::{
     Value, json,
     value::{RawValue, to_raw_value},
@@ -34,12 +38,14 @@ use tokio::{runtime::Handle, task::spawn_blocking};
 use crate::{
     Store,
     activities::is_of_activity,
+    files::FILES,
     join_all,
     learning::{
         CARD_REVIEWS, DECKS, FEEDBACK, GOALS, KINDS, LEARNER_STATE, LESSON_PLANS, META, QUESTION_CHECKS, QUIZ_RESULTS,
         name_of,
     },
-    now,
+    now, now_millis,
+    tasks::{self, TASKS, is_work},
     writer::takes,
 };
 
@@ -82,8 +88,10 @@ const LISTS: [(&str, &str); 20] = [
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Exported {
     pub conversations: usize,
-    /// Goals, decks, plans, results, and everything else that a learner did.
+    /// Goals, decks, plans, results, homework, and everything else that a learner did.
     pub records: usize,
+    /// Files that the learner added to their homework. They are not in it, only their names are.
+    pub files_left: usize,
 }
 
 /// What came from a file. The rest of it was here already.
@@ -115,6 +123,8 @@ struct Content<'a> {
     storage: Option<HashMap<String, &'a RawValue>>,
     #[serde(borrow)]
     activities: Option<&'a RawValue>,
+    #[serde(borrow)]
+    tasks: Option<&'a RawValue>,
     #[serde(borrow)]
     sandbox: Option<&'a RawValue>,
 }
@@ -159,6 +169,12 @@ impl Store {
         runtime.block_on(self.learning().rest());
         out.text("},\"activities\":")?;
         out.json(&runtime.block_on(self.activities().all())?)?;
+        out.text(",\n\"tasks\":")?;
+        let mut tasks = runtime.block_on(self.tasks().all())?;
+        tasks.retain(|name, _| is_work(name));
+        exported.records += tasks.len();
+        out.json(&tasks)?;
+        exported.files_left = runtime.block_on(self.0.writer.read_all::<IgnoredAny>(FILES))?.len();
         out.text("}\n")?;
         out.finish(file)?;
         Ok(exported)
@@ -201,6 +217,8 @@ impl Store {
             records.push((LEARNER_STATE, state));
         }
         let joining = self.learning().change(&KINDS, |desk| {
+            // The learner chose this file, so what is in it may come back even when they had it forgotten here.
+            desk.update_state(forget::allow_again);
             let count = records.into_iter().map(|(kind, record)| usize::from(desk.join(kind, record))).sum();
             desk.update_state(|_| {});
             Ok(count)
@@ -218,6 +236,20 @@ impl Store {
             texts.into_iter().filter(|(name, text)| is_usable(name, text) && is_more(name, text)).collect();
         added.records += texts.len();
         self.activities().set_all(texts).await?;
+
+        let tasks: BTreeMap<String, Value> =
+            content.tasks.and_then(|tasks| serde_json::from_value(parsed(tasks)).ok()).unwrap_or_default();
+        let mut written = Vec::new();
+        for (id, value) in tasks {
+            if is_work(&id) && takes(&id, &value) {
+                let entry = tasks::Entry { id, value, changed_at: now_millis() };
+                written.extend(self.tasks().take(TASKS, &entry, None).await?);
+            } else {
+                added.unreadable += 1;
+            }
+        }
+        added.records += written.len();
+        join_all(written).await.into_iter().collect::<Result<Vec<_>>>()?;
         Ok(added)
     }
 }

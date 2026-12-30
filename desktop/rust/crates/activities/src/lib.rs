@@ -1,10 +1,11 @@
-//! Draws what a lesson can hold besides text: questions, quizzes, callouts.
+//! Draws what a lesson can hold besides text: questions, quizzes, flashcards, plans, goals, notes.
 //!
 //! An [`Activity`] is a view of one document with what the learner did in it. It
 //! saves nothing and tells nobody: when the learner does something, it emits an
 //! [`Act`]. The lesson saves that, tells the tutor, and gives the view what is
 //! saved now. Only then a part says that it is done, so that no learner believes
-//! in an answer that is not kept.
+//! in an answer that is not kept. Words that the learner may want to send next
+//! come as an [`Ask`].
 //!
 //! ## A new kind
 //!
@@ -15,25 +16,46 @@
 //! frame lies on wells and soft lines: no box inside a box.
 
 mod callout;
+mod deck;
+mod exam;
 mod frame;
+mod goal;
+mod group;
+mod handoff;
+mod interactive;
+mod map;
+mod notes;
+mod parts;
+mod plan;
 mod question;
 mod quiz;
+mod resource;
+mod result;
 mod spans;
 
 use gpui::{
     AnyElement, AnyView, App, AppContext as _, Context, Entity, EventEmitter, IntoElement, Render, SharedString,
-    Window, div, prelude::*,
+    Window, div, prelude::*, relative,
 };
 use keating_contracts::{
     activity::{Deed, Work},
-    document::Node,
+    document::{Lifecycle, Node, Surface},
     question::Grade,
 };
-use keating_kit::{rem, still_prose, warning, words};
+use keating_kit::{ActiveLook as _, Dress as _, Glyph, button, heading, hint, rem, still_prose, warning, words};
 
+use deck::DeckView;
+use exam::ExamView;
 pub use frame::{Frame, frame};
+use goal::GoalView;
+use group::GroupView;
+use handoff::HandoffView;
+use map::MapView;
+use notes::NotesView;
+use plan::PlanView;
 pub use question::{QuestionEvent, QuestionView};
 pub use quiz::QuizView;
+use resource::ResourceView;
 pub use spans::with_code;
 
 /// What the learner did with a part of an activity.
@@ -46,12 +68,29 @@ pub struct Act {
     pub sentence: String,
 }
 
+/// Words for the learner's next message. The learner reads them first, and sends them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Ask(pub String);
+
 /// What is known of an activity: what the learner did in it, and what the tutor said about it.
 #[derive(Clone, Debug)]
 pub struct Known {
     pub work: Work,
     /// The tutor's grades, each with the name of the quiz that it belongs to.
     pub grades: Vec<(String, Grade)>,
+}
+
+impl Known {
+    /// Whether the learner can work in it. A document that failed or was cancelled can only be read.
+    pub(crate) fn is_open(&self) -> bool {
+        let document = &self.work.document;
+        document.is_open() && [Surface::Desktop, Surface::Web].iter().any(|on| document.supported_surfaces.contains(on))
+    }
+
+    /// Whether the learner put this part among their materials.
+    pub(crate) fn is_saved(&self, node: &str) -> bool {
+        self.work.done(node, |deed| *deed == Deed::SaveArtifact).is_some()
+    }
 }
 
 /// A part in which the learner does something.
@@ -74,6 +113,7 @@ pub struct Activity {
 }
 
 impl EventEmitter<Act> for Activity {}
+impl EventEmitter<Ask> for Activity {}
 
 impl Activity {
     pub fn new(known: Known, window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -123,9 +163,29 @@ impl Part {
             Node::Question(question) => {
                 Self::live(cx.new(|cx| QuestionView::alone(question.clone(), known, window, cx)), cx)
             }
+            Node::Quiz(quiz) if quiz.is_exam => {
+                Self::live(cx.new(|cx| ExamView::new(quiz.clone(), known, window, cx)), cx)
+            }
             Node::Quiz(quiz) => Self::live(cx.new(|cx| QuizView::new(quiz.clone(), known, window, cx)), cx),
-            _ => Self::Still,
+            Node::QuestionGroup(group) => Self::live(cx.new(|cx| GroupView::new(group.clone(), known, window, cx)), cx),
+            Node::Goal(goal) => Self::live(cx.new(|_| GoalView::new(goal.clone(), known)), cx),
+            Node::Deck(deck) => Self::live(cx.new(|cx| DeckView::new(deck.clone(), known, cx)), cx),
+            Node::StudyPlan(plan) if !plan.items.is_empty() => {
+                let view = cx.new(|_| PlanView::new(plan.clone(), known));
+                cx.subscribe(&view, |_, _, ask: &Ask, cx| cx.emit(ask.clone())).detach();
+                Self::live(view, cx)
+            }
+            Node::Notes(notes) => Self::live(cx.new(|cx| NotesView::new(notes.clone(), known, window, cx)), cx),
+            Node::Handoff(handoff) => Self::live(cx.new(|_| HandoffView::new(handoff.clone(), known)), cx),
+            Node::ConceptMap(map) => Self::looked_at(cx.new(|cx| MapView::new(map.clone(), cx))),
+            Node::Interactive(activity) => interactive::part(activity, known, cx),
+            _ => ResourceView::new(node, known).map_or(Self::Still, |view| Self::live(cx.new(|_| view), cx)),
         }
+    }
+
+    /// A view that has buttons of its own, in which the learner leaves nothing that is kept.
+    fn looked_at(view: impl Into<AnyView>) -> Self {
+        Self::Live { view: view.into(), show: Box::new(|_, _| {}) }
     }
 
     fn live<V: Working>(view: Entity<V>, cx: &mut Context<Activity>) -> Self {
@@ -158,14 +218,52 @@ impl Part {
 const NOT_YET: &str =
     "This app cannot show this kind of activity yet. Ask Keating to try it as a question or in words.";
 
+/// Why nothing can be done in a document, for one that can only be read.
+fn standing(known: &Known) -> Option<&'static str> {
+    let why = match known.work.document.lifecycle {
+        Lifecycle::Ready if known.is_open() => return None,
+        Lifecycle::Ready => "This activity is made for another of Keating's apps. You can read it here.",
+        Lifecycle::Draft | Lifecycle::Streaming => "This activity is still being prepared. You can read it already.",
+        Lifecycle::Submitted => "This activity is handed in. You can still read it.",
+        Lifecycle::Completed => "This activity is complete. You can still read it.",
+        Lifecycle::Failed => "This activity could not finish. What you did in it is still here to read.",
+        Lifecycle::Cancelled => "This activity was cancelled. What you did in it is still here to read.",
+    };
+    Some(why)
+}
+
 impl Render for Activity {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let parts = self.parts.iter().zip(&self.known.work.document.nodes).map(|(part, node)| part.draw(node, cx));
+        let document = &self.known.work.document;
+        let parts = self.parts.iter().zip(&document.nodes).map(|(part, node)| part.draw(node, cx));
+        let parts: Vec<_> = parts.collect();
+        let (repeats_title, repeats_description) = plan::repeats(document);
+        let said = |words: &Option<String>, is_repeated: bool| {
+            words.clone().filter(|words| !is_repeated && !words.trim().is_empty())
+        };
+        let title = said(&document.title, repeats_title);
+        let title = title.map(|title| heading(3, title, cx).text_size(rem(0.673)).line_height(relative(1.4)));
+        let description = said(&document.description, repeats_description).map(|description| {
+            words(description).ui(0.6, cx).line_height(relative(1.5)).text_color(cx.colours().ink_soft)
+        });
+        let can_be_retried = matches!(document.lifecycle, Lifecycle::Failed | Lifecycle::Cancelled);
+        let retry = can_be_retried.then(|| {
+            let act = Act { node: String::new(), deed: Deed::Retry, sentence: "Retry this interaction".to_owned() };
+            button("retry", "Retry interaction")
+                .small()
+                .glyph(Glyph::Refresh)
+                .on_click(cx.listener(move |_, _, _, cx| cx.emit(act.clone())))
+        });
+        let standing = standing(&self.known)
+            .map(|why| div().flex().flex_wrap().items_center().gap(rem(0.4)).child(hint(why, cx)).children(retry));
         div()
             .flex()
             .flex_col()
             .gap(rem(0.48))
-            .children(parts.collect::<Vec<_>>())
+            .children(title)
+            .children(description)
+            .children(standing)
+            .children(parts)
             .children(self.trouble.clone().map(|trouble| warning(trouble, cx)))
     }
 }

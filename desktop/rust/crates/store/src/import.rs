@@ -17,7 +17,7 @@ use std::{
     time::UNIX_EPOCH,
 };
 
-use keating_contracts::text;
+use keating_contracts::{activity::Attachment, text};
 use keating_core::failure::{Failure, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -31,26 +31,31 @@ use crate::{
         local_storage,
         v8::Js,
     },
+    files::Files,
+    join_all,
     keys::Keys,
     learning::{Desk, KINDS, LEARNER_STATE, Learning, PAPERS, is_removed, name_of, sum},
     sessions::Sessions,
     settings::{Entry, Settings},
+    tasks::{self, Tasks},
     writer::{Change, Writer, takes},
 };
 
 const IMPORTS: &str = "imports";
 /// Goes up when this can read or place more than before. Then every page is read again.
-const VERSION: u32 = 2;
+const VERSION: u32 = 4;
 const WORK: &str = "keating-db";
 /// What the learner did with papers: the database and its store.
 const READING: (&str, &str) = ("keating-papers", "progress");
 const CHATS: &str = "keating-flue-runtime-v1";
+const HOMEWORK: &str = "keating-submissions";
 /// The cookies by which the local server knows the learner's courses.
 const COOKIES: [&str; 2] = ["keating_course_account", "keating_course_session"];
 
 /// What was taken over.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Imported {
+    /// Everything that the learner did, their homework and its files included.
     pub records: usize,
     pub settings: usize,
     /// Conversations that Electron had not saved to their end.
@@ -89,6 +94,8 @@ pub(crate) struct Importer {
     pub sessions: Sessions,
     pub learning: Learning,
     pub settings: Settings,
+    pub tasks: Tasks,
+    pub files: Files,
 }
 
 impl Importer {
@@ -119,15 +126,17 @@ impl Importer {
     }
 
     async fn take(&self, page: Page, seen: &mut Seen, imported: &mut Imported) -> Result<()> {
-        let is_wanted = |database: &str, kind: &str| [WORK, CHATS].contains(&database) || (database, kind) == READING;
+        let is_wanted = |database: &str, kind: &str| {
+            [WORK, CHATS, HOMEWORK].contains(&database) || (database, kind) == READING
+        };
         let databases = match page.origin.clone() {
             Some(origin) => self.read(move |profile| indexed_db::read(profile, &origin, is_wanted)).await?,
             None => Ok(Default::default()),
         };
         // A file that cannot be opened now may open the next time. One that is damaged stays so.
-        let is_done = !matches!(databases, Err(Unreadable::File(_)));
+        let mut is_done = !matches!(databases, Err(Unreadable::File(_)));
         let databases = databases.unwrap_or_else(|cause| {
-            eprintln!("keating: the databases of {} were not read: {cause}", page.address);
+            keating_core::note!("the databases of {} were not read: {cause}", page.address);
             imported.unreadable += 1;
             Default::default()
         });
@@ -138,6 +147,8 @@ impl Importer {
             let kind = if database == READING.0 { PAPERS.to_owned() } else { kind };
             if database == CHATS {
                 self.take_chats(contents, seen, imported).await;
+            } else if database == HOMEWORK {
+                is_done &= self.take_homework(&kind, contents, page.changed_at, seen, imported).await?;
             } else if KINDS.contains(&kind.as_str()) {
                 let records = contents.entries.into_iter().filter_map(|entry| entry.value.into_json());
                 let is_usable = |record: &Value| name_of(&kind, record).is_some_and(|name| takes(&name, record));
@@ -170,11 +181,62 @@ impl Importer {
             match recovered {
                 Ok(is_new) => imported.conversations += usize::from(is_new),
                 Err(cause) => {
-                    eprintln!("keating: a conversation of the Electron app was not completed: {cause}");
+                    keating_core::note!("a conversation of the Electron app was not completed: {cause}");
                     imported.unreadable += 1;
                 }
             }
         }
+    }
+
+    /// Brings over what the learner wrote and handed in, with its files. Tells
+    /// whether all of it is here, or it has to be tried again.
+    async fn take_homework(
+        &self,
+        kind: &str,
+        homework: Contents,
+        changed_at: i64,
+        seen: &mut Seen,
+        imported: &mut Imported,
+    ) -> Result<bool> {
+        let store = format!("{HOMEWORK}/{kind}");
+        let (mut is_done, mut written) = (true, Vec::new());
+        for entry in homework.entries {
+            let Some((id, value)) =
+                entry.key.text().zip(entry.value.into_json()).filter(|(id, value)| takes(id, value))
+            else {
+                imported.unreadable += 1;
+                continue;
+            };
+            let (name, sum) = (format!("{store}/{id}"), sum(&value));
+            let last = seen.entries.get(&name);
+            if last == Some(&sum) {
+                continue;
+            }
+            if kind == "files" {
+                let size = |file: &indexed_db::File| fs::metadata(file.path()).map(|details| details.len()).ok();
+                let file = Attachment::read(&value["metadata"]).filter(|attachment| attachment.id == id);
+                let file = file.zip(entry.files.first());
+                if let Some((attachment, file)) = file.filter(|(known, file)| size(file) == Some(known.size_bytes)) {
+                    match self.files.take(&attachment, file.path(), changed_at).await {
+                        Ok(is_new) => imported.records += usize::from(is_new),
+                        Err(cause) => {
+                            keating_core::note!("a file of the learner was not copied, and is tried again: {cause}");
+                            is_done = false;
+                            continue;
+                        }
+                    }
+                } else {
+                    imported.unreadable += 1;
+                }
+            } else {
+                let entry = tasks::Entry { id: id.to_owned(), value, changed_at };
+                written.extend(self.tasks.take(&store, &entry, last.map(String::as_str)).await?);
+            }
+            seen.entries.insert(name, sum);
+        }
+        imported.records += written.len();
+        join_all(written).await.into_iter().collect::<Result<Vec<_>>>()?;
+        Ok(is_done)
     }
 
     async fn take_records(&self, work: Vec<(String, Vec<Value>)>, seen: &mut Seen) -> Result<usize> {
@@ -202,7 +264,7 @@ impl Importer {
     /// was opened again somewhere else begins with an empty one.
     async fn take_texts(&self, page: &Page, seen: &mut Seen) -> Result<usize> {
         let mut settings = Vec::new();
-        let mut activities = Vec::new();
+        let mut written = Vec::new();
         for (name, text) in page.texts.iter().filter(|(name, _)| is_ours(name)) {
             let sum = text::hash(text);
             let last = seen.entries.insert(format!("local-storage/{name}"), sum.clone());
@@ -214,19 +276,19 @@ impl Importer {
                 settings.push(entry);
                 continue;
             }
-            let known: Option<Entry> = self.writer.read(ACTIVITIES, name).await?;
-            let is_better = known.is_none_or(|known| match known.text {
-                // It was removed here, and comes back only when the page was used after that.
-                None => known.changed_at < entry.changed_at,
-                // It is as this page left it the last time, or there is less in it.
-                Some(known) => last == Some(text::hash(&known)) || known.len() < text.len(),
-            });
-            if is_better {
-                activities.push(Change::put(ACTIVITIES, name.as_str(), &entry)?);
-            }
+            let better = |known: Option<Entry>| {
+                let is_better = known.is_none_or(|known| match known.text {
+                    // It was removed here, and comes back only when the page was used after that.
+                    None => known.changed_at < entry.changed_at,
+                    // It is as this page left it the last time, or there is less in it.
+                    Some(known) => last == Some(text::hash(&known)) || known.len() < text.len(),
+                });
+                is_better.then(|| Change::put(ACTIVITIES, name.as_str(), &entry)).into_iter().collect()
+            };
+            written.extend(self.writer.change(ACTIVITIES, name, better).await?);
         }
-        let count = activities.len();
-        self.writer.write(activities).await?;
+        let count = written.len();
+        join_all(written).await.into_iter().collect::<Result<Vec<_>>>()?;
         Ok(count + self.settings.take(settings).await?)
     }
 
@@ -238,7 +300,7 @@ impl Importer {
             if let (Some(value), Ok(None)) = (cookies.get(name), keys.get(&id).await)
                 && let Err(cause) = keys.set(&id, value).await
             {
-                eprintln!("keating: a cookie was not taken over: {cause}");
+                keating_core::note!("a cookie was not taken over: {cause}");
             }
         }
     }
@@ -288,7 +350,7 @@ fn is_ours(name: &str) -> bool {
 fn pages(profile: &Path) -> Vec<Page> {
     let is_app = |origin: &str| origin.starts_with("http://127.0.0.1:") || origin.starts_with("http://localhost:");
     let mut texts: BTreeMap<String, local_storage::Page> = local_storage::read(profile, is_app)
-        .inspect_err(|cause| eprintln!("keating: the settings of the Electron app were not read: {cause}"))
+        .inspect_err(|cause| keating_core::note!("the settings of the Electron app were not read: {cause}"))
         .unwrap_or_default()
         .into_iter()
         .map(|(origin, page)| (origin["http://".len()..].replace(':', "_"), page))
