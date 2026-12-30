@@ -244,7 +244,7 @@
 				"sha256": "43717b184f19d7d2f1b02c7589b2641c69e01cddbffcf4116fde7c79e7237b8d"
 			},
 			"pages": 9,
-			"words": 5020,
+			"words": 4971,
 			"level": 1,
 			"before": [
 				"What it means to compare two conditions within the same person",
@@ -346,7 +346,7 @@
 				"sha256": "5073856693b5f4cfe902b1233c9fdce99ff8976980176d23ea301d065b7fdf89"
 			},
 			"pages": 9,
-			"words": 6188,
+			"words": 6140,
 			"level": 1,
 			"before": [
 				"The difference between liking a way of learning and learning more from it",
@@ -1117,7 +1117,7 @@
 				"sha256": "e5e864c23d015b69be17e5b5d51b5b462d2829353a867513414b6728f54589c4"
 			},
 			"pages": 16,
-			"words": 5298,
+			"words": 5294,
 			"level": 2,
 			"before": [
 				"What the frequency and the amplitude of a wave are",
@@ -1228,7 +1228,7 @@
 				"sha256": "a9adcf10ad4b184c4741a7588f8044883f46450223dec24df3cbe7ac9cf95468"
 			},
 			"pages": 9,
-			"words": 4502,
+			"words": 4521,
 			"level": 2,
 			"before": [
 				"Why a trial lets chance decide who gets a treatment",
@@ -1327,7 +1327,7 @@
 				"sha256": "96b8f3990b5123c069b97cad02aa0f55ab39a1a40cdd92b41f5a43b72bc6176c"
 			},
 			"pages": 23,
-			"words": 9292,
+			"words": 9173,
 			"level": 2,
 			"before": [
 				"Why a small difference from half and half needs very many trials to show",
@@ -1681,7 +1681,7 @@
 				"sha256": "6728d4ba00fcb73e7872b1cb4b05a7a51482a152da6a9464a15d8f6dcdeb8a3d"
 			},
 			"pages": 6,
-			"words": 3627,
+			"words": 3557,
 			"level": 2,
 			"before": [
 				"A little Python: variables, functions and importing a library",

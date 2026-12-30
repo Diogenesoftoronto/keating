@@ -21,7 +21,7 @@
     "why": "NumPy was made in 2005 to unite two earlier array packages. Fifteen years later a great deal of scientific work depended on it, while deep learning and new processors had brought many new array libraries."
   },
   "sections": {
-    "Opening": "Says what array programming is and how NumPy came out of two earlier packages.",
+    "Abstract": "Says what array programming is and how NumPy came out of two earlier packages.",
     "NumPy arrays": "Explains the data structure and the few kinds of operation that programs are built from.",
     "Scientific Python ecosystem": "Shows what is built on top of NumPy, with one large example, and the working habits around it.",
     "Array proliferation and interoperability": "Describes new hardware and new kinds of array, and how NumPy deals with them.",

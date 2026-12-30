@@ -61,7 +61,11 @@ export function readSections(pages: readonly PaperPage[]): PaperSection[] {
   const first = chosen.find((heading, index) => words(heading, chosen[index + 1])) ?? chosen[0];
   const before = pages.flatMap((page) => page.blocks.flatMap((block, at) => isText(block) && (page.number < first!.page || (page.number === first!.page && at < first!.at)) ? [{ block, at, page: page.number }] : []));
   const opening = before.reduce((sum, { block }) => sum + block.text.length, 0);
-  if (opening > 200 && !(opening < 3500 && ABSTRACT.test(readHeading(first!.block.text, capitals).title))) sections.push({ title: opening < 3500 && before[0]!.page === 1 ? "Abstract" : "Opening", page: before[0]!.page, block: before[0]!.at });
+  if (opening > 200 && !(opening < 3500 && ABSTRACT.test(readHeading(first!.block.text, capitals).title))) {
+    // It can stand on a page of its own, below a page of names, under a small heading.
+    const called = headings.find(({ block, page, at }) => ABSTRACT.test(readHeading(block.text, capitals).title) && (page < first!.page || (page === first!.page && at < first!.at)));
+    sections.push({ title: called ? readHeading(called.block.text, capitals).title : opening < 3500 && before[0]!.page === 1 ? "Abstract" : "Opening", page: (called ?? before[0]!).page, block: (called ?? before[0]!).at });
+  }
   /** The last heading that began a part, when nothing has been said under it yet. */
   let bare: Heading | undefined;
   for (const [index, heading] of chosen.entries()) {

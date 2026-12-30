@@ -165,6 +165,69 @@ describe("readLayout", () => {
     expect(readLayout([page(1, [run("a hat ˆ", 60, 100), run("is a sign", 110, 100)])])[0]!.blocks[0]!.text).toBe("a hat ˆ is a sign");
   });
 
+  test("puts a dot that is stored as a low line over its letter", () => {
+    const runs = [...set(prose(3), 60, 100, 400).runs, run("where", 60, 300), run("_", 91, 297.4), { ...run("f", 90, 300, 10, "italic"), width: 5 }, run("is how fast it changes, and a_b is a name.", 100, 300)];
+    expect(readLayout([page(1, runs)])[0]!.blocks.map((block) => block.text).join(" ")).toContain("where \u1e1f is how fast it changes, and a_b is a name.");
+  });
+
+  test("reads the signs of a formula, and its root, in files that store them as other letters", () => {
+    const signs = (text: string, x: number, y = 300) => run(text, x, y, 10, "pi");
+    const filler = Array.from({ length: 6 }, (_, at) => signs("þ", 60 + at * 20, 400));
+    const runs = [...set(prose(3), 60, 100, 400).runs, run("so", 60, 300), signs("¼", 74), signs("f½", 80), run("1", 90, 300), signs("þ", 96), run("2", 102, 300), signs("\u008a", 108), signs("g", 113), run("holds for four of them.", 124, 300),
+      run("and c", 60, 340), signs("¼", 88, 340), { ...run("ffiffiffiffi", 105, 331, 10, "root"), width: 30 }, run("2E", 105, 340), run("p", 98, 331, 10, "root"), run("is the rest of it, and there is no more of it than that.", 140, 340), ...filler];
+    const read = readLayout([page(1, runs)])[0]!.blocks;
+    const text = read.map((block) => block.text).join(" ");
+    expect(text).toContain("so ={[1+2]} holds for four of them.");
+    expect(text).toMatch(/and c = √\s?2E is the rest of it, and/);
+    expect(text).not.toContain("ffi");
+    // A root needs its bar, so that line is shown as printed as well.
+    expect(read.find((block) => block.text.includes("√"))!.formulas!.some((area) => area.y < 336 && area.y + area.height > 340)).toBe(true);
+  });
+
+  test("a sentence that a box interrupts goes on behind it, and the box waits until its part of the paper ends", () => {
+    const [first, last] = [prose(20, 8).slice(0, -1), "they were told about it in the end. And that was all there was to say about the matter."];
+    const heading = (text: string, y: number) => set(text, 60, y, 400, { font: "bold", size: 12 }).runs;
+    const sheets = [
+      page(1, [...heading("Introduction", 80), ...set(prose(21, 8), 60, 100, 400).runs, ...set(first, 60, 300, 400).runs]),
+      page(2, [...heading("Author Summary", 80), ...set(prose(22), 60, 100, 400).runs, ...set(last, 60, 300, 400).runs, ...heading("Results", 400), ...set(prose(23), 60, 420, 400).runs]),
+    ];
+    const read = readLayout(sheets);
+    const second = read[1]!.blocks;
+    expect(second.map((block) => block.text)).toEqual([last, "Author Summary", prose(22), "Results", prose(23)]);
+    expect(second[0]!.continues).toBe(true);
+  });
+
+  test("a sentence printed large between two columns does not part the one that runs around it", () => {
+    const [left, right] = [60, 320];
+    const first = prose(24, 12).slice(0, -1);
+    const runs = [...set(prose(25, 6), left, 100, 230).runs, ...set(first, left, 330, 230).runs, ...set("It can be shown that most of this is false.", right, 100, 230, { size: 14, font: "large" }).runs,
+      ...set(`they took part in it once more. ${prose(26, 6)}`, right, 180, 230).runs];
+    const { blocks } = readLayout([page(1, runs), page(2, [...set(prose(27, 12), left, 100, 230).runs, ...set(prose(28, 12), right, 100, 230).runs])])[0]!;
+    expect(blocks.find((block) => block.text.startsWith(first.slice(0, 60)))?.text).toBe(`${first} they took part in it once more. ${prose(26, 6)}`);
+  });
+
+  test("editors and dates beside the wide text of a first page are no part of it", () => {
+    const beside = ["Edited by:", "Ada Example,", "University of Examples, Somewhere", "Reviewed by:", "Ben Sample,", "University of Samples, Elsewhere", "This article was submitted to", "a section of the journal called", "Citation of this article:", "Example A and Sample B (2016)", "How long do people remember it", "when they read it only one time"];
+    const first = [run("How long do people remember what they read", 180, 90, 18, "bold"), run("Ada Example and Ben Sample", 180, 115, 11), ...set(prose(31, 7), 180, 160, 372).runs, ...set("INTRODUCTION", 180, 330, 300, { font: "bold", size: 12 }).runs, ...set(prose(32, 9), 180, 350, 372).runs,
+      ...beside.map((text, at) => { const width = text.length * (3 + at % 3 / 5); return { ...run(text, 160 - width, 300 + at * 10, 7, "italic"), width }; })];
+    const rest = [2, 3, 4].map((number) => page(number, [...set(prose(number * 7, 12), 45, 100, 245).runs, ...set(prose(number * 8, 12), 306, 100, 245).runs]));
+    const read = readLayout([page(1, first), ...rest]);
+    expect(read[0]!.blocks.filter((block) => block.kind !== "note").map((block) => block.text)).toEqual(["How long do people remember what they read", "Ada Example and Ben Sample", prose(31, 7), "INTRODUCTION", prose(32, 9)]);
+    expect(read[0]!.blocks.filter((block) => block.kind === "note").map((block) => block.text).join(" ")).toContain("Ben Sample, University of Samples, Elsewhere");
+  });
+
+  test("the names of many authors belong to the title, without the signs for a letter, and dates beside them are notes", () => {
+    const names = Array.from({ length: 30 }, (_, at) => `Ada${at} Example`);
+    const lines = [0, 1, 2, 3, 4].map((line) => names.slice(line * 6, line * 6 + 6).join(", "));
+    const first = [run("How long do people remember", 60, 70, 24, "bold"), ...lines.flatMap((text, at) => [run(`${text},`, 60, 110 + at * 11, 9, "bold"), run("✉", 62 + text.length * 4.5, 107 + at * 11, 9, "signs")]),
+      ...set(prose(33, 9), 60, 200, 460).runs, run("Accepted: 17 June 2020", 60, 420, 10, "bold"), ...set(prose(34, 9), 60, 460, 460).runs];
+    const { blocks } = readLayout([page(1, first), page(2, set(prose(35, 12), 60, 100, 460).runs)])[0]!;
+    const byline = blocks.filter((block) => block.kind === "byline").map((block) => block.text).join(" ");
+    for (const name of names) expect(byline).toContain(name);
+    expect(blocks.some((block) => block.text.includes("✉"))).toBe(false);
+    expect(blocks.find((block) => block.text.startsWith("Accepted"))?.kind).toBe("note");
+  });
+
   test("takes out running heads that stand well inside the page, when every page has them at one height", () => {
     const pages = Array.from({ length: 5 }, (_, at) => page(at + 1, [run("ADA EXAMPLE AND BEN SAMPLE", 200, 98, 7), run(String(at + 1), 60, 98, 7), ...set(prose(80 + at, 6), 60, 114, 460).runs]));
     const read = readLayout(pages);
@@ -475,6 +538,13 @@ describe("the parts of a paper", () => {
     const from = read[0]!.blocks.slice(sections[0]!.block).length + read[1]!.blocks.length + read[2]!.blocks.length;
     expect(held).toHaveLength(from);
     for (const [index] of sections.entries()) for (const { page: on, at } of sectionBlocks(read, sections, index)) expect(sectionAt(sections, on, at)).toBe(index);
+  });
+
+  test("begin with the abstract, also when a page of names comes before it and its heading is small", () => {
+    const names = page(1, [run("How long do people remember what they read", 100, 90, 18, "bold"), run("Ada Example and Ben Sample", 200, 115, 11)]);
+    const small = page(2, [...set("ABSTRACT", 280, 80, 100, { font: "small capitals" }).runs, ...set(prose(41), 60, 100, 400).runs, ...set("1 Introduction", 60, 250, 400, { font: "bold", size: 13 }).runs, ...set(prose(42), 60, 270, 400).runs,
+      ...set("2 Method", 60, 400, 400, { font: "bold", size: 13 }).runs, ...set(prose(43), 60, 420, 400).runs]);
+    expect(readSections(readLayout([names, small])).map(({ title, page: on }) => [title, on])).toEqual([["Abstract", 2], ["Introduction", 2], ["Method", 2]]);
   });
 
   test("are its pages when it has no headings", () => {

@@ -70,9 +70,13 @@ const NUMBERED_ITEM = /^\(?(?:\d{1,2}|[a-z]|[ivx]{1,4})[.)]\s/;
 const ENDS_SENTENCE = /[.?!:;]["”’')\]\d,–-]*$/;
 /** What a journal prints on the first page about the article rather than in it. */
 const IMPRINT = /^(?:citation|(?:academic |reviewing |handling )?editors?|received|accepted|published|copyright|funding|(?:competing|conflicts? of) interests?|abbreviations|data availability(?: statement)?|correspondence|\* ?(?:e-?mail|correspondence|to whom|for correspondence|corresponding)|e-?mail|trial registration|provenance|doi):?\s/i;
+/** The dates and buttons that some journals print beside the title, in the type of a heading. */
+const DATED = /^(?:(?:received|revised|accepted|published(?: online)?):? (?:\d|\p{Lu}\p{Ll}+ \d)|(?:open access|check for updates)$)/iu;
 const JUST_AN_ADDRESS = /^(?:doi:?\s*)?(?:https?:\/\/\S+|10\.\d{4,9}\/\S+)$/i;
 /** Some publishers' fonts give their signs the codes of other letters. */
 const MISCODED = new Map([["þ", "+"], ["¼", "="], ["ð", "("], ["Þ", ")"], ["=", "/"]]);
+/** What more they do in the font that has only the signs. */
+const MISCODED_SIGNS = new Map([...MISCODED, ["½", "["], ["\u008a", "]"], ["f", "{"], ["g", "}"], ["j", "|"]]);
 const MATHS = /[=≤≥<>∑∫∏√∂∞≈∝∼→←×÷±−∈∀∃·⋅∇λσμθαβγδεφψω]/;
 const MATHS_LETTER = /[\u{1d400}-\u{1d7ff}\u210e]/u;
 /** Signs that hold what stands over, under or beside them, and codes for which a file does not say what they look like. */
@@ -127,8 +131,31 @@ function decoded(pages: readonly PageText[]): readonly PageText[] {
   const all = pages.flatMap((page) => page.runs);
   if (all.reduce((sum, run) => sum + (run.text.match(/[¼þ]/g)?.length ?? 0), 0) < 6) return pages;
   const body = commonest(all.map((run) => [run.font, run.text.length] as const));
-  const plain = (run: TextRun): TextRun => run.font === body ? run : { ...run, text: run.text.replace(/[þ¼ðÞ=]/g, (sign) => MISCODED.get(sign)!) };
+  // A font that also has other letters or figures is not one of signs.
+  const signs = new Set(all.filter((run) => /[þ¼ðÞ]/.test(run.text)).map((run) => run.font));
+  for (const run of all) if (/[\p{L}\p{N}]/u.test(run.text.replace(/[þ¼ðÞ½fgj]/g, ""))) signs.delete(run.font);
+  const plain = (run: TextRun): TextRun => run.font === body ? run : { ...run, text: run.text.replace(/[þ¼ðÞ=½fgj\u008a]/g, (sign) => (signs.has(run.font) ? MISCODED_SIGNS : MISCODED).get(sign) ?? sign) };
   return pages.map((page) => ({ ...page, runs: page.runs.map(plain) }));
+}
+
+/** The bar of a root, in fonts that build it from many short ones and give each the letters "ffi". */
+const ROOT_BAR = /^(?:ffi|\ufb03){2,}$/;
+
+/** A root whose sign is stored as "p" and whose bar as "ffiffiffi": its sign, before what stands under it. */
+function rooted(pages: readonly PageText[]): readonly PageText[] {
+  return pages.map((page) => {
+    const bars = page.runs.filter((run) => ROOT_BAR.test(run.text.trim()));
+    if (!bars.length) return page;
+    const runs = page.runs.filter((run) => !bars.includes(run));
+    for (const bar of bars) {
+      const sign = runs.find((run) => run.font === bar.font && run.text.trim() === "p" && near(run.x + run.width, bar.x, 0.3 * run.size) && near(run.y, bar.y, 0.3 * run.size));
+      if (!sign) continue;
+      runs.splice(runs.indexOf(sign), 1);
+      const under = runs.findIndex((run) => run.text.trim() !== "" && run.x > bar.x - 0.3 * bar.size && run.x < bar.x + bar.width && run.y > bar.y - 1 && run.y - bar.y < 1.6 * bar.size);
+      if (under >= 0) runs.splice(under, 0, { ...sign, text: "√", y: runs[under]!.y, size: runs[under]!.size });
+    }
+    return { ...page, runs };
+  });
 }
 
 /** Letters that a formula has from the mathematical alphabets, as the plain letters they are: a screen reader says those, and every font has them. */
@@ -151,14 +178,15 @@ const joined = (letter: string, accent: string) => (({ ı: "i", ȷ: "j" })[lette
 /** "Mu¨ller" and "Popovi´c" with their letters whole again. An accent belongs to the letter it is drawn over: the run after it, or after the letter, begins further back than the last one ended. */
 function accented(pages: readonly PageText[]): readonly PageText[] {
   return pages.map((page) => {
-    if (!page.runs.some(({ text }) => ACCENT_FIRST.test(text) || LETTER_FIRST.test(text) || text.startsWith("~"))) return page;
+    if (!page.runs.some(({ text }) => ACCENT_FIRST.test(text) || LETTER_FIRST.test(text) || text.startsWith("~") || text === "_")) return page;
     const runs: TextRun[] = [];
     for (const run of page.runs) {
       const last = runs.at(-1);
       const size = Math.max(run.size, last?.size ?? 0);
       const back = last ? last.x + last.width - run.x : 0;
       if (last && back < 1.2 * size && Math.abs(run.y - last.y) < 0.6 * size) {
-        const [, before] = ACCENT_FIRST.exec(last.text) ?? [];
+        // A dot over a letter can be stored as "_", which no line has so high.
+        const before = ACCENT_FIRST.exec(last.text)?.[1] ?? (last.text === "_" && run.y - last.y > 0.15 * size ? "˙" : undefined);
         const [own, letter] = /^\p{L}/u.exec(run.text) ? [run.text, String.fromCodePoint(run.text.codePointAt(0)!)] : [];
         if (before && own && back > 0.15 * size) {
           const kept = last.text.slice(0, -1);
@@ -189,6 +217,8 @@ function linesOf(runs: readonly TextRun[]): Line[] {
   const groups: Array<{ runs: TextRun[]; y: number; size: number; right: number }> = [];
   let space = false;
   for (const run of runs) {
+    // The sign for a letter, behind the name of an author to write to.
+    if (run.text.trim() === "✉") continue;
     if (!run.text.trim()) { space ||= run.text !== ""; continue; }
     if (run.size < 1) continue;
     const spaced = space && !run.text.startsWith(" ") ? { ...run, text: ` ${run.text}` } : run;
@@ -439,7 +469,8 @@ function headsEveryColumn(heading: Draft, drafts: readonly Draft[]): boolean {
 
 /** Whether a box in type of its own fills the top or the foot of every column, with the text of the paper below or above it. */
 function readPanel(drafts: readonly Draft[], body: Style): ReadonlySet<Draft> | undefined {
-  const own = (draft: Draft) => draft.lines.some((line) => line.text.length > 24) && !near(sizeOf(draft), body.size, 0.3);
+  // A heading of the text has type of its own as well.
+  const own = (draft: Draft) => words(draft).length > 60 && draft.lines.some((line) => line.text.length > 24) && !near(sizeOf(draft), body.size, 0.3);
   const placed = drafts.filter((draft) => draft.column >= 0);
   const last = Math.max(-Infinity, ...placed.filter(own).map(foot));
   const first = Math.min(Infinity, ...placed.filter(own).map(top));
@@ -529,6 +560,9 @@ function looksLikeHeading(draft: Draft, body: Style): boolean {
   return size > body.size * 1.07 || (size > body.size * 0.94 && draft.lines.every((line) => line.uniform && line.font !== body.font));
 }
 
+/** Whether `draft` is one more paragraph in the type of the one right above it: a box can have type of its own for all its text. */
+const goesOnBelow = (above: Draft | undefined, draft: Draft) => above?.kind === "paragraph" && above.column === draft.column && words(above).length > 120 && styleOf(above.lines.at(-1)!) === styleOf(draft.lines[0]!) && top(draft) - foot(above) < sizeOf(draft);
+
 const styleOf = (line: Line) => `${round(line.size, 0.5)} ${line.font} ${line.text === line.text.toUpperCase() ? "capitals" : ""}`;
 
 /** What the main headings of this paper look like, judged by the ones every paper has. */
@@ -572,6 +606,8 @@ function readFront(sheet: Sheet, body: Style, marked: ReadonlySet<string>): void
   const flow = sheet.drafts.filter((draft) => draft.column !== MARGIN);
   const begins = (draft: Draft) => {
     const text = words(draft);
+    // The names of many authors do too.
+    if ((text.match(/, /g)?.length ?? 0) > text.length / 40 && (text.match(/(?<=\s)\p{Ll}/gu)?.length ?? 0) < text.length / 60) return false;
     // Where many authors work takes up as much room as a paragraph does.
     if (/^1\s*\p{Lu}/u.test(text) && (text.match(/\b(?:Universit|Institut|Department|School|Hospital|Centre|Center|Laborator|College|Foundation|Museum)/g)?.length ?? 0) > 2) return false;
     return MAIN.test(named(text)) || marked.has(letters(text)) || /^(?:abstract|summary)\b/i.test(text)
@@ -980,34 +1016,76 @@ function moveTo(end: "first" | "last", block: Block, blocks: Block[]): void {
   if (end === "first") blocks.unshift(block); else blocks.push(block);
 }
 
+const FULL_STOP = /[.?!:]["”’')\]\d]*$/;
+/** A paragraph that stops in the middle of a sentence. */
+const breaksOff = ({ kind, text }: Block) => kind === "paragraph" && text.length > 120 && !FULL_STOP.test(text) && /[\p{L}\p{N},)\]-]$/u.test(text);
+
+/** Puts the box before `block`, which stands at the top of the page inside the text, behind the section that it interrupts. */
+function moveBox(block: Block, blocks: Block[]): void {
+  const at = blocks.indexOf(block);
+  const box = blocks.slice(0, at);
+  if (!box.some(({ kind }) => kind === "heading")) return;
+  const next = blocks.findIndex(({ kind }, index) => index > at && kind === "heading");
+  const rest = blocks.splice(at, (next < 0 ? blocks.length : next) - at);
+  blocks.unshift(...rest);
+}
+
+/** Whether a paragraph further down begins in the middle of a sentence that nothing before it on this page started. It goes on from the page before, and `block` belongs to a box above it. */
+function restBelow(block: Block, blocks: readonly Block[]): boolean {
+  const own = blocks.slice(blocks.indexOf(block)).filter(({ kind }) => kind === "paragraph");
+  return own.some(({ text }, at) => at > 0 && /^\p{Ll}{2}/u.test(text) && FULL_STOP.test(own[at - 1]!.text));
+}
+
 /** Joins what a column or a figure split. Of what a page split, the two parts come to stand next to each other. */
-function joinParagraphs(pages: PaperPage[], vocabulary: Vocabulary, body: Style): void {
+function joinParagraphs(pages: PaperPage[], vocabulary: Vocabulary, body: Style, sizes: ReadonlyMap<Block, number>): void {
   let open: { block: Block; page: PaperPage } | undefined;
+  /** Paragraphs that broke off, the last one last. A box, or a sentence printed large, may stand between one and its end. */
+  const broken: Array<{ block: Block; page: PaperPage }> = [];
   const across: Array<{ from: PaperPage; last: Block; to: PaperPage; block: Block }> = [];
+  let above: Block | undefined;
   for (const page of pages) {
-    page.blocks = page.blocks.filter((block) => {
+    const all = page.blocks;
+    page.blocks = all.filter((block, at) => {
+      const before = above;
+      const isFirst = all.slice(0, at).every(({ kind }) => APART.has(kind));
+      if (!APART.has(block.kind)) above = block;
       if (block.kind !== "paragraph" && block.kind !== "reference") {
+        // What a formula or a list follows has not lost its end.
+        if (open && open === broken.at(-1) && all[at - 1] === open.block && (block.kind === "equation" || block.kind === "listing" || block.kind === "item")) broken.pop();
         if (block.kind === "heading" || block.kind === "equation" || block.kind === "listing") open = undefined;
         if (block.kind === "item") open = { block, page };
         return true;
       }
-      const last = open?.block;
-      const alike = last?.kind === block.kind || (last?.kind === "item" && block.kind === "paragraph" && /^\p{Ll}/u.test(block.text));
       // A numbered entry is a new one, whatever the entry before it ended with.
-      const running = last && alike && !/[.?!:]["”’')\]\d]*$/.test(last.text) && !(block.kind === "reference" && /^\[?\d{1,3}[\].]/.test(block.text))
-        && (/^[\p{Ll}\d(,–]/u.test(block.text) || /[-‐,]$/.test(last.text) || /\b(?:the|of|and|a|in|to|for|with|by|that|is|are|as|from|et)$/i.test(last.text)
-          // A name can come first in a new column: "larger than those at", "Laetoli".
-          || (last.text.length > 120 && block.kind === "paragraph" && /[\p{L}\p{N}]$/u.test(last.text) && (open!.page !== page || block.box.y < last.box.y + last.box.height - body.size)));
-      if (running && open!.page === page) {
+      const goesOn = (one: typeof open) => {
+        const last = one?.block;
+        const alike = last?.kind === block.kind || (last?.kind === "item" && block.kind === "paragraph" && /^\p{Ll}/u.test(block.text));
+        return last && alike && !FULL_STOP.test(last.text) && !(block.kind === "reference" && /^\[?\d{1,3}[\].]/.test(block.text))
+          && (/^[\p{Ll}\d(,–]/u.test(block.text) || /[-‐,&]$/.test(last.text) || /\b(?:the|of|and|a|in|to|for|with|by|that|is|are|as|from|et)$/i.test(last.text)
+            // A name can come first in a new column: "larger than those at", "Laetoli".
+            || (last.text.length > 120 && block.kind === "paragraph" && near(sizes.get(last)!, sizes.get(block)!, 0.07 * body.size) && !(one!.page !== page && restBelow(block, page.blocks)) && /[\p{L}\p{N}]$/u.test(last.text) && (one!.page !== page || block.box.y < last.box.y + last.box.height - body.size)));
+      };
+      let running = goesOn(open);
+      // The end of a sentence that broke off further back. It begins in the middle, and what stands before it is complete.
+      const stopped = broken.at(-1);
+      if (!running && stopped && block.kind === "paragraph" && /^\p{Ll}{2}/u.test(block.text) && (isFirst || (before?.kind === "paragraph" && FULL_STOP.test(before.text))) && page.number - stopped.page.number < (isFirst ? 3 : 2)) {
+        open = stopped;
+        running = true;
+      }
+      if (running && open === stopped) broken.pop();
+      const last = open?.block;
+      if (running && last && open!.page === page) {
         append(last, block, vocabulary);
         if (block.formulas) last.formulas = [...(last.formulas ?? []), ...block.formulas];
+        if (breaksOff(last)) broken.push(open!);
         return false;
       }
-      if (running) {
+      if (running && last) {
         block.continues = true;
         across.push({ from: open!.page, last, to: page, block });
       }
       open = { block, page };
+      if (breaksOff(block)) broken.push(open);
       return true;
     });
   }
@@ -1015,6 +1093,7 @@ function joinParagraphs(pages: PaperPage[], vocabulary: Vocabulary, body: Style)
     if (block.kind !== "reference") finishWord(last, block, vocabulary);
     moveTo("last", last, from.blocks);
     moveTo("first", block, to.blocks);
+    moveBox(block, to.blocks);
   }
 }
 
@@ -1028,7 +1107,7 @@ function levelled(bookmarks: readonly Bookmark[]): readonly Bookmark[] {
 
 /** Reads a whole document: what is a heading on one page depends on what ordinary text looks like on the others. */
 export function readLayout(pages: readonly PageText[], contents: readonly Bookmark[] = []): PaperPage[] {
-  const read = mended(decoded(accented(plainLetters(pages)))).map((page) => ({ page, lines: linesOf(page.runs) }));
+  const read = mended(rooted(decoded(accented(plainLetters(pages))))).map((page) => ({ page, lines: linesOf(page.runs) }));
   const every = read.flatMap(({ lines }) => lines);
   if (every.length === 0) return pages.map(({ number, width, height }) => ({ number, width, height, blocks: [] }));
 
@@ -1047,7 +1126,9 @@ export function readLayout(pages: readonly PageText[], contents: readonly Bookma
     const usual = sides[page.number % 2]!.length ? sides[page.number % 2]! : sides[1 - page.number % 2]!;
     // A page can fill a column with small print alone. It is a column all the same.
     const missed = lines.filter((line) => line.text.length > 24 && columnOf(line, own) === MARGIN && columnOf(line, usual) >= 0).length;
-    return { page, lines, columns: own.length && (own.length >= usual.length || missed < 6) ? own : usual };
+    // The first page of some journals is set wide, across where the columns are, with editors and dates in small type beside it.
+    const wide = page.number === 1 && own.length === 1 && columnOf({ x: own[0]!.left, right: own[0]!.right } as Line, usual) === ACROSS && own[0]!.left > usual[0]!.left + 4 * body.size;
+    return { page, lines, columns: own.length && (own.length >= usual.length || missed < 6 || wide) ? own : usual };
   });
   for (const { lines, columns } of laid) readWraps(lines, columns, body);
   const steps: Array<readonly [number, number]> = [];
@@ -1086,6 +1167,7 @@ export function readLayout(pages: readonly PageText[], contents: readonly Bookma
   const frameOf = (page: number): Frame => ({ marked: new Set(marks.get(page)?.keys()), ceiling });
   for (const sheet of sheets) readCaptions(sheet, body);
   const usual = tableSide(sheets, body, frameOf);
+  const sizes = new Map<Block, number>();
   const out = sheets.map((sheet): PaperPage => {
     const { page } = sheet;
     const pictures = readPictures(sheet, body, frameOf(page.number), usual);
@@ -1094,6 +1176,7 @@ export function readLayout(pages: readonly PageText[], contents: readonly Bookma
     const bounds = new Map(sheet.drafts.filter((draft) => draft.kind === "equation").map((draft) => [draft, roomOf(draft, sheet, pictures)] as const));
     const blocks: Block[] = [];
     const queue = [...sheet.drafts];
+    let said: Draft | undefined;
     while (queue.length) {
       const draft = queue.shift()!;
       // A list without a heading has no other end than its last number.
@@ -1122,11 +1205,13 @@ export function readLayout(pages: readonly PageText[], contents: readonly Bookma
         continue;
       }
       const text = words(draft);
+      const prior = said;
+      said = draft;
       const mark = marks.get(page.number)?.get(letters(text));
       if (!draft.kind) {
         const small = Math.max(sizeOf(draft), ...draft.lines.map((line) => line.tallest ?? 0)) < body.size * 0.93 && (top(draft) > lowest || top(draft) > page.height * 0.75) && !isGrid(draft) && !(inMethods && text.length > 70 && wording(text).share > 0.36);
-        if (draft.column === MARGIN || JUST_AN_ADDRESS.test(text) || (page.number === 1 && !near(sizeOf(draft), body.size, 0.3) && IMPRINT.test(text))) draft.kind = "note";
-        else if (mark || (looksLikeHeading(draft, body) && (!inReferences || MAIN.test(named(text)) || styleOf(draft.lines[0]!) === main.style))) {
+        if (draft.column === MARGIN || JUST_AN_ADDRESS.test(text) || (page.number === 1 && !near(sizeOf(draft), body.size, 0.3) && IMPRINT.test(text)) || (page.number === 1 && text.length < 60 && DATED.test(text))) draft.kind = "note";
+        else if (mark || (looksLikeHeading(draft, body) && !goesOnBelow(prior, draft) && (!inReferences || MAIN.test(named(text)) || styleOf(draft.lines[0]!) === main.style))) {
           draft.kind = "heading";
           draft.level = mark ? Math.min(3, Math.max(1, mark.depth)) as 1 | 2 | 3 : headingLevel(draft, main);
           inReferences = REFERENCES.test(named(text));
@@ -1141,6 +1226,7 @@ export function readLayout(pages: readonly PageText[], contents: readonly Bookma
         if (next > 0) queue.unshift({ ...draft, lines: draft.lines.splice(next) });
       }
       const block: Block = { kind: draft.kind, ...written(draft.lines, vocabulary), box: bounds.get(draft) ?? boxOf(draft), ...(draft.level ? { level: draft.level } : {}), ...(draft.label ? { label: draft.label } : {}) };
+      sizes.set(block, sizeOf(draft));
       const formulas = ["paragraph", "item", "caption", "note"].includes(draft.kind) ? formulasOf(draft, sheet.columns) : [];
       if (formulas.length) block.formulas = formulas;
       const picture = pictures.find((entry) => entry.caption === draft);
@@ -1149,7 +1235,7 @@ export function readLayout(pages: readonly PageText[], contents: readonly Bookma
     }
     return { number: page.number, width: page.width, height: page.height, ...(page.turned ? { turned: page.turned } : {}), blocks };
   });
-  joinParagraphs(out, vocabulary, body);
+  joinParagraphs(out, vocabulary, body, sizes);
   // A page that could not be read is still there to be seen. When that is all of them, the file is a scan.
   const unread = out.filter((page) => page.blocks.every((block) => block.kind === "note") && page.blocks.reduce((sum, block) => sum + block.text.length, 0) < 200);
   if (unread.length < out.length) for (const { blocks, width, height } of unread) blocks.unshift({ kind: "figure", text: "", box: { x: 0, y: 0, width, height } });
