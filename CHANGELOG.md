@@ -64,6 +64,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A chat about a repository or a paper says so in your list of chats, and opens beside it.
 - Such a chat still opens beside its repository when it comes back from a file you exported.
+- Decks that you export for Anki open in Anki again. Current versions refused the file. Line breaks, code and signs such as < come through, and a card is due there on the same day as here.
 - The landing page opens a repository or a paper from its address, and lets you look around Flask before you do.
 - New guides for codebases, papers, films, games, the workshop, sounds and the terminal at docs.keating.help, and new pages for developers at dev.keating.help.
 - New desktop apps are being built in `desktop/rust` and `desktop/blood`. Neither is released.

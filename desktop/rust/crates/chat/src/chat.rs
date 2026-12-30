@@ -11,7 +11,7 @@ use gpui::{
     prelude::*,
     px,
 };
-use keating_activities::{Act, Activity, Known};
+use keating_activities::{Act, Activity, Ask, Known};
 use keating_contracts::{
     message::Message,
     model::{Model, ThinkingLevel},
@@ -105,7 +105,7 @@ enum Held {
     },
     View {
         activity: Entity<Activity>,
-        _hearing: [Subscription; 2],
+        _hearing: [Subscription; 3],
     },
 }
 
@@ -230,6 +230,14 @@ impl Chat {
         let quotes = about.into_iter().filter_map(|quote| Some(quote.within_limits()?.quote)).collect();
         let turn = QuotedTurn { quotes, question: words.to_owned() };
         self.take(Request::Send(turn.write()), window, cx);
+    }
+
+    /// Puts words into the field. The learner reads them first, and sends them.
+    pub fn propose(&mut self, words: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.composer.update(cx, |composer, cx| {
+            composer.give_back(words, window, cx);
+            composer.focus(window, cx);
+        });
     }
 
     /// Takes a passage or some lines along with the message that the learner writes next.
@@ -523,7 +531,10 @@ impl Chat {
                     .ok();
             }
         });
-        self.exercises.insert(id, Held::View { activity: activity.clone(), _hearing: [acting, hearing] });
+        let asking = cx.subscribe_in(&activity, window, |chat, _, ask: &Ask, window, cx| {
+            chat.propose(&ask.0, window, cx);
+        });
+        self.exercises.insert(id, Held::View { activity: activity.clone(), _hearing: [acting, hearing, asking] });
         activity.into_any_element()
     }
 

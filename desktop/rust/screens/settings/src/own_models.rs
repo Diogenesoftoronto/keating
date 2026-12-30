@@ -125,7 +125,7 @@ fn providers(cx: &gpui::App) -> Vec<(String, String)> {
     let connected = cx.keating().connected.clone().unwrap_or_default();
     let servers = connected.servers.iter().map(|(name, _)| (name.clone(), name.clone()));
     let (with_key, others): (Vec<_>, Vec<_>) =
-        known::providers().iter().partition(|provider| connected.keys.contains(&provider.id));
+        known::providers().into_iter().partition(|provider| connected.keys.contains(&provider.id));
     let known = with_key.into_iter().chain(others).map(|provider| (provider.id.clone(), provider.name.clone()));
     servers.chain(known).collect()
 }
@@ -134,7 +134,7 @@ fn providers(cx: &gpui::App) -> Vec<(String, String)> {
 fn usual_api(provider: &str, cx: &gpui::App) -> String {
     let connected = cx.keating().connected.as_ref();
     let server = connected.and_then(|connected| connected.servers.iter().find(|(name, _)| name == provider));
-    let models = server.map_or_else(|| known::of(provider), |(_, models)| &models[..]);
+    let models = server.map_or_else(|| known::of(provider), |(_, models)| models.clone().into());
     match models.first().map(|model| model.api()) {
         Some("google-generative-ai") => "google".to_owned(),
         Some(api) if APIS.iter().any(|(known, _)| *known == api) => api.to_owned(),

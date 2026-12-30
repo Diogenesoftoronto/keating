@@ -1,7 +1,10 @@
 //! A learner signs in to Not Organic, learns there and signs out, against a
 //! strict one on this computer.
 
-use std::{sync::Arc, time::Duration};
+use std::{
+    sync::{Arc, LazyLock},
+    time::Duration,
+};
 
 use keating_contracts::{
     message::Message,
@@ -90,13 +93,11 @@ fn step(model: &Model) -> Step {
     }
 }
 
-fn model(id: &str) -> &'static Model {
+fn model(id: &str) -> Model {
     models::find(&format!("notorganic/{id}")).unwrap()
 }
 
-fn luna() -> &'static Model {
-    model("gpt-6-luna")
-}
+static LUNA: LazyLock<Model> = LazyLock::new(|| model("gpt-6-luna"));
 
 fn words(message: &Message) -> String {
     assert_eq!(message.error(), None);
@@ -111,14 +112,14 @@ async fn a_learner_signs_in_and_learns() {
     let learner = Learner::new(answers).await;
     assert!(!learner.account.is_signed_in().await);
     assert_eq!(learner.account.name().await, None);
-    assert_eq!(learner.account.models().await, [luna().clone()]);
+    assert!(learner.account.models().await.iter().eq([&*LUNA]));
 
     learner.sign_in(None).await.unwrap();
     assert!(learner.account.is_signed_in().await);
     assert_eq!(learner.account.name().await.as_deref(), Some("Robin"));
     let offered = learner.account.models().await;
     assert_eq!(offered.iter().map(Model::id).collect::<Vec<_>>(), ["gpt-6-luna", "inkling-2-small"]);
-    assert_eq!(models::first_choice(|_| true), Some(luna()));
+    assert_eq!(models::first_choice(|_| true), Some(LUNA.clone()));
 
     // Luna always thinks a little, and then it takes no temperature.
     assert_eq!(words(&learner.ask(&offered[0]).await), "Follow the moon.");
@@ -130,7 +131,7 @@ async fn a_learner_signs_in_and_learns() {
     assert_eq!(words(&learner.ask(&offered[1]).await), "Slowly.");
     let asked = learner.server.requests().pop().unwrap();
     assert_eq!((asked.path.as_str(), &asked.body["temperature"]), ("/v1/chat/completions", &0.7.into()));
-    assert_eq!(words(&learner.ask(model("flint")).await), "Yes.");
+    assert_eq!(words(&learner.ask(&model("flint")).await), "Yes.");
     assert_eq!(learner.server.requests().pop().unwrap().body["temperature"], 0.0);
 }
 
@@ -227,7 +228,7 @@ async fn access_is_renewed_once_for_everybody() {
     learner.server.lasts(1);
     learner.sign_in(None).await.unwrap();
     learner.server.lasts(300);
-    let answers = tokio::join!(learner.ask(luna()), learner.ask(luna()), learner.ask(luna()));
+    let answers = tokio::join!(learner.ask(&LUNA), learner.ask(&LUNA), learner.ask(&LUNA));
     for answer in [answers.0, answers.1, answers.2] {
         assert!(!words(&answer).is_empty());
     }
@@ -242,10 +243,10 @@ async fn stopping_an_answer_does_not_lose_a_new_token() {
     learner.server.lasts(300);
     learner.server.slowly(Duration::from_millis(200));
     let before = learner.saved().await;
-    assert!(timeout(Duration::from_millis(100), learner.ask(luna())).await.is_err());
+    assert!(timeout(Duration::from_millis(100), learner.ask(&LUNA)).await.is_err());
     assert_eq!((learner.count(RENEW), learner.saved().await), (1, before.clone()));
     // The token before it is used up by now, and nobody could have saved the new one but the renewal itself.
-    assert_eq!(words(&learner.ask(luna()).await), "The moon.");
+    assert_eq!(words(&learner.ask(&LUNA).await), "The moon.");
     assert_eq!(learner.count(RENEW), 1);
     assert_ne!(learner.saved().await, before);
 }
@@ -256,7 +257,7 @@ async fn signing_out_counts_more_than_a_renewal() {
     learner.server.lasts(1);
     learner.sign_in(None).await.unwrap();
     learner.server.slowly(Duration::from_millis(100));
-    let (answer, ()) = tokio::join!(learner.ask(luna()), async {
+    let (answer, ()) = tokio::join!(learner.ask(&LUNA), async {
         sleep(Duration::from_millis(50)).await;
         learner.account.sign_out().await.unwrap();
     });
@@ -272,7 +273,7 @@ async fn signing_out_ends_the_session_there_too() {
     assert!(!learner.account.is_signed_in().await);
     assert_eq!((learner.server.sessions(), learner.saved().await.as_str()), (0, ""));
 
-    let answer = learner.ask(luna()).await;
+    let answer = learner.ask(&LUNA).await;
     assert_eq!(learner.count("/v1/responses"), 0);
     let trouble = Trouble::of_answer(&answer).unwrap();
     assert_eq!((trouble.kind, trouble.title), (Kind::SignIn, "You are not signed in"));
@@ -285,13 +286,13 @@ async fn signing_out_ends_the_session_there_too() {
 async fn a_session_that_ended_there_ends_here() {
     let learner = Learner::signed_in([]).await;
     learner.server.end_sessions();
-    let trouble = Trouble::of_answer(&learner.ask(luna()).await).unwrap();
+    let trouble = Trouble::of_answer(&learner.ask(&LUNA).await).unwrap();
     assert_eq!((trouble.kind, trouble.title), (Kind::SignIn, "Let’s reconnect"));
 
     learner.server.lasts(1);
     learner.sign_in(None).await.unwrap();
     learner.server.end_sessions();
-    let trouble = Trouble::of_answer(&learner.ask(luna()).await).unwrap();
+    let trouble = Trouble::of_answer(&learner.ask(&LUNA).await).unwrap();
     assert_eq!((trouble.kind, trouble.title), (Kind::SignIn, "You are not signed in"));
     assert!(!learner.account.is_signed_in().await);
 }
@@ -304,20 +305,20 @@ fn refusal(status: u16, code: &str) -> Reply {
 #[tokio::test]
 async fn an_empty_wallet_keeps_the_session() {
     let learner = Learner::signed_in([refusal(402, "insufficient_funds"), Reply::text("Now it works.")]).await;
-    let answer = learner.ask(luna()).await;
+    let answer = learner.ask(&LUNA).await;
     assert!(!answer.error().unwrap().contains("secret details"));
     let trouble = Trouble::of_answer(&answer).unwrap();
     assert_eq!((trouble.kind, trouble.title), (Kind::Wallet, "Not Organic wallet needs attention"));
     let words = "Your Not Organic wallet doesn’t have enough credit to continue. Support reference sup_7.";
     assert_eq!((trouble.description.as_ref(), trouble.recovery.as_ref()), (words, ""));
     assert!(trouble.is_worth_a_retry() && learner.count("/v1/responses") == 1);
-    assert_eq!(self::words(&learner.ask(luna()).await), "Now it works.");
+    assert_eq!(self::words(&learner.ask(&LUNA).await), "Now it works.");
 }
 
 #[tokio::test]
 async fn an_unconfirmed_email_ends_the_session() {
     let learner = Learner::signed_in([refusal(403, "email_not_verified")]).await;
-    let trouble = Trouble::of_answer(&learner.ask(luna()).await).unwrap();
+    let trouble = Trouble::of_answer(&learner.ask(&LUNA).await).unwrap();
     assert_eq!((trouble.kind, trouble.title), (Kind::SignIn, "Confirm your email to get started."));
     assert!(trouble.description.starts_with("Follow the confirmation link"));
     assert!(!learner.account.is_signed_in().await);
@@ -326,7 +327,7 @@ async fn an_unconfirmed_email_ends_the_session() {
 #[tokio::test]
 async fn a_second_try_is_the_same_request() {
     let learner = Learner::signed_in([refusal(503, "provider_unavailable"), Reply::text("The moon.")]).await;
-    assert_eq!(words(&learner.ask(luna()).await), "The moon.");
+    assert_eq!(words(&learner.ask(&LUNA).await), "The moon.");
     let requests = learner.server.requests();
     let [first, second] = &requests[requests.len() - 2..] else { panic!("there are two") };
     assert_eq!(first.headers["idempotency-key"], second.headers["idempotency-key"]);
@@ -336,7 +337,7 @@ async fn a_second_try_is_the_same_request() {
 #[tokio::test]
 async fn the_token_goes_to_not_organic_whatever_a_lesson_says() {
     let learner = Learner::signed_in([Reply::text("The moon.")]).await;
-    let mut model = luna().clone();
+    let mut model = LUNA.clone();
     model.set("baseUrl", "http://127.0.0.1:1/v1");
     assert_eq!(words(&learner.ask(&model).await), "The moon.");
 }

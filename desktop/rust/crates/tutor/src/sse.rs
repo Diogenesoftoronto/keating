@@ -7,7 +7,14 @@ pub struct Event {
     pub data: String,
 }
 
-/// Puts events together from bytes that may be cut anywhere.
+/// Puts the events of a response together from bytes that may be cut anywhere.
+pub trait Decode: Send {
+    fn feed(&mut self, bytes: &[u8]) -> Vec<Event>;
+
+    /// What was left when the response ended.
+    fn rest(&mut self) -> Option<Event>;
+}
+
 #[derive(Default)]
 pub struct Decoder {
     line: Vec<u8>,
@@ -17,8 +24,8 @@ pub struct Decoder {
     data: Option<String>,
 }
 
-impl Decoder {
-    pub fn feed(&mut self, bytes: &[u8]) -> Vec<Event> {
+impl Decode for Decoder {
+    fn feed(&mut self, bytes: &[u8]) -> Vec<Event> {
         let mut events = Vec::new();
         for byte in bytes {
             match byte {
@@ -31,11 +38,12 @@ impl Decoder {
         events
     }
 
-    /// What was left when the stream ended without an empty line.
-    pub fn rest(&mut self) -> Option<Event> {
+    fn rest(&mut self) -> Option<Event> {
         self.end_line().or_else(|| self.end_event())
     }
+}
 
+impl Decoder {
     fn end_line(&mut self) -> Option<Event> {
         let line = std::mem::take(&mut self.line);
         if line.is_empty() {

@@ -16,6 +16,7 @@ driver = ["gpui/driver"]
 
 [dependencies]
 gpui.workspace = true
+keating-contracts.workspace = true
 ratex-katex-fonts = "0.1.16"
 ratex-layout = "0.1.16"
 ratex-parser = "0.1.16"

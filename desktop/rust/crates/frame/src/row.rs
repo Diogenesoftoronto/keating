@@ -62,13 +62,21 @@ impl Deed {
         let text = |value: &Value| SharedString::from(value.as_str().unwrap_or_default().to_owned());
         let items = review["items"].as_array().into_iter().flatten();
         let items = items.map(|item| (text(&item["label"]), text(&item["value"])));
+        let is_answer =
+            response["kind"] == "question" || response["payload"]["action"]["type"] == "submit-question-group";
         Self {
             title: text(&review["title"]),
             summary: text(&review["summary"]),
-            // One line of a quiz tells the tutor which tool to use. The learner has no use for it.
-            items: items.filter(|(_, value)| !value.starts_with("Call grade_quiz")).collect(),
-            is_answer: response["kind"] == "question"
-                || response["payload"]["action"]["type"] == "submit-question-group",
+            items: items.filter(|(label, value)| is_answer || is_for_learner(label, value)).collect(),
+            is_answer,
         }
     }
+}
+
+/// Whether the learner has a use for this part of what they did. One line of a quiz tells the tutor which tool to
+/// use. And of a deed for which there are no better words, the message lists every field with its inner name, where
+/// the summary says the same.
+fn is_for_learner(label: &str, value: &str) -> bool {
+    let is_inner = label == "Type" || label.ends_with(" Id") || label.ends_with(" Ids");
+    !is_inner && !matches!(value, "true" | "false") && !value.starts_with("Call grade_quiz")
 }

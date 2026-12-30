@@ -91,7 +91,7 @@ fn open() -> Result<()> {
     let store = Store::open(plan, keyring);
     let workspace = Arc::new(Workspace::open(&data.path().join("workspace"), environment::own())?);
     drop(guard);
-    let services = Services { workspace: Some(workspace.clone()), ..Services::new(&store)? };
+    let services = Services { workspace: Some(workspace.clone()), ..Services::new(&store, &data)? };
     let handle = runtime.handle().clone();
     let closing = store.clone();
     let last = Arc::new(OnceLock::new());

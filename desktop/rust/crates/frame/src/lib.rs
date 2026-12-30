@@ -20,6 +20,7 @@
 //! `cx.keating().store`, waits with [`work`], and draws with `keating_kit`.
 //! `keating_frame::stage` opens it in a test, without a window.
 
+pub mod bookmarks;
 mod browse;
 mod chosen;
 mod clock;

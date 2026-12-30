@@ -2,8 +2,9 @@
 
 use std::sync::Arc;
 
-use gpui::App;
+use gpui::{App, AsyncApp, Task};
 use keating_contracts::model::{Model, ThinkingLevel};
+use keating_core::failure::Result;
 use keating_store::providers::Provider;
 use keating_tutor::{
     conversation::Desk,
@@ -13,7 +14,7 @@ use keating_tutor::{
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-use crate::{ActiveKeating as _, Connected, Subject, clock};
+use crate::{ActiveKeating as _, Connected, Subject, clock, work};
 
 const PREFERENCES: &str = keating_tutor::network::MODEL_PREFERENCES;
 /// The web app remembers so many.
@@ -68,7 +69,8 @@ impl OwnModel {
     fn model(&self, connected: &Connected) -> Option<Model> {
         let api = if self.api == "google" { "google-generative-ai" } else { &self.api };
         let siblings = connected.servers.iter().find(|(name, _)| *name == self.provider).map(|(_, models)| &models[..]);
-        let siblings = siblings.unwrap_or_else(|| models::of(&self.provider));
+        let of_provider = models::of(&self.provider);
+        let siblings = siblings.unwrap_or(&of_provider);
         let address = self.base_url.as_deref().filter(|address| !address.is_empty()).or_else(|| {
             let same = siblings.iter().find(|model| model.api() == api).or(siblings.first())?;
             Some(same.base_url())
@@ -125,12 +127,12 @@ fn find_in(key: &str, preferences: &Preferences, cx: &App) -> Option<Model> {
     let here = |models: &[Model]| models.iter().find(|model| model.id() == id).cloned();
     if provider == notorganic::ID {
         // Until Not Organic has said which models there are, the usual ones can be asked.
-        return here(connected.account.as_ref()?).or_else(|| here(models::of(provider)));
+        return here(connected.account.as_ref()?).or_else(|| here(&models::of(provider)));
     }
     let server = connected.servers.iter().find(|(name, _)| name == provider);
     let known = match server {
         Some((_, models)) => here(models),
-        None if connected.keys.contains(provider) => here(models::of(provider)),
+        None if connected.keys.contains(provider) => here(&models::of(provider)),
         None => return None,
     };
     known.or_else(|| {
@@ -173,7 +175,7 @@ pub fn chosen(cx: &App) -> Option<(Model, ThinkingLevel)> {
     known.or_else(|| {
         let connected = cx.keating().connected.as_ref()?;
         let account = connected.account.as_ref().and_then(|models| models.first().cloned());
-        let with_key = || models::first_choice(|provider| connected.keys.contains(provider)).cloned();
+        let with_key = || models::first_choice(|provider| connected.keys.contains(provider));
         let on_server = || connected.servers.iter().find_map(|(_, models)| models.first().cloned());
         Some((account.or_else(with_key).or_else(on_server)?, usual))
     })
@@ -184,7 +186,8 @@ pub fn offered(cx: &App) -> Vec<(String, Vec<Model>)> {
     let Some(connected) = &cx.keating().connected else { return Vec::new() };
     let preferences = preferences(cx);
     let account = connected.account.iter().map(|models| (notorganic::ID, notorganic::NAME, &models[..]));
-    let with_key = models::providers().iter().filter(|provider| connected.keys.contains(&provider.id));
+    let providers = models::providers();
+    let with_key = providers.iter().filter(|provider| connected.keys.contains(&provider.id));
     let with_key = with_key.map(|provider| (provider.id.as_str(), provider.name.as_str(), provider.models()));
     let servers = connected.servers.iter().map(|(name, models)| (name.as_str(), name.as_str(), &models[..]));
     let all = account.chain(with_key).chain(servers);
@@ -198,6 +201,19 @@ pub fn offered(cx: &App) -> Vec<(String, Vec<Model>)> {
         })
         .filter(|(_, models): &(String, Vec<Model>)| !models.is_empty())
         .collect()
+}
+
+/// Asks models.dev for new models, and draws again when there are some. It asks at most once an hour, unless `force`
+/// says that the learner wants to know now. When nobody answers, the list stays as it is.
+pub fn refresh(force: bool, cx: &mut App) -> Task<Result<()>> {
+    let Some(news) = cx.keating().news.clone() else { return Task::ready(Ok(())) };
+    let asking = work(async move { news.refresh(force).await }, cx);
+    cx.spawn(async move |cx: &mut AsyncApp| {
+        if asking.await? {
+            cx.update(|cx| cx.refresh_windows());
+        }
+        Ok(())
+    })
 }
 
 /// Remembers a choice, so that the next lesson begins with it.

@@ -1,6 +1,6 @@
 //! Who can answer: the providers with their keys, the learner's own servers, and models they added by hand.
 
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::Arc};
 
 use gpui::{
     AnyElement, AnyView, App, Context, Entity, IntoElement, Render, SharedString, Task, WeakEntity, Window,
@@ -38,12 +38,12 @@ enum Trial {
 pub(crate) struct Providers {
     find: Entity<InputState>,
     /// The provider whose key can be changed now.
-    open: Option<&'static Provider>,
+    open: Option<Arc<Provider>>,
     are_models_open: bool,
     key: Entity<InputState>,
     saving: Option<Task<()>>,
     problem: Option<SharedString>,
-    trials: HashMap<&'static str, Trial>,
+    trials: HashMap<String, Trial>,
     is_removing: bool,
     /// Whether keys are still there after a restart. Nothing until it is known.
     are_keys_kept: Option<bool>,
@@ -91,11 +91,11 @@ impl Providers {
         }
     }
 
-    fn manage(&mut self, provider: &'static Provider, window: &mut Window, cx: &mut Context<Self>) {
-        let is_open = self.open.is_some_and(|open| open.id == provider.id);
-        self.open = (!is_open).then_some(provider);
+    fn manage(&mut self, provider: Arc<Provider>, window: &mut Window, cx: &mut Context<Self>) {
+        let is_open = self.open.as_ref().is_some_and(|open| open.id == provider.id);
+        self.open = (!is_open).then(|| provider.clone());
         (self.problem, self.are_models_open) = (None, false);
-        let is_saved = has_key(provider, cx);
+        let is_saved = has_key(&provider, cx);
         let placeholder = if is_saved {
             "A key is saved. Paste another to replace it.".to_owned()
         } else {
@@ -115,7 +115,7 @@ impl Providers {
     }
 
     fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(provider) = self.open else { return };
+        let Some(provider) = self.open.clone() else { return };
         let key = self.key.read(cx).value().trim().to_owned();
         if key.is_empty() || self.saving.is_some() {
             return;
@@ -147,13 +147,14 @@ impl Providers {
         cx.notify();
     }
 
-    fn check(&mut self, provider: &'static Provider, cx: &mut Context<Self>) {
+    fn check(&mut self, provider: Arc<Provider>, cx: &mut Context<Self>) {
+        let id = provider.id.clone();
         let checking = keys::check(&provider.id, cx);
         let checking = cx.spawn(async move |this: WeakEntity<Self>, cx| {
             let result = checking.await;
             this.update(cx, |page, cx| {
                 match result {
-                    Ok(check) => drop(page.trials.insert(&provider.id, Trial::Done(check))),
+                    Ok(check) => drop(page.trials.insert(provider.id.clone(), Trial::Done(check))),
                     Err(failure) => {
                         page.trials.remove(provider.id.as_str());
                         page.problem = Some(in_words(failure, "The key could not be checked. Try again."));
@@ -163,11 +164,11 @@ impl Providers {
             })
             .ok();
         });
-        self.trials.insert(&provider.id, Trial::Running(checking));
+        self.trials.insert(id, Trial::Running(checking));
         cx.notify();
     }
 
-    fn remove(&mut self, provider: &'static Provider, cx: &mut Context<Self>) {
+    fn remove(&mut self, provider: Arc<Provider>, cx: &mut Context<Self>) {
         self.trials.remove(provider.id.as_str());
         let removing = keys::disconnect(&provider.id, cx);
         self.saving = Some(cx.spawn(async move |this: WeakEntity<Self>, cx| {
@@ -197,20 +198,18 @@ impl Providers {
         }
     }
 
-    fn provider(
-        &self,
-        provider: &'static Provider,
-        matches: Vec<&'static Model>,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let is_open = self.open.is_some_and(|open| open.id == provider.id);
+    fn provider(&self, provider: Arc<Provider>, matches: Vec<&Model>, cx: &mut Context<Self>) -> AnyElement {
+        let is_open = self.open.as_ref().is_some_and(|open| open.id == provider.id);
         let count = provider.models().len();
-        let (dot, state) = self.status(provider, cx);
+        let (dot, state) = self.status(&provider, cx);
         let manage = button("manage", "Manage")
             .ghost()
             .expanded(is_open)
             .named(format!("Manage {}, {state}", provider.name))
-            .on_click(cx.listener(move |page, _, window, cx| page.manage(provider, window, cx)));
+            .on_click(cx.listener({
+                let provider = provider.clone();
+                move |page, _, window, cx| page.manage(provider.clone(), window, cx)
+            }));
         let about = format!("{count} model{}", if count == 1 { "" } else { "s" });
         let line = entry(
             Glyph::Server,
@@ -226,13 +225,8 @@ impl Providers {
             .into_any_element()
     }
 
-    fn editor(
-        &self,
-        provider: &'static Provider,
-        matches: Vec<&'static Model>,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        let has_key = has_key(provider, cx);
+    fn editor(&self, provider: Arc<Provider>, matches: Vec<&Model>, cx: &mut Context<Self>) -> impl IntoElement {
+        let has_key = has_key(&provider, cx);
         let is_busy = self.saving.is_some();
         let is_checking = matches!(self.trials.get(provider.id.as_str()), Some(Trial::Running(_)));
         let nothing_written = self.key.read(cx).value().trim().is_empty();
@@ -260,7 +254,10 @@ impl Providers {
                 button("check-key", if is_checking { "Checking" } else { "Check key" })
                     .line()
                     .disabled(is_checking || is_busy)
-                    .on_click(cx.listener(move |page, _, _, cx| page.check(provider, cx)))
+                    .on_click(cx.listener({
+                        let provider = provider.clone();
+                        move |page, _, _, cx| page.check(provider.clone(), cx)
+                    }))
                     .into_any_element(),
             );
             buttons.push(
@@ -279,7 +276,10 @@ impl Providers {
             button("key-page", "Get a key")
                 .ghost()
                 .after(Glyph::Ext)
-                .on_click(move |_, _, cx| browse(&provider.key_page, cx))
+                .on_click({
+                    let page = provider.key_page.clone();
+                    move |_, _, cx| browse(&page, cx)
+                })
                 .into_any_element(),
         );
         let catalogue = models_list(
@@ -367,8 +367,8 @@ fn has_key(provider: &Provider, cx: &App) -> bool {
 }
 
 /// The providers in the order of the web app: those that can answer first, then the best known, then by name.
-fn in_order(cx: &App) -> Vec<&'static Provider> {
-    let mut all: Vec<_> = keating_tutor::models::providers().iter().collect();
+fn in_order(cx: &App) -> Vec<Arc<Provider>> {
+    let mut all = keating_tutor::models::providers();
     let rank = |provider: &Provider| FIRST.iter().position(|id| *id == provider.id).unwrap_or(FIRST.len());
     all.sort_by_key(|provider| (!has_key(provider, cx), rank(provider), provider.name.to_lowercase()));
     all
@@ -402,12 +402,13 @@ impl Render for Providers {
             )
             .into_any_element()
         });
-        let found = in_order(cx).into_iter().filter_map(|provider| {
+        let all = in_order(cx);
+        let found = all.iter().filter_map(|provider| {
             let is_whole = is_named(&provider.name) || is_named(&provider.id);
             let models = provider.models().iter();
             let matches: Vec<_> =
                 models.filter(|model| is_whole || is_named(&format!("{} {}", model.name(), model.id()))).collect();
-            (is_whole || !matches.is_empty()).then_some((provider, matches))
+            (is_whole || !matches.is_empty()).then(|| (provider.clone(), matches))
         });
         let found: Vec<_> = found.collect();
         let found = found.into_iter().map(|(provider, matches)| self.provider(provider, matches, cx));
@@ -423,7 +424,7 @@ impl Render for Providers {
             None => "Keys and sign-ins stay on this computer.",
         };
         let view = cx.weak_entity();
-        let removing = self.open.filter(|_| self.is_removing).map(|provider| {
+        let removing = self.open.clone().filter(|_| self.is_removing).map(|provider| {
             confirm(
                 "remove-key",
                 format!("Remove the {} key?", provider.name),
@@ -433,7 +434,7 @@ impl Render for Providers {
                     view.update(cx, |page, cx| {
                         page.is_removing = false;
                         if is_sure {
-                            page.remove(provider, cx);
+                            page.remove(provider.clone(), cx);
                         }
                         cx.notify();
                     })

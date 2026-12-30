@@ -7,10 +7,11 @@ use keating_contracts::model::Model;
 use keating_core::{
     credentials::Persistence,
     failure::{Failure, Result, told},
+    folders::DataFolder,
 };
 use keating_store::{Store, providers::Provider};
 use keating_tutor::{
-    models::{self, KeyCheck},
+    models::{self, KeyCheck, News},
     network::{Direct, Key, Patience},
     notorganic::{self, Account, Place},
 };
@@ -37,11 +38,11 @@ pub struct Connected {
 
 impl Services {
     /// The tutor asks the providers themselves, with the learner's keys and account.
-    pub fn new(store: &Store) -> Result<Self> {
-        Self::at(Place::default(), store)
+    pub fn new(store: &Store, data: &DataFolder) -> Result<Self> {
+        Ok(Self { news: Some(Arc::new(News::new(data.path()))), ..Self::at(Place::default(), store)? })
     }
 
-    /// The same with Not Organic at another place, for tests.
+    /// The same with Not Organic at another place, for tests. Nobody asks for new models there.
     pub fn at(place: Place, store: &Store) -> Result<Self> {
         let account = Account::at(place, Arc::new(store.clone()))?;
         let direct = Direct::new(Arc::new(store.clone()), Patience::default())?;
@@ -70,8 +71,8 @@ pub fn check(provider: &str, cx: &mut App) -> Task<Result<KeyCheck>> {
         async move {
             let key = store.keys().get(&provider).await?.map(Key::new);
             let key = key.ok_or_else(|| told("There is no key to check. Paste one and save it first."))?;
-            let model = models::of(&provider).first();
-            let model = model.ok_or_else(|| told("Keating does not know this provider."))?;
+            let models = models::of(&provider);
+            let model = models.first().ok_or_else(|| told("Keating does not know this provider."))?;
             Ok(answers.check_key(model, &key).await)
         },
         cx,
@@ -201,14 +202,20 @@ pub fn sign_out(cx: &mut App) -> Task<Result<()>> {
 /// Reads again who is connected, and draws what depends on it. The task is done when that is said which is known on
 /// this computer. Who has to be asked for their models comes later: a server that is off can take its time.
 pub fn refresh(cx: &mut App) -> Task<Result<()>> {
-    let (store, account) = (cx.keating().store.clone(), cx.keating().account.clone());
-    let asking = store.clone();
-    let turn = cx.update_global(|keating: &mut Keating, _| {
-        keating.reading += 1;
-        keating.reading
+    let number = cx.update_global(|keating: &mut Keating, _| {
+        keating.readings += 1;
+        keating.readings
     });
+    let is_last = move |cx: &App| cx.keating().readings == number;
+    let keating = cx.keating();
+    let (store, account, news) = (keating.store.clone(), keating.account.clone(), keating.news.clone());
+    let asking = store.clone();
     let reading = work(
         async move {
+            // The learner's own model can be one that is newer than the app.
+            if let Some(news) = news {
+                news.restore().await;
+            }
             store.ready().await?;
             let (keys, servers) = tokio::try_join!(store.keys().ids(), store.providers().all())?;
             let account = match account {
@@ -240,7 +247,7 @@ pub fn refresh(cx: &mut App) -> Task<Result<()>> {
         };
         cx.update(|cx| {
             // Somebody asked again since then, and may know already what changed after this was read.
-            if cx.keating().reading != turn {
+            if !is_last(cx) {
                 return;
             }
             let before = cx.keating().connected.as_ref().filter(|_| account.is_some());
@@ -252,7 +259,12 @@ pub fn refresh(cx: &mut App) -> Task<Result<()>> {
             let asking = connected.is_asking.then(|| ask(asking, connected.clone(), servers, account, cx));
             // What was still being asked before this is out of date.
             cx.update_global(|keating: &mut Keating, _| keating.asking = asking);
+            // An account and a learner's own server say themselves which models they have.
+            let has_own_key = connected.keys.iter().any(|name| models::provider(name).is_some());
             set(connected, cx);
+            if has_own_key {
+                crate::models::refresh(false, cx).detach();
+            }
         });
         Ok(())
     })
