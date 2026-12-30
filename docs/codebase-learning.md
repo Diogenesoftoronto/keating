@@ -33,7 +33,21 @@ None of this needs an account. Three things use a model, the one you chose in Se
 
 The learner guides explain each part step by step: [Learn a codebase](https://docs.keating.help/learn-a-codebase/), [Take its course](https://docs.keating.help/codebase-course/), [People and reasons](https://docs.keating.help/codebase-story/), [Review a change](https://docs.keating.help/review-a-change/) and [Films](https://docs.keating.help/code-films/).
 
-## In the terminal
+## In the terminal interface
+
+Open `keating tui` in a project and press `Ctrl+G`, or type `/codebase` with a folder, `owner/name` or a link. It has the overview with the parts drawn in cells, the story, the course with its checkpoints, practice, search, and the review of a change.
+
+It keeps to the same rules as the web app, and keeps what you did in `.keating/state/codebases/`, a file for each repository. A course goes on where you left it, and questions come back when they are due. A checkpoint you pass without help shows the unit, in the terminal as on the web; the two do not know of each other's progress. A round of practice, a lesson and a checkpoint also go into your learner record, but only the answers you gave without help.
+
+Type a question on any of its pages, and the lines on screen go to the tutor along with it. They are marked as quoted material, because strangers wrote them. The tutor can look up more in the repositories you have opened, and in no others. Asking needs a model; everything else does not.
+
+Three things are different from the web app:
+
+- There are no films.
+- **Try it** does not run code. You find the mistake in a function by reading it, and the page shows what was changed.
+- **Say it back** is compared by you, point by point, and counts as practice.
+
+## On the command line
 
 `<repository>` is a folder on this computer or anything the web page takes. A folder can also be private, because nothing is sent anywhere.
 
@@ -63,7 +77,7 @@ keating codebase why src/cli/main.ts                 # why a file is there, in p
 
 A folder is read as git sees it: tracked files and new ones, without those that git ignores. `why` works only for a project on this computer. What was read from a forge is kept in `.keating/cache/codebases/` for an hour, but `index` and `diff` always look for something newer. `GITHUB_TOKEN` raises the number of questions that GitHub answers. It is sent to GitHub only.
 
-The page that `quiz` or `course` saves does not mark your answers and does not ask again. The web app does both. To talk about the code in the terminal, open `keating tui` in the project and send a file along with your question, as [the tutorial](TUTORIAL.md#learn-from-a-repository) shows.
+The page that `quiz` or `course` saves does not mark your answers and does not ask again. The web app and [the terminal interface](#in-the-terminal-interface) do both.
 
 ## How it works
 
@@ -77,7 +91,7 @@ history ──────────> HistoryReader ──> story ──> reas
 
 [`shared/codebase`](../shared/codebase) holds everything that reads and works out. It is plain TypeScript, runs in a browser and in Node, and calls no model. Files come in through a `RepoSource`, the past through a `HistoryReader`. The same commit, limits and seed give the same result, byte for byte.
 
-[`web/src/keating/codebase`](../web/src/keating/codebase) adds opening, storage, progress, the tutor and the films. [`src/core/codebase.ts`](../src/core/codebase.ts) holds the commands.
+[`web/src/keating/codebase`](../web/src/keating/codebase) adds opening, storage, progress, the tutor and the films. [`src/core/codebase.ts`](../src/core/codebase.ts) holds the commands, and [`codebase-study.ts`](../src/core/codebase-study.ts) beside it reads a repository for the terminal interface, in a worker. Its pages are in [`src/tui/codebase`](../src/tui/codebase) and [`src/tui/host/flows/codebase-session.ts`](../src/tui/host/flows/codebase-session.ts).
 
 ### What an index holds
 
@@ -109,7 +123,7 @@ Whatever claims something about the code points at it. A citation is a path, a r
 
 ### What counts as shown
 
-Lessons are practice. A checkpoint asks three to five questions that no lesson used, and you need 75 percent of them. Opening the code or asking the tutor meanwhile makes it practice too. At least twelve hours later each unit is asked about again, and only then does the course say that it stayed. The unit about making a change is the exception: it is itself where everything before is used. The rules are in [`course-progress.ts`](../web/src/keating/codebase/course-progress.ts) and [`evidence.ts`](../shared/evidence.ts). Progress hangs on ids that stay the same when a repository is read again.
+Lessons are practice. A checkpoint asks three to five questions that no lesson used, and you need 75 percent of them. Opening the code or asking the tutor meanwhile makes it practice too. At least twelve hours later each unit is asked about again, and only then does the course say that it stayed. The unit about making a change is the exception: it is itself where everything before is used. The rules are in [`course-progress.ts`](../shared/codebase/course-progress.ts) and [`evidence.ts`](../shared/evidence.ts). Progress hangs on ids that stay the same when a repository is read again.
 
 ### Opening a repository
 
@@ -158,6 +172,7 @@ People appear in a story through their public work, under the name they use on t
 ```bash
 bun test test/codebase-index.test.ts test/codebase-questions.test.ts test/codebase-course.test.ts
 bun test test/codebase-gallery.test.ts test/codebase-gallery-build.test.ts
+bun test test/tui-codebase-blocks.test.ts test/tui-host-flows-codebase.test.ts
 cd web && bun test src/test/codebase-course-progress.test.ts
 ```
 

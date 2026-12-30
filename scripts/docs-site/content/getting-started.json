@@ -444,6 +444,7 @@
         "heading": "Bring a file, or a repository",
         "paragraphs": [
           "Write @ and the path of a text file to send that file with your question. A line that begins with ! runs in your shell. The tutor itself runs no commands here and changes none of your code.",
+          "Press Ctrl+G to learn a whole repository: its parts drawn in the terminal, its story, a course with checkpoints, and any change step by step. Questions come back when they are due. Type a question there, and the tutor gets the lines you are looking at.",
           "In your shell, keating codebase makes study material from a repository, without a model and without an account: a map, a tour, a quiz with its answers, or a whole course. It writes them into the folder .keating/outputs/codebases. The repository can be a folder on your computer, an owner and a name on GitHub, or a link.",
           "Inside a project of your own, keating codebase why and a file says when that file came and why, in the words of whoever wrote it."
         ],

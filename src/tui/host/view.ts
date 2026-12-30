@@ -413,7 +413,7 @@ export function createHostView(deps: HostViewDeps): HostView {
   const setStudying = (up: boolean) => {
     if (state.studying === up) return;
     state.studying = up;
-    if (up && state.interaction.focusArea === "transcript" && state.interaction.modal === null) setFocusArea("composer");
+    if (up && state.interaction.focusArea !== "composer" && state.interaction.modal === null) setFocusArea("composer");
     paintTranscript();
     renderHeader();
     if (!state.busy || up) status.content = idleStatus();

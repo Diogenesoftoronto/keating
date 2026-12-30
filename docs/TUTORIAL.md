@@ -169,7 +169,9 @@ Then find out what you understood:
 3. **Read a change.** `keating codebase diff . HEAD` explains the last commit and asks you about it. Without `HEAD` it takes what you have not committed yet.
 4. **Take the course.** `keating codebase course .` puts it all together: lessons, exercises, and checkpoints that say what you should be able to do by then.
 
-To talk about it, open `keating tui` in the project and send a file along with your question:
+To learn it step by step, open `keating tui` in the project and press Ctrl+G. The page shows the parts of the project, its story and a course. Your answers are marked there, and questions come back when they are due. Type a question on any of its pages, and the tutor gets the lines you are looking at.
+
+You can also send a file along with a question:
 
 ```text
 @src/order.ts What would break if this returned a string?

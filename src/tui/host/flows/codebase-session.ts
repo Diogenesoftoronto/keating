@@ -40,6 +40,8 @@ export class StudySession implements Study {
   studied: StudiedCodebase | null = null;
   private readonly over = new AbortController();
   private name = "";
+  /** Ends the reading under way, and what follows it in the background. */
+  private reading: AbortController | null = null;
 
   constructor(readonly deps: CodebaseDeps, now: () => number = Date.now) {
     this.now = now;
@@ -103,6 +105,8 @@ export class StudySession implements Study {
         const opened = await this.open(next);
         next = null;
         if (opened) await this.overview();
+        // What was still arriving is of no use any more.
+        this.reading?.abort();
         this.studied = null;
       }
     } catch (error) {
@@ -160,7 +164,7 @@ export class StudySession implements Study {
           if (part.kind === "progress") progress = part.progress;
           if (part.kind === "read") ready.resolve(new StudiedCodebase(cwd, part.copy, this.now, (error) => this.warn(error)));
           else if (part.kind !== "progress") void ready.promise.then((studied) => { studied.hear(part); if (this.studied === studied) this.deps.view.codebase.refresh(); });
-          if (part.kind === "progress" && !this.studied) this.deps.view.codebase.refresh();
+          if (part.kind === "progress" && this.deps.view.codebase.current?.id === "reading") this.deps.view.codebase.refresh();
         },
       });
       work.catch((error: unknown) => ready.reject(error));
@@ -169,6 +173,8 @@ export class StudySession implements Study {
         const first = await Promise.race([ready.promise, page.then(() => null)]);
         if (first === null) { reading.abort(); return false; }
         await first.open();
+        this.reading?.abort();
+        this.reading = reading;
         this.studied = first;
         // The rest arrives while the overview is read. A failure there costs the course, not the page.
         work.catch((error: unknown) => {
@@ -207,7 +213,8 @@ export class StudySession implements Study {
       if (answer.kind !== "row") return;
       switch (answer.id) {
         case OPEN_ANOTHER: return;
-        case "newer": if (!await this.open(this.name, true)) return; break;
+        // Stopped halfway, the copy that was there is still good.
+        case "newer": await this.open(this.name, true); break;
         case "next": await this.course(true); break;
         case "course": await this.course(false); break;
         case "practice": await this.practice(); break;
