@@ -47,7 +47,9 @@ interface Subject {
   isUndo: boolean;
   /** The project wrote a decision down. */
   isDecision: boolean;
-  /** What was wrong before it. */
+  /** That is all a document is about, so what it begins with is what there was to solve. */
+  isRecord: boolean;
+  /** What was wrong before it; for a decision, what its record says there was to solve. */
   trouble: Said | null;
   /** What it was for. */
   aim: Said | null;
@@ -95,6 +97,9 @@ function wordsOf(quote: StoryQuote, fits: (sentence: string) => boolean): Said[]
 /** No trouble, "this has proven to not be much of an issue", or only the announcement of some: "it had two defects that this fixes". */
 const HARDLY = /\bnot (?:\w+ ){0,4}(?:issues?|problems?|bugs?)\b|\b(?:two|three|four|five|several|some|a few|many|the following) (?:\w+ )?(?:defects|issues|problems|bugs)\b/i;
 
+/** Says what has to be there or be found out. In a decision record that is the problem, though nothing was broken. */
+const TO_SOLVE = /\b(?:needs?|needed|must|should|has to|have to|had to|requires?|required|wants?|wanted|how (?:do|does|can|should|will)|currently|at the moment|today|no longer|only)\b/i;
+
 type Fits = (sentence: string) => boolean;
 const isTrouble = (kind: StorySource["kind"] | undefined): Fits => (sentence) => {
   const said = spoken(sentence);
@@ -120,23 +125,24 @@ function subjectsOf(story: CodebaseStory, { veil }: Echoes): Subject[] {
   const sources = new Map(story.sources.map((source) => [source.id, source]));
   /** Of several ways to say it, the one that needs the fewest gaps. */
   const least = (named: string, all: readonly Said[]) => all.flatMap(({ text, quote }, at) => { const veiled = veil(text, named); return veiled ? [{ one: { text: veiled.text, quote }, score: veiled.gaps + at * 0.4 }] : []; }).sort((a, b) => a.score - b.score)[0]?.one ?? null;
-  const describe = ({ id, title, problem, reasons, turnedDown, ...rest }: Pick<StoryMoment, "id" | "title" | "modules" | "problem" | "reasons" | "turnedDown" | "sources"> & { date: string; isHere: boolean; isUndo: boolean; isDecision: boolean }): Subject => {
+  const describe = ({ id, title, problem, reasons, turnedDown, ...rest }: Pick<StoryMoment, "id" | "title" | "modules" | "problem" | "reasons" | "turnedDown" | "sources"> & { date: string; isHere: boolean; isUndo: boolean; isDecision: boolean; isRecord: boolean }): Subject => {
     const quotes = reasons.filter(({ basis }) => basis !== "inferred").flatMap((reason) => reason.quotes);
-    const troubles = [...(problem ? [problem] : []), ...quotes].flatMap((quote) => wordsOf(quote, isTrouble(sources.get(quote.source)?.kind)).map(bare));
+    const wrong = [...(problem ? [problem] : []), ...quotes].flatMap((quote) => wordsOf(quote, isTrouble(sources.get(quote.source)?.kind)).map(bare));
+    const troubles = rest.isRecord && problem ? [...wrong.filter(({ quote }) => quote === problem), ...wordsOf(problem, (sentence) => TO_SOLVE.test(spoken(sentence)))] : wrong;
     const aims = quotes.flatMap((quote) => wordsOf(quote, isAim).flatMap((one) => CHOSEN.test(one.text) ? without(CHOSEN_BECAUSE, one) ?? [] : one));
     const named = `${title} ${rest.modules[0] ?? ""}`;
     const chosen = quotes.flatMap((quote) => { const [, option] = CHOSEN.exec(quote.text) ?? []; return option ? [{ text: option.replace(/\s+/g, " "), quote }] : []; });
     return {
-      id, title, time: Date.parse(rest.date), modules: rest.modules, isUndo: rest.isUndo, isDecision: rest.isDecision, isHere: rest.isHere, trouble: least(named, troubles), aim: least(named, aims), chosen: chosen[0] ?? null,
+      id, title, time: Date.parse(rest.date), modules: rest.modules, isUndo: rest.isUndo, isDecision: rest.isDecision, isRecord: rest.isRecord, isHere: rest.isHere, trouble: least(named, troubles), aim: least(named, aims), chosen: chosen[0] ?? null,
       instead: turnedDown.flatMap((quote) => { const text = quote.text.replace(/\s+/g, " ").trim(); return text.length <= LONGEST && text.length > 8 && !NOT_WORDS.test(text) ? [{ text, quote }] : []; }),
       sources: new Set([...rest.sources, ...quotes.map(({ source }) => source), ...(problem ? [problem.source] : [])]), about: reasons[0]?.text ?? "",
     };
   };
   return [
-    ...story.moments.filter(({ kind }) => kind !== "release" && kind !== "beginning").map((moment) => describe({ ...moment, isHere: moment.paths.length > 0, isUndo: moment.kind === "undo", isDecision: moment.kind === "decision" })),
+    ...story.moments.filter(({ kind }) => kind !== "release" && kind !== "beginning").map((moment) => describe({ ...moment, isHere: moment.paths.length > 0, isUndo: moment.kind === "undo", isDecision: moment.kind === "decision", isRecord: moment.id.startsWith("record-") })),
     // A run of changes has a title of its own, so only what was said of the change it is named after may be asked about.
     ...story.threads.map(({ reasons, to, changes, ...thread }) => describe({
-      ...thread, date: to, problem: null, turnedDown: [], sources: changes, isHere: true, isUndo: false, isDecision: false,
+      ...thread, date: to, problem: null, turnedDown: [], sources: changes, isHere: true, isUndo: false, isDecision: false, isRecord: false,
       reasons: reasons.map((reason) => ({ ...reason, quotes: reason.quotes.filter(({ source }) => likeness(sources.get(source)?.title ?? "", thread.title) >= 0.6) })),
     })),
   ];
@@ -293,8 +299,8 @@ class Asker {
     if (trouble) {
       const wrong = this.against(asked, trouble.text, own, pool((of) => of.trouble), random);
       const explain = (rest: string) => this.told(trouble.quote, rest);
-      if (wrong) found.push(this.choose("problem", own, `${this.setting(own)} Which of these problems did that answer?`, { level: "comprehension", difficulty: "medium", value: 2 }, trouble, wrong, random, explain));
-      if (wrong && own.isHere && !own.isUndo) found.push(this.choose("loss", own, `${this.setting(own)} If somebody took it out again, which of these problems would they have to solve another way?`, { level: "analysis", difficulty: "hard", value: 2.1 }, trouble, wrong, random, explain));
+      if (wrong) found.push(this.choose("problem", own, own.isRecord ? `${this.setting(own)} What did its record say there was to solve?` : `${this.setting(own)} Which of these problems did that answer?`, { level: "comprehension", difficulty: "medium", value: 2 }, trouble, wrong, random, explain));
+      if (wrong && own.isHere && !own.isUndo) found.push(this.choose("loss", own, `${this.setting(own)} If ${own.isRecord ? "its makers went back on that" : "somebody took it out again"}, which of these ${own.isRecord ? "" : "problems "}would they have to solve another way?`, { level: "analysis", difficulty: "hard", value: 2.1 }, trouble, wrong, random, explain));
     }
     if (aim && aim.text !== trouble?.text) {
       const wrong = this.against(asked, aim.text, own, pool((of) => of.aim), random);
@@ -304,7 +310,7 @@ class Asker {
       const wrong = said && this.against(said.text, own.title, own, this.subjects.flatMap((of) => isTelling(of.title) && !of.isUndo ? [{ text: of.title, of }] : []), random);
       if (!wrong) continue;
       const [module] = own.modules;
-      const prompt = said === trouble ? `Something was wrong: ${quoted(said.text)} Which change was the answer to it?` : `This was said about one of these changes: ${quoted(said.text)} Which one was it?`;
+      const prompt = said === trouble && own.isRecord ? `This is what a decision record says there was to solve: ${quoted(said.text)} Which of these was the answer to it?` : said === trouble ? `Something was wrong: ${quoted(said.text)} Which change was the answer to it?` : `This was said about one of these changes: ${quoted(said.text)} Which one was it?`;
       found.push(this.choose("change", own, prompt, { level: "analysis", difficulty: "medium", value: said === trouble ? 1.9 : 1.5 }, { text: own.title, quote: said.quote }, wrong.map(({ text }) => ({ text })), random,
         () => `It was ${own.isDecision ? "decided" : "made"} in ${monthOf(own.time)}${module && !isTop(this.index, module) && !own.isDecision ? `, in ${tick(module)}` : ""}. ${own.about}`.trim()));
     }

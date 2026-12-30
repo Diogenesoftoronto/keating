@@ -17,6 +17,8 @@ import { overlap } from "./topics.js";
 import { counted, DAY, span } from "./words.js";
 
 const MOST_MOMENTS = 40;
+/** The most of them that a project has for its reasons alone, however few changes it is made of. */
+const MOST_OF_FEW = 16;
 /** What a change has to be worth to be a turning point at all: a big one, a much discussed one, or a small one whose reason somebody wrote down well. */
 const LEAST = 2;
 /** What a change is thought to have done to the code where no source says which files any of them touched. */
@@ -105,7 +107,9 @@ export function buildMoments(material: Material, sources: Sources, bounds: Reado
   }
 
   const known = activity.reduce((sum, { weeks }) => sum + weeks.reduce((all, [, count]) => all + count, 0), 0);
-  const wanted = Math.min(MOST_MOMENTS, Math.max(8, Math.round(Math.sqrt(Math.max(real.length, known)) * 0.9)));
+  // A small project that says why it did things has more to tell than its size lets one expect.
+  const told = candidates.filter(({ kind, reasons }) => kind !== "release" && reasons.some(({ basis }) => basis === "stated")).length;
+  const wanted = Math.min(MOST_MOMENTS, Math.max(8, Math.min(MOST_OF_FEW, told), Math.round(Math.sqrt(Math.max(real.length, known)) * 0.9)));
   const chosen = choose(candidates, wanted - 1, bounds);
   const first = history.complete || (activity.length && material.root) ? fromBeginning(changes, sources, index.repo.subpath ? "The folder appears" : "The first commit") : null;
   if (first) {

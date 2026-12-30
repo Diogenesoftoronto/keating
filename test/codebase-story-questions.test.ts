@@ -1,6 +1,6 @@
 /** Questions about why things were done: fair, answerable from the record, and never about a guess. */
 import { describe, expect, test } from "bun:test";
-import { buildStory, buildStoryQuestions, validateQuestionBank, type CodebaseQuestion, type CodebaseStory } from "../shared/codebase/index.js";
+import { buildStory, buildStoryQuestions, buildStoryUnits, validateQuestionBank, type CodebaseQuestion, type CodebaseStory } from "../shared/codebase/index.js";
 import { topics } from "../shared/codebase/story/topics.js";
 import { COMMITS, history, index, sha, TOLD, TOLD_COMMITS, type MadeCommit } from "./fixtures/codebase/story-repository.js";
 
@@ -106,6 +106,39 @@ describe("questions about a story", () => {
     expect(choice!.question.choices!.map(({ label }) => label).sort()).toEqual(["“In a folder beside the old queue”", "“In a repository of its own”", "“On a branch that lives for a year”"]);
     expect(choice!.citations.map(({ path }) => path)).toEqual(["docs/adr/0001-where-the-new-queue-is-written.md"]);
   });
+});
+
+test("decision records alone are enough to ask about and to learn from, though nothing in them was broken", async () => {
+  const decisions: Array<[title: string, context: string, decision: string]> = [
+    ["Write it as shell scripts", "Letters are plain files in one folder. The tool needs to make new files and small edits to old ones.", "The tool is made of scripts for the shell that every computer here has."],
+    ["One command with parts", "There are many small tools for letters by now. How can somebody new find out which of them there are?", "Everything goes through a single command, which lists what it can do."],
+    ["Ask a program for the settings", "Those who pack the tool want to put its files where their own system keeps such things.", "A little program prints the settings, and every script reads what it prints."],
+    ["Dates begin with the year", "Readers in two countries should understand a letter in the same way when they look at the day on it.", "Every day is written with the year first, then the month."],
+    ["Help comes from scripts", "What the help says is currently taken out of the comments at the top of each script.", "Where a comment is not enough, a script of its own prints the help."],
+  ];
+  const paths = decisions.map(([title], at) => `doc/adr/000${at + 1}-${title.toLowerCase().replaceAll(" ", "-")}.md`);
+  const records = Object.fromEntries(decisions.map(([title, context, decision], at) => [paths[at]!, `# ${at + 1}. ${title}\n\nDate: 2025-0${at + 1}-10\n\n## Status\n\nAccepted\n\n## Context\n\n${context}\n\n## Decision\n\n${decision}\n`]));
+  const other = await index({ ...Object.fromEntries(built.files), ...records });
+  const told = buildStory(other.index, other.files, history(paths.map((path, at) => ({ sha: sha(40 + at), parents: at ? [sha(39 + at)] : [], date: `2025-0${at + 1}-10T10:00:00Z`, message: `Add ${path.slice(8, 12)}`, files: [`20 0 ${path}`] })).reverse()));
+  const asked = buildStoryQuestions(told, other.index);
+  expect(asked.length).toBeGreaterThanOrEqual(4);
+  for (const { question, quotes } of asked) {
+    // Somebody wanted something. Nothing says that it was a problem, or that it was wrong.
+    expect(question.prompt).not.toMatch(/problems|Something was wrong/);
+    if (question.kind === "multiple_choice") expect(decisions.some(([, context]) => context === quotes![0]!.text)).toBe(true);
+  }
+  expect(buildStoryUnits(told, other.index, asked, other.files).length).toBeGreaterThanOrEqual(1);
+});
+
+test("a small project that says why has more than eight turning points, and one that does not is given no reasons", () => {
+  const all = [...TOLD_COMMITS, ...COMMITS];
+  const stated = (commits: readonly MadeCommit[]) => buildStory(built.index, built.files, history(commits)).moments.filter(({ id, reasons }) => !id.startsWith("release-") && reasons.some(({ basis }) => basis === "stated"));
+  expect(stated(all).length).toBeGreaterThan(8);
+  expect(stated(all).length).toBeLessThanOrEqual(16);
+  // With nothing but titles, only what the changelog says is left.
+  const silent = stated(all.map((commit) => ({ ...commit, message: commit.message.split("\n")[0]! })));
+  expect(silent.flatMap(({ reasons }) => reasons.flatMap(({ quotes }) => quotes.map(({ source }) => source))).filter((source) => source.startsWith("commit:"))).toEqual([]);
+  expect(silent.length).toBeLessThan(8);
 });
 
 test("a question about a moving part names the part that is changed most", async () => {

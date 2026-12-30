@@ -131,7 +131,7 @@ export function createOracle(index: CodebaseIndex, files: FileTexts): (question:
         must(near.includes(condition!) && (said === undefined || near.includes(said)), "the lines do not say so");
         break;
       }
-      case "receives": case "arguments": case "returns": { const target = form === "receives" ? prompt.split(" called inside ")[1]!.replace(/[`?]/g, "") : first!; const place = form === "arguments" ? /` in `([^`]+)`/.exec(prompt)?.[1] : undefined; must([target, `${target}.constructor`, `${target}.__init__`, `${target}#initialize`, `${target}::__construct`].flatMap((label) => namedIn(label, place)).some(({ path, symbol }) => spans(right[0]!).every((part) => lines(path).slice(symbol.line - 1, symbol.line + 24).join(" ").replace(/\s+/g, " ").includes(part.replace(/\s+/g, " ")))), "the declaration does not say so"); break; }
+      case "receives": case "arguments": case "returns": { const target = form === "receives" ? prompt.split(" called inside ")[1]!.replace(/[`?]/g, "") : first!; const place = form !== "receives" ? /` in `([^`]+)`/.exec(prompt)?.[1] : undefined; must([target, `${target}.constructor`, `${target}.__init__`, `${target}#initialize`, `${target}::__construct`].flatMap((label) => namedIn(label, place)).some(({ path, symbol }) => spans(right[0]!).every((part) => lines(path).slice(symbol.line - 1, symbol.line + 24).join(" ").replace(/\s+/g, " ").includes(part.replace(/\s+/g, " ")))), "the declaration does not say so"); break; }
       case "does": case "which-does": case "directory": break;
       default: must(false, `no check for the form ${form}`);
     }

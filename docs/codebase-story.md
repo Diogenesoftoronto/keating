@@ -59,6 +59,8 @@ Every reason says which of three kinds it is:
 - **Linked.** The change points at a problem that somebody wrote down, such as the issue it closes.
 - **Inferred.** Nobody said. Keating says what the change itself suggests, such as "This looks like a fix: it changes four lines in two files", and marks it as its guess.
 
+A decision record says by itself what there was to solve and what was decided, so a project that keeps such records can be asked about even when its commits say nothing more than their titles.
+
 Keating looks for the words in this order: what was asked for in a recorded session, the pull request, the commit message, the issue it settles, a decision record, the changelog. It prefers the sentence that carries the reason ("because", "so that", "to avoid", "previously") over the one that says what was changed.
 
 Words are quoted as they were written, cut only at the ends, with "…" where the sentence goes on, and each quote names its writer, its date and the place it is from. A sentence of Keating's own, such as "Something new in `src/flask`: 34 lines in two files", can be checked against the change.
@@ -136,7 +138,7 @@ A clone that was made with `--depth` has only its latest commits, and one that w
 
 ## What does not work
 
-- **Small projects have few turning points.** One with a few dozen commits gets at most eight, and often too few reasons for questions or a unit.
+- **Small projects have few turning points.** One with a few dozen commits gets at most eight, or up to sixteen when that many of its changes say why they were made. Where nobody wrote a reason down, there are too few for questions or a unit, and Keating does not make any up.
 - **One person can appear as two,** when a file gives their name in another way than their commits do. Keating knows that Pühringer is also Puehringer, but python-tuf's "Kairo de Araujo" and "Kairo Araujo" stay two. On Radicle, "liw" stands beside "Lars Wirzenius" when no patch ties the two together.
 - **Reasons in other words, and in other languages.** Keating knows the usual ways of giving a reason in English. That is why it says that it found no reason, and not that there is none.
 - **Long messages that an AI agent wrote** often list many details, and a detail can be taken for the reason.

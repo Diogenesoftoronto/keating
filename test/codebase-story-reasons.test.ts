@@ -159,6 +159,12 @@ describe("a title", () => {
   });
 });
 
+test("a changelog is known by any of its usual names", () => {
+  const notes = "# [2.5.3](https://example.com/v2.5.3)\n\n* Only load weights from safe files, which keeps harmful code out\n";
+  for (const name of ["CHANGELOG.md", "update_log.md", "docs/release-notes.md", "WhatsNew.txt", "change_log.rst", "version-history.md"]) expect(readChangelogs(new Map([[name, name.endsWith(".rst") ? "2.5.3\n=====\n\n* Only load weights\n" : notes]])).map(({ version }) => version)).toEqual(["2.5.3"]);
+  for (const name of ["update_log.py", "login_log.md", "tests/changelog.md", "news-reader.md"]) expect(readChangelogs(new Map([[name, notes]]))).toEqual([]);
+});
+
 test("a changelog item under a verb keeps the verb", () => {
   const [entry] = readChangelogs(new Map([["History.md", "4.0.0 / 2014-04-09\n==================\n\n  * remove:\n    - node 0.8 support\n    - `app.configure` - use logic in your own app code\n  * add:\n    - `app.route()`\n"]]));
   expect(entry!.items.map(({ text, lead }) => [lead?.label, text])).toEqual([["remove", "node 0.8 support"], ["remove", "`app.configure` - use logic in your own app code"], ["add", "`app.route()`"]]);
