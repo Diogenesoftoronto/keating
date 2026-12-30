@@ -98,7 +98,7 @@ pub fn long_page(key: str, name: str, widest: u32, move parts: Vec<Part>) -> Par
 priv fn overview_page(codebase: Codebase) -> Part {
     let facts: Vec<str> = [std.text.join(codebase.languages, ", "), counted(codebase.files, "file"), counted(codebase.lines, "line")]
     if !codebase.licence.is_empty() { facts.push("${codebase.licence} licence") }
-    if !codebase.commit.is_empty() { facts.push("commit ${codebase.commit}${if codebase.changed { " with changes since" } else { "" }}") }
+    if codebase.changed { facts.push("with changes not committed yet") } else if !codebase.commit.is_empty() { facts.push("commit ${codebase.commit}") }
     let parts: Vec<Part> = [column("gap6", [heading(codebase.title, "title", 1), text(std.text.join(facts, " · "), "hint")])]
     if !codebase.summary.is_empty() { parts.push(inline_text(codebase.summary, "reading")) }
     let starts: Vec<Part> = []

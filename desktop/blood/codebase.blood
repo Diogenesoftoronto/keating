@@ -16,7 +16,7 @@ pub struct Codebase {
     name: str,
     title: str,
     summary: str,
-    /// The commit it was read at, and whether files have changed since.
+    /// The commit it was read at. Empty when there is none, or when files have `changed` since.
     commit: str,
     changed: bool,
     licence: str,

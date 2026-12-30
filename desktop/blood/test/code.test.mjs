@@ -113,7 +113,7 @@ step("a folder is opened, and the app says what is in it", async () => {
 	await app.press("Return");
 	await app.find("heading", "Garden");
 	await app.reads(`TypeScript · ${Object.keys(files).length} files`);
-	await app.reads(/MIT licence/);
+	await app.reads(/MIT licence · with changes not committed yet/);
 	await photograph("code-overview-light");
 	assert.equal(existsSync(`${join(garden, "../spy.sh")}.log`), false, "Git ran a program that the folder named.");
 });

@@ -80,7 +80,7 @@ async function open(params: Record<string, unknown>) {
 	opened = { built, atlas: buildAtlas(index), tour: buildTour(index, files) };
 	const { repo, stats, readme, license, packages, entryPoints, dependencies, skipped } = index;
 	return {
-		directory, name: repo.name, commit: repo.sha.slice(0, 10), changed: repo.dirty === true, summary: packages.find(({ description }) => description)?.description ?? readme?.summary ?? "",
+		directory, name: repo.name, commit: repo.committedAt && !repo.dirty ? repo.sha.slice(0, 10) : "", changed: repo.dirty === true, summary: packages.find(({ description }) => description)?.description ?? readme?.summary ?? "",
 		title: readme?.title ?? repo.name, licence: license?.spdx ?? "", files: stats.analysedFiles, lines: stats.lines,
 		languages: stats.languages.slice(0, 5).map(({ language, lines }) => ({ name: languageName(language), lines })),
 		doors: entryPoints.slice(0, 6).map(({ file, name, reason, line }) => ({ path: index.files[file]!.path, name, reason, line: line ?? 1 })),
