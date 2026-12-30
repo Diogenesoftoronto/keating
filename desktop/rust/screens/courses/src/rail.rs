@@ -56,7 +56,8 @@ pub fn rail(workspace: &Workspace, view: &View, cx: &mut Context<Workspace>) -> 
             .named(format!("{}: {}", ask.label, ask.description))
             .on_click(move |_, window, cx| talk.propose(&prompt, window, cx))
     });
-    let actions = part().items_start().gap(rem(0.1)).child(title("Work with Keating", cx).pb(rem(0.15))).children(actions);
+    let actions =
+        part().items_start().gap(rem(0.1)).child(title("Work with Keating", cx).pb(rem(0.15))).children(actions);
     let news = view.course.activity.iter().take(MOST_NEWS).enumerate().map(|(index, entry)| {
         div()
             .id(("news", index))

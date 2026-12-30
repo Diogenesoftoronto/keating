@@ -107,13 +107,11 @@ impl CardsStep {
             .font_weight(dress::SEMIBOLD)
             .line_height(relative(1.5))
             .child(LineOf(card.md.clone()));
-        let frame = div()
-            .flex()
-            .flex_col()
-            .min_w_0()
-            .min_h(rem(5.0))
-            .framed(of.line)
-            .bg(if is_turned { of.paper_deep } else { of.card });
+        let frame = div().flex().flex_col().min_w_0().min_h(rem(5.0)).framed(of.line).bg(if is_turned {
+            of.paper_deep
+        } else {
+            of.card
+        });
         let id = SharedString::from(format!("card {}", card.id));
         if is_turned {
             let page = Page::new(format!("back {}", card.id), Study::goes(&self.study), room - 1.2).note();
@@ -179,8 +177,7 @@ impl Render for CardsStep {
         let columns = ((whole + 0.53) / 13.03).floor().clamp(1.0, 3.0) as u16;
         let room = (whole - 0.53 * f32::from(columns - 1)) / f32::from(columns);
         let cards = self.task.cards.clone();
-        let cards: Vec<_> =
-            cards.iter().map(|card| self.card(card, room, window, cx).into_any_element()).collect();
+        let cards: Vec<_> = cards.iter().map(|card| self.card(card, room, window, cx).into_any_element()).collect();
         let ways = if are_held {
             doors()
                 .child(
@@ -206,8 +203,8 @@ impl Render for CardsStep {
                         .on_click(cx.listener(|step, _, _, cx| step.done(cx))),
                 )
         };
-        let turned = (!are_turned)
-            .then(|| remark("turned", &format!("{} of {count} turned over", self.turned.len()), cx));
+        let turned =
+            (!are_turned).then(|| remark("turned", &format!("{} of {count} turned over", self.turned.len()), cx));
         div()
             .flex()
             .flex_col()

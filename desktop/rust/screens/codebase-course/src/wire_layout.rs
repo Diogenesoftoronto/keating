@@ -48,8 +48,10 @@ pub(crate) fn route(
     let (start, end) = (boxes.get(from)?, boxes.get(to)?);
     let others: Vec<_> = boxes.iter().filter(|(id, _)| *id != from && *id != to).map(|(_, area)| area).collect();
     let count = boxes.len() as f32;
-    let centre =
-        (boxes.values().map(|area| area.x).sum::<f32>() / count, boxes.values().map(|area| area.y).sum::<f32>() / count);
+    let centre = (
+        boxes.values().map(|area| area.x).sum::<f32>() / count,
+        boxes.values().map(|area| area.y).sum::<f32>() / count,
+    );
     let length = (end.x - start.x).hypot(end.y - start.y).max(1.0);
     let aside = match has_counterpart {
         true => (-(end.y - start.y) / length * APART, (end.x - start.x) / length * APART),

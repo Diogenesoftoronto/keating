@@ -145,7 +145,9 @@ impl Beside {
                     .code(0.601, cx)
                     .line_height(relative(1.4))
                     .whitespace_nowrap()
-                    .child(div().min_w_0().overflow_hidden().text_ellipsis_start().text_color(of.ink_faint).child(within))
+                    .child(
+                        div().min_w_0().overflow_hidden().text_ellipsis_start().text_color(of.ink_faint).child(within),
+                    )
                     .child(div().flex_none().font_weight(dress::SEMIBOLD).child(name.to_owned())),
             )
     }

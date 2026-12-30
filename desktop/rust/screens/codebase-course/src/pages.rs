@@ -1,15 +1,8 @@
 //! The first page of the course, and the page of one of its units.
 
 use gpui::{AnyElement, Context, IntoElement, Role, SharedString, div, prelude::*, px, relative};
-use keating_kit::{
-    ActiveLook as _, Dress as _, Glyph, button, card, dress, empty, eyebrow, icon, named, rem,
-};
-use keating_screen_codebases::{
-    blocks::LineOf,
-    data::Line,
-    dress::Reading as _,
-    inline::plain,
-};
+use keating_kit::{ActiveLook as _, Dress as _, Glyph, button, card, dress, empty, eyebrow, icon, named, rem};
+use keating_screen_codebases::{blocks::LineOf, data::Line, dress::Reading as _, inline::plain};
 
 use crate::{
     course::CourseView,
@@ -56,12 +49,8 @@ impl CourseView {
                 .child(div().flex_none().mt(rem(0.48)).w(rem(0.34)).h(px(1.5)).bg(of.green_deep))
                 .child(soft(rule, 0.673, cx).flex_1().min_w_0())
         };
-        let how = div()
-            .flex()
-            .flex_col()
-            .gap(rem(0.29))
-            .max_w(rem(27.0))
-            .children(page.how.iter().enumerate().map(rule));
+        let how =
+            div().flex().flex_col().gap(rem(0.29)).max_w(rem(27.0)).children(page.how.iter().enumerate().map(rule));
         let section = || div().flex().flex_col().gap(rem(0.48));
         let sheet = sheet
             .child(head)
@@ -184,10 +173,8 @@ impl CourseView {
             .child(lede(&page.lede, cx));
         let lessons = page.lessons.iter().enumerate().map(|(index, lesson)| self.lesson_row(lesson, index, cx));
         let lessons: Vec<_> = lessons.collect();
-        let lessons = named("lessons", Role::List, "Lessons")
-            .border_t_1()
-            .border_color(cx.colours().line_soft)
-            .children(lessons);
+        let lessons =
+            named("lessons", Role::List, "Lessons").border_t_1().border_color(cx.colours().line_soft).children(lessons);
         let sheet = sheet
             .track_focus(&self.keyboard)
             .child(div().flex().child(up(&whole, &self.go, cx)))

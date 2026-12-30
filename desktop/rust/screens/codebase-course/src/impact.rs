@@ -155,19 +155,13 @@ impl ImpactBoard {
 impl Render for ImpactBoard {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let files: Vec<_> = self.task.files.iter().map(|file| self.file(file, cx)).collect();
-        div()
-            .flex()
-            .flex_col()
-            .gap(rem(0.53))
-            .w_full()
-            .child(prompt(&self.task.md, cx))
-            .child(
-                named("files", Role::Group, "Files to choose from")
-                    .flex()
-                    .flex_col()
-                    .border_t_1()
-                    .border_color(cx.colours().line_soft)
-                    .children(files),
-            )
+        div().flex().flex_col().gap(rem(0.53)).w_full().child(prompt(&self.task.md, cx)).child(
+            named("files", Role::Group, "Files to choose from")
+                .flex()
+                .flex_col()
+                .border_t_1()
+                .border_color(cx.colours().line_soft)
+                .children(files),
+        )
     }
 }

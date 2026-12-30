@@ -11,7 +11,7 @@ use keating_screen_codebases::{
 use crate::{
     course::{CourseView, Doing},
     data::{Account, End, EndRow, Intro, Read, Reason, Step, Task},
-    parts::{WIDEST, brief, dot, doors, faint, head, room, row, scroller, sheet_of_paper, soft, title, up},
+    parts::{WIDEST, brief, doors, dot, faint, head, room, row, scroller, sheet_of_paper, soft, title, up},
 };
 
 impl CourseView {
@@ -95,11 +95,7 @@ impl CourseView {
             .gap(rem(0.24))
             .pt(rem(0.24))
             .child(
-                div()
-                    .mono(0.5048, cx)
-                    .font_weight(dress::SEMIBOLD)
-                    .text_color(of.ink_soft)
-                    .child("From its history"),
+                div().mono(0.5048, cx).font_weight(dress::SEMIBOLD).text_color(of.ink_soft).child("From its history"),
             )
             .child(why)
             .child(doors().children(fold).children(go))

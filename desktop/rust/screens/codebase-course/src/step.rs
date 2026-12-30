@@ -310,9 +310,7 @@ impl Work {
             Task::Question(_) | Task::Arrange(_) | Task::Wire(_) | Task::Impact(_) => {
                 Self::Asked(cx.new(|cx| AskedCard::new(study, Desk::Course, task.clone(), around, window, cx)))
             }
-            Task::Trace(trace) => {
-                Self::Trace(cx.new(|cx| TraceStep::new(study, trace.clone(), around, window, cx)))
-            }
+            Task::Trace(trace) => Self::Trace(cx.new(|cx| TraceStep::new(study, trace.clone(), around, window, cx))),
             Task::Explain(explain) => {
                 Self::Explain(cx.new(|cx| ExplainStep::new(study, explain.clone(), around, window, cx)))
             }

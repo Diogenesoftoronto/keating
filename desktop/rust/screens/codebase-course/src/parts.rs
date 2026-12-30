@@ -135,22 +135,14 @@ pub(crate) fn up(to: &Up, go: &Go, cx: &App) -> impl IntoElement + use<> {
 
 /// Where the learner is, at the right of the head, with a mark for each step.
 pub(crate) fn head(way_up: Option<AnyElement>, place: &str, marks: &[Mark], cx: &App) -> Div {
-    div()
-        .flex()
-        .flex_wrap()
-        .items_center()
-        .justify_between()
-        .gap_x(rem(1.0))
-        .gap_y(rem(0.24))
-        .children(way_up)
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(rem(0.48))
-                .child(keating_kit::eyebrow(plain(place), cx).role(Role::Status))
-                .child(bars(marks, cx)),
-        )
+    div().flex().flex_wrap().items_center().justify_between().gap_x(rem(1.0)).gap_y(rem(0.24)).children(way_up).child(
+        div()
+            .flex()
+            .items_center()
+            .gap(rem(0.48))
+            .child(keating_kit::eyebrow(plain(place), cx).role(Role::Status))
+            .child(bars(marks, cx)),
+    )
 }
 
 /// A short bar for each step. What is hollow was not done.

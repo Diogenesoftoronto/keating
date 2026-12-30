@@ -10,12 +10,7 @@ use keating_activities::{QuestionEvent, QuestionView};
 use keating_contracts::question::{Answer, Question};
 use keating_frame::sentence;
 use keating_kit::{ActiveLook as _, Dress as _, Glyph, alarm, button, dress, icon, loading, named, rem};
-use keating_screen_codebases::{
-    Study,
-    blocks::Page,
-    dress::Reading as _,
-    inline::plain,
-};
+use keating_screen_codebases::{Study, blocks::Page, dress::Reading as _, inline::plain};
 use serde_json::json;
 
 use crate::{
@@ -140,8 +135,7 @@ impl TraceStep {
         self.trouble = None;
         let id = self.task.id.clone();
         let help = self.study.read(cx).help_since(&id);
-        let learning =
-            learn(&self.study, deed("answer", &id, json!({ "choices": self.answers, "help": help })), cx);
+        let learning = learn(&self.study, deed("answer", &id, json!({ "choices": self.answers, "help": help })), cx);
         self._saving = Some(cx.spawn_in(window, async move |this, cx| {
             let learnt = learning.await;
             this.update(cx, |step, cx| {
@@ -236,8 +230,7 @@ impl TraceStep {
     fn summed_up(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let of = cx.colours();
         let go = Study::goes(&self.study);
-        let page =
-            |name: String, window: &Window| Page::new(name, go.clone(), room(window, 0.0, crate::parts::WIDEST));
+        let page = |name: String, window: &Window| Page::new(name, go.clone(), room(window, 0.0, crate::parts::WIDEST));
         let rows: Vec<_> = self
             .task
             .steps
@@ -271,11 +264,7 @@ impl TraceStep {
                 )
             })
             .collect();
-        named("chain", Role::List, "The calls, one after the other")
-            .flex()
-            .flex_col()
-            .gap(rem(0.43))
-            .children(rows)
+        named("chain", Role::List, "The calls, one after the other").flex().flex_col().gap(rem(0.43)).children(rows)
     }
 
     /// Whether this call was right, and where it leads.
@@ -289,11 +278,8 @@ impl TraceStep {
             () if answer.is_empty() => (Glyph::Bulb, of.ink_soft, "Here is the answer."),
             () => (Glyph::X, of.red, "Not quite."),
         };
-        let page = Page::new(
-            format!("turn {}", self.at),
-            Study::goes(&self.study),
-            room(window, 0.0, crate::parts::WIDEST),
-        );
+        let page =
+            Page::new(format!("turn {}", self.at), Study::goes(&self.study), room(window, 0.0, crate::parts::WIDEST));
         let words = format!("**{says}** {}", step.md);
         let is_last = self.at + 1 == self.task.steps.len();
         named("turn", Role::Status, plain(&words))
@@ -317,12 +303,7 @@ impl TraceStep {
                     .flex()
                     .gap(rem(0.34))
                     .child(div().flex_none().pt(rem(0.17)).text_color(colour).child(icon(glyph).size(14.0)))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .child(told_as(&words, &page, cx)),
-                    ),
+                    .child(div().flex_1().min_w_0().child(told_as(&words, &page, cx))),
             )
             .child(
                 doors().child(

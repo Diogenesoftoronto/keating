@@ -5,12 +5,8 @@ use std::collections::BTreeSet;
 
 use gpui::{
     App, Context, Entity, EventEmitter, FocusHandle, Focusable as _, IntoElement, Render, Role, SharedString,
-    Subscription, Task as Doing, Window, base,
-    base::input::InputEvent,
-    component::input::TextareaState,
-    div,
-    prelude::*,
-    px, relative,
+    Subscription, Task as Doing, Window, base, base::input::InputEvent, component::input::TextareaState, div,
+    prelude::*, px, relative,
 };
 use keating_contracts::code_help::Help;
 use keating_frame::sentence;
@@ -69,11 +65,8 @@ impl ExplainStep {
     ) -> Self {
         let draft_key = format!("{} {}", study.read(cx).about().progress_key, task.id);
         let written = draft(&draft_key, cx);
-        let phase = if around.is_done && around.rested.is_none() && written.is_empty() {
-            Phase::Done
-        } else {
-            Phase::Writing
-        };
+        let phase =
+            if around.is_done && around.rested.is_none() && written.is_empty() { Phase::Done } else { Phase::Writing };
         let field = cx.new(|cx| {
             TextareaState::new(window, cx)
                 .auto_grow(6, 14)
@@ -185,21 +178,13 @@ impl ExplainStep {
             .iter()
             .enumerate()
             .map(|(index, point)| {
-                let page = Page::new(
-                    format!("point {index}"),
-                    go.clone(),
-                    room(window, 0.0, crate::parts::WIDEST) - 1.4,
-                )
-                .note();
+                let page =
+                    Page::new(format!("point {index}"), go.clone(), room(window, 0.0, crate::parts::WIDEST) - 1.4)
+                        .note();
                 let body = blocks::blocks(&point.blocks, &page, window, cx).flex_1().min_w_0();
                 let row = div().flex().items_start().gap(rem(0.43));
                 if !can_tick {
-                    return row
-                        .pl(rem(0.53))
-                        .border_l_2()
-                        .border_color(of.green)
-                        .child(body)
-                        .into_any_element();
+                    return row.pl(rem(0.53)).border_l_2().border_color(of.green).child(body).into_any_element();
                 }
                 let is_covered = self.covered.contains(&index);
                 let step = cx.weak_entity();
@@ -300,9 +285,7 @@ impl Render for ExplainStep {
         let more = match is_comparing {
             true => {
                 let says = match has_words {
-                    true => {
-                        "Comparing for yourself is practice. The checkpoint asks without the answer beside it."
-                    }
+                    true => "Comparing for yourself is practice. The checkpoint asks without the answer beside it.",
                     false => "Read them, then say it again when you come back.",
                 };
                 remark("compare-note", says, cx).into_any_element()

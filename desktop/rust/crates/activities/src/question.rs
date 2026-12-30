@@ -419,7 +419,8 @@ impl QuestionView {
             let picker = if self.is_locked {
                 trigger.disabled(true).into_any_element()
             } else {
-                menu(format!("{key} choices"), format!("What fits {}", bare(&row.item)), trigger, entries).into_any_element()
+                menu(format!("{key} choices"), format!("What fits {}", bare(&row.item)), trigger, entries)
+                    .into_any_element()
             };
             div()
                 .flex()

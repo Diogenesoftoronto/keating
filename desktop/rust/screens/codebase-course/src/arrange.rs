@@ -105,7 +105,8 @@ impl ArrangeBoard {
         let block = self.task.blocks.iter().find(|block| block.id == id);
         let rows = block.map(|block| block.rows.as_slice()).unwrap_or_default();
         let count = self.order.len();
-        let fits = self.told.as_ref().and_then(|told| told.order.as_ref()).map(|order| order.get(at) == self.order.get(at));
+        let fits =
+            self.told.as_ref().and_then(|told| told.order.as_ref()).map(|order| order.get(at) == self.order.get(at));
         let is_lifted = self.lifted.as_deref() == Some(id);
         let words = rows.iter().map(crate::data::CodeRow::text).collect::<Vec<_>>().join(" ");
         let words = words.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -168,9 +169,9 @@ impl ArrangeBoard {
                     board.put(at, if down { at + 1 } else { at.saturating_sub(1) }, cx);
                 }))
         };
-        let moves = fits.is_none().then(|| {
-            div().flex().flex_none().items_center().px(rem(0.14)).child(step(false)).child(step(true))
-        });
+        let moves = fits
+            .is_none()
+            .then(|| div().flex().flex_none().items_center().px(rem(0.14)).child(step(false)).child(step(true)));
         let places = self.rows.clone();
         named(SharedString::from(format!("statement {id}")), Role::ListItem, format!("{}: {words}{says}", at + 1))
             .relative()
@@ -187,8 +188,8 @@ impl ArrangeBoard {
                     },
                     |_, (), _, _| (),
                 )
-                    .absolute()
-                    .size_full(),
+                .absolute()
+                .size_full(),
             )
             .child(handle)
             .child(snippet(rows, cx).flex_1().py(rem(0.34)).pr(rem(0.24)))

@@ -8,7 +8,9 @@ use gpui::{
     Role, ScrollStrategy, SharedString, StyledText, Task, TextLayout, UnderlineStyle, UniformListScrollHandle, Window,
     anchored, base, component::ActiveTheme as _, deferred, div, point, prelude::*, px, relative, uniform_list,
 };
-use keating_kit::{ActiveLook as _, Dress as _, Glyph, button, dress, icon, icon_button, named, rem, tip::Tip as _, words};
+use keating_kit::{
+    ActiveLook as _, Dress as _, Glyph, button, dress, icon, icon_button, named, rem, tip::Tip as _, words,
+};
 use serde_json::json;
 
 use crate::{

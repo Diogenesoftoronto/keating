@@ -4,8 +4,8 @@
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
 use gpui::{
-    AnyElement, App, Bounds, Context, EventEmitter, Hsla, IntoElement, PathBuilder, Pixels, Point, Render, Role, SharedString,
-    Window, base, canvas, div, fill, point, prelude::*, px, relative, size,
+    AnyElement, App, Bounds, Context, EventEmitter, Hsla, IntoElement, PathBuilder, Pixels, Point, Render, Role,
+    SharedString, Window, base, canvas, div, fill, point, prelude::*, px, relative, size,
 };
 use keating_kit::{ActiveLook as _, AloudExt as _, Dress as _, Glyph, dress, icon, named, rem};
 use keating_screen_codebases::{Go, blocks::LineOf, dress::Reading as _, inline::plain};
@@ -308,9 +308,8 @@ fn draw(line: &[Point<Pixels>], look: Look, colour: Hsla, window: &mut Window) {
     let length = x.hypot(y).max(1.0);
     let (along, aside) = ((x / length, y / length), (-y / length, x / length));
     let size = 4.0 + 2.6 * width;
-    let at = |back: f32, side: f32| {
-        *end + point(px(-along.0 * back + aside.0 * side), px(-along.1 * back + aside.1 * side))
-    };
+    let at =
+        |back: f32, side: f32| *end + point(px(-along.0 * back + aside.0 * side), px(-along.1 * back + aside.1 * side));
     let mut head = PathBuilder::fill();
     head.move_to(at(-1.5, 0.0));
     head.line_to(at(size, size * 0.46));
