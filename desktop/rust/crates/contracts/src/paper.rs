@@ -246,16 +246,23 @@ impl Progress {
     }
 
     /// One record out of two of the same paper, for example one begun from a file and one from its address. The later
-    /// one decides.
+    /// one decides, and of each question the later answer.
     pub fn merged(one: Self, other: Self) -> Self {
         let (late, early) = if one.studied_at() >= other.studied_at() { (one.0, other.0) } else { (other.0, one.0) };
         let mut both = over(&early, &late);
         both["keys"] = once(texts(&late["keys"]).chain(texts(&early["keys"]))).into();
         both["startedAt"] =
             if late["startedAt"].as_f64() <= early["startedAt"].as_f64() { &late } else { &early }["startedAt"].clone();
-        for field in ["read", "marks", "answers"] {
+        for field in ["read", "marks"] {
             both[field] = over(&early[field], &late[field]);
         }
+        let when = |answer: &Value| answer["answeredAt"].as_f64().unwrap_or_default();
+        let mut later = early["answers"].clone();
+        if let Some(answers) = later.as_object_mut() {
+            let known = &late["answers"];
+            answers.retain(|id, answer| known[id.as_str()].is_null() || when(answer) > when(&known[id.as_str()]));
+        }
+        both["answers"] = over(&late["answers"], &later);
         let same = |a: &Value, b: &Value| {
             a["kind"] == b["kind"] && a["quote"]["exact"] == b["quote"]["exact"] && a["answer"] == b["answer"]
         };
@@ -525,16 +532,71 @@ impl Progress {
     }
 }
 
-/// Who a question comes from, said with every question.
-pub fn origin_of(question: &PaperQuestion, made: &[PaperQuestion], is_prepared: bool) -> &'static str {
-    match () {
-        () if made.iter().any(|one| one.id == question.id) => {
-            "Written by Keating while you talked. Its passage was checked against the paper."
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum WriterKind {
+    Model,
+    Person,
+}
+
+/// Who wrote what is said about a paper, and the day.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Writer {
+    pub name: String,
+    pub is: WriterKind,
+    pub on: String,
+}
+
+/// A person who read it with the paper beside them, and the day.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Reader {
+    pub name: String,
+    pub on: String,
+}
+
+/// Who answers for what the index says about a paper.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Card {
+    pub writer: Writer,
+    /// Empty until a person has read it against the paper. A program that looks up quotes is no reader.
+    pub readers: Vec<Reader>,
+}
+
+impl Card {
+    /// Who wrote it and who has gone through it, in the words that stand beside it. `what` is the part of it that a
+    /// learner has in front of them: a page, or a question.
+    pub fn say_who(&self, what: &str) -> String {
+        let is_model = self.writer.is == WriterKind::Model;
+        let name = &self.writer.name;
+        let wrote = if is_model {
+            format!("An AI model, {name}, wrote this {what} from the text of the paper.")
+        } else {
+            format!("{name} wrote this {what}.")
+        };
+        let last = self.readers.iter().map(|reader| reader.on.as_str()).max().unwrap_or_default();
+        let read = match self.readers.as_slice() {
+            [] if is_model => "No person has read it with the paper beside them yet.".to_owned(),
+            [] => "Nobody else has read it with the paper beside them yet.".to_owned(),
+            [reader] => format!("{} compared it with the paper on {last}.", reader.name),
+            [readers @ .., reader] => {
+                let names = readers.iter().map(|reader| reader.name.as_str()).collect::<Vec<_>>().join(", ");
+                format!("{names} and {} compared it with the paper, most recently on {last}.", reader.name)
+            }
+        };
+        format!("{wrote} {read}")
+    }
+}
+
+/// Who a question comes from, said with every question. `card` is there when the index has questions for the paper.
+pub fn origin_of(question: &PaperQuestion, made: &[PaperQuestion], card: Option<&Card>) -> String {
+    if made.iter().any(|one| one.id == question.id) {
+        return "Written by Keating while you talked. Its passage was checked against the paper.".to_owned();
+    }
+    match card {
+        Some(card) => {
+            format!("{} A script checked that the passages it quotes are really there.", card.say_who("question"))
         }
-        () if is_prepared => {
-            "Written by an AI model from the text of this paper. A script checked that its passages are really there."
-        }
-        () => "Made from how the paper is built, not from what it means.",
+        None => "Made from how the paper is built, not from what it means.".to_owned(),
     }
 }
 

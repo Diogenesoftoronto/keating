@@ -380,7 +380,7 @@ impl Read {
     pub(super) fn resume(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let desk = self.desk.read(cx);
         let place = desk.opened.place().filter(|_| self.resumes)?;
-        let at = self.paper.section_named(&place.section)?;
+        let at = self.paper.section_of(&place)?;
         let of = cx.colours();
         let progress = desk.progress();
         let mut lost: Vec<_> = desk

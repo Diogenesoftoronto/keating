@@ -5,7 +5,7 @@ use gpui::{
     Context, Div, Entity, ExternalPaths, Focusable as _, Render, ScrollHandle, SharedString, Task, Window, div,
     prelude::*, px, relative,
 };
-use keating_contracts::paper::{Progress, Summary};
+use keating_contracts::paper::{Progress, Summary, WriterKind};
 use keating_frame::{ActiveKeating as _, Place, browse, everywhere, go, now, sentence, work};
 use keating_kit::{
     ActiveLook as _, Dress as _, Glyph, app_bar, button, card, chip, confirm, dress::SEMIBOLD, heading, headline,
@@ -39,7 +39,7 @@ pub(crate) struct Gallery {
     only: Option<SharedString>,
     shows_all: bool,
     forgetting: Option<Shelved>,
-    /// Why a file is still on this computer.
+    /// Why something is still there.
     trouble: Option<SharedString>,
     /// What came of taking the index.
     taken: Option<Result<SharedString, SharedString>>,
@@ -112,17 +112,37 @@ impl Gallery {
         })
     }
 
-    fn forget(&mut self, cx: &mut Context<Self>) {
+    /// Removes the file, and with `record` what the learner did with the paper as well.
+    fn forget(&mut self, record: bool, cx: &mut Context<Self>) {
         let Some(paper) = self.forgetting.take() else { return };
-        crate::screen::close(&paper.key, cx);
-        let reader = reader(cx);
-        let forgetting =
-            work(async move { reader.ask::<serde_json::Value>("paper.forget", json!({ "key": paper.key })).await }, cx);
+        crate::screen::close(&paper.keys, record, cx);
+        let (reader, store) = (reader(cx), cx.keating().store.clone());
+        let forgetting = work(
+            async move {
+                if paper.kept {
+                    let gone = reader.ask::<serde_json::Value>("paper.forget", json!({ "key": paper.key })).await;
+                    gone.map_err(|cause| {
+                        let says = "The file could not be removed. It is still on this computer. Try it again.";
+                        sentence(cause.into(), says)
+                    })?;
+                }
+                if record {
+                    let says = "What you did with this paper could not be removed. Try it again.";
+                    let learning = store.learning();
+                    let records = learning.all(PAPERS).await.map_err(|cause| sentence(cause, says))?;
+                    let of_paper = records.into_iter().filter_map(Progress::read);
+                    for record in of_paper.filter(|record| record.is_of(&paper.keys)) {
+                        learning.remove(PAPERS, record.key()).await.map_err(|cause| sentence(cause, says))?;
+                    }
+                }
+                Ok::<_, SharedString>(())
+            },
+            cx,
+        );
         self._changing = cx.spawn(async move |this, cx| {
             let trouble = forgetting.await.err();
             this.update(cx, |gallery, cx| {
-                let says = "The file could not be removed. It is still on this computer. Try it again.";
-                gallery.trouble = trouble.map(|cause| sentence(cause.into(), says));
+                gallery.trouble = trouble;
                 gallery._loading[1] = gallery.load_shelf(cx);
                 cx.notify();
             })
@@ -201,7 +221,12 @@ impl Gallery {
                     cx,
                 )))
                 .child(div().ui(0.5529, cx).text_color(of.ink_soft).child(facts));
-            let bin = icon_button(("forget", at), Glyph::Trash, format!("Remove {} from this computer", paper.title));
+            let bin = if paper.kept {
+                format!("Remove {} from this computer", paper.title)
+            } else {
+                format!("Forget what you did with {}", paper.title)
+            };
+            let bin = icon_button(("forget", at), Glyph::Trash, bin);
             let bin = bin.small().on_click(cx.listener(move |gallery, _, _, cx| {
                 gallery.forgetting = Some(forget.clone());
                 cx.notify();
@@ -213,7 +238,7 @@ impl Gallery {
                 .max_w(rem(17.0))
                 .child(body)
                 // It lies on the card, and a click on it is none on the card.
-                .children(paper.kept.then(|| div().occlude().absolute().top(rem(0.3)).right(rem(0.3)).child(bin)))
+                .child(div().occlude().absolute().top(rem(0.3)).right(rem(0.3)).child(bin))
         });
         let more = (self.shelf.len() > shown).then(|| {
             button("all-shelved", format!("Show all {}", self.shelf.len())).small().ghost().on_click(cx.listener(
@@ -343,6 +368,11 @@ impl Gallery {
             .children(afterwards);
         let size =
             format!("{}, {} min · {}", plural(entry.pages, "page"), entry.minutes, plural(entry.questions, "question"));
+        let readers = match entry.card.readers.len() {
+            0 => None,
+            1 => Some("Compared with the paper by a person".to_owned()),
+            count => Some(format!("Compared with the paper by {count} people")),
+        };
         let facts =
             div()
                 .flex()
@@ -354,6 +384,7 @@ impl Gallery {
                 .text_color(of.ink_soft)
                 .child(words(entry.level()))
                 .child(words(size))
+                .children(readers.map(words))
                 .child(
                     web_link(id("licence"), entry.licence.name.clone(), entry.licence.url.clone())
                         .name(format!("{}, the licence of {}", entry.licence.name, entry.title)),
@@ -425,6 +456,22 @@ impl Gallery {
     fn take_it(&self, index: &Index, cx: &mut Context<Self>) -> Div {
         let of = cx.colours();
         let url: SharedString = HOW_TO_ADD.into();
+        let count = |is_it: fn(&&Entry) -> bool| index.papers.iter().filter(is_it).count();
+        let by_model = count(|entry| entry.card.writer.is == WriterKind::Model);
+        let compared = count(|entry| !entry.card.readers.is_empty());
+        let all = plural(index.papers.len(), "paper");
+        let wrote = match by_model {
+            0 => String::new(),
+            some => {
+                let part = if some == index.papers.len() { String::new() } else { format!("{some} of ") };
+                format!("An AI model wrote what it says about {part}these {all}, and the questions on them. ")
+            }
+        };
+        let read = match compared {
+            0 => "No person has compared any of that with the papers yet.".to_owned(),
+            some => format!("A person has compared that with the paper for {some} of them."),
+        };
+        let who = format!("{wrote}{read} If you know one of these papers, the guide says how you can.");
         let came = self.taken.clone().map(|came| match came {
             Ok(done) => words(done).role(gpui::Role::Status),
             Err(problem) => words(problem).role(gpui::Role::Alert).text_color(of.red),
@@ -441,6 +488,7 @@ impl Gallery {
             .border_color(of.line_strong)
             .child(heading(2, "The index is yours too", cx).text_size(rem(0.9135)))
             .child(words(index.about.clone()).max_w(rem(28.0)).text_color(of.ink_soft))
+            .child(words(who).max_w(rem(28.0)).text_color(of.ink_soft))
             .child(
                 named("index-licence", gpui::Role::Group, "The licence of the index")
                     .flex()
@@ -474,7 +522,6 @@ impl Gallery {
     }
 }
 
-/// Where a new file is offered first.
 /// The middle of the page, as wide as is good to read.
 fn column() -> Div {
     div().w_full().max_w(rem(52.0)).mx_auto().px(rem(1.0))
@@ -529,20 +576,33 @@ impl Render for Gallery {
             ),
             None => parts.push(column().child(div().flex().child(loading("Reading the list", cx)))),
         }
-        let asking = self.forgetting.as_ref().map(|_| {
-            confirm(
-                "forget-paper",
-                "Remove this paper's file from this computer?",
-                "What you read, wrote and answered stays, and comes back when you open the paper again.",
-                "Remove it",
-                told(cx.listener(|gallery, is_sure: &bool, _, cx| {
-                    if *is_sure {
-                        gallery.forget(cx);
-                    }
-                    gallery.forgetting = None;
-                    cx.notify();
-                })),
-            )
+        let asking = self.forgetting.as_ref().map(|paper| {
+            let kept = paper.kept;
+            let (title, about, verb) = if kept {
+                (
+                    "Remove this paper from this computer?",
+                    "Removing the file leaves what you read, wrote and answered, and it comes back when you open the paper again. What you did can go as well, for good. Conversations about the paper stay in your chats.",
+                    "Remove the file",
+                )
+            } else {
+                (
+                    "Forget what you did with this paper?",
+                    "What you read, wrote and answered goes for good. Conversations about the paper stay in your chats.",
+                    "Forget it",
+                )
+            };
+            let answer = told(cx.listener(move |gallery, is_sure: &bool, _, cx| {
+                if *is_sure {
+                    gallery.forget(!kept, cx);
+                }
+                gallery.forgetting = None;
+                cx.notify();
+            }));
+            let both = kept.then(|| {
+                button("forget-both", "Remove both")
+                    .on_click(cx.listener(|gallery, _, _, cx| gallery.forget(true, cx)))
+            });
+            confirm("forget-paper", title, about, verb, answer).children(both.map(|both| div().flex().child(both)))
         });
         let chat = button("chat", "Chat").glyph(Glyph::Message);
         div()

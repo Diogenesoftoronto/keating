@@ -93,6 +93,8 @@ pub(crate) struct Desk {
     pub since: Instant,
     is_changed: bool,
     is_saving: bool,
+    /// The learner had its record removed.
+    is_forgotten: bool,
     _settling: Option<Task<()>>,
 }
 
@@ -102,7 +104,7 @@ impl Desk {
     pub fn new(paper: Paper, progress: Progress, cx: &mut Context<Self>) -> Self {
         // Whatever still waits to settle is written when the paper closes.
         cx.on_release(|desk, cx| {
-            if desk.is_changed {
+            if desk.is_changed && !desk.is_forgotten {
                 let (store, record) = (cx.keating().store.clone(), desk.progress.value().clone());
                 work(async move { store.learning().put(PAPERS, record).await }, cx).detach();
             }
@@ -118,6 +120,7 @@ impl Desk {
             since: cx.background_executor().now(),
             is_changed: false,
             is_saving: false,
+            is_forgotten: false,
             _settling: None,
         };
         desk.gather();
@@ -163,9 +166,14 @@ impl Desk {
         }
     }
 
+    /// Writes nothing down from now on.
+    pub fn forget(&mut self) {
+        self.is_forgotten = true;
+    }
+
     /// Writes the record as it is now, one time after the other, so that the newest is the last.
     fn save(&mut self, cx: &mut Context<Self>) {
-        if self.is_saving || !self.is_changed {
+        if self.is_saving || !self.is_changed || self.is_forgotten {
             return;
         }
         (self.is_saving, self.is_changed) = (true, false);

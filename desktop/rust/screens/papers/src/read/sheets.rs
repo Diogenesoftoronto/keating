@@ -10,7 +10,7 @@ use keating_kit::{ActiveLook as _, Dress as _, Glyph, button, named, rem, sheet,
 use super::{Read, Rect, Side, close, watch, words::YELLOW};
 use crate::{
     pictures::{Look, Pictures},
-    printer::Cut,
+    printer::{Area, Cut},
 };
 
 /// A page is never wider than this, in rem, unless the learner makes it larger.
@@ -67,6 +67,14 @@ pub(super) fn drawing(
         .h(height)
         .children(shown)
         .children(failed)
+}
+
+/// A part of a page that is shown large.
+#[derive(Debug, Clone)]
+pub(super) struct Larger {
+    page: usize,
+    place: Area,
+    title: SharedString,
 }
 
 impl Read {
@@ -173,13 +181,16 @@ impl Read {
         div().relative().w(width(self)).min_h(px(1.0)).children(card).child(watched).into_any_element()
     }
 
-    /// A figure as large as the window has room for.
+    /// Shows a part of a page large, under its name if it has one.
+    pub(super) fn enlarge(&mut self, page: usize, place: Area, label: Option<&SharedString>) {
+        let title = label.cloned().unwrap_or_else(|| format!("Page {page}").into());
+        self.larger = Some(Larger { page, place, title });
+    }
+
+    /// A figure or a formula as large as the window has room for.
     pub(super) fn large(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
-        let (page, index) = self.larger?;
-        let block = self.paper.block(page, index)?;
-        let title = block.label.clone().unwrap_or_else(|| format!("Page {page}").into());
+        let Larger { page, place, title } = self.larger.clone()?;
         let turned = self.paper.pages.get(page - 1).and_then(|page| page.turned).unwrap_or(0);
-        let place = block.place;
         let area = self.pictures.read(cx).trimmed(page, place);
         let view = window.viewport_size();
         let points = (f32::from(view.width - px(120.0)) / area[2]).clamp(1.0, 4.0 * cx.look().scale());

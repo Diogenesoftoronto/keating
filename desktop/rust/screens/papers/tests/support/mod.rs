@@ -72,6 +72,43 @@ pub fn prepared(slug: &str) -> Option<PathBuf> {
     file.exists().then_some(file)
 }
 
+/// One line of a page: its words, whether they are typewriter letters, their size, and how far from the left and from
+/// the top they stand.
+#[allow(dead_code, reason = "not every file of tests needs it")]
+pub struct Print(pub &'static str, pub bool, pub f32, pub f32, pub f32);
+
+/// A PDF of one page that says just this, in the folder of the test.
+#[allow(dead_code, reason = "not every file of tests needs it")]
+pub fn printed(theatre: &Theatre, lines: &[Print]) -> PathBuf {
+    let words: String = lines
+        .iter()
+        .map(|Print(words, is_typed, size, x, y)| {
+            let font = if *is_typed { "F2" } else { "F1" };
+            format!("BT /{font} {size} Tf {x} {} Td ({words}) Tj ET\n", 800.0 - y)
+        })
+        .collect();
+    let font = |name: &str| format!("<< /Type /Font /Subtype /Type1 /BaseFont /{name} >>");
+    let parts = [
+        "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Contents 4 0 R /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> >>".to_owned(),
+        format!("<< /Length {} >>\nstream\n{words}endstream", words.len()),
+        font("Times-Roman"),
+        font("Courier"),
+    ];
+    let (mut file, mut places) = ("%PDF-1.4\n".to_owned(), String::new());
+    for (at, part) in parts.iter().enumerate() {
+        places.push_str(&format!("{:010} 00000 n \n", file.len()));
+        file.push_str(&format!("{} 0 obj\n{part}\nendobj\n", at + 1));
+    }
+    let (count, table) = (parts.len() + 1, file.len());
+    file.push_str(&format!("xref\n0 {count}\n0000000000 65535 f \n{places}"));
+    file.push_str(&format!("trailer\n<< /Size {count} /Root 1 0 R >>\nstartxref\n{table}\n%%EOF\n"));
+    let path = theatre.folder().join("printed.pdf");
+    std::fs::write(&path, file).expect("the PDF of the test");
+    path
+}
+
 /// Drops a file into the middle of the window.
 #[allow(dead_code, reason = "not every file of tests needs it")]
 pub fn drop_file(theatre: &mut Theatre, stage: &Stage<Shell>, file: PathBuf) {

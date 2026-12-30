@@ -63,16 +63,18 @@ pub(crate) fn open(address: &str, lesson: Option<&str>, window: &mut Window, cx:
     screen
 }
 
-/// Closes a paper whose file is about to go.
-pub(crate) fn close(key: &str, cx: &mut App) {
+/// Closes a paper whose file is about to go. With `forgets` it writes down nothing more, because its record goes too.
+pub(crate) fn close(keys: &[String], forgets: bool, cx: &mut App) {
     let screen = cx.try_global::<LastOpen>().and_then(|last| last.0.as_ref()).map(|held| held.screen.clone());
-    let is_it = screen.is_some_and(|screen| match &screen.read(cx).page {
-        Page::Open(workspace) => workspace.read(cx).paper(cx).key == key,
-        _ => false,
-    });
-    if is_it {
-        cx.set_global(LastOpen(None));
+    let Some(Page::Open(workspace)) = screen.as_ref().map(|screen| &screen.read(cx).page) else { return };
+    let workspace = workspace.clone();
+    if !keys.contains(&workspace.read(cx).paper(cx).key) {
+        return;
     }
+    if forgets {
+        workspace.update(cx, |workspace, cx| workspace.forget(cx));
+    }
+    cx.set_global(LastOpen(None));
 }
 
 /// How the paper is to be opened this time.

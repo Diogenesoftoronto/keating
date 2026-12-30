@@ -128,6 +128,90 @@ fn the_place_is_kept_and_a_section_that_was_read_is_noted() {
     assert_eq!((&after["page"], &after["block"]), (&place["page"], &place["block"]));
 }
 
+/// The app takes a paper apart better than it did when the place was kept, so its paragraph and its section are gone.
+#[test]
+fn a_place_that_is_gone_leads_to_its_page() {
+    let theatre = support::theatre();
+    let mut begun = Progress::new(RECORD, &[], "Keating", 1);
+    begun.set_place(&keating_contracts::paper::Place { section: "9-gone".into(), page: 5, block: 900 }, 2);
+    theatre.memory.set("keating-db/papers", RECORD, begun.value().clone());
+    let mut theatre = support::again(theatre);
+    let stage = open(&mut theatre, 1280.0);
+    let names = theatre.studio.names(&stage);
+    assert!(names.iter().any(|name| name.contains("p. 5 of 15")), "{names:#?}");
+    assert!(theatre.studio.has(&stage, "Where you stopped"));
+}
+
+#[test]
+fn a_program_and_a_formula_are_shown_as_they_are_printed() {
+    let mut theatre = support::theatre();
+    let prose = [
+        "Learners who recall a thing keep it longer than learners who read it again, and the gain",
+        "is larger when some days lie between the two. We ask how long a good pause is, and what",
+        "it depends on. Two hundred learners took part, each with forty cards, over eight weeks.",
+        "Every card came back when a simple rule said so, and the rule changed with every answer",
+        "that they gave. We describe the rule first, and then what became of the cards in the end.",
+    ];
+    let mut lines = vec![support::Print("A good pause between two answers", false, 18.0, 60.0, 80.0)];
+    let set = |lines: &mut Vec<support::Print>, from: f32| {
+        lines.extend(
+            prose
+                .iter()
+                .zip(0_u8..)
+                .map(|(words, row)| support::Print(words, false, 11.0, 60.0, from + f32::from(row) * 13.0)),
+        );
+    };
+    set(&mut lines, 120.0);
+    let program = ["choose a card", "if the answer is right:", "    wait longer", "ask again"];
+    lines.extend(
+        program
+            .iter()
+            .zip(0_u8..)
+            .map(|(words, row)| support::Print(words, true, 9.0, 70.0, 204.0 + f32::from(row) * 11.0)),
+    );
+    set(&mut lines, 268.0);
+    lines.extend([
+        support::Print(
+            "We solve this for the half-life of every word that a learner has met, which gives us",
+            false,
+            11.0,
+            60.0,
+            360.0,
+        ),
+        support::Print("the value h =", false, 11.0, 60.0, 373.0),
+        support::Print("days", false, 7.0, 126.0, 368.0),
+        support::Print("2 weeks", false, 7.0, 122.0, 377.5),
+        support::Print("for each of them,", false, 11.0, 150.0, 373.0),
+        support::Print(
+            "and use that in the rest of the paper, where the same letters always mean the same thing.",
+            false,
+            11.0,
+            60.0,
+            386.0,
+        ),
+    ]);
+    set(&mut lines, 412.0);
+    let file = support::printed(&theatre, &lines);
+    let stage = theatre.open(Place::at("papers"), size(px(1280.0), px(1000.0)));
+    theatre.until(&stage, "the list", |window, _| !window.find_all_by_label("Medicine").is_empty());
+    support::drop_file(&mut theatre, &stage, file);
+    theatre.until(&stage, "the paper", |window, _| !window.find_all_by_label("Read").is_empty());
+    theatre.studio.click(&stage, "Read");
+    theatre.studio.wait(&stage, Duration::from_millis(50));
+    let names = theatre.studio.names(&stage);
+    let program = program.join("\n");
+    assert!(names.iter().any(|name| name.contains(&program)), "{names:#?}");
+    assert!(theatre.studio.has(&stage, "Part of this does not come through as text. As printed:"), "{names:#?}");
+    std::thread::sleep(Duration::from_secs(1));
+    theatre.studio.wait(&stage, Duration::from_millis(50));
+    theatre.studio.photograph_both(&stage, "papers-read-program");
+    theatre.studio.click(&stage, "Formula on page 1. Show it larger");
+    assert!(theatre.studio.has(&stage, "Page 1"));
+    std::thread::sleep(Duration::from_secs(1));
+    theatre.studio.wait(&stage, Duration::from_millis(50));
+    theatre.studio.photograph(&stage, "papers-read-formula");
+}
+
 #[test]
 fn words_are_found_and_the_printed_page_shows_them() {
     let mut theatre = support::theatre();

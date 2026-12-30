@@ -129,8 +129,8 @@ pub(crate) struct Read {
     card: card::Hovered,
     saying: Option<ends::Saying>,
     reaching: HashMap<usize, Task<()>>,
-    /// A figure that is shown large.
-    larger: Option<(usize, usize)>,
+    /// What is shown large.
+    larger: Option<sheets::Larger>,
     trail: Option<(SharedString, Target)>,
     /// They were here before, and are told where they stopped.
     resumes: bool,
@@ -199,7 +199,8 @@ impl Read {
             rows,
         };
         read.mark(cx);
-        if let Some(place) = stopped.filter(|place| begun && read.paper.block(place.page, place.block).is_some()) {
+        if let Some(place) = stopped.filter(|place| begun && place.page <= read.paper.pages.len()) {
+            // The text may have been laid out anew since. When its paragraph is gone, the page is still there.
             read.show(place.page, Some(place.block), window, cx);
         }
         read

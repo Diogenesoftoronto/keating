@@ -58,7 +58,9 @@ fn which_questions_come_next() {
                 args.get::<Option<_>>(3).unwrap_or(paper::ROUND_SIZE),
             )),
             "byKind" => gives(progress(args.get(1)).by_kind(&questions(), args.get(2))),
-            "originOf" => gives(paper::origin_of(&args.get(0), &args.get::<Vec<_>>(1), args.get(2))),
+            "originOf" => {
+                gives(paper::origin_of(&args.get(0), &args.get::<Vec<_>>(1), args.get::<Option<_>>(2).as_ref()))
+            }
             _ => panic!("{call} is not written in Rust"),
         }
     });

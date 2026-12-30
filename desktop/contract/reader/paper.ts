@@ -167,12 +167,14 @@ function spanIn(body: string, exact: string) {
 const MENTIONS: ReadonlySet<Block["kind"]> = new Set(["paragraph", "item", "caption", "note"]);
 
 function blockFor(block: Block, mentions: MentionReader) {
-	const { kind, text: body, box, level, label, raised, lowered, continues } = block;
+	const { kind, text: body, box, level, label, raised, lowered, formulas, continues } = block;
 	const byte = inBytes(body);
 	const spans = (list: Block["raised"]) => list?.length ? list.map(([start, end]) => [byte(start), byte(end)]) : undefined;
-	const links = MENTIONS.has(kind) ? mentions(body, raised) : [];
+	const sides = ({ x, y, width, height }: Block["box"]) => [x, y, width, height];
+	// The name of a figure at the start of its own caption leads nowhere.
+	const links = MENTIONS.has(kind) ? mentions(body, raised).filter((link) => kind !== "caption" || link.start > 0 || link.kind !== "figure") : [];
 	return {
-		kind, text: body, box: [box.x, box.y, box.width, box.height], level, label, continues, raised: spans(raised), lowered: spans(lowered),
+		kind, text: body, box: sides(box), level, label, continues, raised: spans(raised), lowered: spans(lowered), formulas: formulas?.map(sides),
 		mentions: links.length ? links.map((link) => ({ start: byte(link.start), end: byte(link.end), kind: link.kind, page: link.page, block: link.block })) : undefined,
 	};
 }

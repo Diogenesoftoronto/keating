@@ -7,13 +7,13 @@ use gpui::{
     UnderlineStyle, Window, base, div, list, prelude::*, px, relative,
 };
 use keating_contracts::paper::SavedAs;
-use keating_kit::{ActiveLook as _, Dress as _, Named, dress::SEMIBOLD, named, rem};
+use keating_kit::{ActiveLook as _, Dress as _, Named, dress::SEMIBOLD, named, rem, words};
 
 use super::{Painted, Read, Side, watch};
 use crate::{
     paper::{Block, BlockKind},
     parts::Reading as _,
-    printer::Cut,
+    printer::{Area, Cut},
     rows::Row,
 };
 
@@ -49,9 +49,40 @@ fn style(block: &Block) -> Style {
         (BlockKind::Item, _) => style(1.0, 1.62, 0.35, 0.35),
         (BlockKind::Caption, _) => style(0.82, 1.5, 0.3, 1.6),
         (BlockKind::Reference, _) => style(0.82, 1.5, 0.4, 0.4),
+        (BlockKind::Listing, _) => style(0.74, 1.6, 0.7, 0.7),
         (BlockKind::Note, _) => style(0.68, 1.5, 0.4, 0.4),
         (BlockKind::Paragraph, _) => style(1.0, 1.62, 0.7, 0.7),
         (BlockKind::Figure | BlockKind::Table | BlockKind::Equation, _) => style(1.0, 1.0, 1.0, 0.4),
+    }
+}
+
+/// The room below a paragraph, and what belongs to it.
+fn below(block: &Block) -> f32 {
+    if block.formulas.is_empty() { style(block).below } else { 1.0 }
+}
+
+/// A part of a page that is shown as it is printed.
+struct Printed<'a> {
+    id: SharedString,
+    page: usize,
+    area: Area,
+    /// "Figure 2", when it has a name.
+    label: Option<&'a SharedString>,
+    /// What the file gives as the letters of a formula. That is seldom all of it, and often nothing.
+    formula: Option<&'a str>,
+}
+
+impl Printed<'_> {
+    fn name(&self) -> String {
+        let page = self.page;
+        match (self.label, self.formula) {
+            (Some(label), _) => format!("{label}, on page {page}"),
+            (None, Some("")) => format!("Formula on page {page}"),
+            (None, Some(letters)) => {
+                format!("Formula on page {page}. Its letters, as far as the file has them: {letters}")
+            }
+            (None, None) => format!("Picture on page {page}"),
+        }
     }
 }
 
@@ -112,7 +143,7 @@ impl Read {
     fn above(&self, at: usize, block: &Block) -> f32 {
         let own = style(block).above;
         let before = at.checked_sub(1).and_then(|before| match self.rows.get(before)? {
-            Row::Block { page, block } => Some(style(self.paper.block(page, block)?).below),
+            Row::Block { page, block } => Some(below(self.paper.block(page, block)?)),
             _ => None,
         });
         match before {
@@ -151,7 +182,7 @@ impl Read {
             }
         });
         let body = match self.rows.set(at).cloned() {
-            None => self.picture(page, index, block, at, window, cx),
+            None => self.picture(page, block, at, window, cx),
             Some(set) => {
                 let marks = set.dressed(&self.marks(at, page, index, block, cx));
                 let text = StyledText::new(set.text.clone()).with_highlights(marks);
@@ -173,7 +204,35 @@ impl Read {
                     .into_any_element()
             }
         };
-        div().pt(above).child(div().relative().children(folio).child(body)).into_any_element()
+        let formulas = self.formulas(at, page, block, window, cx);
+        div().pt(above).child(div().relative().children(folio).child(body)).children(formulas).into_any_element()
+    }
+
+    /// The lines of a paragraph that its text gets wrong, as they are printed.
+    fn formulas(
+        &mut self,
+        at: usize,
+        page: usize,
+        block: &Block,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<impl IntoElement + use<>> {
+        if block.formulas.is_empty() {
+            return None;
+        }
+        let above = rem(style(block).below * self.size());
+        let pictures: Vec<_> = block
+            .formulas
+            .iter()
+            .enumerate()
+            .map(|(number, area)| {
+                let id = format!("formula {at} {number}").into();
+                self.printed(Printed { id, page, area: *area, label: None, formula: Some("") }, window, cx)
+            })
+            .collect();
+        let says = words("Part of this does not come through as text. As printed:");
+        let says = says.ui(0.6731, cx).line_height(relative(1.5)).text_color(cx.colours().ink_faint);
+        Some(div().flex().flex_col().items_center().pt(above).child(says.w_full()).children(pictures))
     }
 
     /// A paragraph that can take the keyboard and that knows where it was painted.
@@ -209,6 +268,13 @@ impl Read {
             BlockKind::Byline => this.ui(size, cx).line_height(relative(leading)).text_color(of.ink_soft),
             BlockKind::Note => this.ui(size, cx).line_height(relative(leading)).text_color(of.ink_faint),
             BlockKind::Caption => this.reading(size, leading, cx).text_color(of.ink_soft),
+            BlockKind::Listing => this
+                .mono(size, cx)
+                .line_height(relative(leading))
+                .px(rem(0.9 * size))
+                .py(rem(0.7 * size))
+                .framed(of.line_soft)
+                .bg(of.paper_deep),
             BlockKind::Title => this.reading(size, leading, cx).font_weight(SEMIBOLD),
             BlockKind::Heading => this
                 .reading(size, leading, cx)
@@ -265,71 +331,75 @@ impl Read {
         marks
     }
 
-    /// A figure, a table or a formula as the paper prints it. A press shows it larger.
+    /// A paragraph that is a picture: a figure, a table or a formula.
     fn picture(
         &mut self,
         page: usize,
-        index: usize,
         block: &Block,
         at: usize,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let formula = (block.kind == BlockKind::Equation).then(|| block.text.as_ref());
+        let id = format!("picture {at}").into();
+        let printed = Printed { id, page, area: block.place, label: block.label.as_ref(), formula };
+        let painting = self.painting.clone();
+        let watched =
+            watch(move |bounds, _, _| painting.borrow_mut().rows.push(Painted { row: at, bounds, text: None }));
+        let (line, ground) = (cx.colours().green_deep, cx.colours().card);
+        named(("row", at), Role::Group, printed.name())
+            .relative()
+            .flex()
+            .justify_center()
+            .when(at == self.current, |this| {
+                this.track_focus(&self.focus).focus_visible(move |style| style.outline_around(line, ground))
+            })
+            .child(watched)
+            .child(self.printed(printed, window, cx))
+            .into_any_element()
+    }
+
+    /// A part of the page as the paper prints it. A press shows it larger.
+    fn printed(&mut self, what: Printed, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let of = cx.colours();
-        let is_formula = block.kind == BlockKind::Equation && !block.text.is_empty();
+        let Printed { page, area, .. } = what;
+        let is_formula = what.formula.is_some();
         let base = if is_formula { FORMULA * self.zoom } else { FIGURE } * cx.look().scale();
         let turned = self.paper.pages.get(page - 1).and_then(|page| page.turned).unwrap_or(0);
+        // A formula stands in the text like its letters do, in the colour of the text.
         let ink = is_formula.then(|| {
             let ink = gpui::Rgba::from(of.ink);
             [ink.r, ink.g, ink.b].map(|part| (part * 255.0) as u8)
         });
-        let area = self.pictures.read(cx).trimmed(page, block.place);
+        let trimmed = self.pictures.read(cx).trimmed(page, area);
         let room = (self.text_width() - rem(2.0 * EDGE).to_pixels(window.rem_size()) - px(14.0)).max(px(80.0));
         let column = rem(self.size() * COLUMN).to_pixels(window.rem_size()) - px(14.0);
-        let points = base.min(f32::from(room.min(column)) / area[2].max(1.0));
-        let cut = Cut { page, area: block.place, turned, scale: points * window.scale_factor(), trims: true, ink };
-        let name = match &block.label {
-            Some(label) => format!("{label}, on page {page}"),
-            None if is_formula => format!("Formula: {}", block.text),
-            None => format!("Picture on page {page}"),
+        let points = base.min(f32::from(room.min(column)) / trimmed[2].max(1.0));
+        let cut = Cut { page, area, turned, scale: points * window.scale_factor(), trims: true, ink };
+        let name = what.name();
+        let shows = match what.label {
+            _ if is_formula => format!("{name}. Show it larger"),
+            Some(label) => format!("Show {label} larger"),
+            None => "Show this picture larger".to_owned(),
         };
-        let (width, height) = (px(area[2] * points), px(area[3] * points));
-        let drawing = super::sheets::drawing(&self.pictures, cut, width, height, name.clone().into(), cx);
-        let painting = self.painting.clone();
-        let watched =
-            watch(move |bounds, _, _| painting.borrow_mut().rows.push(Painted { row: at, bounds, text: None }));
-        let is_current = at == self.current;
-        let (line, ground) = (of.green_deep, of.card);
-        let place = named(("row", at), Role::Group, name.clone())
-            .relative()
-            .flex()
-            .justify_center()
-            .when(is_current, |this| {
-                this.track_focus(&self.focus).focus_visible(move |style| style.outline_around(line, ground))
-            })
-            .child(watched);
-        if is_formula {
-            return place.py(rem(0.35)).child(drawing).into_any_element();
-        }
-        let what = block.label.clone().unwrap_or_else(|| "this picture".into());
-        let show = cx.listener(move |read, _, _, cx| {
-            read.larger = Some((page, index));
-            cx.notify();
-        });
-        place
-            .child(
-                base::Button::new(("picture", at))
-                    .accessibility_label(format!("Show {what} larger"))
-                    .p(rem(0.35))
-                    .framed(of.line_soft)
-                    .bg(gpui::white())
-                    .cursor_pointer()
-                    .hover(|style| style.border_color(of.ink))
-                    .focus_visible(|style| style.focus_line(cx))
-                    .on_click(show)
-                    .child(drawing),
-            )
-            .into_any_element()
+        let (width, height) = (px(trimmed[2] * points), px(trimmed[3] * points));
+        let drawing = super::sheets::drawing(&self.pictures, cut, width, height, name.into(), cx);
+        let label = what.label.cloned();
+        let (line, line_over) =
+            if is_formula { (gpui::transparent_black(), of.line_soft) } else { (of.line_soft, of.ink) };
+        base::Button::new(what.id)
+            .accessibility_label(shows)
+            .p(rem(0.35))
+            .framed(line)
+            .when(!is_formula, |this| this.bg(gpui::white()))
+            .cursor_pointer()
+            .hover(move |style| style.border_color(line_over))
+            .focus_visible(|style| style.focus_line(cx))
+            .on_click(cx.listener(move |read, _, _, cx| {
+                read.enlarge(page, area, label.as_ref());
+                cx.notify();
+            }))
+            .child(drawing)
     }
 }
 

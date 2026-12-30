@@ -71,6 +71,11 @@ impl Workspace {
         self.desk.read(cx).paper.clone()
     }
 
+    /// Nothing more of what the learner does with this paper is kept.
+    pub(crate) fn forget(&self, cx: &mut App) {
+        self.desk.update(cx, |desk, _| desk.forget());
+    }
+
     /// Opens a lesson about this paper beside it.
     pub(crate) fn open_lesson(&mut self, lesson: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.tutor.update(cx, |tutor, cx| tutor.open_lesson(lesson, window, cx));

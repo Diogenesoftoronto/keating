@@ -3,7 +3,7 @@
 use std::{ops::Range, path::PathBuf};
 
 use gpui::SharedString;
-use keating_contracts::paper::{PaperQuestion, Summary};
+use keating_contracts::paper::{Card, PaperQuestion, Place, Summary};
 use serde::Deserialize;
 
 #[derive(Debug, Clone, Deserialize)]
@@ -41,6 +41,9 @@ pub struct Entry {
     pub before: Vec<SharedString>,
     pub after: Vec<SharedString>,
     pub questions: usize,
+    /// Who wrote all this, and who compared it with the paper.
+    #[serde(flatten)]
+    pub card: Card,
     /// The address under which it opens here.
     #[serde(default)]
     pub path: SharedString,
@@ -89,6 +92,8 @@ pub struct Index {
 #[serde(rename_all = "camelCase")]
 pub struct Shelved {
     pub key: String,
+    /// All names under which it was opened.
+    pub keys: Vec<String>,
     pub paper: SharedString,
     pub title: SharedString,
     #[serde(default)]
@@ -146,7 +151,7 @@ pub struct Paper {
     pub figures: Vec<Figure>,
     #[serde(default)]
     pub questions: Vec<PaperQuestion>,
-    /// Somebody read it and wrote its questions.
+    /// The index has an outline of it, and questions about it.
     #[serde(default)]
     pub prepared: bool,
     /// Its pages are pictures without text.
@@ -167,8 +172,10 @@ impl Paper {
         self.sections.iter().rposition(is_before).unwrap_or(0)
     }
 
-    pub fn section_named(&self, id: &str) -> Option<usize> {
-        self.sections.iter().position(|section| section.id == id)
+    /// The section of a place that was kept. The text may have been laid out anew since, and its sections named otherwise.
+    pub fn section_of(&self, place: &Place) -> Option<usize> {
+        let named = self.sections.iter().position(|section| section.id == place.section);
+        named.or_else(|| (!self.sections.is_empty()).then(|| self.section_at(place.page, place.block)))
     }
 
     pub fn block(&self, page: usize, block: usize) -> Option<&Block> {
@@ -187,7 +194,7 @@ pub struct NamedCode {
     pub name: SharedString,
 }
 
-/// What a person wrote about a paper of the index.
+/// What the index says about a paper, section by section.
 #[derive(Debug, Clone, Deserialize)]
 pub struct Outline {
     pub about: Option<Makers>,
@@ -262,6 +269,8 @@ pub enum BlockKind {
     Item,
     Caption,
     Reference,
+    /// Lines of a program, each on a line of its own.
+    Listing,
     Note,
     Figure,
     Table,
@@ -295,6 +304,9 @@ pub struct Block {
     pub lowered: Vec<[usize; 2]>,
     #[serde(default)]
     pub mentions: Vec<Mention>,
+    /// Lines with a formula that the text gets wrong, each as a place on the page. They are shown as they are printed.
+    #[serde(default)]
+    pub formulas: Vec<[f32; 4]>,
 }
 
 /// Words that point to a source or a figure, such as "[12]" or "Table 2".

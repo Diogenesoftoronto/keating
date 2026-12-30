@@ -29,7 +29,7 @@ const CAPTION: usize = 160;
 
 pub(crate) struct About {
     desk: Entity<Desk>,
-    /// The question to guess at, when somebody wrote one.
+    /// The question to guess at, when there is one.
     guess: Option<Entity<QuestionView>>,
     words: Entity<TextareaState>,
     /// The part of the abstract that gives away the result.
@@ -124,7 +124,7 @@ impl About {
         let (paper, progress) = (desk.paper.clone(), desk.progress());
         let stopped = progress.place();
         let has_started = progress.has_begun() || stopped.as_ref().is_some_and(|place| place.page > 1);
-        let section = stopped.filter(|_| has_started).and_then(|place| paper.section_named(&place.section));
+        let section = stopped.filter(|_| has_started).and_then(|place| paper.section_of(&place));
         let read = match section {
             Some(section) => format!("Read on in {}", paper.sections[section].name),
             None => "Read it".to_owned(),
@@ -312,6 +312,9 @@ impl About {
             .children(paper.page.clone().map(|page| web_link("source", "Its page at the source", page)))
             .child(licence)
             .children(code);
+        let prepared = paper.entry.as_ref().filter(|_| paper.prepared);
+        let who = prepared.map(|entry| small("Who wrote this page").child(words(entry.card.say_who("page")).w_full()));
+        let is_plain = prepared.is_none() && !paper.scanned;
         named("facts", Role::Complementary, "Facts about this paper")
             .flex()
             .flex_col()
@@ -321,8 +324,9 @@ impl About {
             .children(after)
             .children(terms)
             .child(itself)
+            .children(who)
             .children(
-                (!paper.prepared)
+                is_plain
                     .then(|| faint("Nobody has prepared this paper, so its questions come from how it is built.", cx)),
             )
     }

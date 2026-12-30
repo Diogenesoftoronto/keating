@@ -456,8 +456,11 @@ impl Read {
                 } else if self.rows.set(self.current).is_some() {
                     self.pick_row(self.current, cx);
                     window.focus(&self.passage.bar, cx);
-                } else if let Some(place) = self.rows.place(self.current) {
-                    self.larger = Some(place);
+                } else if let Some((page, block)) = self.rows.place(self.current) {
+                    let paper = self.paper.clone();
+                    if let Some(drawn) = paper.block(page, block) {
+                        self.enlarge(page, drawn.place, drawn.label.as_ref());
+                    }
                 }
             }
             _ => return,

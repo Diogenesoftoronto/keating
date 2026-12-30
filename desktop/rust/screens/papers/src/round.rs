@@ -167,7 +167,8 @@ impl Questions {
         let Some(credit) = self.credits.get(&asked.id).copied() else {
             let is_ready = self.card.as_ref().is_some_and(|card| card.read(cx).is_ready());
             let desk = self.desk.read(cx);
-            let origin = origin_of(asked, &desk.progress().made(), desk.paper.prepared);
+            let card = desk.paper.entry.as_ref().filter(|_| desk.paper.prepared).map(|entry| &entry.card);
+            let origin = origin_of(asked, &desk.progress().made(), card);
             return self
                 .body(cx)
                 .child(
