@@ -374,11 +374,20 @@ test.concurrent("the keyboard goes along to what the finder opened, and into the
 	const line = RUNNABLE_NOTES[RANK]!.split("\n").findIndex((text) => /rankNotes/.test(text)) + 1;
 	await page.goto(new URL(`/code/acme/jotter?${new URLSearchParams({ view: "files", path: RANK, lines: String(line) })}`, page.url()).href);
 	await page.locator(`[data-n="${line}"]`).focus();
+	await page.keyboard.press("ArrowDown");
+	expect(await page.evaluate(() => document.activeElement?.getAttribute("data-n"))).toBe(String(line + 1));
+	await page.keyboard.press("ArrowUp");
+	expect(await page.evaluate(() => document.activeElement?.getAttribute("data-n"))).toBe(String(line));
+	// Open the definition before the next frame. Selecting the line must not take focus back.
+	await page.clock.pauseAt(MONDAY + HOUR);
 	await page.keyboard.press("Enter");
 	const about = page.getByRole("button", { name: "What rankNotes is" });
 	await about.focus();
 	await page.keyboard.press("Enter");
-	await page.getByRole("dialog", { name: "rankNotes" }).waitFor();
+	const definition = page.getByRole("dialog", { name: "rankNotes" });
+	await definition.waitFor();
+	await page.clock.runFor(20);
+	expect(await definition.evaluate((node: Element) => node.contains(document.activeElement))).toBe(true);
 	await page.keyboard.press("Escape");
 	expect(await page.evaluate(() => document.activeElement?.getAttribute("aria-label"))).toBe("What rankNotes is");
 	expect(problems).toEqual([]);

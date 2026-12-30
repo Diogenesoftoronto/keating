@@ -226,7 +226,8 @@ export function CodePane({ path, text, language, marks, notes = NO_NOTES, reveal
 		event.preventDefault();
 		if (step && anchor.current === undefined) anchor.current = cursor;
 		if (step && !event.shiftKey) { anchor.current = undefined; setCursor(target); } else pick(target, event.shiftKey);
-		requestAnimationFrame(() => scroller.current?.querySelector<HTMLElement>(`[data-n="${target}"]`)?.focus({ preventScroll: false }));
+		// Every line button is already mounted. A later frame could steal focus from a newly opened dialog.
+		if (step) event.currentTarget.querySelector<HTMLElement>(`[data-n="${target}"]`)?.focus();
 	}
 
 	return <div ref={scroller} className="cb-code" role="region" aria-label={`${path}, ${lines.length} lines`} tabIndex={0} style={{ "--cb-digits": String(lines.length).length } as React.CSSProperties}

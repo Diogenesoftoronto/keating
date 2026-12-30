@@ -170,14 +170,18 @@ fn a_box_grows_until_it_is_the_level() {
     let mut theatre = theatre();
     let stage = map(&mut theatre, wide());
     theatre.studio.act(&stage, |_, cx| set_reduce_motion_preference(ReduceMotionPreference::Allow, cx));
-    let name = named(&mut theatre, &stage, "core. ");
-    press(&mut theatre, &stage, Role::Button, &name);
-    theatre.until(&stage, "the level inside", |window, _| there(window, "constants.ts. "));
+    enter(&mut theatre, &stage, "core. ");
+    // The trail changes when the reader delivers the level, before its boxes fade in.
+    wait_for(&mut theatre, &stage, "Zoom out to ky");
     theatre.studio.wait(&stage, Duration::from_millis(150));
-    assert!(says(&stage, &mut theatre, "index.ts. "), "both levels are there on the way");
+    assert!(
+        theatre.studio.act(&stage, |window, _| there(window, "index.ts. ") && there(window, "constants.ts. ")),
+        "both levels are there on the way"
+    );
     theatre.studio.photograph(&stage, "code-map-moving");
     theatre.studio.wait(&stage, Duration::from_secs(2));
     assert!(!says(&stage, &mut theatre, "index.ts. "), "the level before it is gone");
+    assert!(says(&stage, &mut theatre, "constants.ts. "), "the new level stays");
     theatre.studio.photograph(&stage, "code-map-moved");
 }
 
