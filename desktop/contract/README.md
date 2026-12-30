@@ -4,6 +4,7 @@ Keating's page is the same web app everywhere. In a desktop app it also finds fo
 
 - `bridge.js`: the script that makes the four objects over one text channel.
 - `host/`: a small Node program for the parts that need JavaScript or native Node modules.
+- `reader/`: a second one for what a learner brings to read, so that a long paper never keeps the lessons waiting. It has the rules of the web app and speaks the same JSON lines; `reader/paper.ts` lists its methods. `bun desktop/scripts/stage-reader.mjs` builds it into `desktop/dist/reader`.
 - `offline-models.json`: the models that run on the computer, and the exact files behind them.
 - `cases/`: the rules as inputs and expected outcomes. A shell in any language runs the same files.
 

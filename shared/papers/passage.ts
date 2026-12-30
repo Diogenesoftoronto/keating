@@ -8,7 +8,7 @@ import type { Block, PaperPage, Passage } from "./types.js";
 export interface Span { start: number; end: number }
 
 /** The letters and digits of a text, and where each of them stands in it. */
-function folded(text: string): { text: string; at: number[] } {
+export function folded(text: string): { text: string; at: number[] } {
   let out = "";
   const at: number[] = [];
   let index = 0;
