@@ -18,7 +18,7 @@ fn has(window: &Window, label: &str) -> bool {
     !window.find_all_by_label(label).is_empty()
 }
 
-use gpui::test::TestQueryExt as _;
+use gpui::test::{TestEventExt as _, TestQueryExt as _};
 
 fn open(address: &str, width: f32) -> (Theatre, Stage<Shell>) {
     let mut theatre = Theatre::new(Script(Vec::new()), &SCREENS);
@@ -139,4 +139,44 @@ fn the_page_holds_in_a_narrow_window_and_with_larger_text() {
     theatre.studio.click(&stage, "Getting around");
     assert!(theatre.studio.act(&stage, |window, _| has(window, "Section: Getting around")));
     theatre.studio.photograph(&stage, "settings-keys");
+}
+
+#[test]
+fn a_learner_decides_what_they_hear() {
+    let (mut theatre, stage) = open("interface.sound", 1200.0);
+    let heard = keating_sound::fake::heard;
+    heard();
+    theatre.studio.photograph_both(&stage, "settings-sound");
+
+    // A press on the slider and a step with the arrow key are heard once they are done, and saved.
+    theatre.studio.click(&stage, "Answer sounds");
+    assert_eq!(heard(), ["quiz.correct"]);
+    theatre.studio.press(&stage, "right");
+    assert_eq!(heard(), ["quiz.correct"]);
+    let sound = |theatre: &mut Theatre| stored(theatre, &stage, "keating_ui_settings")["sound"].clone();
+    assert_eq!(sound(&mut theatre)["levels"]["learning"], 55.0);
+    theatre.studio.click(&stage, "Preview game sounds");
+    assert_eq!(heard(), ["arcade.start"]);
+    theatre.studio.click(&stage, "Essential only");
+    assert_eq!(sound(&mut theatre)["essentialOnly"], true);
+
+    let switch = |theatre: &mut Theatre| {
+        theatre.studio.act(&stage, |window, cx| {
+            let switches = window.find_all_by_role(gpui::Role::Switch);
+            let place = switches.first().expect("the switch for all sounds").bounds().center();
+            window.pointer_move(place, None, cx);
+            window.pointer_down(place, gpui::MouseButton::Left, cx);
+            window.pointer_up(place, gpui::MouseButton::Left, cx);
+        });
+    };
+    switch(&mut theatre);
+    assert_eq!(sound(&mut theatre)["muted"], true);
+    theatre.studio.photograph(&stage, "settings-sound-off");
+    theatre.studio.click(&stage, "Preview game sounds");
+    assert!(heard().is_empty(), "nothing to preview while the sound is off");
+    switch(&mut theatre);
+    assert_eq!(heard(), ["chat.reply.complete"]);
+
+    let (mut theatre, stage) = open("sound-music", 760.0);
+    theatre.studio.photograph(&stage, "settings-sound-narrow");
 }
