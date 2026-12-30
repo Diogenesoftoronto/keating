@@ -39,7 +39,7 @@ describe("derived learner profile", () => {
 			{ topic: "dns", kind: "feedback", score: 0.15, weight: 0.25, createdAt: at + 86_400_000 },
 		]).topics;
 		expect(topic!.record).toEqual({ right: 0.75, graded: 2, assisted: 1, reviews: 1, lastAt: at });
-		expect(topicRecordText(topic!.record)).toBe(`75% right on average over 2 graded quizzes and answers, 1 of them with help; 1 card review you rated yourself; last on ${new Date(at).toLocaleDateString()}`);
+		expect(topicRecordText(topic!.record)).toBe(`75% right on average over 2 graded quizzes and answers, 1 of them with help; 1 card review you rated yourself; last on ${new Date(at).toISOString().slice(0, 10)}`);
 		expect(topicRecordText(deriveLearnerProfile([{ topic: "dns", kind: "feedback", score: 0.85, weight: 0.25, createdAt: at }]).topics[0]!.record)).toBe("nothing answered yet");
 	});
 

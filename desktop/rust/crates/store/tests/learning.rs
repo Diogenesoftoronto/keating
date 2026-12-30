@@ -110,15 +110,15 @@ async fn step(learning: &Learning, step: &Value) -> Result<Value> {
         "rememberLearnerProfileBelief" => {
             let belief = &step[3];
             let field = |name: &str| belief[name].as_str().unwrap();
-            learning
-                .remember(Belief {
-                    category: field("category"),
-                    value: field("value"),
-                    is_explicit: field("source") == "explicit",
-                    evidence: field("evidence"),
-                    confidence: belief["confidence"].as_f64(),
-                })
-                .await?
+            let kept = Belief {
+                category: field("category"),
+                value: field("value"),
+                is_explicit: field("source") == "explicit",
+                evidence: field("evidence"),
+                confidence: belief["confidence"].as_f64(),
+                conversation: &read::<Vec<_>>(&step[4]),
+            };
+            learning.remember(kept, session).await?
         }
         "forgetLearnerProfileBeliefs" => done(learning.forget_beliefs().await?),
         "recordSessionStart" => done(learning.begin_visit(session).await?),

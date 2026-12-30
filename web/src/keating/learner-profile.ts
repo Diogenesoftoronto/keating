@@ -51,14 +51,14 @@ export interface LearnerTopicProfile {
 
 const times = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
-/** A topic's record in words: how much is right, over how much, how much of it with help, and how old it is. */
+/** A topic's record in words for the tutor: how much is right, over how much, how much of it with help, and how old it is. */
 export function topicRecordText(record: TopicRecord | undefined): string {
 	if (!record?.lastAt) return "nothing answered yet";
 	const parts = [
 		...(record.right === null ? [] : [`${Math.round(record.right * 100)}% right on average over ${times(record.graded, "graded quiz or answer", "graded quizzes and answers")}${record.assisted ? `, ${record.assisted} of them with help` : ""}`]),
 		...(record.reviews ? [`${times(record.reviews, "card review", "card reviews")} you rated yourself`] : []),
 	];
-	return `${parts.join("; ")}; last on ${new Date(record.lastAt).toLocaleDateString()}`;
+	return `${parts.join("; ")}; last on ${new Date(record.lastAt).toISOString().slice(0, 10)}`;
 }
 
 export interface LearnerProfileSummary {
