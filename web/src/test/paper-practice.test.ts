@@ -44,7 +44,7 @@ test("the table by kind counts an answer given with help, but not as right", () 
 test("each question says where it is from: the tutor, a card, or how the paper is built", () => {
 	const card = { writer: { name: "Claude", is: "model" as const, on: "2026-12-29" }, readers: [] };
 	expect(originOf(question("made-1"), [question("made-1")], card)).toContain("Written by Keating while you talked.");
-	expect(originOf(question("a"), [], card)).toBe("An AI model, Claude, wrote this card from the text of the paper. No person has read it with the paper beside them yet. A script checked that the passages it quotes are really there.");
+	expect(originOf(question("a"), [], card)).toBe("An AI model, Claude, wrote this question from the text of the paper. No person has read it with the paper beside them yet. A script checked that the passages it quotes are really there.");
 	expect(originOf(question("a"), [], { ...card, readers: [{ name: "Ada Example", on: "2027-01-15" }] })).toContain("Ada Example compared it with the paper on 2027-01-15.");
 	expect(originOf(question("a"), [], undefined)).toBe("Made from how the paper is built, not from what it means.");
 });

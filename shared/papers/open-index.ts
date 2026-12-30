@@ -183,9 +183,9 @@ export function validateQuestions(value: unknown): value is PaperQuestions {
     && (entry.kind === "passage" || entry.kind === "place") === (entry.section !== undefined));
 }
 
-/** Who wrote a card and who has gone through it, in the words that stand beside everything it says. */
-export function sayWho({ writer, readers }: Pick<IndexedPaper, "writer" | "readers">): string {
-  const wrote = writer.is === "model" ? `An AI model, ${writer.name}, wrote this card from the text of the paper.` : `${writer.name} wrote this card.`;
+/** Who wrote what the index says about a paper and who has gone through it, in the words that stand beside it. `what` is the part a reader has in front of them. */
+export function sayWho({ writer, readers }: Pick<IndexedPaper, "writer" | "readers">, what: "page" | "question" = "page"): string {
+  const wrote = writer.is === "model" ? `An AI model, ${writer.name}, wrote this ${what} from the text of the paper.` : `${writer.name} wrote this ${what}.`;
   const names = readers.map((reader) => reader.name);
   const read = names.length ? `${names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0]} compared it with the paper${names.length > 1 ? ", most recently" : ""} on ${readers.map((reader) => reader.on).sort().at(-1)}.` : writer.is === "model" ? "No person has read it with the paper beside them yet." : "Nobody else has read it with the paper beside them yet.";
   return `${wrote} ${read}`;

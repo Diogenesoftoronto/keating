@@ -43,11 +43,11 @@ describe("the index", () => {
     ["the same paper twice", { ...index, groups: [{ ...index.groups[0], papers: ["example-2015", "example-2016"] }], papers: [paper, { ...paper, slug: "example-2016" }] }],
   ])("is refused with %s", (_, value) => { expect(validateOpenIndex(value)).toBe(false); });
 
-  test("says who wrote a card and who has compared it with the paper", () => {
+  test("says who wrote what stands beside a paper and who has compared it with the paper", () => {
     const model = { name: "Claude", is: "model", on: "2026-12-29" } as const;
-    expect(sayWho({ writer: model, readers: [] })).toBe("An AI model, Claude, wrote this card from the text of the paper. No person has read it with the paper beside them yet.");
-    expect(sayWho({ writer: model, readers: [{ name: "Ada Example", on: "2027-01-15" }] })).toBe("An AI model, Claude, wrote this card from the text of the paper. Ada Example compared it with the paper on 2027-01-15.");
-    expect(sayWho({ writer: paper.writer, readers: [{ name: "Ben", on: "2027-02-01" }, { name: "Cleo", on: "2027-01-15" }] })).toBe("Ada Example wrote this card. Ben and Cleo compared it with the paper, most recently on 2027-02-01.");
+    expect(sayWho({ writer: model, readers: [] })).toBe("An AI model, Claude, wrote this page from the text of the paper. No person has read it with the paper beside them yet.");
+    expect(sayWho({ writer: model, readers: [{ name: "Ada Example", on: "2027-01-15" }] })).toBe("An AI model, Claude, wrote this page from the text of the paper. Ada Example compared it with the paper on 2027-01-15.");
+    expect(sayWho({ writer: paper.writer, readers: [{ name: "Ben", on: "2027-02-01" }, { name: "Cleo", on: "2027-01-15" }] })).toBe("Ada Example wrote this page. Ben and Cleo compared it with the paper, most recently on 2027-02-01.");
   });
 
   test("no made-up document passes or throws", () => {

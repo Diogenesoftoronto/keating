@@ -19,7 +19,7 @@ export const ROUND_SIZE = 6;
 /** Who a question comes from, said with every question. `card` is what the index says about the paper, when the questions are from there. */
 export function originOf(question: PaperQuestion, made: readonly PaperQuestion[], card: Pick<IndexedPaper, "writer" | "readers"> | undefined): string {
 	if (made.some((one) => one.id === question.id)) return "Written by Keating while you talked. Its passage was checked against the paper.";
-	return card ? `${sayWho(card)} A script checked that the passages it quotes are really there.` : "Made from how the paper is built, not from what it means.";
+	return card ? `${sayWho(card, "question")} A script checked that the passages it quotes are really there.` : "Made from how the paper is built, not from what it means.";
 }
 
 /** The next round: what is due again first, then what was never asked. */
