@@ -18,6 +18,7 @@ pub mod number;
 pub mod openui;
 pub mod passage_quote;
 pub mod question;
+pub mod quote_draft;
 pub mod review_notice;
 pub mod session;
 pub mod session_list;
