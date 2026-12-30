@@ -413,14 +413,14 @@
           "Ctrl+T changes how long the model thinks before it answers.",
           "Ctrl+B shows a panel beside the page with your sessions. It needs a window of at least 88 columns and 22 rows.",
           "Esc closes a dialog. Ctrl+C leaves, and the session stays saved.",
-          "/review goes through the cards that are due. /settings changes how Keating runs. /setup changes your name and picture. /onboarding shows the keys again."
+          "/review goes through the cards that are due. /settings changes how Keating runs. /setup changes your name, provider and runtime. /onboarding shows the keys again."
         ],
         "screenshots": [
           {
             "src": "/assets/screenshots/terminal-palette.png",
             "alt": "The list of commands over a dimmed page, in groups, with a key at the right of each.",
             "caption": "Every command, what it is for, and its key.",
-            "width": 1296,
+            "width": 1166,
             "height": 880
           }
         ]
