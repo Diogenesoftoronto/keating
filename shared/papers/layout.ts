@@ -302,6 +302,11 @@ function withoutFurniture(pages: Array<{ page: PageText; lines: Line[] }>, body:
       const step = line.y < entry.page.height / 2 ? other.y - line.y : line.y - other.y;
       return step > 0.8 * line.size && step < 1.6 * line.size && other.font === line.font && near(other.size, line.size, 0.3) && near(other.x, line.x, 2 * line.size) && other.text.length > 24;
     });
+    // The last line of a reference may be all numbers, "47: 909–919.", but it stands right under the rest of it.
+    const endsEntry = (line: Line) => /^\d[\d\s:.,–-]*\.$/.test(line.text) && entry.lines.some((other) => {
+      const step = line.y - other.y;
+      return step > 0.8 * line.size && step < 1.6 * line.size && other.font === line.font && near(other.size, line.size, 0.3) && other.text.length > 24 && line.x > other.x - 2 * line.size && line.x < other.right;
+    });
     entry.lines = entry.lines.filter((line) => {
       if (CAPTION.test(line.text)) return true;
       if ((placed.get(place(line)) ?? 0) > 2) return false;
@@ -311,7 +316,7 @@ function withoutFurniture(pages: Array<{ page: PageText; lines: Line[] }>, body:
       if (last !== undefined && line.y > last + 1.6 * body.size && !heading && (repeated || !goesOn(line))) return false;
       if (first !== undefined && entry.page.number > 1 && line.y < first - 1.6 * body.size && !heading && (repeated || !goesOn(line))) return false;
       const words = letters(line.text);
-      if (!words || /^(?:page|of|pageof|[ivxl]+)$/.test(words)) return line.text.length > 24;
+      if (!words || /^(?:page|of|pageof|[ivxl]+)$/.test(words)) return line.text.length > 24 || endsEntry(line);
       return !repeated;
     });
   }
@@ -881,7 +886,7 @@ function joint(before: string, after: string, { whole, hyphenated }: Vocabulary)
   const [, earlier, left] = chain;
   if (whole.has((left + right).toLowerCase())) return { drop: 1, add: "" };
   // "middle- and high-school"
-  if (/^(?:and|or|to)\s/.test(after) && whole.has(left!.toLowerCase())) return { drop: 0, add: " " };
+  if (/^(?:and|or|to)\s/.test(after) && (whole.has(left!.toLowerCase()) || /^\p{Ll}+\s\p{L}+[-‐]\p{L}/u.test(after))) return { drop: 0, add: " " };
   // "state-" before "of-the-art" is the start of a compound; "devel-" before "opment-based" is not.
   const kept = earlier !== "" || /^(?:of|to|in|on|by|and|the|up|out|off|at|for|or)[-‐]\p{L}/u.test(after) || hyphenated.has(`${left}-${right}`.toLowerCase()) || (right.length > 3 && KEPT_HYPHEN.test(before.slice(0, -1)))
     || (whole.has((SECOND_HALF.test(right) ? left! : FIRST_HALF.test(left!) ? right : "").toLowerCase()));
@@ -1036,6 +1041,8 @@ function restBelow(block: Block, blocks: readonly Block[]): boolean {
   return own.some(({ text }, at) => at > 0 && /^\p{Ll}{2}/u.test(text) && FULL_STOP.test(own[at - 1]!.text));
 }
 
+const ENTRY_NUMBER = /^\[?\d{1,3}[\].]/;
+
 /** Joins what a column or a figure split. Of what a page split, the two parts come to stand next to each other. */
 function joinParagraphs(pages: PaperPage[], vocabulary: Vocabulary, body: Style, sizes: ReadonlyMap<Block, number>): void {
   let open: { block: Block; page: PaperPage } | undefined;
@@ -1060,7 +1067,9 @@ function joinParagraphs(pages: PaperPage[], vocabulary: Vocabulary, body: Style,
       const goesOn = (one: typeof open) => {
         const last = one?.block;
         const alike = last?.kind === block.kind || (last?.kind === "item" && block.kind === "paragraph" && /^\p{Ll}/u.test(block.text));
-        return last && alike && !FULL_STOP.test(last.text) && !(block.kind === "reference" && /^\[?\d{1,3}[\].]/.test(block.text))
+        // Only the entries of a numbered list that are cut by a column begin without a number.
+        if (last?.kind === "reference" && block.kind === "reference" && ENTRY_NUMBER.test(last.text) && !ENTRY_NUMBER.test(block.text)) return true;
+        return last && alike && !FULL_STOP.test(last.text) && !(block.kind === "reference" && ENTRY_NUMBER.test(block.text))
           && (/^[\p{Ll}\d(,–]/u.test(block.text) || /[-‐,&]$/.test(last.text) || /\b(?:the|of|and|a|in|to|for|with|by|that|is|are|as|from|et)$/i.test(last.text)
             // A name can come first in a new column: "larger than those at", "Laetoli".
             || (last.text.length > 120 && block.kind === "paragraph" && near(sizes.get(last)!, sizes.get(block)!, 0.07 * body.size) && !(one!.page !== page && restBelow(block, page.blocks)) && /[\p{L}\p{N}]$/u.test(last.text) && (one!.page !== page || block.box.y < last.box.y + last.box.height - body.size)));

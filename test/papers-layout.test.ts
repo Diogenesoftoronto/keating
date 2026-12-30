@@ -144,6 +144,16 @@ describe("readLayout", () => {
     expect(read[1]!.blocks.map((block) => [block.kind, block.kind === "reference" ? block.text : ""])).toEqual([["paragraph", ""], ["paragraph", ""], ["paragraph", ""], ["heading", ""], ...entries.map((entry) => ["reference", entry])]);
   });
 
+  test("a reference that a column cuts stays one, and the numbers that end it are no page number", () => {
+    const body = (seed: number) => [...set(prose(seed, 12), 60, 54, 230).runs, ...set(prose(seed + 1, 12), 320, 54, 230).runs];
+    const entries = Array.from({ length: 12 }, (_, at) => [`${at + 1}. Example A, Sample B, Third C, Fourth D (${1990 + at})`, `Forgetting lists of words, part ${at + 1}. Journal Mem 50:`, `${1500 + at}–${1510 + at}.`]);
+    const lines = entries.flatMap((entry, at) => entry.map((text, line) => ({ text, x: (at < 6 || (at === 6 && line === 0) ? 45 : 306) + (line ? 12 : 0) })));
+    const left = lines.filter(({ x }) => x < 100).length;
+    const runs = lines.map(({ text, x }, at) => run(text, x, 54 + (at < left ? at : at - left) * 8.4, 7));
+    const read = readLayout([page(1, body(60)), page(2, body(62)), page(3, body(64)), page(4, [run("References", 45, 42, 9, "bold"), ...runs])]);
+    expect(read[3]!.blocks.filter((block) => block.kind === "reference").map((block) => block.text)).toEqual(entries.map((entry) => entry.join(" ")));
+  });
+
   test("gives the same blocks every time", () => { expect(readLayout(pages)).toEqual(read); });
 
   test("marks letters above and below the line", () => {
@@ -274,6 +284,7 @@ describe("readLayout", () => {
     ["the best units are task-", "specific ones, and a task is specific here", "task-specific ones"],
     ["we looked at slow-", "flowing water, or water flowing by", "slow-flowing water"],
     ["pupils in middle-", "and high-school classes, in the middle", "middle- and high-school"],
+    ["pupils in lower-", "and upper-secondary classes", "lower- and upper-secondary"],
     ["all of the pages 1412–", "1421 say so", "1412–1421"],
     ["it is kept at doi:10.1016/", "0304-3959(80)90025-1 now", "doi:10.1016/0304-3959(80)90025-1"],
     ["people were remem-", "bering the lists", "remembering"],
