@@ -1,0 +1,28 @@
+{
+  "about": "Formulas written as LaTeX does it become formulas between dollar signs.",
+  "module": "web/src/components/MarkdownBlock.tsx",
+  "cases": [
+    {"call":"normalizeLatexDelimiters","args":["Plain words."],"result":"Plain words."},
+    {"call":"normalizeLatexDelimiters","args":["Let \\(x\\) be \\[y^2\\]."],"result":"Let $$x$$ be $$y^2$$."},
+    {"call":"normalizeLatexDelimiters","args":["Not `\\(x\\)` in code, but \\(y\\) after."],"result":"Not `\\(x\\)` in code, but $$y$$ after."},
+    {"call":"normalizeLatexDelimiters","args":["```\n\\(x\\)\n```\n\\(y\\)"],"result":"```\n\\(x\\)\n```\n$$y$$"},
+    {"call":"normalizeLatexDelimiters","args":["~~~~ tex\n\\[a\\]\n~~~\n\\[b\\]\n~~~~  \n\\[c\\]"],"result":"~~~~ tex\n\\[a\\]\n~~~\n\\[b\\]\n~~~~  \n$$c$$"},
+    {"call":"normalizeLatexDelimiters","args":["An escaped \\\\(x\\\\) stays."],"result":"An escaped \\\\(x\\\\) stays."},
+    {"call":"normalizeLatexDelimiters","args":["Two ``ticks ` \\(x\\)`` and \\(y\\)"],"result":"Two ``ticks ` \\(x\\)`` and $$y$$"},
+    {"call":"normalizeLatexDelimiters","args":["A tick `opens\n\\(x\\) and closes` \\(y\\)"],"result":"A tick `opens\n\\(x\\) and closes` $$y$$"},
+    {"call":"normalizeLatexDelimiters","args":["    ```\n\\(x\\)"],"result":"    ```\n\\(x\\)"},
+    {"call":"normalizeLatexDelimiters","args":["   ```\n\\(x\\)\n   ```\n\\(y\\)"],"result":"   ```\n\\(x\\)\n   ```\n$$y$$"},
+    {"call":"normalizeLatexDelimiters","args":["```js\n\\(x\\)\n``` not the end\n\\(y\\)\n```\n\\(z\\)"],"result":"```js\n\\(x\\)\n``` not the end\n\\(y\\)\n```\n$$z$$"},
+    {"call":"normalizeLatexDelimiters","args":[""],"result":""},
+    {"call":"normalizeLatexDelimiters","args":["\\"],"result":"\\"},
+    {"call":"normalizeLatexDelimiters","args":["\\("],"result":"$$"},
+    {"call":"normalizeLatexDelimiters","args":["tail \\"],"result":"tail \\"},
+    {"call":"normalizeLatexDelimiters","args":["é \\(ß\\) 日本 \\[🌊\\]"],"result":"é $$ß$$ 日本 $$🌊$$"},
+    {"call":"normalizeLatexDelimiters","args":["`` ` \n``` \n\\(x\\)"],"result":"`` ` \n``` \n\\(x\\)"},
+    {"call":"normalizeLatexDelimiters","args":["\\\\\\(x\\)"],"result":"\\\\\\(x$$"},
+    {"call":"normalizeLatexDelimiters","args":["a\r\n\\(x\\)\r\n```\r\n\\(y\\)\r\n```\r\n\\(z\\)"],"result":"a\r\n$$x$$\r\n```\r\n\\(y\\)\r\n```\r\n$$z$$"},
+    {"call":"normalizeLatexDelimiters","args":["\\(\\(x\\)\\)"],"result":"$$$$x$$$$"},
+    {"call":"normalizeLatexDelimiters","args":["A break\\\nand on"],"result":"A break\\\nand on"},
+    {"call":"normalizeLatexDelimiters","args":["\\[ \\text{\\(a\\)} \\]"],"result":"$$ \\text{$$a$$} $$"}
+  ]
+}
