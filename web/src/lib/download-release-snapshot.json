@@ -1,103 +1,109 @@
 {
-  "verified_at": "2026-09-10T12:43:21.545Z",
-  "tag_name": "v3.15.0",
+  "verified_at": "2026-12-30T13:14:27.486Z",
+  "tag_name": "v4.3.4",
   "draft": false,
   "prerelease": false,
   "assets": [
     {
-      "name": "keating-3.15.0-darwin-arm64.tar.gz",
-      "browser_download_url": "https://github.com/Diogenesoftoronto/keating/releases/download/v3.15.0/keating-3.15.0-darwin-arm64.tar.gz",
-      "size": 893111975,
+      "name": "Keating-4.3.4-android-universal.apk",
+      "browser_download_url": "https://github.com/Diogenesoftoronto/keating/releases/download/v4.3.4/Keating-4.3.4-android-universal.apk",
+      "size": 177657050,
       "state": "uploaded"
     },
     {
-      "name": "keating-3.15.0-darwin-x64.tar.gz",
-      "browser_download_url": "https://github.com/Diogenesoftoronto/keating/releases/download/v3.15.0/keating-3.15.0-darwin-x64.tar.gz",
-      "size": 916661349,
+      "name": "keating-4.3.4-darwin-arm64.tar.gz",
+      "browser_download_url": "https://github.com/Diogenesoftoronto/keating/releases/download/v4.3.4/keating-4.3.4-darwin-arm64.tar.gz",
+      "size": 772029657,
       "state": "uploaded"
     },
     {
-      "name": "Keating-3.15.0-linux-aarch64.rpm",
-      "browser_download_url": "https://github.com/Diogenesoftoronto/keating/releases/download/v3.15.0/Keating-3.15.0-linux-aarch64.rpm",
-      "size": 191133317,
+      "name": "keating-4.3.4-darwin-x64.tar.gz",
+      "browser_download_url": "https://github.com/Diogenesoftoronto/keating/releases/download/v4.3.4/keating-4.3.4-darwin-x64.tar.gz",
+      "size": 782823627,
       "state": "uploaded"
     },
     {
-      "name": "Keating-3.15.0-linux-amd64.deb",
-      "browser_download_url": "https://github.com/Diogenesoftoronto/keating/releases/download/v3.15.0/Keating-3.15.0-linux-amd64.deb",
-      "size": 237205728,
+      "name": "Keating-4.3.4-linux-aarch64.rpm",
+      "browser_download_url": "https://github.com/Diogenesoftoronto/keating/releases/download/v4.3.4/Keating-4.3.4-linux-aarch64.rpm",
+      "size": 178512781,
       "state": "uploaded"
     },
     {
-      "name": "Keating-3.15.0-linux-arm64.AppImage",
-      "browser_download_url": "https://github.com/Diogenesoftoronto/keating/releases/download/v3.15.0/Keating-3.15.0-linux-arm64.AppImage",
-      "size": 302056258,
+      "name": "Keating-4.3.4-linux-amd64.deb",
+      "browser_download_url": "https://github.com/Diogenesoftoronto/keating/releases/download/v4.3.4/Keating-4.3.4-linux-amd64.deb",
+      "size": 217295860,
       "state": "uploaded"
     },
     {
-      "name": "Keating-3.15.0-linux-arm64.deb",
-      "browser_download_url": "https://github.com/Diogenesoftoronto/keating/releases/download/v3.15.0/Keating-3.15.0-linux-arm64.deb",
-      "size": 233841272,
+      "name": "Keating-4.3.4-linux-arm64.AppImage",
+      "browser_download_url": "https://github.com/Diogenesoftoronto/keating/releases/download/v4.3.4/Keating-4.3.4-linux-arm64.AppImage",
+      "size": 198619632,
       "state": "uploaded"
     },
     {
-      "name": "keating-3.15.0-linux-arm64.tar.gz",
-      "browser_download_url": "https://github.com/Diogenesoftoronto/keating/releases/download/v3.15.0/keating-3.15.0-linux-arm64.tar.gz",
-      "size": 744702511,
+      "name": "Keating-4.3.4-linux-arm64.deb",
+      "browser_download_url": "https://github.com/Diogenesoftoronto/keating/releases/download/v4.3.4/Keating-4.3.4-linux-arm64.deb",
+      "size": 201609604,
       "state": "uploaded"
     },
     {
-      "name": "keating-3.15.0-linux-x64.tar.gz",
-      "browser_download_url": "https://github.com/Diogenesoftoronto/keating/releases/download/v3.15.0/keating-3.15.0-linux-x64.tar.gz",
-      "size": 759436707,
+      "name": "keating-4.3.4-linux-arm64.tar.gz",
+      "browser_download_url": "https://github.com/Diogenesoftoronto/keating/releases/download/v4.3.4/keating-4.3.4-linux-arm64.tar.gz",
+      "size": 799223958,
       "state": "uploaded"
     },
     {
-      "name": "Keating-3.15.0-linux-x86_64.AppImage",
-      "browser_download_url": "https://github.com/Diogenesoftoronto/keating/releases/download/v3.15.0/Keating-3.15.0-linux-x86_64.AppImage",
-      "size": 302305898,
+      "name": "keating-4.3.4-linux-x64.tar.gz",
+      "browser_download_url": "https://github.com/Diogenesoftoronto/keating/releases/download/v4.3.4/keating-4.3.4-linux-x64.tar.gz",
+      "size": 812238443,
       "state": "uploaded"
     },
     {
-      "name": "Keating-3.15.0-linux-x86_64.rpm",
-      "browser_download_url": "https://github.com/Diogenesoftoronto/keating/releases/download/v3.15.0/Keating-3.15.0-linux-x86_64.rpm",
-      "size": 198507237,
+      "name": "Keating-4.3.4-linux-x86_64.AppImage",
+      "browser_download_url": "https://github.com/Diogenesoftoronto/keating/releases/download/v4.3.4/Keating-4.3.4-linux-x86_64.AppImage",
+      "size": 213854207,
       "state": "uploaded"
     },
     {
-      "name": "Keating-3.15.0-offline-linux-aarch64.rpm",
-      "browser_download_url": "https://github.com/Diogenesoftoronto/keating/releases/download/v3.15.0/Keating-3.15.0-offline-linux-aarch64.rpm",
-      "size": 1543441081,
+      "name": "Keating-4.3.4-linux-x86_64.rpm",
+      "browser_download_url": "https://github.com/Diogenesoftoronto/keating/releases/download/v4.3.4/Keating-4.3.4-linux-x86_64.rpm",
+      "size": 191468582,
       "state": "uploaded"
     },
     {
-      "name": "Keating-3.15.0-offline-linux-amd64.deb",
-      "browser_download_url": "https://github.com/Diogenesoftoronto/keating/releases/download/v3.15.0/Keating-3.15.0-offline-linux-amd64.deb",
-      "size": 1616013972,
+      "name": "Keating-4.3.4-offline-linux-aarch64.rpm",
+      "browser_download_url": "https://github.com/Diogenesoftoronto/keating/releases/download/v4.3.4/Keating-4.3.4-offline-linux-aarch64.rpm",
+      "size": 2056618817,
       "state": "uploaded"
     },
     {
-      "name": "Keating-3.15.0-offline-linux-arm64.AppImage",
-      "browser_download_url": "https://github.com/Diogenesoftoronto/keating/releases/download/v3.15.0/Keating-3.15.0-offline-linux-arm64.AppImage",
-      "size": 1664087639,
+      "name": "Keating-4.3.4-offline-linux-amd64.deb",
+      "browser_download_url": "https://github.com/Diogenesoftoronto/keating/releases/download/v4.3.4/Keating-4.3.4-offline-linux-amd64.deb",
+      "size": 2135171540,
       "state": "uploaded"
     },
     {
-      "name": "Keating-3.15.0-offline-linux-arm64.deb",
-      "browser_download_url": "https://github.com/Diogenesoftoronto/keating/releases/download/v3.15.0/Keating-3.15.0-offline-linux-arm64.deb",
-      "size": 1612649856,
+      "name": "Keating-4.3.4-offline-linux-arm64.AppImage",
+      "browser_download_url": "https://github.com/Diogenesoftoronto/keating/releases/download/v4.3.4/Keating-4.3.4-offline-linux-arm64.AppImage",
+      "size": 2091584617,
       "state": "uploaded"
     },
     {
-      "name": "Keating-3.15.0-offline-linux-x86_64.AppImage",
-      "browser_download_url": "https://github.com/Diogenesoftoronto/keating/releases/download/v3.15.0/Keating-3.15.0-offline-linux-x86_64.AppImage",
-      "size": 1664337110,
+      "name": "Keating-4.3.4-offline-linux-arm64.deb",
+      "browser_download_url": "https://github.com/Diogenesoftoronto/keating/releases/download/v4.3.4/Keating-4.3.4-offline-linux-arm64.deb",
+      "size": 2119774316,
       "state": "uploaded"
     },
     {
-      "name": "Keating-3.15.0-offline-linux-x86_64.rpm",
-      "browser_download_url": "https://github.com/Diogenesoftoronto/keating/releases/download/v3.15.0/Keating-3.15.0-offline-linux-x86_64.rpm",
-      "size": 1550848037,
+      "name": "Keating-4.3.4-offline-linux-x86_64.AppImage",
+      "browser_download_url": "https://github.com/Diogenesoftoronto/keating/releases/download/v4.3.4/Keating-4.3.4-offline-linux-x86_64.AppImage",
+      "size": 2106819196,
+      "state": "uploaded"
+    },
+    {
+      "name": "Keating-4.3.4-offline-linux-x86_64.rpm",
+      "browser_download_url": "https://github.com/Diogenesoftoronto/keating/releases/download/v4.3.4/Keating-4.3.4-offline-linux-x86_64.rpm",
+      "size": 2070270206,
       "state": "uploaded"
     }
   ]
