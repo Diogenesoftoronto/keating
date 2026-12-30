@@ -1,11 +1,13 @@
 //! Holds the rules about the learner's work to the calls recorded from their TypeScript versions.
 
+use std::collections::HashMap;
+
 use keating_cases::{gives, hold};
 use keating_contracts::{
     activity::{Work, keep},
     document::Document,
     learning::{
-        anki,
+        anki::{self, NoteType},
         cards::{self, Card, Deck, Outcome, Schedule},
         goals, homework,
         merge::{self, Merged},
@@ -274,6 +276,39 @@ fn decks_from_anki_and_for_anki() {
         "mergeAnkiDeck" => gives(anki::merge(args.get(0), args.get(1))),
         _ => panic!("{call} is not written in Rust"),
     });
+}
+
+#[test]
+fn cards_as_anki_shows_them() {
+    fn list(fields: &[String]) -> Vec<&str> {
+        fields.iter().map(String::as_str).collect()
+    }
+    hold("anki-card", |call, args, _| match call {
+        "ankiHtmlToText" => gives(anki::html_to_text(&args.get::<String>(0))),
+        "gapNumbers" => gives(anki::gap_numbers(&args.get::<String>(0))),
+        "ankiNoteType" => {
+            let templates = args.get::<Vec<HashMap<String, String>>>(1);
+            let templates: Vec<_> =
+                templates.iter().map(|sides| (sides["question"].clone(), sides["answer"].clone())).collect();
+            gives(NoteType::new(args.get(0), &templates))
+        }
+        "cardSides" => gives(args.get::<NoteType>(1).words(&list(&args.get::<Vec<_>>(0)), args.get(2))),
+        "plainSides" => gives(anki::plain_words(&list(&args.get::<Vec<_>>(0)), args.get(1), anki::html_to_text)),
+        _ => panic!("{call} is not written in Rust"),
+    });
+}
+
+/// A file from a stranger is read in one pass, whatever is in it. With a pass for each letter this would take minutes.
+#[test]
+fn text_that_was_made_to_be_slow() {
+    for part in ["<a", "<!--", "<script", "[sound:", "<br>   ", "{{c1::", "&#x", "漢["] {
+        let text = part.repeat(100_000);
+        anki::html_to_text(&text);
+        anki::plain_words(&[&text, "x"], 1, anki::html_to_text);
+        let fields = ["Front", "Back"].map(str::to_owned).to_vec();
+        let kind = NoteType::new(fields, &[("{{cloze:Front}}{{kana:Front}}".to_owned(), text.clone())]);
+        kind.words(&[&text, "x"], 0);
+    }
 }
 
 /// What the web app gives for one document of a lesson.

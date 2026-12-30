@@ -19,6 +19,8 @@ const AGAIN_MILLIS: i64 = 600_000;
 const MIN_EASE: f64 = 1.3;
 const MIN_SIDE: usize = 3;
 const MAX_CARDS: usize = 200;
+/// When a card is due that is not to be asked for, such as one that is suspended in Anki: the year 3000.
+pub const NEVER_DUE: i64 = 32_503_680_000_000;
 
 /// When a card comes back.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
