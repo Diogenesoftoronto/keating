@@ -80,6 +80,9 @@ test("a README is introduced by the sentence that says what the project is", () 
     ["<p align=\"center\">\n  A small and fast store for state in one file.\n</p>\n\n## Install\n", "A small and fast store for state in one file."],
     ["# Patterns\n\nWelcome to Patterns. `patterns` turns words into rules.", "`patterns` turns words into rules."],
     ["# Patterns\n\nWelcome to Patterns.\n\nThis library turns words into rules.", "This library turns words into rules."],
+    // One that leads to a list may say what the thing is before it does.
+    ["This directory contains maps drawn from the following sources:\n\n- the coast guard\n", "This directory contains maps drawn from the following sources."],
+    ["# Maps\n\nThis directory contains the following maps:\n\n- the coast\n\nEach map shows one hour of the tide.\n", "Each map shows one hour of the tide."],
   ];
   for (const [text, says] of cases) expect(describingParagraph(text)).toBe(says);
 });

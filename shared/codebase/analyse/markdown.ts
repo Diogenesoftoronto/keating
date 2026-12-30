@@ -154,7 +154,9 @@ export function openingParagraph(text: string): string {
 }
 
 /** A name that is also such a word, as in "Click is a Python package", is followed by what the thing is. */
-const isPointer = (words: string): boolean => /^(?:(?:see|note|check|visit|read|click|looking|want|warning|important|download|latest|follow|join)\b(?! (?:is|are) (?:an?|the)\b)|(?:please|make sure|be sure|if you|for (?:more|the)|to (?:install|get|run|build)|this (?:readme|page|document)|welcome|english|deprecated|you can|located|available (?:at|on|from))\b)/i.test(words) || /https?:\/\/\S+$/.test(words) || (/:$/.test(words) && !/\b(?:is|are) (?:an?|the)\b/.test(words)) || IS_NEWS.test(words);
+const isPointer = (words: string): boolean => /^(?:(?:see|note|check|visit|read|click|looking|want|warning|important|download|latest|follow|join)\b(?! (?:is|are) (?:an?|the)\b)|(?:please|make sure|be sure|if you|for (?:more|the)|to (?:install|get|run|build)|this (?:readme|page|document)|welcome|english|deprecated|you can|located|available (?:at|on|from))\b)/i.test(words) || /https?:\/\/\S+$/.test(words) || (/:$/.test(words) && !SAYS_BEFORE_LIST.test(words)) || IS_NEWS.test(words);
+/** Leads to a list, but says what the thing is before it does: "This folder holds documents from the following sources:". */
+const SAYS_BEFORE_LIST = /\b(?:is|are) (?:an?|the)\b|^(?:this|the) (?:directory|folder|package|module|crate|library|project|repo(?:sitory)?) (?:contains|holds|provides|implements) (?!(?:the following|these|this|some|all)\b)/i;
 /** News, notes in brackets and the sayings of others. */
 const IS_NEWS = /^(?:(?:we['’]re|we are|i['’]m|i am)\s(?:\w+\s)?(?:excited|happy|proud|pleased|thrilled|delighted|glad|hiring|looking\sfor|moving)\b|(?:update|edit|news)\b[\s:(]*(?:\d|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b|:)|meetings?\s(?:are|is|minutes)\b|work in progress\b|(?:still |currently )?under (?:active |heavy )?development\b|\(|["“][^"“”]*["”])/i;
 /** Too short to say anything, unless it is a sentence of its own: "Little git extras." */

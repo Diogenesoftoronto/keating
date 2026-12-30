@@ -124,6 +124,7 @@ A file lists what it depends on in `imports`, so an edge points from the user to
 | `names` | What is taken from it, at most 8 names |
 | `reference` | Set when no import names the file. Files of one Go package or one Java package use each other without saying so. `line` is then the first use. |
 | `loose` | Set when the edge puts neither file above the other: only types are imported, a Rust `mod` line only declares the file, or the import waits inside a function because it would close a circle. Layers, circles and hot paths pass over it. |
+| `late` | Set beside `loose` for the last of these. Where a program starts in that file it is followed all the same, because the program does run it. |
 
 ### A module
 

@@ -109,6 +109,8 @@ export interface FileEdge {
    * because it would close a circle. Layers, cycles and hot paths leave these out.
    */
   loose?: true;
+  /** Set beside `loose` for the last of these. Of the file where a program starts it is followed: that one does run. */
+  late?: true;
 }
 
 export interface IndexedFile {

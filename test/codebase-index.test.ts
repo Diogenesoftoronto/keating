@@ -273,9 +273,25 @@ describe("what files say about each other", () => {
     } }));
     expect(index.cycles.map((cycle) => named(index, cycle))).toEqual([["x.js", "y.js"]]);
     expect(file(index, "a.ts")).toMatchObject({ layer: 0, imports: [{ names: ["B"], loose: true }] });
+    expect(file(index, "a.ts").imports[0]).not.toHaveProperty("late");
     expect(file(index, "b.ts").layer).toBe(1);
-    expect(file(index, "c.py")).toMatchObject({ layer: 0, imports: [{ names: ["run"], loose: true }] });
+    expect(file(index, "c.py")).toMatchObject({ layer: 0, imports: [{ names: ["run"], loose: true, late: true }] });
     expect(file(index, "x.js").layer).toBe(file(index, "y.js").layer);
+  });
+
+  test("a program is followed into what it brings in only when it runs, but not into types", async () => {
+    const { index } = await buildCodebaseIndex(createMemorySource({ name: "tides", files: {
+      "tides/__init__.py": "", "tides/coast.py": `def high():\n    return 3\n`,
+      "tides/show.py": `from tides.__main__ import WIDTH\nfrom tides.coast import high\n\ndef show():\n    print("~" * WIDTH * high())\n`,
+      "tides/__main__.py": `WIDTH = 4\n\ndef main():\n    from tides.show import show\n    show()\n\nif __name__ == "__main__":\n    main()\n`,
+    } }));
+    expect(index.cycles).toEqual([]);
+    expect(index.hotPaths.map((path) => named(index, path.files))).toEqual([["tides/__main__.py", "tides/show.py", "tides/coast.py"]]);
+    const typed = await buildCodebaseIndex(createMemorySource({ name: "tides", files: {
+      "package.json": `{ "name": "tides", "bin": "main.ts" }`, "main.ts": `#!/usr/bin/env node\nimport type { Coast } from "./coast.js";\nimport { show } from "./show.js";\nshow({ name: "north" } satisfies Coast);\n`,
+      "coast.ts": `import { widest } from "./widest.js";\nexport interface Coast { name: string; }\nexport const all = () => widest();\n`, "widest.ts": `export const widest = () => 9;\n`, "show.ts": `export const show = (one: { name: string }) => console.log(one.name);\n`,
+    } }));
+    expect(typed.index.hotPaths.map((path) => named(typed.index, path.files))).toEqual([["main.ts", "show.ts"]]);
   });
 
   test("a barrel passes its importance on to the files behind it", async () => {
@@ -538,8 +554,8 @@ describe("characters nobody can see", () => {
 
 describe("the file graph", () => {
   const graphs = fc.integer({ min: 1, max: 12 }).chain((size) => fc.array(
-    fc.uniqueArray(fc.tuple(fc.nat(size - 1), fc.boolean()), { maxLength: 5, selector: ([to]) => to }), { minLength: size, maxLength: size },
-  ).map((rows): Graph => rows.map((row, at) => row.filter(([to]) => to !== at).map(([to, isLoose]) => ({ to, ...(isLoose ? { loose: true as const } : {}) })))));
+    fc.uniqueArray(fc.tuple(fc.nat(size - 1), fc.constantFrom("firm", "firm", "loose", "late")), { maxLength: 5, selector: ([to]) => to }), { minLength: size, maxLength: size },
+  ).map((rows): Graph => rows.map((row, at) => row.filter(([to]) => to !== at).map(([to, how]) => ({ to, ...(how === "firm" ? {} : { loose: true as const }), ...(how === "late" ? { late: true as const } : {}) })))));
 
   test("agrees with a plain search on groups, layers, cycles and paths", () => {
     fc.assert(fc.property(graphs, (graph) => {
@@ -554,7 +570,7 @@ describe("the file graph", () => {
 
       // What a file carries is what would be out of reach without it. Where a program starts, even what is brought in late is run.
       const weights = graph.map((_, at) => 1 + at * 7);
-      const without = (gone: number) => { const seen = new Set(gone === 0 ? [] : [0]); for (const at of seen) for (const { to, loose } of graph[at]!) if ((!loose || at === 0) && to !== gone) seen.add(to); return seen; };
+      const without = (gone: number) => { const seen = new Set(gone === 0 ? [] : [0]); for (const at of seen) for (const { to, loose, late } of graph[at]!) if ((!loose || (at === 0 && late)) && to !== gone) seen.add(to); return seen; };
       const all = without(-1);
       expect([...distancesFrom(graph, 0).keys()].sort((a, b) => a - b)).toEqual([...all].sort((a, b) => a - b));
       expect([...carriedFrom(graph, 0, weights)].sort(([a], [b]) => a - b)).toEqual([...all].sort((a, b) => a - b).map((at) => { const left = without(at); return [at, [...all].filter((file) => !left.has(file)).reduce((sum, file) => sum + weights[file]!, 0)]; }));
@@ -564,7 +580,7 @@ describe("the file graph", () => {
       for (const { files } of pathsFrom(graph, 0, ranks.map((rank) => Math.sqrt(rank) - 200), 3, 8)) {
         expect(files[0]).toBe(0);
         expect(new Set(files).size).toBe(files.length);
-        files.slice(1).forEach((to, step) => expect(graph[files[step]!]!.some((edge) => edge.to === to && (step === 0 || !edge.loose))).toBe(true));
+        files.slice(1).forEach((to, step) => expect(graph[files[step]!]!.some((edge) => edge.to === to && (!edge.loose || (step === 0 && edge.late === true)))).toBe(true));
       }
     }), { numRuns: 500 });
   });
