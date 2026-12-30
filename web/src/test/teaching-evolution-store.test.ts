@@ -64,6 +64,9 @@ test("browser persistence activates only the exact revision with complete evalua
   expect(run).toMatchObject({ kind: "experiment", at: Date.parse(report.createdAt), title: "Check understanding", outcome: "Passed both checks. In use in new chats.",
     tried: { instructions: "fixture-procedure" }, checks: [{ passed: true, worse: 0 }, { passed: true, worse: 0 }] });
   expect(run.report).toBe(teachingExperimentMarkdown(report));
+  // The rule was tried under other instructions than chats have now, such as after an update or with another teacher.
+  const later = await loadTeachingRuns(storage, reopened, "Other instructions");
+  expect(later.find((candidate) => candidate.id === report.id)!.outcome).toBe("Passed both checks. Not in use now.");
   expect(runs.find((candidate) => candidate.id === proposal.id)!.outcome).toContain("not changed");
   const page = await renderWithRouter(createElement(TeachingRunDetail, { run, onBack: () => {} }));
   expect(page).toContain("fixture-procedure");

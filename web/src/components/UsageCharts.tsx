@@ -44,7 +44,7 @@ import { css } from "../../styled-system/css";
 const styles = {
 	mutedNotice: css({ borderRadius: "0.375rem", border: "1px solid var(--border)", bg: "color-mix(in srgb, var(--muted) 20%, transparent)", px: "1rem", py: "1.5rem", fontSize: "0.875rem", color: "var(--muted-foreground)" }),
 	improvementTitle: css({ mb: "0.5rem", fontSize: "0.75rem", fontWeight: "600", textTransform: "uppercase", color: "var(--muted-foreground)" }),
-	flex1: css({ flex: "1 1 0%" }),
+	flex1: css({ flex: "1 1 0%", minW: 0 }),
 	barFooter: css({ mt: "0.25rem", display: "flex", justifyContent: "space-between", fontSize: "10px", color: "var(--muted-foreground)" }),
 	evolutionList: css({ mt: "1rem", borderTop: "1px solid var(--border)" }),
 	evolutionButton: css({ display: "flex", w: "100%", minW: 0, alignItems: "center", justifyContent: "space-between", gap: "1rem", borderBottom: "1px solid color-mix(in srgb, var(--border) 65%, transparent)", px: "0.75rem", py: "0.625rem", textAlign: "left", _last: { borderBottom: 0 }, _hover: { bg: "var(--accent)" }, _focusVisible: { outline: "2px solid var(--ring)", outlineOffset: "-2px" } }),
@@ -91,7 +91,8 @@ export function UsageCharts({ range = "all", sessionMetadata, onOpenSession, til
 		evolutions: EvolutionResult[];
 		improvements: ImprovementAttemptRecord[];
 		policies: Policy[];
-		teachingRuns: TeachingRun[];
+		/** Null when they could not be read, which is not the same as having none. */
+		teachingRuns: TeachingRun[] | null;
 	} | null>(null);
 
 	useEffect(() => {
@@ -121,7 +122,7 @@ export function UsageCharts({ range = "all", sessionMetadata, onOpenSession, til
 					keatingStorage.getEvolutions(),
 					keatingStorage.getImprovementAttempts(),
 					keatingStorage.getPolicies(),
-					loadTeachingRuns(keatingStorage),
+					loadTeachingRuns(keatingStorage).catch(() => null),
 				]);
 
 				const topicArtifacts: TopicArtifactInput[] = [
@@ -205,6 +206,7 @@ export function UsageCharts({ range = "all", sessionMetadata, onOpenSession, til
           failed ? <p role="alert">Feedback could not be loaded. {retry}</p> : loading}
       </ChartPanel>
       <ChartPanel title="Is Keating improving?" subtitle="Runs that try a change on made-up conversations. Whether people learn more is not measured.">
+        {data && !data.teachingRuns && <p role="alert">The saved runs could not be read. {retry}</p>}
         {data ? <PolicyGrowthPanel benchmarks={data.benchmarks} evolutions={data.evolutions} improvements={data.improvements}
           policies={data.policies} teachingRuns={data.teachingRuns} onOpenEvolution={evolutionId => navigate({ to: "/usage/evolution/$evolutionId", params: { evolutionId } })}/> :
           failed ? <p role="alert">Improvement history could not be loaded. {retry}</p> : loading}
@@ -230,7 +232,7 @@ function PolicyGrowthPanel({
  evolutions: EvolutionResult[];
  improvements: ImprovementAttemptRecord[];
  policies: { active: boolean; createdAt: number; updatedAt: number }[];
- teachingRuns: TeachingRun[];
+ teachingRuns: TeachingRun[] | null;
  onOpenEvolution: (evolutionId: string) => void;
 }) {
 	const [selectedTrend, setSelectedTrend] = useState<{
@@ -239,8 +241,9 @@ function PolicyGrowthPanel({
 		score: number;
 		createdAt: number;
 	} | null>(null);
-	const hasAny = benchmarks.length > 0 || evolutions.length > 0 || improvements.length > 0 || policies.length > 0 || teachingRuns.length > 0;
+	const hasAny = benchmarks.length > 0 || evolutions.length > 0 || improvements.length > 0 || policies.length > 0 || Boolean(teachingRuns?.length);
 	if (!hasAny) {
+		if (!teachingRuns) return null;
 		return <EmptyState heading="No runs yet. When Keating tries to improve its teaching, what came of it is listed here." />;
 	}
 
@@ -269,7 +272,7 @@ function PolicyGrowthPanel({
 
 	return (
 		<div>
-			{teachingRuns.length > 0 && <TeachingRunList runs={teachingRuns} onOpen={onOpenEvolution}/>}
+			{teachingRuns?.length ? <TeachingRunList runs={teachingRuns} onOpen={onOpenEvolution}/> : null}
 			{olderRecords && <>
 			<p className="lr-caption">{[
 				latestBenchmark && `Latest summary of your saved answers, ${fmtDate(latestBenchmark.createdAt)}: ${benchmarkScoreText(latestBenchmark.score, 1)}`,

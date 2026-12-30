@@ -4,11 +4,15 @@ import type { EvolutionState, EvolutionStore, TeachingExperiment } from "../../.
 export class BrowserEvolutionStore implements EvolutionStore {
   private database?: Promise<IDBDatabase>;
   private db(): Promise<IDBDatabase> {
-    return this.database ??= new Promise((resolve, reject) => {
+    return this.database ??= new Promise<IDBDatabase>((resolve, reject) => {
       const request = indexedDB.open("keating-teaching-evolution", 1);
       request.onupgradeneeded = () => request.result.createObjectStore("records");
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
+    }).catch((error) => {
+      // Opening can fail for a moment. Keeping the failure would leave the runs unreadable until a reload.
+      this.database = undefined;
+      throw error;
     });
   }
   private validateKey(key: string): void {

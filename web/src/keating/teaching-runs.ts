@@ -1,6 +1,8 @@
 /** What became of the attempts to improve the tutor, read back from the records each run saved. */
 import type { PromotionDecision, TeachingRevision, TeachingSkill } from "../../../shared/evolution/contracts";
-import { readEvolutionState, revisionKey, teachingExperimentMarkdown, type TeachingExperiment } from "../../../shared/evolution/loop";
+import { loadActiveTeachingRevision, revisionKey, teachingExperimentMarkdown, type TeachingExperiment } from "../../../shared/evolution/loop";
+import { composeKeatingSystemPrompt } from "./browser-tools/prompt";
+import { loadPersona } from "./persona";
 import type { KeatingStorage, PromptEvolutionResult } from "./storage";
 import { browserEvolutionStore, type BrowserEvolutionStore } from "./teaching-evolution-store";
 
@@ -76,7 +78,7 @@ export function experimentRun(experiment: TeachingExperiment, details: { tried?:
 	return {
 		id: experiment.id, kind: "experiment", at: Date.parse(experiment.createdAt),
 		title: details.tried?.title ?? "Teaching experiment",
-		outcome: experiment.status === "accepted" ? `Passed both checks. ${details.inUse ? "In use in new chats." : "Later replaced."}`
+		outcome: experiment.status === "accepted" ? `Passed both checks. ${details.inUse ? "In use in new chats." : "Not in use now."}`
 			: experiment.status === "rejected" ? `Not used${reasons ? `: ${reasons}` : ""}.` : `Stopped before the end${reasons ? `: ${reasons}` : ""}. Nothing changed.`,
 		basis: last ? `${last.better + last.worse + last.same} kinds of made-up conversation, ${percent(last.before)} before and ${percent(last.after)} after` : "It ended before any comparison",
 		...(details.tried ? { tried: { title: details.tried.title, hypothesis: details.tried.hypothesis, instructions: details.tried.instructions } } : {}),
@@ -93,21 +95,29 @@ export function promptRun(saved: PromptEvolutionResult): TeachingRun {
 	};
 }
 
-/** Every saved run, the newest first. One damaged record does not hide the others. */
+/**
+ * Every saved run, the newest first. One damaged record does not hide the others.
+ * `basePrompt` is what new chats start from: rules that passed under other instructions are not used with it.
+ */
 export async function loadTeachingRuns(
 	storage: Pick<KeatingStorage, "getPromptEvolutions">,
 	store: Pick<BrowserEvolutionStore, "read" | "experiments"> = browserEvolutionStore,
+	basePrompt = composeKeatingSystemPrompt(loadPersona()),
 ): Promise<TeachingRun[]> {
-	const [experiments, prompts, activeId] = await Promise.all([
+	const [experiments, prompts, active] = await Promise.all([
 		store.experiments(), storage.getPromptEvolutions(),
-		readEvolutionState(store as BrowserEvolutionStore).then((state) => state.active?.experimentId, () => undefined),
+		// A revision that cannot be verified teaches nobody.
+		loadActiveTeachingRevision(store as BrowserEvolutionStore).catch(() => null),
 	]);
+	// A later run builds on the rules before it, so an older run can still be in use.
+	const used = new Set(active?.basePrompt === basePrompt ? active.skills.map((skill) => JSON.stringify(skill)) : []);
 	const runs = await Promise.all(experiments.map(async (experiment): Promise<TeachingRun[]> => {
 		try {
 			const read = (id: string | null) => id ? store.read<TeachingRevision>(revisionKey(id)) : null;
 			const [before, after] = await Promise.all([read(experiment.baselineRevisionId), read(experiment.candidateRevisionId)]);
 			const known = new Set(before?.skills.map((skill) => JSON.stringify(skill)));
-			return [experimentRun(experiment, { tried: after?.skills.find((skill) => !known.has(JSON.stringify(skill))), inUse: experiment.id === activeId })];
+			const tried = after?.skills.find((skill) => !known.has(JSON.stringify(skill)));
+			return [experimentRun(experiment, { tried, inUse: used.has(JSON.stringify(tried)) })];
 		} catch { return []; }
 	}));
 	return [...runs.flat(), ...prompts.map(promptRun)].sort((left, right) => right.at - left.at);

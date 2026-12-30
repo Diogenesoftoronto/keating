@@ -180,10 +180,12 @@ function PortableDataPanel() {
 	);
 }
 
+const times = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
+
 function useArtifactMetrics() {
 	const [metrics, setMetrics] = useState<{
 		plans: number; maps: number; animations: number;
-		benchmarks: number; evolutions: number; experiments: number; promptEvolutions: number; improvements: number;
+		benchmarks: number; evolutions: number; experiments: number | null; promptEvolutions: number | null; improvements: number;
 	} | "failed" | null>(null);
 
 	useEffect(() => {
@@ -194,11 +196,11 @@ function useArtifactMetrics() {
 			keatingStorage.getAnimations(),
 			keatingStorage.getBenchmarks(),
 			keatingStorage.getEvolutions(),
-			loadTeachingRuns(keatingStorage),
+			loadTeachingRuns(keatingStorage).catch(() => null),
 			keatingStorage.getImprovementAttempts(),
 		]).then(([plans, maps, animations, benchmarks, evolutions, runs, improvements]) => {
 			if (!cancelled) {
-				setMetrics({ plans: plans.length, maps: maps.length, animations: animations.length, benchmarks: benchmarks.length, evolutions: evolutions.length, experiments: runs.filter((run) => run.kind === "experiment").length, promptEvolutions: runs.filter((run) => run.kind === "prompt").length, improvements: improvements.length });
+				setMetrics({ plans: plans.length, maps: maps.length, animations: animations.length, benchmarks: benchmarks.length, evolutions: evolutions.length, experiments: runs && runs.filter((run) => run.kind === "experiment").length, promptEvolutions: runs && runs.filter((run) => run.kind === "prompt").length, improvements: improvements.length });
 			}
 		}).catch(() => { if (!cancelled) setMetrics("failed"); });
 		return () => { cancelled = true; };
@@ -310,8 +312,8 @@ function UsageContent() {
         </Card>}
         costs={<div className="lr-row lr-costs">{models}<HostedCreditsPanel/></div>}
         materials={counts ? `${counts.plans+counts.maps+counts.animations} teaching materials · ${counts.plans} plans · ${counts.maps} maps · ${counts.animations} animations` : pendingCounts}
-        runs={counts ? [`${counts.experiments} teaching experiments`, `${counts.promptEvolutions} prompt proposals`, `${counts.benchmarks} summaries of saved answers`,
-          counts.evolutions+counts.improvements ? `${counts.evolutions+counts.improvements} older runs` : ""].filter(Boolean).join(" · ") : pendingCounts}
+        runs={counts ? [counts.experiments === null ? "" : times(counts.experiments, "teaching experiment", "teaching experiments"), counts.promptEvolutions === null ? "" : times(counts.promptEvolutions, "prompt proposal", "prompt proposals"), times(counts.benchmarks, "summary of saved answers", "summaries of saved answers"),
+          counts.evolutions+counts.improvements ? times(counts.evolutions+counts.improvements, "older run", "older runs") : ""].filter(Boolean).join(" · ") : pendingCounts}
       />
       <PortableDataPanel/>
     </Dashboard>

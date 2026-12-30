@@ -102,6 +102,8 @@
 @media(max-width:760px){.lr-phone-menu {display:flex;justify-content:flex-end;padding:.4rem .6rem}}
 
 .lr-calendar .kc-grid .kc-cell {min-height:0!important;height:auto!important;aspect-ratio:1;padding:0!important;margin:0;max-width:100%}
+/* The names under the bar are the targets for a finger. The bar itself stays thin, or it covers them. */
+.lr-card .kc-stack > button {min-height:0!important;padding:0!important}
 .lr-day-session {min-width:0;max-width:100%;flex:1 1 12rem;background:transparent;text-align:left}
 .lr-day-session b {font:600 .625rem/1.35 var(--font-ui);overflow-wrap:anywhere}
 .lr-day-session small {font-size:.6rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

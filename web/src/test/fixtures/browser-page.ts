@@ -11,6 +11,10 @@ export async function openBrowserPage(name: string, source: string) {
 		entrypoints: [entry], target: "browser", files: { [entry]: source },
 		external: ["@huggingface/transformers", "onnxruntime-web/*", "*?url", "/textures/*"],
 		define: { "process.env.NODE_ENV": '"production"', "import.meta.env": "{}" },
+		plugins: [{ name: "raw-text", setup(build) {
+			build.onResolve({ filter: /\?raw$/ }, ({ path, importer }) => ({ path: resolve(importer, "..", path.slice(0, -"?raw".length)), namespace: "raw-text" }));
+			build.onLoad({ filter: /.*/, namespace: "raw-text" }, async ({ path }) => ({ loader: "text", contents: await Bun.file(path).text() }));
+		} }],
 	});
 	if (!built.success) throw new AggregateError(built.logs, `The ${name} fixture did not build`);
 	const output = (extension: string) => built.outputs.find(file => file.path.endsWith(extension))?.text() ?? "";
