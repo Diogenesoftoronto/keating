@@ -113,6 +113,46 @@ test.concurrent("a device that keeps nothing more says so, and stops saying it w
 	await close();
 });
 
+test.concurrent("a film that the browser will not keep says so, and can be kept once there is room", async () => {
+	const { page, problems, close } = await open("/code/acme/jotter?view=films", { viewport: { width: 390, height: 844 } }, talking);
+	await page.getByRole("heading", { name: "Watch how this code works" }).waitFor();
+	await page.evaluate(() => {
+		const { put } = IDBObjectStore.prototype;
+		Object.assign(window, { full: true });
+		IDBObjectStore.prototype.put = function (this: IDBObjectStore, ...row: Parameters<typeof put>) {
+			if ((window as unknown as { full: boolean }).full && this.name === "films") throw new DOMException("No room", "QuotaExceededError");
+			return put.apply(this, row);
+		};
+	});
+	const make = (title: string) => page.evaluate(async ([title, path]: [string, string]) => {
+		const tools = (window as unknown as { tutorTools(): Array<{ name: string; execute(id: string, params: object): Promise<unknown> }> }).tutorTools();
+		await tools.find(({ name }) => name === "make_film")!.execute("1", { title, steps: [{ title: "Newer notes first", why: "This decides which note stands first.", path, start_line: 1, end_line: 12 }] });
+	}, [title, RANK] as [string, string]);
+	const warning = page.getByRole("alert").filter({ hasText: "This film is only on this page." });
+	await page.getByRole("button", { name: "Ask", exact: true }).click();
+	await page.getByRole("region", { name: "Conversation" }).waitFor({ state: "attached" });
+	await make("How notes are ranked");
+	await page.keyboard.press("Escape");
+	await warning.waitFor();
+	expect(await page.evaluate(() => ({ width: innerWidth, content: document.documentElement.scrollWidth }))).toEqual({ width: 390, content: 390 });
+	const again = warning.getByRole("button", { name: "Try to keep it" });
+	await again.click();
+	await warning.getByText("that did not help").waitFor();
+	await page.getByRole("button", { name: "Films", exact: true }).click();
+	const shelf = page.getByRole("region", { name: "You asked for" });
+	await shelf.getByText("This browser could not keep it. It is gone once you close or reload this page.").waitFor();
+	// With room again it is put away, nothing warns any more, and a reload finds it.
+	await shelf.getByRole("button", { name: /^How notes are ranked/ }).click();
+	await page.evaluate(() => Object.assign(window, { full: false }));
+	await again.click();
+	await warning.waitFor({ state: "detached" });
+	await page.reload();
+	await page.getByRole("region", { name: "How notes are ranked" }).waitFor();
+	expect(await page.getByRole("alert").count()).toBe(0);
+	expect(problems).toEqual([]);
+	await close();
+});
+
 test.concurrent("a link to a file that is not there says so, and marks no other file", async () => {
 	const { page, close } = await open("/code/acme/jotter?view=files&path=src/gone/away.ts&lines=4-6");
 	await page.getByText("That file is not here").waitFor();

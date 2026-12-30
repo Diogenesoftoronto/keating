@@ -31,10 +31,13 @@ export default function FilmsView({ codebase, course, courseStatus, asked, at, l
 	const isMaking = courseStatus === "making";
 	if (at === undefined) {
 		if (!all.length && !isMaking && asked.isReady) return <EmptyState heading="No films here yet" glyph="video">Keating found too little code in this repository to make one by itself. Ask for one about anything you like.</EmptyState>;
-		return <Shelf shelf={shelf} waiting={isMaking && <Loading label="Looking for the parts of the course" />} />;
+		return <Shelf shelf={shelf} loose={asked.loose.size} waiting={isMaking && <Loading label="Looking for the parts of the course" />} />;
 	}
 	const film = all.find(({ id }) => id === at);
-	if (film) return <FilmPage key={at} film={film} leave={leave} follow={follow} remove={"asked" in film.from ? () => { leave(); asked.remove(at); } : undefined} />;
+	const own = film && "asked" in film.from ? film.from.asked : undefined;
+	const tries = asked.loose.get(at);
+	if (film) return <FilmPage key={at} film={film} leave={leave} follow={follow} remove={own ? () => { leave(); asked.remove(at); } : undefined}
+		loose={own && tries ? { tries, retry: () => asked.store(own) } : undefined} />;
 	// A film of a unit has to wait for the course, and one that was asked for until this device has been searched.
 	if (at.startsWith("unit:") ? isMaking : !asked.isReady) return <Loading label="Getting the film" />;
 	return <EmptyState heading="That film is not here" glyph="video" actions={<Button variant="primary" onClick={leave}>See the others</Button>}>It was deleted, made on another device, or belongs to an earlier version of this code.</EmptyState>;

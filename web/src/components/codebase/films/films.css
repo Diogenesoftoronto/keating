@@ -47,6 +47,8 @@
 .cf-page:focus { outline: none; }
 .cf-under { display: grid; gap: .58rem; max-width: 46rem; }
 .cf-under .cb-more p { margin-top: .3rem; }
+.cf-loose { display: flex; flex-wrap: wrap; align-items: center; gap: .34rem .82rem; font: .6rem/1.5 var(--font-ui); }
+.cf-loose > p { flex: 1 1 16rem; margin: 0; }
 .cf-page .cb-stage { container-type: inline-size; }
 
 @media (max-width: 760px) {

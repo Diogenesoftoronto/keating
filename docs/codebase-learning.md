@@ -152,7 +152,7 @@ To add a repository, read its license file, add a row to `GALLERY_PICKS`, and ru
 
 The browser asks the forge itself, so the forge sees the request and Keating's server does not. There is no account to make and no token to paste. A link that points at an IP address, at `localhost` or at a private network is refused.
 
-The twelve repositories you opened last are kept in the browser, in the IndexedDB database `keating-codebases`, with their text. Your answers and the films you asked for stay longer, and come back with the repository. Keating uploads none of this. Usage analytics are a separate matter: they record which pages you open, and you can turn them off in Settings, under What leaves this device.
+The twelve repositories you opened last are kept in the browser, in the IndexedDB database `keating-codebases`, with their text. Your answers and the films you asked for stay longer, and come back with the repository. When the browser refuses to keep one of these, the page says so. Keating uploads none of this. Usage analytics are a separate matter: they record which pages you open, and you can turn them off in Settings, under What leaves this device.
 
 When you ask the tutor, your question and the code it looks up go to the model you chose. Text from a repository reaches the model marked as quoted material, because strangers wrote it and it may contain instructions.
 

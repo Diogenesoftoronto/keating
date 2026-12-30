@@ -37,7 +37,7 @@ function Ask() {
 }
 
 /** Every film there is about this repository, and the way to ask for another. */
-export function Shelf({ shelf, waiting }: { shelf: FilmShelf; waiting?: ReactNode }) {
+export function Shelf({ shelf, loose, waiting }: { shelf: FilmShelf; /** How many of those the learner asked for the browser refused to keep. */ loose: number; waiting?: ReactNode }) {
 	const { tour, navigator: { index } } = useDesk();
 	const { asked, whole, units, updates } = shelf;
 	const made = useMemo(() => new Map(onShelf(shelf).map((film) => [film.id, filmOf(film, tour, index)])), [shelf, tour, index]);
@@ -50,7 +50,7 @@ export function Shelf({ shelf, waiting }: { shelf: FilmShelf; waiting?: ReactNod
 			<p>Short films that walk through the code itself, a place at a time. Each has captions and chapters, and any line in it opens in the file.</p></header>
 		{whole && <ul className="cf-films"><Card film={whole} made={made.get(whole.id)} isLarge /></ul>}
 		<Ask />
-		{row("You asked for", asked)}
+		{row("You asked for", asked, loose ? `This browser could not keep ${loose === asked.length ? (loose === 1 ? "it" : "them") : `${loose} of them`}. ${loose === 1 ? "It is" : "They are"} gone once you close or reload this page.` : undefined)}
 		{row("What changed", updates, "One for each time you brought your copy up to date.")}
 		{row("One for each part of the course", units)}
 		{waiting}
