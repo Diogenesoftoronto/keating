@@ -25,7 +25,7 @@ use serde_json::{Value, json};
 use crate::{
     beside::{Beside, Lead},
     data::{AskTask, Round, RoundRow, SoFar, Start, Task as Todo},
-    parts::{doors, faint, leads, scroller, soft},
+    parts::{doors, faint, leads, remark, scroller, soft},
     step::{Around, AskedCard, Desk, Judged, Onward},
 };
 
@@ -285,9 +285,8 @@ impl PracticeView {
                         let next = if is_last { "See how it went" } else { "Next question" };
                         let around = Around { next: next.into(), rested: None, before: None, is_done: false };
                         let study = view.study.clone();
-                        let card = cx.new(|cx| {
-                            AskedCard::new(&study, Desk::Practice, Todo::Question(task), around, window, cx)
-                        });
+                        let card = cx
+                            .new(|cx| AskedCard::new(&study, Desk::Practice, Todo::Question(task), around, window, cx));
                         let hearing = vec![
                             cx.subscribe_in(&card, window, |view, _, _: &Onward, window, cx| view.next(window, cx)),
                             cx.subscribe(&card, |view, _, Judged(credit): &Judged, cx| view.judged(*credit, cx)),
@@ -444,7 +443,7 @@ impl PracticeView {
             .gap(rem(0.29))
             .child(small("Kinds of question"))
             .child(div().flex().flex_wrap().gap(rem(0.29)).children(chips))
-            .child(faint(&mix, cx));
+            .child(remark("kinds-chosen", &mix, cx));
         let module = (!start.modules.is_empty()).then(|| {
             let change = cx.listener(|view: &mut Self, path: &Option<String>, _, cx| {
                 view.module = path.clone();
@@ -468,7 +467,7 @@ impl PracticeView {
                     .disabled(start.is_empty)
                     .on_click(cx.listener(|view, _, window, cx| view.begin(view.chosen(), window, cx))),
             )
-            .child(faint(&start.note, cx));
+            .child(remark("questions-left", &start.note, cx));
         div()
             .flex()
             .flex_col()

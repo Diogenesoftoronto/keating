@@ -112,7 +112,7 @@ describe("the course of a codebase, for the desktop apps", () => {
 			// The question goes to the shelf of what is asked again, too.
 			if (activity.kind === "question") expect(progress.questions[activity.id]).toMatchObject({ attempts: 1, right: true });
 			// It stands there with its answer when one comes back on the same day, and is asked again on another.
-			expect((await page(`lesson/${lesson.id}/${activity.id}`, progress)).page).toMatchObject({ done: true, before: { says: activity.kind === "question" ? "Right." : "You had this right." } });
+			expect((await page(`lesson/${lesson.id}/${activity.id}`, progress)).page).toMatchObject({ done: true, before: { says: "You had this right." } });
 			const later = (await page(`lesson/${lesson.id}/${activity.id}`, rested(progress, 13))).page;
 			expect(later).toMatchObject({ rested: expect.stringMatching(/^You answered this .+ and had it right\. Try it again from memory, or$/) });
 			expect(later.before).toBeUndefined();

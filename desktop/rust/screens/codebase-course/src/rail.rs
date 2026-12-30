@@ -1,9 +1,9 @@
 //! What the course holds and how much of it has been shown. The unit in view opens into its lessons, and the lesson
 //! into its steps.
 
-use gpui::{AnyElement, Context, IntoElement, Role, div, prelude::*, px, relative};
+use gpui::{AnyElement, Context, IntoElement, Role, SharedString, div, prelude::*, px, relative};
 use keating_kit::{ActiveLook as _, Dress as _, Glyph, dress, icon, meter, named, rem, words};
-use keating_screen_codebases::{blocks::LineOf, inline::plain};
+use keating_screen_codebases::{blocks::LineOf, dress::way, inline::plain};
 
 use crate::{
     course::CourseView,
@@ -76,7 +76,14 @@ impl CourseView {
         let name = [Some(plain(&one.md)), one.note.as_deref().map(plain), mark, state];
         let name = name.into_iter().flatten().collect::<Vec<_>>().join(", ");
         let is_unit_open = is_open && one.level == 0;
-        let button = row(format!("rail {index}"), name, &one.go, &self.go, cx)
+        let id = SharedString::from(format!("rail {index}"));
+        // Selecting the current step leaves the address unchanged. Give its question the keyboard again.
+        let button = if one.is_here && one.level == 2 {
+            way(id, name, cx).w_full().on_click(cx.listener(|view, _, window, cx| view.arrive(window, cx)))
+        } else {
+            row(id, name, &one.go, &self.go, cx)
+        };
+        let button = button
             .aria_selected(one.is_here)
             .when(one.is_here, |this| this.bg(of.wash))
             .when(!one.is_here && is_open, |this| this.bg(of.paper_deep));

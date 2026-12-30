@@ -2,8 +2,7 @@
 #![allow(dead_code)]
 
 use gpui::{
-    App, InputEvent as _, MouseButton, Pixels, Role, ScrollDelta, ScrollEvent, Size, Window, point,
-    px, size,
+    App, InputEvent as _, MouseButton, Pixels, Role, ScrollDelta, ScrollEvent, Size, Window, point, px, size,
     test::{TestEventExt as _, TestQueryExt as _},
 };
 use keating_frame::{
@@ -12,8 +11,8 @@ use keating_frame::{
 };
 use keating_kit::{Choices, Scheme, TextScale, studio::Stage};
 use keating_screen_codebases::SCREEN;
-use serde_json::Value;
 use keating_tutor::answers::Answers;
+use serde_json::Value;
 
 pub static SCREENS: [Screen; 1] = [SCREEN];
 
@@ -95,7 +94,6 @@ pub fn press(theatre: &mut Theatre, stage: &Stage<Shell>, role: Role, name: &str
     });
 }
 
-
 /// Scrolls the page until something on it can be pressed, and presses it.
 #[track_caller]
 pub fn reach(theatre: &mut Theatre, stage: &Stage<Shell>, role: Role, name: &str) {
@@ -132,15 +130,10 @@ fn place_of(theatre: &mut Theatre, stage: &Stage<Shell>, role: Role, name: &str)
     })
 }
 
-/// Everything that has a role and a name, for looking at in the output of a test.
-pub fn all(theatre: &mut Theatre, stage: &Stage<Shell>) -> String {
-    theatre.studio.names(stage).join("\n")
-}
-
 /// A small project whose course is always the same: `test/fixtures/codebase/notes-repository.ts`.
 pub fn jotter(theatre: &Theatre) -> std::path::PathBuf {
-    let from = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../../test/fixtures/codebase/notes-repository.ts");
+    let from =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../test/fixtures/codebase/notes-repository.ts");
     let folder = theatre.folder().join("jotter");
     let script = "
         const { NOTES } = await import(process.argv[1]);

@@ -15,7 +15,7 @@ import type { CodebaseProgress } from "../../../web/src/keating/codebase/progres
 import { codeAt, placeAt, spans, type Action, type Block, type Row } from "./blocks.js";
 import type { Study } from "./desk.js";
 import { courseAt, linesOf, targetIn, taughtBy, wrote, type Taught } from "./taught.js";
-import { solution, taskOf, toldOfBoard, toldOfQuestion, toldOfTrace, type Task, type Told } from "./tasks.js";
+import { courseVerdict, solution, taskOf, toldOfBoard, toldOfQuestion, toldOfTrace, type Task, type Told } from "./tasks.js";
 
 /** What a step came to: `read`, done with `help`, `alone`, or `missed`. Absent when it was not done. */
 export interface Mark { result?: "read" | "help" | "alone" | "missed"; words?: string; now?: true }
@@ -185,7 +185,7 @@ function reasonOf({ taught: { story }, now, views }: Class, { text, basis, quote
 async function answeredBefore({ study, now }: Class, activity: CodeActivity, before: ActivityRecord): Promise<Told | undefined> {
 	const given = { credit: before.credit ?? 0, before: true, counts: before.kind, now };
 	switch (activity.kind) {
-		case "question": return toldOfQuestion(study, activity.question, given);
+		case "question": return { ...await toldOfQuestion(study, activity.question, given), ...courseVerdict(given) };
 		// The board stands there solved, whatever was answered then.
 		case "arrange": case "wire": case "impact": return toldOfBoard(study, activity, { ...given, answer: rightAnswer(activity) });
 		case "trace": return toldOfTrace(study, activity, given);

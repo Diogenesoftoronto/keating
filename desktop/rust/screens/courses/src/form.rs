@@ -5,13 +5,13 @@
 use std::{collections::HashMap, rc::Rc};
 
 use gpui::{
-    App, AppContext as _, Context, Entity, EventEmitter, IntoElement, SharedString, Task, Window,
-    component::input::{InputEvent, InputState, TextareaState},
+    App, AppContext as _, Context, Entity, IntoElement, SharedString, Task, Window,
+    component::input::{InputEvent, TextareaState},
     div,
     prelude::*,
 };
 use keating_contracts::course::{View, change::Change};
-use keating_kit::{button, field::Field, rem, text_area, text_field, warning};
+use keating_kit::{button, field::Field, rem, text_area, warning};
 use serde_json::{Map, Value, json};
 
 use crate::desk::Desk;
@@ -19,24 +19,15 @@ use crate::desk::Desk;
 /// The fields as they stand in the course. Nothing when their place is not there any more.
 type Read = Rc<dyn Fn(&View) -> Option<Value>>;
 
-enum Text {
-    Line(Entity<InputState>),
-    Lines(Entity<TextareaState>),
-}
-
-/// How a field looks. It is one line, or grows from some lines to more.
-#[derive(Clone, Copy, Default)]
+/// A text area grows with its contents between these line counts.
 pub struct Shape {
-    pub placeholder: &'static str,
-    pub lines: Option<(usize, usize)>,
-}
-
-pub fn line(placeholder: &'static str) -> Shape {
-    Shape { placeholder, lines: None }
+    placeholder: &'static str,
+    least: usize,
+    most: usize,
 }
 
 pub fn lines(placeholder: &'static str, least: usize, most: usize) -> Shape {
-    Shape { placeholder, lines: Some((least, most)) }
+    Shape { placeholder, least, most }
 }
 
 pub struct Form {
@@ -54,16 +45,8 @@ pub struct Form {
     /// What is on its way into the course.
     sent: Option<Map<String, Value>>,
     /// By the way to them, such as `title` or `questions/0/prompt`.
-    texts: HashMap<String, Text>,
+    texts: HashMap<String, Entity<TextareaState>>,
 }
-
-pub enum FormEvent {
-    Changed,
-    /// The return key in a field of one line.
-    Entered,
-}
-
-impl EventEmitter<FormEvent> for Form {}
 
 fn fields(value: Option<Value>) -> Option<Map<String, Value>> {
     match value? {
@@ -121,11 +104,6 @@ impl Form {
         self.mine != self.base
     }
 
-    /// How many fields are not saved.
-    pub fn changes(&self) -> usize {
-        self.mine.iter().filter(|(field, value)| self.base.get(*field) != Some(value)).count()
-    }
-
     /// Whether the learner has to decide first what counts.
     pub fn is_disputed(&self) -> bool {
         !self.quarrels.is_empty()
@@ -152,10 +130,6 @@ impl Form {
         self.value(way) == &Value::Bool(true)
     }
 
-    pub fn list(&self, way: &str) -> &[Value] {
-        self.value(way).as_array().map_or(&[], Vec::as_slice)
-    }
-
     fn write(&mut self, way: &str, value: Value) {
         let mut parts = way.split('/');
         let Some(first) = parts.next() else { return };
@@ -175,7 +149,6 @@ impl Form {
         // A field for text is made again with what stands there now.
         self.texts.retain(|field, _| field != way && !field.starts_with(&format!("{way}/")));
         self.keep(cx);
-        cx.emit(FormEvent::Changed);
         cx.notify();
     }
 
@@ -190,62 +163,25 @@ impl Form {
     ) -> Field {
         if !self.texts.contains_key(way) {
             let text = self.text(way).to_owned();
-            let made = match shape.lines {
-                None => {
-                    let state =
-                        cx.new(|cx| InputState::new(window, cx).placeholder(shape.placeholder).default_value(text));
-                    let of = way.to_owned();
-                    cx.subscribe(&state, move |form, state, event, cx| {
-                        let text = state.read(cx).value().to_string();
-                        form.hear(&of, text, event, cx);
-                    })
-                    .detach();
-                    Text::Line(state)
+            let state = cx.new(|cx| {
+                let state = TextareaState::new(window, cx).auto_grow(shape.least, shape.most);
+                state.placeholder(shape.placeholder).default_value(text)
+            });
+            let of = way.to_owned();
+            cx.subscribe(&state, move |form, state, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    let text = state.read(cx).value().to_string();
+                    if form.text(&of) != text {
+                        form.write(&of, text.into());
+                        form.keep(cx);
+                        cx.notify();
+                    }
                 }
-                Some((least, most)) => {
-                    let state = cx.new(|cx| {
-                        let state = TextareaState::new(window, cx).auto_grow(least, most);
-                        state.placeholder(shape.placeholder).default_value(text)
-                    });
-                    let of = way.to_owned();
-                    cx.subscribe(&state, move |form, state, event, cx| {
-                        let text = state.read(cx).value().to_string();
-                        form.hear(&of, text, event, cx);
-                    })
-                    .detach();
-                    Text::Lines(state)
-                }
-            };
-            self.texts.insert(way.to_owned(), made);
+            })
+            .detach();
+            self.texts.insert(way.to_owned(), state);
         }
-        match &self.texts[way] {
-            Text::Line(state) => text_field(label, state),
-            Text::Lines(state) => text_area(label, state),
-        }
-    }
-
-    fn hear(&mut self, way: &str, text: String, event: &InputEvent, cx: &mut Context<Self>) {
-        match event {
-            InputEvent::Change if self.text(way) != text => {
-                self.write(way, text.into());
-                self.keep(cx);
-                cx.emit(FormEvent::Changed);
-                cx.notify();
-            }
-            InputEvent::PressEnter { .. } if matches!(self.texts.get(way), Some(Text::Line(_))) => {
-                cx.emit(FormEvent::Entered);
-            }
-            _ => {}
-        }
-    }
-
-    /// Puts the keyboard into a field that was drawn before.
-    pub fn focus(&self, way: &str, window: &mut Window, cx: &mut Context<Self>) {
-        match self.texts.get(way) {
-            Some(Text::Line(state)) => state.update(cx, |state, cx| state.focus(window, cx)),
-            Some(Text::Lines(state)) => state.update(cx, |state, cx| state.focus(window, cx)),
-            None => {}
-        }
+        text_area(label, &self.texts[way])
     }
 
     /// Takes over what stands in the course now for one field.
@@ -303,18 +239,6 @@ impl Form {
             self.keep(cx);
         }
         self.follow(cx);
-        cx.notify();
-    }
-
-    /// Forgets what the learner wrote, and shows what is in the course.
-    pub fn discard(&mut self, cx: &mut Context<Self>) {
-        let now = self.now(cx).unwrap_or_else(|| self.base.clone());
-        self.quarrels.clear();
-        for (field, theirs) in now {
-            self.take(&field, Some(theirs));
-        }
-        self.keep(cx);
-        cx.emit(FormEvent::Changed);
         cx.notify();
     }
 

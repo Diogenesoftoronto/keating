@@ -2,13 +2,11 @@
 
 mod boards;
 mod round;
+mod sources;
 
 use std::rc::Rc;
 
-use gpui::{
-    App, BorrowAppContext as _, Context, Div, Global, Render, Role, ScrollHandle, WeakEntity, Window, div, prelude::*,
-    relative,
-};
+use gpui::{App, Context, Div, Global, Render, Role, ScrollHandle, WeakEntity, Window, div, prelude::*, relative};
 use keating_core::{
     environment,
     folders::{DataFolder, Resources},
@@ -19,9 +17,12 @@ use keating_kit::{
     ActiveLook as _, AloudExt as _, Dress as _, Glyph, app_bar, button, eyebrow, heading, headline, hint, named, rem,
     words,
 };
-use serde_json::{Value, json};
+use serde_json::Value;
 
-use self::round::{Move, Round};
+use self::{
+    round::{Move, Round},
+    sources::{Shelf, Source},
+};
 use crate::rules::{
     catalog,
     content::{Content, Origin},
@@ -37,12 +38,12 @@ pub const SCREEN: Screen = Screen {
     open: |_, _, cx| cx.new(Arcade::new).into(),
 };
 
-struct Lessons(Reader);
+struct Lessons(Resources, DataFolder);
 impl Global for Lessons {}
 
-/// The bundled reader can turn an existing conversation into study questions, without asking a model.
+/// A fresh reader on each visit sees any copies saved since the learner last played.
 pub fn init(resources: &Resources, data: &DataFolder, cx: &mut App) {
-    cx.set_global(Lessons(Reader::new(resources, data, &environment::own())));
+    cx.set_global(Lessons(resources.clone(), data.clone()));
 }
 
 fn demos() -> Vec<Rc<Content>> {
@@ -59,6 +60,8 @@ enum Page {
 
 struct Arcade {
     topics: Vec<Rc<Content>>,
+    reader: Option<Reader>,
+    shelf: Option<Shelf>,
     selected: Rc<Content>,
     session: Option<String>,
     choosing: bool,
@@ -107,6 +110,8 @@ impl Arcade {
         Self {
             selected: topics[0].clone(),
             topics,
+            reader: None,
+            shelf: None,
             session: None,
             choosing: false,
             waiting: false,
@@ -124,20 +129,32 @@ impl Arcade {
         cx.notify();
     }
 
-    fn lesson(&mut self, id: String, cx: &mut Context<Self>) {
-        let Some(Lessons(reader)) = cx.try_global::<Lessons>() else { return };
-        let reader = reader.clone();
+    /// Defer starting the reader until the learner asks to change material.
+    fn list_saved(&mut self, cx: &mut Context<Self>) {
+        let Some(Lessons(resources, data)) = cx.try_global::<Lessons>() else { return };
+        let reader = Reader::new(resources, data, &environment::own());
+        self.reader = Some(reader.clone());
         let store = cx.keating().store.clone();
-        let session_id = id.clone();
-        let task = work(
-            async move {
-                let Some(session) = store.sessions().get(&session_id).await.map_err(|_| ())? else { return Err(()) };
-                reader.ask::<Value>("games.lesson", json!({ "messages": session.messages() })).await.map_err(|_| ())
-            },
-            cx,
-        );
+        let task = work(async move { Shelf::list(&reader, &store).await }, cx);
+        cx.spawn(async move |this, cx| {
+            let shelf = task.await;
+            this.update(cx, |this, cx| {
+                this.shelf = Some(shelf);
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn lesson(&mut self, source: Source, cx: &mut Context<Self>) {
+        let Some(reader) = self.reader.clone() else { return };
+        let store = cx.keating().store.clone();
+        let kind = source.kind();
+        let session = source.session();
+        let task = work(async move { source.read(&reader, &store).await }, cx);
         self.waiting = true;
-        self.feedback = "Reading your lesson…".into();
+        self.feedback = format!("Reading your {kind}…");
         self.scroll.set_offset(Default::default());
         cx.notify();
         cx.spawn(async move |this, cx| {
@@ -146,14 +163,16 @@ impl Arcade {
                 this.waiting = false;
                 if let Ok(value) = result {
                     if let Some(content) = Content::read(&value) {
-                        this.session = Some(id);
+                        this.session = session;
                         this.selected = Rc::new(content);
                         this.home(cx);
                         return;
                     }
-                    this.feedback = "That lesson needs more material. Try one with statements, steps or a quiz.".into();
+                    this.feedback =
+                        format!("That {kind} needs more material. Try one with statements, steps or a quiz.");
                 } else {
-                    this.feedback = "Couldn’t read that lesson. Try another or choose a starter topic.".into();
+                    this.feedback =
+                        format!("Couldn’t read that {kind} on this computer. Try another or choose a starter topic.");
                 }
                 cx.notify();
             })
@@ -239,7 +258,7 @@ impl Arcade {
         }
         let list = cx.keating().store.sessions().list();
         let sessions = list.borrow();
-        if !sessions.is_empty() && cx.try_global::<Lessons>().is_some() {
+        if !sessions.is_empty() && self.reader.is_some() {
             choices = choices.child(eyebrow("Recent lessons", cx));
             for (i, lesson) in sessions.iter().take(10).enumerate() {
                 let id = lesson.id().to_owned();
@@ -248,9 +267,33 @@ impl Arcade {
                     .small()
                     .named(format!("Choose lesson {title}"))
                     .disabled(self.waiting)
-                    .on_click(cx.listener(move |this, _, _, cx| this.lesson(id.clone(), cx)));
+                    .on_click(cx.listener(move |this, _, _, cx| this.lesson(Source::Lesson(id.clone()), cx)));
                 choices = choices.child(row().child(select).child(words(title.to_owned()).flex_1().min_w_0()));
             }
+        }
+        if let Some(shelf) = &self.shelf {
+            for (section, label, items) in
+                [("Saved repositories", "Repository", &shelf.repositories), ("Saved papers", "Paper", &shelf.papers)]
+            {
+                if items.is_empty() {
+                    continue;
+                }
+                choices = choices.child(eyebrow(section, cx));
+                for (i, (title, source)) in items.iter().enumerate() {
+                    let source = source.clone();
+                    let select = button((label, i), label)
+                        .small()
+                        .named(format!("Choose {} {title}", source.kind()))
+                        .disabled(self.waiting)
+                        .on_click(cx.listener(move |this, _, _, cx| this.lesson(source.clone(), cx)));
+                    choices = choices.child(row().child(select).child(words(title.clone()).flex_1().min_w_0()));
+                }
+            }
+            if let Some(message) = shelf.problem {
+                choices = choices.child(hint(message, cx));
+            }
+        } else if self.reader.is_some() {
+            choices = choices.child(hint("Finding saved repositories and papers…", cx));
         }
         choices
     }
@@ -259,11 +302,16 @@ impl Arcade {
         let source = match self.selected.origin {
             Origin::Demo => "Starter topic · Practice only",
             Origin::Deck => "Your deck · Misses and due recalls count as reviews",
-            _ => "Your lesson · First attempts count toward your study record",
+            Origin::Repository => "Your repository · First attempts count toward your study record",
+            Origin::Paper => "Your paper · First attempts count toward your study record",
+            Origin::Chat => "Your lesson · First attempts count toward your study record",
         };
         let show = button("material", "Choose material").expanded(self.choosing).disabled(self.waiting).on_click(
             cx.listener(|this, _, _, cx| {
                 this.choosing = !this.choosing;
+                if this.choosing && this.reader.is_none() {
+                    this.list_saved(cx);
+                }
                 this.feedback.clear();
                 cx.notify();
             }),
@@ -328,6 +376,9 @@ impl Arcade {
         }
         for miss in summary.misses() {
             let mut card = panel(cx).child(words(miss.prompt.clone()));
+            if let Some(location) = miss.source.as_ref().and_then(|source| source.label()) {
+                card = card.child(hint(location, cx));
+            }
             if let Some(picked) = &miss.picked {
                 card = card.child(hint(format!("Your answer · {picked}"), cx));
             }

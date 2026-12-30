@@ -60,12 +60,14 @@ impl Shell {
                 }
             }
         });
+        let focus = cx.focus_handle();
+        window.focus(&focus, cx);
         Self {
             screen: open(&place, window, cx),
             place,
             before: Vec::new(),
             trouble: None,
-            focus: cx.focus_handle(),
+            focus,
             hush: None,
             _activation: activation,
             _appearance: appearance,
@@ -109,11 +111,10 @@ impl Shell {
     }
 
     fn show(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // The outgoing view can still own focus until the next draw. Give shortcuts
+        // a live target first, then let the incoming view focus its own field.
+        window.focus(&self.focus, cx);
         self.screen = open(&self.place, window, cx);
-        // The keyboard must not stay with a screen that is gone. The new one may take it.
-        if window.focused(cx).is_none() {
-            window.focus(&self.focus, cx);
-        }
         cx.notify();
     }
 }

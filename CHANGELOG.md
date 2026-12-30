@@ -94,6 +94,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The landing page opens a repository or a paper from its address, and lets you look around Flask before you do.
 - New guides for codebases, papers, films, games, the workshop, sounds and the terminal at docs.keating.help, and new pages for developers at dev.keating.help.
 - New desktop apps are being built in `desktop/rust` and `desktop/blood`. Neither is released.
+- The Rust app can open a repository, trace dependencies on its map, play a walkthrough and check what you remember. It also opens saved courses, tracks lesson drafts and offers three games using your study material.
+- Keating now reads local Git history and workspace diffs without running commands configured by the repository.
 
 ## 4.2.28
 

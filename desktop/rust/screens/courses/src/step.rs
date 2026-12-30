@@ -1,7 +1,5 @@
 //! What can be done to a course. One step comes after the other.
 
-use std::path::PathBuf;
-
 use keating_contracts::course::{View, change::Change};
 use keating_core::failure::Result;
 use keating_store::courses::Courses;
@@ -11,11 +9,6 @@ type Make = Box<dyn Fn(&View) -> Option<Change>>;
 
 pub enum Step {
     Change(Make),
-    /// Copies a document or a picture into the course, or into one of its lessons.
-    File {
-        path: PathBuf,
-        lesson: Option<String>,
-    },
     Undo,
     Redo,
 }
@@ -30,10 +23,6 @@ impl Step {
             Self::Change(make) => {
                 let change = make(view)?;
                 Box::pin(async move { courses.change(&id, revision, change).await })
-            }
-            Self::File { path, lesson } => {
-                let (path, lesson) = (path.clone(), lesson.clone());
-                Box::pin(async move { courses.add_file(&id, revision, &path, lesson).await })
             }
             Self::Undo => Box::pin(async move { courses.undo(&id).await }),
             Self::Redo => Box::pin(async move { courses.redo(&id).await }),

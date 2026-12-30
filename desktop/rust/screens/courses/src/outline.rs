@@ -5,19 +5,12 @@ use gpui::{AnyElement, App, IntoElement, Role, WeakEntity, base, div, prelude::*
 use keating_contracts::course::View;
 use keating_kit::{ActiveLook as _, Dress as _, Glyph, dress, empty, eyebrow, hint, icon, named, rem};
 
-use crate::workspace::{Page, Section, Workspace};
+use crate::workspace::Workspace;
 
-/// `lesson` is the one that is open. `page` decides where a press on another one leads.
-pub fn outline(
-    view: &View,
-    lesson: Option<&str>,
-    page: &Page,
-    workspace: &WeakEntity<Workspace>,
-    cx: &App,
-) -> AnyElement {
+/// `lesson` is the one that is open.
+pub fn outline(view: &View, lesson: Option<&str>, workspace: &WeakEntity<Workspace>, cx: &App) -> AnyElement {
     let of = cx.colours();
     let (done, all) = view.progress();
-    let is_reading = !matches!(page, Page::Build(_));
     let head = div()
         .flex()
         .items_center()
@@ -109,43 +102,22 @@ pub fn outline(
         .is_empty()
         .then(|| empty("No modules yet.").sentence("A blank course is valid. Add the outline when it is clear."));
     let shelf = [
-        ("Documents", view.course.materials.len(), Section::Documents),
-        ("Assignments", view.course.assignments.len(), Section::Assignments),
-        ("Artifacts", view.course.artifacts.len(), Section::Artifacts),
-        ("Cards", view.course.cards.len(), Section::Cards),
-    ];
-    let can = |section| match section {
-        Section::Cards => view.permissions.can_edit_deck,
-        _ => view.permissions.can_edit_course,
-    };
-    let shelf = shelf.into_iter().map(|(label, count, section)| {
-        let row = |this: gpui::Div| {
-            this.flex()
-                .justify_between()
-                .w_full()
-                .px(rem(0.34))
-                .line_height(relative(1.7))
-                .child(label)
-                .child(div().mono(0.53, cx).text_color(of.ink_soft).child(count.to_string()))
-        };
-        if is_reading || !can(section) {
-            return named(label, Role::Label, format!("{label}: {count}")).child(row(div())).into_any_element();
-        }
-        let go = workspace.clone();
-        base::Button::new(label)
-            .accessibility_label(format!("{label}: {count}"))
+        ("Documents", view.course.materials.len()),
+        ("Assignments", view.course.assignments.len()),
+        ("Artifacts", view.course.artifacts.len()),
+        ("Cards", view.course.cards.len()),
+    ]
+    .into_iter()
+    .map(|(label, count)| {
+        named(label, Role::Label, format!("{label}: {count}"))
+            .flex()
+            .justify_between()
             .w_full()
-            .rounded(rem(0.1923))
-            .cursor_pointer()
-            .hover(|style| style.bg(of.wash))
-            .focus_visible(|style| style.inner_focus_line(of.green_deep))
-            .on_click(move |_, window, cx| {
-                go.update(cx, |workspace, cx| workspace.turn_to(Page::Build(section), window, cx)).ok();
-            })
-            .child(row(div()))
-            .into_any_element()
+            .px(rem(0.34))
+            .line_height(relative(1.7))
+            .child(label)
+            .child(div().mono(0.53, cx).text_color(of.ink_soft).child(count.to_string()))
     });
-    let shelf: Vec<_> = shelf.collect();
     named("outline", Role::Navigation, "Course outline")
         .flex()
         .flex_col()

@@ -3,7 +3,7 @@
 mod common;
 
 use common::*;
-use gpui::{Role, test::TestQueryExt as _};
+use gpui::Role;
 use keating_frame::{Shell, stage::Theatre};
 use keating_kit::studio::Stage;
 use serde_json::Value;
@@ -36,7 +36,6 @@ fn a_checkpoint_shows_a_unit_when_enough_of_it_was_right() {
     picture(&mut theatre, &stage, "code-checkpoint-before");
     press(&mut theatre, &stage, Role::Button, "Begin");
     wait_for(&mut theatre, &stage, "Question 1 of 5");
-    println!("{}", all(&mut theatre, &stage));
     picture(&mut theatre, &stage, "code-checkpoint");
     // Titles of lessons can say what it asks about, and a hint would help.
     for helps in ["The whole course", "Contents", "Hint", "Give me a hint"] {
@@ -55,7 +54,6 @@ fn a_checkpoint_shows_a_unit_when_enough_of_it_was_right() {
 
     wait_for(&mut theatre, &stage, "Shown: 4 of 5 right");
     picture(&mut theatre, &stage, "code-checkpoint-result");
-    println!("{}", all(&mut theatre, &stage));
     // The one that was missed is open, with what the learner said and the lines that settle it.
     assert!(says(&stage, &mut theatre, "1 of 4 units shown"));
     let sitting = sitting(&mut theatre, "orientation");
@@ -64,15 +62,14 @@ fn a_checkpoint_shows_a_unit_when_enough_of_it_was_right() {
     assert_eq!(credits.iter().sum::<f64>(), 4.0);
     // The rest of Keating knows of it: the result of the checkpoint, as the web app writes it.
     let results = history(&mut theatre, "quiz-results", 1);
-    assert_eq!((&results[0]["topic"], &results[0]["score"], &results[0]["totalQuestions"]), (
-        &"local/jotter".into(),
-        &4.into(),
-        &5.into(),
-    ));
+    assert_eq!(results[0]["topic"], "local/jotter");
+    assert_eq!(results[0]["score"], 4);
+    assert_eq!(results[0]["totalQuestions"], 5);
 
-    // It is not asked again on the same day.
+    // The unit gives a time for recall and cannot be taken again yet.
     reach(&mut theatre, &stage, Role::Button, "Find your way around");
     wait_for(&mut theatre, &stage, "It is asked again");
+    assert!(!says(&stage, &mut theatre, "Answer from memory"));
     picture(&mut theatre, &stage, "code-course-unit-shown");
     assert!(says(&stage, &mut theatre, "Shown"));
 }

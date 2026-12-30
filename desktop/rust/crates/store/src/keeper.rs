@@ -280,6 +280,11 @@ impl Inner {
         self: &Arc<Self>,
         work: impl for<'a> FnOnce(&'a Arc<Self>, &'a mut State) -> Change<'a, T> + Send + 'static,
     ) -> Result<T> {
+        // Closing the host wakes its watcher. The runtime may already be
+        // shutting down by then, so don't spawn a recovery task.
+        if *self.is_closing.borrow() {
+            return Err(CLOSED);
+        }
         let keeper = self.clone();
         let task = tokio::spawn(async move {
             let mut is_closing = keeper.is_closing.subscribe();

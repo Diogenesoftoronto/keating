@@ -4,7 +4,24 @@ The same Keating as the Electron app in `desktop/`, without a browser inside: th
 [GPUI](https://github.com/zed-industries/gpui), and what the tutor does is written in Rust. It works on the same data
 folder, so a learner can change from one app to the other and back.
 
-The Electron app is what is released. This one is not finished; the lists at the end say what is missing.
+Electron is the released desktop app. This Rust version is in development. See [the differences](#what-differs-from-the-electron-app) before using it with your own data.
+
+## Try a lesson
+
+| Open | What to try |
+| --- | --- |
+| Lesson · Ctrl/Cmd+1 | Ask a question, take a quiz, then close the lesson and reopen it to see your answers. |
+| Coming up · Ctrl/Cmd+2 | Review a due card or work on an assignment. |
+| Codebases · Ctrl/Cmd+3 | Open a folder or a public repository. Pick a part on the map, follow a link to the source, take a lesson and try a checkpoint. |
+| Papers · Ctrl/Cmd+4 | Open a PDF, mark a passage, then check your answer against the text. |
+| Learning · Ctrl/Cmd+5 | See results by topic, inspect teaching experiments and review which changes are in use. |
+| Courses · Ctrl/Cmd+6 | Continue a lesson, open a source beside it, write notes and return to your draft. |
+| Arcade | Play Trace, Misprint or Bookmoth on a starter topic, a saved deck, a recent lesson, a repository or a paper. |
+
+Starter games leave your study record alone. With your own deck, a miss counts as a lapse. A correct recall moves
+a card forward only when the card is due. In a lesson game, replaying a round keeps the first answer to each question
+for the day. The picker uses papers saved on this computer and repository copies with saved course units.
+Change the volume or mute a kind of feedback in Settings → Interface → Sound.
 
 ## The parts
 
@@ -14,6 +31,7 @@ The Electron app is what is released. This one is not finished; the lists at the
 | `crates/core` | What an app does with the computer: workspace, programs, credentials, sign-in callbacks, pages for the browser, offline models, the Node host | no |
 | `crates/store` | What the learner has: lessons, settings, keys, decks, results | no |
 | `crates/tutor` | Model providers, the conversation, the prompt, the teaching tools | no |
+| `crates/sound` | Playback and volume controls for learning activities and games | no |
 | `crates/kit` | Keating's look: colours, typefaces, icons, controls, menus, sheets, prose, formulas | yes |
 | `crates/activities` | Questions, quizzes and everything else a lesson can hold besides text | yes |
 | `crates/frame` | What all screens share: the open lessons, the way from place to place, the look the learner chose | yes |
@@ -32,11 +50,15 @@ On Linux the build needs a C compiler, CMake, clang, and the headers of fontconf
 The window needs Vulkan; Mesa's software renderer is enough.
 
 ```sh
-cd desktop/rust
+cd desktop
+bun scripts/stage-host.mjs
+bun scripts/build-reader.mjs
+cd rust
 cargo run -p keating-app                                   # the app, on your own data folder
 cargo run -p keating-app -- --user-data-dir=/tmp/keating   # on another one
 cargo run -p keating-kit --features driver --example gallery   # every control in its states
 cargo test -p keating-contracts                            # one crate; the ones without a window take seconds
+cargo test --features driver -p keating-screen-codebases -p keating-screen-codebase-map -p keating-screen-codebase-course
 ```
 
 The app starts a Node program for the learner's store (`desktop/dist/host`, made by `bun scripts/stage-host.mjs` in `desktop`),
@@ -167,10 +189,19 @@ An open repository is one `Study` that all views share:
 - `study.see(json!({ "view": "map", .. }))` says what is in front of the learner, for the tutor.
 - `StudyEvent::Moved` says that the code is another commit now, and `StudyEvent::Practise` that the tutor begins a round of practice.
 
-A view is a module with an ordinary GPUI view and one entry in `VIEWS` in `src/lib.rs`: its path, name and icon, the kinds of address that it
-shows, and how it is made. With that it is in the row, the reader writes links to it, and the tutor gets the tool that needs it:
-`start_practice` with a view named `practice`. For `make_film` with a view named `films`, the reader's `tutor.ts` must hand the film over first. `panes(..)` puts a list and a margin beside a page, and
-`CodePane` shows a file with its names and lines.
+The codebases screen owns Overview and Files. Other crates export `VIEWS` with the name, icon, address schemes and
+constructor of each view. Register them in `crates/app/src/screens.rs` by calling `keating_screen_codebases::bring`
+in `furnish()` before the first window opens. A test that constructs its own app needs to register the views it uses.
+The reader then knows which links and tutor tools to offer, including `start_practice` for Practice.
+
+`screens/codebase-course` displays lessons, checkpoints and practice rounds. The reader uses the web app's grading
+and scheduling rules. `store.codebases().change` serializes updates for one repository, including answers from
+different windows. `screens/codebase-map` draws the map using the reader's layout and links to source locations.
+
+In Films, a learner can play a tour, revisit an update or ask the tutor for a walkthrough. The reader prepares the
+scenes and captions. The app draws them and lets the learner follow chapters back to source. Requested films stay
+with the repository and can be reopened offline. Watching a film marks it watched. Only answering a question
+changes the record for that question.
 
 The tests read a small repository that they write themselves, and one of the ready ones. Build the reader before: `bun scripts/build-reader.mjs` in `desktop`.
 
@@ -278,20 +309,18 @@ A second one reads codebases and papers (`desktop/contract/reader`). It starts w
 
 ## What is not there yet
 
-- The screens for courses, progress and games.
-- In "Codebases": the course, practice, the map, films and changes. The tutor says nothing of them, and links to them are left out.
-  A repository on GitHub that ships with the app has its texts only with a network, as in the web app.
+- Code editing and execution steps in repository courses and the Changes view still need the web app.
+  Opening the source of a public GitHub example for the first time needs a network connection.
+- The full course editor. Learners can read and review courses and plan one with Keating.
+- Timed arcade rounds and companion rewards. Trace and Misprint wait for input here.
 - In "Papers": printing the text as a text. "Open the PDF to print" gives the file to the program that the learner has for it.
-- Most activities. A lesson shows questions, quizzes and remarks, and says so where it cannot show something.
 - On the page "Coming up": what is due from codebases and papers, printing an assignment, recording an answer, and tasks that want a diagram.
   The forecasts of the web app (how ready a learner is, what a review is worth) need a judging model and are not shown.
-  A round has no sounds and no swipes; the keyboard and the buttons do the same.
-- A way of teaching that the learner adopted from Keating's own trials. The tutor teaches in the usual one.
-- Films that explain code line by line. Their player is not in the page for the browser, so the tutor is not offered the tool for them.
-- Speech, and the sounds of the web app.
+  Use the keyboard or buttons in review rounds. Swipe gestures are unavailable.
+- Speech.
 - Settings of the web app that need a part this app does not have: another typeface for the whole app, the companion, visual effects and
   cursors, the layout of a chat, a model for pictures, a second model that checks replies, connections to sources of knowledge, chats on
   several devices, two answers side by side, and the language of the app.
 - From the web app's data page: files for training a model, the review of a session, and links that share a lesson.
 - In the welcome: the tour, the talk in which the tutor asks for a learner's interests, and bringing Anki decks along.
-- Packages to install. macOS and Windows have only been type-checked in parts.
+- Released installers. There are Linux packaging files in `packaging/`. macOS and Windows have only been type-checked in parts.

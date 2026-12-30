@@ -5,14 +5,21 @@
 //! `rules` are calls to pure TypeScript functions with their recorded results;
 //! `hold` runs them against the Rust version.
 
-use std::{fs, path::Path};
+use std::{
+    env, fs,
+    path::{Path, PathBuf},
+};
 
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value};
 
 pub fn contract(file: &str) -> Value {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../contract").join(file);
-    serde_json::from_slice(&fs::read(path).unwrap()).unwrap()
+    // A shared Cargo target can contain this helper built in a different checkout.
+    // Cargo runs every test in a member under rust/crates or rust/screens.
+    let member = env::var_os("CARGO_MANIFEST_DIR").unwrap_or_else(|| env!("CARGO_MANIFEST_DIR").into());
+    let path = PathBuf::from(member).join("../../../contract").join(file);
+    let bytes = fs::read(&path).unwrap_or_else(|error| panic!("Cannot read {}: {error}", path.display()));
+    serde_json::from_slice(&bytes).unwrap_or_else(|error| panic!("Cannot parse {}: {error}", path.display()))
 }
 
 pub fn cases(name: &str) -> Value {

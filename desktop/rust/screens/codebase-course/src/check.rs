@@ -53,6 +53,8 @@ impl CourseView {
                 .child(button("check", label).primary().glyph(Glyph::Right).disabled(self.is_working).on_click(act))
                 .children(panel.aside.as_ref().map(|aside| faint(aside, cx)))
         });
+        let details =
+            named("check-text", Role::Label, plain(&panel.text)).max_w(rem(27.0)).child(soft(&panel.text, 0.673, cx));
         named("check-panel", Role::Section, "Checkpoint")
             .child(
                 card()
@@ -67,7 +69,7 @@ impl CourseView {
                             .font_weight(keating_kit::dress::SEMIBOLD)
                             .line_height(relative(1.35)),
                     )
-                    .child(soft(&panel.text, 0.673, cx).max_w(rem(27.0)))
+                    .child(details)
                     .children(revisit)
                     .children(way)
                     .children(self.work_trouble.clone().map(|trouble| alarm(trouble, cx))),
@@ -147,12 +149,11 @@ impl CourseView {
             .track_focus(&self.keyboard)
             .child(div().flex().child(up(&page.up, &self.go, cx)))
             .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(rem(0.34))
-                    .child(title("result-title", 2, &page.title, 1.202, cx))
-                    .child(named("result-text", Role::Status, plain(&page.text)).child(soft(&page.text, 0.673, cx)).max_w(rem(27.0))),
+                div().flex().flex_col().gap(rem(0.34)).child(title("result-title", 2, &page.title, 1.202, cx)).child(
+                    named("result-text", Role::Status, plain(&page.text))
+                        .child(soft(&page.text, 0.673, cx))
+                        .max_w(rem(27.0)),
+                ),
             )
             .children((!rows.is_empty()).then(|| {
                 named("results", Role::List, "The questions, with their answers")
@@ -202,15 +203,12 @@ impl CourseView {
                     .child(icon(if is_open { Glyph::Down } else { Glyph::Right }).size(12.0)),
             )
             .child(div().flex_none().pt(rem(0.14)).text_color(colour).child(icon(glyph).size(14.0)))
-            .child(
-                div().flex_1().min_w_0().ui(0.673, cx).line_height(relative(1.5)).child(LineOf(row.md.clone())),
-            );
+            .child(div().flex_1().min_w_0().ui(0.673, cx).line_height(relative(1.5)).child(LineOf(row.md.clone())));
         let inside = is_open.then(|| {
             let said = self.words.get(&row.id).filter(|_| row.result != Verdict::Right);
             let said = said.map(|said| faint(&format!("You said: {said}"), cx));
             let page = Page::new(format!("result {}", row.id), self.go.clone(), WIDEST - 4.0).note();
-            let why = (!row.told.md.is_empty())
-                .then(|| told(&row.told.md, &page, cx));
+            let why = (!row.told.md.is_empty()).then(|| told(&row.told.md, &page, cx));
             div()
                 .flex()
                 .flex_col()

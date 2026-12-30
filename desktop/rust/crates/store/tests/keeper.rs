@@ -201,7 +201,14 @@ async fn close_leaves_nothing_behind() {
     });
     assert!(waiting.is_err());
     assert!(!is_running(host));
-    assert_eq!(fake.get("a").await, Err(told("Keating is closing.")));
+    // A host's exit can wake the recovery task as the runtime shuts down. A
+    // closed keeper must answer on the first poll, without spawning work.
+    let closed = tokio::select! {
+        biased;
+        result = fake.get("a") => result,
+        () = std::future::ready(()) => panic!("a closed keeper scheduled more work"),
+    };
+    assert_eq!(closed, Err(told("Keating is closing.")));
     assert_eq!(fake.processes().len(), 1);
 
     // An app that forgets to close does not leave the host behind either.

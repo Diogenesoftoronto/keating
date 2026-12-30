@@ -13,7 +13,7 @@ use keating_screen_codebases::{
 use crate::{
     data::{Told, Verdict},
     excerpt::excerpt,
-    parts::{doors, faint, told as told_as},
+    parts::{doors, remark, told as told_as},
 };
 
 type Act = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
@@ -39,7 +39,7 @@ pub(crate) fn settles(told: &Told, page: &Page, window: &mut Window, cx: &mut Ap
         parts.push(blocks::blocks(&told.blocks, page, window, cx).into_any_element());
     }
     if let Some(aside) = &told.aside {
-        parts.push(faint(aside, cx).into_any_element());
+        parts.push(remark("answer-help", aside, cx).into_any_element());
     }
     parts
 }
@@ -103,12 +103,7 @@ pub(crate) fn verdict(
         .flex()
         .gap(rem(0.34))
         .child(div().flex_none().pt(rem(0.17)).text_color(colour).child(icon(glyph).size(14.0)))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .child(told_as(&says, page, cx)),
-        );
+        .child(div().flex_1().min_w_0().child(told_as(&says, page, cx)));
     let on_next = std::rc::Rc::new(ways.on_next);
     let next = on_next.clone();
     let mut row = doors().child(

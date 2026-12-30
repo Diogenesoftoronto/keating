@@ -77,7 +77,6 @@ fn a_paper_that_was_begun_waits_at_the_top() {
     assert_eq!(PAPERS, "papers");
 }
 
-/// Opens a file of the learner's own, writes a guess, and goes back to the list.
 /// Where the store of a test has them.
 const RECORDS: &str = "keating-db/papers";
 
@@ -87,14 +86,20 @@ fn kept_records(theatre: &Theatre) -> Vec<Value> {
     theatre.memory.all(RECORDS).into_iter().filter(|record| record.get("removedAt").is_none()).collect()
 }
 
-fn guess_at_a_file(theatre: &mut Theatre, stage: &Stage<Shell>) {
+fn guess_at_a_file(theatre: &mut Theatre, stage: &Stage<Shell>, returning: bool) {
+    let guess = "That a tutor is hard to measure";
     theatre.until(stage, "the list", |window, _| !window.find_all_by_label("Medicine").is_empty());
     support::drop_file(theatre, stage, support::own_file());
     theatre.until(stage, "the paper", |window, _| !window.find_all_by_label("Check yourself").is_empty());
     theatre.studio.click(stage, "About");
-    theatre.studio.click(stage, "Your guess");
-    theatre.studio.write(stage, "That a tutor is hard to measure");
-    theatre.studio.click(stage, "Keep my guess");
+    if returning {
+        assert!(!theatre.studio.has(stage, "Your guess"));
+    } else {
+        theatre.studio.click(stage, "Your guess");
+        theatre.studio.write(stage, guess);
+        theatre.studio.click(stage, "Keep my guess");
+    }
+    assert!(theatre.studio.has(stage, guess));
     theatre.studio.click(stage, "Papers");
 }
 
@@ -103,7 +108,7 @@ fn guess_at_a_file(theatre: &mut Theatre, stage: &Stage<Shell>) {
 fn a_file_dropped_on_the_list_opens_and_can_be_removed_again() {
     let mut theatre = support::theatre();
     let stage = theatre.open(Place::at("papers"), size(px(1280.0), px(860.0)));
-    guess_at_a_file(&mut theatre, &stage);
+    guess_at_a_file(&mut theatre, &stage, false);
     let files = |theatre: &Theatre| {
         let kept = std::fs::read_dir(theatre.folder().join("papers")).expect("the folder of the papers");
         kept.filter(|file| file.as_ref().is_ok_and(|file| file.path().extension().is_some_and(|end| end == "pdf")))
@@ -119,8 +124,8 @@ fn a_file_dropped_on_the_list_opens_and_can_be_removed_again() {
     theatre.until(&stage, "its card is gone", |window, _| window.find_all_by_label(bin).is_empty());
     assert!(files(&theatre) == 0 && !kept_records(&theatre).is_empty());
 
-    // Both at once, right after something was written about it.
-    guess_at_a_file(&mut theatre, &stage);
+    // The same file restores the guess. This time the learner removes both.
+    guess_at_a_file(&mut theatre, &stage, true);
     theatre.until(&stage, "its card is back", |window, _| !window.find_all_by_label(bin).is_empty());
     assert!(files(&theatre) == 1 && !kept_records(&theatre).is_empty());
     theatre.studio.click(&stage, bin);

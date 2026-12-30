@@ -32,45 +32,14 @@ use crate::{
     step::Step,
 };
 
-/// The parts of the page that builds a course.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum Section {
-    #[default]
-    Details,
-    Outline,
-    Documents,
-    Assignments,
-    Artifacts,
-    Cards,
-}
-
-impl Section {
-    pub const ALL: [Self; 6] =
-        [Self::Details, Self::Outline, Self::Documents, Self::Assignments, Self::Artifacts, Self::Cards];
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Details => "Details",
-            Self::Outline => "Outline",
-            Self::Documents => "Documents",
-            Self::Assignments => "Assignments",
-            Self::Artifacts => "Artifacts",
-            Self::Cards => "Cards",
-        }
-    }
-
-    fn path(self) -> String {
-        self.name().to_lowercase()
-    }
-}
-
 /// What the middle of the course shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Page {
     #[default]
     Read,
     Review,
-    Build(Section),
+    /// A link to the web editor opens the lesson with an explanation.
+    EditorLink,
 }
 
 impl Page {
@@ -80,18 +49,15 @@ impl Page {
         Some(match page {
             "read" => (Self::Read, (!rest.is_empty()).then(|| rest.to_owned())),
             "review" => (Self::Review, None),
-            "build" => {
-                (Self::Build(Section::ALL.into_iter().find(|section| section.path() == rest).unwrap_or_default()), None)
-            }
+            "build" => (Self::EditorLink, None),
             _ => return None,
         })
     }
 
     fn path(self, lesson: Option<&str>) -> String {
         match self {
-            Self::Read => format!("read/{}", lesson.unwrap_or_default()),
+            Self::Read | Self::EditorLink => format!("read/{}", lesson.unwrap_or_default()),
             Self::Review => "review".to_owned(),
-            Self::Build(section) => format!("build/{}", section.path()),
         }
     }
 }
@@ -237,18 +203,11 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Opens a lesson on the page where the learner is: to read it, or to change it.
+    /// Opens the lesson in the reading view.
     pub fn show_lesson(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.lesson = Some(id.to_owned());
         self.remember(cx);
-        match self.page {
-            Page::Build(_) => {
-                self.page = Page::Build(Section::Outline);
-                self.over = None;
-                cx.notify();
-            }
-            _ => self.turn_to(Page::Read, window, cx),
-        }
+        self.turn_to(Page::Read, window, cx);
     }
 
     fn remember(&self, cx: &mut Context<Self>) {
@@ -682,7 +641,7 @@ impl Workspace {
         };
         let part = match self.over.as_ref()? {
             Over::Outline => {
-                let outline = outline(view, self.lesson.as_deref(), &self.page, &cx.weak_entity(), cx);
+                let outline = outline(view, self.lesson.as_deref(), &cx.weak_entity(), cx);
                 sheet("outline-sheet", "Outline", close).right().width(14.0).child(outline).into_any_element()
             }
             Over::Progress => {
@@ -754,7 +713,7 @@ impl Render for Workspace {
         let covers = has_side && width < ROOMY;
         let has_outline = width >= TIGHT;
         let left = has_outline.then(|| {
-            let outline = outline(&view, self.lesson.as_deref(), &self.page, &cx.weak_entity(), cx);
+            let outline = outline(&view, self.lesson.as_deref(), &cx.weak_entity(), cx);
             div()
                 .id("outline-page")
                 .flex_none()
@@ -769,7 +728,7 @@ impl Render for Workspace {
         });
         let middle = (!covers).then(|| {
             let body = match self.page {
-                Page::Read | Page::Build(_) => self.reading(&view, window, cx),
+                Page::Read | Page::EditorLink => self.reading(&view, window, cx),
                 Page::Review => {
                     let review = self.review.get_or_insert_with(|| {
                         let (desk, course) = (self.desk.clone(), self.course.clone());
@@ -797,6 +756,10 @@ impl Render for Workspace {
                         .mx_auto()
                         .px(rem(if width < ROOMY { 0.9 } else { 1.4 }))
                         .py(rem(1.1))
+                        .when(self.page == Page::EditorLink, |this| {
+                            let words = "This app opens course editor links in the reading view.";
+                            this.child(keating_kit::hint(words, cx).pb(rem(0.6)).aloud())
+                        })
                         .child(body),
                 )
         });

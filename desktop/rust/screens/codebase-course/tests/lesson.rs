@@ -12,14 +12,16 @@ use keating_kit::studio::Stage;
 /// Where in its lesson the page says that the learner is.
 fn step(window: &Window) -> Option<String> {
     let place = |name: &str| name.starts_with("Step ") || name == "The end of this lesson";
-    let status = window.find_all_by_role(Role::Status).into_iter().filter_map(|one| one.label().map(str::to_owned));
-    status.into_iter().find(|name| place(name))
+    window
+        .find_all_by_role(Role::Status)
+        .into_iter()
+        .find_map(|one| one.label().filter(|name| place(name)).map(str::to_owned))
 }
 
 fn has_button(theatre: &mut Theatre, stage: &Stage<Shell>, name: &str) -> bool {
-    theatre.studio.act(stage, |window, _| {
-        window.find_all_by_role(Role::Button).iter().any(|button| button.label() == Some(name))
-    })
+    theatre
+        .studio
+        .act(stage, |window, _| window.find_all_by_role(Role::Button).iter().any(|button| button.label() == Some(name)))
 }
 
 fn go_on(theatre: &mut Theatre, stage: &Stage<Shell>) {
@@ -28,8 +30,7 @@ fn go_on(theatre: &mut Theatre, stage: &Stage<Shell>) {
 }
 
 /// The units of the small project.
-const UNITS: [&str; 4] =
-    ["Find your way around", "Follow one run from start to end", "Inside src", "Make a change"];
+const UNITS: [&str; 4] = ["Find your way around", "Follow one run from start to end", "Inside src", "Make a change"];
 
 #[test]
 fn every_step_of_the_course_can_be_seen_answered_and_left() {
@@ -38,13 +39,12 @@ fn every_step_of_the_course_can_be_seen_answered_and_left() {
     press(&mut theatre, &stage, Role::Button, "Start with unit 1");
     wait_for(&mut theatre, &stage, "Step 1 of");
     let (mut seen, mut lessons, mut units) = (HashSet::new(), 0, 0);
-    while lessons < 20 {
+    loop {
         let here = theatre.studio.act(&stage, |window, _| step(window)).expect("a step");
         let kind = here.split(" · ").nth(1).unwrap_or("End").to_lowercase().replace(' ', "-").replace('?', "");
         let is_first = seen.insert(kind.clone());
         let show = |theatre: &mut Theatre, more: &str| {
             if is_first {
-                println!("== {here}\n{}", all(theatre, &stage));
                 picture(theatre, &stage, &format!("code-step-{kind}{more}"));
             }
         };
@@ -65,9 +65,10 @@ fn every_step_of_the_course_can_be_seen_answered_and_left() {
                 reach(&mut theatre, &stage, Role::Button, "I don't know");
             }
             wait(&mut theatre, &stage, "a way on", |window, _| {
-                window.find_all_by_role(Role::Button).iter().any(|one| {
-                    matches!(one.label(), Some("Next" | "Finish the lesson"))
-                })
+                window
+                    .find_all_by_role(Role::Button)
+                    .iter()
+                    .any(|one| matches!(one.label(), Some("Next" | "Finish the lesson")))
             });
         } else if has_button(&mut theatre, &stage, "I can't say it yet") {
             reach(&mut theatre, &stage, Role::Button, "I can't say it yet");
@@ -76,7 +77,11 @@ fn every_step_of_the_course_can_be_seen_answered_and_left() {
             loop {
                 let card = theatre.studio.act(&stage, |window, _| {
                     let cards = window.find_all_by_role(Role::Button);
-                    cards.iter().filter_map(|one| one.label()).find(|name| name.ends_with("Turn over")).map(str::to_owned)
+                    cards
+                        .iter()
+                        .filter_map(|one| one.label())
+                        .find(|name| name.ends_with("Turn over"))
+                        .map(str::to_owned)
                 });
                 let Some(card) = card else { break };
                 reach(&mut theatre, &stage, Role::Button, &card);
@@ -92,9 +97,13 @@ fn every_step_of_the_course_can_be_seen_answered_and_left() {
         wait(&mut theatre, &stage, "the next step", |window, _| step(window).is_some_and(|now| now != here));
         if says(&stage, &mut theatre, "The end of this lesson") {
             lessons += 1;
+            // The last unit offers an earlier lesson again because code edits are still open on desktop.
+            if lessons == 9 {
+                assert!(says(&stage, &mut theatre, "Plan a change to rankNotes"));
+                break;
+            }
             if seen.insert("end".to_owned()) {
                 picture(&mut theatre, &stage, "code-lesson-end");
-                println!("{}", all(&mut theatre, &stage));
             }
             let on = theatre.studio.act(&stage, |window, _| {
                 let page = window.find_all_by_role(Role::Button);
@@ -114,10 +123,17 @@ fn every_step_of_the_course_can_be_seen_answered_and_left() {
                 press(&mut theatre, &stage, Role::Button, &row);
                 wait_for(&mut theatre, &stage, "Lessons");
                 let first = theatre.studio.act(&stage, |window, _| {
-                    let page = window.find_all_by_role(Role::List).into_iter();
-                    let list = page.into_iter().find(|list| list.label() == Some("Lessons")).expect("lessons").bounds();
-                    let rows = window.find_all_by_role(Role::Button).into_iter();
-                    let row = rows.into_iter().find(|row| list.contains(&row.bounds().center())).expect("a lesson");
+                    let list = window
+                        .find_all_by_role(Role::List)
+                        .into_iter()
+                        .find(|list| list.label() == Some("Lessons"))
+                        .expect("lessons")
+                        .bounds();
+                    let row = window
+                        .find_all_by_role(Role::Button)
+                        .into_iter()
+                        .find(|row| list.contains(&row.bounds().center()))
+                        .expect("a lesson");
                     row.label().unwrap().to_owned()
                 });
                 reach(&mut theatre, &stage, Role::Button, &first);
@@ -126,11 +142,11 @@ fn every_step_of_the_course_can_be_seen_answered_and_left() {
             }
             reach(&mut theatre, &stage, Role::Button, &on);
             wait(&mut theatre, &stage, "the next lesson", |window, _| {
-                step(window).is_none_or(|now| now != "The end of this lesson")
+                step(window).is_some_and(|now| now != "The end of this lesson")
             });
         }
     }
-    println!("{seen:?}, {lessons} lessons");
+    assert_eq!(lessons, 9, "all lessons in the four units of Jotter");
 }
 
 /// Goes to a step by the contents.
@@ -172,7 +188,8 @@ fn a_right_answer_counts_for_what_it_was_given_with() {
     wait_for(&mut theatre, &stage, "counts as answered with help");
     picture(&mut theatre, &stage, "code-step-impact-right");
     let impact = done(&mut theatre, "impact-7126f2951052");
-    assert_eq!((&impact["kind"], &impact["credit"]), (&"assisted".into(), &1.into()));
+    assert_eq!(impact["kind"], "assisted");
+    assert_eq!(impact["credit"], 1);
 
     // Without a hint it is the learner's own.
     to_step(&mut theatre, &stage, unit, "Which file would you open?", "Where is it?");
@@ -199,7 +216,6 @@ fn arrows_are_drawn_and_statements_are_moved_with_the_keyboard() {
     let stage = open_jotter(&mut theatre, wide());
     to_step(&mut theatre, &stage, "Find your way around", "What jotter is made of", "Wire it up");
     wait_for(&mut theatre, &stage, "Three arrows are missing");
-    println!("{}", all(&mut theatre, &stage));
     for (from, to) in [("index.ts", "notebook.ts"), ("notebook.ts", "file.ts"), ("file.ts", "types.ts")] {
         for name in [from, to] {
             let node = theatre.studio.act(&stage, |window, _| {
@@ -249,7 +265,6 @@ fn an_explanation_is_kept_while_it_is_written_and_compared_with_the_code() {
     wait_for(&mut theatre, &stage, "Compare with the code");
     press(&mut theatre, &stage, Role::Button, "Compare with the code");
     wait_for(&mut theatre, &stage, "Tick what yours said too");
-    println!("{}", all(&mut theatre, &stage));
     let point = theatre.studio.act(&stage, |window, _| {
         window.find_all_by_role(Role::CheckBox).first().expect("a point").label().unwrap().to_owned()
     });
@@ -261,7 +276,8 @@ fn an_explanation_is_kept_while_it_is_written_and_compared_with_the_code() {
     assert_eq!(explained["kind"], "assisted");
     // What a learner says about themselves waits for a judge.
     let checks = history(&mut theatre, "question-checks", 1);
-    assert_eq!((&checks[0]["grading"], &checks[0]["assisted"]), (&"pending".into(), &true.into()));
+    assert_eq!(checks[0]["grading"], "pending");
+    assert_eq!(checks[0]["assisted"], true);
 }
 
 #[test]

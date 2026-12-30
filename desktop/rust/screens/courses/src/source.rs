@@ -8,7 +8,7 @@ use gpui::{
 };
 use keating_contracts::{course::Material, text::cut};
 use keating_core::failure::{Failure, Result};
-use keating_frame::{ActiveKeating as _, browse, can_browse, files::choose_new_file, sentence, work};
+use keating_frame::{ActiveKeating as _, browse, files::choose_new_file, sentence, work};
 use keating_kit::{
     ActiveLook as _, AloudExt as _, Dress as _, Glyph, alarm, button, dress, hint, icon, loading_block, note, rem,
     still_prose, words,
@@ -253,12 +253,6 @@ impl Render for Source {
             .children(self.said.clone().map(|said| words(said).text_color(of.green_deep).aloud()))
             .children(self.trouble.clone().map(|trouble| alarm(trouble, cx)))
     }
-}
-
-/// What an address has to be to go into a course.
-pub fn is_link(address: &str) -> bool {
-    let address = address.trim();
-    (address.starts_with("https://") || address.starts_with("http://")) && can_browse(address)
 }
 
 /// What is there of a material of this course now.

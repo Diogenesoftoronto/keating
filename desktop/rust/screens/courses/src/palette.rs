@@ -30,6 +30,7 @@ pub struct Palette {
     desk: Entity<Desk>,
     course: String,
     query: Entity<InputState>,
+    takes_keyboard: bool,
     /// The row that the return key opens.
     at: usize,
 }
@@ -71,10 +72,7 @@ impl Palette {
             _ => {}
         })
         .detach();
-        // The sheet takes the keyboard when it is drawn first. After that it belongs to the field.
-        let field = query.clone();
-        window.on_next_frame(move |window, cx| field.update(cx, |field, cx| field.focus(window, cx)));
-        Self { desk, course: course.to_owned(), query, at: 0 }
+        Self { desk, course: course.to_owned(), query, takes_keyboard: true, at: 0 }
     }
 
     fn rows(&self, cx: &Context<Self>) -> Vec<Row> {
@@ -149,7 +147,13 @@ impl Palette {
 }
 
 impl Render for Palette {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // The sheet takes focus on its first draw. Hand it to the search field once the sheet is mounted.
+        if std::mem::take(&mut self.takes_keyboard) {
+            cx.defer_in(window, |palette, window, cx| {
+                palette.query.update(cx, |query, cx| query.focus(window, cx));
+            });
+        }
         let of = cx.colours();
         let is_typed = !self.query.read(cx).value().trim().is_empty();
         let rows = self.rows(cx);

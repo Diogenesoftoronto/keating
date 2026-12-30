@@ -20,12 +20,15 @@ fn practice_begins_with_what_to_ask_about() {
     let stage = theatre.open(at(KY), wide());
     to_practice(&mut theatre, &stage);
     picture(&mut theatre, &stage, "code-practice");
-    println!("{}", all(&mut theatre, &stage));
     assert!(says(&stage, &mut theatre, "Start 6 questions"));
+    assert!(says(&stage, &mut theatre, "A mix of all of them."));
     // One kind, in one part.
     let chip = theatre.studio.act(&stage, |window, _| {
         let names = window.find_all_by_role(Role::Button).into_iter();
-        names.filter_map(|one| one.label().map(str::to_owned)).find(|name| name.starts_with("Bug hunt")).expect("a kind")
+        names
+            .filter_map(|one| one.label().map(str::to_owned))
+            .find(|name| name.starts_with("Bug hunt"))
+            .expect("a kind")
     });
     press(&mut theatre, &stage, Role::Button, &chip);
     wait(&mut theatre, &stage, "only that kind", |window, _| there(window, "not asked yet") && !there(window, "A mix"));
@@ -49,7 +52,6 @@ fn a_round_asks_judges_and_says_how_it_went() {
     for number in 1..=6 {
         wait_for(&mut theatre, &stage, &format!("Question {number} of 6"));
         wait_for(&mut theatre, &stage, "I don't know");
-        println!("{}", all(&mut theatre, &stage));
         if number == 1 {
             picture(&mut theatre, &stage, "code-practice-question");
         }
@@ -59,13 +61,18 @@ fn a_round_asks_judges_and_says_how_it_went() {
             picture(&mut theatre, &stage, "code-practice-told");
             // The lines that settle it open beside the question.
             let line = theatre.studio.act(&stage, |window, _| {
-                let names = window.find_all_by_role(Role::Button).into_iter().chain(window.find_all_by_role(Role::Link));
+                let names =
+                    window.find_all_by_role(Role::Button).into_iter().chain(window.find_all_by_role(Role::Link));
                 names.filter_map(|one| one.label().map(str::to_owned)).find(|name| name.contains(".ts:"))
             });
             let line = line.expect("the lines that settle it");
             let role = if theatre.studio.act(&stage, |window, _| {
                 window.find_all_by_role(Role::Button).iter().any(|one| one.label() == Some(&line))
-            }) { Role::Button } else { Role::Link };
+            }) {
+                Role::Button
+            } else {
+                Role::Link
+            };
             reach(&mut theatre, &stage, role, &line);
             wait_for(&mut theatre, &stage, "Close");
             wait_for(&mut theatre, &stage, " lines");
@@ -84,13 +91,12 @@ fn a_round_asks_judges_and_says_how_it_went() {
     picture(&mut theatre, &stage, "code-practice-round");
     let questions = record(&mut theatre)["questions"].as_object().expect("the questions").clone();
     assert_eq!(questions.len(), 6);
-    assert!(questions.values().all(|one| one["right"] == false && one["dueAt"].is_number()));
+    assert!(questions.values().all(|one| one["right"] == false && one["srs"]["dueAt"].is_number()));
     assert_eq!(history(&mut theatre, "question-checks", 6).len(), 6);
 
     reach(&mut theatre, &stage, Role::Button, "Choose something else");
     wait_for(&mut theatre, &stage, "So far");
     picture(&mut theatre, &stage, "code-practice-so-far");
-    println!("{}", all(&mut theatre, &stage));
 
     let small = theatre.open(at(KY), narrow());
     to_practice(&mut theatre, &small);

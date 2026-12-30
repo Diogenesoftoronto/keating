@@ -172,15 +172,15 @@ fn finding_something_and_asking_keating_beside_the_course() {
     sees(&mut theatre, &stage, "Module 1 · Lesson 1 of 3");
     theatre.studio.press(&stage, "ctrl-k");
     sees(&mut theatre, &stage, "Jump to a lesson");
-    theatre.studio.wait(&stage, std::time::Duration::from_millis(50));
     theatre.studio.write(&stage, "neaps");
     sees(&mut theatre, &stage, "1 result");
+    sees(&mut theatre, &stage, "Springs and neaps, Lesson");
     theatre.studio.photograph_both(&stage, "courses-14-palette");
     theatre.studio.press(&stage, "enter");
     sees(&mut theatre, &stage, "Module 2 · Lesson 3 of 3");
 
     click(&mut theatre, &stage, "Work on this course with Keating");
-    sees(&mut theatre, &stage, "Work on this course with Keating");
+    sees(&mut theatre, &stage, "Message Keating");
     click(&mut theatre, &stage, "Message Keating");
     theatre.studio.write(&stage, "Add a lesson about tables");
     theatre.studio.press(&stage, "enter");
@@ -190,6 +190,7 @@ fn finding_something_and_asking_keating_beside_the_course() {
     });
     theatre.studio.photograph_both(&stage, "courses-15-keating");
     // What Keating did can be taken back.
+    sees(&mut theatre, &stage, "Undo: ");
     let undo = label_on(&mut theatre, &stage, "Undo: ");
     click(&mut theatre, &stage, &undo);
     theatre.until(&stage, "the lesson is gone", |window, _| !starts(window, "Lesson 4:"));
@@ -229,4 +230,16 @@ fn a_course_that_is_not_here_says_so() {
         window.pointer_up(place, gpui::MouseButton::Left, cx);
     });
     sees(&mut theatre, &stage, "Bring your first big question.");
+}
+
+#[test]
+fn an_editor_link_explains_why_the_course_opens_for_reading() {
+    let mut theatre = theatre();
+    let id = make(&mut theatre, tides()).course.id;
+    let stage = theatre.open(Place::new("courses", format!("{id}/build/documents")), wide());
+    sees(&mut theatre, &stage, "This app opens course editor links in the reading view.");
+    sees(&mut theatre, &stage, "Module 1 · Lesson 1 of 3");
+    click(&mut theatre, &stage, "Next lesson");
+    sees(&mut theatre, &stage, "Module 1 · Lesson 2 of 3");
+    assert!(!starts_on(&mut theatre, &stage, "This app opens course editor links in the reading view."));
 }

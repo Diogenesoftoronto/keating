@@ -267,7 +267,11 @@ impl CourseView {
     }
 
     /// Gives the keyboard to what can be done here, or else to the page, so that Tab goes on from its top.
-    fn arrive(&self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn arrive(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.is_side_open {
+            self.is_side_open = false;
+            cx.notify();
+        }
         let has_it = match &self.doing {
             Doing::Step { work: Some(work), .. } => work.focus(window, cx),
             Doing::Check { board: Some(board), .. } => board.focus(window, cx),
@@ -453,7 +457,11 @@ impl CourseView {
                 .glyph(Glyph::Refresh)
                 .on_click(cx.listener(|view, _, window, cx| view.again(window, cx)))
         });
-        empty(trouble.title.clone()).glyph(Glyph::Book).sentence(trouble.words.clone()).children(again).into_any_element()
+        empty(trouble.title.clone())
+            .glyph(Glyph::Book)
+            .sentence(trouble.words.clone())
+            .children(again)
+            .into_any_element()
     }
 
     fn main(&self, answered: &Answered, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
