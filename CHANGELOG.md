@@ -60,6 +60,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - What earlier versions left of chats you deleted is cleared from your device once. A deleted chat also takes its second replies and the lessons in it along.
 - When a chat cannot be saved, it says so under the message box until a save works again.
 - A message you send while the chat is still opening arrives. It used to vanish.
+- If you stop a web reply while Keating is writing an activity, reopening the lesson leaves it stopped. You can still retry the reply yourself.
 - Keating keeps answering when your device has no room left to save the chat, and says that it is not being saved.
 - Answers in a lesson are still there after you reload the page. Until now, those given in the visit in which Keating wrote the lesson looked unanswered the next time. They come back.
 - Lessons take much less of the browser's room, and older ones make way before it is full. After some 390 lessons, new answers used to be refused.

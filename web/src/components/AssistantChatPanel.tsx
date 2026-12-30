@@ -605,6 +605,8 @@ function StreamingTextPart({
     ? "literal-learner-text" : message.role);
   const literalAttachmentText = presentation === "literal-learner-text";
   const messageRole = literalAttachmentText ? "user" : presentation;
+  // An individual text part may be complete even if the learner stopped the reply.
+  const replyComplete = useAuiState(({ message }) => message.role === "assistant" && message.status?.type === "complete");
   const messageCreatedAt = useAuiState(({ message }) => message.createdAt);
   const writtenAt = useMessageTimestamp();
 	const sessionId = useContext(OpenUISessionScopeContext);
@@ -748,6 +750,7 @@ function StreamingTextPart({
     <MarkdownText
       text={searchContent.text}
       diagnosticPart={diagnosticPart}
+      autoRepair={replyComplete && diagnosticPart === "ready"}
 		documentScope={documentScope}
       isRunning={status?.type === "running"}
       learnerRequest={diagnosticPart === "ready" && !notice ? answeredLearnerRequest : undefined}
@@ -2075,6 +2078,7 @@ const MarkdownText = memo(function MarkdownText({
   text,
   documentScope,
   isRunning,
+  autoRepair,
   diagnosticPart,
   learnerRequest,
   writtenAt,
@@ -2082,6 +2086,7 @@ const MarkdownText = memo(function MarkdownText({
   text: string;
   documentScope: string | OpenUIDocumentScope;
   isRunning?: boolean;
+  autoRepair: boolean;
   diagnosticPart?: "ready" | "pending";
   /** Set only for a finished reply; lets a requested simulation come first. */
   learnerRequest?: string;
@@ -2123,6 +2128,7 @@ const MarkdownText = memo(function MarkdownText({
               developerMode={developerMode}
               key={`${seg.metadata.id}-${seg.metadata.revision}-${i}`}
               program={seg.program}
+              autoRepair={autoRepair}
 			  source={seg.rawProgram}
               metadata={seg.metadata}
 			  sourceComplete={seg.complete}

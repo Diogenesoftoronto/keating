@@ -109,6 +109,7 @@ export function KeatingOpenUIRenderer({
 	metadata,
 	isStreaming = false,
 	sourceComplete = !isStreaming,
+	autoRepair = true,
 	developerMode = false,
 }: {
 	program?: string;
@@ -119,6 +120,8 @@ export function KeatingOpenUIRenderer({
 	isStreaming?: boolean;
 	/** True only after the source fence closes; partial source remains inert. */
 	sourceComplete?: boolean;
+	/** Only ask for a new model turn when the reply finished normally. */
+	autoRepair?: boolean;
 	/** Include compiler diagnostics and preserved source for development. */
 	developerMode?: boolean;
 }) {
@@ -142,6 +145,7 @@ export function KeatingOpenUIRenderer({
 				<CompletedOpenUISource
 					key={`${metadata.id}:${metadata.revision}`}
 					program={program}
+					autoRepair={autoRepair}
 					metadata={metadata}
 					storage={storage}
 					hostAction={hostAction}
@@ -151,6 +155,7 @@ export function KeatingOpenUIRenderer({
 				isStreaming ? <InertOpenUISourceRecovery source={source ?? program ?? ""} state="incomplete" developerMode={developerMode} /> : <CompletedOpenUISource
 					key={`${metadata.id}:${metadata.revision}:incomplete`}
 					program={source ?? program ?? ""}
+					autoRepair={autoRepair}
 					metadata={metadata}
 					storage={storage}
 					hostAction={hostAction}
@@ -230,6 +235,7 @@ export function __resetOpenUICompileRecovery(options: { reload?: boolean } = {})
 
 function CompletedOpenUISource({
 	sourceComplete = true,
+	autoRepair,
 	developerMode,
 	program,
 	metadata,
@@ -241,6 +247,7 @@ function CompletedOpenUISource({
 	storage: StorageLike | null;
 	hostAction: KeatingOpenUIActionHandler | null;
 	developerMode: boolean;
+	autoRepair: boolean;
 	sourceComplete?: boolean;
 }) {
 	const [prepared] = useState<{ document: UiDocument; error?: undefined; kind?: undefined } | { document?: undefined; error: string; kind: OpenUISourceFailureKind }>(() => {
@@ -305,9 +312,9 @@ function CompletedOpenUISource({
 	}, [failure, hostAction, kind, metadata]);
 
 	useEffect(() => {
-		if (!failure || !kind || loadAttempted().has(metadata.id)) return;
+		if (!autoRepair || !failure || !kind || loadAttempted().has(metadata.id)) return;
 		if (!requestRegeneration(false)) setExhausted(true);
-	}, [failure, kind, metadata.id, requestRegeneration]);
+	}, [autoRepair, failure, kind, metadata.id, requestRegeneration]);
 
 	useEffect(() => {
 		if (prepared.document) compileRecovery.consecutiveFailures = 0;

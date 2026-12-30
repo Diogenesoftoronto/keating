@@ -106,6 +106,38 @@ test("a stopped unfinished simulation removes inert content instead of claiming 
 });
 
 
+test("stopping a reply prevents automatic repairs even after reopening it, without using a repair attempt", async () => {
+	__resetOpenUICompileRecovery();
+	const harness = createReactMountHarness();
+	const attempts: number[] = [];
+	const onAction: KeatingOpenUIActionHandler = action => { attempts.push(Number(action.params.attempt)); return true; };
+	const broken = 'root = LearningSurface([missing], "Broken interaction")';
+	const stoppedActivity = (
+		<KeatingOpenUIActionProvider onAction={onAction}>
+			<KeatingOpenUIRenderer program={broken} metadata={metadata} autoRepair={false} />
+			<KeatingOpenUIRenderer source={'root = Quiz("tides", ['} metadata={{ ...metadata, id: "partial" }} sourceComplete={false} autoRepair={false} />
+		</KeatingOpenUIActionProvider>
+	);
+	try {
+		await harness.render(stoppedActivity);
+		await harness.unmount();
+		await harness.render(stoppedActivity);
+		expect(attempts).toEqual([]);
+
+		await harness.render(
+			<KeatingOpenUIActionProvider onAction={onAction}>
+				<KeatingOpenUIRenderer program={broken} metadata={metadata} />
+			</KeatingOpenUIActionProvider>,
+		);
+		expect(attempts).toEqual([1]);
+		const valid = renderToStaticMarkup(<KeatingOpenUIRenderer program={source} metadata={metadata} autoRepair={false} />);
+		expect(valid).toContain("Finish check");
+	} finally {
+		await harness.unmount();
+		__resetOpenUICompileRecovery();
+	}
+});
+
 test("automatic repair claims are bounded and deduplicated", () => {
 	__resetOpenUICompileRecovery();
 	expect(__claimOpenUICompileRecovery("first", "invalid")).toBe(1);
