@@ -5,7 +5,7 @@ use std::{collections::BTreeSet, sync::Arc};
 use gpui::{App, AsyncApp, BorrowAppContext as _, Task};
 use keating_contracts::model::Model;
 use keating_core::failure::{Failure, Result};
-use keating_store::{Store, providers::Provider};
+use keating_store::Store;
 use keating_tutor::{
     answers::{Answers, Boxed},
     models,
@@ -27,18 +27,21 @@ pub fn answers(store: &Store) -> Result<Arc<dyn Answers>> {
     Ok(Arc::new(Direct::new(Arc::new(StoredKeys(store.clone())), Patience::default())?))
 }
 
+/// What a server on the learner's own computer is told when they saved no key for it. Most of them need none and do not
+/// look at it, but the protocol wants one.
+const NEEDS_NONE: &str = "none";
+
 struct StoredKeys(Store);
 
 impl Keys for StoredKeys {
     fn key<'a>(&'a self, provider: &'a str) -> Boxed<'a, Result<Option<Key>>> {
         Box::pin(async move {
-            if let Some(key) = self.0.keys().get(provider).await? {
-                return Ok(Some(Key::new(key)));
-            }
-            // The web app keeps the key of a server beside its address.
+            // The web app keeps the key of a learner's own server beside its address.
             let servers = self.0.providers().all().await?;
-            let server = servers.iter().find(|server| server.name == provider);
-            Ok(server.and_then(Provider::key_beside_it).map(Key::new))
+            if let Some(server) = servers.iter().find(|server| server.name == provider) {
+                return Ok(Some(Key::new(server.key_beside_it().unwrap_or(NEEDS_NONE))));
+            }
+            Ok(self.0.keys().get(provider).await?.map(Key::new))
         })
     }
 }
