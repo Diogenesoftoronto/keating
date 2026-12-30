@@ -187,6 +187,30 @@ fn rows_of_a_database_file() {
     assert!(database.each("missing", |_| {}).is_none());
 }
 
+#[test]
+fn a_table_with_endless_ways_to_its_rows_is_damaged() {
+    let mut file = fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/files/rows.sqlite")).unwrap();
+    let size = usize::from(u16::from_be_bytes([file[16], file[17]]));
+    let first = file.len() / size + 1;
+    for number in first..first + 20 {
+        // A hundred ways to the next page.
+        let next = u32::try_from(number + 1).unwrap().to_be_bytes();
+        let mut page = vec![0; size];
+        (page[0], page[4]) = (5, 100);
+        page[12..212].copy_from_slice(&300_u16.to_be_bytes().repeat(100));
+        for at in [8, 300] {
+            page[at..at + 4].copy_from_slice(&next);
+        }
+        file.extend(page);
+    }
+    // The last of them has no rows, and the table begins at the first.
+    file.push(13);
+    file.resize(file.len() + size - 1, 0);
+    let root = (0..file.len()).step_by(size).find(|page| file[*page] == 5).unwrap();
+    file.copy_within((first - 1) * size..first * size, root);
+    assert!(Database::open(&file).unwrap().each("rows", |_| panic!("there are none")).is_none());
+}
+
 /// Numbers that only look random, the same in every run.
 fn numbers(mut seed: u64) -> impl FnMut() -> usize {
     move || {
@@ -198,23 +222,13 @@ fn numbers(mut seed: u64) -> impl FnMut() -> usize {
 #[test]
 fn damage_is_an_error_and_never_a_panic() {
     let folder = tempfile::tempdir().unwrap();
-    let copy = |from: &Path, to: &Path| {
-        fs::create_dir_all(to).unwrap();
-        for file in fs::read_dir(from).unwrap().map(|file| file.unwrap().path()).filter(|file| file.is_file()) {
-            fs::copy(&file, to.join(file.file_name().unwrap())).unwrap();
-        }
-    };
-    let level = "IndexedDB/http_127.0.0.1_43117.indexeddb.leveldb";
+    let files = profile::files(profile());
     let mut next = numbers(7);
     for round in 0..60 {
         let profile = folder.path().join(round.to_string());
-        for part in [level, "Local Storage/leveldb"] {
-            copy(&self::profile().join(part), &profile.join(part));
-            for file in fs::read_dir(profile.join(part)).unwrap().map(|file| file.unwrap().path()) {
-                let mut bytes = fs::read(&file).unwrap();
-                if bytes.is_empty() || !next().is_multiple_of(3) {
-                    continue;
-                }
+        for (name, bytes) in &files {
+            let mut bytes = bytes.clone();
+            if !bytes.is_empty() && next().is_multiple_of(3) {
                 match next() % 3 {
                     0 => bytes.truncate(next() % bytes.len()),
                     _ => {
@@ -224,8 +238,9 @@ fn damage_is_an_error_and_never_a_panic() {
                         }
                     }
                 }
-                fs::write(&file, bytes).unwrap();
             }
+            fs::create_dir_all(profile.join(name).parent().unwrap()).unwrap();
+            fs::write(profile.join(name), bytes).unwrap();
         }
         let _ = indexed_db::read(&profile, "http_127.0.0.1_43117", |_, _| true);
         let _ = local_storage::read(&profile, |_| true);

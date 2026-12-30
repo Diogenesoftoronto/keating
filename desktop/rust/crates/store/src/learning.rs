@@ -37,11 +37,11 @@ use serde_json::{Value, json};
 use tokio::sync::{Mutex, watch};
 
 use crate::{
-    activities, join_all,
+    activities, join_all, tasks,
     writer::{Change, Writer},
 };
 
-const PREFIX: &str = "keating-db/";
+pub(crate) const PREFIX: &str = "keating-db/";
 
 /// The stores of `keating-db`.
 pub const KINDS: [&str; 21] = [
@@ -350,6 +350,7 @@ impl Learning {
     /// `source` is the document in which they did it, and `receipt` what
     /// `Work::after` made of the deed. With `work`, the state of the activity
     /// after it is kept in the same step: both are on the disk, or neither is.
+    /// So is work that they hand in for a task: see `Tasks::open`.
     ///
     /// A failure to write means that this is not on the disk yet. Like every
     /// change it is kept in memory and tried again, see `Store::trouble`.
@@ -363,8 +364,9 @@ impl Learning {
         let _alone = self.taking.lock().await;
         let is_known = self.has_taken(receipt).await?;
         let kept = work.map(activities::keeps).transpose()?;
+        let handed_in = if is_known { Vec::new() } else { tasks::handed_in(&self.writer, receipt).await? };
         self.change(&[&EVIDENCE[..], &[GOALS, LESSON_PLANS, DECKS]].concat(), |desk| {
-            desk.beside.extend(kept);
+            desk.beside.extend(kept.into_iter().chain(handed_in));
             if is_known {
                 return Ok(());
             }

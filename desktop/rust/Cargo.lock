@@ -4428,6 +4428,7 @@ dependencies = [
  "keating-contracts",
  "keating-core",
  "keating-store",
+ "mime_guess",
  "serde",
  "serde_json",
  "snap",
