@@ -4438,6 +4438,7 @@ name = "keating-tutor"
 version = "0.0.0"
 dependencies = [
  "base64 0.23.1",
+ "flate2",
  "getrandom 0.4.4",
  "jiff 1.1.1",
  "keating-cases",
