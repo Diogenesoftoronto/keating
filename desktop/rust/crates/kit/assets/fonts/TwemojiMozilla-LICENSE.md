@@ -1,3 +1,6 @@
+Changed for Keating: the character map has one more entry, the letter m, which shows the digit 0. Without it GPUI does
+not use the typeface at all (`desktop/scripts/emoji-with-m.py`).
+
 ## License for the Code
 
 Copyright 2016-2018, Mozilla Foundation
