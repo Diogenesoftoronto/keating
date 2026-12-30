@@ -12,6 +12,7 @@ pub mod look;
 pub mod maths;
 pub mod menu;
 pub mod pattern;
+pub mod picture;
 pub mod prose;
 pub mod sheet;
 #[cfg(feature = "driver")]
@@ -33,6 +34,7 @@ pub use glyph::{Glyph, icon};
 pub use gpui;
 pub use look::{ActiveLook, Choices, Colours, Look, Scheme, TextScale, rem};
 pub use menu::{Entry, item, menu};
+pub use picture::picture;
 pub use prose::{one_line, prose, prose_state, set_prose, still_prose};
 pub use sheet::{confirm, sheet};
 pub use surface::{Status, app_bar, avatar, card, facts, key, meter, note, status_dot, sub_bar, warning};
@@ -47,5 +49,6 @@ use gpui::App;
 pub fn init(choices: Choices, cx: &mut App) {
     gpui::init(cx);
     cx.text_system().add_fonts(fonts::all()).expect("the app's own typefaces can be read");
+    cx.set_global(picture::Album::default());
     set_look(choices, cx);
 }

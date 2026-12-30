@@ -4391,6 +4391,7 @@ name = "keating-kit"
 version = "0.0.0"
 dependencies = [
  "gpui-kit",
+ "image",
  "keating-cases",
  "keating-contracts",
  "ratex-katex-fonts",
