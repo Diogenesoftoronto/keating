@@ -50,7 +50,7 @@ pub use keating_contracts::profile::PROFILE;
 pub use keys::Connected;
 pub use lesson::{Draft, Lesson, LessonEvent, Lessons, Mood, sentence};
 pub use look::Theme;
-pub use place::{Place, Screen, go, go_back, stay};
+pub use place::{Place, Screen, go, go_back, go_on, stay};
 pub use reply::{Reply, Shown, ToolUse};
 pub use row::{Deed, Row, Said};
 pub use shell::{Back, CloseWindow, Larger, Open, Quit, Shell, Smaller, UsualSize, everywhere, shell};

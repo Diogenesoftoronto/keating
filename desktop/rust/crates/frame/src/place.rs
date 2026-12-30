@@ -45,6 +45,9 @@ pub fn split(detail: &str) -> (&str, Option<&str>) {
     detail.split_once(LESSON).map_or((detail, None), |(detail, lesson)| (detail, Some(lesson)))
 }
 
+/// The page of the first start. It stands in no menu.
+pub const WELCOME: &str = "welcome";
+
 /// What the app knows of a screen. The screen is an ordinary GPUI view that fills the window.
 #[derive(Clone, Copy)]
 pub struct Screen {
@@ -65,6 +68,13 @@ pub fn go(place: Place, window: &mut Window, cx: &mut App) {
     if let Some(shell) = cx.keating().shell.upgrade() {
         // The caller may be the screen that is about to be replaced.
         window.defer(cx, move |window, cx| shell.update(cx, |shell, cx| shell.go(place, window, cx)));
+    }
+}
+
+/// Takes the learner on from a page that is over, such as the welcome. No way back leads there.
+pub fn go_on(place: Place, window: &mut Window, cx: &mut App) {
+    if let Some(shell) = cx.keating().shell.upgrade() {
+        window.defer(cx, move |window, cx| shell.update(cx, |shell, cx| shell.go_on(place, window, cx)));
     }
 }
 
