@@ -33,3 +33,24 @@ for (const [name, conversation, evidence] of [
 		expect(beliefs).toEqual([]);
 	});
 }
+
+test("a quoted note replaces what an older version noted without checking it", async () => {
+	const storage = new KeatingStorage(`quote-${crypto.randomUUID()}`);
+	storage.setCurrentSessionId("chat");
+	const said = learner("I repair bicycles on weekends.", 5);
+	const note = { category: "interest" as const, value: "Repairs bicycles" };
+	await storage.rememberLearnerProfileBelief({ ...note, source: "explicit", evidence: "I repair bicycles" }, [said]);
+	const asWrittenBefore = (await storage.getLearnerState()).profileBeliefs.map(({ quotedFrom: _, ...belief }) => ({ ...belief, evidence: "They seem to like bicycles." }));
+	await storage.forgetLearnerProfileBeliefs();
+	await storage.importPortableData({ learnerState: { ...await storage.getLearnerState(), profileBeliefs: asWrittenBefore } });
+	expect((await storage.getLearnerState()).profileBeliefs[0]!.quotedFrom).toBeUndefined();
+
+	await storage.rememberLearnerProfileBelief({ ...note, source: "observed", evidence: "I repair bicycles on weekends." }, [said]);
+	expect((await storage.getLearnerState()).profileBeliefs).toMatchObject([{ source: "observed", confidence: 0.45, evidence: "I repair bicycles on weekends.", quotedFrom: { messageAt: 5 } }]);
+	await storage.importPortableData({ learnerState: { ...await storage.getLearnerState(), profileBeliefs: asWrittenBefore } });
+	expect((await storage.getLearnerState()).profileBeliefs).toMatchObject([{ quotedFrom: { messageAt: 5 } }]);
+	// What the learner said themselves stays, now that it is quoted.
+	await storage.rememberLearnerProfileBelief({ ...note, source: "explicit", evidence: "I repair bicycles" }, [said]);
+	await storage.rememberLearnerProfileBelief({ ...note, source: "observed", evidence: "on weekends" }, [said]);
+	expect((await storage.getLearnerState()).profileBeliefs).toMatchObject([{ source: "explicit", evidence: "I repair bicycles" }]);
+});

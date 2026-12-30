@@ -322,7 +322,8 @@ export function mergeProfileBeliefs(...lists: LearnerProfileBelief[][]): Learner
 	const beliefs = new Map<string, LearnerProfileBelief>();
 	for (const belief of lists.flat()) {
 		const known = beliefs.get(beliefKey(belief));
-		const replaces = !known || (known.source === belief.source ? belief.updatedAt > known.updatedAt : belief.source === "explicit");
+		// A note that quotes the learner outranks one that an older version saved without checking its evidence.
+		const replaces = !known || (!known.quotedFrom !== !belief.quotedFrom ? !!belief.quotedFrom : known.source === belief.source ? belief.updatedAt > known.updatedAt : belief.source === "explicit");
 		if (replaces) beliefs.set(beliefKey(belief), belief);
 	}
 	return [...beliefs.values()];
@@ -1898,7 +1899,7 @@ export class KeatingStorage {
 		let saved: LearnerProfileBelief | null = null;
 		await this.updateLearnerState((state) => {
 			const existing = state.profileBeliefs.find((belief) => beliefKey(belief) === beliefKey({ category: input.category, value }));
-			if (existing?.source === "explicit" && input.source === "observed") {
+			if (existing?.source === "explicit" && existing.quotedFrom && input.source === "observed") {
 				// The learner's own words stay the evidence for what they said.
 				saved = { ...existing };
 				return;
@@ -1911,7 +1912,8 @@ export class KeatingStorage {
 				: Math.min(0.65, requestedConfidence);
 			if (existing) {
 				existing.source = input.source;
-				existing.confidence = Math.max(existing.confidence, confidence);
+				// What a note without a quote claimed was never checked, so it lends the new one no confidence.
+				existing.confidence = existing.quotedFrom ? Math.max(existing.confidence, confidence) : confidence;
 				existing.evidence = evidence;
 				existing.quotedFrom = quotedFrom;
 				existing.updatedAt = now;
