@@ -10,6 +10,7 @@ import { parseDeclaredProfile, declaredProfilePromptLines } from "../../../packa
 import { KEATING_OPERATIONAL_PROTOCOL, composeKeatingSystemPrompt } from "../../../web/src/keating/browser-tools/prompt.js";
 import { DEFAULT_TEACHER_PERSONA, LEGACY_DEFAULT_TEACHER_PERSONA } from "../../../web/src/keating/persona.js";
 import { keatingOpenUIPrompt } from "../../../web/src/keating/openui/library.js";
+import { STARTER_PROMPTS } from "../../../web/src/keating/starter-prompts.js";
 import { buildAgentSystemPrompt } from "../../../web/src/hooks/agent/system-prompt.js";
 import { runSessionStartHooks } from "../../../web/src/keating/session-start-hooks.js";
 import { loadDesktopNativeRuntime } from "../../../web/src/lib/desktop-native.js";
@@ -22,6 +23,7 @@ export const promptTexts: Record<string, string> = {
   "persona.md": DEFAULT_TEACHER_PERSONA,
   "persona-until-2026.md": LEGACY_DEFAULT_TEACHER_PERSONA,
   "lesson-language.md": keatingOpenUIPrompt,
+  "starters.json": `[\n${STARTER_PROMPTS.map((starter) => `  ${JSON.stringify(starter)}`).join(",\n")}\n]\n`,
 };
 
 /** The long texts, which a rule file only names. */
@@ -51,6 +53,8 @@ interface Parts {
   speech?: boolean;
   /** The folder that the tutor can work in. */
   workspace?: string;
+  /** Instructions of a paper or a repository that the conversation stands beside. */
+  beside?: string;
 }
 
 /** The whole system prompt of a lesson in the desktop app. */
@@ -73,6 +77,7 @@ export async function systemPrompt(parts: Parts): Promise<string> {
     parts.workspace ? await loadDesktopNativeRuntime({ getNativeRuntime: async () => ({ projectRoot: parts.workspace! }), executeNative: async () => null }) : undefined,
     undefined,
     parseDeclaredProfile(parts.profile),
+    parts.beside === undefined ? undefined : { id: "beside", prompt: () => parts.beside! },
   );
   // The desktop app has no tools for courses, so nothing is said about them.
   const withoutCourses = prompt.replace(/\n\n<!-- keating:course-collaboration:start -->[\s\S]*<!-- keating:course-collaboration:end -->/, "");

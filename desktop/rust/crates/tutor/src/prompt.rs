@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use keating_contracts::text::{cut, trim};
 use keating_core::failure::Result;
+use keating_store::{Store, settings::Settings};
 use serde_json::Value;
 
 use crate::{
@@ -15,6 +16,7 @@ use crate::{
     profile,
     records::Records,
     tool::Tool,
+    tools,
 };
 
 /// Keating Bot, the tutor of a learner who has not described another one.
@@ -48,12 +50,40 @@ pub struct Learner {
     pub records: Option<Records>,
 }
 
+impl Learner {
+    /// What the learner set and wrote themselves.
+    fn told(settings: &Settings) -> Self {
+        Self {
+            persona: settings.text("keating:teacher-persona").unwrap_or_default(),
+            about: settings.text("keating:learner-profile").unwrap_or_default(),
+            profile: settings.get("keating:learner-profile:v2").unwrap_or_default(),
+            records: None,
+        }
+    }
+}
+
 /// What the tutor can do here besides talking.
-#[derive(Debug, Clone, Default)]
+#[derive(Clone, Default)]
 pub struct Surroundings {
     pub can_speak: bool,
     /// The folder that its tools can look into and change.
     pub workspace: Option<String>,
+    /// What the conversation is about, when a screen shows it.
+    pub beside: Option<Arc<dyn Beside>>,
+}
+
+/// Something that a conversation stands beside, such as a paper or a repository.
+pub trait Beside: Send + Sync {
+    /// Its part of the system prompt, asked for at each message of the learner.
+    /// Words of strangers in it must be marked as quoted, with nothing in them
+    /// that looks like the end of the quotation.
+    fn prompt(&self) -> String;
+
+    /// The tools that read it.
+    fn tools(&self) -> Vec<Arc<dyn Tool>>;
+
+    /// The names of the general tools that stay useful beside it. Without a list all of them stay.
+    fn keeps(&self) -> Option<&'static [&'static str]>;
 }
 
 /// The system prompt.
@@ -72,6 +102,7 @@ pub fn system(learner: &Learner, here: &Surroundings) -> String {
     sections.push(LESSON_LANGUAGE.trim_end().to_owned());
     sections.extend(learner.records.as_ref().map(Records::for_prompt));
     sections.extend(here.workspace.as_deref().map(about_workspace));
+    sections.extend(here.beside.as_ref().map(|subject| subject.prompt()));
     sections.join("\n\n")
 }
 
@@ -108,36 +139,41 @@ Use `workspace_inspect` proactively and batch related reads in one call. Do not 
     )
 }
 
-/// Where the tutor finds what it should know about the learner.
-pub trait Library: Send + Sync {
-    /// Asked before each of the learner's messages. `records` are only wanted
-    /// at the first one of a lesson: the tutor then has them in its prompt.
-    fn learner(&self, wants_records: bool) -> Boxed<'_, Result<Learner>>;
+/// Prepares the tutor for one lesson, with the real prompt and every tool that this app has.
+pub fn desk(store: Store, session: &str, here: Surroundings) -> Arc<dyn Desk> {
+    let tools = tools::of_a_lesson(&store);
+    Arc::new(LessonDesk { store, session: session.to_owned(), here, tools, records: tokio::sync::Mutex::new(None) })
 }
 
-/// Prepares the tutor with the real prompt: `desk(library, surroundings, tools)`.
-pub fn desk(library: Arc<dyn Library>, here: Surroundings, tools: Vec<Arc<dyn Tool>>) -> Arc<dyn Desk> {
-    Arc::new(PromptDesk { library, here, tools, records: tokio::sync::Mutex::new(None) })
-}
-
-struct PromptDesk {
-    library: Arc<dyn Library>,
+struct LessonDesk {
+    store: Store,
+    session: String,
     here: Surroundings,
     tools: Vec<Arc<dyn Tool>>,
     /// As they were when the lesson began. The prompt stays the same then, and a provider can keep it.
     records: tokio::sync::Mutex<Option<Records>>,
 }
 
-impl Desk for PromptDesk {
+impl Desk for LessonDesk {
     fn brief(&self) -> Boxed<'_, Result<Brief>> {
         Box::pin(async move {
             let mut records = self.records.lock().await;
-            let mut learner = self.library.learner(records.is_none()).await?;
             if records.is_none() {
-                *records = learner.records.take();
+                // A lesson begins without them too. They are asked for again at the next message.
+                match Records::at_the_start(self.store.learning(), &self.session).await {
+                    Ok(found) => *records = Some(found),
+                    Err(cause) => eprintln!("keating: a lesson began without the learner's records: {cause}"),
+                }
             }
-            learner.records.clone_from(&records);
-            Ok(Brief { system: system(&learner, &self.here), tools: self.tools.clone() })
+            let learner = Learner { records: records.clone(), ..Learner::told(self.store.settings()) };
+            let mut tools = self.tools.clone();
+            if let Some(subject) = &self.here.beside {
+                if let Some(names) = subject.keeps() {
+                    tools.retain(|tool| names.contains(&&*tool.text().name));
+                }
+                tools.splice(0..0, subject.tools());
+            }
+            Ok(Brief { system: system(&learner, &self.here), tools })
         })
     }
 }
@@ -145,8 +181,14 @@ impl Desk for PromptDesk {
 #[cfg(test)]
 mod tests {
     use keating_cases::{gives, hold};
+    use keating_store::fake::Memory;
+    use serde_json::json;
 
     use super::*;
+    use crate::{
+        ask::ToolText,
+        tool::{self, Risk},
+    };
 
     #[test]
     fn the_tutor_is_told_what_the_web_app_tells_it() {
@@ -170,8 +212,11 @@ mod tests {
                     profile: parts["profile"].clone(),
                     records: parts.get("records").map(|_| records),
                 };
-                let workspace = parts["workspace"].as_str().map(str::to_owned);
-                let here = Surroundings { can_speak: parts["speech"] == true, workspace };
+                let here = Surroundings {
+                    can_speak: parts["speech"] == true,
+                    workspace: parts["workspace"].as_str().map(str::to_owned),
+                    beside: parts["beside"].as_str().map(|text| Arc::new(Paper(text.to_owned(), None)) as _),
+                };
                 let long = [
                     ("{persona}", PERSONA),
                     ("{protocol}", trim(PROTOCOL)),
@@ -185,28 +230,76 @@ mod tests {
         });
     }
 
+    /// Its part of the prompt, and the general tools that stay.
+    struct Paper(String, Option<&'static [&'static str]>);
+
+    impl Beside for Paper {
+        fn prompt(&self) -> String {
+            self.0.clone()
+        }
+
+        fn tools(&self) -> Vec<Arc<dyn Tool>> {
+            let text = ToolText { name: "read_pages".into(), description: String::new(), parameters: json!({}) };
+            vec![tool::from_function(text, Risk::Informational, (), |(), _| async { Ok("A page.".to_owned()) })]
+        }
+
+        fn keeps(&self) -> Option<&'static [&'static str]> {
+            self.1
+        }
+    }
+
     #[tokio::test]
-    async fn earlier_lessons_are_told_once_and_stay_in_the_prompt() {
-        /// Counts the lessons that it is asked about.
-        struct Books(std::sync::Mutex<Vec<bool>>);
-        impl Library for Books {
-            fn learner(&self, wants_records: bool) -> Boxed<'_, Result<Learner>> {
-                let mut asked = self.0.lock().unwrap();
-                asked.push(wants_records);
-                let records = Records { learner_state: asked.len().into(), ..Records::default() };
-                let about = format!("message {}", asked.len());
-                let learner = Learner { about, records: wants_records.then_some(records), ..Learner::default() };
-                Box::pin(async { Ok(learner) })
-            }
-        }
-        let books = Arc::new(Books(Vec::new().into()));
-        let desk = desk(books.clone(), Surroundings::default(), Vec::new());
-        for message in 1..=3 {
-            let system = desk.brief().await.unwrap().system;
-            assert!(system.contains("\"learnerState\":1,"), "what was saved is told as it was at the beginning");
-            assert!(system.contains(&format!("message {message}")), "what the learner changes counts at once");
-        }
-        assert_eq!(*books.0.lock().unwrap(), [true, false, false]);
+    async fn beside_a_paper_its_own_tools_come_first_and_only_useful_ones_stay() {
+        let folder = tempfile::tempdir().unwrap();
+        let store = keating_store::fake::open(folder.path());
+        let names = async |keeps| {
+            let here = Surroundings { beside: Some(Arc::new(Paper(String::new(), keeps))), ..Surroundings::default() };
+            let tools = desk(store.clone(), "lesson", here).brief().await.unwrap().tools;
+            tools.iter().map(|tool| tool.text().name.clone()).collect::<Vec<_>>()
+        };
+        assert_eq!(names(Some(&["feedback", "unknown"])).await, ["read_pages", "feedback"]);
+        assert_eq!(names(None).await.len(), 1 + tools::of_a_lesson(&store).len());
+    }
+
+    /// What the tutor is told now.
+    async fn told(desk: &Arc<dyn Desk>) -> String {
+        desk.brief().await.unwrap().system
+    }
+
+    #[tokio::test]
+    async fn a_lesson_begins_with_what_was_saved_and_keeps_to_it() {
+        let (folder, memory) = (tempfile::tempdir().unwrap(), Arc::new(Memory::default()));
+        memory.set("keating-db/goals", "g1", json!({ "id": "g1", "title": "Sail alone", "steps": [], "createdAt": 1 }));
+        let quiz = json!({ "id": "r1", "topic": "Tides", "score": 1, "confidence": 0.9, "weightedScore": 0.4 });
+        memory.set("keating-db/quiz-results", "r1", quiz);
+        let store = memory.store(folder.path());
+        store.settings().set_text("keating:learner-profile", "I sail.").await.unwrap();
+        store.settings().set("keating:learner-profile:v2", &json!({ "tone": "warm" })).await.unwrap();
+        let desk = desk(store.clone(), "lesson", Surroundings::default());
+
+        let first = told(&desk).await;
+        assert!(first.contains("Sail alone") && first.contains("I sail."));
+        assert!(first.contains("- Tone requested: warm"));
+        assert!(first.contains("\"topic\":\"Tides\"") && !first.contains("weightedScore"));
+        assert!(first.contains("\"sessionsCount\":1"), "the visit that begins is counted");
+
+        // What was learned in the meantime stays out, so that a provider can keep the prompt. What the learner sets counts.
+        store.learning().remove("goals", "g1").await.unwrap();
+        store.settings().set_text("keating:learner-profile", "I row.").await.unwrap();
+        store.settings().set_text("keating:teacher-persona", "A pirate.").await.unwrap();
+        let second = told(&desk).await;
+        assert!(second.starts_with("A pirate.") && second.contains("I row."));
+        assert!(second.contains("Sail alone") && second.contains("\"sessionsCount\":1"));
+    }
+
+    #[tokio::test]
+    async fn a_lesson_begins_without_the_records_when_they_cannot_be_read() {
+        let folder = tempfile::tempdir().unwrap();
+        let store = keating_store::fake::open(folder.path());
+        store.ready().await.unwrap();
+        store.close().await.unwrap();
+        let prompt = told(&desk(store, "lesson", Surroundings::default())).await;
+        assert!(prompt.starts_with(PERSONA) && !prompt.contains("learner profile payload"));
     }
 
     #[test]

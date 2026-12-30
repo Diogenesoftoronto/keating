@@ -54,6 +54,11 @@ pub trait Live: Send {
     fn waits(&mut self, _trouble: &Trouble, _pause: Duration) {}
 }
 
+/// Nobody listens: only the whole answer counts.
+impl Live for () {
+    fn changed(&mut self, _change: Change) {}
+}
+
 /// Gives answers: whole messages, and on the way to them what changes.
 ///
 /// [`crate::network::Direct`] asks the provider. A wrapper holds other
