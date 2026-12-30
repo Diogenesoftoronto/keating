@@ -188,7 +188,7 @@ function Workspace({ paper, opened, state, search, go }: { paper: OpenPaper; ope
 			{ id: "check", label: "Check yourself", glyph: "quiz", count: summary.due ? `${summary.due} due` : undefined },
 		]} />
 		<div ref={setWork} className="pp-work" data-aside={asideOpen || undefined} data-arcade-host="">
-			<div className="pp-main" role="tabpanel" id={view} aria-labelledby={`${view}-tab`} data-view={view}>
+			<main className="pp-desk"><div className="pp-main" role="tabpanel" id={view} aria-labelledby={`${view}-tab`} data-view={view}>
 				{view === "about" ? <div className="pp-page" inert={round !== undefined}><AboutView /></div> : view === "check" ? <div className="pp-page" inert={round !== undefined}><CheckView /></div> : <>
 					{!narrow && <div className="pp-rail" inert={round !== undefined}>{rail(!asideOpen)}</div>}
 					<ReadView side={side} onSide={setSide} zoom={zoom} onZoom={setZoom} at={at} onAt={setAt} place={place} going={going} covered={round !== undefined} finding={finding} onFinding={setFinding} onMove={move} onLooking={setLooking}
@@ -211,7 +211,7 @@ function Workspace({ paper, opened, state, search, go }: { paper: OpenPaper; ope
 					</ReadView>
 				</>}
 				{round && <QuestionLayer round={round} change={setRound} close={() => setRound(undefined)} />}
-			</div>
+			</div></main>
 			<Aside open={asideOpen} close={closePanel} chat={chat} onChat={setChat} tab={tab} onTab={setTab} access={access} grant={grant} request={request.what} count={request.count} sight={sight} attempt={attempt} settleAttempt={() => setAttempt(undefined)}
 				pose={(question) => { change((known) => ({ ...known, made: [...known.made, question] })); practise("Written by Keating", [question], "Back to the paper"); }} />
 		</div>

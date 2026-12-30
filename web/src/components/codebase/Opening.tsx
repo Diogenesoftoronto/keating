@@ -32,18 +32,18 @@ export function StageReport({ stage }: { stage: OpenStage }) {
 }
 
 export function OpeningPage({ name, stage, note }: { name: string; stage: OpenStage; note?: ReactNode }) {
-	return <div className="cb-opening"><ShaderSurface effect="ink" /><div>
+	return <main className="cb-opening"><ShaderSurface effect="ink" /><div>
 		<h2>{stage.kind === "looking" ? "Opening" : "Reading"} {name}</h2>
 		<StageReport stage={stage} />
 		<p>{note ?? "The first time takes a few seconds. After that it opens from this device."}</p>
-	</div></div>;
+	</div></main>;
 }
 
 /** `link` is the repository that would not open, for the folders of it that would. */
 export function FailurePage({ failure, retry, link }: { failure: OpenFailure; retry(): void; link?: AnyRef }) {
-	return <div className="cb-opening"><div role="alert">
+	return <main className="cb-opening"><div role="alert">
 		<h2>{failure.title}</h2><p>{failure.message}</p>
 		{failure.folders && link && <ul className="cb-folders">{failure.folders.map((folder) => <li key={folder}><ButtonLink href={codePath({ ...wholeRepository(link), ref: "HEAD", subpath: folder })} glyph="folder">{folder}</ButtonLink></li>)}</ul>}
 		<div className="cb-actions">{failure.retry && <Button variant="primary" glyph="refresh" onClick={retry}>Try again</Button>}<ButtonLink to="/code">All codebases</ButtonLink></div>
-	</div></div>;
+	</div></main>;
 }
