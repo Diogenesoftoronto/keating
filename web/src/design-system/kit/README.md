@@ -12,7 +12,7 @@ Selection controls are controlled. Give each tab a document-unique ID and reuse 
 | Segmented | `<Segmented label="View" options={[{value:"all", label:"All", hint:"Every passage"}]} value={view} onChange={setView}/>` |
 | Tabs | `<Tabs label="Workshop" items={[{id:"notes", label:"Notes"}]} value={tab} onChange={setTab}/>` |
 | TabPanel | `<TabPanel id="notes" active={tab === "notes"}>{notes}</TabPanel>` |
-| AppBar | `<AppBar title="Workshop" back={{label:"Courses", to:"/courses"}}/>` |
+| AppBar | `<AppBar title="Workshop" back={{label:"Courses", to:"/courses"}}/>`; the first page of a part of Keating is `<AppBar isSection title="Courses"/>`, with the way back to the chat and Keating’s mark. `className="k-rows"` gives what stands beside the title a row of its own on a phone |
 | AppMenu | `<AppMenu/>` |
 | SubBar | `<SubBar><span data-grow>Week one</span><Chip>Draft</Chip></SubBar>` |
 | Card | `<Card as="article" tone="hard">{lesson}</Card>` |

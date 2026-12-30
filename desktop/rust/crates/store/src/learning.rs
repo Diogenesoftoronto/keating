@@ -735,12 +735,12 @@ impl Learning {
         .await
     }
 
-    /// Remembers something about the learner, and gives it back as it is kept.
-    pub async fn remember(&self, belief: Belief<'_>) -> Result<Value> {
+    /// Remembers something about the learner that they wrote in this conversation, and gives it back as it is kept.
+    pub async fn remember(&self, belief: Belief<'_>, session: Option<&str>) -> Result<Value> {
         self.change(&EVIDENCE, |desk| {
             let (id, now) = (desk.new_id(), desk.now);
             let mut kept = Err("Learner profile belief was not saved.");
-            desk.update_state(|state| kept = state::remember(state, belief, &id, now));
+            desk.update_state(|state| kept = state::remember(state, belief, session, &id, now));
             kept.map_err(told)
         })
         .await

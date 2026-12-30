@@ -304,7 +304,8 @@ impl<T: Clone + PartialEq + 'static> RenderOnce for Select<T> {
             }
             Entry::from(entry)
         });
-        menu(self.id, self.label, trigger, entries.collect::<Vec<_>>())
+        // It lines up with its button as a field in a form does, and not over what stands left of the form.
+        menu(self.id, self.label, trigger, entries.collect::<Vec<_>>()).to_the_right()
     }
 }
 

@@ -18,6 +18,8 @@ export interface OpenUIDocumentMetadata {
 export interface OpenUIDocumentScope {
 	sessionId: string;
 	messageId: string;
+	/** Other ids the same reply has had, accepted only for state migration. */
+	formerMessageIds?: readonly string[];
 }
 
 export type OpenUIMessageSegment =

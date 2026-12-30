@@ -2,6 +2,8 @@
 
 use keating_cases::{gives, hold};
 use keating_contracts::{
+    first_run::{self, Access, End, Intake, Stand, Step},
+    json,
     profile::{Part, Profile},
     pursuit,
     ui_settings::UiSettings,
@@ -70,4 +72,26 @@ fn the_parts_of_a_profile_count_their_answers() {
     profile.set("tone", "loud");
     profile.set("notes", "I sail.");
     assert_eq!((profile.count(Part::Pedagogy), profile.count(Part::Notes)), (1, 1));
+}
+
+#[test]
+fn the_first_run_goes_on_where_the_learner_left_it() {
+    hold("first-run", |call, args, now| match call {
+        "read" => gives({
+            // Nothing stored, and nothing that can be read, are the same.
+            let stored = args.get::<Option<String>>(0).and_then(|text| json::parse(&text).ok()).unwrap_or_default();
+            let (stand, is_over) = (Stand::read(&stored), first_run::is_over(&stored));
+            let written = stand.to_value();
+            json!({ "isOver": is_over, "step": written["step"], "access": written["access"], "mode": written["mode"] })
+        }),
+        "written" => {
+            let step = Step::ALL[args.get::<usize>(1)];
+            match args.get::<String>(0).as_str() {
+                "completed" => gives(End::Completed.to_value(now.unwrap())),
+                "skipped" => gives(End::Skipped(step).to_value(now.unwrap())),
+                _ => gives(Stand { step, access: Access::OwnKey, intake: Intake::Form }.to_value()),
+            }
+        }
+        _ => panic!("{call} is not written in Rust"),
+    });
 }

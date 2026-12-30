@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "expo-router";
-import { AppState, StyleSheet, Text, View } from "react-native";
+import { Alert, AppState, StyleSheet, Text, View } from "react-native";
 import { formatDueIn, type StudyPriority } from "@keating/learner-contracts";
 import { Button } from "@/components/Buttons";
 import { Screen } from "@/components/Screen";
@@ -74,6 +74,25 @@ export default function LearnScreen() {
     } finally {
       setBusy(null);
     }
+  };
+
+  const removeGoal = async (goalId: string) => {
+    setBusy(`goal:${goalId}`);
+    setError(null);
+    try {
+      await learner.removeLearnerGoal(goalId);
+    } catch (cause) {
+      setError(actionError(cause, "Keating could not remove that goal. It is still here."));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const confirmRemoveGoal = (goal: { id: string; title: string }) => {
+    Alert.alert("Remove goal?", `Keating will no longer bring up “${goal.title}”. The answers you gave on the way to it stay in your record.`, [
+      { text: "Cancel", style: "cancel" },
+      { text: "Remove goal", style: "destructive", onPress: () => void removeGoal(goal.id) },
+    ]);
   };
 
   const practiceInTutor = async (item: ComingUpItem) => {
@@ -178,6 +197,7 @@ export default function LearnScreen() {
                 >{goal.nextIncompleteStep.status === "not_started" ? "Start step" : "Mark step done"}</Button>
               </View>
             ) : <Text style={styles.success}>All stored steps are complete.</Text>}
+            <Button compact variant="quiet" loading={busy === `goal:${goal.id}`} accessibilityLabel={`Remove the goal ${goal.title}`} onPress={() => confirmRemoveGoal(goal)}>Remove</Button>
           </View>
         )) : <Empty text="Goals created in a lesson will appear here once saved to your learner record." styles={styles} />}
       </Section>
@@ -199,10 +219,10 @@ export default function LearnScreen() {
         }) : <Empty text="No portable decks yet. Create one here for offline review; Anki package transfer is not in this mobile build yet." styles={styles} />}
       </Section>
 
-      <Section title="Learner-recorded context" styles={styles}>
-        <Text style={styles.provenance}>These are your own saved strengths and weaknesses, not Keating’s assessed performance labels.</Text>
-        <Text style={styles.meta}>Strengths: {displayList(progress.learnerRecordedContext.strengths)}</Text>
-        <Text style={styles.meta}>Weaknesses: {displayList(progress.learnerRecordedContext.weaknesses)}</Text>
+      <Section title="Topics from an imported profile" styles={styles}>
+        <Text style={styles.provenance}>This phone did not work these out. They come with a profile brought over from elsewhere, where quiz averages and your remarks sorted them, and it does not say when.</Text>
+        <Text style={styles.meta}>Went well: {displayList(progress.learnerRecordedContext.strengths)}</Text>
+        <Text style={styles.meta}>Worth another look: {displayList(progress.learnerRecordedContext.weaknesses)}</Text>
         <Button compact variant="secondary" onPress={() => router.push("/settings" as never)}>Edit About you</Button>
       </Section>
     </Screen>

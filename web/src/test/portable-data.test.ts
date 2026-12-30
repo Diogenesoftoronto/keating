@@ -9,6 +9,7 @@ import {
 	buildKeatingPortableDataBundleFromSources,
 	importKeatingPortableDataBundle,
 	parseKeatingPortableDataBundle,
+	readKeatingPortableDataFile,
 } from "../keating/portable-data";
 import { mergeFeedbackById, type KeatingStoragePortableData } from "../keating/storage";
 import type { SessionData, SessionMetadata } from "../types/session";
@@ -98,6 +99,19 @@ describe("portable Keating data bundle", () => {
 	it("rejects unsupported bundle shapes", () => {
 		expect(() => parseKeatingPortableDataBundle({ kind: "keating-finetune", schemaVersion: 1 })).toThrow("Unsupported Keating portable data bundle");
 		expect(() => parseKeatingPortableDataBundle(null)).toThrow("Unsupported Keating portable data bundle");
+	});
+
+	it("says in words when a chosen file is no export", async () => {
+		for (const text of ["not json", "[]", "{\"kind\":\"keating-finetune\"}"]) {
+			await expect(readKeatingPortableDataFile({ text: async () => text })).rejects.toThrow("This file is not a Keating export.");
+		}
+	});
+
+	it("leaves out what a model is connected with", () => {
+		const data = { id: "s1", title: "Local", model: { id: "m", provider: "p", baseUrl: "https://me:secret@models.example/v1?key=secret", headers: { Authorization: "secret" } }, messages: [] } as unknown as SessionData;
+		const bundle = buildKeatingPortableDataBundleFromSources({ sessions: [{ data, metadata: {} as SessionMetadata }], storage: emptyPortableStorage({}) });
+		expect(bundle.sessions[0].data.model).toMatchObject({ id: "m", provider: "p", baseUrl: "https://models.example/v1" });
+		expect(JSON.stringify(bundle)).not.toContain("secret");
 	});
 
 	function chat(fields: object) {

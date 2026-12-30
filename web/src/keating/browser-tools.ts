@@ -175,7 +175,7 @@ export async function createKeatingTools(
     createMediaTools(storage),
     createCourseTools(options),
     createRoomTools(),
-    createTeachingTools(storage),
+    createTeachingTools(storage, options),
     createAssessmentTools(storage, collectRealOutcomes),
     createImprovementTools(storage, options, collectRealOutcomes),
   ]);

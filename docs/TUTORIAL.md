@@ -133,7 +133,7 @@ cd learning
 keating tui
 ```
 
-The home screen now offers the conversation you left, and whatever is due. Type `/review` to go through it. With every card you say how well you knew it, and see when it will come back. If no card is due but a topic is fading, it makes cards for that topic.
+The home screen now offers the conversation you left, and whatever is due. Type `/review` to go through it. With every card you say how well you knew it, and see when it will come back. If no card is due but it has been a while since you answered anything on a topic, it offers to make cards for it.
 
 You can also look without opening the app:
 
@@ -170,7 +170,9 @@ Then find out what you understood:
 4. **Take the course.** `keating codebase course .` puts it all together: lessons, exercises, and checkpoints that say what you should be able to do by then.
 5. **Hear its story.** `keating codebase story .` tells who makes the project, why it is the way it is, and where it is going, in the words of the people who were there.
 
-To talk about it, open `keating tui` in the project and send a file along with your question:
+To learn it step by step, open `keating tui` in the project and press Ctrl+G. The page shows the parts of the project, its story and a course. Your answers are marked there, and questions come back when they are due. Type a question on any of its pages, and the tutor gets the lines you are looking at.
+
+You can also send a file along with a question:
 
 ```text
 @src/order.ts What would break if this returned a string?
@@ -210,6 +212,6 @@ Your notes and answers stay in your browser, and the page asks again when a ques
 ## Where to go next
 
 - [The terminal app](sacred-tui.md): its page, its lists and all its keys.
-- [Configuration](configuration.md): settings, credentials, your name and portrait.
+- [Configuration](configuration.md): settings, credentials and your name.
 - [Commands](agent-reference.md#commands): lesson plans, maps, animations, films about code, and the rest.
 - [Memory and evolution](memory-and-evolution.md): what Keating remembers about you, and how it tries to teach better.

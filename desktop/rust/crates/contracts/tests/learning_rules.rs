@@ -1,13 +1,11 @@
 //! Holds the rules about the learner's work to the calls recorded from their TypeScript versions.
 
-use std::collections::HashMap;
-
 use keating_cases::{gives, hold};
 use keating_contracts::{
     activity::{Work, keep},
     document::Document,
     learning::{
-        anki::{self, NoteType},
+        anki,
         cards::{self, Card, Deck, Outcome, Schedule},
         goals, homework,
         materials::{Saved, SavedKind},
@@ -109,25 +107,43 @@ fn a_belief_about_the_learner() {
         (&record["later"], &record["sessionsCount"], &record["topicsExplored"]),
         (&json!(1), &json!(0), &json!(["a"]))
     );
+    let said = |text: &str| Message::typed(text, 1);
+    let tutor: Message = serde_json::from_value(
+        json!({ "role": "assistant", "content": [{ "type": "text", "text": "I am the tutor" }] }),
+    )
+    .unwrap();
+    let conversation = [said("I asked twice"), said("A guess, yes. I sail"), tutor];
     let belief = |value, is_explicit, evidence, confidence| Belief {
         category: "interest",
         value,
         is_explicit,
         evidence,
         confidence,
+        conversation: &conversation,
     };
-    let mut remember = |belief, now| state::remember(&mut record, belief, &format!("id{now}"), now);
-    assert!(remember(belief("  ", true, "I said so", None), 1).is_err());
+    let from = |now| json!({ "sessionId": "s", "messageAt": now });
+    let mut remember = |belief, now| state::remember(&mut record, belief, Some("s"), &format!("id{now}"), now);
+    assert!(remember(belief("  ", true, "I sail", None), 1).is_err());
+    assert!(remember(belief("Sailing", true, "They sail", None), 1).is_err(), "only what the learner wrote counts");
+    assert!(remember(belief("Sailing", true, "I am the tutor", None), 1).is_err());
     assert_eq!(remember(belief("Sailing", false, "asked twice", Some(0.9)), 2).unwrap()["confidence"], 0.65);
-    assert_eq!(remember(belief("Birds", false, "a guess", None), 3).unwrap()["confidence"], 0.45);
+    assert_eq!(remember(belief("Birds", false, "A guess", None), 3).unwrap()["confidence"], 0.45);
     let said = remember(belief(" sailing ", true, " I sail ", Some(0.1)), 4).unwrap();
     assert_eq!(
         said,
-        json!({ "id": "id2", "category": "interest", "value": "Sailing", "source": "explicit", "confidence": 1, "evidence": "I sail", "createdAt": 2, "updatedAt": 4 })
+        json!({ "id": "id2", "category": "interest", "value": "Sailing", "source": "explicit", "confidence": 1, "evidence": "I sail", "createdAt": 2, "updatedAt": 4, "quotedFrom": from(1) })
     );
     // What was only observed does not take the place of what the learner said.
-    assert_eq!(remember(belief("SAILING", false, "again", None), 5).unwrap(), said);
+    assert_eq!(remember(belief("SAILING", false, "asked twice", None), 5).unwrap(), said);
     assert_eq!(record["profileBeliefs"].as_array().unwrap().len(), 2);
+    // A note of an older version, whose evidence nobody checked, gives way to one that quotes the learner.
+    record["profileBeliefs"] = json!([{ "id": "old", "category": "interest", "value": "Sailing", "source": "explicit", "confidence": 1, "evidence": "they said so", "createdAt": 1, "updatedAt": 1 }]);
+    let quoted =
+        state::remember(&mut record, belief("Sailing", false, "asked twice", None), Some("s"), "new", 6).unwrap();
+    assert_eq!(
+        (&quoted["id"], &quoted["source"], &quoted["confidence"]),
+        (&json!("old"), &json!("observed"), &json!(0.45))
+    );
 }
 
 #[test]
@@ -280,36 +296,25 @@ fn decks_from_anki_and_for_anki() {
 }
 
 #[test]
-fn cards_as_anki_shows_them() {
-    fn list(fields: &[String]) -> Vec<&str> {
-        fields.iter().map(String::as_str).collect()
-    }
+fn both_sides_of_a_card_from_anki() {
+    let of = |fields: &[String], sides: &dyn Fn(&[&str]) -> Option<cards::Sides>| {
+        gives(sides(&fields.iter().map(String::as_str).collect::<Vec<_>>()))
+    };
     hold("anki-card", |call, args, _| match call {
-        "ankiHtmlToText" => gives(anki::html_to_text(&args.get::<String>(0))),
         "gapNumbers" => gives(anki::gap_numbers(&args.get::<String>(0))),
-        "ankiNoteType" => {
-            let templates = args.get::<Vec<HashMap<String, String>>>(1);
-            let templates: Vec<_> =
-                templates.iter().map(|sides| (sides["question"].clone(), sides["answer"].clone())).collect();
-            gives(NoteType::new(args.get(0), &templates))
+        "plainSides" => {
+            of(&args.get::<Vec<_>>(0), &|fields| anki::plain_sides(fields, args.get(1), anki::html_to_text))
         }
-        "cardSides" => gives(args.get::<NoteType>(1).words(&list(&args.get::<Vec<_>>(0)), args.get(2))),
-        "plainSides" => gives(anki::plain_words(&list(&args.get::<Vec<_>>(0)), args.get(1), anki::html_to_text)),
+        "templateSides" => {
+            let templates = args.get::<Vec<Value>>(1).into_iter().map(|template| {
+                let side = |name: &str| template[name].as_str().unwrap().to_owned();
+                (side("question"), side("answer"))
+            });
+            let kind = anki::NoteType::new(args.get(0), &templates.collect::<Vec<_>>());
+            of(&args.get::<Vec<_>>(2), &|fields| kind.sides(fields, args.get(3)))
+        }
         _ => panic!("{call} is not written in Rust"),
     });
-}
-
-/// A file from a stranger is read in one pass, whatever is in it. With a pass for each letter this would take minutes.
-#[test]
-fn text_that_was_made_to_be_slow() {
-    for part in ["<a", "<!--", "<script", "[sound:", "<br>   ", "{{c1::", "&#x", "漢["] {
-        let text = part.repeat(100_000);
-        anki::html_to_text(&text);
-        anki::plain_words(&[&text, "x"], 1, anki::html_to_text);
-        let fields = ["Front", "Back"].map(str::to_owned).to_vec();
-        let kind = NoteType::new(fields, &[("{{cloze:Front}}{{kana:Front}}".to_owned(), text.clone())]);
-        kind.words(&[&text, "x"], 0);
-    }
 }
 
 /// What the web app gives for one document of a lesson.

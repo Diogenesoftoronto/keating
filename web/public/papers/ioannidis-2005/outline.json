@@ -98,13 +98,13 @@
 			"page": 2
 		},
 		{
+			"label": "Table 3",
+			"page": 3
+		},
+		{
 			"label": "Figure 1",
 			"page": 3,
 			"says": "The panels differ in power. Follow one level of bias as the odds before the study rise."
-		},
-		{
-			"label": "Table 3",
-			"page": 3
 		},
 		{
 			"label": "Figure 2",

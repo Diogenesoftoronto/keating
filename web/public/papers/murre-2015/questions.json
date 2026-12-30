@@ -368,7 +368,7 @@
 			"question": {
 				"id": "limits",
 				"prompt": "Which of these does the study show, and which would it take another study to know?",
-				"explanation": "One more person makes the curve more believable, but four people are not everyone. And a study that changes nothing about sleep, or that learns all its month-long lists at once, cannot say what caused what.",
+				"explanation": "One more person makes the curve more believable, but four people are not everyone. And a study that changes nothing about sleep, or that learns all the lists for one month's gap close together, cannot say what caused what.",
 				"level": "analysis",
 				"kind": "classification",
 				"itemLabel": "Statement",

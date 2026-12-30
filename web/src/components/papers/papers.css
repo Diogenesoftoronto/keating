@@ -7,6 +7,7 @@
 .pp-tabs > button { flex: none; }
 .pp-work { flex: 1; min-height: 0; position: relative; display: grid; grid-template-columns: minmax(0, 1fr); }
 .pp-work[data-aside] { grid-template-columns: minmax(0, 1fr) clamp(17rem, 31vw, 25rem); }
+.pp-desk { min-width: 0; min-height: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
 .pp-main { position: relative; min-width: 0; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
 .pp-main[data-view=read] { grid-template-columns: auto minmax(0, 1fr); }
 .pp-page { min-height: 0; overflow: auto; overscroll-behavior: contain; }
@@ -85,6 +86,7 @@ nav[data-wide=false] > div > .rd-row :is(span, details) { display: none; }
 .pp-text p[data-kind=item] { margin-block: .35em; padding-inline-start: 1.4em; text-indent: -1.1em; }
 .pp-text p[data-kind=caption] { margin-block: .3em 1.6em; color: var(--ink-soft); font-size: .82em; line-height: 1.5; }
 .pp-text p[data-kind=reference] { margin-block: .4em; padding-inline-start: 1.6em; text-indent: -1.6em; font-size: .82em; line-height: 1.5; }
+.pp-text p[data-kind=listing] { padding: .7em .9em; border: 1px solid var(--line-soft); border-radius: .1923rem; background: var(--paper-deep); font: .74em/1.6 var(--mono-body); white-space: pre-wrap; }
 .pp-text p[data-kind=note] { margin-block: .4em; color: var(--k-ink-faint); font: .68em/1.5 var(--font-ui); }
 .pp-text :is(sup, sub) { font-size: .7em; line-height: 0; }
 .pp-text mark { color: inherit; background: var(--pp-mark); }
@@ -98,9 +100,13 @@ nav[data-wide=false] > div > .rd-row :is(span, details) { display: none; }
 .pp-text [data-block]:focus { outline: none; }
 .pp-text [data-block]:focus-visible { outline: 2px solid var(--green-deep); outline-offset: 4px; }
 .pp-figure { margin-block: 1em .4em; }
+.pp-text .pp-figure + p:not([data-kind=caption]) { margin-top: 1em; }
 .pp-picture { display: block; max-width: 100%; margin: 0 auto; padding: .35rem; border: 1px solid var(--line-soft); border-radius: .1923rem; background: #fff; cursor: zoom-in; width: fit-content; }
 .pp-picture:hover { border-color: var(--ink); }
-.pp-picture[data-formula] { border-color: transparent; background: none; cursor: auto; }
+.pp-picture[data-formula] { border-color: transparent; background: none; }
+.pp-picture[data-formula]:hover { border-color: var(--line-soft); }
+.pp-printed { margin-block: .3em 1em; }
+.pp-printed > p { margin: 0; color: var(--k-ink-faint); font: .6731rem/1.5 var(--font-ui); }
 .pp-picture[data-formula] canvas { mix-blend-mode: multiply; }
 .pp-drawing { position: relative; display: block; max-width: 100%; }
 .pp-drawing > canvas { display: block; width: 100%; height: 100%; }
@@ -235,10 +241,8 @@ dl.pp-key > div { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0,
 .pp-chat .ch-greeting h1 { font: var(--margin-weight) 1.0577rem/1.25 var(--font-margin); letter-spacing: var(--keating-type-tracking); }
 .pp-stance { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .6rem; padding: .3rem .6rem .4rem; border-top: 1px solid var(--line-soft); color: var(--k-ink-faint); font: .5288rem/1.4 var(--mono-body); }
 .pp-chips { display: flex; flex-wrap: wrap; gap: .3rem; padding: .3rem 0; }
-.pp :is(.pp-chips, .pp-recovery) button { min-height: 1.3462rem; padding: 0 .5rem; border: 1px solid var(--ink); border-radius: .1923rem; background: var(--card); color: var(--ink); font: 500 .5529rem/1 var(--mono-body); cursor: pointer; }
-.pp :is(.pp-chips, .pp-recovery) button:hover { background: var(--ink); color: var(--paper); }
-.pp-recovery { display: grid; gap: .4rem; margin: .4rem 0; padding: .55rem .62rem; border: 1px dashed var(--destructive); }
-.pp-recovery > p { max-height: 5rem; overflow: auto; color: var(--ink-soft); }
+.pp .pp-chips button { min-height: 1.3462rem; padding: 0 .5rem; border: 1px solid var(--ink); border-radius: .1923rem; background: var(--card); color: var(--ink); font: 500 .5529rem/1 var(--mono-body); cursor: pointer; }
+.pp .pp-chips button:hover { background: var(--ink); color: var(--paper); }
 .pp .rd-cite { padding: 0 .24rem; border: 0; border-radius: .14rem; background: var(--k-wash); color: var(--ink); font: 500 .9em/1.4 var(--mono-body); cursor: pointer; }
 .pp .rd-cite:hover { background: var(--ink); color: var(--paper); }
 .pp .rd-sign { display: grid; align-content: start; gap: .5rem; padding: 1.4rem .8rem; }
@@ -361,7 +365,7 @@ dl.pp-key > div { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0,
   .pp-resume { max-height: 32dvh; overflow: auto; }
 }
 @media (pointer: coarse) {
-  .pp :is(.rd-seg button, .pp-moves button, .pp-chips button, .pp-recovery button, .rd-sign button, .pp-actions .pp-link, .pp-bar .pp-link) { min-height: 44px; }
+  .pp :is(.rd-seg button, .pp-moves button, .pp-chips button, .rd-sign button, .pp-actions .pp-link, .pp-bar .pp-link) { min-height: 44px; }
   /* The whole row answers to a finger, so the words in it need no gaps between them. */
   .pp-contents li { position: relative; min-height: 44px; }
   .pp-contents button::after { content: ""; position: absolute; inset: 0; }
@@ -377,17 +381,19 @@ dl.pp-key > div { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0,
 }
 
 /* ── Asked for by the reader ───────────────────────────────────────────── */
-html[data-dyslexia-font=true] :is(.pp-text, .pp-text h1, .pp-text h2, .pp-text h3, .pp-text h4, .pp blockquote, .pp-lead, .pp-about-main p, .pp-contents p, .pp textarea, .pp-mention-card, .pp-hero > p, .pp-entry h3, .pp-entry-why > p, .pp-shelf b) { font-family: "Atkinson Hyperlegible", sans-serif; }
+html[data-dyslexia-font=true] :is(.pp-text, .pp-about h1, .pp-text h1, .pp-text h2, .pp-text h3, .pp-text h4, .pp blockquote, .pp-lead, .pp-about-main p, .pp-contents p, .pp textarea, .pp-mention-card, .pp-hero > p, .pp-entry h3, .pp-entry-why > p, .pp-shelf b) { font-family: "Atkinson Hyperlegible", sans-serif; }
 html[data-high-contrast=true] :is(.pp, .pp-gallery) { --k-ink-faint: var(--ink); --line-soft: var(--ink); --pp-mark: transparent; }
 html[data-high-contrast=true] .pp-text mark[data-highlight=highlight] { text-decoration: underline 3px; }
 html[data-reduce-motion=true] .pp * { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
 @media (forced-colors: active) {
+  .rd-seg button[aria-checked=true] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  .rd-row > a[aria-current] { outline: 2px solid Highlight; outline-offset: -2px; }
   .pp-text mark { background: Mark; color: MarkText; }
   .pp-pips [data-result=correct] { background: Highlight; }
   .pp-end, .pp-moves, .pp-mention-card { border-color: CanvasText; }
 }
 @media print {
-  .pp, .pp-work, .pp-main, .pp-read, .pp-scroll { display: block; height: auto; overflow: visible; }
+  .pp, .pp-work, .pp-desk, .pp-main, .pp-read, .pp-scroll { display: block; height: auto; overflow: visible; }
   .pp > :is(.k-top, .k-tabs), .pp-rail, .pp-bar, .pp-find, .pp-resume, .pp-notice, .pp-aside, .pp-moves, .pp-mention-card, .pp-end, .pp-layer { display: none !important; }
   .pp-text { max-width: none; padding: 0; font-size: 11pt; }
   .pp-figure { break-inside: avoid; }

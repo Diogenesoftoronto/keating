@@ -1,5 +1,5 @@
 import type { RecessQuestionKind } from "../../components/recess/types";
-import { gameItemsOf, textKey, type GameContent, type GameSkill, type GameSource } from "./content";
+import { gameItemsOf, statementKey, textKey, type GameContent, type GameSkill, type GameSource } from "./content";
 import { GAP, lineGap } from "./marks";
 import { randomInt, roundRng, shuffled } from "./rng";
 import {
@@ -39,6 +39,8 @@ export interface MothCard {
   /** A question, a meaning, or a line with `____` where its words were. */
   cue: string;
   answer: string;
+  /** The answer as its slip has it, when that is not how the line prints it. */
+  slip?: string;
   /** Slips that look as if they might fit. */
   decoys: readonly string[];
   /** Pages it is worth, 1 to 3: recalling a word is less than using an idea somewhere new. */
@@ -117,17 +119,34 @@ const WEIGHT: Record<GameSkill, number> = { recall: 1, ordering: 2, discriminati
 const NOT_CARDS: readonly (RecessQuestionKind | undefined)[] = ["oddone", "swap", "order", "truefalse"];
 const BLANK = /_{3,}/;
 
+/**
+ * A slip as it lies in the hand. A capital from the start of a line, or the bold of the lesson, would say which
+ * hole it came out of. The capital goes when the lesson also has the word without one, or has it nowhere at all
+ * and the answer beside it lost its own. A name keeps its capital.
+ */
+function slipForm(text: string, opens: boolean, lesson: string, lone = false): string {
+  const bare = text.replace(/^\*\*([^*]+)\*\*$/, "$1"), small = bare.replace(/^\p{Lu}(?=\p{Ll}|\s)/u, letter => letter.toLowerCase());
+  if (!opens || small === bare) return bare;
+  const has = (words: string) => new RegExp(`(?<![\\p{L}\\p{N}])${/^[\p{L}\p{N}'’-]+/u.exec(words)![0]}(?![\\p{L}\\p{N}])`, "u").test(lesson);
+  return has(small) || (lone && !has(bare)) ? small : bare;
+}
+
 /** Everything in the content that can be bitten: questions, pairs, and claims that turn on one word. */
 export function mothCards(content: GameContent): MothCard[] {
   const cards: MothCard[] = [];
   const seen: string[] = [];
+  const lesson = content.items.flatMap(item => item.type === "choice" ? [item.prompt, item.answer] : item.type === "claim" ? [item.truth] : item.type === "sequence" ? item.steps : []).join("\n");
   const add = (card: MothCard) => {
-    const whole = textKey(card.cue.replace(BLANK, () => card.answer) + (BLANK.test(card.cue) ? "" : ` ${card.answer}`));
+    const whole = statementKey(card.cue.replace(BLANK, () => card.answer) + (BLANK.test(card.cue) ? "" : ` ${card.answer}`));
     if (plainLength(card.cue) > CUE_LIMIT || plainLength(card.answer) > ANSWER_LIMIT || !textKey(card.answer)) return;
     if (seen.some(other => other.includes(whole) || whole.includes(other))) return;
     seen.push(whole);
-    const answer = textKey(card.answer);
-    cards.push({ ...card, decoys: [...new Set(card.decoys)].filter(decoy => plainLength(decoy) <= ANSWER_LIMIT && textKey(decoy) !== answer) });
+    const answer = textKey(card.answer), code = card.format === "code", opens = /^[*_“"]*_{3,}/.test(card.cue);
+    const slip = code ? card.answer : slipForm(card.answer, opens, lesson);
+    cards.push({
+      ...card, ...(slip === card.answer ? {} : { slip }),
+      decoys: [...new Set(card.decoys.map(decoy => code ? decoy : slipForm(decoy, opens, lesson, slip[0] === slip[0].toLowerCase())))].filter(decoy => plainLength(decoy) <= ANSWER_LIMIT && textKey(decoy) !== answer),
+    });
   };
   const from = ({ id, skill, source }: { id: string; skill: GameSkill; source?: GameSource }) => ({ itemId: id, skill, weight: WEIGHT[skill], ...(source ? { source } : {}) });
   for (const choice of gameItemsOf(content, "choice")) {
@@ -137,8 +156,10 @@ export function mothCards(content: GameContent): MothCard[] {
     const cue = blanks ? choice.prompt.replace(/^\s*Fill in:\s*/i, "").replace(/^“([\s\S]*)”$/, "$1").replace(BLANK, GAP) : choice.prompt;
     add({ ...from(choice), cue, answer: choice.answer, decoys: choice.distractors, ...(choice.kind ? { kind: choice.kind } : {}), ...(choice.format ? { format: choice.format } : {}) });
   }
-  const pairs = gameItemsOf(content, "pair");
+  const pairs = gameItemsOf(content, "pair"), asked = [...seen];
   for (const pair of pairs) {
+    // "What does *hola* mean?" has already asked it, and once is one piece of evidence.
+    if (asked.some(other => [pair.cue, pair.answer].every(side => ` ${other.replace(/[?!¿¡]/g, " ")} `.includes(` ${textKey(side)} `)))) continue;
     // The slip carries the shorter side, so a term is played on its meaning. Two short sides keep their own direction.
     const turned = plainLength(pair.answer) > 30 && plainLength(pair.answer) > plainLength(pair.cue);
     add({ ...from(pair), kind: "meaning", cue: turned ? pair.answer : pair.cue, answer: turned ? pair.cue : pair.answer, decoys: [] });
@@ -148,7 +169,8 @@ export function mothCards(content: GameContent): MothCard[] {
     if (paired.has(claim.id) || claim.format === "code") continue;
     const gaps = claim.falsehoods.map(falsehood => lineGap(falsehood, claim.truth)).filter(gap => gap !== null);
     const [first] = gaps;
-    if (!first || first.answer.split(/\s+/).length > 5) continue;
+    // "It would take another study: …" is sorted under its first words, which fit half the lines in the paper.
+    if (!first || first.answer.split(/\s+/).length > 5 || first.line.startsWith(`${GAP}:`)) continue;
     add({ ...from(claim), kind: "cloze", cue: first.line, answer: first.answer, decoys: gaps.filter(gap => gap.line === first.line).map(gap => gap.wrong) });
   }
   return cards;
@@ -232,10 +254,11 @@ function refill(state: BookmothState): BookmothState {
     }
     if (place >= 0) hand[place] = { key: nextKey++, text, ...(format ? { format } : {}) };
   };
-  for (const card of open) put(card.answer, card.format, "must");
-  for (const card of coming) put(card.answer, card.format, "want");
+  const slipOf = (card: MothCard) => card.slip ?? card.answer;
+  for (const card of open) put(slipOf(card), card.format, "must");
+  for (const card of coming) put(slipOf(card), card.format, "want");
   for (const { text, format } of shuffled(open.flatMap(card => card.decoys.map(text => ({ text, format: card.format }))), rng)) put(text, format, "fill");
-  for (const card of shuffled(state.cards, rng)) put(card.answer, card.format, "fill");
+  for (const card of shuffled(state.cards, rng)) put(slipOf(card), card.format, "fill");
   const held = hand.filter((slip): slip is Slip => slip !== null);
   // The opening hand is dealt in order of need, so it is shuffled before it is seen.
   return { ...state, hand: state.hand.length ? held : shuffled(held, rng), nextKey };

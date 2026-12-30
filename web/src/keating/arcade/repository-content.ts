@@ -13,12 +13,12 @@ const SKILLS: Record<CodebaseQuestion["kind"], GameSkill> = {
 const sourceOf = (cited: Citation | undefined) => cited ? { source: { path: cited.path, lines: [cited.startLine, cited.endLine] as const } } : {};
 
 function itemsFrom({ id, kind, question, citations, code, mutation }: CodebaseQuestion): GameItem[] {
-  const base = { id: `repo_${id}`, skill: question.kind === "ordering" ? "ordering" : SKILLS[kind], ...sourceOf(citations[0]) } as const;
+  const base = { id: `repo_${id}`, skill: question.kind === "ordering" ? "ordering" : SKILLS[kind], ...sourceOf(citations[0]), ...(question.explanation ? { why: question.explanation } : {}) } as const;
   if (code && mutation) {
     return [{ ...base, type: "fault", format: "code", lines: code.text.split("\n"), wrong: mutation.line - code.startLine, fix: mutation.original, firstLine: code.startLine }];
   }
-  // Any other question that comes with code is about the lines beside it, and a board does not show them.
-  if (code) return [];
+  // A board does not show the lines that come with a question: only one that says in words which line it is about can do without them.
+  if (code && !/ on line \d+ of `/.test(question.prompt)) return [];
   const { prompt, choices = [], items = [], correctAnswer, correctAnswers = [], correctMatches = [] } = question;
   const choice = (id: string, prompt: string, right: string | undefined): GameItem => ({
     ...base, id, type: "choice", prompt, answer: choices.find(item => item.id === right)?.label ?? "", distractors: choices.filter(item => item.id !== right).map(item => item.label),

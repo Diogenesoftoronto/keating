@@ -1,6 +1,6 @@
-import { test, expect } from "bun:test";
+import { afterEach, beforeEach, test, expect } from "bun:test";
 import * as fc from "fast-check";
-import { mkdtemp, readFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
@@ -9,6 +9,7 @@ import { artifactThemeTokens } from "../src/core/artifact-theme.js";
 import { lessonPlanToMermaid } from "../src/core/map.js";
 import { DEFAULT_POLICY, clampPolicy } from "../src/core/policy.js";
 import { arbPolicy, CANONICAL_TOPICS, suppressConsoleError } from "./helpers.js";
+import { standInPi } from "./stand-in-pi.js";
 
 // ─── Mermaid diagram properties (pure, no I/O) ─────────────────────────────
 
@@ -92,18 +93,37 @@ test("ALWAYS: animation manifest is deterministic for same inputs", () => {
 
 // ─── Scene source generation (involves I/O) ─────────────────────────────────
 
-test("animation scene source contains expected boilerplate", async () => {
-  await suppressConsoleError(async () => {
-    const scene = await animationSceneSource(process.cwd(), "derivative", DEFAULT_POLICY);
-    expect(scene.includes("<!doctype html>")).toBe(true);
-    expect(scene.includes("gsap")).toBe(true);
-    expect(scene.includes("#0c1510")).toBe(true);
-  });
-});
+const AUTHORED = "<!doctype html><html><body><h1>One secant becomes a tangent</h1></body></html>";
+let workdir: string;
+beforeEach(async () => { workdir = await mkdtemp(join(tmpdir(), "keating-animation-")); });
+afterEach(async () => { await rm(workdir, { recursive: true, force: true }); });
+
+test("the scene a model wrote is the scene that is saved", async () => {
+  const pi = await standInPi(workdir, [{ to: "expert Hyperframes animation developer", say: "```html\n" + AUTHORED + "\n```" }]);
+  try {
+    const artifact = await writeLessonAnimation(workdir, "derivative", DEFAULT_POLICY);
+    expect((await readFile(artifact.scenePath, "utf8")).trim()).toBe(AUTHORED);
+    const prompts = await pi.prompts();
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0]).toContain('explaining the academic topic: "Derivative"');
+  } finally { pi.restore(); }
+}, 30_000);
+
+test("without an answer from a model the scene keeps its expected boilerplate", async () => {
+  const pi = await standInPi(workdir, []);
+  try {
+    await suppressConsoleError(async () => {
+      const scene = await animationSceneSource(workdir, "derivative", DEFAULT_POLICY);
+      expect(scene.includes("<!doctype html>")).toBe(true);
+      expect(scene.includes("gsap")).toBe(true);
+      expect(scene.includes("#0c1510")).toBe(true);
+    });
+  } finally { pi.restore(); }
+}, 30_000);
 
 test("animation player generation hooks in the shared artifact theme before local CSS", async () => {
-  await suppressConsoleError(async () => {
-    const workdir = await mkdtemp(join(tmpdir(), "keating-animation-theme-"));
+  const pi = await standInPi(workdir, [{ to: "expert Hyperframes animation developer", say: AUTHORED }]);
+  try {
     const artifact = await writeLessonAnimation(workdir, "derivative", DEFAULT_POLICY);
     const html = await readFile(artifact.playerPath, "utf8");
     const themeCss = await readFile(join(artifact.topicDir, "keating-artifact-theme.css"), "utf8");
@@ -121,5 +141,5 @@ test("animation player generation hooks in the shared artifact theme before loca
     // clean package/CI checkout intentionally falls back to the standalone
     // `--accent` theme. Both must carry the same canonical colour token.
     expect(themeCss.includes(artifactThemeTokens.accent)).toBe(true);
-  });
-});
+  } finally { pi.restore(); }
+}, 30_000);

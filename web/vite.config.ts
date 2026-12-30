@@ -1,7 +1,7 @@
 import { defineConfig, Plugin } from "vite";
 import { flueBrowserRuntime } from "./scripts/flue/vite-plugin";
 import { resolve } from "path";
-import { applicationPublicAssetsPlugin, webBuildTarget } from "./scripts/web-build-target";
+import { applicationPublicAssetsPlugin, OFFLINE_AFTER_ONE_VISIT, webBuildTarget } from "./scripts/web-build-target";
 import { VitePWA } from "vite-plugin-pwa";
 import react from "@vitejs/plugin-react";
 import { popmelt } from "@popmelt.com/core/vite";
@@ -471,9 +471,9 @@ export default defineConfig({
       registerType: "autoUpdate",
       includeAssets: ["favicon-bot.png", "apple-touch-icon-lockup.png"],
       manifest: {
-        name: "Keating - Hyperteacher",
+        name: "Keating",
         short_name: "Keating",
-        description: "A Pi-powered hyperteacher for cognitive empowerment",
+        description: "An AI tutor that asks before it explains. For topics, codebases and papers.",
         theme_color: "#f4f1ea",
         background_color: "#f4f1ea",
         display: "standalone",
@@ -503,10 +503,10 @@ export default defineConfig({
         // Site and app upgrades must never reuse the other target's SPA shell.
         // Workbox removes obsolete precaches; downloaded model caches remain.
         cacheId: `keating-${webBuildTarget()}`,
-        // Install the app shell, not every tutorial, poster, and source artwork.
-        // Images are cached on demand below; visiting chat should not download
+        // Install the app and its games, not every tutorial, poster, and source artwork.
+        // Other images are cached on demand below; visiting chat should not download
         // tens of megabytes of unrelated PNGs in the background.
-        globPatterns: ["assets/**/*.{js,mjs,cjs,css,woff2,woff,svg,png,webp,avif}", "index.html", "registerSW.js", "favicon.svg", "pwa-*.png"],
+        globPatterns: OFFLINE_AFTER_ONE_VISIT,
         cleanupOutdatedCaches: true,
         skipWaiting: true,
         clientsClaim: true,
@@ -549,22 +549,12 @@ export default defineConfig({
           },
           {
             urlPattern: ({ url, sameOrigin }) => sameOrigin &&
-              /^\/(?:brand|tutorial|avatars|posters|downloads|tapes|textures|landing|games)\/.*\.(?:avif|webp|png|jpe?g|svg)$/i.test(url.pathname),
+              /^\/(?:brand|tutorial|avatars|posters|downloads|tapes|textures|landing)\/.*\.(?:avif|webp|png|jpe?g|svg)$/i.test(url.pathname),
             handler: "StaleWhileRevalidate",
             options: {
               cacheName: "image-cache",
               cacheableResponse: { statuses: [200] },
               expiration: { maxEntries: 120, maxAgeSeconds: 60 * 60 * 24 * 30 },
-            },
-          },
-          {
-            // A sound that has played once still plays when a card is graded offline.
-            urlPattern: ({ url, sameOrigin }) => sameOrigin && /^\/sounds\/.*\.mp3$/i.test(url.pathname),
-            handler: "StaleWhileRevalidate",
-            options: {
-              cacheName: "sound-cache",
-              cacheableResponse: { statuses: [200] },
-              expiration: { maxEntries: 60, maxAgeSeconds: 60 * 60 * 24 * 30 },
             },
           },
           {

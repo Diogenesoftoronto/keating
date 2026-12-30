@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import type { EpisodeJudge, EpisodeRunner, SkillProposer, TeachingCase } from "../shared/evolution/contracts.js";
 import { activeTeachingPrompt, teachingBenchmarkArtifact } from "../src/core/teaching-evolution.js";
 
+import { standInPi } from "./stand-in-pi.js";
 import { configPath } from "../src/core/config.js";
 import { learnerStatePath } from "../src/core/paths.js";
 import { loadLearnerState, recordFeedback, saveLearnerState } from "../src/core/learner-state.js";
@@ -42,7 +43,9 @@ Workflow:
 
   const plan = await planTopicArtifact(workdir, "derivative");
   const map = await mapTopicArtifact(workdir, "derivative");
-  const animation = await animateTopicArtifact(workdir, "derivative");
+  const authored = "<!doctype html><html><body><h1>One secant becomes a tangent</h1></body></html>";
+  const pi = await standInPi(workdir, [{ to: "expert Hyperframes animation developer", say: authored }]);
+  const animation = await animateTopicArtifact(workdir, "derivative").finally(() => pi.restore());
   const learnerState = await loadLearnerState(learnerStatePath(workdir));
   for (let i = 0; i < 5; i += 1) {
     recordFeedback(learnerState, "derivative", i === 0 ? "confused" : "thumbs-up");
@@ -83,6 +86,7 @@ Workflow:
   const report = await readFile(bench.reportPath, "utf8");
   const trace = await readFile(evolution.tracePath!, "utf8");
   const storyboard = await readFile(animation.storyboardPath, "utf8");
+  expect((await readFile(animation.scenePath, "utf8")).trim()).toBe(authored);
   const manifest = await readFile(animation.manifestPath, "utf8");
   const promptReport = await readFile(promptEvolution.reportPath, "utf8");
   const proposals = JSON.parse(await readFile(join(workdir, ".keating", "outputs", "evolution", "derivative.proposals.json"), "utf8"));

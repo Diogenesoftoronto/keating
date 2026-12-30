@@ -4,6 +4,7 @@
  * the same records.
  */
 import { IDBFactory } from "../../../web/node_modules/fake-indexeddb/build/esm/index.js";
+import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { createKeatingTools } from "../../../web/src/keating/browser-tools";
 import { KeatingStorage } from "../../../web/src/keating/storage";
 
@@ -21,15 +22,15 @@ export function read(text: string): unknown {
 /** The place of a new record in its store depends on chance, so they stand in the order of what they are about. */
 const about = (record: any): string => [record.title, record.signal, record.topic, record.id].join("|");
 
-/** `kinds` names the stores that may change. */
-export async function use(saved: Record<string, unknown[]>, calls: Array<[tool: string, args: Record<string, unknown>]>, kinds: string[]) {
+/** `kinds` names the stores that may change, `said` is the conversation. */
+export async function use(saved: Record<string, unknown[]>, calls: Array<[tool: string, args: Record<string, unknown>]>, kinds: string[], said: AgentMessage[] = []) {
   const original = Object.getOwnPropertyDescriptor(globalThis, "indexedDB");
   Object.defineProperty(globalThis, "indexedDB", { configurable: true, value: new IDBFactory() });
   try {
     const storage = new KeatingStorage() as any;
     storage.setCurrentSessionId("lesson");
     for (const [kind, records] of Object.entries(saved)) for (const record of records) await storage.put(kind, record);
-    const tools = await createKeatingTools(storage);
+    const tools = await createKeatingTools(storage, { getConversation: () => said });
     const answers: unknown[] = [];
     for (const [name, args] of calls) {
       try {

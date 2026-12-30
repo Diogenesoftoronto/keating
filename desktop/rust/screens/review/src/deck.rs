@@ -11,11 +11,7 @@ use gpui::{
     prelude::*,
     relative, uniform_list,
 };
-use keating_contracts::{
-    learning::cards::{Card, NEVER_DUE},
-    srs::format_due,
-    text::collapse,
-};
+use keating_contracts::{learning::cards::Card, srs::format_due, text::collapse};
 use keating_frame::{ActiveKeating as _, Place, leave, sentence, work};
 use keating_kit::{
     ActiveLook as _, Dress as _, Entry, Glyph, app_bar, button, choice, confirm, dress, empty, icon, icon_button, item,
@@ -235,12 +231,10 @@ impl DeckView {
         let is_marked = self.marked.contains(&card.id);
         let (index, total) = position;
         let (front, back) = (plain(&card.front), plain(&card.back));
-        let due = if card.srs.due_at >= NEVER_DUE {
-            "not due".to_owned()
-        } else if card.srs.reps == 0 && card.srs.last_reviewed_at == 0 {
-            "new".to_owned()
-        } else {
-            format_due(card.srs.due_at, now)
+        let due = match &card.srs {
+            srs if srs.is_paused() => "paused".to_owned(),
+            srs if srs.reps == 0 && srs.last_reviewed_at == 0 => "new".to_owned(),
+            srs => format_due(srs.due_at, now),
         };
         let due_colour = if card.srs.is_due(now) { of.green_deep } else { of.ink_faint };
         let tags = card.tags.iter().flatten().take(2).cloned().collect::<Vec<_>>().join(" · ");

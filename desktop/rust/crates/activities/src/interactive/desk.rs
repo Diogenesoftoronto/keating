@@ -17,6 +17,19 @@ use crate::{
     parts::{fact, state},
 };
 
+/// What came of a move, in words for a screen reader.
+pub(crate) struct Said {
+    pub words: String,
+    /// Whether there is something new to share.
+    pub is_new: bool,
+}
+
+impl From<String> for Said {
+    fn from(words: String) -> Self {
+        Self { words, is_new: true }
+    }
+}
+
 /// What a kind of activity brings along. A move gives the sentence for a screen reader, or nothing when it was not
 /// possible.
 pub(crate) trait Kind: Sized + 'static {
@@ -110,11 +123,12 @@ impl<K: Kind> Desk<K> {
     }
 
     /// Takes in what a move did.
-    pub fn moved(&mut self, said: Option<String>, cx: &mut Context<Self>) {
-        if said.is_some() {
+    pub fn moved(&mut self, said: Option<impl Into<Said>>, cx: &mut Context<Self>) {
+        let said = said.map(Into::into);
+        if said.as_ref().is_some_and(|said| said.is_new) {
             (self.sharing, self.has_changed) = (Sharing::Not, true);
         }
-        self.tell(said, cx);
+        self.tell(said.map(|said| said.words), cx);
     }
 
     /// Lets a screen reader say something that changes nothing.

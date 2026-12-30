@@ -114,7 +114,7 @@ export default function LiveScreen() {
       return {
         sessions: profile.sessionsCount,
         topics: profile.topicsExplored.slice(-8),
-        strengths: profile.strengths.slice(0, 8),
+        answeredWell: profile.strengths.slice(0, 8),
         needsReview: profile.weaknesses.slice(0, 8),
         activeGoals: keating.learnerData?.goals.filter((goal) => goal.steps.some((step) => step.status !== "done")).slice(0, 6).map((goal) => goal.title) ?? [],
       };

@@ -86,7 +86,7 @@ export function PaperQuestionCard({ question, answered, onAnswered, next, leave 
 		<div className="lesson-frame"><Question node={question.question} disabled={checked} hideSubmit checked={checked} onAdvance={check} onResponseChange={heard} /></div>
 		{!checked ? <>
 			<div className="pp-actions"><Button variant="primary" disabled={!ready} onClick={check}>Check</Button><Button variant="ghost" onClick={() => { setSkipped(true); settle(0, "I don't know"); }}>I don't know</Button></div>
-			<p className="pp-faint">{originOf(question, progress.made, paper.prepared)}</p>
+			<p className="pp-faint">{originOf(question, progress.made, paper.prepared ? paper.entry : undefined)}</p>
 		</> : <div ref={verdict} className="pp-verdict" role="status" tabIndex={-1} data-result={right ? "correct" : "wrong"}>
 			<p><KeatingGlyph name={right ? "check" : skipped ? "bulb" : "x"} size={14} /> <b>{right ? "Right." : skipped ? "Here is the answer." : answered > 0 ? "Partly right." : "Not quite."}</b> {question.question.explanation}</p>
 			{!right && <Key question={question} />}

@@ -108,7 +108,7 @@ export function UiDocumentRenderer({
     return () => { active = false; };
   }, [getUiActionJournal, sourceDocument]);
 
-  const run = async (action: UiAction, learnerTurn = true) => {
+  const run = async (action: UiAction, learnerTurn = true, ownWords = "") => {
     if (busy) return false;
     setBusy(action.idempotencyKey);
     setError(null);
@@ -125,7 +125,7 @@ export function UiDocumentRenderer({
       const response = learnerTurn ? uiActionLearnerMessage(action, document) : null;
       if (response) {
         try {
-          await onLearnerTurn(response, result.status === "completed" ? nativeQuestionTurnId(sessionId, action) : undefined);
+          await onLearnerTurn(ownWords ? `${response}\n\nIn my own words: ${ownWords}` : response, result.status === "completed" ? nativeQuestionTurnId(sessionId, action) : undefined);
         } catch (cause) {
           setError(cause instanceof Error
             ? `Your progress is saved, but Keating could not respond: ${cause.message}`
@@ -275,7 +275,7 @@ function QuestionNode({
   onResponseChange?: (response: UiQuestionGroupResponse, ready: boolean) => void;
   onInteraction?: () => void;
   onHint?: (questionId: string) => void;
-  run: (action: UiAction) => Promise<boolean>;
+  run: (action: UiAction, learnerTurn?: boolean, ownWords?: string) => Promise<boolean>;
 }) {
   const theme = useKeatingTheme();
   const styles = createStyles(theme);
@@ -371,7 +371,7 @@ function QuestionNode({
         multiline
         value={answer}
         onChangeText={(value) => { onInteraction?.(); setAnswer(value); }}
-        placeholder="Or explain your own answer"
+        placeholder="Your own answer, or why you chose that"
         placeholderTextColor={theme.colors.textFaint}
         style={styles.input}
       /> : null}</View> : <TextInput
@@ -396,7 +396,8 @@ function QuestionNode({
         compact
         disabled={questionDisabled || !ready}
         loading={busy === key}
-        onPress={() => void run(action)}
+        // The answer that is recorded is the choice; what was written beside it still reaches the tutor.
+        onPress={() => void run(action, true, choose && question.allowText ? answer.trim() : "")}
       >{completedAction ? "Answer saved" : "Submit answer"}</Button> : null}
     </View>
   );

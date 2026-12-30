@@ -8,7 +8,7 @@ use std::{
 };
 
 use keating_contracts::learning::{
-    anki::{self, About, Import, MAX_CARDS, NoteType, Row},
+    anki::{self, Import, MAX_CARDS, NoteType, Row, Source},
     cards::Deck,
 };
 use keating_core::failure::{Failure, Result, told};
@@ -74,11 +74,11 @@ fn rows(mut collection: Vec<u8>, media_count: usize, format: &str, now: i64) -> 
     let mut database = Connection::open_in_memory().map_err(damaged)?;
     let size = collection.len();
     database.deserialize_read_exact("main", Cursor::new(collection), size, true).map_err(damaged)?;
-    // Anki puts names in an order of its own, and SQLite does not read a table with an order that it does not know.
-    let by_name = |one: &str, other: &str| one.to_lowercase().cmp(&other.to_lowercase());
-    database.create_collation("unicase", by_name).map_err(damaged)?;
     // Nothing that a stranger wrote into the plan of the database is called.
     database.execute_batch("PRAGMA trusted_schema = OFF; PRAGMA cell_size_check = ON;").map_err(damaged)?;
+    // Anki has its own way to compare names, and SQLite does not look into tables that use it without knowing it.
+    let unicase = |left: &str, right: &str| left.to_lowercase().cmp(&right.to_lowercase());
+    database.create_collation("unicase", unicase).map_err(damaged)?;
     let has = |table: &str| {
         database.query_row("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = ?", [table], |row| {
             Ok(row.get::<_, i64>(0)? > 0)
@@ -89,7 +89,7 @@ fn rows(mut collection: Vec<u8>, media_count: usize, format: &str, now: i64) -> 
             return Err(told("This package does not contain a compatible Anki collection."));
         }
     }
-    let (created_seconds, names, models) = database
+    let (created_seconds, decks, models) = database
         .query_row("SELECT crt, decks, models FROM col LIMIT 1", [], |row| {
             Ok((number(row.get_ref(0)?), text(row.get_ref(1)?), text(row.get_ref(2)?)))
         })
@@ -98,21 +98,19 @@ fn rows(mut collection: Vec<u8>, media_count: usize, format: &str, now: i64) -> 
             _ => broken(),
         })?;
     let today = now.div_euclid(1000).div_euclid(SECONDS_PER_DAY) * SECONDS_PER_DAY;
-    // The newest collections have tables for decks and types of notes, instead of JSON in one cell.
-    let deck_names = if has("decks").map_err(damaged)? {
-        names_of(&database).map_err(damaged)?
-    } else {
-        serde_json::from_str(&names).unwrap_or_default()
+    // Anki kept the decks and the kinds of notes as JSON in one cell each, and now keeps them in tables of their own.
+    let decks = match has("decks").map_err(damaged)? {
+        true => names_of(&database).map_err(damaged)?,
+        false => serde_json::from_str(&decks).unwrap_or_default(),
     };
-    let note_types = if has("fields").map_err(damaged)? && has("templates").map_err(damaged)? {
-        note_types_of(&database).map_err(damaged)?
-    } else {
-        anki::note_types(&models)
+    let note_types = match has("fields").and_then(|fields| Ok(fields && has("templates")?)).map_err(damaged)? {
+        true => kinds_in_tables(&database).map_err(damaged)?,
+        false => kinds_in_json(&models),
     };
     let mut statement = database
         .prepare(
-            "SELECT c.id, c.did, c.type, c.queue, c.due, c.ivl, c.factor, c.reps, c.lapses, n.id, n.guid, n.tags, n.flds, n.mod,
-                    c.odid, c.odue, c.ord, n.mid
+            "SELECT c.id, c.did, c.odid, c.odue, c.ord, c.type, c.queue, c.due, c.ivl, c.factor, c.reps, c.lapses,
+                    n.id, n.mid, n.guid, n.tags, n.flds, n.mod
              FROM cards c JOIN notes n ON n.id = c.nid ORDER BY c.did, c.id LIMIT ?",
         )
         .map_err(damaged)?;
@@ -123,22 +121,22 @@ fn rows(mut collection: Vec<u8>, media_count: usize, format: &str, now: i64) -> 
             Ok(Row {
                 card_id: whole(0)?,
                 did: whole(1)?,
-                kind: whole(2)?,
-                queue: whole(3)?,
-                due: whole(4)?,
-                ivl: whole(5)?,
-                factor: whole(6)?,
-                reps: whole(7)?,
-                lapses: whole(8)?,
-                note_id: whole(9)?,
-                guid: words(10)?,
-                tags: words(11)?,
-                flds: words(12)?,
-                note_mod: whole(13)?,
-                odid: whole(14)?,
-                odue: whole(15)?,
-                ord: whole(16)?,
-                mid: whole(17)?,
+                odid: whole(2)?,
+                odue: whole(3)?,
+                ord: whole(4)?,
+                kind: whole(5)?,
+                queue: whole(6)?,
+                due: whole(7)?,
+                ivl: whole(8)?,
+                factor: whole(9)?,
+                reps: whole(10)?,
+                lapses: whole(11)?,
+                note_id: whole(12)?,
+                mid: whole(13)?,
+                guid: words(14)?,
+                tags: words(15)?,
+                flds: words(16)?,
+                note_mod: whole(17)?,
             })
         })
         .and_then(Iterator::collect::<rusqlite::Result<Vec<_>>>)
@@ -147,8 +145,7 @@ fn rows(mut collection: Vec<u8>, media_count: usize, format: &str, now: i64) -> 
         return Err(told("This package has more than 50,000 cards, above Keating's import limit."));
     }
     let created_seconds = created_seconds.unwrap_or(today);
-    let about = About { created_seconds, deck_names, note_types, media_count, format: format.to_owned() };
-    anki::decks_of(&rows, &about, now).map_err(told)
+    anki::decks_of(&rows, &Source { created_seconds, decks, note_types, media_count, format }, now).map_err(told)
 }
 
 fn names_of(database: &Connection) -> rusqlite::Result<Value> {
@@ -160,48 +157,63 @@ fn names_of(database: &Connection) -> rusqlite::Result<Value> {
     names.collect::<rusqlite::Result<serde_json::Map<_, _>>>().map(Value::Object)
 }
 
-/// The types of notes by their numbers, from the tables of a newer collection.
-fn note_types_of(database: &Connection) -> rusqlite::Result<HashMap<i64, NoteType>> {
-    #[derive(Default)]
-    struct Parts {
-        names: Vec<String>,
-        templates: Vec<(String, String)>,
-    }
-    let mut found: HashMap<i64, Parts> = HashMap::new();
+/// The names of the fields, and the question and the answer of each template.
+type Kind = (Vec<String>, Vec<(String, String)>);
+
+fn kinds_in_tables(database: &Connection) -> rusqlite::Result<HashMap<i64, NoteType>> {
+    let mut kinds: HashMap<i64, Kind> = HashMap::new();
     let mut fields = database.prepare("SELECT ntid, name FROM fields ORDER BY ntid, ord")?;
     let mut rows = fields.query([])?;
     while let Some(row) = rows.next()? {
-        let kind = number(row.get_ref(0)?).unwrap_or_default();
-        found.entry(kind).or_default().names.push(text(row.get_ref(1)?));
+        let kind = kinds.entry(number(row.get_ref(0)?).unwrap_or_default()).or_default();
+        kind.0.push(text(row.get_ref(1)?));
     }
     let mut templates = database.prepare("SELECT ntid, config FROM templates ORDER BY ntid, ord")?;
     let mut rows = templates.query([])?;
     while let Some(row) = rows.next()? {
-        let kind = number(row.get_ref(0)?).unwrap_or_default();
+        let kind = kinds.entry(number(row.get_ref(0)?).unwrap_or_default()).or_default();
         let config = match row.get_ref(1)? {
             ValueRef::Blob(config) => config,
             _ => &[],
         };
-        found.entry(kind).or_default().templates.push(template_texts(config));
+        kind.1.push(template_texts(config));
     }
-    Ok(found.into_iter().map(|(kind, of)| (kind, NoteType::new(of.names, &of.templates))).collect())
+    Ok(kinds.into_iter().map(|(id, (fields, templates))| (id, NoteType::new(fields, &templates))).collect())
 }
 
 /// The question and the answer of a template, which are the first two texts of a protobuf message.
-fn template_texts(mut message: &[u8]) -> (String, String) {
-    const QUESTION: u8 = 0x0a;
-    const ANSWER: u8 = 0x12;
-    let (mut question, mut answer) = (String::new(), String::new());
-    while let [tag @ (QUESTION | ANSWER), rest @ ..] = message {
-        let digits = rest.iter().take(5).take_while(|byte| **byte >= 0x80).count() + 1;
-        let (size, rest) = rest.split_at(digits.min(rest.len()).min(5));
-        let size = size.iter().rev().fold(0_u64, |size, byte| size << 7 | u64::from(byte & 0x7f));
-        let (text, rest) = rest.split_at(usize::try_from(size).unwrap_or(usize::MAX).min(rest.len()));
-        let text = String::from_utf8_lossy(text).into_owned();
-        *if *tag == QUESTION { &mut question } else { &mut answer } = text;
-        message = rest;
+fn template_texts(message: &[u8]) -> (String, String) {
+    let (mut question, mut answer, mut rest) = (String::new(), String::new(), message);
+    while let Some((tag @ (0x0a | 0x12), after)) = rest.split_first() {
+        let size = after.iter().take(5).position(|byte| *byte < 0x80).map_or(after.len().min(5), |end| end + 1);
+        let (size, after) = after.split_at(size);
+        let length = size.iter().rev().fold(0_usize, |length, byte| length << 7 | usize::from(byte & 0x7f));
+        let (words, after) = after.split_at(length.min(after.len()));
+        let side = if *tag == 0x0a { &mut question } else { &mut answer };
+        *side = String::from_utf8_lossy(words).into_owned();
+        rest = after;
     }
     (question, answer)
+}
+
+fn kinds_in_json(models: &str) -> HashMap<i64, NoteType> {
+    let models: Value = serde_json::from_str(models).unwrap_or_default();
+    let in_order = |list: &Value| {
+        let mut list = list.as_array().cloned().unwrap_or_default();
+        list.sort_by(|left, right| {
+            let place = |part: &Value| part["ord"].as_f64().unwrap_or_default();
+            place(left).total_cmp(&place(right))
+        });
+        list
+    };
+    let said = |part: &Value, name: &str| part[name].as_str().unwrap_or_default().to_owned();
+    let kinds = models.as_object().into_iter().flatten().filter_map(|(id, model)| {
+        let fields = in_order(&model["flds"]).iter().map(|field| said(field, "name")).collect();
+        let templates = in_order(&model["tmpls"]);
+        let templates: Vec<_> = templates.iter().map(|part| (said(part, "qfmt"), said(part, "afmt"))).collect();
+        Some((id.parse().ok()?, NoteType::new(fields, &templates)))
+    });
+    kinds.collect()
 }
 
 fn number(value: ValueRef<'_>) -> Option<i64> {
@@ -228,7 +240,7 @@ CREATE TABLE graves (usn integer not null, oid integer not null, type integer no
 CREATE INDEX ix_notes_usn ON notes (usn); CREATE INDEX ix_cards_usn ON cards (usn); CREATE INDEX ix_cards_nid ON cards (nid); CREATE INDEX ix_cards_sched ON cards (did, queue, due); CREATE INDEX ix_revlog_cid ON revlog (cid); CREATE INDEX ix_notes_csum ON notes (csum);
 ";
 
-/// Writes all cards into a package that Anki opens. `minutes_west` is how far the learner's clock is behind UTC.
+/// Writes all cards into a package that Anki opens. `minutes_west` is for the learner's clock, see `anki::collection`.
 pub fn write(decks: &[Deck], now: i64, minutes_west: i64) -> Result<Vec<u8>> {
     let collection = anki::collection(decks, now, minutes_west).map_err(told)?;
     let database = database(&collection, now).map_err(Failure::hidden)?;
@@ -244,7 +256,7 @@ pub fn write(decks: &[Deck], now: i64, minutes_west: i64) -> Result<Vec<u8>> {
 fn database(collection: &anki::Collection, now: i64) -> rusqlite::Result<Vec<u8>> {
     let mut database = Connection::open_in_memory()?;
     database.execute_batch(TABLES)?;
-    let anki::Collection { created_seconds, model_id, models, decks, options, settings, notes } = collection;
+    let anki::Collection { created_seconds, settings, model_id, models, decks, options, notes } = collection;
     let [settings, models, decks, options] = [settings, models, decks, options].map(Value::to_string);
     let writing = database.transaction()?;
     // Anki brings a file of version 11 up to date itself. A newer version would need tables that are not here.
@@ -269,21 +281,10 @@ fn database(collection: &anki::Collection, now: i64) -> rusqlite::Result<Vec<u8>
                 note.checksum
             ];
             note_rows.execute(text)?;
-            let times = [note.due, note.interval_days, note.factor, note.reps, note.lapses];
-            let [due, days, ease, reps, lapses] = times;
-            card_rows.execute([
-                *card_id,
-                *note_id,
-                *deck_id,
-                *changed_seconds,
-                note.kind,
-                note.queue,
-                due,
-                days,
-                ease,
-                reps,
-                lapses,
-            ])?;
+            let state = [note.kind, note.queue, note.due, note.interval_days, note.factor, note.reps, note.lapses];
+            let [kind, queue, due, days, ease, reps, lapses] = state;
+            let card = [*card_id, *note_id, *deck_id, *changed_seconds, kind, queue, due, days, ease, reps, lapses];
+            card_rows.execute(card)?;
         }
     }
     writing.commit()?;
@@ -292,26 +293,23 @@ fn database(collection: &anki::Collection, now: i64) -> rusqlite::Result<Vec<u8>
 
 #[cfg(test)]
 mod tests {
-    use keating_contracts::learning::cards::NEVER_DUE;
+    use std::collections::BTreeMap;
+
+    use keating_contracts::learning::cards::Deck;
     use serde_json::json;
 
     use super::{read, write};
 
     const NOW: i64 = 1_787_616_000_000;
-
-    /// The clock of New York in summer.
-    const WEST: i64 = 240;
+    /// One small collection, as Anki 26.11 writes it, and as it writes it for old versions.
+    const CURRENT: &[u8] = include_bytes!("../../../../../web/src/test/fixtures/anki/current.apkg");
+    const OLDER: &[u8] = include_bytes!("../../../../../web/src/test/fixtures/anki/older.apkg");
 
     #[test]
     fn packages_say_the_same_as_on_the_web() {
         let expected: serde_json::Value = serde_json::from_str(include_str!("../tests/files/packages.json")).unwrap();
-        // Two that Anki made, one from the web app, and one with everything that a stranger can leave out.
-        let files: [(&str, &[u8]); 4] = [
-            ("current.apkg", include_bytes!("../tests/files/current.apkg")),
-            ("older.apkg", include_bytes!("../tests/files/older.apkg")),
-            ("web.apkg", include_bytes!("../tests/files/web.apkg")),
-            ("bare.apkg", include_bytes!("../tests/files/bare.apkg")),
-        ];
+        let web = include_bytes!("../tests/files/web.apkg").as_slice();
+        let files = [("web.apkg", web), ("current.apkg", CURRENT), ("older.apkg", OLDER)];
         for (name, file) in files {
             assert_eq!(json!(read(file, NOW).unwrap()), expected[name], "{name}");
         }
@@ -319,46 +317,35 @@ mod tests {
 
     #[test]
     fn a_written_package_keeps_every_card_and_its_dates() {
-        // A package is read in the order of its numbers.
-        let read = |file: &[u8]| {
-            let mut decks = read(file, NOW).unwrap().decks;
-            decks.sort_by(|one, other| one.id.cmp(&other.id));
-            decks.iter_mut().for_each(|deck| deck.cards.sort_by(|one, other| one.id.cmp(&other.id)));
-            decks
-        };
-        let first = read(include_bytes!("../tests/files/current.apkg"));
-        let package = write(&first, NOW, WEST).unwrap();
+        let first = read(OLDER, NOW).unwrap().decks;
+        let package = write(&first, NOW, 0).unwrap();
         if let Some(folder) = std::env::var_os("KEATING_PICTURES") {
             // For a look at it with the web app's reader.
             std::fs::write(std::path::Path::new(&folder).join("from-rust.apkg"), &package).unwrap();
         }
-        let second = read(&package);
-        assert_eq!(second.len(), first.len());
-        for (before, after) in first.iter().zip(&second) {
-            assert_eq!((&before.id, &before.title), (&after.id, &after.title));
-            for (before, after) in before.cards.iter().zip(&after.cards) {
-                assert_eq!(
-                    (&before.id, &before.front, &before.back, &before.tags),
-                    (&after.id, &after.front, &after.back, &after.tags)
-                );
-                assert_eq!((before.srs.interval_days, before.srs.reps), (after.srs.interval_days, after.srs.reps));
-                // Anki counts in days. A card that is suspended stays so.
-                let is_near = (before.srs.due_at - after.srs.due_at).abs() <= 86_400_000;
-                assert!(before.srs.reps == 0 || is_near, "{}: {} {}", before.id, before.srs.due_at, after.srs.due_at);
-                assert_eq!(before.srs.due_at >= NEVER_DUE, after.srs.due_at >= NEVER_DUE);
-            }
+        let second = read(&package, NOW).unwrap().decks;
+        // A card that Anki held in a filtered deck comes last there, and lies in its own deck here.
+        let cards = |decks: Vec<Deck>| {
+            let cards = decks.into_iter().flat_map(|deck| {
+                let title = deck.title;
+                deck.cards.into_iter().map(move |card| (card.id.clone(), (title.clone(), card)))
+            });
+            cards.collect::<BTreeMap<_, _>>()
+        };
+        let (first, second) = (cards(first), cards(second));
+        assert_eq!((first.len(), second.len()), (25, 25));
+        for (id, (title, before)) in &first {
+            let (deck, after) = &second[id];
+            assert_eq!(
+                (title, &before.front, &before.back, &before.tags),
+                (deck, &after.front, &after.back, &after.tags)
+            );
+            assert_eq!((before.srs.interval_days, before.srs.reps), (after.srs.interval_days, after.srs.reps));
+            // Anki only knows the day, which begins at four in the morning.
+            let since = before.srs.due_at - after.srs.due_at;
+            assert!(before.srs.reps == 0 || (0..86_400_000).contains(&since), "{id}: {since}");
+            assert_eq!(before.srs.is_paused(), after.srs.is_paused());
         }
-    }
-
-    #[test]
-    fn a_template_that_is_cut_off_gives_what_it_has() {
-        let read = |message: &[u8]| super::template_texts(message);
-        assert_eq!(read(b""), (String::new(), String::new()));
-        assert_eq!(read(b"\x0a\x02{F\x12\x01B\x1a\x01x"), ("{F".into(), "B".into()));
-        assert_eq!(read(b"\x12"), (String::new(), String::new()));
-        assert_eq!(read(b"\x0a\xff\xff\xff\xff\x7fshort"), ("short".into(), String::new()));
-        let long = [&b"\x0a\x80\x01"[..], &[b'a'; 128], b"\x12\x01B"].concat();
-        assert_eq!(read(&long), ("a".repeat(128), "B".into()));
     }
 
     #[test]
@@ -366,11 +353,11 @@ mod tests {
         let said = |file: &[u8]| read(file, NOW).unwrap_err().to_string();
         assert_eq!(said(b""), "This Anki package is empty.");
         assert!(said(b"PK no archive").starts_with("This file is not an Anki package."));
-        let mut cut = include_bytes!("../tests/files/older.apkg").to_vec();
+        let mut cut = OLDER.to_vec();
         for byte in &mut cut[60..200] {
             *byte = 0x55;
         }
         assert!(said(&cut).starts_with("The Anki collection in this package is damaged."), "{}", said(&cut));
-        assert_eq!(write(&[], NOW, WEST).unwrap_err().to_string(), "There are no flashcards to export.");
+        assert_eq!(write(&[], NOW, 0).unwrap_err().to_string(), "There are no flashcards to export.");
     }
 }

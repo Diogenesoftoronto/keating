@@ -11,7 +11,7 @@ import {
 	simulationNodeSignature,
 	simulationStateKey,
 } from "../keating/openui/shared-actions";
-import { createReactMountHarness } from "./helpers/react-mount";
+import { createReactMountHarness, settle } from "./helpers/react-mount";
 
 const at = "2026-11-10T12:00:00.000Z";
 const node: UiSimulationNode = {
@@ -34,7 +34,6 @@ function memoryStorage() {
 	const values = new Map<string, string>();
 	return { values, getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => { values.set(key, value); } };
 }
-const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 20));
 type Interaction = ReturnType<typeof useSimulationInteraction>;
 
 /** Mounts the real hook in a real reconciler so effects (persistence) run as they do in the browser. */

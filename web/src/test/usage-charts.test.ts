@@ -110,7 +110,7 @@ describe("usage chart data shaping", () => {
 			{ id: "up", topic: "Derivatives", signal: "thumbs-up", createdAt: base + 2_000 },
 		]);
 
-		expect(groups.map((group) => group.label)).toEqual(["Confident", "Confused"]);
+		expect(groups.map((group) => group.label)).toEqual(["Helped", "Confusing"]);
 		expect(groups[1].entries.map((entry) => entry.id)).toEqual(["new", "old"]);
 	});
 });

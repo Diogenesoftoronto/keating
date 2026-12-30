@@ -13,8 +13,6 @@ import {
 import {
   buildQuestionReport,
   buildQuizReport,
-  isCorrect,
-  isOpenEnded,
   questionCredit,
   scoreQuiz,
 } from "../src/lib/quiz-grading";
@@ -172,29 +170,24 @@ describe("quiz grading", () => {
   };
 
   it("grades objective questions exactly and case-insensitively", () => {
-    expect(isCorrect(mc, "A")).toBe(true);
-    expect(isCorrect(mc, "b")).toBe(false);
+    expect(questionCredit(mc, "A")).toBe(1);
+    expect(questionCredit(mc, "b")).toBe(0);
     expect(questionCredit(mc, "")).toBe(0);
   });
 
-  it("gives partial credit per blank", () => {
+  it("counts blanks as right only together, as every other surface does", () => {
     expect(questionCredit(blanks, "salt|pepper")).toBe(1);
-    expect(questionCredit(blanks, "salt|sugar")).toBe(0.5);
-    expect(isCorrect(blanks, "salt|sugar")).toBe(false);
+    expect(questionCredit(blanks, "salt|sugar")).toBe(0);
   });
 
-  it("accepts an open-ended answer that means the same thing", () => {
-    expect(isOpenEnded(open)).toBe(true);
-    expect(isCorrect(open, "the proton gradient drives ATP synthase")).toBe(true);
-    expect(isCorrect(open, "ATP synthase is driven by the proton gradient")).toBe(true);
-    expect(isCorrect(open, "photons hit chlorophyll")).toBe(false);
+  it("never grades a written answer by how many words it shares with the reference", () => {
+    expect(questionCredit(open, "the proton gradient drives ATP synthase")).toBeUndefined();
+    expect(questionCredit(open, "the proton gradient never drives ATP synthase")).toBeUndefined();
+    expect(questionCredit(open, "photons hit chlorophyll")).toBeUndefined();
   });
 
-  it("scores a whole quiz with partial credit", () => {
-    const score = scoreQuiz([mc, open], { q1: "a", q2: "no idea" });
-    expect(score).toMatchObject({ correct: 1, total: 2, hasOpenEnded: true });
-    expect(score.percent).toBeGreaterThanOrEqual(50);
-    expect(score.percent).toBeLessThan(100);
+  it("scores what it can grade and counts the rest as waiting", () => {
+    expect(scoreQuiz([mc, open], { q1: "a", q2: "no idea" })).toEqual({ correct: 1, graded: 1, pending: 1 });
   });
 });
 
@@ -203,9 +196,8 @@ describe("learner reports", () => {
     const quiz = normalizeQuiz(quizPayload);
     if (!quiz) throw new Error("expected a quiz");
     const report = buildQuizReport(quiz.topic, quiz.questions, { q1: "Stroma", q2: "it makes ATP" });
-    // "Stroma" is wrong and the written answer is too thin to pass locally, so
-    // nothing is marked correct — but the open-ended one still goes up for review.
-    expect(report).toContain("0/2 correct");
+    // "Stroma" is wrong; the written answer goes up for review without a grade.
+    expect(report).toContain("0/1 correct, 1 for you to judge.");
     expect(report).toContain("[open-ended]");
     expect(report).toContain('my answer: "Stroma" ✗');
     expect(report).toContain("Grade the open-ended answers by meaning");

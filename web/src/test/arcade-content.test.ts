@@ -1,16 +1,21 @@
+import { Glob } from "bun";
 import { describe, expect, test } from "bun:test";
+import { resolve } from "node:path";
 import { validateQuestionBank, type CodebaseQuestion } from "../../../shared/codebase/index";
 import { shortHash } from "../../../shared/codebase/hash";
 import {
   checkGameContent, gameItemsOf, gameSourceLabel, mergeGameContent, registerGameContentSource, registeredGameContent, type GameContent,
 } from "../keating/arcade/content";
 import { codeFaults, lineFaults } from "../keating/arcade/code-faults";
+import { mothCards } from "../keating/arcade/bookmoth";
+import { gameFit } from "../keating/arcade/catalog";
 import { ARCADE_DEMOS } from "../keating/arcade/demo-content";
 import { SKILL_BY_KIND, choiceFromQuestion, dueCardCount, gameContentFromDeck, gameContentFromLesson } from "../keating/arcade/lesson-content";
+import { gameContentFromPaper } from "../keating/arcade/paper-content";
 import { gameContentFromRepository } from "../keating/arcade/repository-content";
 import type { FlashcardDeck } from "../keating/flashcard-types";
 import type { HabitLesson } from "../keating/habits/lesson";
-import { recessDollarsBalanced, recessPlainText, recessQuestionCandidates } from "../keating/habits/recess-lesson";
+import { recessDollarsBalanced, recessPlainText, recessQuestionCandidates, withoutCitations } from "../keating/habits/recess-lesson";
 import { initialSrsState } from "../keating/srs";
 import { SHA, TEXTS } from "./fixtures/codebase";
 
@@ -44,6 +49,30 @@ describe("game content from a chat", () => {
     expect(stages.skill).toBe("ordering");
     expect(stages.source).toMatchObject({ turn: 1 });
     expect(recessPlainText(cells[1].text)).toContain(stages.source!.quote!);
+  });
+
+  test("a lesson beside a paper plays without its page numbers, and an abbreviation ends no sentence", () => {
+    const content = gameContentFromLesson([
+      { role: "learner", text: "How did they rule out that the signal was just noise?" },
+      { role: "tutor", text: "They compared the signal with **background** made on purpose [p. 5]. The search goes like this:\n\n1. Two detectors record the same shape [p. 2].\n2. One record is shifted in time against the other [pp. 5-6].\n3. Chance matches in the shifted data are counted [p. 6].\n\nThe **false alarm rate** is how often noise alone would look this strong, i.e. how lucky the noise would have to be [p. 6]. A **matched filter** compares the data with predicted waveforms [p. 5], e.g. those of Fig. 2. The code is in `find[0]` [src/search.ts:12-18]." },
+    ])!;
+    const [search] = gameItemsOf(content, "sequence");
+    expect(search.steps).toEqual(["Two detectors record the same shape", "One record is shifted in time against the other", "Chance matches in the shifted data are counted"]);
+    const said = JSON.stringify(content.items);
+    expect(said).not.toMatch(/\[?pp?\.|\.ts|\]\./);
+    expect(gameItemsOf(content, "claim").every(({ truth }) => !/(?:i\.e|e\.g|Fig)\.$/.test(truth))).toBe(true);
+    expect(withoutCitations("Take `row[0]` or [1, 2, 3], not xs[2].[3] See [the page](x) [12].")).toBe("Take `row[0]` or [1, 2, 3], not xs[2]. See [the page](x).");
+    // A list with one number in it can be the very thing that was taught.
+    for (const taught of ["Popping twice returns [5].", "After the last pass the list is [7]", "$$\\det A = 3 [2]$$", "xs = [4]."]) expect(withoutCitations(taught)).toBe(taught);
+  });
+
+  test("a sentence with nothing left in it but the blank is not a question", () => {
+    const cues = gameItemsOf(gameContentFromLesson([
+      { role: "learner", text: "How do they know it was black holes?" },
+      { role: "tutor", text: "From the **frequency**. The **frequency** swept from 35 Hz to 250 Hz. The **chirp mass** sets how fast the frequency rises. A **black hole** is a place that light cannot leave." },
+    ])!, "choice").map(choice => choice.prompt);
+    expect(cues).not.toBeEmpty();
+    expect(cues.filter(cue => /From the ____/.test(cue))).toEqual([]);
   });
 
   test("a lesson with no list still offers the order a sentence states", () => {
@@ -246,6 +275,45 @@ describe("game content from a repository", () => {
     // Radicle has no owners, and a repository there is not a folder of the learner's own.
     expect(gameContentFromRepository({ ...named, kind: "radicle", owner: null }, questions)).toMatchObject({ title: "serve", topic: "radicle/serve" });
     expect(gameContentFromRepository(named, questions.filter(question => question.id === "shown"))).toBeNull();
+    // One that names its line in words can be asked without showing it.
+    const named6 = ask("told", "read", "src/cli.ts", [6, 6], { prompt: "`main` checks `argv.length` on line 6 of `src/cli.ts`. What happens when that is true?", choices: [{ id: "a", label: "It returns `null`." }, { id: "b", label: "It throws an error." }], correctAnswer: "a" }, { code: { path: "src/cli.ts", startLine: 5, language: "typescript", text: `${main[0]}\n  if (argv.length) ______` } });
+    expect(gameContentFromRepository(named, [named6])!.items).toMatchObject([{ id: "repo_told", type: "choice", answer: "It returns `null`.", distractors: ["It throws an error."] }]);
+  });
+});
+
+describe("the arcade on a paper", () => {
+  const papers = resolve(import.meta.dir, "../../public/papers");
+  const played = async (paper: string) => gameContentFromPaper({ key: paper, title: `About ${paper}` }, (await Bun.file(resolve(papers, paper, "questions.json")).json()).questions)!;
+
+  test("its argument becomes a sequence, its claims choices and its limits statements, each with its reason", async () => {
+    const content = await played("abbott-2016");
+    expect(content).toMatchObject({ id: "paper:abbott-2016", topic: "About abbott-2016", origin: "paper" });
+    // A guess made before reading is no answer to get wrong.
+    expect(content.items.find(item => item.id === "paper_guess")).toBeUndefined();
+    const [argument] = gameItemsOf(content, "sequence");
+    expect(argument.stepSources![0]).toMatchObject({ page: 2, quote: expect.stringContaining("September 14, 2015") });
+    const claim = gameItemsOf(content, "choice").find(item => item.id === "paper_evidence_0")!;
+    expect(claim).toMatchObject({
+      prompt: "“The two objects were far more compact than ordinary stars.” Which is the evidence the paper gives for it?",
+      answer: "They reached 75 orbits a second without touching", source: { page: 3 }, why: expect.stringContaining("a different doubt"),
+    });
+    expect(gameSourceLabel(claim.source)).toBe("p. 3");
+    expect(gameItemsOf(content, "claim").at(-1)).toMatchObject({
+      truth: "This observation shows it: Black holes heavier than about 25 Suns exist", falsehoods: ["It would take more to know: Black holes heavier than about 25 Suns exist"],
+    });
+    // No passage is plainly about this statement, so no page is named rather than a wrong one.
+    expect(gameItemsOf(content, "claim").at(-1)!.source).toBeUndefined();
+    // Sorting statements is work for Misprint. The moth does not eat the same few words out of each.
+    expect(mothCards(content).filter(card => card.answer === "This observation shows it")).toEqual([]);
+  });
+
+  test("every paper with questions can be played in all three games", async () => {
+    const unplayable: string[] = [];
+    for (const file of new Glob("*/questions.json").scanSync(papers)) {
+      const paper = file.split("/")[0], content = await played(paper);
+      for (const game of ["trace", "misprint", "bookmoth"] as const) if (!gameFit(game, content).ready) unplayable.push(`${paper}: ${game}`);
+    }
+    expect(unplayable).toEqual([]);
   });
 });
 

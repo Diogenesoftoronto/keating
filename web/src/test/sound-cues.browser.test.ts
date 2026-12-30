@@ -8,6 +8,11 @@ const LEVELLED_TO = -25;
 const inPage = <T>(run: (sound: SoundFixture) => T) => run((window as unknown as { sound: SoundFixture }).sound);
 // Both are over within the half second that is listened to. The first is a recording, the second is synthesized.
 const RECORDED = "flashcard.grade.easy", SYNTHESIZED = "chat.reply.complete";
+/** Cues that answer the learner's own hand. The limiter holds everything back by 6 ms. */
+const PRESSED = [
+	"chat.send", "flashcard.flip", "flashcard.grade.again", "flashcard.grade.good", "quiz.wrong", "kit.equip", "kit.unequip", "kit.unlock", "kit.crate.open",
+	"arcade.select", "arcade.trace.wire", "arcade.trace.fuse", "arcade.misprint.correct", "arcade.misprint.wrong", "arcade.bookmoth.select", "arcade.bookmoth.move", "arcade.bookmoth.correct", "arcade.bookmoth.lamp",
+];
 /** Peaks, in dBFS. */
 const SILENT = -80, AUDIBLE = -35;
 
@@ -58,6 +63,10 @@ describe("what reaches the speakers", () => {
 		const of = (category: string) => cues.filter((cue) => cue.category === category).map((cue) => cue.loudness);
 		expect(Math.min(...of("learning"))).toBeGreaterThan(Math.max(...of("interface")));
 		expect(Math.max(...of("learning"))).toBeGreaterThanOrEqual(Math.max(...cues.map((cue) => cue.loudness)));
+		// What answers a press is heard while the finger is still on it, though a flicked card rustles for a quarter of a second first.
+		const pressed = cues.filter(({ id }) => PRESSED.includes(id));
+		expect(new Set(pressed.map(({ id }) => id)).size).toBe(PRESSED.length);
+		expect(pressed.filter(({ begins }) => begins > 25 || begins < 0).map(({ id, take, begins }) => ({ id, take, begins }))).toEqual([]);
 		expect(errors).toEqual([]);
 	}, 60_000);
 	test("a pile-up at full volume does not clip", async () => {

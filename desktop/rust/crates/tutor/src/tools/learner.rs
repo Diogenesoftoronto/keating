@@ -4,7 +4,6 @@
 
 use keating_contracts::{
     learning::{GOALS, goals, state::Belief},
-    number::round,
     topic,
 };
 use keating_core::failure::{Result, told};
@@ -25,12 +24,12 @@ pub async fn remember(store: Store, call: Call) -> Result<String> {
         is_explicit: text("source") == "explicit",
         evidence: text("evidence"),
         confidence: call.arguments["confidence"].as_f64(),
+        conversation: &call.said,
     };
-    let kept = store.learning().remember(belief).await?;
-    let [category, value, source] =
-        ["category", "value", "source"].map(|field| kept[field].as_str().unwrap_or_default());
-    let percent = round(kept["confidence"].as_f64().unwrap_or_default() * 100.0);
-    Ok(format!("Remembered {category}: {value} ({source}, {percent}% confidence)."))
+    let kept = store.learning().remember(belief, Some(&call.session)).await?;
+    let [category, value, source, evidence] =
+        ["category", "value", "source", "evidence"].map(|field| kept[field].as_str().unwrap_or_default());
+    Ok(format!("Remembered {category}: {value} ({source}, from their words \"{evidence}\")."))
 }
 
 pub async fn set_goal(store: Store, call: Call) -> Result<String> {

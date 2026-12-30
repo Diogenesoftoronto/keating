@@ -1,10 +1,7 @@
 //! Small pieces that the pages of this screen share.
 
 use gpui::{AnyElement, App, Div, Entity, ExternalPaths, Role, Stateful, div, prelude::*, relative};
-use keating_contracts::learning::{
-    anki::thousands,
-    cards::{Card, NEVER_DUE},
-};
+use keating_contracts::learning::anki::thousands;
 use keating_kit::{
     ActiveLook as _, Dress as _, Glyph, Named, button, choice, icon, icon_button, loading_block, named, rem,
     tabs as kit_tabs, warning,
@@ -138,11 +135,6 @@ pub fn until(then: i64, now: i64) -> String {
         _ if days <= 1 => "tomorrow".to_owned(),
         _ => format!("in {days} days"),
     }
-}
-
-/// When the first of these cards comes back. A card that is suspended in Anki does not.
-pub fn next_due<'a>(cards: impl IntoIterator<Item = &'a Card>) -> Option<i64> {
-    cards.into_iter().map(|card| card.srs.due_at).filter(|due| *due < NEVER_DUE).min()
 }
 
 /// The way between the parts of this screen, and whatever stands beside it. A file that is dropped on it is imported.

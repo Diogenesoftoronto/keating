@@ -56,7 +56,7 @@ export const cliCommandSpecs: CommandSpec[] = [
 	{ name: "sync", args: "[login|logout|status|list|open <id>|add <file>]", section: "Core", description: "Sync encrypted account conversations across devices; keep hosted inference separate." },
 	{ name: "shell",        args: "[prompt]",       section: "Core",          description: "Launch the AI-powered hyperteacher shell." },
 	{ name: "tui",          args: "[prompt]",       section: "Core",          description: "Launch the OpenTUI host over Pi RPC." },
-	{ name: "profile",      args: "[--name=NAME] [--image=FILE|--initials=XY|--learner]", section: "Core", description: "Show or set the name and portrait beside your messages in the terminal app." },
+	{ name: "profile",      args: "[--name=NAME]",  section: "Core", description: "Show or set the name beside your messages in the terminal app." },
 	{ name: "login",        args: `[notorganic] [--manual] [--model=inkling-2-small|balanced|flint|${MERCURY_2_PROFILE.id}] [--tutor] [--judgement] | --status`, section: "Core", description: "Connect Not Organic hosted inference, with optional tutor consultation and judgement access." },
 	{ name: "logout",       args: "[notorganic]",   section: "Core",          description: "Remove the project-scoped Not Organic capability." },
 	{ name: "auth",         args: "status",         section: "Core",          description: "Show Not Organic capability status without exposing credentials." },

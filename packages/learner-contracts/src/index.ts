@@ -25,6 +25,7 @@ export * from "./ui.js";
 export * from "./usage.js";
 export * from "./validation.js";
 export * from "./objective-quiz.js";
+export * from "./quiz-card.js";
 export * from "./needle-index.js";
 export * from "./judgement/memory-bank.js";
 export * from "./system-design.js";

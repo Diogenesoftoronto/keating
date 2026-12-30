@@ -58,10 +58,14 @@ export interface TuiKeyContext {
   readonly onboardingPageCount: number;
   /** The home screen is up and nothing has been typed: its rows answer to the arrows and Enter. */
   readonly homeHasKeys: boolean;
+  /** A page about a codebase is up; its text can be paged through whatever is in the composer. */
+  readonly studying: boolean;
+  /** Such a page is up and nothing has been typed, so the keys work the page. */
+  readonly studyHasKeys: boolean;
 }
 
 /** Everything the host can be asked to run from the keyboard. */
-export type TuiHostCommand = "palette" | "ui-actions" | "transcript-search" | TuiCommand["id"];
+export type TuiHostCommand = "palette" | "ui-actions" | "transcript-search" | "codebase-switch" | TuiCommand["id"];
 
 export type TuiLeaderOutcome =
   | { readonly kind: "cancel" }
@@ -88,6 +92,12 @@ export type TuiInteractionEffect =
   | { readonly type: "onboarding-finish"; readonly outcome: TuiOnboardingResult }
   | { readonly type: "home-move"; readonly direction: -1 | 1 }
   | { readonly type: "home-choose" }
+  | { readonly type: "study-move"; readonly direction: -1 | 1 }
+  | { readonly type: "study-scroll"; readonly direction: -1 | 1; readonly by: "page" | "line" }
+  | { readonly type: "study-side"; readonly direction: -1 | 1 }
+  | { readonly type: "study-pick"; readonly place: number }
+  | { readonly type: "study-choose" }
+  | { readonly type: "study-back" }
   | { readonly type: "invoke"; readonly command: TuiHostCommand };
 
 /** How much of the key the host should swallow. */
@@ -135,11 +145,13 @@ const CTRL_COMMANDS: ReadonlyMap<string, TuiHostCommand> = new Map<string, TuiHo
   ["n", "new-session"],
   ["x", "abort"],
   ["r", "retry"],
+  ["g", "codebase-switch"],
 ]);
 
 export function leaderActionCommand(action: TuiLeaderAction): TuiHostCommand {
   if (action === "actions") return "ui-actions";
   if (action === "search") return "transcript-search";
+  if (action === "codebase") return "codebase-switch";
   return action;
 }
 
@@ -260,6 +272,25 @@ const homeStage: KeyStage = ({ state, key, context, name }) => {
   return null;
 };
 
+/** As on the home screen, a page about a codebase is worked with the keys an empty composer has no use for. */
+const studyStage: KeyStage = ({ state, key, context, name }) => {
+  if (!context.studying || state.focusArea !== "composer" || key.ctrl || key.meta) return null;
+  const effect = (one: TuiInteractionEffect) => done(state, "all", [one]);
+  if (name === "pageup" || name === "pagedown") return effect({ type: "study-scroll", direction: name === "pageup" ? -1 : 1, by: "page" });
+  if (!context.studyHasKeys) return null;
+  const vimNormal = state.editorMode === "vim" && state.vimState === "normal";
+  if (name === "up" || (vimNormal && name === "k")) return effect(key.shift ? { type: "study-scroll", direction: -1, by: "line" } : { type: "study-move", direction: -1 });
+  if (name === "down" || (vimNormal && name === "j")) return effect(key.shift ? { type: "study-scroll", direction: 1, by: "line" } : { type: "study-move", direction: 1 });
+  if (key.shift) return null;
+  if (name === "left" || (vimNormal && name === "h")) return effect({ type: "study-side", direction: -1 });
+  if (name === "right" || (vimNormal && name === "l")) return effect({ type: "study-side", direction: 1 });
+  if (name === "return" || name === "enter" || name === "space") return effect({ type: "study-choose" });
+  // In Vim the first Esc leaves the words, as everywhere.
+  if (name === "escape" && !(state.editorMode === "vim" && state.vimState === "insert")) return effect({ type: "study-back" });
+  if (/^[1-9]$/.test(name)) return effect({ type: "study-pick", place: Number(name) });
+  return null;
+};
+
 /** Vim normal-mode action -> effects. Insert/append/open-line leave normal mode. */
 function vimNormalResult(state: TuiInteractionState, action: VimInputAction): TuiInteractionResult {
   switch (action) {
@@ -315,6 +346,7 @@ export const TUI_KEY_STAGES: ReadonlyArray<readonly [string, KeyStage]> = [
   ["leader", leaderStage],
   ["leader-begin", leaderBeginStage],
   ["tab", tabStage],
+  ["study", studyStage],
   ["page", pageStage],
   ["home", homeStage],
   ["vim", vimStage],

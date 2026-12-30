@@ -44,7 +44,7 @@ mod subject;
 mod work;
 
 pub use browse::{Browser, browse, can_browse};
-pub use chosen::{change_profile, change_ui_settings, clear_profile, profile, ui_settings};
+pub use chosen::{AGES, LANGUAGES, change_profile, change_ui_settings, clear_profile, profile, ui_settings};
 pub use clock::{day_and_time, day_or_time, due, local, now};
 pub use exercise::{Exercise, ExerciseEvent};
 pub use keating::{ActiveKeating, Keating, LastThings, Services, init};

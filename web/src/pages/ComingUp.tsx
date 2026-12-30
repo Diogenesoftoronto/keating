@@ -3,7 +3,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { KeatingGlyph } from "../design-system/glyphs";
 
 import { Stat } from "../design-system/charts";
-import { Button, Card, EmptyState, Loading, Segmented } from "../design-system/kit";
+import { Button, Card, ConfirmDialog, EmptyState, Loading, Segmented } from "../design-system/kit";
 import { ExportSheet } from "../components/export/ExportSheet";
 import { KeatingBot } from "../components/KeatingBot";
 import "./coming-up.css";
@@ -75,6 +75,7 @@ function QueueCard({
 	onDragEnd,
 	onPriority,
 	onReview,
+	onDelete,
 	onCompleteCheck,
 	onOpenTopic,
 	onEstimate,
@@ -90,6 +91,7 @@ function QueueCard({
 	onDragEnd: () => void;
 	onPriority: (priority: StudyPriority) => void;
 	onReview: () => void;
+	onDelete: () => void;
 	onCompleteCheck: () => void;
 	onOpenTopic: () => void;
 	onEstimate: () => void;
@@ -139,6 +141,7 @@ function QueueCard({
 					{estimateStatus ? <p className="cu-stripCopy" role="status">{estimateStatus}</p> : null}
 					{estimate ? <StudyEstimateDetails receipt={estimate} fronts={estimateFronts} /> : null}
 				</> : null}
+				{item.targetType === "deck" ? <Button variant="ghost" glyph="trash" onClick={onDelete} aria-label={`Delete the deck ${item.title}`}>Delete</Button> : null}
 				{item.targetType === "verification" ? <button type="button" className="cu-cardAction" onClick={onCompleteCheck}>Mark checklist complete</button> : null}
 				{item.targetType === "topic" ? <button type="button" className="cu-cardAction" onClick={onOpenTopic}>Practice in chat</button> : null}
 			</div>
@@ -481,6 +484,19 @@ export function ComingUp() {
 		}
 	}, [decks]);
 
+	const [deleting, setDeleting] = useState<ComingUpItem>();
+	const deleteDeck = async (item: ComingUpItem) => {
+		setDeleting(undefined);
+		dispatch({ type: "feedback.clear" });
+		try {
+			await keatingStorage.deleteDeck(item.targetId);
+			await loadData();
+			dispatch({ type: "feedback.status", status: `Deleted “${item.title}”.` });
+		} catch {
+			dispatch({ type: "feedback.error", error: `“${item.title}” could not be deleted. It is still here.` });
+		}
+	};
+
 	const completeVerification = useCallback(async (item: ComingUpItem) => {
 		dispatch({ type: "feedback.clear" });
 		try {
@@ -503,13 +519,13 @@ export function ComingUp() {
 				{onlineLearning.enabled && <OnlineLearningStatus state={onlineLearning.state} evidenceAvailable={onlineEvidence !== null} />}
 				<DueReviewSummary queue={queue} deckCount={decks.length} openChecks={verifications.filter(check => !check.completed).length} onStart={() => startReview()}/>
 
-				<div className="cu-assignments" data-glyph-host><OpenAssignmentsSection
+				<OpenAssignmentsSection
 					open={assignments.data?.open ?? []}
 					handedIn={assignments.data?.handedIn ?? []}
 					now={now}
 					onOpen={openAssignment}
 					status={assignments.loading ? "Looking for assignments in your sessions…" : assignments.error || (assignments.data?.unrecoverable ? `${assignments.data.unrecoverable} older task${assignments.data.unrecoverable === 1 ? "" : "s"} could not be recovered from this device.` : "")}
-				/></div>
+				/>
 
 				<LearningOutlook history={outlookHistory}
 					onPractice={(question) => navigate({ to: "/chat", search: { ask: `Can we practice this question again? I keep missing it: “${question}”` } })} />
@@ -556,6 +572,7 @@ export function ComingUp() {
 											onDragEnd={() => dispatch({ type: "drag.ended" })}
 											onPriority={(nextPriority) => void moveItem(item, nextPriority)}
 											onReview={() => startReview([item.targetId])}
+											onDelete={() => setDeleting(item)}
 											onCompleteCheck={() => void completeVerification(item)}
 											onOpenTopic={() => navigate({ to: "/chat" })}
 											onEstimate={() => void estimateDeck(item.targetId)}
@@ -579,6 +596,8 @@ export function ComingUp() {
 							<Button variant="ghost" disabled={busy || decks.length === 0} onClick={() => { dispatch({type:"feedback.clear"}); setExportFormat("apkg"); }}><KeatingGlyph name="export" size={15} />Export .apkg</Button>
 							<Button variant="ghost" disabled={busy || decks.length === 0} onClick={() => { dispatch({type:"feedback.clear"}); setExportFormat("tsv"); }}>TSV fallback</Button>
 						</div><p className="cu-copy" data-glyph-host><KeatingGlyph name="info" size={13} />Anki imports run locally in this browser. Templates never execute, and media is left out of Keating’s text-first reviews.</p></footer>
+                {deleting && <ConfirmDialog open title={`Delete the deck “${deleting.title}”?`} description="Its cards and when they come back are gone for good. How you did on them stays in your learning record."
+                  confirmLabel="Delete the deck" onConfirm={() => void deleteDeck(deleting)} onCancel={() => setDeleting(undefined)}/>}
                 <ExportSheet open={exportFormat !== null} onClose={() => { if (!busy) setExportFormat(null); }}
                   title="Export review decks" included={`${decks.length} ${decks.length === 1 ? "deck" : "decks"} · ${cardCount} ${cardCount === 1 ? "card" : "cards"}`}
                   format={exportFormat === "apkg" ? "Native Anki package (.apkg)" : "Tab-separated text (.tsv)"}

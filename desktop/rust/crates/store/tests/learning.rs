@@ -119,15 +119,15 @@ async fn step(learning: &Learning, step: &Value) -> Result<Value> {
         "rememberLearnerProfileBelief" => {
             let belief = &step[3];
             let field = |name: &str| belief[name].as_str().unwrap();
-            learning
-                .remember(Belief {
-                    category: field("category"),
-                    value: field("value"),
-                    is_explicit: field("source") == "explicit",
-                    evidence: field("evidence"),
-                    confidence: belief["confidence"].as_f64(),
-                })
-                .await?
+            let kept = Belief {
+                category: field("category"),
+                value: field("value"),
+                is_explicit: field("source") == "explicit",
+                evidence: field("evidence"),
+                confidence: belief["confidence"].as_f64(),
+                conversation: &read::<Vec<_>>(&step[4]),
+            };
+            learning.remember(kept, session).await?
         }
         "forgetLearnerProfileBeliefs" => done(learning.forget_beliefs().await?),
         "recordSessionStart" => done(learning.begin_visit(session).await?),
@@ -273,7 +273,11 @@ async fn what_is_forgotten_stays_forgotten() {
     store.ready().await.unwrap();
     let learning = store.learning();
     let messages = |text: &str, at: i64| vec![keating_contracts::message::Message::typed(text, at)];
-    let note = |value| Belief { category: "interest", value, is_explicit: false, evidence: "asked", confidence: None };
+    let conversation = messages("I asked about boats and birds", 900);
+    let note = |value| {
+        let conversation = &conversation;
+        Belief { category: "interest", value, is_explicit: false, evidence: "asked", confidence: None, conversation }
+    };
     let work = async |at, topic: &str| {
         memory.set_time(at);
         let quiz = Quiz { topic: Some(topic.to_owned()), score: 0.5, questions: 2, ..Quiz::default() };
@@ -286,8 +290,8 @@ async fn what_is_forgotten_stays_forgotten() {
     work(1_000, "Tides").await;
     work(1_001, "Ropes").await;
     learning.save_remarks(&messages("I'm lost", 1_500), "b", Some("Tides")).await.unwrap();
-    let sails = learning.remember(note("Sailing")).await.unwrap();
-    learning.remember(note("Birds")).await.unwrap();
+    let sails = learning.remember(note("Sailing"), Some("a")).await.unwrap();
+    learning.remember(note("Birds"), Some("a")).await.unwrap();
     let before = learning.learner_state().await.unwrap();
 
     memory.set_time(2_000);
@@ -307,7 +311,7 @@ async fn what_is_forgotten_stays_forgotten() {
 
     // What comes later is new.
     memory.set_time(3_000);
-    learning.remember(note("Sailing")).await.unwrap();
+    learning.remember(note("Sailing"), Some("a")).await.unwrap();
     learning.save_remarks(&messages("I'm lost again", 2_500), "b", Some("Tides")).await.unwrap();
     assert_eq!(topics().await, ["Ropes", "Tides"]);
 

@@ -14,7 +14,8 @@ function folded(text: string): { text: string; at: number[] } {
   let index = 0;
   for (const char of text) {
     for (const plain of char.normalize("NFKD").toLowerCase()) {
-      if (/[\p{L}\p{N}]/u.test(plain)) { out += plain; for (let unit = 0; unit < plain.length; unit += 1) at.push(index); }
+      // A lone "ˆ" is an accent, whether or not the file drew it over its letter.
+      if (/[\p{L}\p{N}]/u.test(plain) && !/\p{Lm}/u.test(plain)) { out += plain; for (let unit = 0; unit < plain.length; unit += 1) at.push(index); }
     }
     index += char.length;
   }
@@ -55,7 +56,7 @@ export function sentencesOf(text: string): string[] {
   const out: string[] = [];
   let from = 0;
   // The number of a note may stand right after the full stop.
-  for (const match of text.matchAll(/[.?!]["”’)\]]*(?:(?<=\p{L}[.?!]["”’)\]]*)\d{1,3}(?:[,–-]\d{1,3})*)?\s+(?=["“‘([]*[\p{Lu}\d])/gu)) {
+  for (const match of text.matchAll(/[.?!]["”’)\]]*(?:(?<=\p{L}[.?!]["”’)\]]*)\d{1,3}(?:[,–-]\d{1,3})*)?\s+(?=["“‘([]*[\p{Lu}\d])|(?:[。！？]|．(?!\d))[」』）”’)]*\s*/gu)) {
     const before = text.slice(from, match.index + 1);
     if (/(?:\b(?:al|Fig|Figs|Eq|Eqs|Ref|Refs|Sec|Tab|vs|cf|e\.g|i\.e|etc|resp|approx|ca|Dr|Prof|St|No|Vol|pp|ed|eds)|(?:^|[\s(])\p{Lu})\.$/u.test(before)) continue;
     out.push(text.slice(from, match.index + match[0].length).trim());

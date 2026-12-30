@@ -23,6 +23,8 @@ export interface CoveredTopic {
   sessionCount: number;
   /** The learner's latest reaction to the topic was confusion. */
   confused?: boolean;
+  /** What the estimate rests on, such as "2 quizzes, 9 questions". */
+  basis?: string;
 }
 
 export interface TopicEngagement extends CoveredTopic {
@@ -152,24 +154,22 @@ export function formatDaysAgo(days: number): string {
   return `${Math.floor(days / 30)} months ago`;
 }
 
-const URGENCY_EMOJI: Record<UrgencyLabel, string> = { critical: "🔴", high: "🟠", moderate: "🟡", low: "🟢", fresh: "✨" };
+const URGENCY_WORDS: Record<UrgencyLabel, string> = { critical: "Long overdue", high: "Overdue", moderate: "Due", low: "Due", fresh: "Due" };
 
-function statusEmoji(topic: TopicEngagement): string {
-  return topic.masteryEstimate === null && !topic.isDue ? "⚪" : URGENCY_EMOJI[topic.urgencyLabel];
+/** Rounded to tens: a finer figure would look like a measurement. */
+function keptText(retention: number | null): string {
+  return retention === null ? "unknown" : `perhaps ${Math.round(retention * 10) * 10}%`;
 }
 
-function retentionText(retention: number | null): string {
-  if (retention === null) return "unknown";
-  const filled = Math.round(retention * 10);
-  return `${"█".repeat(filled)}${"░".repeat(10 - filled)} ${(retention * 100).toFixed(0)}%`;
+function averageText(average: number | null): string {
+  return average === null ? "nothing answered" : `${(average * 100).toFixed(0)}%`;
 }
 
-function masteryText(mastery: number | null): string {
-  return mastery === null ? "not assessed" : `${(mastery * 100).toFixed(0)}%`;
-}
+const basisText = (topic: TopicEngagement) => topic.masteryEstimate === null ? "a reaction to a reply" : topic.basis ?? "not recorded";
+const dateText = (at: number) => new Date(at).toLocaleDateString();
 
 export function engagementTimelineToMarkdown(timeline: EngagementTimeline): string {
-  const { summary } = timeline;
+  const { summary, policy } = timeline;
   const lines = [
     "# Engagement Timeline",
     "",
@@ -177,39 +177,34 @@ export function engagementTimelineToMarkdown(timeline: EngagementTimeline): stri
     "",
     "## Summary",
     "",
-    `- **Topics tracked:** ${summary.totalTopics}`,
-    `- **Due for review:** ${summary.dueCount}`,
-    `- **Critical:** ${summary.criticalCount}`,
-    `- **Average retention:** ${summary.averageRetention === null ? "unknown" : `${(summary.averageRetention * 100).toFixed(1)}%`}`,
-    `- **Oldest unreviewed:** ${formatDaysAgo(summary.oldestUnreviewedDays)}`,
+    `- **Topics with a record:** ${summary.totalTopics}`,
+    `- **Due for another look:** ${summary.dueCount}`,
+    `- **Longest since the last record:** ${summary.totalTopics === 0 ? "none yet" : formatDaysAgo(summary.oldestUnreviewedDays)}`,
     "",
   ];
 
   if (timeline.topics.length === 0) {
-    lines.push("No topics covered yet. Start a lesson to begin tracking.");
+    lines.push("Nothing is recorded yet. A topic appears here after a quiz or a reaction to a reply.");
     return `${lines.join("\n")}\n`;
   }
 
   lines.push(
     "## Topics",
     "",
-    "| Status | Topic | Last Seen | Retention | Mastery | Sessions | Next Review |",
-    "| :---: | --- | --- | --- | ---: | ---: | --- |",
+    "| Topic | Last record | Average so far | Rests on | Still known, a guess | Another look |",
+    "| --- | --- | ---: | --- | --- | --- |",
   );
   for (const topic of timeline.topics) {
-    const nextReview = topic.isDue ? "**NOW**" : topic.nextReviewAt === null ? "none planned" : new Date(topic.nextReviewAt).toLocaleDateString();
-    lines.push(`| ${statusEmoji(topic)} | **${topic.title}** (${topic.domain}) | ${formatDaysAgo(topic.daysSinceLastSeen)} | ${retentionText(topic.estimatedRetention)} | ${masteryText(topic.masteryEstimate)} | ${topic.sessionCount} | ${nextReview} |`);
+    const next = topic.isDue ? `**${URGENCY_WORDS[topic.urgencyLabel]}**` : topic.nextReviewAt === null ? "none planned" : dateText(topic.nextReviewAt);
+    lines.push(`| **${topic.title}** (${topic.domain}) | ${formatDaysAgo(topic.daysSinceLastSeen)}, ${dateText(topic.lastSeenAt)} | ${averageText(topic.masteryEstimate)} | ${basisText(topic)} | ${keptText(topic.estimatedRetention)} | ${next} |`);
   }
   lines.push(
     "",
-    "### Legend",
+    "### What these figures are",
     "",
-    "- 🔴 Critical — severely overdue, retention critically low",
-    "- 🟠 High — significantly overdue, review soon",
-    "- 🟡 Moderate — approaching review threshold",
-    "- 🟢 Low — retention adequate, no rush",
-    "- ✨ Fresh — recently covered",
-    "- ⚪ Not assessed — no answers or reviews to estimate from",
+    "- **Average so far** is the share right over the graded answers, or the learner's own card ratings where nothing was graded. It does not show that they answered alone.",
+    `- **Still known** is a guess, not a measurement. It starts at that average and halves about every ${Number(policy.retentionHalfLifeDays.toFixed(1))} days, sooner after a low average and later after a high one. Only answering again shows what is still known.`,
+    "- Whether a topic can be used in a new case is not recorded.",
     "",
   );
   return `${lines.join("\n")}\n`;
@@ -217,23 +212,22 @@ export function engagementTimelineToMarkdown(timeline: EngagementTimeline): stri
 
 export function dueTopicsToMarkdown(topics: readonly TopicEngagement[]): string {
   if (topics.length === 0) {
-    return "# Due Topics\n\n✅ All topics are up to date! No reviews needed right now.\n";
+    return "# Due Topics\n\nNo topic is due for another look.\n";
   }
   const lines = [
     "# Due Topics",
     "",
-    `${topics.length} topic${topics.length === 1 ? "" : "s"} due for review:`,
+    `${topics.length} topic${topics.length === 1 ? " is" : "s are"} due for another look:`,
     "",
   ];
   for (const topic of topics) {
     lines.push(
-      `### ${statusEmoji(topic)} ${topic.title}`,
+      `### ${topic.title}`,
       `- Domain: ${topic.domain}`,
-      `- Last seen: ${formatDaysAgo(topic.daysSinceLastSeen)}`,
+      `- ${URGENCY_WORDS[topic.urgencyLabel]}: last record ${formatDaysAgo(topic.daysSinceLastSeen)}, ${dateText(topic.lastSeenAt)}`,
       ...(topic.masteryEstimate === null
-        ? ["- Not assessed yet; the learner last said this was confusing"]
-        : [`- Retention: ${retentionText(topic.estimatedRetention)}`, `- Mastery at last review: ${masteryText(topic.masteryEstimate)}`]),
-      `- Sessions: ${topic.sessionCount}`,
+        ? ["- Nothing answered yet; the last reaction was that this was confusing"]
+        : [`- Average then: ${averageText(topic.masteryEstimate)}, from ${topic.basis ?? "answers that were not kept"}`, `- Still known: ${keptText(topic.estimatedRetention)}, a guess from that average and the time since`]),
       "",
     );
   }

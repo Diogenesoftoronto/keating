@@ -6,7 +6,7 @@ import { loadComingUpReadiness, reviewComingUpReadiness, createComingUpReadiness
   type ComingUpReadinessSource, type ComingUpReadinessView as View } from "../keating/judgement/coming-up-readiness";
 import type { WebJudgementRuntime } from "../keating/judgement/runtime";
 import { KeatingStorage, type FlashcardDeck, type LearnerState, type LessonPlan, type QuestionCheckRecord } from "../keating/storage";
-import { dispatchSharedUiAction, sharedUiActionStateKey } from "../keating/openui/shared-actions";
+import { dispatchSharedUiAction, sharedUiActionStateKey, unpackSharedUiActionState } from "../keating/openui/shared-actions";
 import { initialSrsState } from "../keating/srs";
 import { ComingUpReadiness, ComingUpReadinessView } from "../components/ComingUpReadiness";
 
@@ -192,17 +192,17 @@ test("canonical binding rejects missing sources, competing plans, dangling edges
     (f: ReturnType<typeof canonicalPlan>) => { f.plans[0]!.metadata!.documentRevision = 50; },
     (f: ReturnType<typeof canonicalPlan>) => { f.plans[0]!.topic = "Some other topic"; },
     (f: ReturnType<typeof canonicalPlan>) => {
-      const saved = JSON.parse(f.values.get(sharedUiActionStateKey(f.document.id))!);
+      const saved = unpackSharedUiActionState(f.values.get(sharedUiActionStateKey(f.document.id))!) as any;
       saved.document.revision = 2; saved.document.nodes[0].items[1].dependsOn = ["missing"];
       f.values.set(sharedUiActionStateKey(f.document.id), JSON.stringify(saved));
     },
     (f: ReturnType<typeof canonicalPlan>) => {
-      const saved = JSON.parse(f.values.get(sharedUiActionStateKey(f.document.id))!);
+      const saved = unpackSharedUiActionState(f.values.get(sharedUiActionStateKey(f.document.id))!) as any;
       saved.document.revision = 2; saved.document.nodes[0].items[0].dependsOn = ["fractions"];
       f.values.set(sharedUiActionStateKey(f.document.id), JSON.stringify(saved));
     },
     (f: ReturnType<typeof canonicalPlan>) => {
-      const saved = JSON.parse(f.values.get(sharedUiActionStateKey(f.document.id))!);
+      const saved = unpackSharedUiActionState(f.values.get(sharedUiActionStateKey(f.document.id))!) as any;
       saved.document.nodes[0].items[1].detail = "Conflicting same revision";
       f.values.set(sharedUiActionStateKey(f.document.id), JSON.stringify(saved));
     },
@@ -216,7 +216,7 @@ test("canonical binding rejects missing sources, competing plans, dangling edges
 
 test("authored done labels without a matching completed action cannot pass prerequisites", async () => {
   const f = canonicalPlan();
-  const saved = JSON.parse(f.values.get(sharedUiActionStateKey(f.document.id))!); saved.journal.receipts = [];
+  const saved = unpackSharedUiActionState(f.values.get(sharedUiActionStateKey(f.document.id))!) as any; saved.journal.receipts = [];
   f.values.set(sharedUiActionStateKey(f.document.id), JSON.stringify(saved));
   const input = await loadComingUpReadiness(f.source); expect(input.candidates[0]!.prerequisiteGraphKnown).toBe(true);
   expect(input.candidates[0]!.prerequisites[0]!.covered).toBe(false);
@@ -226,7 +226,7 @@ test("authored done labels without a matching completed action cannot pass prere
 
 test("completion of an earlier prerequisite version does not cover changed authored requirements", async () => {
   const f = canonicalPlan();
-  const saved = JSON.parse(f.values.get(sharedUiActionStateKey(f.document.id))!);
+  const saved = unpackSharedUiActionState(f.values.get(sharedUiActionStateKey(f.document.id))!) as any;
   saved.document.revision = 2; saved.document.nodes[0].items[0].detail = "New prerequisite material not completed yet";
   f.values.set(sharedUiActionStateKey(f.document.id), JSON.stringify(saved));
   const input = await loadComingUpReadiness(f.source);

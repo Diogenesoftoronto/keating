@@ -287,3 +287,50 @@ test("loadouts keep an outfit, update by name and leave his name and manner alon
   expect(run(state, { type: "deleteLoadout", id: "loadout-2" }, { type: "saveLoadout", name: "One more" })).toEqual([true, true]);
   expect(new Set(state.loadouts.map(item => item.id)).size).toBe(6);
 });
+
+test("he takes what he earned to another device, once however often the file is read, and a way back leaves no trace", async () => {
+  const device = (name: string, now: number) => {
+    const backend = new IndexedDBStorageBackend({ dbName: `habits-${name}-${crypto.randomUUID()}`, version: 1, stores: [{ name: "settings" }] });
+    return { backend, store: new HabitsRepository({ backend: () => backend, scope: () => scope, now: () => now, seed: () => name, zone: () => "UTC", evidence: async () => [] }) };
+  };
+  const key = `keating:habits:v1:${scope}`;
+  const there = fresh();
+  studied(there, 3);
+  there.inventory = { ...there.inventory, parts: 9, shards: 3 };
+  there.cosmetics.push("paint:copper");
+  run(there, { type: "style", part: "paint", id: "paint:copper" }, { type: "rename", name: "Bolt" }, { type: "saveLoadout", name: "Sunday" });
+  there.crates = [{ id: "answer-1", rarity: "common", gift: 0, unlockAt: there.checkedAt, expiresAt: there.checkedAt + 3 * DAY_MS }];
+  const old = device("old", there.checkedAt);
+  expect(await old.store.pack()).toBeNull();
+  await old.backend.set("settings", key, there);
+  const file = JSON.parse(JSON.stringify(await old.store.pack()));
+  expect(file).not.toHaveProperty("seed");
+
+  // A computer he was never on: all of it is there, and he looks the same.
+  const empty = device("empty", there.checkedAt);
+  await (await empty.store.unpack("lively", file))();
+  expect(await empty.backend.keys("settings")).toEqual([]);
+  await empty.store.unpack("lively", file);
+  const arrived = await empty.store.read("lively");
+  expect(arrived).toMatchObject({ streak: 3, totalStudyDays: 3, look: { name: "Bolt", paint: "paint:copper" }, inventory: there.inventory, crates: [{ id: "answer-1" }], loadouts: [{ name: "Sunday" }] });
+  await empty.store.dispatch("lively", { type: "claim", crateId: "answer-1" });
+  const opened = await empty.store.read("lively");
+  await empty.store.unpack("lively", file);
+  expect(await empty.store.read("lively")).toEqual(opened);
+
+  // One with a record of its own: his name and looks here stay, the days join, and nothing is paid twice.
+  const here = fresh();
+  studied(here, 2, 3);
+  here.inventory = { ...here.inventory, parts: 2, cogs: 40 };
+  run(here, { type: "rename", name: "Nut" }, { type: "saveLoadout", name: "Work" }, { type: "saveLoadout", name: "sunday" });
+  const own = device("own", here.checkedAt);
+  await own.backend.set("settings", key, here);
+  await own.store.unpack("lively", file);
+  const joined = await own.store.read("lively");
+  expect(joined).toMatchObject({ streak: 5, bestStreak: 5, totalStudyDays: 5, look: { name: "Nut", paint: "paint:cream" }, inventory: { parts: 9, shards: 3, cogs: 40 } });
+  expect(joined.cosmetics).toContain("paint:copper");
+  expect(joined.loadouts.map(({ id, name, look }) => [id, name, look.paint])).toEqual([["loadout-1", "Work", "paint:cream"], ["loadout-2", "sunday", "paint:cream"]]);
+
+  await expect(own.store.unpack("lively", { version: 2 })).rejects.toThrow("unavailable");
+  expect(await own.store.read("lively")).toEqual(joined);
+});

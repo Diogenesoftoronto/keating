@@ -1,5 +1,7 @@
 {
   "key": "doi:10.1371/journal.pbio.1001127",
+  "writer": { "name": "Claude", "is": "model", "on": "2026-12-29" },
+  "readers": [],
   "field": "Ecology",
   "level": 2,
   "summary": "Nobody knows how many species live on Earth. Sampling is far from complete, and experts’ guesses ran from 3 million to 100 million. The ranks above species, such as families and orders, are much better known. The authors ask whether the pattern among those ranks can show how many species there must be.",

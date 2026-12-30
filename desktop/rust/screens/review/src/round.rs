@@ -26,7 +26,7 @@ use crate::{
     SCREEN, bookmarks,
     card_text::{Side, card_text, plain},
     desk::Desk,
-    parts::{ago, next_due, not_read, until},
+    parts::{ago, not_read, until},
 };
 
 const RATINGS: [Rating; 4] = [Rating::Again, Rating::Hard, Rating::Good, Rating::Easy];
@@ -571,7 +571,7 @@ impl RoundView {
         let best = self.rounds.iter().map(|round| round.tally().best_streak).max().unwrap_or(0);
         let points: usize = self.rounds.iter().map(|round| round.tally().points).sum();
         let now = self.desk.read(cx).now;
-        let next = next_due(self.rounds.iter().flat_map(Round::cards).filter(|card| card.srs.due_at > now));
+        let next = self.rounds.iter().flat_map(Round::cards).map(|card| card.srs.due_at).filter(|due| *due > now).min();
         let title = if missed == 0 { "Clean sweep" } else { "Round complete" };
         let missed = if missed == 0 { "all recalled".to_owned() } else { format!("{missed} missed the first time") };
         let number = |value: usize, name: &'static str| {
@@ -634,11 +634,15 @@ impl RoundView {
 
     fn nothing_due(&self, cx: &Context<Self>) -> AnyElement {
         let desk = self.desk.read(cx);
-        let decks = desk.decks.iter().filter(|deck| self.only.as_ref().is_none_or(|only| *only == deck.id));
-        let next = next_due(decks.flat_map(|deck| &deck.cards));
-        let words = match next {
+        let mut decks = desk.decks.iter().filter(|deck| self.only.as_ref().is_none_or(|only| *only == deck.id));
+        let words = match decks.clone().filter_map(Deck::next_due).min() {
             Some(next) => format!("No card is due now. The next one comes back {}.", until(next, desk.now)),
-            None => "No card here is scheduled to come back.".to_owned(),
+            None if decks.any(|deck| !deck.cards.is_empty()) => {
+                "The cards here are suspended in Anki, so none of them \
+                comes back. Unsuspend them there and import the deck again."
+                    .to_owned()
+            }
+            None => "There are no cards here.".to_owned(),
         };
         keating_kit::empty("Review runway is clear")
             .glyph(Glyph::Calendar)

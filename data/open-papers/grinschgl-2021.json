@@ -1,5 +1,7 @@
 {
   "key": "doi:10.1177/17470218211008060",
+  "writer": { "name": "Claude", "is": "model", "on": "2026-12-29" },
+  "readers": [],
   "field": "Psychology of learning",
   "level": 2,
   "summary": "Phones, notes and calendars let us put information outside our heads and get on with the job. Whether what we put there also stays in memory is harder to tell, and it may depend on whether we mean to remember it. In three experiments students rebuilt patterns of pictures on a tablet while the researchers changed how they could look back at the original, and then tested their memory.",

@@ -7,7 +7,7 @@ import {
 	openUISourceStateKey,
 	saveOpenUISourceState,
 } from "../keating/openui/source-state";
-import { sharedUiActionStateKey } from "../keating/openui/shared-actions";
+import { sharedUiActionStateKey, unpackSharedUiActionState } from "../keating/openui/shared-actions";
 
 class MemoryStorage {
 	readonly values = new Map<string, string>();
@@ -81,7 +81,7 @@ describe("OpenUI source state provenance and migration", () => {
 		expect(plan?.type === "study-plan" ? plan.items?.[0]?.status : undefined).toBe("not_started");
 		expect(plan?.type === "study-plan" ? plan.items?.[0]?.children?.map((item) => item.status) : undefined).toEqual(["done", "not_started"]);
 		expect(storage.getItem(openUISourceStateKey(metadata.legacyIds[0]!))).toBe(legacyPayload);
-		expect(JSON.parse(storage.getItem(sharedUiActionStateKey(metadata.id))!)).toMatchObject({
+		expect(unpackSharedUiActionState(storage.getItem(sharedUiActionStateKey(metadata.id))!)).toMatchObject({
 			document: { revision: 4 },
 			journal: { receipts: [] },
 			deliveries: [],

@@ -27,6 +27,7 @@ import {
   ensureLearnerGoal as ensureLearnerGoalData,
   recordCardReview as recordCardReviewData,
   setStudyPriority as setStudyPriorityData,
+  removeGoal as removeGoalData,
   updateGoalStep as updateGoalStepData,
 } from "@/lib/learner-mutations";
 import { createDeckWithCards as createDeckWithCardsData } from "@/lib/learner-decks";
@@ -56,6 +57,7 @@ export interface LearnerDataActions {
   saveLearnerQuestionChecks(checks: readonly LearnerQuestionCheck[]): Promise<void>;
   createLearnerDeck(title: string, topic: string, cards: readonly { front: string; back: string; tags: readonly string[] }[]): Promise<string>;
   updateLearnerGoalStep(goalId: string, stepId: string, status: GoalStepStatus): Promise<void>;
+  removeLearnerGoal(goalId: string): Promise<void>;
   recordLearnerCardReview(deckId: string, cardId: string, rating: SrsRating): Promise<CardReviewRecord>;
   setLearnerStudyPriority(targetType: StudyPriorityTargetType, targetId: string, priority: StudyPriority): Promise<void>;
   dispatchUiAction(action: UiAction, document: UiDocument, sessionId?: string): Promise<UiActionResult>;
@@ -128,6 +130,10 @@ export function useLearnerDataActions(inputs: LearnerDataInputs): LearnerDataAct
       data: updateGoalStepData(current, goalId, stepId, status, now),
       result: true,
     }));
+  }, [mutateLearnerRecords]);
+
+  const removeLearnerGoal = useCallback(async (goalId: string) => {
+    await mutateLearnerRecords((current, now) => ({ data: removeGoalData(current, goalId, now), result: true }));
   }, [mutateLearnerRecords]);
 
   const saveLearnerGoal = useCallback(async (goal: LearnerGoal) => {
@@ -251,7 +257,7 @@ export function useLearnerDataActions(inputs: LearnerDataInputs): LearnerDataAct
 
   return {
     exportLearnerData, importLearnerData, saveLearnerGoal, saveLearnerGoalStep, saveLearnerQuizResult, saveLearnerQuestionChecks,
-    createLearnerDeck, updateLearnerGoalStep, recordLearnerCardReview, setLearnerStudyPriority,
+    createLearnerDeck, updateLearnerGoalStep, removeLearnerGoal, recordLearnerCardReview, setLearnerStudyPriority,
     dispatchUiAction, getUiActionJournal, clearLearningData,
   };
 }

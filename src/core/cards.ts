@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { toolResultToUiDocument } from "../tui/ui/adapter.js";
+import { carriesUiDocument } from "../tui/ui/assistant-documents.js";
 import { uiDocumentPresentation } from "../tui/ui/render.js";
 
 /**
@@ -307,7 +308,9 @@ export function toolResultCard(toolName: string, result: unknown): MarkdownCard 
   const details = (result as { details?: Record<string, unknown> } | undefined)?.details;
   if (!details) return undefined;
 
-  if ((toolName === "quiz" || toolName === "grade_quiz") && details.quiz) {
+  if (toolName === "quiz" || toolName === "grade_quiz") {
+    // Without its questions there is only the text of the result to show, such as for a quiz the learner closed.
+    if (!details.quiz) return undefined;
     return quizCardMarkdown(details.quiz as Quizish, {
       answers: details.answers,
       objectiveResults: details.objectiveResults,
@@ -345,5 +348,15 @@ export function toolResultCard(toolName: string, result: unknown): MarkdownCard 
     };
   }
 
-  return uiDocumentPresentation(toolResultToUiDocument(toolName, result));
+  // A report of the terminal's own, such as what is due.
+  if (typeof details.markdown === "string") {
+    const [heading, ...body] = details.markdown.trim().split("\n");
+    return { heading: heading!.replace(/^#+\s*/, ""), body };
+  }
+  if (toolName === "remember_learner_profile" && details.fact) {
+    const { value, evidence } = details.fact as { value: string; evidence: string };
+    return { heading: "Kept about you", body: [value, "", `*From you: “${evidence}”*`] };
+  }
+  // What is left is data between the tool and the tutor, and the text of the result says it better.
+  return carriesUiDocument(toolName, result) ? uiDocumentPresentation(toolResultToUiDocument(toolName, result)) : undefined;
 }

@@ -1,5 +1,5 @@
 /** Runs in the browser for sound-cues.browser.test.ts: plays cues through the real player and reports what came out. */
-import { type Cue, type CueId, CUES } from "../../keating/sound/catalogue";
+import { type Cue, type CueId, CUES, RECORDINGS, type RecordingName, takesOf } from "../../keating/sound/catalogue";
 import { playCue } from "../../keating/sound/cue";
 import { holdSound, installSound, previewCue } from "../../keating/sound/install";
 import { createSoundPlayer, MIX } from "../../keating/sound/player";
@@ -11,8 +11,10 @@ export interface Heard {
 	loudness: number;
 	/** Highest sample, in dBFS. */
 	peak: number;
+	/** From being asked for until it comes within 20 dB of its loudest moment, which is when it can be heard. In ms. */
+	begins: number;
 }
-export interface MeasuredCue extends Heard { id: string; category: SoundCategory; mix: number }
+export interface MeasuredCue extends Heard { id: string; take: number; category: SoundCategory; mix: number }
 
 const RATE = 48_000;
 const db = (value: number) => 20 * Math.log10(Math.max(value, 1e-9));
@@ -27,6 +29,16 @@ function biquad(input: Float32Array | Float64Array, [b0, b1, b2, a1, a2]: number
 	return out;
 }
 
+/** When a cue is asked for: Chrome's compressor takes a tenth of a second to settle after a context starts. */
+const ASKED = 0.25;
+/** The first millisecond after `ASKED` that is within 20 dB of the loudest one. */
+function beginning(samples: Float32Array): number {
+	const moment = RATE / 1000;
+	const levels = Array.from({ length: Math.floor(samples.length / moment) }, (_, at) => samples.subarray(at * moment, (at + 1) * moment).reduce((sum, sample) => sum + sample ** 2, 0));
+	const loudest = Math.max(...levels);
+	return levels.findIndex((level) => level > 0 && level >= loudest / 100) - ASKED * 1000;
+}
+
 function hear(samples: Float32Array): Heard {
 	// ITU-R BS.1770 K-weighting at 48 kHz.
 	const weighted = biquad(biquad(samples, [1.53512485958697, -2.69169618940638, 1.19839281085285, -1.69065929318241, 0.73248077421585]), [1, -2, 1, -1.99004745483398, 0.99007225036621]);
@@ -37,11 +49,16 @@ function hear(samples: Float32Array): Heard {
 		most = Math.max(most, sum);
 		peak = Math.max(peak, Math.abs(samples[i]));
 	}
-	return { loudness: -0.691 + 10 * Math.log10(Math.max(most / window, 1e-12)), peak: db(peak) };
+	return { loudness: -0.691 + 10 * Math.log10(Math.max(most / window, 1e-12)), peak: db(peak), begins: beginning(samples) };
 }
 
+const MOST_TAKES = Math.max(...Object.values(RECORDINGS));
+/** One take of every recording, the last one where there are fewer. The player starts with whichever take arrives first, so a test has to choose. */
+const only = (take: number) => new Set(Object.keys(RECORDINGS).map((name) => takesOf(name as RecordingName)).map((takes) => takes[Math.min(take, takes.length - 1)]));
+
 /** Plays cues through the player into an offline context, all at once, and measures the result. */
-async function render(ids: readonly string[], settings: SoundSettings, seconds = 4): Promise<Heard> {
+async function render(ids: readonly string[], settings: SoundSettings, take = 0, seconds = 4): Promise<Heard> {
+	const there = only(take);
 	const context = new OfflineAudioContext(1, seconds * RATE, RATE);
 	Object.defineProperty(context, "state", { value: "running" });
 	const loads: Promise<unknown>[] = [];
@@ -50,12 +67,11 @@ async function render(ids: readonly string[], settings: SoundSettings, seconds =
 	context.decodeAudioData = (data) => noted(decode(data));
 	const player = createSoundPlayer({
 		createContext: () => context as unknown as AudioContext,
-		load: (file) => noted(fetch(`/sounds/${file}`).then((response) => response.arrayBuffer())),
+		load: (file) => noted(there.has(file) ? fetch(`/sounds/${file}`).then((response) => response.arrayBuffer()) : Promise.reject(new Error("Not this take"))),
 		now: () => 0, random: () => 0.5, later: () => () => {},
 	}, settings);
 	player.unlock();
-	// Chrome's compressor takes a tenth of a second to settle after a context starts, so play once it has.
-	const played = context.suspend(0.25).then(async () => {
+	const played = context.suspend(ASKED).then(async () => {
 		for (const id of ids) player.play(id);
 		// Every file is fetched and then decoded, and a cue starts when all of its own are there.
 		for (let settled = -1; settled < loads.length;) {
@@ -70,11 +86,11 @@ async function render(ids: readonly string[], settings: SoundSettings, seconds =
 }
 
 async function measureCues(): Promise<MeasuredCue[]> {
-	const queue = Object.entries(CUES as Record<string, Cue>), measured: MeasuredCue[] = [];
+	const queue = Object.entries(CUES as Record<string, Cue>).flatMap(([id, { category }]) => Array.from({ length: MOST_TAKES }, (_, take) => ({ id, category, take }))), measured: MeasuredCue[] = [];
 	const worker = async () => {
 		for (let next = queue.shift(); next; next = queue.shift()) {
-			const [id, { category }] = next;
-			measured.push({ id, category, mix: MIX[category], ...(await render([id], DEFAULT_SOUND_SETTINGS)) });
+			const { id, category, take } = next;
+			measured.push({ id, category, take, mix: MIX[category], ...(await render([id], DEFAULT_SOUND_SETTINGS, take)) });
 		}
 	};
 	await Promise.all(Array.from({ length: 6 }, worker));

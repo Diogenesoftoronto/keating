@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { FileEvolutionStore } from "../src/core/teaching-evolution-store.js";
 import { TEACHING_CASES } from "../shared/evolution/cases.js";
 import { loadActiveTeachingRevision, readEvolutionState, runTeachingEvolution, teachingExperimentMarkdown } from "../shared/evolution/loop.js";
-import { applyWikiMaintenance, emptyWiki, loadWiki, registerTrainingTrace, wikiAccess, type WikiMaintainer } from "../shared/evolution/wiki.js";
+import { applyWikiMaintenance, emptyWiki, loadWiki, makeRoomInWiki, registerTrainingTrace, saveWiki, validateWiki, wikiAccess, type TeachingWiki, type WikiMaintainer } from "../shared/evolution/wiki.js";
 import { createSkillProposer, createWikiMaintainer } from "../shared/evolution/model-adapters.js";
 import { createTeachingRevision, runEpisodeBenchmark } from "../shared/evolution/benchmark.js";
 import type { EpisodeJudge, EpisodeRunner, SkillProposer } from "../shared/evolution/contracts.js";
@@ -157,3 +157,66 @@ test("the model maintainer and proposer can inspect allowlisted evidence across 
   const repeating = createWikiMaintainer(async () => JSON.stringify({ read: ["wiki/patterns/check.md"] }));
   await expect(repeating({ wiki, training, signal: new AbortController().signal })).rejects.toThrow("budget");
 });
+
+/** A wiki as it stands after many experiments, without running them. */
+async function wikiAfter(experiments: number, patternCount: number, size = 1): Promise<TeachingWiki> {
+  const ids = (run: number) => Array.from({ length: 8 }, (_, index) => `episode-${run}-${index}-${"x".repeat(60)}`);
+  const date = (day: number) => new Date(Date.UTC(2026, 0, 1) + day * 86_400_000).toISOString();
+  const digest = `sha256:${"a".repeat(64)}`;
+  const skill = (run: number) => ({ id: `skill-${run}`, title: "Skill", instructions: "x".repeat(4_000 * size), hypothesis: "It helps.", evidenceIds: ids(run), patternIds: [] });
+  return { ...await emptyWiki("Tutor"),
+    patterns: Array.from({ length: patternCount }, (_, index) => ({ id: `page-${index}`, title: `Page ${index}`, summary: "s".repeat(500), markdown: "m".repeat(2_000), revision: 1,
+      evidenceIds: Array.from({ length: experiments }, (_, run) => run + 1).filter((run) => run % patternCount === index % experiments || run > experiments - 2).flatMap(ids), updatedAt: date(index) })),
+    logs: Array.from({ length: experiments }, (_, run) => ({ experimentId: String(run + 1), summary: `Run ${run + 1}`, patternIds: [`page-${run % patternCount}`] })),
+    impacts: Array.from({ length: experiments }, (_, run) => ({ experimentId: String(run + 1), skillId: `skill-${run + 1}`, patternIds: [`page-${run % patternCount}`], before: null, after: skill(run + 1), status: "rejected" as const, validationMeanDelta: 0 })),
+    traces: Array.from({ length: experiments }, (_, run) => ({ key: `raw/${run + 1}-train-incumbent`, digest, evidenceIds: ids(run + 1) })) };
+}
+
+test("a wiki of hundreds of experiments still fits a model's request, and its oldest experiment can be read", async () => {
+  const source = await wikiAfter(400, 100, 0.1);
+  const training = await runEpisodeBenchmark({ cases: TEACHING_CASES, split: "train", revision: await createTeachingRevision("Tutor"), runner, judge });
+  expect(JSON.stringify(source.traces).length + JSON.stringify(source.patterns.map((p) => p.summary)).length).toBeGreaterThan(180_000);
+  const wiki = wikiAccess({} as never, source);
+  const index = JSON.parse(wiki.index);
+  expect(index.traces.at(-1).key).toBe("raw/400-train-incumbent");
+  expect(index.patterns).toHaveLength(100);
+  // The pages refined last are described, the others are named.
+  expect(index.patterns.filter((p: { summary?: string }) => p.summary).map((p: { id: string }) => p.id)).toEqual(Array.from({ length: 96 }, (_, page) => `page-${page + 4}`));
+  const seen = new Set<string>(index.traces.map((t: { key: string }) => t.key));
+  for (let page = 1; page <= index.earlierExperiments.pages; page++) for (const trace of JSON.parse(await wiki.read(`wiki/history/${page}.json`)).traces) seen.add(trace.key);
+  expect(seen.size).toBe(400);
+  await expect(wiki.read(`wiki/history/${index.earlierExperiments.pages + 1}.json`)).rejects.toThrow("not_allowed");
+
+  const requests: string[] = [];
+  const asks = [[index.earlierExperiments.oldestFirst, "wiki/history/2.json", "wiki/history/3.json"], ["wiki/impacts/1.json", "wiki/history/4.json"], ["wiki/history/5.json", "wiki/history/6.json", "wiki/patterns/page-1.md"]];
+  const result = await createWikiMaintainer(async ({ prompt }) => {
+    requests.push(prompt);
+    return JSON.stringify(asks[requests.length - 1] ? { read: asks[requests.length - 1] } : { summary: "Nothing new.", patches: [] });
+  })({ wiki, training, signal: new AbortController().signal });
+  expect(result).toEqual({ summary: "Nothing new.", patches: [] });
+  expect(Math.max(...requests.map((request) => request.length))).toBeLessThanOrEqual(180_000);
+  const last = JSON.parse(requests.at(-1)!);
+  expect(last.readings.map((row: { path: string }) => row.path)).toContain("wiki/patterns/page-1.md");
+  expect(last.setAside).toContain("wiki/history/1.json");
+});
+
+test("a nearly full wiki lets its oldest knowledge go before a run, and says where it is", () => project(async store => {
+  const small = await wikiAfter(5, 100);
+  expect(makeRoomInWiki(small, "sha256:unused")).toBe(small);
+
+  const crowded = await wikiAfter(5, 128);
+  const roomier = makeRoomInWiki(crowded, `sha256:${"b".repeat(64)}`);
+  expect(roomier.patterns.map((p) => p.id)).toEqual(Array.from({ length: 112 }, (_, page) => `page-${page + 16}`));
+  expect(roomier.earlier).toEqual({ experiments: 0, patterns: 16, wikiRevisionId: `sha256:${"b".repeat(64)}` });
+
+  const large = await wikiAfter(400, 20, 0.6);
+  expect(JSON.stringify(large).length).toBeGreaterThan(1_600_000);
+  const id = await saveWiki(store, large);
+  const next = makeRoomInWiki(await loadWiki(store, id, "Tutor"), id);
+  expect(JSON.stringify(next).length).toBeLessThan(1_100_000);
+  expect(next.patterns).toHaveLength(20);
+  expect(next.traces.at(-1)).toEqual(large.traces.at(-1)!);
+  expect(next.traces.length + next.earlier!.experiments).toBe(400);
+  expect((await loadWiki(store, next.earlier!.wikiRevisionId, "Tutor")).traces).toHaveLength(400);
+  validateWiki(next);
+}));

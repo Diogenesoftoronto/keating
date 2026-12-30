@@ -181,10 +181,10 @@ export function generateProject(topicName: string): Project {
 
   return {
     id,
-    title: `${topic.title} Mastery Project`,
+    title: `${topic.title} Project`,
     topic: topic.title,
     slug: topic.slug,
-    description: `A comprehensive project to master ${topic.title} through research, practice, transfer, and teaching.`,
+    description: `Work on ${topic.title} through research, practice, transfer, and teaching.`,
     learningObjectives: [
       `Define ${topic.title} precisely`,
       `Apply ${topic.title} to solve unfamiliar problems`,

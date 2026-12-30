@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { IDBFactory } from "fake-indexeddb";
+import { IDBFactory, IDBObjectStore } from "fake-indexeddb";
 import { type CustomProvider, AppStorage, CustomProvidersStore, ProviderKeysStore, SessionsStore, SettingsStore } from "../keating/app-storage";
 import { IndexedDBStorageBackend } from "../lib/cloud-storage-backend";
 import { P2PStorageBackend } from "../lib/p2p-storage-backend";
@@ -38,6 +38,29 @@ test("a failed paired write aborts instead of saving half a session", async () =
 		throw new Error("metadata failed");
 	})).rejects.toThrow("metadata failed");
 	expect(await backend().get("sessions", "pending")).toBeNull();
+});
+
+test("a write the browser takes back is not reported as saved", async () => {
+	const db = backend();
+	await db.set("settings", "goal", "before");
+	const { put, delete: remove, clear } = IDBObjectStore.prototype;
+	// A full disk fails the commit, after the write itself has gone through.
+	const takenBack = <T extends (...args: never[]) => IDBRequest>(write: T) => function (this: IDBObjectStore, ...args: Parameters<T>) {
+		const request = write.apply(this, args);
+		request.addEventListener("success", () => this.transaction.abort());
+		return request;
+	};
+	Object.assign(IDBObjectStore.prototype, { put: takenBack(put), delete: takenBack(remove), clear: takenBack(clear) });
+	try {
+		await expect(storage(db).sessions.save({ id: "chat" } as SessionData, { id: "chat" } as SessionMetadata)).rejects.toThrow();
+		await expect(db.set("settings", "goal", "after")).rejects.toThrow();
+		await expect(db.delete("settings", "goal")).rejects.toThrow();
+		await expect(db.clear("settings")).rejects.toThrow();
+	} finally {
+		Object.assign(IDBObjectStore.prototype, { put, delete: remove, clear });
+	}
+	expect(await db.get<string>("settings", "goal")).toBe("before");
+	expect(await db.get("sessions", "chat")).toBeNull();
 });
 
 test("existing settings, serialized OAuth credentials and custom providers survive reopening", async () => {

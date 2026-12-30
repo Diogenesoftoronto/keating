@@ -1,5 +1,5 @@
 import type { PaperMeta, PaperRef } from "../../../../shared/papers/index.js";
-import type { PaperProgress } from "./progress";
+import { mergeProgress, type PaperProgress } from "./progress";
 
 /**
  * Papers opened in this browser: the file, what is known about it, and what the
@@ -126,11 +126,13 @@ export async function listPapers(): Promise<ShelvedPaper[]> {
 	return papers.sort((a, b) => b.openedAt - a.openedAt);
 }
 
-/** Removes the file. Progress stays, so that opening the paper again brings it back. */
-export async function deletePaper(key: string): Promise<void> {
+/** Removes the file. Progress stays, so that opening the paper again brings it back, unless it is to go as well. */
+export async function deletePaper(key: string, options: { progress?: readonly string[] } = {}): Promise<void> {
 	const db = await open();
-	const transaction = db.transaction([PAPERS, FILES], "readwrite");
+	const transaction = db.transaction([PAPERS, FILES, PROGRESS], "readwrite");
 	const done = finished(transaction);
+	const records = transaction.objectStore(PROGRESS);
+	for (const record of await sharing<PaperProgress>(records, options.progress ?? [])) records.delete(record.key);
 	const papers = transaction.objectStore(PAPERS);
 	const paper = await settle<ShelvedPaper | undefined>(papers.get(key));
 	papers.delete(key);
@@ -155,7 +157,48 @@ export async function saveProgress(progress: PaperProgress): Promise<void> {
 	await done;
 }
 
+/**
+ * Changes what is stored now, in one go: of two pages on one paper, neither takes the place of the other.
+ * `opened` is the record as the page found it, which is all there is when nothing was stored.
+ */
+export async function changeProgress(opened: PaperProgress, change: (progress: PaperProgress) => PaperProgress): Promise<PaperProgress> {
+	const db = await open();
+	const transaction = db.transaction(PROGRESS, "readwrite");
+	const done = finished(transaction);
+	const records = transaction.objectStore(PROGRESS);
+	const stored = await sharing<PaperProgress>(records, opened.keys);
+	const { title, sections } = opened;
+	const changed = change(stored.length ? { ...stored.reduce(mergeProgress), title, sections } : opened);
+	const next = { ...changed, keys: [...new Set([...changed.keys, ...opened.keys])] };
+	for (const other of stored) if (other.key !== next.key) records.delete(other.key);
+	records.put(next);
+	await done;
+	return next;
+}
+
 export async function listProgress(): Promise<PaperProgress[]> {
 	const db = await open();
 	return settle<PaperProgress[]>(db.transaction(PROGRESS, "readonly").objectStore(PROGRESS).getAll());
+}
+
+/** Adds records from a file to what is here, all of them or none. The returned function takes them back. */
+export async function importProgress(records: readonly PaperProgress[]): Promise<() => Promise<void>> {
+	const db = await open();
+	const before = new Map<string, PaperProgress | undefined>();
+	const inOneGo = async (run: (store: IDBObjectStore) => Promise<void>) => {
+		const transaction = db.transaction(PROGRESS, "readwrite");
+		const done = finished(transaction);
+		try { await run(transaction.objectStore(PROGRESS)); } catch (error) { try { transaction.abort(); } catch { /* It has ended. */ } await done.catch(() => undefined); throw error; }
+		await done;
+	};
+	await inOneGo(async (store) => {
+		for (const record of records) {
+			const stored = await sharing<PaperProgress>(store, record.keys);
+			const next = stored.length ? [record, ...stored].reduce(mergeProgress) : record;
+			for (const row of [...stored, next]) if (!before.has(row.key)) before.set(row.key, stored.find((other) => other.key === row.key));
+			for (const { key } of stored) if (key !== next.key) store.delete(key);
+			store.put(next);
+		}
+	});
+	return () => inOneGo(async (store) => { for (const [key, row] of before) if (row) store.put(row); else store.delete(key); });
 }

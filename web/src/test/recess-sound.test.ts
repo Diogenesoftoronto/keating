@@ -154,7 +154,7 @@ test("the bank rotates takes, spaces repeated impacts and only fetches a machine
 	}) as unknown as typeof fetch;
 	const context = {
 		currentTime: 0,
-		decodeAudioData: async (data: ArrayBuffer) => ({ path: new TextDecoder().decode(data) }),
+		decodeAudioData: async (data: ArrayBuffer) => ({ path: new TextDecoder().decode(data), sampleRate: 1000, getChannelData: () => new Float32Array(200).fill(0.001).fill(0.5, 120) }),
 	};
 	try {
 		const bank = openFoley(context as unknown as AudioContext);
@@ -166,7 +166,8 @@ test("the bank rotates takes, spaces repeated impacts and only fetches a machine
 		bank.prepare("magnet");
 		await Bun.sleep(0);
 		expect(loaded.filter(path => path.includes("magnet"))).toHaveLength(3);
-		expect(bank.next("magnet", 0)).toBeDefined();
+		// The quiet run-up in front of a click is left out, or the gate would answer a tenth of a second late.
+		expect(bank.next("magnet", 0)?.onset).toBeCloseTo(0.116, 2);
 		const sequence = Array.from({ length: 4 }, (_, index) => {
 			context.currentTime = index / 10;
 			const tap = bank.next("tap", 75);

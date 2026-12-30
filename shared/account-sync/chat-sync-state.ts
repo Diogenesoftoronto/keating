@@ -43,12 +43,8 @@ function validDate(value: unknown): boolean {
 }
 
 /** Model connection credentials are device settings, never conversation data. */
-function sanitizeSession(value: KeatingPortableSession): KeatingPortableSession {
-	const session = structuredClone(value);
-	// This is a derived local index, not separately authored content. Normalize
-	// it so rebuilding it after incremental download cannot create sync churn.
-	if (typeof session.metadata.searchText === "string") session.metadata.searchText = sessionSearchText(session.data.messages);
-	const source = session.data.model as unknown as Record<string, unknown>;
+export function modelWithoutCredentials<Model>(value: Model): Model {
+	const source = value as unknown as Record<string, unknown>;
 	const model: Record<string, unknown> = {};
 	for (const key of ["id", "name", "api", "provider", "reasoning", "input", "cost", "contextWindow", "maxTokens", "compat"]) {
 		if (source[key] !== undefined) model[key] = source[key];
@@ -63,7 +59,15 @@ function sanitizeSession(value: KeatingPortableSession): KeatingPortableSession 
 			model.baseUrl = url.toString();
 		} catch { /* An invalid connection address is not needed to preserve the transcript. */ }
 	}
-	session.data.model = model as unknown as KeatingPortableSession["data"]["model"];
+	return model as Model;
+}
+
+function sanitizeSession(value: KeatingPortableSession): KeatingPortableSession {
+	const session = structuredClone(value);
+	// This is a derived local index, not separately authored content. Normalize
+	// it so rebuilding it after incremental download cannot create sync churn.
+	if (typeof session.metadata.searchText === "string") session.metadata.searchText = sessionSearchText(session.data.messages);
+	session.data.model = modelWithoutCredentials(session.data.model);
 	return session;
 }
 

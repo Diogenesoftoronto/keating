@@ -19,6 +19,7 @@ A scenario is JSON:
       "env": {"KEATING_THEME": "light"},
       "prompt": "Optional first message",
       "onboarded": true,
+      "project": "jotter", "copy": "path/to/a/repository",   the folder it runs in, and what is in it
       "files": {".keating/state/learner.json": {...}},   "{project}" in a string is its path
       "steps": [
         {"until": "Ask Keating"},          wait for text on screen
@@ -433,22 +434,27 @@ def relay(socket_path: str, entry: str, *arguments: str) -> int:
     if pid == 0:
         fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", 50, 160, 0, 0))
         os.execvp("node", ["node", entry, *arguments])
+    # One hangup, as node-pty sends it: Pi saves the session on the first and dies of a second.
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    watched = [link, fd]
     try:
         while True:
-            for ready in select.select([link, fd], [], [])[0]:
+            for ready in select.select(watched, [], [])[0]:
                 if ready is link:
                     data = link.recv(1 << 16)
                     if not data:
-                        return 0
+                        watched.remove(link)
+                        os.kill(pid, signal.SIGHUP)
                     while data:
                         data = data[os.write(fd, data):]
                 else:
                     try:
-                        link.sendall(os.read(fd, 1 << 16))
+                        data = os.read(fd, 1 << 16)
                     except OSError:
                         return 0
+                    if link in watched:
+                        link.sendall(data)
     finally:
-        os.kill(pid, signal.SIGTERM)
         link.close()
 
 
@@ -474,6 +480,8 @@ def write_json(path: Path, value) -> None:
 
 
 def prepare_project(root: Path, scenario: dict, port: int) -> None:
+    if "copy" in scenario:
+        shutil.copytree(scenario["copy"], root, dirs_exist_ok=True)
     fixtures = REPO / "docs" / "fixtures"
     if scenario.get("provider", True):
         config = root / ".keating" / "pi-config"

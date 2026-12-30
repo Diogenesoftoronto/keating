@@ -10,11 +10,12 @@ mod hold;
 mod outline;
 mod pen;
 mod sort_board;
+mod state_machine;
 
 use gpui::{AppContext as _, Context};
 use keating_contracts::{
     document::interactive::{Interactive, InteractiveKind},
-    interactive::sort_board::SortBoard,
+    interactive::{sort_board::SortBoard, state_machine::StateMachine},
 };
 
 use crate::{Activity, Known, Part};
@@ -26,6 +27,11 @@ pub(crate) fn part(activity: &Interactive, known: &Known, cx: &mut Context<Activ
         InteractiveKind::SortBoard => {
             let board = SortBoard::read(&activity.config).map(sort_board::Board::new);
             desk(activity, board, known, cx)
+        }
+        InteractiveKind::StateMachine => {
+            let machine = StateMachine::read(&activity.config);
+            let machine = machine.map(|machine| state_machine::Machine::new(machine, cx));
+            desk(activity, machine, known, cx)
         }
         _ => Part::Still,
     }

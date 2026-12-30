@@ -78,6 +78,9 @@ export interface HabitsState {
   lastResult: string;
 }
 
+/** What a bot takes along to another device. The seed stays behind, so nobody can work out what its next crates will hold. */
+export type PortableHabits = Omit<HabitsState, "seed">;
+
 export function createHabitsState(now: number, mode: HabitsMode, seed: string, zone = habitTimeZone()): HabitsState {
   return {
     version: 2, startedAt: now, activityFloor: now, checkedAt: now, zone: habitTimeZone(zone), seed, mode, tone: "spirited",
@@ -202,6 +205,47 @@ export function reconcileHabits(state: HabitsState, now: number, mode: HabitsMod
   // If a delayed grade fills yesterday's gap, the recorded best is still accurate.
   state.bestStreak = Math.max(state.bestStreak, streakStatus(state, today).streak);
   grantMilestones(state);
+}
+
+const amount = (value: unknown) => natural(Number(value), Number.MAX_SAFE_INTEGER);
+const union = <T>(mine: readonly T[], theirs: readonly T[]) => [...new Set([...mine, ...theirs])];
+const isSame = (one: object, other: object) => JSON.stringify(Object.entries(one).sort()) === JSON.stringify(Object.entries(other).sort());
+
+/**
+ * Gives the bot here what it earned on another device. The two records may share a past, so nothing is added up:
+ * each study day, piece and quest counts once, and of a resource the larger amount stays. What was chosen here stays chosen.
+ */
+export function joinHabits(state: HabitsState, other: PortableHabits) {
+  if (isSame(state.look, STANDARD_LOOK) && isSame(state.equippedKit, STANDARD_KIT)) {
+    state.look = { ...other.look };
+    state.equippedKit = { ...other.equippedKit };
+  }
+  state.startedAt = Math.min(state.startedAt, other.startedAt);
+  state.actual = { ...other.actual, ...state.actual };
+  state.rescued = union(state.rescued, other.rescued).filter(day => !worked(state, day));
+  state.rest = union(state.rest, other.rest);
+  const spans = [...state.bridges, ...other.bridges].sort((a, b) => a.first - b.first);
+  state.bridges = [];
+  for (const { first, last } of spans) addBridge(state, first, last);
+  state.lastRescueAt = Math.max(state.lastRescueAt ?? 0, other.lastRescueAt ?? 0) || null;
+  for (const item of Object.keys(state.inventory) as (keyof HabitInventory)[]) state.inventory[item] = Math.max(state.inventory[item], amount(other.inventory[item]));
+  for (const [kit, count] of Object.entries(other.blueprints)) state.blueprints[kit] = Math.max(state.blueprints[kit] ?? 0, amount(count));
+  for (const [id, { acceptedAt, completedAt }] of Object.entries(other.quests)) {
+    const mine = state.quests[id];
+    state.quests[id] = { acceptedAt: Math.min(mine?.acceptedAt ?? acceptedAt, acceptedAt), completedAt: mine?.completedAt ?? completedAt };
+  }
+  state.fresh = union(state.fresh, other.fresh.filter(id => !holds(state, id)));
+  state.ownedKit = union(state.ownedKit, other.ownedKit);
+  state.cosmetics = union(state.cosmetics, other.cosmetics);
+  state.keepsakes.push(...other.keepsakes.filter(({ id }) => !state.keepsakes.some(item => item.id === id)));
+  for (const outfit of other.loadouts) {
+    if (state.loadouts.length < LOADOUT_CAP && !loadoutNamed(state, outfit.name)) state.loadouts.push({ ...outfit, id: nextLoadoutId(state) });
+  }
+  state.bestStreak = Math.max(state.bestStreak, amount(other.bestStreak));
+  state.workshopLP = Math.max(state.workshopLP, amount(other.workshopLP));
+  state.recessBest = Math.max(state.recessBest, amount(other.recessBest));
+  // Days from both may make a longer streak than either had, and that may earn a piece.
+  reconcileHabits(state, state.checkedAt, state.mode);
 }
 
 function worked(state: HabitsState, day: number): boolean {
@@ -544,6 +588,9 @@ export function isLookCommand(command: HabitsCommand): command is HabitLookComma
   return LOOK_COMMANDS.includes(command.type);
 }
 
+const loadoutNamed = (state: HabitsState, name: string) => state.loadouts.find(item => item.name.toLowerCase() === name.toLowerCase());
+const nextLoadoutId = (state: HabitsState) => `loadout-${Math.max(0, ...state.loadouts.map(item => Number(item.id.split("-")[1]) || 0)) + 1}`;
+
 function applyLookCommand(state: HabitsState, command: HabitLookCommand): boolean {
   switch (command.type) {
     case "equip": {
@@ -588,10 +635,10 @@ function applyLookCommand(state: HabitsState, command: HabitLookCommand): boolea
       const name = cleanLabel(command.name, LOADOUT_NAME_LIMIT);
       if (!name) return reject(state, "Give the loadout a name first.");
       const outfit = { name, look: soundParts(state, state.look), kit: { ...state.equippedKit } };
-      const existing = state.loadouts.find(item => item.name.toLowerCase() === name.toLowerCase());
+      const existing = loadoutNamed(state, name);
       if (!existing && state.loadouts.length >= LOADOUT_CAP) return reject(state, `The rack holds ${LOADOUT_CAP} loadouts. Remove one to save another.`);
       if (existing) Object.assign(existing, outfit);
-      else state.loadouts.push({ id: `loadout-${Math.max(0, ...state.loadouts.map(item => Number(item.id.split("-")[1]) || 0)) + 1}`, ...outfit });
+      else state.loadouts.push({ id: nextLoadoutId(state), ...outfit });
       return say(state, `Loadout “${name}” ${existing ? "updated" : "saved"}.`);
     }
     case "applyLoadout": {

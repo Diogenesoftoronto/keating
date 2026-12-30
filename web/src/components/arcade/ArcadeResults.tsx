@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { KeatingGlyph } from "../../design-system/glyphs";
 import { SKILL_LABELS, gameInfo } from "../../keating/arcade/catalog";
@@ -33,7 +33,7 @@ interface Props {
   onDraft(draft: string, source?: GameSource): void;
   /** Shows the words in the chat behind the arcade. Absent when there is no chat to show. */
   onSource?: (source: GameSource) => void;
-  /** Shows the lines of a file behind the arcade. Absent on a page that cannot. */
+  /** Shows the lines of a file, or the page of a paper, behind the arcade. Absent on a page that cannot. */
   onLines?: (source: GameSource) => void;
   /** Saves the misses as flashcards and returns the deck's title. */
   onCards(): Promise<string>;
@@ -43,6 +43,7 @@ const minutes = (ms: number) => { const seconds = Math.round(ms / 1000); return 
 
 export function ArcadeResults({ summary, content, best, recorded, next, onAgain, onNext, onArcade, onDraft, onSource, onLines, onCards }: Props) {
   const heading = useRef<HTMLHeadingElement>(null);
+  const reasons = useMemo(() => new Map(content.items.map(item => [item.id, item.why])), [content]);
   const [cards, setCards] = useState<{ state: "offer" | "saving" | "failed" } | { state: "saved"; title: string }>({ state: "offer" });
   // With the board gone in the same moment, so the focus is never on nothing.
   useLayoutEffect(() => { heading.current?.focus({ preventScroll: true }); }, []);
@@ -101,7 +102,7 @@ export function ArcadeResults({ summary, content, best, recorded, next, onAgain,
 
     {misses.length > 0 && <section aria-label="What you missed">
       <h3 className="arc-section">What you missed</h3>
-      <ol className="arc-checks">{misses.map(check => <Miss key={check.itemId} check={check} onDraft={() => onDraft(missDraft(check, info.name), check.source)} onSource={onSource} onLines={onLines} />)}</ol>
+      <ol className="arc-checks">{misses.map(check => <Miss key={check.itemId} check={check} why={reasons.get(check.itemId.replace(/@\d+$/, ""))} onDraft={() => onDraft(missDraft(check, info.name), check.source)} onSource={onSource} onLines={onLines} />)}</ol>
     </section>}
     {right.length > 0 && <details className="arc-held" open={misses.length === 0}>
       <summary>Right first time <span>{right.length}</span></summary>
@@ -121,14 +122,15 @@ const rewardWords = ({ cogs, sparks }: { cogs: number; sparks: number }) =>
 const Asked = ({ check }: { check: GameCheck }) => check.prompt.includes(GAP)
   ? <GapText text={check.prompt} hole={<span className="arc-blank"><span className="arc-sr">blank</span></span>} /> : <GameText text={check.prompt} />;
 
-function Miss({ check, onDraft, onSource, onLines }: { check: GameCheck; onDraft(): void } & Pick<Props, "onSource" | "onLines">) {
-  const { source } = check, place = source?.path ? gameSourceLabel(source) : null;
+function Miss({ check, why, onDraft, onSource, onLines }: { check: GameCheck; why?: string; onDraft(): void } & Pick<Props, "onSource" | "onLines">) {
+  const { source } = check, place = source?.path || source?.page ? gameSourceLabel(source) : null;
   return <li>
     <p className="arc-asked"><span className="arc-skill">{SKILL_LABELS[check.skill]}</span><Asked check={check} /></p>
     <p className="arc-picked">{check.picked === null ? "No answer in time" : <><b>You:</b> <GameText text={check.picked} format={check.format} /></>}</p>
     <p className="arc-right"><b>Answer:</b> <GameText text={check.right} format={check.format} /></p>
+    {why && <p className="arc-why"><GameText text={why} /></p>}
     <div className="arc-row">
-      {place && (onLines ? <button type="button" className="arc-link" onClick={() => onLines(source!)} data-glyph-host><KeatingGlyph name="code" size={13} /><span>{breakable(place)}</span></button> : <code className="arc-place">{breakable(place)}</code>)}
+      {place && (onLines ? <button type="button" className="arc-link" onClick={() => onLines(source!)} data-glyph-host><KeatingGlyph name={source!.page ? "book" : "code"} size={13} /><span>{breakable(place)}</span></button> : <code className="arc-place">{breakable(place)}</code>)}
       {source?.quote && onSource && <button type="button" className="arc-link" onClick={() => onSource(source)} data-glyph-host><KeatingGlyph name="quote" size={13} />Show it in the chat</button>}
       <button type="button" className="arc-link" onClick={onDraft} data-glyph-host><KeatingGlyph name="message" size={13} />Ask Keating why</button>
     </div>

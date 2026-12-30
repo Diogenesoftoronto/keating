@@ -1,5 +1,7 @@
 {
   "key": "doi:10.1371/journal.pcbi.1005510",
+  "writer": { "name": "Claude", "is": "model", "on": "2026-12-29" },
+  "readers": [],
   "field": "Scientific computing",
   "level": 1,
   "summary": "Researchers in every science now work with data and programs, yet most were never taught how to look after them. Files get overwritten, steps are forgotten, and work cannot be done again. This paper offers newcomers a list of habits, from keeping data to writing up, and gives reasons for them.",

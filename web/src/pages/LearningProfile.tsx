@@ -358,12 +358,12 @@ export function LearningProfile() {
 	const counts = { learning: draft.learning.length + " of 8", topics: lineCount(draft.topics) + " of 20", work: draft.work.length + " of 12", next: lineCount(draft.nextSteps) + " of 6", links: draft.links.length + " of 6" };
 	return <div className="profile-shell retro-layout retro-page pf-editor">
 	<div className="pf-pinned">
-		<AppBar back={{ label: "Chat", to: "/chat" }} title="Your public learning profile" subtitle={subtitle}>
+		<AppBar className="k-rows" back={{ label: "Chat", to: "/chat" }} title="Your public learning profile" subtitle={subtitle}>
 			<div className="pf-status" aria-live="polite"><AnimatePresence initial={false}>
 				<motion.div key={status} initial={{ opacity: animate ? 0.3 : 1 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: animate ? DURATION.quick : 0 }}>{busy ? <Loading size="inline" label={status}/> : <span className="pf-status-text"><StatusDot tone={published && changed ? "warn" : "idle"}/>{status}</span>}</motion.div>
 			</AnimatePresence></div>
 			{published && did && <a href={publicProfilePath(did)} target="_blank" rel="noopener"><KeatingGlyph name="ext" size={14}/> View public page</a>}
-			<Chip as="button" selected={consent} disabled={!publisher || needsReconnect || busy || !!error || empty} onClick={() => setConsent(!consent)}>{consent && <KeatingGlyph name="check" size={14}/>}I have checked the preview</Chip>
+			{publisher && <Chip as="button" selected={consent} disabled={needsReconnect || busy || !!error || empty} onClick={() => setConsent(!consent)}>{consent && <KeatingGlyph name="check" size={14}/>}I have checked the preview</Chip>}
 			{!did ? <Button variant="ghost" disabled={busy} onClick={() => void perform(() => beginNotOrganicAuthorization("/review/learning-profile"))}>Sign in to Not Organic</Button>
 			: !publisher || needsReconnect ? <Button variant="ghost" disabled={busy} onClick={() => void perform(() => connectLearningProfile(did))}>{needsReconnect ? "Reconnect account" : "Connect my account"}</Button>
 			: <Button type="submit" form="profile-panel-edit" variant="accent" disabled={busy || !consent || !!error || empty}>{published ? "Publish changes" : "Publish my profile"}</Button>}

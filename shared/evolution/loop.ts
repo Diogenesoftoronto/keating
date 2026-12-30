@@ -6,7 +6,7 @@ import type {
   EpisodeBenchmark, EpisodeJudge, EpisodeRunner, PromotionDecision, SkillProposer,
   TeachingCase, TeachingHypothesis, TeachingRevision,
 } from "./contracts.js";
-import { applyWikiMaintenance, loadWiki, registerTrainingTrace, saveWiki, validatePatternLinks, wikiAccess, type WikiMaintainer } from "./wiki.js";
+import { applyWikiMaintenance, loadWiki, makeRoomInWiki, registerTrainingTrace, saveWiki, validatePatternLinks, wikiAccess, type WikiMaintainer } from "./wiki.js";
 
 import { reviewEvolutionSpend, type EvolutionSpendReviewer, type EvolutionSpendReview } from "./spend-review.js";
 import { enqueueProposal, frontierTrainingOutcome, loadFrontierArchive, recordFrontierMeasurement, frontierProposalContext, loadFrontierCandidate, readFrontier, reconcileFrontier, selectFrontierCandidate,
@@ -234,6 +234,7 @@ export async function runTeachingEvolution(input: {
     };
     let hypothesis: TeachingHypothesis | undefined;
     let wiki = input.maintainer ? await loadWiki(input.store, state.wikiRevisionId, input.basePrompt) : undefined;
+    if (wiki && state.wikiRevisionId) wiki = makeRoomInWiki(wiki, state.wikiRevisionId);
     let proposedSkill: import("./contracts.js").TeachingSkill | undefined;
     let selected: FrontierCandidate | undefined;
     try {
