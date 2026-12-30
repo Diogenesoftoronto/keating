@@ -117,7 +117,7 @@ html.dark .lv-session {
 	background:radial-gradient(closest-side,rgb(75 227 136/.5),transparent);
 	transform:translate(-50%,-50%) scale(calc(.8 + var(--lv-out) * .32));opacity:calc(.2 + var(--lv-out) * .55)}
 .lv-character-shadow {position:absolute;left:50%;top:92.5%;width:56%;height:9%;transform:translate(-50%,-50%);border-radius:50%;background:radial-gradient(closest-side,rgb(0 0 0/.55),transparent);transition:opacity .35s}
-.lv-character-sprite {position:absolute;inset:0;display:block;transform-origin:50% 92%;transform:scale(calc(1 + var(--lv-out) * .014));transition:opacity .35s}
+.lv-character-sprite {position:absolute;inset:0;display:block;transition:opacity .35s}
 .lv-character-sprite .keating-bot {width:100%;height:100%}
 .lv-rig {position:absolute;inset:0;width:100%;height:100%;opacity:0;transition:opacity .35s}
 .lv-character[data-renderer=rig] .lv-rig {opacity:1}
