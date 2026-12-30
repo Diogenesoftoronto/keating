@@ -392,6 +392,7 @@ impl Read {
                 Move::Lost => SavedAs::Lost,
                 Move::Highlight => SavedAs::Highlight,
             };
+            keating_sound::play("reader.passage.save");
             let passage = SavedPassage { quote: picked.quote.clone(), section, kind, answer: None };
             desk.change(|progress| progress.add_passage(&passage, now()), cx);
             cx.emit(if what == Move::Lost {

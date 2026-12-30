@@ -440,6 +440,7 @@ impl Tutor {
                         progress.set_mark(told, Mark::Told);
                     }
                     if let Some(checked) = &checked {
+                        keating_sound::play("reader.section.complete");
                         progress.set_mark(checked, Mark::Checked);
                     }
                 },
