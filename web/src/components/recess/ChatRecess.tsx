@@ -349,6 +349,7 @@ export default function ChatRecess({ lesson, sessionId, model, mode, host, onDra
       condition: { ...condition }, loadout, scope, host, column: measureColumn(),
     });
     setSettingsOpen(false);
+    if (!settings.flown) setSettings(s => ({ ...s, flown: true }));
     setStage("flight");
   }
 
@@ -663,6 +664,8 @@ export default function ChatRecess({ lesson, sessionId, model, mode, host, onDra
         {onArcade && !artFailed && <><span className="recess-dot" aria-hidden="true"> · </span><button type="button" className="recess-link" onClick={onArcade}>More games</button></>}
       </span>
     </div>}
+
+    {stage === "plan" && !settings.flown && !artFailed && <p className="recess-fine">{CONTROL_MODES.find(({ id }) => id === settings.control)!.help} Keating fires on his own.</p>}
 
     {stage !== "flight" && picker === "other-chat" && <div className="recess-picker" aria-label="Chats ready for Recess">
       {others === null ? <p className="recess-fine">Looking through your recent chats…</p>

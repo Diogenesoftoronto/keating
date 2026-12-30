@@ -26,6 +26,8 @@ export interface RecessFlightSettings {
   /** Local weapon/helper picks used when Companion mode is Off. */
   weaponId?: string;
   helperId?: string;
+  /** There has been a flight on this device, so how to fly no longer needs saying before one. */
+  flown?: boolean;
 }
 
 interface Props {
