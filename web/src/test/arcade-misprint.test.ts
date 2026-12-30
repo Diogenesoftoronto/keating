@@ -226,6 +226,15 @@ describe("Misprint", () => {
     expect(twice.events.map(event => event.type)).toEqual(["wrongline", "shown"]);
   });
 
+  test("an empty line of a listing costs nothing, and the lines after it keep their numbers", () => {
+    const spaced = [1, 2, 3].map(at => ({ ...fault(`f${at}`), lines: ["", "a = 1", "b = 2", "return a"], wrong: 2 }));
+    let state = createMisprint(content(spaced), { seed: 5 });
+    if (state.phase !== "proof") state = misprintNext(state);
+    expect(misprintMark(state, 0)).toBe(state);
+    expect(misprintMark(state, 1)).toMatchObject({ tried: [1], ink: state.ink - 1 });
+    expect(misprintMark(state, 2).checks[0]).toMatchObject({ picked: "Line 12: b = 2", right: "Line 12: b = 3", ok: true });
+  });
+
   test("a proof's clock warns, then shows the misprint", () => {
     let state = createMisprint(content([fault("a"), fault("b"), fault("c")]), { seed: 1 });
     expect(state.phase).toBe("proof");

@@ -373,10 +373,10 @@ function proofCheck(proof: PageProof, picked: number | null): GameCheck {
 const prove = (state: MisprintState): MisprintState =>
   state.phase === "done" ? state : { ...state, phase: "proved", outcomes: [...state.outcomes, state.sheetClean] };
 
-/** The learner struck a line of the page proof. A second right line struck shows the misprint. */
+/** The learner struck a line of the page proof. A second right line struck shows the misprint, and an empty line says nothing to strike. */
 export function misprintMark(state: MisprintState, line: number): MisprintState {
   const { proof, tried } = state;
-  if (state.phase !== "proof" || !proof || !proof.lines[line] || tried.includes(line)) return state;
+  if (state.phase !== "proof" || !proof || !proof.lines[line]?.text.trim() || tried.includes(line)) return state;
   const checks = tried.length ? state.checks : withCheck(state.checks, proofCheck(proof, line));
   if (line === proof.wrong) {
     if (!tried.length) return prove(caught({ ...state, checks }, 1 - state.proofMs / proof.budgetMs, (combo, points) => ({ type: "found", combo, points })));
