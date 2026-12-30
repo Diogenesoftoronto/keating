@@ -105,7 +105,7 @@ jobs:
       - name: Install what the build and the packages need
         run: |
           apt-get update
-          apt-get install -y build-essential ca-certificates clang cmake curl git imagemagick pkg-config rpm squashfs-tools unzip xz-utils libasound2-dev libfontconfig-dev libfreetype-dev libwayland-dev libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev
+          apt-get install -y build-essential ca-certificates clang cmake curl git imagemagick pkg-config rpm squashfs-tools unzip xz-utils libasound2-dev libfontconfig-dev libfreetype-dev libvulkan1 libwayland-dev libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev
           curl --proto '=https' -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain "$RUSTUP_TOOLCHAIN"
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
       - uses: actions/checkout@v6
