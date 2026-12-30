@@ -169,7 +169,8 @@ export function mothCards(content: GameContent): MothCard[] {
     if (paired.has(claim.id) || claim.format === "code") continue;
     const gaps = claim.falsehoods.map(falsehood => lineGap(falsehood, claim.truth)).filter(gap => gap !== null);
     const [first] = gaps;
-    if (!first || first.answer.split(/\s+/).length > 5) continue;
+    // "It would take another study: …" is sorted under its first words, which fit half the lines in the paper.
+    if (!first || first.answer.split(/\s+/).length > 5 || first.line.startsWith(`${GAP}:`)) continue;
     add({ ...from(claim), kind: "cloze", cue: first.line, answer: first.answer, decoys: gaps.filter(gap => gap.line === first.line).map(gap => gap.wrong) });
   }
   return cards;

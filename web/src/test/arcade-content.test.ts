@@ -7,6 +7,7 @@ import {
   checkGameContent, gameItemsOf, gameSourceLabel, mergeGameContent, registerGameContentSource, registeredGameContent, type GameContent,
 } from "../keating/arcade/content";
 import { codeFaults, lineFaults } from "../keating/arcade/code-faults";
+import { mothCards } from "../keating/arcade/bookmoth";
 import { gameFit } from "../keating/arcade/catalog";
 import { ARCADE_DEMOS } from "../keating/arcade/demo-content";
 import { SKILL_BY_KIND, choiceFromQuestion, dueCardCount, gameContentFromDeck, gameContentFromLesson } from "../keating/arcade/lesson-content";
@@ -297,6 +298,8 @@ describe("the arcade on a paper", () => {
     });
     // No passage is plainly about this statement, so no page is named rather than a wrong one.
     expect(gameItemsOf(content, "claim").at(-1)!.source).toBeUndefined();
+    // Sorting statements is work for Misprint. The moth does not eat the same few words out of each.
+    expect(mothCards(content).filter(card => card.answer === "This observation shows it")).toEqual([]);
   });
 
   test("every paper with questions can be played in all three games", async () => {
