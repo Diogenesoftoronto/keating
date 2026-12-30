@@ -15,7 +15,7 @@ const garden = join(process.env.HOME, "garden");
 const files = {
 	"package.json": JSON.stringify({ name: "garden", description: "Says which bed needs water today.", main: "src/index.ts", dependencies: { suncalc: "^1.9.0" } }, null, 2),
 	LICENSE: "MIT License\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software.\n\nThe above copyright notice and this permission notice shall be included in all copies.\n",
-	"README.md": "# Garden\n\nSays which bed needs water today.\n\nRun it with `node src/index.ts`.\n",
+	"README.md": "# Garden\n\nTells you every morning which beds need water.\n\nRun it with `node src/index.ts`.\n",
 	"src/index.ts": `import { readBeds } from "./beds.js";
 import { planWatering } from "./plan.js";
 
@@ -89,7 +89,7 @@ before(async () => {
 	git("config", "core.fsmonitor", `${spy} monitor`);
 	git("config", "filter.spy.process", `${spy} process`);
 	git("config", "filter.spy.clean", `${spy} clean`);
-	writeFileSync(join(garden, "README.md"), files["README.md"].replace("today", "today."));
+	writeFileSync(join(garden, "README.md"), files["README.md"].replace("Run", "Start"));
 	keyring = await startKeyring({ open: true });
 	models = await startModels({
 		key, models: [{ id: "claude-sonnet-test", display_name: "Claude Sonnet Test", max_tokens: 32_000 }],
@@ -114,6 +114,7 @@ step("a folder is opened, and the app says what is in it", async () => {
 	await app.find("heading", "Garden");
 	await app.reads(`TypeScript · ${Object.keys(files).length} files`);
 	await app.reads(/MIT licence · with changes not committed yet/);
+	await app.reads("Tells you every morning which beds need water.");
 	await photograph("code-overview-light");
 	assert.equal(existsSync(`${join(garden, "../spy.sh")}.log`), false, "Git ran a program that the folder named.");
 });
@@ -192,7 +193,7 @@ step("the lesson leads back to the lines, and goes on with the next question", a
 	assert.match(earlier[0], /^\[Keating time note: /);
 	assert.match(earlier[1], /Why the subtraction\?$/);
 	assert.match(earlier[2], /And as a whole\?$/);
-	assert.match(asked(1), /Garden: 8 files, .*\n(?:.*\n)*.*`src\/plan\.ts`/);
+	assert.match(asked(1), /Garden: 8 files, .*\nTells you every morning which beds need water\.\n(?:.*\n)*.*`src\/plan\.ts`/);
 });
 
 step("the folder is offered again after the next start, and nothing is left behind", async () => {
