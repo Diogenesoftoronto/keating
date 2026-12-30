@@ -52,7 +52,7 @@ pub fn App.node_card(a: App, document: Document, node: Node, live: bool) -> Part
             let drawn = map_drawing(source)
             frame(.Route, if title.is_empty() { "How it fits together" } else { title }, "Concept map", [], [if drawn is .Some(map) { map.clone() } else { code_block(source, "") }], [])
         },
-        .Deck { title, cards, .. } => frame(.Layers, title, "Flashcards", [], [column("", [column("lined item gap4", [inline_text(card.front, "strong"), inline_text(card.back, "soft")]).with_key(card.id) for card in cards])], []),
+        .Deck { .. } => if node.deck(document) is .Some(deck) { a.deck_card(deck, live) } else { row("", []) },
         .Picture { title, alt, address, .. } => frame(.Image, title, "Image", [], [text(alt, "soft")], [button("Open the picture", "quiet", .Browse { address: address.clone() })]),
         .Notes { title, words, .. } => frame(.Note, title, "Notes", [], [markdown(words, a.sums)], []),
         .Elsewhere { component, title, .. } => frame(.Shapes, title, component, [], [text("This desktop app cannot show this kind of activity yet. It is kept in the lesson, and Keating's web app shows it.", "small soft")], []),
@@ -586,4 +586,74 @@ priv fn exam_map(sheet: Sheet, round: Round, answers: std.Map<str, Answer>, usab
         })
     }
     Part { kind: .Wrap, x: 4.0, y: 4.0, name: "Questions of the exam", parts: all }
+}
+
+// ---- Flashcards ----
+
+/// What stands on a side of a flashcard. A card is short, so a line break in it was meant.
+pub fn card_side(words: str, plain: bool, look: str, sums: SumFont) -> Part {
+    if plain { return Part { across: .Centre, ..text(words.trim(), look) } }
+    let whole = markdown(if words.contains("```") { words.clone() } else { words.trim().replace("\n", "  \n") }, sums)
+    for i in 0..whole.parts.len() {
+        if whole.parts[i].look == "reading" { whole.parts[i].look = look.clone() }
+        // What may be wider than the card needs all of its width, and stands in the middle by itself.
+        if !(whole.parts[i].kind is .Sideways | .Pile) { whole.parts[i].across = .Centre }
+    }
+    whole
+}
+
+/// Words that are drawn on a button cannot be marked, wherever they stand on it.
+priv fn on_button(move p: Part) -> Part {
+    let whole = move p
+    whole.selects = false
+    whole.parts = [on_button(move part) for part in move std.mem.take(mut whole.parts)]
+    whole
+}
+
+/// A flashcard on the table: its front, and its back once the learner has turned it over. `ask` says what to do.
+pub fn face(key: str, front: Part, back: Part, ask: str, shown: bool, off: bool, move turn: Wish) -> Part {
+    if shown { return Part { ..column("face gap8", [
+        front.clone(), Part { kind: .Row, look: "rule" }, Part { across: .Centre, ..label("Answer", "meta") }, back.clone(),
+    ]) }.with_key(key) }
+    let words: Vec<Part> = [Part { across: .Centre, ..label(ask, "meta") }, on_button(front.clone()), Part { across: .Centre, ..label("Reveal · Space", "meta") }]
+    Part { key: key.clone(), kind: .Button, look: "face", off, name: "${closed(front.spoken())} Reveal the answer", wish: turn, parts: [Part { down: .Centre, ..column("gap12", words) }] }
+}
+
+/// The four ways in which an answer can have come, each with the time until the card comes back.
+pub fn rating_row(card: str, schedule: Schedule, now: f64, off: bool, wish: Rating -> Wish) -> Part {
+    let all: Vec<Part> = []
+    for rating in RATINGS {
+        let (glyph, meaning): (Glyph, str) = match rating { .Again => (.Refresh, "Missed"), .Hard => (.Bulb, "Strained"), .Good => (.Up, "Recalled"), .Easy => (.Spark, "Instant") }
+        let wait = interval_words(schedule.review(rating, now).days)
+        let inside: Vec<Part> = [
+            Part { across: .Centre, ..row("gap6", [icon(glyph, 14), Part { down: .Centre, lines: 1, ..label(rating.word(), "strong") }, Part { down: .Centre, lines: 1, ..label("${rating.number() + 1}", "hint") }]) },
+            Part { across: .Centre, lines: 1, ..label("$meaning · $wait", "meta") },
+        ]
+        all.push(Part {
+            key: rating_key(card, rating), kind: .Button, look: "rating rating${rating.number()}", off, grows: .Wide, width: 104, name: "${rating.word()}: $meaning. The card comes back after $wait", wish: wish(rating), parts: [column("gap2", inside)],
+        })
+    }
+    Part { name: "How easily did it come to you?", ..row("gap4", all) }.with_key("ratings")
+}
+
+/// The flashcards of a lesson, one after the other.
+priv fn App.deck_card(a: App, deck: LessonDeck, live: bool) -> Part {
+    let (card, count) = (deck.key(), deck.cards.len())
+    if count == 0 || (live && a.is_deck_done(deck)) { return frame(.Layers, deck.title, "Flashcards", [], [done_mark("Deck complete", "Session complete. ${counted(count, "card")} reviewed.")], []) }
+    let turn = a.deck_turn(deck)
+    let at = turn.ratings.len()
+    if at >= count {
+        let finish = Part { key: "$card:on", off: !live || !a.can_finish(deck), ..labelled_button(.Check, "Finish deck", "primary", .Card { wish: .HandIn { card: card.clone() } }) }
+        return frame(.Layers, deck.title, "Flashcards", [], [progress(count, count, "Card $count of $count"), label("Every card is rated. Finish the deck when your tutor has stopped writing.", "small soft")], [space(), finish])
+    }
+    let one = deck.cards[at]
+    let shown = turn.shown && live
+    let front = card_side(one.front, false, if shown { "asked soft" } else { "recall" }, a.sums)
+    let body: Vec<Part> = [
+        progress(at + 1, count, "Card ${at + 1} of $count"),
+        face(face_key(card), front, card_side(one.back, false, "recall", a.sums), "Recall the answer", shown, !live, .Card { wish: .TurnOver { card: card.clone() } }),
+    ]
+    if shown { body.push(rating_row(card, Schedule.new(a.work.at.to_f64()), a.work.at.to_f64(), false, { rating => .Card { wish: .Rate { card: card.clone(), rating } } })) }
+    let said: str = if shown { "How easily did it come to you?" } else if at > 0 { rating_words(turn.ratings[at - 1]) } else { "Think first, then reveal" }
+    Part { listens: true, wish: .Card { wish: .Keys { card: card.clone() } }, ..frame(.Layers, deck.title, "Flashcards", [], body, [Part { down: .Centre, ..label(said, "small soft") }]) }
 }

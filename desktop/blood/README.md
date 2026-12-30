@@ -9,7 +9,7 @@ It runs on Linux. macOS and Windows are not part of it yet; only `native/` would
 - Paste a key. Keating finds out whose it is (Anthropic, OpenAI, OpenRouter, Google, Groq or xAI), asks which models there are, and picks one. Another can be chosen in the settings.
 - Ask, read the answer while it arrives, stop it, and ask again.
 - Read Markdown with tables, highlighted code, links, and sums that are typeset.
-- Work on the cards a tutor writes: questions, quizzes and exams with every kind of answer, one question at a time, and against a clock where the tutor has set one. What has one right answer is checked at once, or after an exam. The tutor judges the rest. Plans, maps, notes and flashcards can be read.
+- Work on the cards a tutor writes: questions, quizzes and exams with every kind of answer, one question at a time, and against a clock where the tutor has set one. What has one right answer is checked at once, or after an exam. The tutor judges the rest. Flashcards are turned over and rated. Plans, maps and notes can be read.
 - Open a folder with code and read it: what is in it, a map of how its parts hang together, a tour from stop to stop, every file, and a search. Mark lines and ask about them. The lesson leads back to them.
 - Close the app and find the lesson again, with every answer and mark, here or in the Electron app.
 - Use everything with the keyboard alone, or with a screen reader, in light or dark.
@@ -20,7 +20,7 @@ It runs on Linux. macOS and Windows are not part of it yet; only `native/` would
 - **Answers given here look unanswered on the card in the web app**, although the lesson shows the learner's message with them. The web app keeps its own journal of answered cards in the browser, not in the shared store.
 - **Closing the app ends an exam.** Answers that were not handed in are gone. The web app keeps those of an exam.
 - **Only one clock runs at a time**, and none while a reply is on its way or the learner looks at something else, so nobody loses time to a second quiz. An exam goes on whatever happens.
-- **Steps of a plan cannot be ticked, notes cannot be written and flashcards cannot be rated.**
+- **Steps of a plan cannot be ticked, and notes cannot be written.**
 - **A folder with code has to be on this computer.** Repositories on the web, their stories and courses are for the web app.
 - **Sums inside of a sentence are plain text**, as in "x² ≈ (a + b)/2". Only those on a line of their own are typeset.
 - **No signing in** with a Keating account or a subscription. A key is needed.
@@ -45,6 +45,8 @@ lesson.blood      a lesson as every Keating app keeps it
 documents.blood   cards inside of a reply, read by source.blood and held against contract.blood
 cards.blood       what a learner does on a card; card_screens.blood draws it
 rounds.blood      the way through a quiz or an exam, and its clocks
+study.blood       flashcards, answers and the learner's own record, in the stores of the web app. The rules are in
+                  deeds.blood, decks.blood, srs.blood, learner.blood, queue.blood and topics.blood
 grading.blood     marks, with exact.blood for sums
 sending.blood     what the tutor hears of a card, in the words of the web app
 desk.blood        reading code; desk_screens.blood draws it, codebase.blood asks reader/reader.ts in a Node process

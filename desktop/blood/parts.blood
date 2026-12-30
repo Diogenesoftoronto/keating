@@ -403,5 +403,12 @@ pub fn Part.unmarkable(move p: Part) -> Part {
     whole
 }
 
+/// Everything that can be read in a part, as one line.
+pub fn Part.spoken(p: Part) -> str {
+    let all: Vec<str> = [if p.words.is_empty() { p.name.clone() } else { p.words.clone() }]
+    all.append_move([part.spoken() for part in p.parts])
+    std.text.join([words.replace("\n", " ") for words in all if !words.is_empty()], " ")
+}
+
 /// Empty space that takes the width that is left.
 pub fn space() -> Part { Part { kind: .Row, grows: .Wide } }

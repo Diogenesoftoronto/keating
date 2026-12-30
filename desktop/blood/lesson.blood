@@ -160,8 +160,8 @@ priv fn Lesson.kept(l: Lesson, name: str) -> Option<str> {
     .None
 }
 
-/// What has to be kept, whole and as an entry in the list. Both are changed together.
-pub fn Lesson.save(l: Lesson) -> HostCall {
+/// What has to be kept, whole and as an entry in the list, as changes of the store.
+pub fn Lesson.changes(l: Lesson) -> Vec<str> {
     let whole = JsonObject.new()
     let entry_ = JsonObject.new()
     for (name, value) in [("id", l.id.clone()), ("title", l.title.clone()), ("createdAt", l.created.clone()), ("lastModified", l.changed.clone())] {
@@ -169,7 +169,7 @@ pub fn Lesson.save(l: Lesson) -> HostCall {
         entry_.put(name, json_text(value))
     }
     for (name, value) in l.rest { whole.put(name, value) }
-    for name in ["documentId", "parentSessionId", "forkedAt", "forkedFromMessageTimestamp", "thinkingLevel", "aiGeneratedTitle", "generatedAlternative", "hiddenAlternative", "alternativeForMessageTimestamp", "responsePreference"] {
+    for name in ["documentId", "home", "parentSessionId", "forkedAt", "forkedFromMessageTimestamp", "thinkingLevel", "aiGeneratedTitle", "generatedAlternative", "hiddenAlternative", "alternativeForMessageTimestamp", "responsePreference"] {
         if l.kept(name) is .Some(value) { entry_.put(name, value) }
     }
     if l.model is .Some(model) {
@@ -189,7 +189,7 @@ pub fn Lesson.save(l: Lesson) -> HostCall {
     entry_.put("usage", l.usage())
     entry_.put("preview", json_text(js_cut(std.text.join(short, "\n"), MAX_PREVIEW)))
     entry_.put("searchText", json_text(std.text.join(whole_words, "\n")))
-    HostCall { method: "store.batch", params: "{\"mutations\":[{\"type\":\"put\",\"store\":\"sessions\",\"key\":${json_text(l.id)},\"value\":${whole.finish()}},{\"type\":\"put\",\"store\":\"sessions-metadata\",\"key\":${json_text(l.id)},\"value\":${entry_.finish()}}]}" }
+    [put_change("sessions", l.id, whole.finish()), put_change("sessions-metadata", l.id, entry_.finish())]
 }
 
 priv fn Lesson.usage(l: Lesson) -> str {
@@ -212,12 +212,21 @@ priv fn Lesson.usage(l: Lesson) -> str {
 
 // What the app asks of the store.
 
+/// One change, as the host process takes it. `value` is JSON.
+pub fn put_change(store: str, key: str, value: str) -> str { "{\"type\":\"put\",\"store\":${json_text(store)},\"key\":${json_text(key)},\"value\":$value}" }
+
+/// All of these changes, or none of them.
+pub fn change_store(changes: Vec<str>) -> HostCall { HostCall { method: "store.batch", params: "{\"mutations\":${json_list(changes)}}" } }
+
 pub fn list_lessons() -> HostCall { HostCall { method: "store.getAllFromIndex", params: "{\"storeName\":\"sessions-metadata\",\"indexName\":\"lastModified\",\"direction\":\"desc\"}" } }
+
+/// Everything in one store of the learner's records.
+pub fn list_records(store: str) -> HostCall { HostCall { method: "store.getAllFromIndex", params: "{\"storeName\":${json_text(store)},\"indexName\":\"id\"}" } }
 
 pub fn find_lesson(id: str) -> HostCall { HostCall { method: "store.get", params: "{\"storeName\":\"sessions\",\"key\":${json_text(id)}}" } }
 
 pub fn drop_lesson(id: str) -> HostCall {
-    HostCall { method: "store.batch", params: "{\"mutations\":[{\"type\":\"del\",\"store\":\"sessions\",\"key\":${json_text(id)}},{\"type\":\"del\",\"store\":\"sessions-metadata\",\"key\":${json_text(id)}}]}" }
+    change_store(["{\"type\":\"del\",\"store\":\"$store\",\"key\":${json_text(id)}}" for store in ["sessions", "sessions-metadata"]])
 }
 
 // ---- Cards that a learner has answered ----

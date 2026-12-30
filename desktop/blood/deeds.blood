@@ -14,6 +14,9 @@ const TAKEN: str = "keating-db/_meta"
 /// Something for one of the stores.
 pub struct Record { store: str, id: str, json: str }
 
+/// What the host process has to do to keep it.
+pub fn Record.change(r: Record) -> str { put_change(r.store, r.id, r.json) }
+
 /// What the records of one deed have in common.
 struct Taking { document: Document, lesson: str, now: f64 }
 
@@ -139,9 +142,12 @@ priv fn Taking.reviews(t: Taking, action: std.json.Value, node: str, key: str, k
     []
 }
 
+/// The name of the record with the plan of a lesson.
+pub fn plan_name(document: str) -> str { "openui:lesson-plan:$document:projection" }
+
 /// The plans, notes and materials of a lesson as one text.
 priv fn Taking.plan(t: Taking, after: std.json.Value, known: std.json.Value) -> Record {
-    let id = t.name("lesson-plan", "projection")
+    let id = plan_name(t.document.about.id)
     let title = js_trim(text_at(after, "title"))
     let parts: Vec<str> = ["# ${if title.is_empty() { "OpenUI learning record" } else { title }}"]
     for node in values_at(after, "nodes") {

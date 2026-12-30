@@ -118,7 +118,7 @@ test "lessons are named, listed and counted as in the web app" {
             let all = cases_of("session-metadata", call)
             assert all.len() > 5
             for (messages, _, wanted) in all {
-                let entry_ = field_of(field_of(std.json.Value.parse(lesson_of(messages).save().params)?, "mutations").at(1)?, "value")
+                let entry_ = field_of(std.json.Value.parse(lesson_of(messages).changes()[1])?, "value")
                 let got = field_of(entry_, field)
                 if !same(got, wanted, true) { problems.push("$call ${short(messages.encode())}\n    wanted ${short(wanted.encode())}\n    got    ${short(got.encode())}") }
             }
@@ -430,13 +430,6 @@ priv fn recorded_deed(intent: std.json.Value, words: str) -> Deed {
 }
 
 priv fn payload_of(message: str) -> std.json.Value { field_of(std.json.Value.parse(between_tags(message) ?? "") ?? .Null, "payload") }
-
-/// An object without some of its fields.
-priv fn without(value: std.json.Value, names: [str]) -> std.json.Value {
-    let out = JsonObject.new()
-    if value is .Object { keys, values } { for i in 0..keys.len() { if !one_of(keys[i], names) { out.put(keys[i], values[i].encode()) } } }
-    std.json.Value.parse(out.finish()) ?? .Null
-}
 
 /// A message without the documents in it, as the recorded cases have it.
 priv fn in_brief(message: str) -> std.json.Value {

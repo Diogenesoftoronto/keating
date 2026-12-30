@@ -125,8 +125,8 @@ pub enum ModelList { Coming, Known { models: Vec<Model> }, Failed { problem: str
 @derive(Copy, Eq, Show)
 pub enum Page { Lesson, Code, Settings }
 
-/// What the app asked the host for.
-enum Needed { Store, Rows, Lesson { id: str }, Kept, Credentials }
+/// What the app asked the host for. When something could not be kept, that is said at `place`: a lesson, or `REVIEW`.
+enum Needed { Store, Rows, Lesson { id: str }, Records { store: str }, Kept { place: str }, Credentials }
 
 pub struct App {
     known: Vec<Provider>,
@@ -135,7 +135,7 @@ pub struct App {
     page: Page,
     /// Why the app cannot go on.
     broken: str,
-    /// Whether the learner's lessons can be read by now.
+    /// Whether everything is read that has to be before something can be kept.
     ready: bool,
     rows: Vec<LessonRow>,
     /// The lessons that were read from the store or made since the start.
@@ -165,6 +165,7 @@ pub struct App {
     theme: Theme,
     sums: SumFont,
     desk: Desk,
+    study: Study,
     /// Whether the learner's desktop is dark.
     priv dark: bool,
     priv system: str,
@@ -189,7 +190,7 @@ pub fn App.new(move known: Vec<Provider>, move opening: Vec<HostCall>, system: s
     App {
         known, zone, page: .Lesson, broken: "", ready: false, rows: [], lessons: std.Map.new(), pieces: std.Map.new(), open: "", dropping: "", fields: std.Map.new(),
         work: Work.new(), running: [], problems: std.Map.new(), keys: .None, lasting: true, key_problem: "", key_provider: "",
-        models: std.Map.new(), model: model.clone(), theme, sums, desk: Desk.new(folders), dark: false, system: system.clone(), needed: std.Map.new(), sequence: 0, opening, credential_orders: 0, full_screen: false, closing: false,
+        models: std.Map.new(), model: model.clone(), theme, sums, desk: Desk.new(folders), study: Study.new(), dark: false, system: system.clone(), needed: std.Map.new(), sequence: 0, opening, credential_orders: 0, full_screen: false, closing: false,
     }
 }
 
@@ -238,7 +239,7 @@ priv fn App.unlock(mut a: App, move purpose: Purpose, move call: CredentialCall)
 }
 
 /// Whether something that has to be kept is still on its way.
-priv fn App.is_saving(a: App) -> bool { a.credential_orders > 0 || !a.running.is_empty() || a.needed.values().any({ what => what is .Kept }) }
+priv fn App.is_saving(a: App) -> bool { a.credential_orders > 0 || !a.running.is_empty() || a.needed.values().any({ what => what is .Kept { .. } }) }
 
 /// Quits when the window is closed and nothing is on its way any more.
 priv fn App.after(a: App, move acts: Vec<Act>) -> Vec<Act> {
@@ -254,9 +255,11 @@ priv fn App.split(l: Lesson, at: u64) -> Vec<Segment> {
     split_reply(message.text, "${l.id}:assistant-$at-${message.at}", iso_time(message.at), false)
 }
 
-/// Adds a message to a lesson, and gives what keeps it.
-pub fn App.add(mut a: App, id: str, move message: Message) -> Vec<Act> {
+/// Adds a message to a lesson, and gives what keeps it. `records` are what a deed in it leaves.
+pub fn App.add(mut a: App, id: str, move message: Message, move records: Vec<Record>) -> Vec<Act> {
     let lesson = a.lessons.lookup_str(id) ?? { return [] }
+    let (all, at) = (move records, message.at.to_f64())
+    for call in message.calls { if call.name == GRADE_QUIZ { all.append_move(a.study.graded(std.json.Value.parse(call.arguments) ?? .Null)) } }
     lesson.add(message)
     let last = lesson.messages.len() - 1
     let pieces = a.pieces.lookup_str(id) ?? []
@@ -267,7 +270,9 @@ pub fn App.add(mut a: App, id: str, move message: Message) -> Vec<Act> {
     let rows: Vec<LessonRow> = [LessonRow { id: id.clone(), title: lesson.title.clone(), changed: lesson.changed.clone() }]
     rows.append_move(std.mem.take(mut a.rows))
     a.rows = rows
-    let act = a.ask_host(lesson.save(), .Kept)
+    let changes = lesson.changes()
+    for record in a.study.take(all, at) { changes.push(record.change()) }
+    let act = a.ask_host(change_store(changes), .Kept { place: id.clone() })
     a.lessons.insert(id.clone(), lesson)
     [act]
 }
@@ -330,7 +335,7 @@ pub fn App.say(mut a: App, lesson: str, words: str, moment: Moment) -> Vec<Act> 
         a.pieces.insert(id.clone(), [])
     }
     a.open = id.clone()
-    let acts = a.add(id, learner_message(words, moment.at))
+    let acts = a.add(id, learner_message(words, moment.at), [])
     acts.append_move(a.begin_reply(id))
     acts.push(.Reveal { key: "thread:$id" })
     acts
@@ -371,7 +376,7 @@ priv fn App.on_wish(mut a: App, move wish: Wish, moment: Moment) -> Vec<Act> {
             let _ = a.lessons.remove(id)
             let _ = a.pieces.remove(id)
             let acts = a.stop(id)
-            acts.push(a.ask_host(drop_lesson(id), .Kept))
+            acts.push(a.ask_host(drop_lesson(id), .Kept { place: a.open.clone() }))
             acts
         },
         .Ask => a.ask(moment),
@@ -596,7 +601,7 @@ priv fn App.on_reply(mut a: App, id: str, move what: ReplyNews) -> Vec<Act> {
         },
         .Said { message } => {
             a.running[at].text = ""
-            a.add(id, read_message(std.json.Value.parse(message) ?? .Null))
+            a.add(id, read_message(std.json.Value.parse(message) ?? .Null), [])
         },
         .Over => {
             a.running.retain { one => one.lesson != id }
@@ -665,8 +670,19 @@ priv fn App.on_host_line(mut a: App, line: str) -> Vec<Act> {
                 a.broken = "Keating could not open your lessons. If another Keating is open, close it and start this one again."
                 return []
             }
-            a.ready = true
-            [a.ask_host(list_lessons(), .Rows), a.unlock(.Look, .Names), .Focus { key: "ask" }]
+            let acts: Vec<Act> = [a.ask_host(list_lessons(), .Rows), a.unlock(.Look, .Names), .Focus { key: "ask" }]
+            for store in STUDY_STORES { acts.push(a.ask_host(list_records(store), .Records { store: store.clone() })) }
+            acts
+        },
+        .Some(.Records { store }) => {
+            // Without them a card could lose its dates, so nothing is done rather than something wrong.
+            if !done {
+                a.broken = "Keating could not read your flashcards and answers. Close this window and start it again."
+                return []
+            }
+            a.study.read(store, field_of(value, "result"), a.work.at.to_f64())
+            a.ready = a.study.is_ready()
+            []
         },
         .Some(.Rows) => {
             if done { a.rows = read_rows(field_of(value, "result")) }
@@ -683,8 +699,8 @@ priv fn App.on_host_line(mut a: App, line: str) -> Vec<Act> {
             a.problems.insert(id, "This lesson could not be read.")
             []
         },
-        .Some(.Kept) => {
-            if !done { a.problems.insert(a.open.clone(), "What you did last could not be kept. Your lessons may be open in another Keating.") }
+        .Some(.Kept { place }) => {
+            if !done { a.problems.insert(place, "What you did last could not be kept. Your lessons may be open in another Keating.") }
             a.after([])
         },
     }

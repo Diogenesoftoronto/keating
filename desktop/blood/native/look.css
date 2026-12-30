@@ -184,6 +184,20 @@ entry:focus-within, .editor:focus-within { box-shadow: 0 0 0 2px var(--accentDim
 .option:focus-visible, .step:focus-visible { box-shadow: inset 0 0 0 2px var(--accentDim); }
 .step:hover { background: var(--wash); }
 .inset { padding: 0 8px 10px 26px; }
+
+/* Flashcards */
+.face { min-height: 128px; padding: 12px 16px; background: var(--well); }
+button.face:hover { background: var(--accentSurface); }
+.recall { font-size: 17px; font-weight: 500; line-height: 1.12; }
+.asked { font-size: 14px; }
+.rating { padding: 6px 4px 7px; border-top: 3px solid var(--line); background: var(--well); }
+.rating:hover { background: var(--accentSurface); }
+.rating0 { border-top-color: var(--destructive); }
+.rating1 { border-top-color: var(--amber); }
+.rating2 { border-top-color: var(--accentDim); }
+.rating3 { border-top-color: var(--ink); }
+.face:focus-visible, .rating:focus-visible { box-shadow: inset 0 0 0 2px var(--accentDim); }
+
 .number { min-width: 26px; min-height: 24px; border-radius: 3px; background: var(--well); font-family: "JetBrains Mono", monospace; font-size: 10.5px; }
 .number:hover { background: var(--accentSurface); }
 .number.ready { background: var(--accentSurface); color: var(--accentDim); }

@@ -42,6 +42,9 @@ pub fn SavedDeck.json(d: SavedDeck) -> str { with_fields(d.record, [("cards", js
 
 pub fn SavedDeck.due(d: SavedDeck, now: f64) -> Vec<SavedCard> { d.cards.filter({ card => card.schedule.is_due(now) }) }
 
+/// The name of the deck that a lesson has made.
+pub fn deck_name(document: str, node: str) -> str { "openui:deck:$document:$node" }
+
 /// The deck of a lesson. A card that is known already keeps its dates. `lesson` is empty when nobody knows which it was.
 pub fn deck_of(document: str, node: str, title: str, topic: str, cards: Vec<Card>, lesson: str, now: f64, known: Option<SavedDeck>) -> SavedDeck {
     let all: Vec<str> = []
@@ -54,7 +57,7 @@ pub fn deck_of(document: str, node: str, title: str, topic: str, cards: Vec<Card
         all.push(fields_json(fields))
     }
     let whole: Vec<(str, str)> = [
-        ("id", json_text("openui:deck:$document:$node")), ("topic", json_text(topic)), ("slug", json_text("openui-$document-$node")), ("title", json_text(title)), ("cards", json_list(all)),
+        ("id", json_text(deck_name(document, node))), ("topic", json_text(topic)), ("slug", json_text("openui-$document-$node")), ("title", json_text(title)), ("cards", json_list(all)),
         ("createdAt", number_text(if known is .Some(deck) { deck.created } else { now })), ("updatedAt", number_text(now)),
     ]
     let first = if known is .Some(deck) { text_at(deck.record, "sessionId") } else { "" }

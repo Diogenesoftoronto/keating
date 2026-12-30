@@ -48,16 +48,25 @@ test "a flashcard comes back when the web app says" {
 /// The learner's records as the shared store would have them, by store and name.
 struct Shelf { records: std.Map<str, std.json.Value> }
 
-priv fn Shelf.get(s: Shelf, store: str, id: str) -> std.json.Value { s.records.lookup_str("$store|$id") ?? .Null }
-
-priv fn Shelf.all(s: Shelf, store: str) -> Vec<std.json.Value> {
+/// A store as a list of JSON.
+priv fn Shelf.list(s: Shelf, store: str) -> str {
     let names = s.records.keys()
     names.retain { name => name.starts_with("$store|") }
     names.sort()
-    [s.records.lookup_str(name) ?? .Null for name in names]
+    json_list([(s.records.lookup_str(name) ?? .Null).encode() for name in names])
 }
 
-priv fn Shelf.put(mut s: Shelf, store: str, id: str, json: str) { s.records.insert("$store|$id", std.json.Value.parse(json) ?? .Null) }
+priv fn Shelf.keep(mut s: Shelf, records: Vec<Record>) { for one in records { s.records.insert("${one.store}|${one.id}", std.json.Value.parse(one.json) ?? .Null) } }
+
+/// What the app knows when it starts with these records.
+priv fn study_with(shelf: Shelf, now: f64) -> Study {
+    let study = Study.new()
+    for store in STUDY_STORES {
+        assert !study.is_ready()
+        study.read(store, std.json.Value.parse(shelf.list(store)) ?? .Null, now)
+    }
+    study
+}
 
 /// A list of records in the order of their names.
 priv fn by_name(list: std.json.Value) -> std.json.Value {
@@ -77,39 +86,35 @@ test "what a learner does on a card leaves the records of the web app" {
             let (args, wanted) = all[number].clone()
             let about = DocumentHeader { id: text_at(arg(args, 0), "id"), revision: 0, retention: "ephemeral" }
             let document = read_document(arg(args, 0), about)
+            // What the app gives to be kept, as the store has it then.
             let shelf = Shelf { records: std.Map.new() }
-            let fresh = normal_state(.Null)
-            let state = fresh.clone()
+            let study = study_with(shelf, 0.0)
             let steps = arg(args, 1)
             let counted = [one.as_u64() ?? 0 for one in values_at(wanted, "done")]
             for i in 0..steps.len() {
                 let step = arg(steps, i)
                 let (at, lesson, what) = (count_of(step, 0), arg(step, 1).as_str() ?? "", arg(step, 2))
-                let id = "openui:deck:${document.about.id}:cards"
-                let saved = shelf.get(DECKS, id)
-                let deck: Option<SavedDeck> = if saved.is_object() { .Some(read_deck(saved)) } else { .None }
+                let id = deck_name(document.about.id, "cards")
                 if what.as_str() == .Some("reviewDeckCard") {
-                    let mine = deck ?? { continue }
+                    let mine = study.deck(id) ?? { continue }
                     let (card, rating) = (text_at(arg(step, 4), "id"), read_rating(arg(step, 5)) ?? .Again)
                     let known = mine.cards.find({ one => one.id == card }) ?? { continue }
                     let name = "made at ${at.to_u64()}"
-                    shelf.put(CARD_REVIEWS, name, mine.take_review(card, name, rating, known.schedule.review(rating, at), lesson, at))
-                    shelf.put(DECKS, id, mine.json())
-                    state = LearnerWork { checks: shelf.all(QUESTION_CHECKS), reviews: shelf.all(CARD_REVIEWS) }.refresh(state)
+                    let review = Record { store: CARD_REVIEWS, id: name.clone(), json: mine.take_review(card, name, rating, known.schedule.review(rating, at), lesson, at) }
+                    shelf.keep(study.take([review, Record { store: DECKS, id, json: mine.json() }], at))
                     continue
                 }
                 if !counted.contains(i) { continue }
                 let deed = recorded_deed(what, "Did it.").done(document, at.to_u64())
-                let after = std.json.Value.parse(deed.after)?
-                let plan = shelf.get(LESSON_PLANS, "openui:lesson-plan:${document.about.id}:projection")
-                for record in records_of(document, std.json.Value.parse(deed.action)?, after, lesson, at, deck, plan) { shelf.put(record.store, record.id, record.json) }
-                document = read_document(after, DocumentHeader { revision: document.about.revision + 1, ..about.clone() })
-                state = LearnerWork { checks: shelf.all(QUESTION_CHECKS), reviews: shelf.all(CARD_REVIEWS) }.refresh(state)
+                shelf.keep(study.take(study.records(document, deed, lesson, at), at))
+                document = read_document(std.json.Value.parse(deed.after)?, DocumentHeader { revision: document.about.revision + 1, ..about.clone() })
             }
             let want = field_of(wanted, "saved")
-            for name in ["question-checks", "decks", "card-reviews", "lesson-plans"] { compare(mut problems, "$number $name", .Null, by_name(field_of(want, name)), json_list([one.encode() for one in shelf.all("keating-db/$name")])) }
-            let got = if sorted_json(state) == sorted_json(fresh) { "[]" } else { json_list([with_fields(state, [("id", "\"learner-state\"")])]) }
-            compare(mut problems, "$number learner-state", .Null, field_of(want, "learner-state"), got)
+            for name in ["question-checks", "decks", "card-reviews", "lesson-plans", "learner-state"] { compare(mut problems, "$number $name", .Null, by_name(field_of(want, name)), shelf.list("keating-db/$name")) }
+            // The next start finds the same.
+            let now = count_of(arg(steps, steps.len() - 1), 0)
+            study.count(now)
+            if queue_json(study_with(shelf, now).queue) != queue_json(study.queue) { problems.push("$number: another queue after a restart") }
         }
         expect_none(problems)
     }
@@ -163,6 +168,14 @@ priv fn QueueItem.json(q: QueueItem) -> str {
     ])
 }
 
+priv fn queue_json(queue: Queue) -> str {
+    let lanes = [("${one.key()}", json_list([item.json() for item in queue.items if item.priority == one])) for one in PRIORITIES]
+    fields_json([
+        ("items", json_list([item.json() for item in queue.items])), ("lanes", fields_json(lanes)), ("dueCardCount", "${queue.due}"), ("overdueCardCount", "${queue.overdue}"),
+        ("estimatedMinutes", "${queue.minutes}"), ("dueDeckIds", json_texts(queue.decks)),
+    ])
+}
+
 test "what comes back to a learner stands in the order of the web app" {
     provide { std.sys.SystemFs } {
         let problems: Vec<str> = []
@@ -171,13 +184,57 @@ test "what comes back to a learner stands in the order of the web app" {
         for (args, wanted) in all {
             let given = arg(args, 0)
             let queue = queue_of(each_at(given, "decks", read_deck), values_at(given, "verifications"), field_of(given, "learnerState"), number_at(given, "now"))
-            let lanes = [("${one.key()}", json_list([item.json() for item in queue.items if item.priority == one])) for one in PRIORITIES]
-            let got: Vec<(str, str)> = [
-                ("items", json_list([item.json() for item in queue.items])), ("lanes", fields_json(lanes)), ("dueCardCount", "${queue.due}"), ("overdueCardCount", "${queue.overdue}"),
-                ("estimatedMinutes", "${queue.minutes}"), ("dueDeckIds", json_texts(queue.decks)),
-            ]
-            compare(mut problems, "queue", args, wanted, fields_json(got))
+            compare(mut problems, "queue", args, wanted, queue_json(queue))
         }
         expect_none(problems)
     }
+}
+
+/// What the host process is asked to change, as records.
+priv fn changed_by(acts: Vec<Act>) -> Vec<Record> {
+    let all: Vec<Record> = []
+    for act in acts {
+        let .ToHost { line } = act else { continue }
+        let params = field_of(std.json.Value.parse(line) ?? .Null, "params")
+        for one in values_at(params, "mutations") { all.push(Record { store: text_at(one, "store"), id: text_at(one, "key"), json: field_of(one, "value").encode() }) }
+    }
+    all
+}
+
+/// The one record in a store that has these words in it.
+priv fn record_with(records: Vec<Record>, store: str, words: str) -> std.json.Value {
+    let found = records.filter({ one => one.store == store && one.json.contains(words) })
+    if found.len() == 1 { std.json.Value.parse(found[0].json) ?? .Null } else { .Null }
+}
+
+/// The tutor marks the first two answers of a quiz.
+priv fn marks_for(result: str) -> Message {
+    let grades = "[{\"question_id\":\"q-a\",\"verdict\":\"incorrect\"},{\"question_id\":\"q-b\",\"verdict\":\"partial\"}]"
+    let call = "{\"type\":\"toolCall\",\"id\":\"c\",\"name\":\"grade_quiz\",\"arguments\":{\"result_id\":${json_text(result)},\"grades\":$grades}}"
+    read_message(std.json.Value.parse("{\"role\":\"assistant\",\"content\":[$call],\"timestamp\":${NOON + 9_000}}") ?? .Null)
+}
+
+test "a quiz leaves its answers in the learner's records, and the tutor's marks reach them" {
+    let a = lesson_with(a_quiz(THREE))
+    choose(mut a, 0, 0, 500)
+    turn_to(mut a, .To { question: 1 }, 600)
+    a.on_card_words(.Fill { key: key_at(a, 1), slot: .Whole }, "The far side is pulled less.")
+    turn_to(mut a, .To { question: 2 }, 700)
+    turn_to(mut a, .Skip, 800)
+    turn_to(mut a, .LookBack, 900)
+    let kept = changed_by(press_on(mut a, 1_000))
+    // The lesson and the records go into the store in one step.
+    assert [one.store.clone() for one in kept][..2].to_vec() == ["sessions", "sessions-metadata"]
+    let (first, open, skipped) = (record_with(kept, QUESTION_CHECKS, "Who pulls?"), record_with(kept, QUESTION_CHECKS, "Why?"), record_with(kept, QUESTION_CHECKS, "From near to far"))
+    assert text_at(first, "grading") == "auto" && number_at(first, "score") == 1.0 && text_at(first, "sessionId") == "lesson"
+    assert text_at(open, "grading") == "pending" && field_of(open, "score").is_null() && text_at(open, "answer") == "The far side is pulled less."
+    assert text_at(skipped, "grading") == "auto" && number_at(skipped, "score") == 0.0
+    let result = text_at(field_of(open, "quiz"), "resultId")
+    assert values_at(record_with(kept, LEARNER_STATE, "topicProfiles"), "topicProfiles").len() == 1
+    // Nobody can give points for what the key has marked, or for another quiz.
+    assert [one.store.clone() for one in changed_by(a.add("lesson", marks_for("other"), []))] == ["sessions", "sessions-metadata"]
+    let marked_ = changed_by(a.add("lesson", marks_for(result), []))
+    assert marked_.count({ one => one.store == QUESTION_CHECKS }) == 1
+    let now = record_with(marked_, QUESTION_CHECKS, "Why?")
+    assert text_at(now, "grading") == "model" && number_at(now, "score") == 0.5 && text_at(now, "answer") == "The far side is pulled less."
 }

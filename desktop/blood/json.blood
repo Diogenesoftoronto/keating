@@ -99,6 +99,13 @@ pub fn with_fields(value: std.json.Value, changes: Vec<(str, str)>) -> str {
     out.finish()
 }
 
+/// An object without some of its fields.
+pub fn without(value: std.json.Value, names: [str]) -> std.json.Value {
+    let out = JsonObject.new()
+    if value is .Object { keys, values } { for i in 0..keys.len() { if !one_of(keys[i], names) { out.put(keys[i], values[i].encode()) } } }
+    std.json.Value.parse(out.finish()) ?? .Null
+}
+
 /// Fields as an object. They are JSON already.
 pub fn fields_json(fields: Vec<(str, str)>) -> str { "{${std.text.join(["${json_text(name)}:$json" for (name, json) in fields], ",")}}" }
 

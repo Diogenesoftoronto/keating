@@ -249,12 +249,11 @@ test "a quiz goes to the tutor, into the lesson and back" {
     let verdicts = lesson.verdicts(done.result)
     assert verdicts.len() == 1 && verdicts[0].mark == .Partly && verdicts[0].note == "Nearly."
     // Kept and read again, it is the same lesson.
-    let call = lesson.save()
-    let changes = field_of(std.json.Value.parse(call.params)?, "mutations")
-    let whole = field_of(changes.at(0)?, "value")
+    let changes = lesson.changes()
+    let whole = field_of(std.json.Value.parse(changes[0])?, "value")
     let .Some(again) = read_lesson(whole, []) else { return std.test.fail_msg("not read") }
-    assert again.title == "Explain the tides" && again.messages.len() == 3 && again.save().params == call.params
-    let entry_ = field_of(changes.at(1)?, "value")
+    assert again.title == "Explain the tides" && again.messages.len() == 3 && again.changes() == changes
+    let entry_ = field_of(std.json.Value.parse(changes[1])?, "value")
     assert text_at(entry_, "id") == "lesson-1" && number_at(entry_, "messageCount") == 3.0 && text_at(entry_, "createdAt") == "2026-08-25T00:00:00.000Z"
     assert text_at(entry_, "preview").starts_with("Explain   the\ntides\nQuiz submitted\n")
 }
@@ -263,7 +262,7 @@ test "what a lesson had and this app does not know stays in it" {
     let text = r#"{"id":"s","title":"Named by hand","createdAt":"a","lastModified":"b","model":{"provider":"notorganic","id":"m","cost":{"tiers":[1]}},"thinkingLevel":"high","nativeSession":{"x":[1,2]},"messages":[{"role":"user","content":"old","timestamp":1,"extra":true},{"role":"custom","kind":"note"}]}"#
     let value = std.json.Value.parse(text)?
     let .Some(lesson) = read_lesson(value, providers([])) else { return std.test.fail_msg("not read") }
-    let kept = field_of(field_of(std.json.Value.parse(lesson.save().params)?, "mutations").at(0)?, "value")
+    let kept = field_of(std.json.Value.parse(lesson.changes()[0])?, "value")
     assert same(kept, value, true)
     assert lesson.messages[0].text == "old" && lesson.messages[1].from == .Other
 }

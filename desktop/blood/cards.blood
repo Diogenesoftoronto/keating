@@ -15,6 +15,9 @@ pub enum CardWish {
     MoveRow { key: str, row: u64, up: bool },
     Go { card: str, turn: Turn },
     HandIn { card: str },
+    /// Show the answer of a flashcard, and say how easily it came.
+    TurnOver { card: str },
+    Rate { card: str, rating: Rating },
     /// Open or close what is folded up under this name.
     Unfold { name: str },
     /// Keys that are pressed somewhere on the card.
@@ -27,6 +30,7 @@ pub enum CardWish {
 pub struct Work {
     answers: std.Map<str, Answer>,
     rounds: std.Map<str, Round>,
+    decks: std.Map<str, DeckTurn>,
     /// The card that was used last.
     last: str,
     unfolded: Vec<str>,
@@ -37,7 +41,7 @@ pub struct Work {
     now: u64,
 }
 
-pub fn Work.new() -> Work { Work { answers: std.Map.new(), rounds: std.Map.new(), last: "", unfolded: [], moved: std.Map.new(), at: 0, now: 0 } }
+pub fn Work.new() -> Work { Work { answers: std.Map.new(), rounds: std.Map.new(), decks: std.Map.new(), last: "", unfolded: [], moved: std.Map.new(), at: 0, now: 0 } }
 
 /// The time that a round goes by. An exam goes on while the app is closed, so it needs the one everybody has.
 priv fn Work.clock(w: Work, round: Round) -> u64 { if round.is_exam() { w.at } else { w.now } }
@@ -161,7 +165,7 @@ priv fn App.can_check(a: App, sheet: Sheet, round: Round) -> bool {
 pub fn App.next_step(a: App, sheet: Sheet, round: Round) -> NextStep {
     let card = sheet.key()
     // One reply after the other.
-    let waits = a.reply_in(a.open).is_some() || !a.is_done(sheet, round)
+    let waits = !a.ready || a.reply_in(a.open).is_some() || !a.is_done(sheet, round)
     let last = round.at + 1 >= sheet.questions.len()
     let on: CardWish = .Go { card: card.clone(), turn: .Onward }
     let send: CardWish = .HandIn { card: card.clone() }
@@ -239,13 +243,14 @@ pub fn App.keep_time(mut a: App, moment: Moment) -> Vec<Act> {
     }
     a.work.at = moment.at
     a.work.now = moment.now
+    if a.study.is_stale(moment.at.to_f64()) { a.study.count(moment.at.to_f64()) }
     acts
 }
 
-/// Milliseconds until a clock on the screen shows something else, `.None` when none runs.
+/// Milliseconds until something on the screen has to change by itself, `.None` when nothing does.
 pub fn App.next_change(a: App) -> Option<u64> {
-    if a.page != .Lesson { return .None }
-    let soonest: Option<u64> = .None
+    let soonest: Option<u64> = if a.study.next is .Some(due) { .Some(std.num.max(due - a.work.at.to_f64(), 0.0).to_u64()) } else { .None }
+    if a.page != .Lesson { return soonest }
     for sheet in a.sheets() {
         let .Some(round) = a.work.rounds.lookup_str(sheet.key()) else { continue }
         let .Some(left) = round.next_change(a.work.clock(round)) else { continue }
@@ -321,7 +326,9 @@ pub fn App.on_card_wish(mut a: App, move wish: CardWish, moment: Moment) -> Vec<
         },
         .MoveRow { key, row, up } => a.move_row(key, row, up),
         .Go { card, turn } => a.go_on(card, turn),
-        .HandIn { card } => a.hand_in(card, moment),
+        .HandIn { card } => if a.lesson_deck(card).is_some() { a.finish_deck(card, moment) } else { a.hand_in(card, moment) },
+        .TurnOver { card } => a.turn_over(card),
+        .Rate { card, rating } => a.rate(card, rating, moment),
         .Unfold { name } => {
             if a.work.unfolded.contains(name) { a.work.unfolded.retain { one => one != name } } else { a.work.unfolded.push(name) }
             []
@@ -329,7 +336,7 @@ pub fn App.on_card_wish(mut a: App, move wish: CardWish, moment: Moment) -> Vec<
         .Rebuild { problem, fault, about } => {
             let id = a.open.clone()
             if a.reply_in(id).is_some() { return [] }
-            a.send_from_card(repair_message(problem, fault, about, id, moment.fresh, moment.at), moment)
+            a.send_from_card(repair_message(problem, fault, about, id, moment.fresh, moment.at), [], moment)
         },
     }
 }
@@ -392,7 +399,7 @@ pub fn card_keys() -> Vec<str> {
 }
 
 pub fn App.on_card_key(mut a: App, card: str, name: str, moment: Moment) -> Vec<Act> {
-    let .Some(sheet) = a.sheet(card) else { return [] }
+    let .Some(sheet) = a.sheet(card) else { return a.on_deck_key(card, name, moment) }
     if a.handed_in(sheet).is_some() { return [] }
     let round = a.round(sheet)
     let step = a.next_step(sheet, round)
@@ -417,10 +424,11 @@ pub fn App.on_card_key(mut a: App, card: str, name: str, moment: Moment) -> Vec<
     }
 }
 
-/// Puts a message that a card has written into the lesson. The tutor answers it, once there is one.
-priv fn App.send_from_card(mut a: App, message: str, moment: Moment) -> Vec<Act> {
+/// Puts a message that a card has written into the lesson, and what it leaves into the learner's records. The tutor
+/// answers it, once there is one.
+priv fn App.send_from_card(mut a: App, message: str, move records: Vec<Record>, moment: Moment) -> Vec<Act> {
     let id = a.open.clone()
-    let acts = a.add(id, learner_message(message, moment.at))
+    let acts = a.add(id, learner_message(message, moment.at), move records)
     acts.append_move(a.begin_reply(id))
     if a.page == .Lesson {
         // What was right stands on the card now, and the tutor's words will follow below.
@@ -434,11 +442,101 @@ priv fn App.send_from_card(mut a: App, message: str, moment: Moment) -> Vec<Act>
 priv fn App.hand_in(mut a: App, card: str, moment: Moment) -> Vec<Act> {
     let .Some(sheet) = a.sheet(card) else { return [] }
     let round = a.round(sheet)
-    if a.reply_in(a.open).is_some() || a.handed_in(sheet).is_some() || !a.is_done(sheet, round) { return [] }
+    if !a.ready || a.reply_in(a.open).is_some() || a.handed_in(sheet).is_some() || !a.is_done(sheet, round) { return [] }
     let answers = a.answers_on(sheet)
     let deed = if sheet.is_quiz { quiz_deed(sheet.document.about.id, sheet.node, sheet.title, sheet.questions, answers, round, a.work.clock(round)) }
         else if sheet.is_alone() { question_deed(sheet.questions[0], a.answer(sheet, sheet.questions[0])) }
         else { questions_deed(sheet.node, sheet.topic, sheet.questions, answers) }
     let _ = a.work.rounds.remove(card)
-    a.send_from_card(deed.message(sheet.document, a.open, moment.at), moment)
+    a.send_deed(sheet.document, deed, moment)
+}
+
+/// Tells the tutor what the learner did, and keeps what follows from it.
+priv fn App.send_deed(mut a: App, document: Document, deed: Deed, moment: Moment) -> Vec<Act> {
+    let records = a.study.records(document, deed.done(document, moment.at), a.open, moment.at.to_f64())
+    a.send_from_card(deed.message(document, a.open, moment.at), move records, moment)
+}
+
+// ---- Flashcards in a lesson ----
+
+/// How far a learner is with some flashcards.
+pub struct DeckTurn { ratings: Vec<Rating> = [], shown: bool = false }
+
+/// Flashcards that stand in a lesson. All of them are new.
+pub struct LessonDeck { document: Document, node: str, title: str, topic: str, cards: Vec<Card> }
+
+pub fn Node.deck(n: Node, document: Document) -> Option<LessonDeck> {
+    if n is .Deck { id, title, topic, cards } { .Some(LessonDeck { document: document.clone(), node: id.clone(), title: title.clone(), topic: topic.clone(), cards: cards.clone() }) } else { .None }
+}
+
+pub fn LessonDeck.key(d: LessonDeck) -> str { answer_key(d.document.about.id, d.node) }
+
+/// The flashcards with this name in the lesson on the screen, when they can be used.
+priv fn App.lesson_deck(a: App, card: str) -> Option<LessonDeck> {
+    for segments in a.pieces.lookup_str(a.open) ?? [] {
+        for segment in segments {
+            let .Activity { document, .. } = segment else { continue }
+            if !document.closed.is_empty() { continue }
+            for node in document.nodes { if node.deck(document) is .Some(deck) { if deck.key() == card { return .Some(deck) } } }
+        }
+    }
+    .None
+}
+
+pub fn App.deck_turn(a: App, deck: LessonDeck) -> DeckTurn { a.work.decks.lookup_str(deck.key()) ?? DeckTurn {} }
+
+/// Whether the learner has gone through all of it and the tutor knows.
+pub fn App.is_deck_done(a: App, deck: LessonDeck) -> bool {
+    let .Some(lesson) = a.lessons.get_view_str(a.open) else { return false }
+    if lesson.submission(deck.document.about.id, deck.node) is .Some(sent) { sent.kind == "complete-deck" } else { false }
+}
+
+/// What a learner hears after a rating.
+pub fn rating_words(rating: Rating) -> str { if rating == .Again || rating == .Hard { "Marked for more practice. Keep going." } else { "Got it. On to the next." } }
+
+priv fn App.turn_over(mut a: App, card: str) -> Vec<Act> {
+    let deck = a.lesson_deck(card) ?? { return [] }
+    let turn = a.deck_turn(deck)
+    let at = turn.ratings.len()
+    if turn.shown || at >= deck.cards.len() || a.is_deck_done(deck) { return [] }
+    turn.shown = true
+    a.work.decks.insert(card.clone(), turn)
+    [.Announce { text: "Answer: ${card_side(deck.cards[at].back, false, "", a.sums).spoken()}" }, .Focus { key: rating_key(card, .Good) }]
+}
+
+/// The name of the button for a rating, and of the part that uncovers an answer.
+pub fn rating_key(card: str, rating: Rating) -> str { "$card:rate${rating.number()}" }
+
+pub fn face_key(card: str) -> str { "$card:face" }
+
+priv fn App.rate(mut a: App, card: str, rating: Rating, moment: Moment) -> Vec<Act> {
+    let deck = a.lesson_deck(card) ?? { return [] }
+    let turn = a.deck_turn(deck)
+    if !turn.shown { return [] }
+    turn.ratings.push(rating)
+    turn.shown = false
+    let is_last = turn.ratings.len() == deck.cards.len()
+    a.work.decks.insert(card.clone(), turn)
+    if !is_last { return [.Announce { text: rating_words(rating) }, .Focus { key: face_key(card) }] }
+    let acts = a.finish_deck(card, moment)
+    // It waits for the tutor to finish writing. A button is there for it then.
+    if acts.is_empty() { [.Focus { key: "ask" }] } else { acts }
+}
+
+/// Whether a deck that is gone through can go to the tutor now.
+pub fn App.can_finish(a: App, deck: LessonDeck) -> bool { a.ready && a.reply_in(a.open).is_none() && a.deck_turn(deck).ratings.len() == deck.cards.len() && !a.is_deck_done(deck) }
+
+priv fn App.finish_deck(mut a: App, card: str, moment: Moment) -> Vec<Act> {
+    let deck = a.lesson_deck(card) ?? { return [] }
+    if !a.can_finish(deck) { return [] }
+    let deed = deck_deed(deck.node, deck.topic, deck.cards, a.deck_turn(deck).ratings, moment.at.to_f64())
+    let _ = a.work.decks.remove(card)
+    a.send_deed(deck.document, deed, moment)
+}
+
+/// The numbers from 1 to 4 rate an answer that is shown.
+priv fn App.on_deck_key(mut a: App, card: str, name: str, moment: Moment) -> Vec<Act> {
+    for rating in RATINGS { if name == "${rating.number() + 1}" { return a.rate(card, rating, moment) } }
+    let deck = a.lesson_deck(card) ?? { return [] }
+    if name != "Return" { [] } else if a.can_finish(deck) { a.finish_deck(card, moment) } else { a.turn_over(card) }
 }

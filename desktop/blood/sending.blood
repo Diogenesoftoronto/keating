@@ -303,7 +303,21 @@ pub fn repair_message(problem: str, fault: str, about: DocumentHeader, lesson: s
 const MAX_REPAIRS: u64 = 3
 const REGENERATE: str = "regenerate-interaction"
 
-// ---- The deeds of the cards with questions ----
+// ---- The deeds of the cards ----
+
+/// Flashcards that a learner went through, with how easily each came and when it comes back. There is a rating for every
+/// card.
+pub fn deck_deed(node: str, topic: str, cards: Vec<Card>, ratings: Vec<Rating>, now: f64) -> Deed {
+    let given: Vec<str> = []
+    let missed: u64 = 0
+    for i in 0..ratings.len() {
+        let done = Schedule.new(now).review(ratings[i], now)
+        if done.lapse { missed += 1 }
+        given.push(fields_json([("cardId", json_text(cards[i].id)), ("rating", "${ratings[i].number()}"), ("appliedIntervalDays", number_text(done.days)), ("easeAfter", number_text(done.next.ease))]))
+    }
+    let words = "Completed ${ratings.len()} flashcards on $topic${if missed == 0 { "" } else { " with ${counted(missed, "difficult recall")}" }}"
+    Deed { node: node.clone(), kind: "complete-deck", fields: [("ratings", json_list(given)), ("summary", "{\"reviewed\":${ratings.len()},\"lapses\":$missed}")], words }
+}
 
 /// The answers to a group of questions. All of them are ready.
 pub fn questions_deed(node: str, topic: str, questions: Vec<Question>, answers: std.Map<str, Answer>) -> Deed {
