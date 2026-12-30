@@ -11,8 +11,8 @@ use keating_contracts::{
 };
 use keating_frame::{Lesson, Mood, Reply, Shown, ToolUse};
 use keating_kit::{
-    ActiveLook as _, Dress as _, Glyph, button, card, dress, eyebrow, hint, icon, icon_button, loading, prose, rem,
-    warning, words,
+    ActiveLook as _, Dress as _, Glyph, button, card, dress, eyebrow, hint, icon, icon_button, loading, named, prose,
+    rem, warning, words,
 };
 use keating_tutor::trouble::{Kind, Trouble};
 
@@ -27,10 +27,7 @@ pub(crate) fn learner(message: &Message, index: usize, cx: &App) -> AnyElement {
         .flex()
         .justify_end()
         .child(
-            div()
-                .id(("learner", index))
-                .role(Role::Article)
-                .aria_label(SharedString::from(format!("You: {text}")))
+            named(("learner", index), Role::Article, format!("You: {text}"))
                 .max_w(relative(0.78))
                 .py(rem(0.4))
                 .px(rem(0.6))
@@ -84,13 +81,10 @@ pub(crate) fn reply(
             .small()
             .on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(reply.read(cx).text())))
     };
-    div()
-        .id(("reply", index))
-        .role(Role::Article)
-        .aria_label("Keating")
+    named(("reply", index), Role::Article, "Keating")
         .flex()
         .flex_col()
-        .gap(rem(0.4))
+        .gap(rem(0.6))
         .child(eyebrow("Keating", cx))
         .children(shown)
         .when(is_waiting, |this| this.child(div().flex().child(loading("Thinking", cx))))
@@ -204,10 +198,7 @@ fn tool_line(tool: &ToolUse, cx: &App) -> AnyElement {
         Some(result) if result.is_tool_error() => (Glyph::Alert, "did not work", of.amber),
         Some(_) => (Glyph::Check, "done", of.green_deep),
     };
-    div()
-        .id(ElementId::Name(format!("tool {}", tool.id).into()))
-        .role(Role::Status)
-        .aria_label(SharedString::from(format!("{name}: {word}")))
+    named(ElementId::Name(format!("tool {}", tool.id).into()), Role::Status, format!("{name}: {word}"))
         .flex()
         .items_center()
         .gap(rem(0.24))

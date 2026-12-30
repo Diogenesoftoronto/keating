@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use super::{
-    Block, Form, Header, LocalClock, Problem, Scope, Segment, Settings, compile, segments, shown,
+    Block, Form, Header, LocalClock, Problem, Retention, Scope, Segment, Settings, compile, segments, shown,
     shown::Shown,
     tags::{self, TagKind},
 };
@@ -55,6 +55,8 @@ pub enum Part {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Activity {
     pub header: Header,
+    /// Whether it is written in the lesson language, and not as JSON.
+    pub is_program: bool,
     /// What the tutor wrote.
     pub source: String,
     pub state: State,
@@ -66,6 +68,13 @@ pub enum State {
     Ready(Arc<Document>),
     /// It cannot be shown. The learner reads `NOT_SHOWN`; the reason is for the tutor.
     Failed(Problem),
+}
+
+impl Activity {
+    /// Whether the learner's work in it is saved. The line that opens the block decides.
+    pub fn is_kept(&self) -> bool {
+        self.header.retention != Retention::Ephemeral
+    }
 }
 
 impl Reply {
@@ -157,7 +166,12 @@ impl Reply {
             Some(Ok(document)) => State::Ready(document.into()),
             Some(Err(problem)) => State::Failed(problem),
         };
-        Activity { header: block.header.clone(), source: block.source.to_owned(), state }
+        Activity {
+            header: block.header.clone(),
+            is_program: block.form == Form::Program,
+            source: block.source.to_owned(),
+            state,
+        }
     }
 }
 

@@ -363,9 +363,18 @@ impl Render for LessonScreen {
                                 .map(|problem| div().px(rem(0.8)).child(warning(problem, cx))),
                         )
                         .child(div().flex_1().min_h_0().child(page))
-                        .child(div().flex_none().flex().justify_center().px(rem(0.8)).pb(rem(0.5)).child(
-                            div().w_full().max_w(rem(31.4)).children(self.connect.clone()).child(self.composer.clone()),
-                        )),
+                        .child(
+                            div().flex_none().flex().justify_center().px(rem(0.8)).pb(rem(0.5)).child(
+                                div()
+                                    .w_full()
+                                    .max_w(rem(31.4))
+                                    .flex()
+                                    .flex_col()
+                                    .gap(rem(0.5))
+                                    .children(self.connect.clone())
+                                    .child(self.composer.clone()),
+                            ),
+                        ),
                 ),
         )
     }

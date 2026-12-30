@@ -12,6 +12,8 @@ use keating_contracts::{
 };
 use serde_json::{Value, json};
 
+mod changes;
+
 fn scope(value: &Value) -> Scope {
     let name = |field: &str| value[field].as_str().unwrap().to_owned();
     Scope { session: name("sessionId"), message: name("messageId") }
@@ -141,33 +143,6 @@ fn programs_describe_the_same_documents_as_on_the_web() {
     });
 }
 
-/// Makes one change. `desktop/test/support/lessons.ts` says what a change is.
-fn changed(whole: &Value, change: &[Value]) -> Value {
-    let mut copy = whole.clone();
-    let path = format!("/{}", change[0].as_str().unwrap().replace('.', "/"));
-    let (parent, last) = path.rsplit_once('/').unwrap();
-    match (copy.pointer_mut(parent).unwrap(), &change[1..]) {
-        (place, [count, _]) => {
-            let items = place[last].as_array_mut().unwrap();
-            for index in items.len()..count.as_u64().unwrap() as usize {
-                let mut item = items.last().unwrap().clone();
-                for name in ["id", "planId"] {
-                    if let Some(name) = item.get_mut(name) {
-                        *name = format!("n{index}").into();
-                    }
-                }
-                items.push(item);
-            }
-        }
-        (Value::Object(fields), [value]) => drop(fields.insert(last.to_owned(), value.clone())),
-        (Value::Object(fields), _) => drop(fields.shift_remove(last)),
-        (Value::Array(items), [value]) => items[last.parse::<usize>().unwrap()] = value.clone(),
-        (Value::Array(items), _) => drop(items.remove(last.parse().unwrap())),
-        _ => panic!("there is no {path}"),
-    }
-    copy
-}
-
 #[test]
 fn documents_have_the_same_limits_as_on_the_web() {
     let document = |node: &Value| {
@@ -176,17 +151,30 @@ fn documents_have_the_same_limits_as_on_the_web() {
             "nodes": [node], "createdAt": WRITTEN_AT, "updatedAt": WRITTEN_AT,
         })
     };
-    hold("ui-document", |call, args, _| {
-        let (whole, changes) = (args.get::<Value>(0), args.get::<Vec<Vec<Value>>>(1));
-        let is_valid = |value: Value| match call {
-            "accepted" => Document::read(document(&value)).is_some(),
-            "acceptedDocument" => Document::read(value).is_some(),
-            _ => panic!("{call} is not written in Rust"),
-        };
-        if call == "accepted" && !is_valid(whole.clone()) {
-            return gives("The node itself is refused.");
-        }
-        let numbers = changes.iter().enumerate().filter(|(_, change)| is_valid(changed(&whole, change)));
-        gives(numbers.map(|(number, _)| number).collect::<Vec<_>>())
+    hold("ui-document", |call, args, _| match call {
+        "accepted" if Document::read(document(&args.get(0))).is_none() => gives("The node itself is refused."),
+        "accepted" => gives(changes::accepted(args, |node| Document::read(document(&node)).is_some())),
+        "acceptedDocument" => gives(changes::accepted(args, |document| Document::read(document).is_some())),
+        _ => panic!("{call} is not written in Rust"),
     });
+}
+
+/// An unfinished exam and a model to count with are kept under the text of their node, so its fields have to stand in
+/// the order in which the web app writes them.
+#[test]
+fn saved_work_knows_its_activity() {
+    let rules = keating_cases::contract("rules/openui-source.json");
+    let documents = rules["cases"].as_array().unwrap().iter().filter(|case| case["result"]["nodes"].is_array());
+    let mut count = 0;
+    for case in documents {
+        let Some(source) = case["args"][0].as_str() else { continue };
+        let (found, wanted) = (compiled(source).unwrap(), &case["result"]["nodes"]);
+        for (found, wanted) in found.json()["nodes"].as_array().unwrap().iter().zip(wanted.as_array().unwrap()) {
+            let (found, wanted) =
+                if wanted["mode"] == "exam" { (found, wanted) } else { (&found["model"], &wanted["model"]) };
+            assert_eq!(found.to_string(), wanted.to_string());
+            count += usize::from(!wanted.is_null());
+        }
+    }
+    assert!(count > 20, "{count}");
 }

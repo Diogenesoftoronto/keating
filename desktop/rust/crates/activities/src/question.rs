@@ -15,7 +15,7 @@ use gpui::{
 use keating_contracts::number::text;
 use keating_contracts::question::{Answer, Choice, Draft, Kind, Piece, Question, Row, pieces};
 use keating_kit::{
-    ActiveLook as _, Dress as _, Entry, Glyph, button, dress, glyph, hint, icon, icon_button, item, menu, rem,
+    ActiveLook as _, Dress as _, Entry, Glyph, button, dress, glyph, hint, icon, icon_button, item, menu, named, rem,
 };
 
 use crate::{
@@ -439,17 +439,18 @@ impl QuestionView {
             .gap(rem(0.34))
             .child(change(-step, Glyph::Minus, "Less"))
             .child(
-                div()
-                    .id(ElementId::Name(format!("slider {}", self.question.id).into()))
-                    .role(gpui::Role::Slider)
-                    .aria_label("Your answer")
-                    .aria_numeric_value(value)
-                    .aria_min_numeric_value(min)
-                    .aria_max_numeric_value(max)
-                    .flex_1()
-                    .h(rem(0.29))
-                    .bg(of.paper_deep)
-                    .child(div().h_full().w(relative(share.clamp(0.0, 1.0))).bg(of.green_deep)),
+                named(
+                    ElementId::Name(format!("slider {}", self.question.id).into()),
+                    gpui::Role::Slider,
+                    "Your answer",
+                )
+                .aria_numeric_value(value)
+                .aria_min_numeric_value(min)
+                .aria_max_numeric_value(max)
+                .flex_1()
+                .h(rem(0.29))
+                .bg(of.paper_deep)
+                .child(div().h_full().w(relative(share.clamp(0.0, 1.0))).bg(of.green_deep)),
             )
             .child(change(step, Glyph::Plus, "More"))
             .child(div().mono(0.6, cx).min_w(rem(1.6)).child(text(value)))
@@ -573,10 +574,8 @@ impl Render for QuestionView {
                 )
                 .children(is_open.then(|| div().px(rem(0.3846)).ui(0.57, cx).text_color(of.ink_soft).child(text)))
         });
-        let question = div()
-            .id(ElementId::Name(format!("question {}", self.question.id).into()))
-            .role(gpui::Role::Group)
-            .aria_label(self.question.prompt.clone())
+        let id = ElementId::Name(format!("question {}", self.question.id).into());
+        let question = named(id, gpui::Role::Group, self.question.prompt.clone())
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::press))
             .flex()

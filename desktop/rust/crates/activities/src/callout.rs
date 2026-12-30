@@ -2,7 +2,7 @@
 
 use gpui::{App, ElementId, IntoElement, Role, div, prelude::*, px};
 use keating_contracts::document::{Callout, Tone};
-use keating_kit::{ActiveLook as _, Dress as _, Glyph, dress, icon, rem, still_prose};
+use keating_kit::{ActiveLook as _, Dress as _, Glyph, dress, icon, named, rem, still_prose};
 
 pub(crate) fn callout(callout: &Callout, cx: &App) -> impl IntoElement + use<> {
     let of = cx.colours();
@@ -13,10 +13,7 @@ pub(crate) fn callout(callout: &Callout, cx: &App) -> impl IntoElement + use<> {
         Tone::Warning => (Glyph::Alert, of.amber, "Warning"),
     };
     let title = callout.title.clone().map(|title| div().ui(0.625, cx).font_weight(dress::SEMIBOLD).child(title));
-    div()
-        .id(ElementId::Name(format!("callout {}", callout.id).into()))
-        .role(Role::Note)
-        .aria_label(kind)
+    named(ElementId::Name(format!("callout {}", callout.id).into()), Role::Note, kind)
         .flex()
         .items_start()
         .gap(rem(0.38))

@@ -21,7 +21,7 @@ use std::{
 use gpui::{
     AnyWindowHandle, App, Bounds, Entity, HeadlessAppContext, MouseButton, Pixels, Render, Size, Task, Window,
     WindowBounds, WindowOptions,
-    test::{TestEventExt as _, TestQueryExt as _, TestWindowExt as _},
+    test::{ElementSnapshot, TestEventExt as _, TestQueryExt as _, TestWindowExt as _},
 };
 
 use crate::{Assets, Choices, Scheme, set_look};
@@ -86,6 +86,15 @@ impl Studio {
     /// Whether something with this name is on the page, as a screen reader would find it.
     pub fn has<V>(&mut self, stage: &Stage<V>, name: &str) -> bool {
         self.act(stage, |window, _| !window.find_all_by_label(name).is_empty())
+    }
+
+    /// Everything on the page that has a name, from top to bottom, with its role.
+    pub fn names<V>(&mut self, stage: &Stage<V>) -> Vec<String> {
+        let name = |element: ElementSnapshot| {
+            let role = element.role().map(|role| format!("{role:?}")).unwrap_or_default();
+            Some(format!("{role} “{}”", element.label()?))
+        };
+        self.act(stage, |window, _| window.elements().into_iter().filter_map(name).collect())
     }
 
     /// Presses the button, the choice or the field with this name.

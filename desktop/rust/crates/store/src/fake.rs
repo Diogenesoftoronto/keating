@@ -41,6 +41,12 @@ struct Contents {
     /// Given for every change, while there is one.
     refusal: Option<Failure>,
     changes: Vec<String>,
+    now: Option<i64>,
+}
+
+/// The time as a store in memory was told, or the real one.
+pub(crate) fn clock(memory: Option<Arc<Memory>>) -> crate::learning::Clock {
+    Arc::new(move || memory.as_ref().and_then(|memory| memory.contents().now).unwrap_or_else(crate::now_millis))
 }
 
 /// Opens an empty store in memory. The folder is for the files beside it: keys, and what the next start shows.
@@ -78,6 +84,11 @@ impl Memory {
         let contents = &mut *self.contents();
         contents.entries.insert((store.to_owned(), key.to_owned()), value);
         contents.length += 1;
+    }
+
+    /// Sets the clock for the learner's work, in milliseconds since 1970.
+    pub fn set_time(&self, now: i64) {
+        self.contents().now = Some(now);
     }
 
     /// Every change that was made, in order: `put sessions s1`.

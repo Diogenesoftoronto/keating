@@ -7,6 +7,7 @@
 
 pub mod answer;
 pub mod answers;
+mod arguments;
 pub mod ask;
 mod clock;
 pub mod conversation;
@@ -18,8 +19,13 @@ mod json;
 pub mod models;
 mod names;
 pub mod network;
+pub mod notebook;
+mod profile;
+pub mod prompt;
 pub mod provider;
+pub mod records;
 mod size;
 mod sse;
 pub mod tool;
+pub mod tools;
 pub mod trouble;

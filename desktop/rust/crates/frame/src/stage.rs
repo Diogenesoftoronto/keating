@@ -59,7 +59,8 @@ impl Theatre {
         self.studio.open(size, move |window, cx| shell(place, window, cx))
     }
 
-    /// Waits until the store, the tutor or a program has led to this. Fails after ten seconds.
+    /// Waits until the store, the tutor or a program has led to this. Fails after ten seconds, and then shows what
+    /// is on the page instead.
     #[track_caller]
     pub fn until(&mut self, stage: &Stage<Shell>, what: &str, mut is_so: impl FnMut(&mut Window, &mut App) -> bool) {
         for _ in 0..1_000 {
@@ -68,7 +69,9 @@ impl Theatre {
             }
             std::thread::sleep(Duration::from_millis(10));
         }
-        panic!("this did not happen in ten seconds: {what}");
+        let picture = self.studio.photograph(stage, "what-is-there-instead");
+        let there = self.studio.names(stage).join("\n  ");
+        panic!("this did not happen in ten seconds: {what}\nOn the page ({}):\n  {there}", picture.display());
     }
 }
 

@@ -11,7 +11,7 @@ use keating_contracts::{
     review_notice::Notice,
     time,
 };
-use keating_kit::prose_state;
+use keating_kit::{prose_state, set_prose};
 use keating_tutor::answer::Change;
 use serde_json::Value;
 
@@ -222,7 +222,7 @@ impl Reply {
             Some(match part {
                 openui::Part::Text(text) => match old {
                     Some(Shown::Prose(state)) => {
-                        state.update(cx, |state, cx| state.set_text(text, cx));
+                        state.update(cx, |state, cx| set_prose(state, text, cx));
                         Shown::Prose(state)
                     }
                     _ => Shown::Prose(cx.new(|cx| prose_state(text, cx))),
