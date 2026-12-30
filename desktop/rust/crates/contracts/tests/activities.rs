@@ -17,7 +17,7 @@ use keating_contracts::{
         simulation::Parameter,
     },
     openui::{self, Activity, Header, Problem, ProblemKind, Retention, Settings, State},
-    question::{Draft, Response},
+    question::{Answer, Draft, Question, Response},
 };
 use serde_json::{Value, json};
 
@@ -184,7 +184,7 @@ fn view(run: &SimulationRun) -> Value {
 }
 
 fn explored(simulation: &Simulation, settings: &Value, wanted: &Value) -> Value {
-    let mut run = SimulationRun::new(simulation);
+    let mut run = SimulationRun::new(simulation.clone().into());
     let start = view(&run);
     for (place, parameter) in simulation.parameters.iter().enumerate() {
         if let Some(value) = settings[&parameter.id].as_f64() {
@@ -242,7 +242,7 @@ fn activities_are_used_and_kept_like_on_the_web() {
         "explored" => gives(explored(&simulation_in(args), &args.get(1), &args.get(2))),
         "resettled" => {
             let simulation = simulation_in(args);
-            let run = SimulationRun::resume(&simulation, &kept(&args.get(1)));
+            let run = SimulationRun::resume(simulation.into(), &kept(&args.get(1)));
             let mut found = view(&run);
             found["values"] = run.json()["values"].clone();
             gives(found)
@@ -259,6 +259,11 @@ fn activities_are_used_and_kept_like_on_the_web() {
             gives(typed.map(|typed| {
                 json!({"intent": typed.deed.intent(&node_id), "sentence": typed.sentence, "label": typed.label})
             }))
+        }
+        "answeredMessage" => {
+            let (node, beside) = (args.get::<Value>(0), args.get::<String>(1));
+            let question = Question::read(&node).expect("a question");
+            gives(question.answered(&Answer::Choice { option_ids: vec!["a".to_owned()], text: Some(beside) }))
         }
         "examined" => {
             let Node::Quiz(exam) = node(&args.get(0)) else { panic!() };

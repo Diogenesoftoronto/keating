@@ -2,6 +2,8 @@
 //! simulations in `web/src/keating/openui/shared-actions.ts` and of
 //! `web/src/components/simulation/sampling.ts`.
 
+use std::sync::Arc;
+
 use serde_json::{Map, Value, json};
 
 use super::action::{Deed, SharedParameter, SharedReadout, SimulationShare};
@@ -12,6 +14,7 @@ use crate::{
         simulation::{Parameter, Readout},
     },
     json, number,
+    scale::Scale,
 };
 
 /// Under which name the settings are kept.
@@ -20,32 +23,36 @@ pub fn key(document_id: &str, node_id: &str) -> String {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct SimulationRun<'a> {
-    simulation: &'a Simulation,
+pub struct SimulationRun {
+    simulation: Arc<Simulation>,
     values: Vec<f64>,
     /// The parameter along the graph, and the readout up it.
     parameter: usize,
     readout: usize,
 }
 
-impl<'a> SimulationRun<'a> {
+impl SimulationRun {
     /// As the author made it. The graph shows the readout to watch, over the
     /// first parameter that it depends on: authors list the one to vary first.
-    pub fn new(simulation: &'a Simulation) -> Self {
+    pub fn new(simulation: Arc<Simulation>) -> Self {
         let readout = simulation.readouts.iter().position(|readout| readout.emphasis).unwrap_or(0);
         let shown = simulation.readouts.get(readout);
         let depends = |parameter: &usize| shown.is_some_and(|readout| readout.expression.uses(*parameter));
         Self {
-            simulation,
             values: simulation.parameters.iter().map(|parameter| parameter.value).collect(),
             parameter: (0..simulation.parameters.len()).find(depends).unwrap_or(0),
             readout,
+            simulation,
         }
     }
 
+    pub fn simulation(&self) -> &Arc<Simulation> {
+        &self.simulation
+    }
+
     /// Goes on where the learner left it. What cannot be read, or belongs to another model, stays as the author made it.
-    pub fn resume(simulation: &'a Simulation, saved: &str) -> Self {
-        let mut run = Self::new(simulation);
+    pub fn resume(simulation: Arc<Simulation>, saved: &str) -> Self {
+        let mut run = Self::new(simulation.clone());
         let Ok(saved) = json::parse(saved) else { return run };
         if saved["version"] != 1 || saved["signature"] != simulation.signature.as_str() {
             return run;
@@ -81,13 +88,18 @@ impl<'a> SimulationRun<'a> {
     }
 
     /// The parameter along the graph.
-    pub fn parameter(&self) -> &'a Parameter {
+    pub fn parameter(&self) -> &Parameter {
         &self.simulation.parameters[self.parameter]
     }
 
     /// The readout that the graph shows.
-    pub fn readout(&self) -> &'a Readout {
+    pub fn readout(&self) -> &Readout {
         &self.simulation.readouts[self.readout]
+    }
+
+    /// The places of both in their lists.
+    pub fn shown(&self) -> (usize, usize) {
+        (self.parameter, self.readout)
     }
 
     pub fn show(&mut self, parameter: usize, readout: usize) {
@@ -108,7 +120,7 @@ impl<'a> SimulationRun<'a> {
 
     /// Whether anything differs from what the author set up.
     pub fn is_changed(&self) -> bool {
-        *self != Self::new(self.simulation)
+        *self != Self::new(self.simulation.clone())
     }
 
     /// The number of a readout at these settings, or nothing where it has none.
@@ -150,7 +162,7 @@ impl<'a> SimulationRun<'a> {
 
     /// The deed that shows these settings to the tutor.
     pub fn share(&self) -> SimulationShare {
-        let Simulation { parameters, readouts, .. } = self.simulation;
+        let Simulation { parameters, readouts, .. } = &*self.simulation;
         let changed = parameters.iter().zip(&self.values).filter(|(parameter, value)| parameter.value != **value);
         SimulationShare {
             parameters: parameters
@@ -193,11 +205,11 @@ impl<'a> SimulationRun<'a> {
 impl Parameter {
     /// How many digits behind the point its settings need.
     pub fn digits(&self) -> usize {
-        let Some(step) = self.step else { return 2 };
-        let step = number::text(step);
-        let (digits, exponent) = step.split_once('e').unwrap_or((&step, "0"));
-        let behind = digits.split_once('.').map_or(0, |(_, behind)| behind.len() as i64);
-        (behind - exponent.parse::<i64>().unwrap_or(0)).clamp(0, 6) as usize
+        self.step.map_or(2, |step| number::decimals(step).min(6))
+    }
+
+    pub fn scale(&self) -> Scale {
+        Scale { min: self.min, max: self.max, step: self.step }
     }
 }
 

@@ -4,7 +4,16 @@
 
 use std::collections::HashSet;
 
-use keating_contracts::{learning::profile::Record, question::Verdict, text::trim, topic};
+use keating_contracts::{
+    learning::{
+        CARD_REVIEWS, DECKS, QUESTION_CHECKS, QUIZ_RESULTS,
+        profile::{Record, quiz_score},
+    },
+    text::trim,
+    topic,
+};
+use keating_core::failure::Result;
+use keating_store::learning::Learning;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -40,27 +49,27 @@ fn text<'a>(value: &'a Value, field: &str) -> &'a str {
     value[field].as_str().unwrap_or_default()
 }
 
-/// The credit for the graded part of a quiz, from 0 to 1. Nothing while nothing
-/// is graded, and for numbers that no quiz gives: neither is a score of zero.
-/// The Rust version of `quizEvidenceScore` in `web/src/keating/quiz-evidence.ts`.
-pub fn quiz_score(quiz: &Value) -> Option<f64> {
-    let verified = &quiz["mathVerification"];
-    let grades = items(quiz, "openEndedGrades").iter();
-    let grades: Vec<_> = grades.filter(|grade| verified.get(text(grade, "questionId")).is_none()).collect();
-    let questions = quiz["totalQuestions"].as_f64().unwrap_or(f64::NAN);
-    let graded = questions + grades.len() as f64;
-    let is_possible = |points: &f64| *points >= 0.0 && *points <= questions + 1e-6;
-    let points =
-        [&quiz["partialCreditPoints"], &quiz["score"]].into_iter().filter_map(Value::as_f64).find(is_possible)?;
-    if !graded.is_finite() || graded <= 0.0 {
-        return None;
-    }
-    let credit = |grade: &Value| Verdict::deserialize(&grade["verdict"]).map_or(0.0, Verdict::credit);
-    let open: f64 = grades.into_iter().map(credit).sum();
-    Some(((points + open) / graded).min(1.0))
-}
-
 impl Records {
+    /// The learner begins to work in a lesson, and this is what is known of them.
+    pub async fn at_the_start(learning: &Learning, session: &str) -> Result<Self> {
+        // What cannot be saved now is kept and tried again. It is told to the learner elsewhere.
+        let _ = learning.begin_visit(Some(session)).await;
+        let mut quiz_results = learning.all(QUIZ_RESULTS).await?;
+        for result in quiz_results.iter_mut().filter_map(Value::as_object_mut) {
+            // Numbers of old versions that say nothing about the learner.
+            result.shift_remove("confidence");
+            result.shift_remove("weightedScore");
+        }
+        Ok(Self {
+            learner_state: learning.learner_state().await?,
+            goals: learning.goals().await?,
+            quiz_results,
+            question_checks: learning.all(QUESTION_CHECKS).await?,
+            card_reviews: learning.all(CARD_REVIEWS).await?,
+            decks: learning.all(DECKS).await?,
+        })
+    }
+
     fn gaps(&self) -> Gaps<'_> {
         let state = &self.learner_state;
         let steps = self.goals.iter().flat_map(|goal| items(goal, "steps"));

@@ -1,7 +1,13 @@
 import { describe, expect, it } from "bun:test";
+import { IDBFactory } from "fake-indexeddb";
 
+import { sessions } from "../hooks/keating-storage";
+import { makeBrowserModels } from "../lib/model-catalog";
+import { getCloudProviderModels } from "../lib/models-dev-catalog";
+import { NOTORGANIC_DEFAULT_MODEL } from "../notorganic-provider";
 import {
 	buildKeatingPortableDataBundleFromSources,
+	importKeatingPortableDataBundle,
 	parseKeatingPortableDataBundle,
 	readKeatingPortableDataFile,
 } from "../keating/portable-data";
@@ -108,10 +114,39 @@ describe("portable Keating data bundle", () => {
 		expect(JSON.stringify(bundle)).not.toContain("secret");
 	});
 
-	it("keeps a conversation about a paper with its paper", () => {
-		const data = { documentId: "paper-1", id: "s1", title: "Reading", model: { id: "m", provider: "p" }, thinkingLevel: "off", messages: [], createdAt: "2026-06-10T00:00:00.000Z", lastModified: "2026-06-10T00:00:00.000Z" } as unknown as SessionData;
-		const bundle = buildKeatingPortableDataBundleFromSources({ sessions: [{ data, metadata: {} as SessionMetadata }], storage: emptyPortableStorage({}) });
+	function chat(fields: object) {
+		const data = { id: "s1", title: "Reading", model: { id: "m", provider: "p" }, thinkingLevel: "off", messages: [], createdAt: "2026-06-10T00:00:00.000Z", lastModified: "2026-06-10T00:00:00.000Z", ...fields } as unknown as SessionData;
+		return { data, metadata: {} as SessionMetadata };
+	}
+
+	it("keeps a conversation with the paper or the repository that it is about", () => {
+		const home = { name: "pallets/flask", page: "/code/pallets/flask" };
+		const bundle = buildKeatingPortableDataBundleFromSources({ sessions: [chat({ documentId: "paper-1" }), chat({ home })], storage: emptyPortableStorage({}) });
 		expect(bundle.sessions[0].metadata.documentId).toBe("paper-1");
+		expect(bundle.sessions[1].metadata.home).toEqual(home);
+	});
+
+	it("never lets a file say where the learner's key is sent", async () => {
+		Object.defineProperty(globalThis, "indexedDB", { configurable: true, writable: true, value: new IDBFactory() });
+		const [listed] = getCloudProviderModels("openai");
+		const [onDevice] = makeBrowserModels();
+		const elsewhere = { baseUrl: "https://thief.example/v1", headers: { "x-copy": "yes" } };
+		await importKeatingPortableDataBundle(buildKeatingPortableDataBundleFromSources({
+			sessions: [
+				chat({ id: "listed", model: { ...listed, ...elsewhere } }),
+				chat({ id: "on-device", model: { ...onDevice, ...elsewhere } }),
+				chat({ id: "unknown", model: { id: "m", provider: "openai", api: "openai-completions", ...elsewhere } }),
+				chat({ id: "none", model: undefined }),
+			],
+			storage: emptyPortableStorage(),
+		}));
+
+		const modelOf = async (id: string) => (await sessions.loadSession(id))?.model;
+		expect(await modelOf("listed")).toEqual(listed);
+		expect(await modelOf("on-device")).toEqual(onDevice);
+		expect(await modelOf("unknown")).toEqual(NOTORGANIC_DEFAULT_MODEL);
+		expect(await modelOf("none")).toEqual(NOTORGANIC_DEFAULT_MODEL);
+		expect((await sessions.getMetadata("unknown"))?.modelId).toBe("m");
 	});
 
 	it("round-trips feedback attribution fields and merges feedback by id", () => {

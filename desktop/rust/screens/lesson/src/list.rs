@@ -9,7 +9,7 @@ use gpui::{
 use keating_contracts::{session::SessionSummary, session_list::Query};
 use keating_frame::{ActiveKeating as _, sentence, work};
 use keating_kit::{
-    ActiveLook as _, Dress as _, Entry, Glyph, button, confirm, dress, empty, hint, icon_button, item, menu, rem,
+    ActiveLook as _, Dress as _, Entry, Glyph, button, confirm, dress, empty, hint, icon, icon_button, item, menu, rem,
     search_field, sheet, text_field,
 };
 
@@ -136,8 +136,28 @@ impl List {
             title => title.to_owned(),
         };
         let count = session.message_count();
-        let facts =
-            format!("{} · {count} {}", when(session.last_modified()), if count == 1 { "message" } else { "messages" });
+        let facts = format!(
+            "{} · {count} {}",
+            keating_frame::day_or_time(session.last_modified()),
+            if count == 1 { "message" } else { "messages" }
+        );
+        let home = session.home();
+        let label = match &home {
+            Some(home) => format!("{title}, about {}. {facts}", home.name()),
+            // Many lessons are called by their first question.
+            None if title.ends_with(['.', '?', '!', '…']) => format!("{title} {facts}"),
+            None => format!("{title}. {facts}"),
+        };
+        let home = home.map(|home| {
+            let glyph = if home.page().starts_with("/code/") { Glyph::Code } else { Glyph::Book };
+            div()
+                .min_w_0()
+                .flex()
+                .items_center()
+                .gap(rem(0.15))
+                .child(icon(glyph).size(12.0))
+                .child(div().truncate().child(home.name().to_owned()))
+        });
         let open = {
             let id = id.clone();
             cx.listener(move |_, _: &gpui::ClickEvent, _, cx| cx.emit(ListEvent::Open(id.clone())))
@@ -163,7 +183,7 @@ impl List {
             .w_full()
             .child(
                 base::Button::new(("lesson", index))
-                    .accessibility_label(format!("{title}. {facts}"))
+                    .accessibility_label(label)
                     .size_full()
                     .flex_col()
                     .items_start()
@@ -187,7 +207,18 @@ impl List {
                             .line_height(relative(1.35))
                             .child(title),
                     )
-                    .child(div().mono(0.4808, cx).text_color(of.ink_faint).line_height(relative(1.35)).child(facts)),
+                    .child(
+                        div()
+                            .w_full()
+                            .flex()
+                            .items_center()
+                            .gap(rem(0.4))
+                            .mono(0.4808, cx)
+                            .text_color(of.ink_faint)
+                            .line_height(relative(1.35))
+                            .child(div().flex_none().child(facts))
+                            .children(home),
+                    ),
             )
             .child(div().absolute().top(rem(0.65)).right(rem(0.2)).child(menu(
                 format!("lesson menu {index}"),
@@ -196,11 +227,6 @@ impl List {
                 [Entry::from(rename.glyph(Glyph::Edit)), Entry::from(remove.glyph(Glyph::Trash))],
             )))
     }
-}
-
-/// When something was, as people say it: the time today, else the day.
-fn when(moment: &str) -> String {
-    keating_frame::day_or_time(moment)
 }
 
 impl Render for List {
@@ -241,11 +267,15 @@ impl Render for List {
                     confirm("remove", "Delete this lesson?", question, "Delete", move |is_sure, _, cx| {
                         if is_sure {
                             view.update(cx, |list, cx| {
-                                let saving = cx.keating().store.sessions().remove(&id);
                                 if list.current.as_deref() == Some(&id) {
                                     cx.emit(ListEvent::New);
                                 }
-                                list.after(saving, cx);
+                                let (store, id) = (cx.keating().store.clone(), id.clone());
+                                let removing = async move {
+                                    store.sessions().remove(&id).await?;
+                                    store.learning().remove_session(&id).await
+                                };
+                                list.after(work(removing, cx), cx);
                             })
                             .ok();
                         } else {

@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 
 use serde_json::{Map, Value, json};
 
-use super::{list, number, once, profile, sort_by_time, text, words};
+use super::{forget, list, number, once, profile, sort_by_time, text, words};
 use crate::{
     message::Message,
     text::{cut, is_blank, length, trim},
@@ -175,12 +175,12 @@ pub fn prioritize(state: &mut Value, kind: &str, target: &str, priority: &str, n
     state["studyPriorities"] = kept.into();
 }
 
-fn belief_key(belief: &Value) -> String {
+pub(super) fn belief_key(belief: &Value) -> String {
     format!("{}:{}", text(belief, "category"), text(belief, "value").to_lowercase())
 }
 
 /// Whether it quotes the learner. Older versions kept what the tutor claimed without a check.
-fn is_quoted(belief: &Value) -> bool {
+pub fn is_quoted(belief: &Value) -> bool {
     belief["quotedFrom"].is_object()
 }
 
@@ -323,5 +323,6 @@ pub fn merge(ours: &Value, theirs: &Value) -> Value {
     if last > 0.0 {
         merged["lastSessionAt"] = crate::json::number(last);
     }
+    forget::join(&mut merged, &theirs);
     merged
 }

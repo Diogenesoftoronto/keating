@@ -2,16 +2,17 @@
 //! the web app uses.
 
 use gpui::{App, WindowAppearance};
-use keating_kit::{ActiveLook as _, Choices, Scheme, TextScale, set_look};
+use keating_contracts::ui_settings::ReplyTypeface;
+use keating_kit::{ActiveLook as _, Choices, Scheme, TextScale, Typeface, set_look};
 use keating_store::settings::Settings;
-use serde::Deserialize;
 
-use crate::ActiveKeating as _;
+use crate::{
+    ActiveKeating as _,
+    chosen::{change_profile, profile_in, ui_settings_in},
+};
 
 const THEME: &str = "theme";
 const LAST_DARK: &str = "keating:last-dark-theme";
-/// The learner's profile. What they need to read well is a part of it.
-pub const PROFILE: &str = "keating:learner-profile:v2";
 
 /// The colours the learner asked for: always the same, or those of the system.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -30,7 +31,7 @@ impl Theme {
     /// Its name for the learner.
     pub fn name(self) -> &'static str {
         match self {
-            Self::System => "Like the system",
+            Self::System => "System",
             Self::Paper => "Paper",
             Self::Terminal => "Terminal",
             Self::Midnight => "Midnight",
@@ -72,27 +73,22 @@ impl Theme {
     }
 }
 
-/// The part of the profile that changes how the app looks.
-#[derive(Default, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-struct Needs {
-    reduce_motion: bool,
-    high_contrast: bool,
-    dyslexia_friendly_font: bool,
-    text_scale: Option<String>,
-}
-
 fn choices(settings: &Settings, system_is_dark: bool) -> Choices {
-    let needs: Needs = settings.get(PROFILE).unwrap_or_default();
+    let profile = profile_in(settings);
     Choices {
         scheme: Theme::of(settings).scheme(system_is_dark),
-        high_contrast: needs.high_contrast,
-        reduce_motion: needs.reduce_motion,
-        dyslexia_font: needs.dyslexia_friendly_font,
-        text_scale: match needs.text_scale.as_deref() {
-            Some("large") => TextScale::Large,
-            Some("larger") => TextScale::Larger,
+        high_contrast: profile.is("highContrast"),
+        reduce_motion: profile.is("reduceMotion"),
+        dyslexia_font: profile.is("dyslexiaFriendlyFont"),
+        text_scale: match profile.text("textScale") {
+            "large" => TextScale::Large,
+            "larger" => TextScale::Larger,
             _ => TextScale::Default,
+        },
+        reply_typeface: match ui_settings_in(settings).reply_typeface {
+            ReplyTypeface::Serif => Typeface::Serif,
+            ReplyTypeface::Sans => Typeface::Sans,
+            ReplyTypeface::Mono => Typeface::Mono,
         },
     }
 }
@@ -104,6 +100,19 @@ pub(crate) fn refresh(cx: &mut App) {
     if cx.look().choices != choices {
         set_look(choices, cx);
     }
+}
+
+/// Makes the text one step larger or smaller, or as large as usual when there is no step.
+pub(crate) fn resize(step: Option<isize>, cx: &mut App) {
+    const SIZES: [&str; 3] = ["default", "large", "larger"];
+    change_profile(
+        |profile| {
+            let now = SIZES.iter().position(|size| profile.text("textScale") == *size).unwrap_or(0);
+            let next = step.map_or(0, |step| now.saturating_add_signed(step).min(SIZES.len() - 1));
+            profile.set("textScale", SIZES[next]);
+        },
+        cx,
+    );
 }
 
 pub(crate) fn follow_settings(cx: &mut App) {

@@ -3,13 +3,19 @@ import sqlWasmUrl from "sql.js/dist/sql-wasm.wasm?url";
 import { decompress } from "fzstd";
 import { strToU8, unzipSync, zipSync } from "fflate";
 
+import { ankiHtmlToText, ankiNoteType, cardSides, gapNumbers, plainSides, type AnkiNoteType, type CardSides } from "./anki-card";
+import { NEVER_DUE } from "./srs";
 import type { Flashcard, FlashcardDeck, FlashcardSrsState } from "./storage";
+
+export { ankiHtmlToText } from "./anki-card";
 
 const FIELD_SEPARATOR = "\x1f";
 const MS_PER_DAY = 86_400_000;
 const MAX_PACKAGE_BYTES = 128 * 1024 * 1024;
 const MAX_COLLECTION_BYTES = 256 * 1024 * 1024;
 const MAX_IMPORTED_CARDS = 50_000;
+/** Letters on all cards of one file. Many cards can be made of one long note. */
+const MAX_IMPORTED_TEXT = 256 * 1024 * 1024;
 const MAX_MEDIA_INDEX_BYTES = 4 * 1024 * 1024;
 const BASIC_MODEL_NAME = "Keating Basic";
 
@@ -35,9 +41,16 @@ export interface AnkiMergeResult {
 	unchanged: number;
 }
 
+/** `queue` of a card that Anki does not ask for until the learner says so. */
+const SUSPENDED = -1;
+
 interface AnkiCardRow {
 	card_id: number;
+	/** The deck and the due date. A card in a filtered deck keeps its own ones as `odid` and `odue`. */
 	did: number;
+	odid: number;
+	odue: number;
+	ord: number;
 	type: number;
 	queue: number;
 	due: number;
@@ -46,6 +59,7 @@ interface AnkiCardRow {
 	reps: number;
 	lapses: number;
 	note_id: number;
+	mid: number;
 	guid: string;
 	tags: string;
 	flds: string;
@@ -68,6 +82,9 @@ function resultRows(db: Database, sql: string): AnkiCardRow[] {
 		return {
 			card_id: asNumber(row.card_id),
 			did: asNumber(row.did),
+			odid: asNumber(row.odid),
+			odue: asNumber(row.odue),
+			ord: asNumber(row.ord),
 			type: asNumber(row.type),
 			queue: asNumber(row.queue),
 			due: asNumber(row.due),
@@ -76,6 +93,7 @@ function resultRows(db: Database, sql: string): AnkiCardRow[] {
 			reps: asNumber(row.reps),
 			lapses: asNumber(row.lapses),
 			note_id: asNumber(row.note_id),
+			mid: asNumber(row.mid),
 			guid: asString(row.guid),
 			tags: asString(row.tags),
 			flds: asString(row.flds),
@@ -84,59 +102,9 @@ function resultRows(db: Database, sql: string): AnkiCardRow[] {
 	});
 }
 
-function decodeHtmlEntities(value: string): string {
-	if (typeof document !== "undefined") {
-		const textarea = document.createElement("textarea");
-		textarea.innerHTML = value;
-		return textarea.value;
-	}
-	const named: Record<string, string> = {
-		amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ",
-	};
-	return value.replace(/&(#x[\da-f]+|#\d+|[a-z]+);/gi, (match, entity: string) => {
-		if (entity[0] !== "#") return named[entity.toLowerCase()] ?? match;
-		const radix = entity[1]?.toLowerCase() === "x" ? 16 : 10;
-		const digits = radix === 16 ? entity.slice(2) : entity.slice(1);
-		const codePoint = Number.parseInt(digits, radix);
-		return Number.isFinite(codePoint) ? String.fromCodePoint(codePoint) : match;
-	});
-}
-
-export function ankiHtmlToText(value: string): string {
-	const withMediaLabels = value
-		.replace(/\[sound:[^\]]+\]/gi, "")
-		.replace(/<img\b[^>]*\balt=(?:"([^"]*)"|'([^']*)')[^>]*>/gi, (_match, doubleQuoted: string, singleQuoted: string) => doubleQuoted || singleQuoted || "")
-		.replace(/<(?:br|hr)\s*\/?>/gi, "\n")
-		.replace(/<\/(?:div|p|li|tr|h[1-6])>/gi, "\n")
-		.replace(/<[^>]+>/g, "");
-	return decodeHtmlEntities(withMediaLabels)
-		.replace(/\r/g, "")
-		.replace(/[ \t]+\n/g, "\n")
-		.replace(/\n{3,}/g, "\n\n")
-		.trim();
-}
-
-function renderClozeFront(value: string): string {
-	return value.replace(/{{c\d+::(.*?)(?:::(.*?))?}}/gi, (_match, _answer: string, hint?: string) => hint ? `[${hint}]` : "[…]");
-}
-
-function renderClozeBack(value: string): string {
-	return value.replace(/{{c\d+::(.*?)(?:::(.*?))?}}/gi, (_match, answer: string) => answer);
-}
-
-function cardText(fields: string[]): { front: string; back: string } {
-	const first = fields[0] ?? "";
-	const hasCloze = /{{c\d+::/i.test(first);
-	if (hasCloze) {
-		const front = ankiHtmlToText(renderClozeFront(first));
-		const expanded = ankiHtmlToText(renderClozeBack(first));
-		const extra = fields.slice(1).map(ankiHtmlToText).filter(Boolean).join("\n\n");
-		return { front, back: extra ? `${expanded}\n\n${extra}` : expanded };
-	}
-	return {
-		front: ankiHtmlToText(first),
-		back: fields.slice(1).map(ankiHtmlToText).filter(Boolean).join("\n\n"),
-	};
+/** Anki reads its fields as HTML. */
+function textToAnkiHtml(value: string): string {
+	return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\r?\n/g, "<br>");
 }
 
 function safeDeckName(value: unknown, deckId: number): string {
@@ -150,15 +118,12 @@ function slugify(value: string): string {
 }
 
 function importedDueAt(row: AnkiCardRow, collectionCreatedSeconds: number, now: number): number {
-	if (row.queue === 1 || row.queue === 3) {
-		const scheduled = row.due * 1000;
-		return scheduled > 0 ? scheduled : now;
-	}
-	if (row.queue === 2 || row.type === 2) {
-		const scheduled = collectionCreatedSeconds * 1000 + Math.max(0, row.due) * MS_PER_DAY;
-		return scheduled > 0 ? scheduled : now + Math.max(0, row.ivl) * MS_PER_DAY;
-	}
-	return now;
+	if (row.queue === SUSPENDED) return NEVER_DUE;
+	if (row.type === 0) return now;
+	const due = row.odid ? row.odue : row.due;
+	// The steps of a card that is being learned are moments, within one day. Everything else is a day of the collection.
+	const seconds = due > 1_000_000_000 ? due : collectionCreatedSeconds + due * 86_400;
+	return Math.min(Math.max(0, seconds * 1000), NEVER_DUE);
 }
 
 function importedSrs(row: AnkiCardRow, collectionCreatedSeconds: number, now: number): FlashcardSrsState {
@@ -180,6 +145,57 @@ function parseJsonRecord(value: string): Record<string, unknown> {
 	} catch {
 		return {};
 	}
+}
+
+/** Counts the text that comes out of a file, and refuses one that was made to fill the memory. */
+function countedSides(): (sides: CardSides | null) => CardSides | null {
+	let room = MAX_IMPORTED_TEXT;
+	return (sides) => {
+		room -= sides ? sides.front.length + sides.back.length : 0;
+		if (room < 0) throw new Error("The cards in this file are too large to import safely.");
+		return sides;
+	};
+}
+
+/** The question and the answer of a template, which are the first two texts of a protobuf message. */
+function templateTexts(message: Uint8Array): { question: string; answer: string } {
+	const texts = ["", ""];
+	let at = 0;
+	for (let tag = message[at++]; tag === 0x0a || tag === 0x12; tag = message[at++]) {
+		let length = 0;
+		let byte = 0x80;
+		for (let shift = 0; byte >= 0x80 && shift < 35; shift += 7) {
+			byte = message[at++] ?? 0;
+			length += (byte & 0x7f) * 2 ** shift;
+		}
+		texts[tag === 0x0a ? 0 : 1] = new TextDecoder().decode(message.subarray(at, at + length));
+		at += length;
+	}
+	return { question: texts[0], answer: texts[1] };
+}
+
+/** The note types by number. Anki kept them as JSON in one cell, and now keeps them in tables of their own. */
+function readNoteTypes(db: Database, models: string, hasTables: boolean): Map<number, AnkiNoteType> {
+	const found = new Map<number, { names: string[]; templates: { question: string; answer: string }[] }>();
+	const at = (id: number) => {
+		if (!found.has(id)) found.set(id, { names: [], templates: [] });
+		return found.get(id)!;
+	};
+	if (hasTables) {
+		db.each("SELECT ntid, name FROM fields ORDER BY ntid, ord", (row) => at(asNumber(row.ntid)).names.push(asString(row.name)), () => {});
+		db.each("SELECT ntid, config FROM templates ORDER BY ntid, ord", (row) => {
+			at(asNumber(row.ntid)).templates.push(templateTexts(row.config instanceof Uint8Array ? row.config : new Uint8Array()));
+		}, () => {});
+	} else {
+		type Part = Partial<Record<"ord" | "name" | "qfmt" | "afmt", SqlValue>> | null;
+		const inOrder = (list: unknown): Part[] => Array.isArray(list) ? [...list].sort((left: Part, right: Part) => asNumber(left?.ord) - asNumber(right?.ord)) : [];
+		for (const [id, model] of Object.entries(parseJsonRecord(models))) {
+			const { flds, tmpls } = (model ?? {}) as { flds?: unknown; tmpls?: unknown };
+			at(Number(id)).names.push(...inOrder(flds).map((field) => asString(field?.name)));
+			at(Number(id)).templates.push(...inOrder(tmpls).map((template) => ({ question: asString(template?.qfmt), answer: asString(template?.afmt) })));
+		}
+	}
+	return new Map(Array.from(found, ([id, { names, templates }]) => [id, ankiNoteType(names, templates)]));
 }
 
 function mediaCount(bytes: Uint8Array | undefined): number {
@@ -213,17 +229,20 @@ export async function parseAnkiPackage(bytes: Uint8Array, now: number = Date.now
 	const SQL = await getSql();
 	const db = new SQL.Database(collection);
 	try {
-		const tables = db.exec("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('col', 'notes', 'cards')")[0]?.values.flat() ?? [];
+		const tables = db.exec("SELECT name FROM sqlite_master WHERE type='table'")[0]?.values.flat() ?? [];
 		if (!tables.includes("col") || !tables.includes("notes") || !tables.includes("cards")) {
 			throw new Error("This package does not contain a compatible Anki collection.");
 		}
-		const col = db.exec("SELECT crt, decks FROM col LIMIT 1")[0]?.values[0];
+		const col = db.exec("SELECT crt, decks, models FROM col LIMIT 1")[0]?.values[0];
 		if (!col) throw new Error("The Anki collection metadata is missing.");
 		const collectionCreatedSeconds = asNumber(col[0], Math.floor(now / 1000 / 86_400) * 86_400);
-		const deckMetadata = parseJsonRecord(asString(col[1]));
+		const deckMetadata = tables.includes("decks")
+			? Object.fromEntries((db.exec("SELECT id, name FROM decks")[0]?.values ?? []).map(([id, name]) => [id, { name: asString(name).replaceAll(FIELD_SEPARATOR, "::") }]))
+			: parseJsonRecord(asString(col[1]));
+		const noteTypes = readNoteTypes(db, asString(col[2]), tables.includes("fields") && tables.includes("templates"));
 		const rows = resultRows(db, `
-			SELECT c.id AS card_id, c.did, c.type, c.queue, c.due, c.ivl, c.factor, c.reps, c.lapses,
-				n.id AS note_id, n.guid, n.tags, n.flds, n.mod AS note_mod
+			SELECT c.id AS card_id, c.did, c.odid, c.odue, c.ord, c.type, c.queue, c.due, c.ivl, c.factor, c.reps, c.lapses,
+				n.id AS note_id, n.mid, n.guid, n.tags, n.flds, n.mod AS note_mod
 			FROM cards c JOIN notes n ON n.id = c.nid
 			ORDER BY c.did, c.id
 			LIMIT ${MAX_IMPORTED_CARDS + 1}
@@ -233,27 +252,40 @@ export async function parseAnkiPackage(bytes: Uint8Array, now: number = Date.now
 		const warnings: string[] = [];
 		const grouped = new Map<number, Flashcard[]>();
 		let skipped = 0;
-		for (const row of rows) {
-			const text = cardText(row.flds.split(FIELD_SEPARATOR));
-			if (!text.front || !text.back) {
+		let suspended = 0;
+		const counted = countedSides();
+		const sides = rows.map((row) => {
+			const type = noteTypes.get(row.mid);
+			const fields = row.flds.split(FIELD_SEPARATOR);
+			return counted(type ? cardSides(fields, type, row.ord) : plainSides(fields, row.ord + 1));
+		});
+		const readableNotes = new Set(rows.filter((_row, index) => sides[index]).map((row) => row.note_id));
+		for (const [index, row] of rows.entries()) {
+			// A note whose cards show only sounds or pictures still comes along once, with the words of its fields.
+			const text = sides[index] ?? (readableNotes.has(row.note_id) ? null : plainSides(row.flds.split(FIELD_SEPARATOR), row.ord + 1));
+			if (!text) {
 				skipped += 1;
 				continue;
 			}
+			readableNotes.add(row.note_id);
+			if (row.queue === SUSPENDED) suspended += 1;
+			const deckId = row.odid || row.did;
 			const card: Flashcard = {
 				id: `anki-card-${row.card_id}`,
 				front: text.front,
 				back: text.back,
 				tags: row.tags.trim().split(/\s+/).filter(Boolean),
-				anki: { noteGuid: row.guid, noteId: row.note_id, cardId: row.card_id, deckId: row.did },
+				anki: { noteGuid: row.guid, noteId: row.note_id, cardId: row.card_id, deckId },
 				srs: importedSrs(row, collectionCreatedSeconds, now),
 				createdAt: row.note_mod > 0 ? row.note_mod * 1000 : now,
 				updatedAt: row.note_mod > 0 ? row.note_mod * 1000 : now,
 			};
-			const cards = grouped.get(row.did) ?? [];
+			const cards = grouped.get(deckId) ?? [];
 			cards.push(card);
-			grouped.set(row.did, cards);
+			grouped.set(deckId, cards);
 		}
-		if (skipped > 0) warnings.push(`${skipped.toLocaleString()} card${skipped === 1 ? " was" : "s were"} skipped because a front or back was empty.`);
+		if (skipped > 0) warnings.push(`${skipped.toLocaleString()} card${skipped === 1 ? " was" : "s were"} skipped because a front or back has no text.`);
+		if (suspended > 0) warnings.push(`${suspended.toLocaleString()} card${suspended === 1 ? " is suspended in Anki. It was" : "s are suspended in Anki. They were"} imported, but ${suspended === 1 ? "is" : "are"} not due.`);
 		const importedMedia = mediaCount(extracted.media);
 		if (importedMedia > 0 || collectionFormat === "collection.anki21b") {
 			warnings.push("Card media and template styling were not imported; Keating keeps the review text safe and local.");
@@ -305,14 +337,30 @@ function exportModel(modelId: number, nowSeconds: number): Record<string, unknow
 		id: modelId, name: BASIC_MODEL_NAME, type: 0, mod: nowSeconds, usn: -1, sortf: 0, did: null,
 		tmpls: [{ name: "Card 1", ord: 0, qfmt: "{{Front}}", afmt: "{{FrontSide}}<hr id=answer>{{Back}}", bqfmt: "", bafmt: "", did: null }],
 		flds: ["Front", "Back"].map((name, ord) => ({ name, ord, sticky: false, rtl: false, font: "Arial", size: 20, description: "", plainText: false, collapsed: false, excludeFromSearch: false })),
-		css: ".card { font-family: Arial; font-size: 20px; text-align: left; color: black; background-color: white; }",
+		css: ".card { font-family: Arial; font-size: 20px; text-align: left; white-space: pre-wrap; color: black; background-color: white; }",
 		latexPre: "", latexPost: "", latexsvg: false, req: [[0, "all", [0]]],
 	};
 }
 
 function exportDeck(deckId: number, title: string, nowSeconds: number): Record<string, unknown> {
-	return { id: deckId, name: title, mod: nowSeconds, usn: -1, desc: "Exported from Keating", dyn: 0, collapsed: false, browserCollapsed: false, conf: 1, extendNew: 0, extendRev: 0 };
+	return {
+		id: deckId, name: title, mod: nowSeconds, usn: -1, desc: "Exported from Keating", dyn: 0, collapsed: false, browserCollapsed: false, conf: 1, extendNew: 0, extendRev: 0,
+		newToday: [0, 0], revToday: [0, 0], lrnToday: [0, 0], timeToday: [0, 0],
+	};
 }
+
+/** Anki's own choices for a new deck. Its import wants all of them. */
+function exportDeckOptions(nowSeconds: number): Record<string, unknown> {
+	return {
+		id: 1, name: "Default", mod: nowSeconds, usn: -1, maxTaken: 60, autoplay: true, timer: 0, replayq: true, dyn: false,
+		new: { bury: false, delays: [1, 10], initialFactor: 2500, ints: [1, 4, 0], order: 1, perDay: 20 },
+		rev: { bury: false, ease4: 1.3, ivlFct: 1, maxIvl: 36500, perDay: 200, hardFactor: 1.2 },
+		lapse: { delays: [10], leechAction: 1, leechFails: 8, minInt: 1, mult: 0 },
+	};
+}
+
+/** A day in Anki begins at four in the morning by the learner's clock. */
+const ANKI_DAY_START = 4 * 3_600_000;
 
 const SCHEMA_SQL = `
 CREATE TABLE col (id integer primary key, crt integer not null, mod integer not null, scm integer not null, ver integer not null, dty integer not null, usn integer not null, ls integer not null, conf text not null, models text not null, decks text not null, dconf text not null, tags text not null);
@@ -323,7 +371,7 @@ CREATE TABLE graves (usn integer not null, oid integer not null, type integer no
 CREATE INDEX ix_notes_usn ON notes (usn); CREATE INDEX ix_cards_usn ON cards (usn); CREATE INDEX ix_cards_nid ON cards (nid); CREATE INDEX ix_cards_sched ON cards (did, queue, due); CREATE INDEX ix_revlog_cid ON revlog (cid); CREATE INDEX ix_notes_csum ON notes (csum);
 `;
 
-export async function buildAnkiPackage(decks: FlashcardDeck[], now: number = Date.now()): Promise<Uint8Array> {
+export async function buildAnkiPackage(decks: FlashcardDeck[], now: number = Date.now(), minutesWest: number = new Date(now).getTimezoneOffset()): Promise<Uint8Array> {
 	if (decks.length === 0 || decks.every((deck) => deck.cards.length === 0)) throw new Error("There are no flashcards to export.");
 	const totalCards = decks.reduce((sum, deck) => sum + deck.cards.length, 0);
 	if (totalCards > MAX_IMPORTED_CARDS) throw new Error(`Anki exports are limited to ${MAX_IMPORTED_CARDS.toLocaleString()} cards.`);
@@ -332,10 +380,13 @@ export async function buildAnkiPackage(decks: FlashcardDeck[], now: number = Dat
 	try {
 		db.run(SCHEMA_SQL);
 		const nowSeconds = Math.floor(now / 1000);
-		const collectionCreatedSeconds = Math.floor(nowSeconds / 86_400) * 86_400;
+		const dayStart = ANKI_DAY_START + minutesWest * 60_000;
+		const ankiDay = (moment: number) => Math.floor((moment - dayStart) / MS_PER_DAY);
+		const today = ankiDay(now);
 		const usedDeckIds = new Set<number>();
 		const usedCardIds = new Set<number>();
 		const usedNoteIds = new Set<number>();
+		const usedGuids = new Set<string>();
 		const modelId = 1_000_000_000_000 + fnvChecksum("keating-basic-model");
 		const deckIds = new Map(decks.map((deck) => {
 			const sourceId = deck.anki?.deckId;
@@ -350,8 +401,9 @@ export async function buildAnkiPackage(decks: FlashcardDeck[], now: number = Dat
 			const id = deckIds.get(deck.id)!;
 			return [id, exportDeck(id, deck.title, nowSeconds)];
 		}));
-		const dconf = { 1: { id: 1, name: "Default", mod: nowSeconds, usn: -1, maxTaken: 60, autoplay: true, timer: 0, replayq: true, dyn: false } };
-		db.run("INSERT INTO col VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [1, collectionCreatedSeconds, now, now, 18, 0, -1, 0, "{}", JSON.stringify(models), JSON.stringify(ankiDecks), JSON.stringify(dconf), "{}"]);
+		const conf = { schedVer: 2, sched2021: true, creationOffset: minutesWest };
+		// Anki brings a file of version 11 up to date itself. A newer version would need tables that are not here.
+		db.run("INSERT INTO col VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [1, (today * MS_PER_DAY + dayStart) / 1000, now, now, 11, 0, -1, 0, JSON.stringify(conf), JSON.stringify(models), JSON.stringify(ankiDecks), JSON.stringify({ 1: exportDeckOptions(nowSeconds) }), "{}"]);
 
 		const noteStatement = db.prepare("INSERT INTO notes VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
 		const cardStatement = db.prepare("INSERT INTO cards VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
@@ -371,10 +423,16 @@ export async function buildAnkiPackage(decks: FlashcardDeck[], now: number = Dat
 				usedCardIds.add(cid);
 				const mod = Math.floor((card.updatedAt || now) / 1000);
 				const tags = card.tags?.length ? ` ${card.tags.join(" ")} ` : "";
-				noteStatement.run([nid, card.anki?.noteGuid || `keating-${card.id}`, modelId, mod, -1, tags, `${card.front}${FIELD_SEPARATOR}${card.back}`, card.front, fnvChecksum(card.front), 0, ""]);
-				const isNew = card.srs.reps === 0;
-				const due = isNew ? cardIndex : Math.max(0, Math.round((card.srs.dueAt - collectionCreatedSeconds * 1000) / MS_PER_DAY));
-				cardStatement.run([cid, nid, did, 0, mod, -1, isNew ? 0 : 2, isNew ? 0 : 2, due, Math.max(0, Math.round(card.srs.intervalDays)), Math.max(1300, Math.round(card.srs.ease * 1000)), Math.max(0, card.srs.reps), Math.max(0, card.srs.lapses), 0, 0, 0, 0, ""]);
+				// Anki takes two notes with one guid for the same note. An imported note can have more than one card.
+				const sourceGuid = card.anki?.noteGuid;
+				const guid = sourceGuid && !usedGuids.has(sourceGuid) ? sourceGuid : `keating-${card.id}`;
+				usedGuids.add(guid);
+				const fields = [card.front, card.back].map(textToAnkiHtml).join(FIELD_SEPARATOR);
+				noteStatement.run([nid, guid, modelId, mod, -1, tags, fields, card.front, fnvChecksum(card.front), 0, ""]);
+				const type = card.srs.reps === 0 ? 0 : 2;
+				const isSuspended = card.srs.dueAt >= NEVER_DUE;
+				const due = type === 0 ? cardIndex : isSuspended ? 0 : ankiDay(card.srs.dueAt) - today;
+				cardStatement.run([cid, nid, did, 0, mod, -1, type, isSuspended ? SUSPENDED : type, due, Math.max(0, Math.round(card.srs.intervalDays)), Math.max(1300, Math.round(card.srs.ease * 1000)), Math.max(0, card.srs.reps), Math.max(0, card.srs.lapses), 0, 0, 0, 0, ""]);
 				cardIndex += 1;
 			}
 		}
@@ -386,8 +444,12 @@ export async function buildAnkiPackage(decks: FlashcardDeck[], now: number = Dat
 	}
 }
 
-/** When a schedule was last set by a review. An imported one only says when the card is due again; a card never studied has none. */
+/**
+ * When a schedule was last set by a review. An imported one only says when the card is due again; a card never studied has none.
+ * A suspended card comes before all of these: it takes nothing from a card that is asked for, and is asked for again when Anki says so.
+ */
 function scheduledAt({ lastReviewedAt, reps, dueAt, intervalDays }: FlashcardSrsState): number {
+	if (dueAt >= NEVER_DUE) return -1;
 	return lastReviewedAt || (reps > 0 ? dueAt - intervalDays * MS_PER_DAY : 0);
 }
 
@@ -434,7 +496,8 @@ function parseDelimitedRows(text: string, delimiter: string): string[][] {
 	let quoted = false;
 	for (let index = 0; index < text.length; index += 1) {
 		const char = text[index];
-		if (char === '"') {
+		// A quote inside a field that has begun without one is a letter like any other.
+		if (char === '"' && (quoted || !field.trim())) {
 			if (quoted && text[index + 1] === '"') { field += '"'; index += 1; }
 			else quoted = !quoted;
 		} else if (char === delimiter && !quoted) {
@@ -451,38 +514,92 @@ function parseDelimitedRows(text: string, delimiter: string): string[][] {
 	return rows;
 }
 
-export function parseAnkiText(text: string, filename: string, now: number = Date.now()): AnkiImportResult {
-	const delimiter = filename.toLowerCase().endsWith(".csv") ? "," : "\t";
-	const rows = parseDelimitedRows(text.replace(/^\uFEFF/, ""), delimiter);
-	if (rows.length === 0) throw new Error("This text export has no cards.");
-	const header = rows[0].map((cell) => cell.trim().toLowerCase());
-	const hasHeader = header.includes("front") && header.includes("back");
-	const frontIndex = hasHeader ? header.indexOf("front") : 0;
-	const backIndex = hasHeader ? header.indexOf("back") : 1;
-	const tagsIndex = hasHeader ? header.indexOf("tags") : 2;
-	const sourceRows = hasHeader ? rows.slice(1) : rows;
-	const cards = sourceRows.slice(0, MAX_IMPORTED_CARDS).flatMap((row, index): Flashcard[] => {
-		const front = ankiHtmlToText(row[frontIndex] ?? "");
-		const back = ankiHtmlToText(row[backIndex] ?? "");
-		if (!front || !back) return [];
-		return [{
-			id: `anki-text-${fnvChecksum(`${front}\n${back}`)}`,
-			front,
-			back,
-			tags: (row[tagsIndex] ?? "").split(/[ ,]+/).filter(Boolean),
-			srs: { ease: 2.5, intervalDays: 0, reps: 0, lapses: 0, dueAt: now, lastReviewedAt: 0, lastRating: null },
-			createdAt: now + index,
-			updatedAt: now + index,
-		}];
-	});
-	if (cards.length === 0) throw new Error("No cards with both a front and back were found.");
-	const title = filename.replace(/\.(csv|tsv|txt)$/i, "").trim() || "Imported cards";
-	const deck: FlashcardDeck = { id: `anki-text-deck-${fnvChecksum(title)}`, topic: title, slug: `anki-${slugify(title)}`, title, description: `Imported from ${filename}`, cards, createdAt: now, updatedAt: now };
-	const skipped = sourceRows.length - cards.length;
-	return { decks: [deck], cardCount: cards.length, mediaCount: 0, warnings: skipped > 0 ? [`${skipped} row${skipped === 1 ? " was" : "s were"} skipped because a front or back was empty.`] : [], collectionFormat: "text" };
+const SEPARATORS: Record<string, string> = { tab: "\t", comma: ",", semicolon: ";", space: " ", pipe: "|", colon: ":" };
+const FILE_NOTE = /^#(separator|html|tags|columns|notetype|deck|if matches|match scope|(?:guid|notetype|deck|tags) column):(.*)(?:\r?\n|$)/i;
+
+/** What the first lines of a text file from Anki say about its rows, by name, and the rows. */
+function readFileNotes(text: string): { notes: Map<string, string>; rest: string } {
+	const notes = new Map<string, string>();
+	let rest = text;
+	for (let line = FILE_NOTE.exec(rest); line; line = FILE_NOTE.exec(rest)) {
+		notes.set(line[1].toLowerCase(), line[2]);
+		rest = rest.slice(line[0].length);
+	}
+	return { notes, rest };
 }
 
+export function parseAnkiText(text: string, filename: string, now: number = Date.now()): AnkiImportResult {
+	const { notes, rest } = readFileNotes(text.replace(/^\uFEFF/, ""));
+	const separator = notes.get("separator") ?? (filename.toLowerCase().endsWith(".csv") ? "comma" : "tab");
+	const delimiter = SEPARATORS[separator.trim().toLowerCase()] ?? separator[0] ?? "\t";
+	const rows = parseDelimitedRows(rest, delimiter);
+	if (rows.length === 0) throw new Error("This text export has no cards.");
+	const listed = notes.get("columns")?.split(delimiter);
+	const names = (listed ?? rows[0]).map((cell) => cell.trim().replace(/^#/, "").toLowerCase());
+	const hasNames = names.includes("front") && names.includes("back");
+	const sourceRows = hasNames && !listed ? rows.slice(1) : rows;
+	const column = (name: string) => Number.parseInt(notes.get(`${name} column`) ?? "", 10) - 1;
+	const special = ["guid", "notetype", "deck", "tags"].map(column);
+	const readRow = (row: string[]): { fields: string[]; tags?: string } => {
+		const tags = row[column("tags")];
+		if (hasNames) return { fields: [row[names.indexOf("front")] ?? "", row[names.indexOf("back")] ?? ""], tags: tags ?? row[names.indexOf("tags")] };
+		const cells = row.filter((_cell, index) => !special.includes(index));
+		if (notes.has("tags column") || notes.has("notetype column")) return { fields: cells, tags };
+		return { fields: cells.slice(0, 2), tags: cells[2] };
+	};
+	const isPlain = notes.get("html")?.trim().toLowerCase() === "false";
+	const toText = isPlain ? (cell: string) => cell.replace(/\r\n?/g, "\n").trim() : ankiHtmlToText;
+	const counted = countedSides();
+	const fileTitle = filename.replace(/\.(csv|tsv|txt)$/i, "").trim() || "Imported cards";
+	const grouped = new Map<string, Flashcard[]>();
+	let skipped = Math.max(0, sourceRows.length - MAX_IMPORTED_CARDS);
+	for (const [index, row] of sourceRows.slice(0, MAX_IMPORTED_CARDS).entries()) {
+		const { fields, tags } = readRow(row);
+		const gaps = gapNumbers(fields[0] ?? "");
+		const cards = (gaps.length ? gaps : [0]).flatMap((gap): Flashcard[] => {
+			const sides = counted(plainSides(fields, gap, toText));
+			return sides ? [{
+				id: `anki-text-${fnvChecksum(`${sides.front}\n${sides.back}`)}`,
+				...sides,
+				tags: `${notes.get("tags") ?? ""} ${tags ?? ""}`.split(/[ ,]+/).filter(Boolean),
+				srs: { ease: 2.5, intervalDays: 0, reps: 0, lapses: 0, dueAt: now, lastReviewedAt: 0, lastRating: null },
+				createdAt: now + index,
+				updatedAt: now + index,
+			}] : [];
+		});
+		if (cards.length === 0) {
+			skipped += 1;
+			continue;
+		}
+		const title = row[column("deck")]?.trim() || notes.get("deck")?.trim() || fileTitle;
+		grouped.set(title, grouped.get(title) ?? []);
+		grouped.get(title)!.push(...cards);
+	}
+	if (grouped.size === 0) throw new Error("No cards with both a front and back were found.");
+	const decks = [...grouped].map(([title, cards]): FlashcardDeck => ({
+		id: `anki-text-deck-${fnvChecksum(title)}`,
+		topic: title.split("::").at(-1) || title,
+		slug: title === fileTitle ? `anki-${slugify(title)}` : `anki-${slugify(title)}-${fnvChecksum(title)}`,
+		title,
+		description: `Imported from ${filename}`,
+		cards,
+		createdAt: now,
+		updatedAt: now,
+	}));
+	return {
+		decks,
+		cardCount: decks.reduce((sum, deck) => sum + deck.cards.length, 0),
+		mediaCount: 0,
+		warnings: skipped > 0 ? [`${skipped} row${skipped === 1 ? " was" : "s were"} skipped because a front or back has no text.`] : [],
+		collectionFormat: "text",
+	};
+}
+
+/** All cards as text that Anki reads: its first lines say where the tags and the decks are. A line with "#" is a note to Anki, and names the columns in a spreadsheet. */
 export function buildAnkiTsv(decks: FlashcardDeck[]): string {
-	const escape = (value: string) => value.replace(/\t/g, " ").replace(/\r?\n/g, "<br>");
-	return ["Front\tBack\tTags\tDeck", ...decks.flatMap((deck) => deck.cards.map((card) => [escape(card.front), escape(card.back), escape((card.tags ?? []).join(" ")), escape(deck.title)].join("\t")))].join("\n");
+	const cell = (value: string) => /^#|["\t\r\n]/.test(value) ? `"${value.replace(/\r\n?/g, "\n").replaceAll('"', '""')}"` : value;
+	return [
+		"#separator:tab", "#html:false", "#tags column:3", "#deck column:4", "#Front\tBack\tTags\tDeck",
+		...decks.flatMap((deck) => deck.cards.map((card) => [card.front, card.back, (card.tags ?? []).join(" "), deck.title].map(cell).join("\t"))),
+	].join("\n");
 }

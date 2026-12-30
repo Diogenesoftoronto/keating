@@ -2,6 +2,7 @@
 //! `packages/learner-contracts/src/ui.ts`. A document that breaks one rule is no
 //! document, because whoever draws it relies on all of them.
 
+pub mod chart;
 pub mod citation;
 pub mod diagram;
 pub mod expression;

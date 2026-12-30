@@ -3,7 +3,8 @@
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, ElementId, FocusHandle, IntoElement, KeyDownEvent, RenderOnce, Role, SharedString, Window,
+    AnyElement, App, ElementId, FocusHandle, IntoElement, KeyDownEvent, RenderOnce, Role, ScrollHandle, SharedString,
+    Window,
     base::{self, PopoverState, Selectable},
     div,
     prelude::*,
@@ -91,7 +92,10 @@ pub struct Menu<T: Selectable + IntoElement + 'static> {
     trigger: T,
     entries: Vec<Entry>,
     opens_left: bool,
+    on_open: Option<OnOpen>,
 }
+
+type OnOpen = Box<dyn Fn(&mut App)>;
 
 pub fn menu<T: Selectable + IntoElement + 'static>(
     id: impl Into<SharedString>,
@@ -99,13 +103,20 @@ pub fn menu<T: Selectable + IntoElement + 'static>(
     trigger: T,
     entries: impl IntoIterator<Item = Entry>,
 ) -> Menu<T> {
-    Menu { id: id.into(), label: label.into(), trigger, entries: entries.into_iter().collect(), opens_left: false }
+    let entries = entries.into_iter().collect();
+    Menu { id: id.into(), label: label.into(), trigger, entries, opens_left: false, on_open: None }
 }
 
 impl<T: Selectable + IntoElement + 'static> Menu<T> {
     /// Lines the menu up with the button's left edge instead of its right one.
     pub fn to_the_right(mut self) -> Self {
         self.opens_left = true;
+        self
+    }
+
+    /// What happens whenever the menu is opened, for example to look for newer entries.
+    pub fn on_open(mut self, act: impl Fn(&mut App) + 'static) -> Self {
+        self.on_open = Some(Box::new(act));
         self
     }
 }
@@ -118,17 +129,33 @@ impl<T: Selectable + IntoElement + 'static> RenderOnce for Menu<T> {
         });
         places.update(cx, |places, cx| places.resize_with(count, || cx.focus_handle()));
         let places = Rc::new(places.read(cx).clone());
-        let (entries, label, first) = (Rc::new(self.entries), self.label, places.clone());
+        let scroll = window
+            .use_keyed_state(ElementId::Name(format!("{} scroll", self.id).into()), cx, |_, _| ScrollHandle::new())
+            .read(cx)
+            .clone();
+        // The keyboard begins at the alternative that holds now.
+        let items = self.entries.iter().enumerate().filter_map(|(row, entry)| match entry {
+            Entry::Item(item) => Some((row, item.is_chosen)),
+            Entry::Line => None,
+        });
+        let start = items.enumerate().find(|(_, (_, is_chosen))| *is_chosen).map(|(place, (row, _))| (place, row));
+        let (start, start_row) = start.unwrap_or_default();
+        let (entries, label, first) = (Rc::new(self.entries), self.label, places.get(start).cloned());
+        let scrolled = scroll.clone();
         base::Popover::new(self.id)
             .anchor(if self.opens_left { gpui::Anchor::TopLeft } else { gpui::Anchor::TopRight })
             .offset(px(4.0))
             .trigger(self.trigger)
             .on_open_change(move |is_open, window, cx| {
-                if *is_open && let Some(first) = first.first().cloned() {
+                if *is_open && let Some(act) = &self.on_open {
+                    act(cx);
+                }
+                if *is_open && let Some(first) = first.clone() {
+                    scrolled.scroll_to_item(start_row);
                     window.defer(cx, move |window, cx| window.focus(&first, cx));
                 }
             })
-            .content(move |_, _, cx| list(&label, &entries, &places, cx))
+            .content(move |_, _, cx| list(&label, &entries, &places, &scroll, cx))
     }
 }
 
@@ -136,6 +163,7 @@ fn list(
     label: &SharedString,
     entries: &[Entry],
     places: &Rc<Vec<FocusHandle>>,
+    scroll: &ScrollHandle,
     cx: &mut Context<PopoverState>,
 ) -> AnyElement {
     let of = cx.colours();
@@ -151,11 +179,20 @@ fn list(
             }
         })
         .collect();
-    let places = places.clone();
+    let (places, scroll) = (places.clone(), scroll.clone());
+    // The row of each item among all the rows, and its first letter.
+    let items = entries.iter().enumerate().filter_map(|(row, entry)| match entry {
+        Entry::Item(item) => Some((row, item.label.chars().next().map(|first| first.to_lowercase().to_string()))),
+        Entry::Line => None,
+    });
+    let items: Vec<_> = items.collect();
     named("menu", Role::Menu, label.clone())
         .flex()
         .flex_col()
         .min_w(rem(8.6538))
+        .max_h(rem(15.0))
+        .overflow_y_scroll()
+        .track_scroll(&scroll)
         .p(px(2.0))
         .border(px(1.5))
         .border_color(of.line_strong)
@@ -171,9 +208,18 @@ fn list(
                 "up" => now.map_or(count - 1, |now| (now + count - 1) % count),
                 "home" => 0,
                 "end" => count - 1,
-                _ => return,
+                // A letter leads to the next item that begins with it.
+                letter => {
+                    let after = now.map_or(0, |now| now + 1);
+                    let begins = |place: &usize| items[*place].1.as_deref() == Some(letter);
+                    match (after..count).chain(0..after.min(count)).find(begins) {
+                        Some(next) if !event.keystroke.modifiers.modified() => next,
+                        _ => return,
+                    }
+                }
             };
             cx.stop_propagation();
+            scroll.scroll_to_item(items[next].0);
             window.focus(&places[next], cx);
         })
         .children(rows)

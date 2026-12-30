@@ -170,6 +170,20 @@ impl CardState {
     }
 }
 
+/// What a review says about how well the learner remembers: a score, and how
+/// much it counts. That is more after a longer pause, which is the one before
+/// this review; reviews that were saved without it count least.
+pub fn evidence(rating: Rating, previous_interval_days: f64) -> (f64, f64) {
+    let score = match rating {
+        Rating::Again => 0.05,
+        // Remembered with difficulty, and not forgotten.
+        Rating::Hard => 0.45,
+        Rating::Good => 0.75,
+        Rating::Easy => 0.9,
+    };
+    (score, 0.3 + (previous_interval_days.max(0.0) / 21.0).min(0.7))
+}
+
 /// When a card comes back, from a stored review.
 pub fn due_after_review(created_at: &str, rating: Rating, interval_days: f64) -> Result<String, &'static str> {
     millis(created_at)?;

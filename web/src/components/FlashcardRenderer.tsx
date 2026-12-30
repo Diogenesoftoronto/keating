@@ -10,6 +10,7 @@ import {
 	formatDueIn,
 	getDeckStats,
 	initialSrsState,
+	NEVER_DUE,
 	type Flashcard,
 	type FlashcardDeck,
 	type SrsRating,
@@ -989,6 +990,7 @@ export function FlashcardRenderer({
 	}
 
 	const nextIntervals = computeNextIntervals(current.srs);
+	const comesBack = nextReviewLabel(current.srs);
 	const plain = isPlainText(current);
 	const previewGrade = drag.previewGrade;
 	const exitClass = exiting
@@ -1028,7 +1030,7 @@ export function FlashcardRenderer({
 			<details><summary>Card details &amp; appearance</summary>
 				<FlashcardTimer timer={autoReveal} disabled={Boolean(exiting)}/>
 				<p>{current.tags?.join(" · ")} · Reps {current.srs.reps} · Ease {current.srs.ease.toFixed(2)} · Lapses {current.srs.lapses}</p>
-				{current.srs.reps > 0 && <p>Next {formatDueIn(current.srs.dueAt)}</p>}
+				{comesBack && <p>{comesBack}</p>}
 				<p>{score} points · {streak} combo</p>
 				<button onClick={()=>setArena(true)}>Open practice arena</button>
 			</details>
@@ -1232,9 +1234,7 @@ export function FlashcardRenderer({
 						{current.srs.lapses > 0 ? (
 							<><span aria-hidden>·</span><span className={css({ color: "var(--destructive)" })}>Lapses {current.srs.lapses}</span></>
 						) : null}
-						{current.srs.dueAt > 0 && current.srs.reps > 0 ? (
-							<><span aria-hidden>·</span><span>Next {formatDueIn(current.srs.dueAt)}</span></>
-						) : null}
+						{comesBack ? <><span aria-hidden>·</span><span>{comesBack}</span></> : null}
 					</div>
 					<button
 						type="button"
@@ -1259,6 +1259,12 @@ export function FlashcardRenderer({
 	);
 }
 FlashcardRenderer.displayName = "FlashcardRenderer";
+
+/** When a card comes back. A new one has no date yet, and one that is suspended in Anki never comes. */
+function nextReviewLabel({ dueAt, reps }: FlashcardSrsState): string | null {
+	if (dueAt >= NEVER_DUE) return "Paused";
+	return dueAt > 0 && reps > 0 ? `Next ${formatDueIn(dueAt)}` : null;
+}
 
 function computeNextIntervals(state: FlashcardSrsState): {
 	again: number;

@@ -12,14 +12,17 @@ use gpui::{
     prelude::*,
     px, relative,
 };
-use keating_contracts::number::text;
-use keating_contracts::question::{Answer, Choice, Draft, Kind, Piece, Question, Row, pieces};
+use keating_contracts::{
+    activity::Deed,
+    number::text,
+    question::{Answer, Choice, Draft, Kind, Piece, Question, Row, pieces},
+};
 use keating_kit::{
     ActiveLook as _, Dress as _, Entry, Glyph, button, dress, glyph, hint, icon, icon_button, item, menu, named, rem,
 };
 
 use crate::{
-    Done, frame,
+    Act, Known, Working, frame,
     spans::{self, with_code},
 };
 
@@ -40,7 +43,10 @@ pub struct QuestionView {
     reasons: Vec<Entity<InputState>>,
     /// It has a button of its own to send the answer.
     is_alone: bool,
+    /// The answer cannot be changed any more.
     is_locked: bool,
+    /// The answer is kept. Before that it is only sent.
+    is_saved: bool,
     /// The key has been shown, so right and wrong are marked.
     is_checked: bool,
     is_hint_open: bool,
@@ -48,24 +54,32 @@ pub struct QuestionView {
     _fields: Vec<Subscription>,
 }
 
-impl EventEmitter<Done> for QuestionView {}
+impl EventEmitter<Act> for QuestionView {}
 impl EventEmitter<QuestionEvent> for QuestionView {}
 
+impl Working for QuestionView {
+    fn show(&mut self, known: &Known, cx: &mut Context<Self>) {
+        self.is_saved = saved_answer(&self.question, known).is_some();
+        self.is_locked = self.is_saved;
+        cx.notify();
+    }
+}
+
+fn saved_answer(question: &Question, known: &Known) -> Option<Answer> {
+    known.work.done(&question.id, |deed| deed.answer(question).is_some())?.action.deed.answer(question)
+}
+
 impl QuestionView {
-    /// A question that stands alone in a lesson. A known answer closes it.
-    pub(crate) fn alone(
-        question: Question,
-        known: Option<Answer>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Self {
-        let is_locked = known.is_some();
-        Self { is_alone: true, is_locked, ..Self::new(question, known, window, cx) }
+    /// A question that stands alone in a lesson. A saved answer closes it.
+    pub(crate) fn alone(question: Question, known: &Known, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let answer = saved_answer(&question, known);
+        let is_saved = answer.is_some();
+        Self { is_alone: true, is_locked: is_saved, is_saved, ..Self::new(question, answer, window, cx) }
     }
 
     /// A question inside a quiz or a group, which decides when it is done.
-    pub(crate) fn new(question: Question, known: Option<Answer>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let draft = known.map_or_else(|| Draft::new(&question), |known| Draft::resume(&question, &known));
+    pub(crate) fn new(question: Question, answer: Option<Answer>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let draft = answer.map_or_else(|| Draft::new(&question), |answer| Draft::resume(&question, &answer));
         let mut fields = Vec::new();
         let answer = draft.answer(&question);
         let is_written = match &answer {
@@ -75,9 +89,11 @@ impl QuestionView {
         };
         let words = is_written.then(|| {
             let written = draft.text.clone();
-            cx.new(|cx| {
-                TextareaState::new(window, cx).auto_grow(3, 10).placeholder("Type your answer").default_value(written)
-            })
+            let placeholder = match &answer {
+                Answer::Choice { .. } => "Your own answer, or why you chose that",
+                _ => "Type your answer",
+            };
+            cx.new(|cx| TextareaState::new(window, cx).auto_grow(3, 10).placeholder(placeholder).default_value(written))
         });
         if let Some(words) = &words {
             fields.push(cx.subscribe(words, |this, words, event: &InputEvent, cx| {
@@ -138,6 +154,7 @@ impl QuestionView {
             reasons,
             is_alone: false,
             is_locked: false,
+            is_saved: false,
             is_checked: false,
             is_hint_open: false,
             focus: cx.focus_handle(),
@@ -149,6 +166,10 @@ impl QuestionView {
         &self.question
     }
 
+    pub(crate) fn draft(&self) -> &Draft {
+        &self.draft
+    }
+
     pub fn answer(&self) -> Answer {
         self.draft.answer(&self.question)
     }
@@ -156,6 +177,21 @@ impl QuestionView {
     /// Whether the answer is complete enough to be sent.
     pub fn is_ready(&self) -> bool {
         self.draft.is_ready(&self.question)
+    }
+
+    /// Takes the keyboard. Where the learner writes, the field has it; elsewhere a letter chooses and Enter goes on.
+    pub(crate) fn focus(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let is_written = matches!(self.draft.answer(&self.question), Answer::Text { .. });
+        let field = match (&self.words, self.gaps.first()) {
+            _ if self.is_locked => None,
+            (Some(words), _) if is_written => Some(words.focus_handle(cx)),
+            (_, gap) => gap.map(|gap| gap.focus_handle(cx)),
+        };
+        window.focus(field.as_ref().unwrap_or(&self.focus), cx);
+    }
+
+    pub(crate) fn has_focus(&self, window: &Window, cx: &App) -> bool {
+        self.focus.contains_focused(window, cx)
     }
 
     pub(crate) fn set_locked(&mut self, is_locked: bool, cx: &mut Context<Self>) {
@@ -191,15 +227,18 @@ impl QuestionView {
     fn send(&mut self, cx: &mut Context<Self>) {
         if self.is_alone && !self.is_locked && self.is_ready() {
             self.is_locked = true;
-            cx.emit(Done::Answered { node: self.question.id.clone(), answer: self.answer() });
+            let answer = self.answer();
+            let sentence = self.question.answered(&answer);
+            cx.emit(Act { node: self.question.id.clone(), deed: Deed::from(answer), sentence });
             cx.notify();
         }
     }
 
-    /// A letter or a number chooses, Enter goes on.
-    fn press(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+    /// A letter or a number chooses, Enter goes on. Whoever writes beside the choices means the letter.
+    fn press(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let keystroke = &event.keystroke;
-        if self.is_locked || event.is_held || keystroke.modifiers.modified() {
+        let is_writing = self.words.as_ref().is_some_and(|words| words.focus_handle(cx).is_focused(window));
+        if self.is_locked || is_writing || event.is_held || keystroke.modifiers.modified() {
             return;
         }
         if keystroke.key == "enter" {
@@ -220,6 +259,8 @@ impl QuestionView {
             cx.stop_propagation();
             let id = choice.id.clone();
             self.choose(&id, cx);
+            // Otherwise Enter would choose again what had the keyboard before.
+            window.focus(&self.focus, cx);
         }
     }
 
@@ -587,13 +628,13 @@ impl Render for QuestionView {
         if !self.is_alone {
             return question.into_any_element();
         }
-        let done = if self.is_locked {
+        let done = if self.is_saved {
             hint("Answer saved.", cx).text_color(of.green_deep).into_any_element()
         } else {
             button(SharedString::from(format!("send {}", self.question.id)), "Send answer")
                 .primary()
                 .after(Glyph::Send)
-                .disabled(!self.is_ready())
+                .disabled(self.is_locked || !self.is_ready())
                 .on_click(cx.listener(|view, _, _, cx| view.send(cx)))
                 .into_any_element()
         };

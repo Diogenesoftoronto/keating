@@ -1,0 +1,1325 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="{{policy}}">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="data:,">
+<title>Keating</title>
+<style>
+*,*::before,*::after{box-sizing:border-box}
+html{background:var(--background);color:var(--foreground);font:16px/1.5 var(--font-sans)}
+body{display:grid;gap:1rem;width:min(100%,60rem);margin:0 auto;padding:1.5rem 1rem 3rem}
+h1,p{margin:0;overflow-wrap:anywhere}
+h1{font-size:1.5rem;line-height:1.25}
+.quiet{color:var(--muted-foreground);font-size:.875rem}
+.box{display:grid;gap:.75rem;padding:1rem;border:1px solid var(--border);border-radius:var(--radius);background:var(--card)}
+.row{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem}
+[hidden]{display:none!important}
+button{min-height:2.75rem;padding:.4rem .9rem;border:1px solid var(--border);border-radius:var(--radius);background:var(--card);color:inherit;font:inherit;cursor:pointer}
+button.first{border-color:var(--primary);background:var(--primary);color:var(--primary-foreground)}
+button[aria-pressed=true]{background:var(--accent);color:var(--accent-foreground)}
+button:disabled{opacity:.55;cursor:default}
+input{flex:1 1 10rem;min-height:2.75rem;accent-color:var(--primary)}
+textarea{width:100%;min-height:8rem;padding:.75rem;border:1px solid var(--input);border-radius:var(--radius);background:var(--background);color:inherit;font:.875rem/1.5 var(--font-mono);resize:vertical}
+:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+iframe{display:block;width:100%;border:0;background:var(--background)}
+#stage{overflow:hidden;padding:.75rem;border:1px solid var(--border);border-radius:var(--radius)}
+#stage.film{padding:0}
+#stage:empty,p:empty{display:none}
+.film iframe{width:min(100%,calc((100vh - 16rem)*16/9));min-width:min(100%,20rem);aspect-ratio:16/9;margin:0 auto}
+</style>
+</head>
+<body>
+<header>
+<p class="quiet" id="kind"></p>
+<h1 id="title"></h1>
+<p id="summary"></p>
+<p class="quiet">Your tutor wrote this page. It cannot see your files, your keys or anything else in Keating. Do not type a password into it.</p>
+</header>
+<section class="box" id="trouble" role="alert" hidden>
+<p id="what"></p>
+<p class="quiet" id="description"></p>
+<div class="row"><button type="button" id="again">Start again</button></div>
+</section>
+<section class="box" id="result" aria-labelledby="hand-in" hidden>
+<p id="hand-in"><strong>Your tutor does not have this yet.</strong> Copy it, go back to Keating and paste it into your message.</p>
+<textarea id="text" aria-label="What to give your tutor" readonly></textarea>
+<div class="row"><button type="button" class="first" id="copy">Copy</button><span id="copied" role="status"></span></div>
+</section>
+<div id="stage"></div>
+<div class="row" id="controls" hidden>
+<button type="button" id="play">Play</button>
+<button type="button" id="replay">Replay</button>
+<input type="range" id="position" min="0" max="1" step="any" value="0" aria-label="Animation progress">
+<button type="button" id="loop" aria-pressed="true">Loop</button>
+</div>
+<noscript><p>This page needs JavaScript, and it is turned off in this browser.</p></noscript>
+<script type="application/json" id="page">{{page}}</script>
+<script>// Made by desktop/scripts/record-page.ts from the source b92562b14eb02fe26a090266ca5ca55c4a28af17145c70237a1906c3adaeb84a
+// web/src/components/animation-host.ts
+function buildHyperframesHtml(source, topic) {
+  const safeTopic = escapeHtml(topic);
+  const trimmed = source.trim();
+  if (trimmed.toLowerCase().startsWith("<!doctype") || trimmed.toLowerCase().startsWith("<html")) {
+    return trimmed;
+  }
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Keating Animation: ${safeTopic}</title>
+  <style>
+    html, body { margin: 0; width: 100%; height: 100%; background: #0a0a0a; color: #f4f1e8;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace; overflow: hidden; }
+    .keating-error { position: absolute; inset: 0; display: grid; place-items: center;
+      padding: 2rem; box-sizing: border-box; color: #ffb4a2; font-size: 0.85rem;
+      white-space: pre-wrap; overflow: auto; }
+  </style>
+</head>
+<body>
+${source}
+</body>
+</html>`;
+}
+function escapeHtml(value) {
+  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+
+// web/src/components/hyperframes-frame-bridge.ts
+var HYPERFRAMES_BRIDGE_SCRIPT = String.raw`
+(function () {
+  "use strict";
+
+  var commandType = "keating-hyperframes-command";
+  var stateType = "keating-hyperframes-state";
+  var errorType = "keating-hyperframes-error";
+  var pendingCommand = null;
+  var hadTargets = false;
+  var lastStateAt = 0;
+
+  function errorMessage(value) {
+    if (value && typeof value.message === "string" && value.message.trim()) return value.message.trim();
+    if (typeof value === "string" && value.trim()) return value.trim();
+    try {
+      var serialized = JSON.stringify(value);
+      return serialized && serialized !== "{}" ? serialized : "Animation runtime failed.";
+    } catch (_error) {
+      return "Animation runtime failed.";
+    }
+  }
+
+  function postError(win, value, source) {
+    win.parent.postMessage({
+      type: errorType,
+      message: errorMessage(value),
+      source: source || undefined,
+    }, "*");
+  }
+
+  function fitComposition(win) {
+    try {
+      if (!win.document || typeof win.document.querySelector !== "function") return;
+      var root = win.document.querySelector("[data-width][data-height]");
+      if (!root || !root.style) return;
+      var width = Number(root.getAttribute("data-width"));
+      var height = Number(root.getAttribute("data-height"));
+      if (!(width > 0) || !(height > 0)) return;
+      var viewportWidth = Math.max(1, win.innerWidth || width);
+      var viewportHeight = Math.max(1, win.innerHeight || height);
+      var scale = Math.min(viewportWidth / width, viewportHeight / height);
+      root.style.transformOrigin = "top left";
+      root.style.transform = "scale(" + scale + ")";
+      root.style.position = "absolute";
+      root.style.left = Math.max(0, (viewportWidth - width * scale) / 2) + "px";
+      root.style.top = Math.max(0, (viewportHeight - height * scale) / 2) + "px";
+      if (win.document.documentElement && win.document.documentElement.style) {
+        win.document.documentElement.style.overflow = "hidden";
+      }
+      if (win.document.body && win.document.body.style) {
+        win.document.body.style.overflow = "hidden";
+      }
+    } catch (error) {
+      postError(win, error, "layout");
+    }
+  }
+
+  function isTimeline(value) {
+    return Boolean(value)
+      && typeof value.play === "function"
+      && typeof value.pause === "function"
+      && typeof value.time === "function";
+  }
+
+  function timeline(win) {
+    var registered = win.__timelines;
+    if (registered && typeof registered === "object") {
+      var names = Object.keys(registered);
+      for (var index = 0; index < names.length; index += 1) {
+        var candidate = registered[names[index]];
+        if (isTimeline(candidate)) return candidate;
+      }
+    }
+    var globalTimeline = win.gsap && win.gsap.globalTimeline;
+    return isTimeline(globalTimeline) ? globalTimeline : null;
+  }
+
+  function nativeAnimations(win) {
+    try {
+      if (!win.document || typeof win.document.getAnimations !== "function") return [];
+      return win.document.getAnimations({ subtree: true }).filter(function (animation) {
+        return animation && typeof animation.play === "function" && typeof animation.pause === "function";
+      });
+    } catch (_error) {
+      return [];
+    }
+  }
+
+  function finiteDuration(value) {
+    return typeof value === "number" && isFinite(value) && value > 0 && value < 100000 ? value : 0;
+  }
+
+  function duration(tl) {
+    var total = typeof tl.totalDuration === "function" ? finiteDuration(tl.totalDuration()) : 0;
+    if (total) return total;
+    return typeof tl.duration === "function" ? finiteDuration(tl.duration()) : 0;
+  }
+
+  function animationDuration(animation) {
+    try {
+      var timing = animation.effect && typeof animation.effect.getComputedTiming === "function"
+        ? animation.effect.getComputedTiming()
+        : null;
+      return finiteDuration(timing && timing.endTime);
+    } catch (_error) {
+      return 0;
+    }
+  }
+
+  function timelineProgress(tl) {
+    var total = duration(tl);
+    return total ? Math.max(0, Math.min(1, tl.time() / total)) : 0;
+  }
+
+  function nativeProgress(animations) {
+    var bestDuration = 0;
+    var bestProgress = 0;
+    for (var index = 0; index < animations.length; index += 1) {
+      var animation = animations[index];
+      var total = animationDuration(animation);
+      var current = finiteDuration(animation.currentTime);
+      if (total > bestDuration) {
+        bestDuration = total;
+        bestProgress = total ? Math.max(0, Math.min(1, current / total)) : 0;
+      }
+    }
+    return { progress: bestProgress, seekable: bestDuration > 0 };
+  }
+
+  function timelineIsPlaying(tl) {
+    return Boolean(tl) && (typeof tl.paused === "function" ? !tl.paused() : true);
+  }
+
+  function nativeIsPlaying(animations) {
+    return animations.some(function (animation) {
+      return animation.playState === "running" || animation.playState === "pending";
+    });
+  }
+
+  function targets(win) {
+    var tl = timeline(win);
+    var animations = nativeAnimations(win);
+    return { timeline: tl, animations: animations, available: Boolean(tl) || animations.length > 0 };
+  }
+
+  function isHyperframesCommand(value) {
+    if (!value || typeof value !== "object") return false;
+    if (value.type !== commandType) return false;
+    if (value.action === "seek") return typeof value.progress === "number" && isFinite(value.progress);
+    return value.action === "play"
+      || value.action === "pause"
+      || value.action === "replay"
+      || value.action === "request-state";
+  }
+
+  function postState(win, id) {
+    var current = targets(win);
+    var nativeState = nativeProgress(current.animations);
+    var timelineDuration = current.timeline ? duration(current.timeline) : 0;
+    var state = {
+      type: stateType,
+      progress: timelineDuration ? timelineProgress(current.timeline) : nativeState.progress,
+      playing: timelineIsPlaying(current.timeline) || nativeIsPlaying(current.animations),
+      hasTimeline: current.available,
+      seekable: Boolean(timelineDuration) || nativeState.seekable,
+    };
+    if (id !== undefined) state.answers = id;
+    win.parent.postMessage(state, "*");
+  }
+
+  function applyCommand(win, message) {
+    var current = targets(win);
+    var tl = current.timeline;
+    var animations = current.animations;
+
+    if (message.action !== "request-state" && !current.available) {
+      pendingCommand = message;
+    } else if (message.action === "play") {
+      if (tl) tl.play();
+      animations.forEach(function (animation) { animation.play(); });
+    } else if (message.action === "pause") {
+      if (tl) tl.pause();
+      animations.forEach(function (animation) { animation.pause(); });
+    } else if (message.action === "replay") {
+      if (tl) {
+        tl.pause(0);
+        tl.play();
+      }
+      animations.forEach(function (animation) {
+        animation.currentTime = 0;
+        animation.play();
+      });
+    } else if (message.action === "seek") {
+      var progress = Math.max(0, Math.min(1, message.progress));
+      var total = tl ? duration(tl) : 0;
+      if (tl && total) tl.pause(progress * total);
+      if (tl && message.resume) tl.play();
+      animations.forEach(function (animation) {
+        var animationTotal = animationDuration(animation);
+        if (animationTotal) animation.currentTime = progress * animationTotal;
+        if (message.resume) animation.play();
+        else animation.pause();
+      });
+    }
+    postState(win, message.id);
+  }
+
+  function installHyperframesBridge(win) {
+    fitComposition(win);
+    win.addEventListener("resize", function () { fitComposition(win); });
+
+    win.addEventListener("error", function (event) {
+      var target = event && event.target;
+      if (target && target !== win && target.tagName === "SCRIPT") {
+        postError(win, "Animation dependency failed to load: " + (target.src || "external script"), "resource");
+        return;
+      }
+      postError(win, event && (event.error || event.message), "runtime");
+    }, true);
+
+    win.addEventListener("unhandledrejection", function (event) {
+      postError(win, event && event.reason, "promise");
+    });
+
+    win.addEventListener("message", function (event) {
+      if (event.source && event.source !== win.parent) return;
+      if (!isHyperframesCommand(event.data)) return;
+      applyCommand(win, event.data);
+    });
+
+    function tick(now) {
+      var available = targets(win).available;
+      if (available && !hadTargets && pendingCommand) {
+        var command = pendingCommand;
+        pendingCommand = null;
+        applyCommand(win, command);
+      }
+      hadTargets = available;
+      if (typeof now !== "number" || now - lastStateAt >= 80) {
+        postState(win);
+        lastStateAt = typeof now === "number" ? now : lastStateAt;
+      }
+      win.requestAnimationFrame(tick);
+    }
+
+    win.requestAnimationFrame(tick);
+  }
+
+  installHyperframesBridge(window);
+})();
+`;
+
+// web/src/components/hyperframes-bridge.ts
+var GSAP_SRC = "https://cdn.jsdelivr.net/npm/gsap@3/dist/gsap.min.js";
+var INLINE_GSAP_PATTERN = /<script\b[^>]*\bdata-gsap\s*=\s*["']inline["']/i;
+var GSAP_SCRIPT_PATTERN = /<script\b[^>]*\bsrc\s*=\s*["'][^"']*gsap[^"']*["'][^>]*>\s*<\/script>/gi;
+function escapeForInlineScript(source) {
+  return source.replace(/<\/script/gi, "<\\/script");
+}
+function ensureGsapScript(html) {
+  if (INLINE_GSAP_PATTERN.test(html))
+    return html;
+  const withoutGsapScripts = html.replace(GSAP_SCRIPT_PATTERN, "");
+  const script = `<script src="${GSAP_SRC}"><\/script>`;
+  const head = withoutGsapScripts.match(/<head\b[^>]*>/i);
+  if (head?.index !== undefined) {
+    const insertAt = head.index + head[0].length;
+    return `${withoutGsapScripts.slice(0, insertAt)}
+  ${script}${withoutGsapScripts.slice(insertAt)}`;
+  }
+  const body = withoutGsapScripts.match(/<body\b[^>]*>/i);
+  if (body?.index !== undefined) {
+    const insertAt = body.index + body[0].length;
+    return `${withoutGsapScripts.slice(0, insertAt)}
+  ${script}${withoutGsapScripts.slice(insertAt)}`;
+  }
+  return `${script}
+${withoutGsapScripts}`;
+}
+function withHyperframesBridge(html) {
+  const bridge = `<script>${escapeForInlineScript(HYPERFRAMES_BRIDGE_SCRIPT)}<\/script>`;
+  const withGsap = ensureGsapScript(html);
+  if (/<\/body\s*>/i.test(withGsap)) {
+    return withGsap.replace(/<\/body\s*>/i, `${bridge}</body>`);
+  }
+  if (/<\/html\s*>/i.test(withGsap)) {
+    return withGsap.replace(/<\/html\s*>/i, `${bridge}</html>`);
+  }
+  return `${withGsap}${bridge}`;
+}
+
+// web/src/keating/interactive-page/bridge-script.ts
+var BRIDGE_CONFIG_PLACEHOLDER = "__KEATING_PAGE_CONFIG__";
+var INTERACTIVE_PAGE_BRIDGE_SCRIPT = String.raw`
+(function () {
+  "use strict";
+  var config = __KEATING_PAGE_CONFIG__;
+  var channel = config.channel;
+  var parentWindow = window.parent;
+  var state = config.state === undefined ? null : config.state;
+  var stateTimer = 0;
+  var pending = {};
+  var nextId = 0;
+  var readySent = false;
+  var lastHeight = 0;
+
+  function post(message) {
+    message.source = "keating-interactive-page";
+    message.channel = channel;
+    try { parentWindow.postMessage(message, "*"); } catch (_error) { /* host gone */ }
+  }
+
+  function bytes(text) {
+    try { return new TextEncoder().encode(text).length; } catch (_error) { return text.length * 3; }
+  }
+
+  function clone(value) {
+    return value === null || value === undefined ? null : JSON.parse(JSON.stringify(value));
+  }
+
+  function request(type, fields) {
+    return new Promise(function (resolve) {
+      var id = "r" + (++nextId);
+      pending[id] = resolve;
+      fields.type = type;
+      fields.id = id;
+      post(fields);
+      setTimeout(function () {
+        if (pending[id]) { delete pending[id]; resolve({ ok: false, reason: "unavailable" }); }
+      }, 10000);
+    });
+  }
+
+  function applyContext(context) {
+    if (!context || typeof context !== "object") return;
+    var root = document.documentElement;
+    var style = document.getElementById("keating-page-theme");
+    var appearance = context.appearance === "dark" ? "dark" : "light";
+    var css = ":root{color-scheme:" + appearance + ";";
+    var vars = context.variables && typeof context.variables === "object" ? context.variables : {};
+    for (var name in vars) {
+      if (Object.prototype.hasOwnProperty.call(vars, name) && /^--[a-z0-9-]{1,48}$/.test(name)) {
+        css += name + ":" + String(vars[name]).replace(/[;{}<>\\]/g, "").slice(0, 200) + ";";
+      }
+    }
+    if (style) style.textContent = css + "}";
+    root.setAttribute("data-theme", appearance);
+    root.setAttribute("data-reduced-motion", context.reducedMotion ? "true" : "false");
+    api.appearance = appearance;
+    api.reducedMotion = Boolean(context.reducedMotion);
+    try {
+      window.dispatchEvent(new CustomEvent("keating:context", { detail: { appearance: appearance, reducedMotion: api.reducedMotion } }));
+    } catch (_error) { /* old engines */ }
+  }
+
+  var api = {
+    version: 1,
+    appearance: config.context && config.context.appearance === "dark" ? "dark" : "light",
+    reducedMotion: Boolean(config.context && config.context.reducedMotion),
+    ready: function () {
+      if (readySent) return;
+      readySent = true;
+      post({ type: "ready" });
+      reportHeight();
+    },
+    getState: function () { return clone(state); },
+    setState: function (value) {
+      var text = JSON.stringify(value === undefined ? null : value);
+      if (bytes(text) > config.maxStateBytes) throw new RangeError("keating.setState: state is larger than " + config.maxStateBytes + " bytes.");
+      state = JSON.parse(text);
+      clearTimeout(stateTimer);
+      stateTimer = setTimeout(function () { post({ type: "state", state: state }); }, 200);
+    },
+    share: function (result) { return request("share", { result: result }); },
+    openLink: function (url) { return request("open-link", { url: String(url) }); },
+    onStateSaved: null,
+  };
+
+  try {
+    Object.defineProperty(window, "keating", { value: api, writable: false, configurable: false, enumerable: true });
+  } catch (_error) {
+    window.keating = api;
+  }
+
+  window.addEventListener("message", function (event) {
+    var data = event.data;
+    if (event.source !== parentWindow || !data || data.source !== "keating-interactive-host" || data.channel !== channel) return;
+    if (data.type === "context") applyContext(data.context);
+    else if (data.type === "reply" && typeof data.id === "string" && pending[data.id]) {
+      var resolve = pending[data.id];
+      delete pending[data.id];
+      resolve(data.ok ? { ok: true } : { ok: false, reason: String(data.reason || "invalid") });
+    } else if (data.type === "state-saved" && typeof api.onStateSaved === "function") {
+      try { api.onStateSaved(Boolean(data.ok)); } catch (_error) { /* author callback */ }
+    }
+  });
+
+  function reportHeight() {
+    var root = document.documentElement;
+    var body = document.body;
+    var height = Math.ceil(Math.max(root.getBoundingClientRect().height, body ? body.scrollHeight : 0));
+    if (!height || height === lastHeight) return;
+    lastHeight = height;
+    post({ type: "height", height: height });
+  }
+
+  if (window.ResizeObserver) {
+    var observer = new ResizeObserver(reportHeight);
+    observer.observe(document.documentElement);
+    document.addEventListener("DOMContentLoaded", function () { if (document.body) observer.observe(document.body); });
+  }
+  document.addEventListener("DOMContentLoaded", reportHeight);
+  window.addEventListener("load", function () {
+    reportHeight();
+    // Pages that never call ready() still become live once they have loaded.
+    api.ready();
+  });
+
+  // Every link goes through the host: the frame must never navigate itself.
+  document.addEventListener("click", function (event) {
+    var target = event.target;
+    var link = target && target.closest ? target.closest("a[href],area[href]") : null;
+    if (!link) return;
+    var href = link.getAttribute("href") || "";
+    if (href.charAt(0) === "#") return;
+    event.preventDefault();
+    var url;
+    try { url = new URL(href, document.baseURI); } catch (_error) { return; }
+    if (url.protocol === "http:" || url.protocol === "https:") api.openLink(url.href);
+  }, true);
+
+  window.addEventListener("keydown", function (event) {
+    if (event.key === "Escape" && !event.defaultPrevented) post({ type: "escape" });
+  });
+
+  window.addEventListener("error", function (event) {
+    post({ type: "error", message: String((event && event.message) || "Script error") });
+  });
+  window.addEventListener("unhandledrejection", function (event) {
+    var reason = event && event.reason;
+    post({ type: "error", message: String((reason && reason.message) || reason || "Unhandled rejection") });
+  });
+})();
+`;
+
+// web/src/keating/interactive-page/libraries.ts
+var CDN = "https://cdn.jsdelivr.net/npm";
+var INTERACTIVE_PAGE_LIBRARIES = {
+  d3: {
+    id: "d3",
+    label: "D3",
+    version: "7.9.0",
+    scripts: [{ src: `${CDN}/d3@7.9.0/dist/d3.min.js`, integrity: "sha384-CjloA8y00+1SDAUkjs099PVfnY2KmDC2BZnws9kh8D/lX1s46w6EPhpXdqMfjK6i" }],
+    styles: [],
+    scriptSources: [],
+    fontSources: [],
+    imports: {},
+    usage: "Global `d3` (v7) is defined before your scripts run."
+  },
+  katex: {
+    id: "katex",
+    label: "KaTeX",
+    version: "0.16.22",
+    scripts: [{ src: `${CDN}/katex@0.16.22/dist/katex.min.js`, integrity: "sha384-cMkvdD8LoxVzGF/RPUKAcvmm49FQ0oxwDF3BGKtDXcEc+T1b2N+teh/OJfpU0jr6" }],
+    styles: [{ href: `${CDN}/katex@0.16.22/dist/katex.min.css`, integrity: "sha384-5TcZemv2l/9On385z///+d7MSYlvIEw9FuZTIdZ14vJLqWphw7e7ZPuOiCHJcFCP" }],
+    scriptSources: [],
+    fontSources: [`${CDN}/katex@0.16.22/dist/fonts/`],
+    imports: {},
+    usage: "Global `katex`; call `katex.render(tex, element, { throwOnError: false })`."
+  },
+  three: {
+    id: "three",
+    label: "three.js",
+    version: "0.170.0",
+    scripts: [],
+    styles: [],
+    scriptSources: [`${CDN}/three@0.170.0/build/three.module.min.js`, `${CDN}/three@0.170.0/examples/jsm/`],
+    fontSources: [],
+    imports: {
+      three: `${CDN}/three@0.170.0/build/three.module.min.js`,
+      "three/addons/": `${CDN}/three@0.170.0/examples/jsm/`
+    },
+    usage: 'Use `<script type="module">import * as THREE from "three"; import { OrbitControls } from "three/addons/controls/OrbitControls.js";<\/script>`.'
+  }
+};
+function isInteractiveLibraryId(value) {
+  return typeof value === "string" && Object.hasOwn(INTERACTIVE_PAGE_LIBRARIES, value);
+}
+
+// web/src/keating/interactive-page/protocol.ts
+var INTERACTIVE_PAGE_LIMITS = {
+  maxHtmlBytes: 512 * 1024,
+  maxTitleLength: 200,
+  maxDescriptionLength: 2000,
+  minHeight: 80,
+  maxInlineHeight: 2000,
+  maxReportedHeight: 20000,
+  maxStateBytes: 64 * 1024,
+  maxShareSummaryLength: 2000,
+  maxShareDataBytes: 16 * 1024,
+  maxScorePossible: 1e4,
+  maxLinkLength: 2048,
+  maxErrorLength: 300,
+  maxJsonDepth: 24,
+  maxRequestIdLength: 64,
+  readyTimeoutMs: 8000
+};
+var PAGE_MESSAGE_SOURCE = "keating-interactive-page";
+var HOST_MESSAGE_SOURCE = "keating-interactive-host";
+var PAGE_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+var textEncoder = new TextEncoder;
+function utf8Bytes(value) {
+  return textEncoder.encode(value).length;
+}
+function isRecord(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function readBoundedJson(value, maxBytes) {
+  if (!isPlainJson(value, 0))
+    return null;
+  let serialized;
+  try {
+    serialized = JSON.stringify(value);
+  } catch {
+    return null;
+  }
+  if (serialized === undefined || utf8Bytes(serialized) > maxBytes)
+    return null;
+  return { value, serialized };
+}
+function isPlainJson(value, depth) {
+  if (depth > INTERACTIVE_PAGE_LIMITS.maxJsonDepth)
+    return false;
+  if (value === null || typeof value === "boolean" || typeof value === "string")
+    return true;
+  if (typeof value === "number")
+    return Number.isFinite(value);
+  if (Array.isArray(value))
+    return value.every((item) => isPlainJson(item, depth + 1));
+  if (typeof value !== "object")
+    return false;
+  const proto = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null)
+    return false;
+  return Object.values(value).every((item) => isPlainJson(item, depth + 1));
+}
+function readShareResult(value) {
+  if (!isRecord(value))
+    return null;
+  const allowed = new Set(["summary", "data", "score", "complete"]);
+  if (Object.keys(value).some((key) => !allowed.has(key)))
+    return null;
+  const { summary, data, score, complete } = value;
+  if (typeof summary !== "string")
+    return null;
+  const trimmed = summary.trim();
+  if (!trimmed || trimmed.length > INTERACTIVE_PAGE_LIMITS.maxShareSummaryLength)
+    return null;
+  const result = { summary: trimmed };
+  if (data !== undefined) {
+    const json = readBoundedJson(data, INTERACTIVE_PAGE_LIMITS.maxShareDataBytes);
+    if (!json)
+      return null;
+    result.data = json.value;
+  }
+  if (score !== undefined) {
+    if (!isRecord(score) || Object.keys(score).length !== 2)
+      return null;
+    const { earned, possible } = score;
+    if (typeof earned !== "number" || typeof possible !== "number")
+      return null;
+    if (!Number.isFinite(earned) || !Number.isFinite(possible))
+      return null;
+    if (possible <= 0 || possible > INTERACTIVE_PAGE_LIMITS.maxScorePossible || earned < 0 || earned > possible)
+      return null;
+    result.score = { earned, possible };
+  }
+  if (complete !== undefined) {
+    if (typeof complete !== "boolean")
+      return null;
+    result.complete = complete;
+  }
+  return result;
+}
+function readLinkUrl(value) {
+  if (typeof value !== "string" || value.length > INTERACTIVE_PAGE_LIMITS.maxLinkLength)
+    return null;
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:")
+    return null;
+  if (url.username || url.password)
+    return null;
+  return url.href;
+}
+function readRequestId(value) {
+  return typeof value === "string" && value.length > 0 && value.length <= INTERACTIVE_PAGE_LIMITS.maxRequestIdLength ? value : null;
+}
+function readPageMessage(data, channel) {
+  if (!isRecord(data) || data.source !== PAGE_MESSAGE_SOURCE || data.channel !== channel)
+    return null;
+  switch (data.type) {
+    case "ready":
+      return { type: "ready" };
+    case "escape":
+      return { type: "escape" };
+    case "height": {
+      const height = data.height;
+      if (typeof height !== "number" || !Number.isFinite(height) || height <= 0 || height > INTERACTIVE_PAGE_LIMITS.maxReportedHeight)
+        return null;
+      return { type: "height", height };
+    }
+    case "state": {
+      const json = readBoundedJson(data.state, INTERACTIVE_PAGE_LIMITS.maxStateBytes);
+      return json ? { type: "state", state: json.value } : null;
+    }
+    case "share": {
+      const id = readRequestId(data.id);
+      const result = readShareResult(data.result);
+      return id && result ? { type: "share", id, result } : null;
+    }
+    case "open-link": {
+      const id = readRequestId(data.id);
+      const url = readLinkUrl(data.url);
+      return id && url ? { type: "open-link", id, url } : null;
+    }
+    case "error": {
+      if (typeof data.message !== "string")
+        return null;
+      return { type: "error", message: data.message.slice(0, INTERACTIVE_PAGE_LIMITS.maxErrorLength) };
+    }
+    default:
+      return null;
+  }
+}
+function hostMessage(channel, message) {
+  return { source: HOST_MESSAGE_SOURCE, channel, ...message };
+}
+
+// web/src/keating/interactive-page/theme.ts
+var INTERACTIVE_PAGE_THEME_VARIABLES = [
+  "--background",
+  "--foreground",
+  "--card",
+  "--card-foreground",
+  "--popover",
+  "--popover-foreground",
+  "--primary",
+  "--primary-foreground",
+  "--secondary",
+  "--secondary-foreground",
+  "--muted",
+  "--muted-foreground",
+  "--accent",
+  "--accent-foreground",
+  "--destructive",
+  "--destructive-foreground",
+  "--border",
+  "--input",
+  "--ring",
+  "--chart-1",
+  "--chart-2",
+  "--chart-3",
+  "--chart-4",
+  "--chart-5",
+  "--radius",
+  "--font-sans",
+  "--font-mono"
+];
+var FALLBACK = {
+  light: {
+    "--background": "#f1ece0",
+    "--foreground": "#1c211b",
+    "--card": "#f6f2e8",
+    "--card-foreground": "#1c211b",
+    "--popover": "#f6f2e8",
+    "--popover-foreground": "#1c211b",
+    "--primary": "#1e9b50",
+    "--primary-foreground": "#ffffff",
+    "--secondary": "#e9e2d2",
+    "--secondary-foreground": "#1c211b",
+    "--muted": "#e9e2d2",
+    "--muted-foreground": "#4a5247",
+    "--accent": "#ddebdd",
+    "--accent-foreground": "#14743c",
+    "--destructive": "#b84332",
+    "--destructive-foreground": "#ffffff",
+    "--border": "rgba(28, 33, 27, 0.22)",
+    "--input": "rgba(28, 33, 27, 0.22)",
+    "--ring": "#1e9b50",
+    "--chart-1": "#1e9b50",
+    "--chart-2": "#d97706",
+    "--chart-3": "#2563eb",
+    "--chart-4": "#be185d",
+    "--chart-5": "#7c3aed"
+  },
+  dark: {
+    "--background": "#0c1510",
+    "--foreground": "#dcefe0",
+    "--card": "#11201a",
+    "--card-foreground": "#dcefe0",
+    "--popover": "#11201a",
+    "--popover-foreground": "#dcefe0",
+    "--primary": "#4be388",
+    "--primary-foreground": "#0c1510",
+    "--secondary": "#1b2a1f",
+    "--secondary-foreground": "#dcefe0",
+    "--muted": "#1b2a1f",
+    "--muted-foreground": "#9dbfa8",
+    "--accent": "rgba(75, 227, 136, 0.12)",
+    "--accent-foreground": "#4be388",
+    "--destructive": "#f07a66",
+    "--destructive-foreground": "#0c1510",
+    "--border": "rgba(75, 227, 136, 0.28)",
+    "--input": "rgba(75, 227, 136, 0.28)",
+    "--ring": "#4be388",
+    "--chart-1": "#4be388",
+    "--chart-2": "#fbbf24",
+    "--chart-3": "#60a5fa",
+    "--chart-4": "#f472b6",
+    "--chart-5": "#c084fc"
+  }
+};
+var SHARED_FALLBACK = {
+  "--radius": "0.25rem",
+  "--font-sans": 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif',
+  "--font-mono": '"JetBrains Mono", ui-monospace, Menlo, Consolas, monospace'
+};
+function sanitizeCssValue(value) {
+  return value.replace(/[;{}<>\\]/g, "").trim().slice(0, 200);
+}
+function fallbackThemeVariables(appearance) {
+  return { ...FALLBACK[appearance], ...SHARED_FALLBACK };
+}
+function readInteractivePageContext(source) {
+  const appearance = source?.isDark() ? "dark" : "light";
+  const fallback = fallbackThemeVariables(appearance);
+  const variables = {};
+  for (const name of INTERACTIVE_PAGE_THEME_VARIABLES) {
+    const live = source ? sanitizeCssValue(source.readVariable(name) ?? "") : "";
+    variables[name] = live || fallback[name] || "";
+  }
+  return { appearance, variables, reducedMotion: source?.reducedMotion() ?? false };
+}
+
+// web/src/keating/interactive-page/document.ts
+var INTERACTIVE_PAGE_BASE_CSS = [
+  "html{box-sizing:border-box;margin:0;padding:4px;background:var(--background);color:var(--foreground);font-family:var(--font-sans);font-size:15px;line-height:1.5;-webkit-text-size-adjust:100%}",
+  "*,*::before,*::after{box-sizing:inherit}",
+  "body{margin:0;overflow-wrap:anywhere}",
+  "img,svg,canvas,video{max-width:100%}",
+  "code,kbd,pre,samp{font-family:var(--font-mono)}",
+  "a{color:var(--primary)}",
+  ":where(button,input,select,textarea){font:inherit;color:inherit}",
+  ":where(button){min-height:2.75rem;padding:.4rem .8rem;border:1px solid var(--border);border-radius:var(--radius);background:var(--card);cursor:pointer}",
+  ":where(button:disabled){opacity:.55;cursor:default}",
+  ":where(input:not([type=range]):not([type=checkbox]):not([type=radio]),select,textarea){min-height:2.75rem;padding:.35rem .5rem;border:1px solid var(--input);border-radius:var(--radius);background:var(--background)}",
+  ":where(input[type=range],input[type=checkbox],input[type=radio]){accent-color:var(--primary)}",
+  ":focus-visible{outline:2px solid var(--ring);outline-offset:2px}",
+  ".keating-sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}",
+  "html[data-reduced-motion=true] *,html[data-reduced-motion=true] *::before,html[data-reduced-motion=true] *::after{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important;scroll-behavior:auto!important}"
+].join("");
+var FORBIDDEN_MARKUP = [
+  { pattern: /<meta\b[^>]*http-equiv\s*=\s*["']?\s*refresh/i, label: '<meta http-equiv="refresh">' },
+  { pattern: /<base\b/i, label: "<base>" }
+];
+function reject(reason, message, extra = {}) {
+  return { ok: false, reason, message, ...extra };
+}
+function escapeHtml2(value) {
+  return value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
+}
+function inlineScriptJson(value) {
+  return JSON.stringify(value).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
+}
+function interactivePageCsp(libraries) {
+  const picked = libraries.map((id) => INTERACTIVE_PAGE_LIBRARIES[id]);
+  const scripts = picked.flatMap((library) => [...library.scripts.map((script) => script.src), ...library.scriptSources]);
+  const styles = picked.flatMap((library) => library.styles.map((style) => style.href));
+  const fonts = picked.flatMap((library) => library.fontSources);
+  return [
+    "default-src 'none'",
+    ["script-src 'unsafe-inline'", ...scripts].join(" "),
+    ["style-src 'unsafe-inline'", ...styles].join(" "),
+    "img-src data: blob:",
+    ["font-src data:", ...fonts].join(" "),
+    "media-src data: blob:",
+    "connect-src 'none'",
+    "worker-src 'none'",
+    "frame-src 'none'",
+    "object-src 'none'",
+    "manifest-src 'none'",
+    "base-uri 'none'",
+    "form-action 'none'"
+  ].join("; ");
+}
+function themeRule(context) {
+  const declarations = Object.entries(context.variables).filter(([name]) => /^--[a-z0-9-]{1,48}$/.test(name)).map(([name, value]) => `${name}:${sanitizeCssValue(value)};`).join("");
+  return `:root{color-scheme:${context.appearance};${declarations}}`;
+}
+function libraryMarkup(libraries) {
+  const picked = libraries.map((id) => INTERACTIVE_PAGE_LIBRARIES[id]);
+  const imports = Object.assign({}, ...picked.map((library) => library.imports));
+  return [
+    ...picked.flatMap((library) => library.styles.map((style) => `<link rel="stylesheet" href="${style.href}" integrity="${style.integrity}" crossorigin="anonymous">`)),
+    Object.keys(imports).length ? `<script type="importmap">${inlineScriptJson({ imports })}<\/script>` : "",
+    ...picked.flatMap((library) => library.scripts.map((script) => `<script src="${script.src}" integrity="${script.integrity}" crossorigin="anonymous"><\/script>`))
+  ].join("");
+}
+function buildInteractivePageDocument(input) {
+  const { html } = input;
+  if (typeof html !== "string")
+    return reject("invalid", "The page source is not text.");
+  if (html.includes("\x00"))
+    return reject("invalid", "The page source contains binary data.");
+  const bytes = utf8Bytes(html);
+  if (bytes > INTERACTIVE_PAGE_LIMITS.maxHtmlBytes) {
+    return reject("oversize", `The page is ${Math.ceil(bytes / 1024)} KB; the limit is ${INTERACTIVE_PAGE_LIMITS.maxHtmlBytes / 1024} KB.`, { bytes, limit: INTERACTIVE_PAGE_LIMITS.maxHtmlBytes });
+  }
+  const visible = html.replace(/<\!--[\s\S]*?-->/g, "").replace(/<!doctype[^>]*>/gi, "").replace(/<\/?(html|head|body)\b[^>]*>/gi, "").trim();
+  if (!visible)
+    return reject("empty", "The page has no content.");
+  for (const rule of FORBIDDEN_MARKUP) {
+    if (rule.pattern.test(html))
+      return reject("forbidden-markup", `The page uses ${rule.label}, which could navigate the frame away.`);
+  }
+  const requested = input.libraries ?? [];
+  const unknown = requested.find((id) => !isInteractiveLibraryId(id));
+  if (unknown !== undefined)
+    return reject("unknown-library", `"${String(unknown).slice(0, 40)}" is not an allowed library.`);
+  const libraries = [...new Set(requested)];
+  const config = {
+    channel: input.channel,
+    state: input.state ?? null,
+    context: { appearance: input.context.appearance, reducedMotion: input.context.reducedMotion },
+    maxStateBytes: INTERACTIVE_PAGE_LIMITS.maxStateBytes
+  };
+  const bridge = INTERACTIVE_PAGE_BRIDGE_SCRIPT.replace(BRIDGE_CONFIG_PLACEHOLDER, () => inlineScriptJson(config));
+  const title = escapeHtml2(input.title.slice(0, INTERACTIVE_PAGE_LIMITS.maxTitleLength));
+  const motion = input.context.reducedMotion ? "true" : "false";
+  const prefix = [
+    "<!doctype html>",
+    `<meta http-equiv="Content-Security-Policy" content="${escapeHtml2(interactivePageCsp(libraries))}">`,
+    '<meta charset="utf-8">',
+    '<meta name="viewport" content="width=device-width, initial-scale=1">',
+    '<meta name="referrer" content="no-referrer">',
+    `<style id="keating-page-base">${INTERACTIVE_PAGE_BASE_CSS}</style>`,
+    `<style id="keating-page-theme">${themeRule(input.context)}</style>`,
+    `<script id="keating-page-bridge">${bridge}<\/script>`,
+    `<script>document.documentElement.setAttribute("data-theme",${inlineScriptJson(input.context.appearance)});document.documentElement.setAttribute("data-reduced-motion",${inlineScriptJson(motion)});<\/script>`,
+    libraryMarkup(libraries),
+    `<title>${title}</title>`
+  ].join("");
+  return { ok: true, document: `${prefix}
+${html}`, bytes, libraries };
+}
+
+// web/src/keating/interactive-page/host.ts
+function createGestureGate(options) {
+  const now = options.now ?? (() => Date.now());
+  const shareMinIntervalMs = options.shareMinIntervalMs ?? 2000;
+  const shareWindowMs = options.shareWindowMs ?? 5 * 60000;
+  const shareMaxPerWindow = options.shareMaxPerWindow ?? 6;
+  const linkMinIntervalMs = options.linkMinIntervalMs ?? 1000;
+  const shares = [];
+  let lastLink = -Infinity;
+  return {
+    check(kind) {
+      if (!options.isFrameFocused() || !options.hasRecentActivation())
+        return { ok: false, reason: "no-gesture" };
+      const at = now();
+      if (kind === "open-link") {
+        if (at - lastLink < linkMinIntervalMs)
+          return { ok: false, reason: "rate-limited" };
+        lastLink = at;
+        return { ok: true };
+      }
+      while (shares.length && at - shares[0] >= shareWindowMs)
+        shares.shift();
+      const last = shares[shares.length - 1];
+      if (last !== undefined && at - last < shareMinIntervalMs || shares.length >= shareMaxPerWindow)
+        return { ok: false, reason: "rate-limited" };
+      shares.push(at);
+      return { ok: true };
+    }
+  };
+}
+function createInteractivePageHost(options) {
+  const { channel } = options;
+  const reply = (id, verdict) => {
+    options.post(verdict.ok ? hostMessage(channel, { type: "reply", id, ok: true }) : hostMessage(channel, { type: "reply", id, ok: false, reason: verdict.reason }));
+  };
+  return {
+    handleMessage(event) {
+      const frame = options.frameWindow();
+      if (!frame || event.source !== frame)
+        return false;
+      const message = readPageMessage(event.data, channel);
+      if (!message) {
+        const id = event.data?.channel === channel ? invalidRequestId(event.data) : null;
+        if (id)
+          reply(id, { ok: false, reason: "invalid" });
+        return false;
+      }
+      switch (message.type) {
+        case "ready":
+          options.onReady();
+          break;
+        case "height":
+          options.onHeight(message.height);
+          break;
+        case "state":
+          options.onState(message.state);
+          break;
+        case "escape":
+          options.onEscape();
+          break;
+        case "error":
+          options.onError(message.message);
+          break;
+        case "open-link": {
+          const verdict = options.gate.check("open-link");
+          if (verdict.ok)
+            options.onOpenLink(message.url);
+          reply(message.id, verdict);
+          break;
+        }
+        case "share": {
+          if (!options.canShare()) {
+            reply(message.id, { ok: false, reason: "disabled" });
+            break;
+          }
+          const verdict = options.gate.check("share");
+          if (!verdict.ok) {
+            reply(message.id, verdict);
+            break;
+          }
+          reply(message.id, options.onShare(message.result) ? { ok: true } : { ok: false, reason: "unavailable" });
+          break;
+        }
+      }
+      return true;
+    },
+    pushContext(context) {
+      options.post(hostMessage(channel, { type: "context", context }));
+    },
+    reportStateSaved(ok) {
+      options.post(hostMessage(channel, { type: "state-saved", ok }));
+    }
+  };
+}
+function invalidRequestId(data) {
+  if (typeof data !== "object" || data === null)
+    return null;
+  const { type, id } = data;
+  return (type === "share" || type === "open-link") && typeof id === "string" && id.length <= 64 ? id : null;
+}
+function randomChannelId() {
+  const bytes = new Uint8Array(16);
+  globalThis.crypto.getRandomValues(bytes);
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+// web/src/keating/interactive-page/state-store.ts
+var KEY_PREFIX = "keating.interactive-page.v1:";
+var INDEX_KEY = "keating.interactive-page.v1.index";
+var INTERACTIVE_PAGE_MAX_STORED_PAGES = 200;
+function browserStorage() {
+  try {
+    return typeof localStorage === "undefined" ? null : localStorage;
+  } catch {
+    return null;
+  }
+}
+function createInteractivePageStateStore(storage = browserStorage(), now = () => new Date) {
+  const readIndex = () => {
+    try {
+      const parsed = JSON.parse(storage?.getItem(INDEX_KEY) ?? "[]");
+      return Array.isArray(parsed) ? parsed.filter((id) => typeof id === "string" && PAGE_ID_PATTERN.test(id)) : [];
+    } catch {
+      return [];
+    }
+  };
+  const touch = (pageId) => {
+    if (!storage)
+      return;
+    const index = [...readIndex().filter((id) => id !== pageId), pageId];
+    while (index.length > INTERACTIVE_PAGE_MAX_STORED_PAGES) {
+      const evicted = index.shift();
+      try {
+        storage.removeItem(KEY_PREFIX + evicted);
+      } catch {}
+    }
+    try {
+      storage.setItem(INDEX_KEY, JSON.stringify(index));
+    } catch {}
+  };
+  return {
+    load(pageId) {
+      if (!storage || !PAGE_ID_PATTERN.test(pageId))
+        return { status: "unavailable" };
+      let raw;
+      try {
+        raw = storage.getItem(KEY_PREFIX + pageId);
+      } catch {
+        return { status: "unavailable" };
+      }
+      if (raw === null)
+        return { status: "empty" };
+      try {
+        const envelope = JSON.parse(raw);
+        const json = envelope && envelope.v === 1 && typeof envelope.savedAt === "string" ? readBoundedJson(envelope.state, INTERACTIVE_PAGE_LIMITS.maxStateBytes) : null;
+        if (json)
+          return { status: "restored", state: json.value, savedAt: envelope.savedAt };
+      } catch {}
+      try {
+        storage.removeItem(KEY_PREFIX + pageId);
+      } catch {}
+      return { status: "corrupt" };
+    },
+    save(pageId, state) {
+      if (!PAGE_ID_PATTERN.test(pageId))
+        return { ok: false, reason: "invalid-page" };
+      const json = readBoundedJson(state, INTERACTIVE_PAGE_LIMITS.maxStateBytes);
+      if (!json)
+        return { ok: false, reason: "too-large" };
+      if (!storage)
+        return { ok: false, reason: "unavailable" };
+      try {
+        storage.setItem(KEY_PREFIX + pageId, JSON.stringify({ v: 1, savedAt: now().toISOString(), state: json.value }));
+      } catch {
+        return { ok: false, reason: "write-failed" };
+      }
+      touch(pageId);
+      return { ok: true };
+    },
+    clear(pageId) {
+      if (!storage || !PAGE_ID_PATTERN.test(pageId))
+        return;
+      try {
+        storage.removeItem(KEY_PREFIX + pageId);
+      } catch {}
+    }
+  };
+}
+
+// web/src/keating/interactive-page/tutor-page.ts
+function interactiveShareText(detail) {
+  const { result } = detail;
+  const opening = detail.purpose === "assignment" ? `I'm submitting my work on the interactive assignment “${detail.title}”.` : detail.purpose === "exercise" ? `I finished the interactive exercise “${detail.title}”.` : `Here is what I found in the interactive page “${detail.title}”.`;
+  const lines = [opening, "", `Result: ${result.summary}`];
+  if (result.score)
+    lines.push(`Score: ${result.score.earned} of ${result.score.possible}`);
+  if (result.complete !== undefined)
+    lines.push(result.complete ? "Status: completed" : "Status: not finished yet");
+  if (result.data !== undefined)
+    lines.push("", "Details from the page:", "```json", JSON.stringify(result.data, null, 1), "```");
+  return lines.join(`
+`);
+}
+
+// desktop/contract/page/page.ts
+var part = (id) => document.getElementById(id);
+var given = JSON.parse(part("page").textContent ?? "");
+var context = readInteractivePageContext({
+  isDark: () => given.dark,
+  reducedMotion: () => given.still || matchMedia("(prefers-reduced-motion: reduce)").matches,
+  readVariable: () => ""
+});
+document.documentElement.style.colorScheme = context.appearance;
+for (const [name, value] of Object.entries(context.variables))
+  document.documentElement.style.setProperty(name, value);
+var frame;
+var listen = () => {};
+var waiting;
+var post = (message) => frame?.contentWindow?.postMessage(message, "*");
+function trouble(what, description = "") {
+  part("what").textContent = what;
+  part("description").textContent = description;
+  part("trouble").hidden = false;
+}
+function stop(what, description) {
+  clearTimeout(waiting);
+  frame = undefined;
+  part("stage").replaceChildren();
+  part("controls").hidden = true;
+  trouble(what, description);
+}
+function show(source, title, description = "") {
+  const address = URL.createObjectURL(new Blob([source], { type: "text/html;charset=utf-8" }));
+  const shown = document.createElement("iframe");
+  shown.title = title;
+  shown.setAttribute("aria-description", description);
+  shown.setAttribute("sandbox", "allow-scripts");
+  shown.referrerPolicy = "no-referrer";
+  shown.allow = "camera 'none'; microphone 'none'; geolocation 'none'; display-capture 'none'; clipboard-read 'none'; payment 'none'; usb 'none'; serial 'none'; bluetooth 'none'";
+  let isLoaded = false;
+  shown.addEventListener("load", () => {
+    if (isLoaded && shown === frame)
+      stop("This page tried to leave its frame, so Keating stopped it.", description);
+    isLoaded = true;
+    URL.revokeObjectURL(address);
+  });
+  shown.src = address;
+  frame = shown;
+  part("stage").replaceChildren(shown);
+}
+var store = (() => {
+  try {
+    return createInteractivePageStateStore(sessionStorage);
+  } catch {
+    return createInteractivePageStateStore(null);
+  }
+})();
+function startPage(page) {
+  const { id, title, description, purpose } = page;
+  const channel = randomChannelId();
+  const kept = store.load(id);
+  const built = buildInteractivePageDocument({
+    html: page.html,
+    title,
+    channel,
+    context,
+    libraries: page.libraries,
+    state: kept.status === "restored" ? kept.state : null
+  });
+  if (!built.ok)
+    return stop(`This page could not be shown. ${built.message}`, description);
+  let isReady = false;
+  const crashed = (why) => {
+    if (!isReady)
+      stop(`This page did not start. ${why}`, description);
+  };
+  const host = createInteractivePageHost({
+    channel,
+    frameWindow: () => frame?.contentWindow,
+    post,
+    gate: createGestureGate({
+      isFrameFocused: () => document.hasFocus() && document.activeElement === frame,
+      hasRecentActivation: () => navigator.userActivation?.isActive === true
+    }),
+    canShare: () => true,
+    onReady() {
+      isReady = true;
+      clearTimeout(waiting);
+      host.pushContext(context);
+    },
+    onHeight(height) {
+      if (frame)
+        frame.style.height = `${Math.min(INTERACTIVE_PAGE_LIMITS.maxInlineHeight, Math.max(INTERACTIVE_PAGE_LIMITS.minHeight, Math.ceil(height)))}px`;
+    },
+    onState: (state) => host.reportStateSaved(store.save(id, state).ok),
+    onShare(result) {
+      part("text").value = interactiveShareText({ pageId: id, title, purpose, result });
+      part("copied").textContent = "";
+      part("result").hidden = false;
+      part("result").scrollIntoView({ block: "nearest" });
+      return true;
+    },
+    onOpenLink: (address) => window.open(address, "_blank", "noopener,noreferrer"),
+    onEscape() {},
+    onError: crashed
+  });
+  listen = (event) => host.handleMessage(event);
+  show(built.document, title, description);
+  waiting = window.setTimeout(() => crashed("It took too long."), INTERACTIVE_PAGE_LIMITS.readyTimeoutMs);
+}
+function startAnimation({ topic, body }) {
+  const send = (command) => post({ type: "keating-hyperframes-command", ...command });
+  const [play, replay, loop, position] = [part("play"), part("replay"), part("loop"), part("position")];
+  let isPlaying = false;
+  let canMove = false;
+  const draw = (canSeek) => {
+    play.textContent = isPlaying ? "Pause" : "Play";
+    for (const button of [play, replay])
+      button.disabled = !canMove;
+    for (const control of [loop, position])
+      control.disabled = !canSeek;
+  };
+  listen = ({ source, data }) => {
+    if (!frame || source !== frame.contentWindow || typeof data !== "object" || data === null)
+      return;
+    if (data.type === "keating-hyperframes-error" && typeof data.message === "string") {
+      trouble(`Something in this animation went wrong: ${data.message.slice(0, INTERACTIVE_PAGE_LIMITS.maxErrorLength)}`);
+    }
+    if (data.type !== "keating-hyperframes-state" || !Number.isFinite(data.progress))
+      return;
+    isPlaying = data.playing === true;
+    canMove = data.hasTimeline === true;
+    if (canMove)
+      clearTimeout(waiting);
+    position.value = String(data.progress);
+    position.setAttribute("aria-valuetext", `${Math.round(data.progress * 100)}%`);
+    draw(data.seekable === true);
+    if (isPlaying && data.progress >= 0.995 && loop.getAttribute("aria-pressed") === "true")
+      send({ action: "replay" });
+  };
+  play.onclick = () => send({ action: isPlaying ? "pause" : "play" });
+  replay.onclick = () => send({ action: "replay" });
+  position.oninput = () => send({ action: "seek", progress: Number(position.value) });
+  loop.onclick = () => loop.setAttribute("aria-pressed", String(loop.getAttribute("aria-pressed") !== "true"));
+  part("controls").hidden = false;
+  draw(false);
+  part("stage").className = "film";
+  show(withHyperframesBridge(buildHyperframesHtml(body, topic)), topic);
+  waiting = window.setTimeout(() => trouble("This animation does not move. It needs the GSAP library from cdn.jsdelivr.net. Check your internet connection and start again."), 5000);
+}
+function start() {
+  part("trouble").hidden = true;
+  if (given.page)
+    startPage(given.page);
+  else if (given.animation)
+    startAnimation(given.animation);
+}
+var title = given.page?.title ?? given.animation?.topic ?? "";
+document.title = title;
+part("title").textContent = title;
+part("kind").textContent = given.page ? "Interactive page" : "Animation";
+part("summary").textContent = given.animation?.summary ?? "";
+part("loop").setAttribute("aria-pressed", String(!context.reducedMotion));
+part("again").onclick = start;
+part("copy").onclick = () => {
+  part("text").select();
+  part("copied").textContent = document.execCommand("copy") ? "Copied." : "Your browser did not allow it. The text is selected: copy it yourself.";
+};
+window.addEventListener("message", (event) => listen(event));
+start();
+</script>
+</body>
+</html>

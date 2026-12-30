@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="{{policy}}">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="data:,">
+<title>Keating</title>
+<style>
+*,*::before,*::after{box-sizing:border-box}
+html{background:var(--background);color:var(--foreground);font:16px/1.5 var(--font-sans)}
+body{display:grid;gap:1rem;width:min(100%,60rem);margin:0 auto;padding:1.5rem 1rem 3rem}
+h1,p{margin:0;overflow-wrap:anywhere}
+h1{font-size:1.5rem;line-height:1.25}
+.quiet{color:var(--muted-foreground);font-size:.875rem}
+.box{display:grid;gap:.75rem;padding:1rem;border:1px solid var(--border);border-radius:var(--radius);background:var(--card)}
+.row{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem}
+[hidden]{display:none!important}
+button{min-height:2.75rem;padding:.4rem .9rem;border:1px solid var(--border);border-radius:var(--radius);background:var(--card);color:inherit;font:inherit;cursor:pointer}
+button.first{border-color:var(--primary);background:var(--primary);color:var(--primary-foreground)}
+button[aria-pressed=true]{background:var(--accent);color:var(--accent-foreground)}
+button:disabled{opacity:.55;cursor:default}
+input{flex:1 1 10rem;min-height:2.75rem;accent-color:var(--primary)}
+textarea{width:100%;min-height:8rem;padding:.75rem;border:1px solid var(--input);border-radius:var(--radius);background:var(--background);color:inherit;font:.875rem/1.5 var(--font-mono);resize:vertical}
+:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+iframe{display:block;width:100%;border:0;background:var(--background)}
+#stage{overflow:hidden;padding:.75rem;border:1px solid var(--border);border-radius:var(--radius)}
+#stage.film{padding:0}
+#stage:empty,p:empty{display:none}
+.film iframe{width:min(100%,calc((100vh - 16rem)*16/9));min-width:min(100%,20rem);aspect-ratio:16/9;margin:0 auto}
+</style>
+</head>
+<body>
+<header>
+<p class="quiet" id="kind"></p>
+<h1 id="title"></h1>
+<p id="summary"></p>
+<p class="quiet">Your tutor wrote this page. It cannot see your files, your keys or anything else in Keating. Do not type a password into it.</p>
+</header>
+<section class="box" id="trouble" role="alert" hidden>
+<p id="what"></p>
+<p class="quiet" id="description"></p>
+<div class="row"><button type="button" id="again">Start again</button></div>
+</section>
+<section class="box" id="result" aria-labelledby="hand-in" hidden>
+<p id="hand-in"><strong>Your tutor does not have this yet.</strong> Copy it, go back to Keating and paste it into your message.</p>
+<textarea id="text" aria-label="What to give your tutor" readonly></textarea>
+<div class="row"><button type="button" class="first" id="copy">Copy</button><span id="copied" role="status"></span></div>
+</section>
+<div id="stage"></div>
+<div class="row" id="controls" hidden>
+<button type="button" id="play">Play</button>
+<button type="button" id="replay">Replay</button>
+<input type="range" id="position" min="0" max="1" step="any" value="0" aria-label="Animation progress">
+<button type="button" id="loop" aria-pressed="true">Loop</button>
+</div>
+<noscript><p>This page needs JavaScript, and it is turned off in this browser.</p></noscript>
+<script type="application/json" id="page">{{page}}</script>
+<script>{{script}}</script>
+</body>
+</html>

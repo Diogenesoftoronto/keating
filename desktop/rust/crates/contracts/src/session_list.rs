@@ -13,16 +13,28 @@ pub fn newest_first(sessions: &mut [SessionSummary]) {
     sessions.sort_by_cached_key(|session| std::cmp::Reverse(key(session)));
 }
 
-/// The conversation to open first: the last one that the learner can see, of
-/// the ordinary chat or about a paper.
+/// The conversations that the learner can see: those about one thing, or those of the ordinary chat.
+fn about<'a>(sessions: &'a [SessionSummary], document_id: Option<&str>) -> impl Iterator<Item = &'a SessionSummary> {
+    sessions.iter().filter(move |session| !session.is_hidden() && session.document_id() == document_id)
+}
+
+/// The conversation to open first: the last one of the ordinary chat, or about a paper or a repository.
 pub fn latest<'a>(sessions: &'a [SessionSummary], document_id: Option<&str>) -> Option<&'a SessionSummary> {
-    let is_wanted = |session: &&SessionSummary| !session.is_hidden() && session.document_id() == document_id;
     // `max_by` would take the last of several that are equally new.
-    sessions.iter().filter(is_wanted).reduce(
+    about(sessions, document_id).reduce(
         |best, next| {
             if next.last_modified() > best.last_modified() { next } else { best }
         },
     )
+}
+
+/// The conversation that the learner chose in the list, if it is about the same as this page. Otherwise the latest.
+pub fn chosen_or_latest<'a>(
+    sessions: &'a [SessionSummary],
+    document_id: Option<&str>,
+    chosen: &str,
+) -> Option<&'a SessionSummary> {
+    about(sessions, document_id).find(|session| session.id() == chosen).or_else(|| latest(sessions, document_id))
 }
 
 /// What the learner looks for: words that must all occur, in any order and case.
