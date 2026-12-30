@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "expo-router";
-import { AppState, StyleSheet, Text, View } from "react-native";
+import { Alert, AppState, StyleSheet, Text, View } from "react-native";
 import { formatDueIn, type StudyPriority } from "@keating/learner-contracts";
 import { Button } from "@/components/Buttons";
 import { Screen } from "@/components/Screen";
@@ -74,6 +74,25 @@ export default function LearnScreen() {
     } finally {
       setBusy(null);
     }
+  };
+
+  const removeGoal = async (goalId: string) => {
+    setBusy(`goal:${goalId}`);
+    setError(null);
+    try {
+      await learner.removeLearnerGoal(goalId);
+    } catch (cause) {
+      setError(actionError(cause, "Keating could not remove that goal. It is still here."));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const confirmRemoveGoal = (goal: { id: string; title: string }) => {
+    Alert.alert("Remove goal?", `Keating will no longer bring up “${goal.title}”. The answers you gave on the way to it stay in your record.`, [
+      { text: "Cancel", style: "cancel" },
+      { text: "Remove goal", style: "destructive", onPress: () => void removeGoal(goal.id) },
+    ]);
   };
 
   const practiceInTutor = async (item: ComingUpItem) => {
@@ -178,6 +197,7 @@ export default function LearnScreen() {
                 >{goal.nextIncompleteStep.status === "not_started" ? "Start step" : "Mark step done"}</Button>
               </View>
             ) : <Text style={styles.success}>All stored steps are complete.</Text>}
+            <Button compact variant="quiet" loading={busy === `goal:${goal.id}`} accessibilityLabel={`Remove the goal ${goal.title}`} onPress={() => confirmRemoveGoal(goal)}>Remove</Button>
           </View>
         )) : <Empty text="Goals created in a lesson will appear here once saved to your learner record." styles={styles} />}
       </Section>

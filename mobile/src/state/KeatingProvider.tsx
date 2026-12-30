@@ -128,6 +128,7 @@ interface KeatingContextValue {
     cards: readonly { front: string; back: string; tags: readonly string[] }[],
   ) => Promise<string>;
   updateLearnerGoalStep: (goalId: string, stepId: string, status: GoalStepStatus) => Promise<void>;
+  removeLearnerGoal: (goalId: string) => Promise<void>;
   recordLearnerCardReview: (deckId: string, cardId: string, rating: SrsRating) => Promise<CardReviewRecord>;
   setLearnerStudyPriority: (
     targetType: StudyPriorityTargetType,
@@ -256,6 +257,7 @@ export function KeatingProvider({ children }: PropsWithChildren) {
     saveLearnerQuestionChecks: learnerData.saveLearnerQuestionChecks,
     createLearnerDeck: learnerData.createLearnerDeck,
     updateLearnerGoalStep: learnerData.updateLearnerGoalStep,
+    removeLearnerGoal: learnerData.removeLearnerGoal,
     recordLearnerCardReview: learnerData.recordLearnerCardReview,
     setLearnerStudyPriority: learnerData.setLearnerStudyPriority,
     createQuizPerformanceAttempt: evidence.createQuizPerformanceAttempt,
@@ -275,7 +277,7 @@ export function KeatingProvider({ children }: PropsWithChildren) {
     providers.setProvider, providers.selectProviderModel, providers.updateProviderSettings, providers.saveApiKey, providers.removeApiKey,
     learnerData.exportLearnerData, learnerData.importLearnerData, learnerData.saveLearnerGoal, learnerData.saveLearnerGoalStep,
     learnerData.saveLearnerQuizResult, learnerData.saveLearnerQuestionChecks, learnerData.createLearnerDeck,
-    learnerData.updateLearnerGoalStep, learnerData.recordLearnerCardReview, learnerData.setLearnerStudyPriority,
+    learnerData.updateLearnerGoalStep, learnerData.removeLearnerGoal, learnerData.recordLearnerCardReview, learnerData.setLearnerStudyPriority,
     evidence.createQuizPerformanceAttempt, evidence.exportQuizPerformanceEvidence, evidence.isQuizPerformanceEvidenceCurrent,
     learnerData.dispatchUiAction, learnerData.getUiActionJournal, learnerData.clearLearningData,
   ]);
