@@ -19,6 +19,7 @@ use keating_frame::{ActiveKeating as _, sentence, work};
 use keating_kit::{
     ActiveLook as _, Dress as _, Glyph, button, dress, hint, icon, icon_button, meter, named, note, rem, warning, words,
 };
+use keating_store::writer::Saving;
 use serde_json::Value;
 
 use crate::{
@@ -48,6 +49,8 @@ pub struct ExamView {
     /// Why the answers could not be kept.
     trouble: Option<SharedString>,
     focus: FocusHandle,
+    /// There are answers that are not on their way to the disk yet.
+    is_changed: bool,
     _tick: Option<Task<()>>,
     _keeping: Option<Task<()>>,
 }
@@ -67,7 +70,7 @@ impl Working for ExamView {
         self.done = HandedIn::read(&self.quiz, known);
         if self.done.is_some() && !was_done {
             // The result is saved now, and the answers are a part of it.
-            (self.handed_in, self._tick, self._keeping) = (None, None, None);
+            (self.handed_in, self.is_changed, self._tick, self._keeping) = (None, false, None, None);
             let removing = cx.keating().store.activities().remove(&self.key());
             work(removing, cx).detach();
         }
@@ -93,9 +96,17 @@ impl ExamView {
             shows_places: false,
             trouble: None,
             focus: cx.focus_handle(),
+            is_changed: false,
             _tick: None,
             _keeping: None,
         };
+        // A learner who leaves in the middle of an answer keeps it.
+        cx.on_release(|exam, cx| {
+            if exam.is_changed {
+                drop(exam.save(cx));
+            }
+        })
+        .detach();
         view.lay_out(window, cx);
         if view.done.is_none() && known.is_open() {
             view.read(window, cx);
@@ -162,16 +173,21 @@ impl ExamView {
         self.show_place(window, cx);
     }
 
+    /// Sends the answers to the disk as they stand.
+    fn save(&mut self, cx: &App) -> Option<Saving> {
+        self.is_changed = false;
+        let text = json::text(&self.run.as_ref()?.json(&self.node));
+        Some(cx.keating().store.activities().set(&self.key(), &text))
+    }
+
     /// Keeps the answers as they stand after this time, unless something else is to be kept until then.
     fn keep(&mut self, pause: Duration, cx: &mut Context<Self>) {
+        self.is_changed = true;
         self._keeping = Some(cx.spawn(async move |this, cx| {
             if !pause.is_zero() {
                 cx.background_executor().timer(pause).await;
             }
-            let keeping = this.update(cx, |exam, cx| {
-                let text = json::text(&exam.run.as_ref()?.json(&exam.node));
-                Some(work(cx.keating().store.activities().set(&exam.key(), &text), cx))
-            });
+            let keeping = this.update(cx, |exam, cx| Some(work(exam.save(cx)?, cx)));
             let Ok(Some(keeping)) = keeping else { return };
             let kept = keeping.await;
             this.update(cx, |exam, cx| {

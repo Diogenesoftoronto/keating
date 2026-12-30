@@ -20,7 +20,7 @@ use keating_contracts::{
 };
 use keating_frame::{
     ActiveKeating as _, Draft, Exercise, ExerciseEvent, Keating, Lesson, LessonEvent, Lessons, Reply, Row, Subject,
-    browse, models, sentence,
+    browse, models, plans::Proposal, sentence,
 };
 use keating_kit::{
     ActiveLook as _, Entry, Glyph, button, choice, hint, icon_button, item, loading, loading_block, menu, named, rem,
@@ -32,6 +32,7 @@ use crate::{
     Welcome,
     composer::{Composer, ComposerEvent},
     connect::{Connect, ConnectedNow},
+    plan_change::PlanChange,
     transcript, welcome,
 };
 
@@ -87,6 +88,8 @@ pub struct Chat {
     has_nobody: bool,
     scroller: Entity<MessageScrollerState>,
     exercises: HashMap<EntityId, Held>,
+    /// The changes of a plan that the tutor proposed, by their names.
+    plan_changes: HashMap<String, Entity<PlanChange>>,
     /// The thoughts that the learner opened, by message and piece.
     pub(crate) open_thoughts: HashSet<(usize, usize)>,
     marked: Option<Marked>,
@@ -166,6 +169,7 @@ impl Chat {
             has_nobody: false,
             scroller: cx.new(|cx| MessageScrollerState::new(0, cx)),
             exercises: HashMap::new(),
+            plan_changes: HashMap::new(),
             open_thoughts: HashSet::new(),
             marked: None,
             problem: None,
@@ -480,6 +484,12 @@ impl Chat {
         cx.notify();
     }
 
+    /// The card for a change of a plan that the tutor proposed. What the learner says to it is kept in the store.
+    pub(crate) fn plan_change(&mut self, proposal: Proposal, cx: &mut App) -> Entity<PlanChange> {
+        let entry = self.plan_changes.entry(proposal.id.clone());
+        entry.or_insert_with(|| cx.new(|cx| PlanChange::new(proposal, cx))).clone()
+    }
+
     /// The view of an activity. It is made once the learner's work in it is read, and stays as long as the lesson
     /// is on the page.
     pub(crate) fn activity(
@@ -754,7 +764,8 @@ fn is_known(cx: &App) -> bool {
 
 /// What the exercise knows, in the form in which its view takes it. Nothing while it is still being read.
 fn known(exercise: &Exercise) -> Option<Known> {
-    Some(Known { work: exercise.work()?.clone(), grades: exercise.grades().to_vec() })
+    let session = exercise.session().to_owned();
+    Some(Known { work: exercise.work()?.clone(), grades: exercise.grades().to_vec(), session })
 }
 
 fn source_of(reply: &Reply) -> Source {

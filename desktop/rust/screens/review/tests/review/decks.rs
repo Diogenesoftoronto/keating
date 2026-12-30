@@ -137,7 +137,7 @@ fn looking_through_and_changing_a_deck() {
     theatre.studio.click(&stage, "Delete");
     sees(&mut theatre, &stage, "Tides deleted.");
     sees(&mut theatre, &stage, "Spanish verbs. 1 card");
-    assert!(!starts_on(&mut theatre, &stage, "Tides. "));
+    theatre.until(&stage, "the decks without this one", |window, _| !starts(window, "Tides. "));
     assert!(theatre.memory.get("keating-db/decks", "tides").unwrap().get("removedAt").is_some());
 }
 

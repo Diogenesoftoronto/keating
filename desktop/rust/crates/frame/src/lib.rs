@@ -33,6 +33,7 @@ mod look;
 pub mod models;
 pub mod pictures;
 pub mod place;
+pub mod plans;
 mod reply;
 mod row;
 mod shell;
@@ -43,7 +44,7 @@ mod work;
 
 pub use browse::{Browser, browse, can_browse};
 pub use chosen::{change_profile, change_ui_settings, clear_profile, profile, ui_settings};
-pub use clock::{day_or_time, local, now};
+pub use clock::{day_and_time, day_or_time, due, local, now};
 pub use exercise::{Exercise, ExerciseEvent};
 pub use keating::{ActiveKeating, Keating, LastThings, Services, init};
 pub use keating_contracts::profile::PROFILE;

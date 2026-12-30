@@ -8,7 +8,7 @@ use gpui::{
     px, relative,
 };
 use keating_contracts::{openui, passage_quote::Quote, review_notice::Notice, text::cut};
-use keating_frame::{Deed, Exercise, Lesson, Mood, Reply, Said, Shown, ToolUse, browse, ui_settings};
+use keating_frame::{Deed, Exercise, Lesson, Mood, Reply, Said, Shown, ToolUse, browse, plans, ui_settings};
 use keating_kit::{
     ActiveLook as _, Dress as _, Glyph, button, card, dress, eyebrow, hint, icon, icon_button, loading, named, prose,
     rem, warning, words,
@@ -304,7 +304,10 @@ impl Piece {
                 .child(words(remark).ui(0.625, cx).text_color(of.ink_soft))
                 .into_any_element(),
             Self::Thoughts(text) => thoughts(chat, text, place, cx),
-            Self::Tool(tool) => tool_line(&tool, cx),
+            Self::Tool(tool) => match plans::proposed(&tool) {
+                Some(proposal) => chat.plan_change(proposal, cx).into_any_element(),
+                None => tool_line(&tool, cx),
+            },
         }
     }
 }

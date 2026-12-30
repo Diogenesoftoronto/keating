@@ -33,6 +33,7 @@
 mod chat;
 mod composer;
 mod connect;
+mod plan_change;
 mod transcript;
 mod welcome;
 

@@ -327,6 +327,10 @@ impl Lesson {
                 break;
             }
         }
+        // The tutor changed a plan. The page of it is in this lesson, which is at work just now.
+        if let Some(plan) = message.get("details")["plan"]["documentId"].as_str().map(str::to_owned) {
+            cx.defer(move |cx| Lessons::read_again(&plan, cx));
+        }
         for (quiz, grades) in grades_in(message) {
             for exercise in self.exercises(cx) {
                 exercise.update(cx, |exercise, cx| exercise.grade(&quiz, &grades, cx));
@@ -398,7 +402,7 @@ impl Lesson {
             for document in documents {
                 if let Err(failure) = store.learning().present(&document, &session).await {
                     // Like every change it is kept in memory, and written when the disk allows it.
-                    eprintln!("keating: an activity of a lesson was not recorded: {failure}");
+                    keating_core::note!("an activity of a lesson was not recorded: {failure}");
                 }
             }
         });
@@ -550,6 +554,20 @@ impl Lessons {
     #[cfg(feature = "driver")]
     pub(crate) fn last(&self) -> Option<&Entity<Lesson>> {
         self.open.last()
+    }
+
+    /// Every place on a page that shows this document.
+    pub(crate) fn exercises<'a>(document: &'a str, cx: &'a App) -> impl Iterator<Item = Entity<Exercise>> + 'a {
+        let lessons = cx.keating().lessons.read(cx);
+        let exercises = lessons.open.iter().flat_map(|lesson| lesson.read(cx).exercises(cx));
+        exercises.filter(move |exercise| exercise.read(cx).work().is_some_and(|work| work.document.id == document))
+    }
+
+    /// Shows a document as it is kept now, wherever it is on a page. Not for a caller that an exercise calls.
+    pub(crate) fn read_again(document: &str, cx: &mut App) {
+        for exercise in Self::exercises(document, cx).collect::<Vec<_>>() {
+            exercise.update(cx, |exercise, cx| exercise.read_again(cx));
+        }
     }
 
     /// Remembers a draft until the app ends, under the name of its lesson or of what a new one is about.
