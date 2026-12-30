@@ -4,6 +4,8 @@
 
 use std::{borrow::Cow, cmp::Ordering};
 
+use unicode_normalization::UnicodeNormalization as _;
+
 use crate::number;
 
 /// `text.length`.
@@ -76,14 +78,26 @@ pub fn compare(left: &str, right: &str) -> Ordering {
     left.encode_utf16().cmp(right.encode_utf16())
 }
 
-/// The order in which a learner looks for names: `localeCompare` for letters of
-/// English, digits and marks. Other letters come after them.
+/// The order in which a learner looks for names, as `localeCompare` has it: signs, digits, then letters. An accent
+/// counts only between names that are the same without it, and a capital only after that. Within a script the letters
+/// have the order of Unicode.
 pub fn compare_names(left: &str, right: &str) -> Ordering {
-    const MARKS: &str = " _-,;:!?.'\"()[]{}@*/\\&#%`^+<=>|~$";
-    let letters = |text: &str| text.chars().flat_map(char::to_lowercase).collect::<Vec<_>>();
-    let place = |letter: &char| (MARKS.find(*letter).unwrap_or(MARKS.len()), *letter);
-    let (left_letters, right_letters) = (letters(left), letters(right));
-    let order = left_letters.iter().map(place).cmp(right_letters.iter().map(place));
+    const SIGNS: &str = " _-,;:!?.'\"()[]{}@*/\\&#%`^+<=>|~$";
+    let is_accent = |letter: char| matches!(letter, '\u{300}'..='\u{36f}' | '\u{3099}' | '\u{309a}');
+    let place = |letter: char| match (SIGNS.find(letter), letter) {
+        (Some(place), _) => (0, place),
+        (_, letter) if letter.is_alphabetic() => (3, 0),
+        (_, letter) if letter.is_numeric() => (2, 0),
+        // An emoji, and every sign that is not in ASCII.
+        _ => (1, 0),
+    };
+    let letters = |text: &str| -> Vec<_> {
+        let letters = text.nfd().filter(|letter| !is_accent(*letter)).flat_map(char::to_lowercase);
+        letters.map(|letter| (place(letter), letter)).collect()
+    };
+    let accents =
+        |text: &str| -> String { text.nfd().map(|letter| if is_accent(letter) { letter } else { '\0' }).collect() };
+    let order = letters(left).cmp(&letters(right)).then_with(|| accents(left).cmp(&accents(right)));
     // The same name in other letters: a small one comes before the capital.
     order.then_with(|| right.cmp(left))
 }
