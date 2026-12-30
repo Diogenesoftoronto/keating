@@ -139,6 +139,11 @@ function cardText(fields: string[]): { front: string; back: string } {
 	};
 }
 
+/** Anki reads its fields as HTML. */
+function textToAnkiHtml(value: string): string {
+	return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\r?\n/g, "<br>");
+}
+
 function safeDeckName(value: unknown, deckId: number): string {
 	if (!value || typeof value !== "object") return `Anki deck ${deckId}`;
 	const name = (value as { name?: unknown }).name;
@@ -305,14 +310,30 @@ function exportModel(modelId: number, nowSeconds: number): Record<string, unknow
 		id: modelId, name: BASIC_MODEL_NAME, type: 0, mod: nowSeconds, usn: -1, sortf: 0, did: null,
 		tmpls: [{ name: "Card 1", ord: 0, qfmt: "{{Front}}", afmt: "{{FrontSide}}<hr id=answer>{{Back}}", bqfmt: "", bafmt: "", did: null }],
 		flds: ["Front", "Back"].map((name, ord) => ({ name, ord, sticky: false, rtl: false, font: "Arial", size: 20, description: "", plainText: false, collapsed: false, excludeFromSearch: false })),
-		css: ".card { font-family: Arial; font-size: 20px; text-align: left; color: black; background-color: white; }",
+		css: ".card { font-family: Arial; font-size: 20px; text-align: left; white-space: pre-wrap; color: black; background-color: white; }",
 		latexPre: "", latexPost: "", latexsvg: false, req: [[0, "all", [0]]],
 	};
 }
 
 function exportDeck(deckId: number, title: string, nowSeconds: number): Record<string, unknown> {
-	return { id: deckId, name: title, mod: nowSeconds, usn: -1, desc: "Exported from Keating", dyn: 0, collapsed: false, browserCollapsed: false, conf: 1, extendNew: 0, extendRev: 0 };
+	return {
+		id: deckId, name: title, mod: nowSeconds, usn: -1, desc: "Exported from Keating", dyn: 0, collapsed: false, browserCollapsed: false, conf: 1, extendNew: 0, extendRev: 0,
+		newToday: [0, 0], revToday: [0, 0], lrnToday: [0, 0], timeToday: [0, 0],
+	};
 }
+
+/** Anki's own choices for a new deck. Its import wants all of them. */
+function exportDeckOptions(nowSeconds: number): Record<string, unknown> {
+	return {
+		id: 1, name: "Default", mod: nowSeconds, usn: -1, maxTaken: 60, autoplay: true, timer: 0, replayq: true, dyn: false,
+		new: { bury: false, delays: [1, 10], initialFactor: 2500, ints: [1, 4, 0], order: 1, perDay: 20 },
+		rev: { bury: false, ease4: 1.3, ivlFct: 1, maxIvl: 36500, perDay: 200, hardFactor: 1.2 },
+		lapse: { delays: [10], leechAction: 1, leechFails: 8, minInt: 1, mult: 0 },
+	};
+}
+
+/** A day in Anki begins at four in the morning by the learner's clock. */
+const ANKI_DAY_START = 4 * 3_600_000;
 
 const SCHEMA_SQL = `
 CREATE TABLE col (id integer primary key, crt integer not null, mod integer not null, scm integer not null, ver integer not null, dty integer not null, usn integer not null, ls integer not null, conf text not null, models text not null, decks text not null, dconf text not null, tags text not null);
@@ -323,7 +344,7 @@ CREATE TABLE graves (usn integer not null, oid integer not null, type integer no
 CREATE INDEX ix_notes_usn ON notes (usn); CREATE INDEX ix_cards_usn ON cards (usn); CREATE INDEX ix_cards_nid ON cards (nid); CREATE INDEX ix_cards_sched ON cards (did, queue, due); CREATE INDEX ix_revlog_cid ON revlog (cid); CREATE INDEX ix_notes_csum ON notes (csum);
 `;
 
-export async function buildAnkiPackage(decks: FlashcardDeck[], now: number = Date.now()): Promise<Uint8Array> {
+export async function buildAnkiPackage(decks: FlashcardDeck[], now: number = Date.now(), minutesWest: number = new Date(now).getTimezoneOffset()): Promise<Uint8Array> {
 	if (decks.length === 0 || decks.every((deck) => deck.cards.length === 0)) throw new Error("There are no flashcards to export.");
 	const totalCards = decks.reduce((sum, deck) => sum + deck.cards.length, 0);
 	if (totalCards > MAX_IMPORTED_CARDS) throw new Error(`Anki exports are limited to ${MAX_IMPORTED_CARDS.toLocaleString()} cards.`);
@@ -332,10 +353,13 @@ export async function buildAnkiPackage(decks: FlashcardDeck[], now: number = Dat
 	try {
 		db.run(SCHEMA_SQL);
 		const nowSeconds = Math.floor(now / 1000);
-		const collectionCreatedSeconds = Math.floor(nowSeconds / 86_400) * 86_400;
+		const dayStart = ANKI_DAY_START + minutesWest * 60_000;
+		const ankiDay = (moment: number) => Math.floor((moment - dayStart) / MS_PER_DAY);
+		const today = ankiDay(now);
 		const usedDeckIds = new Set<number>();
 		const usedCardIds = new Set<number>();
 		const usedNoteIds = new Set<number>();
+		const usedGuids = new Set<string>();
 		const modelId = 1_000_000_000_000 + fnvChecksum("keating-basic-model");
 		const deckIds = new Map(decks.map((deck) => {
 			const sourceId = deck.anki?.deckId;
@@ -350,8 +374,9 @@ export async function buildAnkiPackage(decks: FlashcardDeck[], now: number = Dat
 			const id = deckIds.get(deck.id)!;
 			return [id, exportDeck(id, deck.title, nowSeconds)];
 		}));
-		const dconf = { 1: { id: 1, name: "Default", mod: nowSeconds, usn: -1, maxTaken: 60, autoplay: true, timer: 0, replayq: true, dyn: false } };
-		db.run("INSERT INTO col VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [1, collectionCreatedSeconds, now, now, 18, 0, -1, 0, "{}", JSON.stringify(models), JSON.stringify(ankiDecks), JSON.stringify(dconf), "{}"]);
+		const conf = { schedVer: 2, sched2021: true, creationOffset: minutesWest };
+		// Anki brings a file of version 11 up to date itself. A newer version would need tables that are not here.
+		db.run("INSERT INTO col VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [1, (today * MS_PER_DAY + dayStart) / 1000, now, now, 11, 0, -1, 0, JSON.stringify(conf), JSON.stringify(models), JSON.stringify(ankiDecks), JSON.stringify({ 1: exportDeckOptions(nowSeconds) }), "{}"]);
 
 		const noteStatement = db.prepare("INSERT INTO notes VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
 		const cardStatement = db.prepare("INSERT INTO cards VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
@@ -371,9 +396,14 @@ export async function buildAnkiPackage(decks: FlashcardDeck[], now: number = Dat
 				usedCardIds.add(cid);
 				const mod = Math.floor((card.updatedAt || now) / 1000);
 				const tags = card.tags?.length ? ` ${card.tags.join(" ")} ` : "";
-				noteStatement.run([nid, card.anki?.noteGuid || `keating-${card.id}`, modelId, mod, -1, tags, `${card.front}${FIELD_SEPARATOR}${card.back}`, card.front, fnvChecksum(card.front), 0, ""]);
+				// Anki takes two notes with one guid for the same note. An imported note can have more than one card.
+				const sourceGuid = card.anki?.noteGuid;
+				const guid = sourceGuid && !usedGuids.has(sourceGuid) ? sourceGuid : `keating-${card.id}`;
+				usedGuids.add(guid);
+				const fields = [card.front, card.back].map(textToAnkiHtml).join(FIELD_SEPARATOR);
+				noteStatement.run([nid, guid, modelId, mod, -1, tags, fields, card.front, fnvChecksum(card.front), 0, ""]);
 				const isNew = card.srs.reps === 0;
-				const due = isNew ? cardIndex : Math.max(0, Math.round((card.srs.dueAt - collectionCreatedSeconds * 1000) / MS_PER_DAY));
+				const due = isNew ? cardIndex : ankiDay(card.srs.dueAt) - today;
 				cardStatement.run([cid, nid, did, 0, mod, -1, isNew ? 0 : 2, isNew ? 0 : 2, due, Math.max(0, Math.round(card.srs.intervalDays)), Math.max(1300, Math.round(card.srs.ease * 1000)), Math.max(0, card.srs.reps), Math.max(0, card.srs.lapses), 0, 0, 0, 0, ""]);
 				cardIndex += 1;
 			}
