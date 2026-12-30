@@ -1,5 +1,5 @@
 /** Finds where a program starts, or what a library hands its users, from manifests, main functions and conventions. */
-import { baseName, directoryOf } from "./classify.js";
+import { baseName, directoryOf, isHelperPath } from "./classify.js";
 import { distancesFrom, type Graph } from "./graph.js";
 import { compareText } from "./hash.js";
 import type { LinkFile, Links } from "./link.js";
@@ -75,6 +75,8 @@ export function findEntryPoints({ files, graph, reaches, resolver, manifests, re
       return;
     }
     const path = resolver.declaredFile(manifest, target) ?? (position.has(target) ? target : null);
+    // A declaration file tells a type checker what the real file offers. Nothing runs it, unless the package has only types to give.
+    if (kind === "exports" && path && /\.d\.[cm]?ts$/.test(path) && path !== resolver.packageFile(manifest)) return;
     if (kind === "bin") add(path, kind, name, `${code(from)} declares the ${code(name)} command.`);
     else if (kind === "exports") add(path, kind, name, `Programs that depend on ${code(name)} import this file.`);
     else add(path, kind, name, `${code(from)} runs this file with its ${code(name)} script.`);
@@ -185,7 +187,7 @@ export function findEntryPoints({ files, graph, reaches, resolver, manifests, re
     const depth = path.split("/").length - 1;
     // A Rust crate's `lib.rs` often exists to serve the programs beside it, and those are where things happen.
     const servesPrograms = entry.kind === "exports" && baseName(path) === "lib.rs" && found.some((other) => other.kind === "bin" && directoryOf(files[other.file]!.path).startsWith(directoryOf(path)));
-    scores.set(entry, BASE[entry.kind] + (entry.file === foremost?.file ? 8 : 0) - (servesPrograms ? 25 : 0) + (/^(?:server|app|daemon)$/i.test(stem(path)) ? 4 : 0) - 2 * Math.min(depth, 8) + connection(entry.file) - (category !== "source" || isExample ? 60 : 0) - (/(?:^|\/)(?:scripts?|tools?|hack|ci|bench\w*|dev)\//i.test(path) ? 20 : 0));
+    scores.set(entry, BASE[entry.kind] + (entry.file === foremost?.file ? 8 : 0) - (servesPrograms ? 25 : 0) + (/^(?:server|app|daemon)$/i.test(stem(path)) ? 4 : 0) - 2 * Math.min(depth, 8) + connection(entry.file) - (category !== "source" || isExample ? 60 : 0) - (isHelperPath(path) ? 20 : 0));
   }
   const best = new Map<number, EntryPoint>();
   for (const entry of [...found].sort((a, b) => scores.get(b)! - scores.get(a)! || compareText(files[a.file]!.path, files[b.file]!.path) || compareText(a.name, b.name))) {
@@ -201,7 +203,9 @@ export function findEntryPoints({ files, graph, reaches, resolver, manifests, re
     beside.set(place, count + 1);
     if (count > 1) scores.set(entry, scores.get(entry)! - 5 * (count - 1));
   }
-  return [...best.values()].sort((a, b) => scores.get(b)! - scores.get(a)!).slice(0, MAX_ENTRIES);
+  // An example shows the project in use. A reader starts there only when there is nothing else.
+  const own = [...best.values()].filter(({ file }) => !files[file]!.isExample);
+  return (own.length ? own : [...best.values()]).sort((a, b) => scores.get(b)! - scores.get(a)!).slice(0, MAX_ENTRIES);
 }
 
 interface LibraryFile { file: number; name: string; reason: string; line?: number }
